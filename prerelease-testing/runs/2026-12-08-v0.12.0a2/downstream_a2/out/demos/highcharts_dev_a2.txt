@@ -1,0 +1,32 @@
+[GUARD] driver=/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/driver/bin/python server venv=downstream_a2-entdemo-new versions=0.12.0a2 0.9.15
+[NOTE] guard: 0.12.0a2 0.9.15
+[PASS] index: 2 charts render (composed + options): 2
+[PASS] composed: 6 columns + 6 line markers; options chart: pie 3 slices: [6, 6, 3]
+[PASS] composed: shared tooltip lists both series on hover:  Mar● 2025: 1● 2026: 3
+[PASS] composed: line point click -> series events.click -> State.on_point_click: Clicked Mar: 3 units
+[PASS] composed: legend click hides the 2025 series: hidden
+[PASS] composed: exporting context menu opens with download items: ['View in full screen', 'Print chart', 'Download PNG image', 'Download JPEG image', 'Download SVG vector image', 'Download PDF document', 'Download CSV', 'Download XLS', 'View data table']
+[NOTE] color mode toggle: title rgb(51, 51, 51) / rgb(28, 32, 36) -> rgb(208, 208, 208) / rgb(237, 238, 240); background rgb(255, 255, 255) -> rgb(20, 20, 20); html class=dark
+[PASS] composed: chart colours follow the color mode toggle: {'title': ['rgb(51, 51, 51) / rgb(28, 32, 36)', 'rgb(208, 208, 208) / rgb(237, 238, 240)'], 'bg': ['rgb(255, 255, 255)', 'rgb(20, 20, 20)']}
+[PASS] index: State.last_point survives reload: 
+[PASS] index: a second browser context shows the default text (session isolation): 
+[PASS] qa: line series data from State renders 3 points: 3
+[PASS] qa: pushing to State.data adds a point (4): 4
+[PASS] qa: title child component + options dict follow State (both retitled, pie 3 slices): {'titles': ['QA retitled', 'QA retitled'], 'slices': 3}
+[PASS] qa: after reload charts show the session state (4 points, retitled): {'points': 4, 'titles': ['QA retitled', 'QA retitled']}
+{
+ "checks_failed": [],
+ "n_checks": 13,
+ "console_total": 30,
+ "console_benign": 20,
+ "console_errors": 0,
+ "console_warnings": 5,
+ "page_errors": 0,
+ "failed_requests": 0,
+ "http_errors": 0
+}
+  console_warnings: {"t": 3.01, "ctx": "hc", "type": "warning", "text": "Highcharts warning: Consider including the \"accessibility.js\" module to make your chart more usable for people with disabilities. Set the \"accessibility.enabled\" option to false to remove this warning. See https://www.highcharts.com/docs/accessibility/accessibility-module.", "url": "http://localhost:3609/", "location": {"url": "http://localh
+  console_warnings: {"t": 9.88, "ctx": "hc", "type": "warning", "text": "Highcharts warning: Consider including the \"accessibility.js\" module to make your chart more usable for people with disabilities. Set the \"accessibility.enabled\" option to false to remove this warning. See https://www.highcharts.com/docs/accessibility/accessibility-module.", "url": "http://localhost:3609/", "location": {"url": "http://localh
+  console_warnings: {"t": 12.48, "ctx": "hc-ctx2", "type": "warning", "text": "Highcharts warning: Consider including the \"accessibility.js\" module to make your chart more usable for people with disabilities. Set the \"accessibility.enabled\" option to false to remove this warning. See https://www.highcharts.com/docs/accessibility/accessibility-module.", "url": "http://localhost:3609/", "location": {"url": "http://
+  console_warnings: {"t": 14.46, "ctx": "hc", "type": "warning", "text": "Highcharts warning: Consider including the \"accessibility.js\" module to make your chart more usable for people with disabilities. Set the \"accessibility.enabled\" option to false to remove this warning. See https://www.highcharts.com/docs/accessibility/accessibility-module.", "url": "http://localhost:3609/qa", "location": {"url": "http://loc
+  console_warnings: {"t": 18.45, "ctx": "hc", "type": "warning", "text": "Highcharts warning: Consider including the \"accessibility.js\" module to make your chart more usable for people with disabilities. Set the \"accessibility.enabled\" option to false to remove this warning. See https://www.highcharts.com/docs/accessibility/accessibility-module.", "url": "http://localhost:3609/qa", "location": {"url": "http://loc

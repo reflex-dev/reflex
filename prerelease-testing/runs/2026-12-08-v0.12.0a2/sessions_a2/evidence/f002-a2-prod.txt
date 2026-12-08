@@ -1,0 +1,11 @@
+before reload: counter: 3
+cookies: [('reflex_session_e748d4b0de66', False, 'Lax')]
+after upload: files: hello.txt
+bg: err: reflex_base.utils.exceptions.ImmutableStateError: GuideState is read-only outside of the event that holds its lock. Use `async with self` to modify state.
+after reload: counter: 3
+200 GET http://192.0.2.2:3142/assets/__reflex_global_styles-NccINl-w.css
+200 POST http://192.0.2.2:3142/_reflex/session
+200 POST http://192.0.2.2:3142/_upload
+304 GET http://192.0.2.2:3142/assets/__reflex_global_styles-NccINl-w.css
+console.error: Failed to load resource: the server responded with a status of 404 (Not Found)
+console.log: Disconnect websocket on page navigation

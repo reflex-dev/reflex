@@ -1,0 +1,7 @@
+303 reflex_base.session WARNING REFLEX_SECRET_KEY is not set; browser sessions reset when `reflex run` restarts.
+303 reflex.utils.frontend_skeleton INFO Initializing the web directory.
+303 reflex.reflex SUCCESS Initialized logapp. Install dependencies from `requirements.txt` with `uv pip install -r requirements.txt` (or your preferred installer) before running `uv run reflex run`.
+337 reflex.userplugin INFO RXPLUG-INFO n=1
+337 reflex.userplugin WARNING RXPLUG-WARNING n=1
+337 reflex.userplugin ERROR RXPLUG-ERROR n=1
+303 reflex.utils.processes INFO Reflex app stopped.

@@ -1,0 +1,2 @@
+0.11.0 two replicas reloads=1 {'session_posts': 0, 'statuses': {}, 'ws_opened': 0, 'distinct_tokens_seen': 1, 'after_inc': '2', 'count_samples': ['1', '1', '1', '1', '1', '1', '1', '1']} []
+0.11.0 two replicas reloads=2 {'session_posts': 0, 'statuses': {}, 'ws_opened': 0, 'distinct_tokens_seen': 1, 'after_inc': '2', 'count_samples': ['1', '1', '1', '1', '1', '1', '1', '1']} []

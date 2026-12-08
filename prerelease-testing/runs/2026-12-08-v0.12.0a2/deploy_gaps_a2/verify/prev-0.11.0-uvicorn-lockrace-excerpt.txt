@@ -1,0 +1,22 @@
+INFO:     Uvicorn running on http://127.0.0.1:9008 (Press CTRL+C to quit)
+INFO:     Started parent process [12688]
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 14/13 0:00:00
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 14/13 0:00:00
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 14/13 0:00:00
+INFO:     Started server process [12692]
+INFO:     Waiting for application startup.
+Failed to read /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/verify_deploy_gaps_a2/lockrace-prevuv1/reflex.lock/package.json: Expecting value: line 1 column 1 (char 0); treating it as empty.
+INFO:     Started server process [12694]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Application startup complete.
+The persisted lockfile is out of sync with the recovered package.json. Delete the [bold]/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/verify_deploy_gaps_a2/lockrace-prevuv1/reflex.lock[/bold] directory and rerun so Reflex regenerates it from scratch.
+INFO:     Waiting for child process [12693]
+INFO:     Child process [12693] died
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 14/13 0:00:00
+INFO:     Started server process [12708]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     127.0.0.1:35496 - "GET /ping HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Shutting down

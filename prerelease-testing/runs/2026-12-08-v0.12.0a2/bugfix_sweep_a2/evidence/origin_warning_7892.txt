@@ -1,0 +1,8 @@
+Warning: Rejected an event websocket from origin 'http://localhost:3722': in 
+prod mode the backend accepts only its own origin (request Host 
+'localhost:3722', X-Forwarded-Host None trusted, X-Forwarded-Proto 'https' 
+trusted); the page was loaded over http but the trusted X-Forwarded-Proto says 
+https, so fix the reverse proxy's X-Forwarded-Proto or serve the page over 
+https. This warning is logged once per worker.
+http://localhost:3722 is not an accepted origin. (further occurrences of this error will be logged with level INFO)
+[INFO] Shutting down granian

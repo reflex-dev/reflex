@@ -1,0 +1,7 @@
+/* one class + part class: the guide says this no longer overrides the theme */
+.my-table td.gridjs-td { background-color: rgb(255, 0, 0); }
+/* one more class: the guide says this overrides */
+.my-table2 .gridjs-table td.gridjs-td { background-color: rgb(0, 255, 0); }
+/* camel-cased data attribute selector (0.11 name) and underscore name (0.12 name) */
+.dhook[data-urlCode="en"] { outline: 3px solid rgb(10, 20, 30); }
+.dhook[data-url_code="en"] { text-decoration: underline; }

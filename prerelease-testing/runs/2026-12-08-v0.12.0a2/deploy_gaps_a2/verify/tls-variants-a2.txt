@@ -1,0 +1,12 @@
+9005 before: 000
+UP after 4s
+=== a2 TLS hops0 (REFLEX_TRUSTED_PROXY_HOPS=0)
+{'session_posts': 0, 'statuses': {}, 'ws_opened': 1, 'distinct_tokens_seen': 1, 'count_samples': ['0', '0', '0', '0'], 'after_inc': '1', 'console': {'[error] Failed to load resource: the server responded with a status of 403 (Forbidden)': 1, '[error] Session request failed: 403. The backend does not trust the origin https://127.0.0.1:4005; add it to deploy_url or cors_allowed_origins to persist the b': 1}}
+9005 before: 000
+UP after 4s
+=== a2 TLS deployurl (REFLEX_TRUSTED_PROXY_HOPS=0 REFLEX_DEPLOY_URL=https://127.0.0.1:4005)
+{'session_posts': 0, 'statuses': {}, 'ws_opened': 0, 'distinct_tokens_seen': 1, 'count_samples': ['1', '1', '1', '1'], 'after_inc': '2', 'console': {}}
+9005 before: 000
+UP after 4s
+=== a2 TLS apiurl (REFLEX_TRUSTED_PROXY_HOPS=0 REFLEX_API_URL=https://127.0.0.1:4005)
+{'session_posts': 0, 'statuses': {}, 'ws_opened': 0, 'distinct_tokens_seen': 1, 'count_samples': ['1', '1', '1', '1'], 'after_inc': '2', 'console': {}}

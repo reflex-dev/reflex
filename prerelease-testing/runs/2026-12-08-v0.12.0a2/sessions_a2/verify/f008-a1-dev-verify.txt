@@ -1,0 +1,28 @@
+token=0a69822556ce...
+poke_raw (request, no cookie):  {"detail":"The session does not authorize this client token."}
+poke_raw (request, WITH cookie): {"ok":true,"count":0}
+webhook thread default:   {"ok":true,"count":0}
+webhook thread system:    {"ok":true,"count":0}
+variants create_task (no cookie):   {"ok":false,"type":"reflex_base.utils.exceptions.SessionAuthorizationError","err":"The session does not authorize this client token."}
+variants create_task (WITH cookie): {"ok":true,"count":0}
+variants to_thread (no cookie):   {"ok":false,"type":"reflex_base.utils.exceptions.SessionAuthorizationError","err":"The session does not authorize this client token."}
+variants to_thread (WITH cookie): {"ok":true,"count":0}
+variants thread_ctxcopy (no cookie):   {"ok":false,"type":"reflex_base.utils.exceptions.SessionAuthorizationError","err":"The session does not authorize this client token."}
+variants thread_ctxcopy (WITH cookie): {"ok":true,"count":0}
+variants executor (no cookie):   {"ok":true,"count":0}
+variants executor (WITH cookie): {"ok":true,"count":0}
+variants thread (no cookie):   {"ok":true,"count":0}
+variants thread (WITH cookie): {"ok":true,"count":0}
+variants call_soon_threadsafe_from_thread (no cookie):   {"ok":true,"count":0}
+variants call_soon_threadsafe_from_thread (WITH cookie): {"ok":true,"count":0}
+starlette api_transformer lifespan task: {"ok":true,"count":0}
+lifespan direct: {"ok":true,"count":0}
+lifespan create_task: {"ok":true,"count":0}
+lifespan to_thread: {"ok":true,"count":0}
+lifespan thread: {"ok":true,"count":0}
+pool pass=none (WITH cookie): {"ok":true,"count":0}
+pool pass=session (WITH cookie): {"ok":true,"count":0}
+pool pass=system (WITH cookie): {"ok":true,"count":0}
+ctxinfo (WITH cookie): {"session":"ad54e740f3b06719559643994044d0eb56430702e2f64e8d9d027396729fc75f","scope_session":"ad54e740f3b06719559643994044d0eb56430702e2f64e8d9d027396729fc75f"}
+ctxinfo (no cookie):   {"session":null,"scope_session":null}
+guide_example SYSTEM:  {"ok":true}

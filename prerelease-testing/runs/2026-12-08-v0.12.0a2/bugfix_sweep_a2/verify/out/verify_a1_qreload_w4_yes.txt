@@ -1,0 +1,20 @@
+run 0: start token=4e29ec96ae54 {'ticks': '0', 'n': '2', 'pid': '17456'}
+run 0: reload 1 at 1796699396.236: token=4e29ec96ae54 {'ticks': '136', 'n': '2', 'pid': '17456'}
+run 0: reload 2 at 1796699399.344: token=4e29ec96ae54 {'ticks': '136', 'n': '2', 'pid': '17456'}
+run 1: start token=ded970237b36 {'ticks': '0', 'n': '2', 'pid': '17458'}
+run 1: reload 1 at 1796699406.870: token=ded970237b36 {'ticks': '134', 'n': '2', 'pid': '17458'}
+run 1: reload 2 at 1796699409.950: token=ded970237b36 {'ticks': '135', 'n': '2', 'pid': '17456'}
+run 2: start token=7ef953dd886e {'ticks': '0', 'n': '2', 'pid': '17454'}
+run 2: reload 1 at 1796699417.536: token=7ef953dd886e {'ticks': '134', 'n': '2', 'pid': '17454'}
+run 2: reload 2 at 1796699420.617: token=7ef953dd886e {'ticks': '134', 'n': '2', 'pid': '17458'}
+run 3: start token=e0d0445b6fbc {'ticks': '0', 'n': '2', 'pid': '17454'}
+run 3: reload 1 at 1796699428.168: token=e0d0445b6fbc {'ticks': '133', 'n': '2', 'pid': '17458'}
+run 3: reload 2 at 1796699431.276: token=211fa77692a5 {'ticks': '0', 'n': '0', 'pid': '17452'}
+run 4: start token=78e9fb928c95 {'ticks': '0', 'n': '2', 'pid': '17454'}
+run 4: reload 1 at 1796699438.637: token=78e9fb928c95 {'ticks': '134', 'n': '2', 'pid': '17458'}
+run 4: reload 2 at 1796699441.719: token=78e9fb928c95 {'ticks': '135', 'n': '2', 'pid': '17456'}
+run 5: start token=beff92f9bac3 {'ticks': '0', 'n': '2', 'pid': '17456'}
+run 5: reload 1 at 1796699449.284: token=beff92f9bac3 {'ticks': '133', 'n': '2', 'pid': '17456'}
+run 5: reload 2 at 1796699452.368: token=beff92f9bac3 {'ticks': '134', 'n': '2', 'pid': '17458'}
+SUMMARY [{"run": 0, "token_changed_on_reload": [], "new_token_frames": 1}, {"run": 1, "token_changed_on_reload": [], "new_token_frames": 1}, {"run": 2, "token_changed_on_reload": [], "new_token_frames": 1}, {"run": 3, "token_changed_on_reload": [2], "new_token_frames": 2}, {"run": 4, "token_changed_on_reload": [], "new_token_frames": 1}, {"run": 5, "token_changed_on_reload": [], "new_token_frames": 1}]
+RUNS_WITH_CHANGE 1 of 6

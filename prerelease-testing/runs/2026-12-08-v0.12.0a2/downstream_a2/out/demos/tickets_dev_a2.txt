@@ -1,0 +1,59 @@
+[GUARD] driver=/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/driver/bin/python server venv=downstream_a2-entdemo-new versions=0.12.0a2 0.9.15
+[NOTE] guard: 0.12.0a2 0.9.15
+[PASS] seed: 4 tickets listed, Open 4 / Total 4: {'titles': ['Printer offline', 'Email signature broken', 'VPN slow from home', "Laptop won't boot"], 'open': 'Open: 4', 'total': 'Total: 4'}
+[PASS] create form: new ticket appears first (created_at desc), Total 5: ['Monitor flickers', 'Printer offline', 'Email signature broken', 'VPN slow from home', "Laptop won't boot"]
+[PASS] search: Apply redirects with ?q=VPN and lists 1 ticket: {'url': 'http://localhost:3609/?page=1&page_size=20&sort_by=created_at&sort_dir=desc&q=VPN', 'titles': ['VPN slow from home']}
+[PASS] search: reload keeps the filter from the URL (on_load reads query params): ['VPN slow from home']
+[PASS] reset filters: back to 5 tickets and clean URL params: {'url': 'http://localhost:3609/?page=1&page_size=20&sort_by=created_at&sort_dir=desc', 'n': 5}
+[PASS] sort: Title header sorts ascending: ['Email signature broken', "Laptop won't boot", 'Monitor flickers', 'Printer offline', 'VPN slow from home']
+[PASS] sort: second click sorts descending: ['VPN slow from home', 'Printer offline', 'Monitor flickers', "Laptop won't boot", 'Email signature broken']
+[PASS] row action: close button -> status badge 'closed', Open count 4: {'row': 'Printer offline\n\n\tmedium\tclosed\t\n\ncarol\n\n\t\nStart\nClose\n⋯', 'open': 'Open: 4'}
+[PASS] filter: priority=high select -> only high tickets: ["Laptop won't boot"]
+[PASS] paging: Prev/Next disabled on single page: 
+[PASS] detail: on_load fills the edit form from the DB: Email signature broken
+[PASS] detail: save + back shows the edited title in the list: ['Monitor flickers', 'Printer offline', 'Email signature fixed?', 'VPN slow from home', "Laptop won't boot"]
+[PASS] detail: unknown ticket_id shows the error callout: Ticket detail
+
+Review and edit a ticket.
+
+Back to tickets
+
+Ticket ID: does-not-exist
+
+Ticket not found.
+[PASS] row menu: Delete removes the ticket: ['Printer offline', 'Email signature fixed?', 'VPN slow from home', "Laptop won't boot"]
+[PASS] second context: same 4 tickets from the shared DB: ['Printer offline', 'Email signature fixed?', 'VPN slow from home', "Laptop won't boot"]
+[PASS] HTTP API: create_ticket returns 200: 200
+[PASS] HTTP API: browser sees the ticket created over HTTP after reload: ['Created over HTTP', 'Printer offline', 'Email signature fixed?', 'VPN slow from home', "Laptop won't boot"]
+[PASS] Clear all empties the table: []
+{
+ "checks_failed": [],
+ "n_checks": 18,
+ "console_total": 30,
+ "console_benign": 24,
+ "console_errors": 0,
+ "console_warnings": 0,
+ "page_errors": 0,
+ "failed_requests": 0,
+ "http_errors": 0
+}
+token                                         200 '{"access_token": "oCSbrFrMmTqU_YeJqVbQXk_FDvR-2M4blSas32qkVws", "token_type": "Bearer", "expires_in": 3600, "session": "anonymous"}'
+api-catalog                                   200 '{"linkset": [{"anchor": "http://localhost:8609/", "service-desc": [{"href": "http://localhost:8609/_reflex/events/openapi.yaml", "type": "application/vnd.oai.openapi"}]}]}'
+openapi.yaml                                  200 'components:\n  responses:\n    RateLimited:\n      description: Rate limit exceeded for this session token; retry after the `Retry-After`\n        header.\n    StreamedDelta:\n      content:\n        application/x-ndjson:\n          schema:\n            type: object\n  '
+retrieve_state (no token)                     401 '{"error": "Unauthorized: Provide an app-issued token as `Authorization: Bearer <token>`. Obtain an anonymous session token from `POST /_reflex/auth/token`, or an authenticated one through the app\'s OAuth flow (when available)."}'
+retrieve_state                                200 '{"reflex___state____state": {"is_hydrated": false, "rx_router_headers": {"host": "", "origin": "", "upgrade": "", "connection": "", "pragma": "", "cache_control": "", "user_agent": "", "sec_websocket_version": "", "sec_websocket_key": "", "sec_websocket_extens'
+create_ticket                                 200 '{"reflex___state____state": {"rx_router_page": {"host": "", "path": "/_reflex/event/tickets___tickets____ticket_state/create_ticket", "raw_path": "/_reflex/event/tickets___tickets____ticket_state/create_ticket", "full_path": "/_reflex/event/tickets___tickets__'
+create_ticket (no token)                      401 '{"error": "Unauthorized: Provide an app-issued token as `Authorization: Bearer <token>`. Obtain an anonymous session token from `POST /_reflex/auth/token`, or an authenticated one through the app\'s OAuth flow (when available)."}'
+create_ticket (bad token)                     401 '{"error": "Unauthorized: Provide an app-issued token as `Authorization: Bearer <token>`. Obtain an anonymous session token from `POST /_reflex/auth/token`, or an authenticated one through the app\'s OAuth flow (when available)."}'
+create_ticket (missing title)                 200 '{"reflex___state____state": {"rx_router_headers": {"host": "localhost:8609", "origin": "", "upgrade": "", "connection": "keep-alive", "pragma": "", "cache_control": "", "user_agent": "python-httpx/0.29.0", "sec_websocket_version": "", "sec_websocket_key": "", '
+create_ticket (title wrong type)              200 '{"reflex___state____state": {"rx_router_headers": {"host": "localhost:8609", "origin": "", "upgrade": "", "connection": "keep-alive", "pragma": "", "cache_control": "", "user_agent": "python-httpx/0.29.0", "sec_websocket_version": "", "sec_websocket_key": "", '
+create_ticket (unknown arg)                   200 '{"error": "Error processing event: Event handler create_ticket received extra argument bogus.. Check server logs for more details."}'
+create_ticket (non-JSON body)                 500 'Internal Server Error'
+retrieve_state after create                   200 '{"reflex___state____state": {"is_hydrated": false, "rx_router_headers": {"host": "localhost:8609", "origin": "", "upgrade": "", "connection": "keep-alive", "pragma": "", "cache_control": "", "user_agent": "python-httpx/0.29.0", "sec_websocket_version": "", "se'
+tickets in token1 state: ['API ticket']
+set_status closed                             200 '{"reflex___state____state": {"rx_router_route_id": "/_reflex/event/tickets___tickets____ticket_state/set_status", "rx_router_headers": {"host": "localhost:8609", "origin": "", "upgrade": "", "connection": "keep-alive", "pragma": "", "cache_control": "", "user_'
+set_status invalid                            200 '{"reflex___state____state": {"rx_router_headers": {"host": "localhost:8609", "origin": "", "upgrade": "", "connection": "keep-alive", "pragma": "", "cache_control": "", "user_agent": "python-httpx/0.29.0", "sec_websocket_version": "", "sec_websocket_key": "", '
+unknown handler                               404 'Not Found'
+private helper _reload_from_db                404 'Not Found'
+GET on POST endpoint                          405 'Method Not Allowed'
+retrieve_state token2                         200 '{"reflex___state____state": {"is_hydrated": false, "rx_router_headers": {"host": "", "origin": "", "upgrade": "", "connection": "", "pragma": "", "cache_control": "", "user_agent": "", "sec_websocket_version": "", "sec_websocket_key": "", "sec_websocket_extens'

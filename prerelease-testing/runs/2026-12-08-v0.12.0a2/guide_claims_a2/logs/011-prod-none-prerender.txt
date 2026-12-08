@@ -1,0 +1,11 @@
+# 0.11.0 (guide_claims_a2-prev), gplot with /none page, `reflex run --env prod --frontend-port 3707 --backend-port 3707` (log excerpt, first run, later overwritten)
+Prerender (html): /mapbox-ns -> build/client/mapbox-ns/index.html
+Prerender (html): /mapbox -> build/client/mapbox/index.html
+TypeError: Invalid value used as weak map key
+    at WeakMap.set (<anonymous>)
+    at file:///.../gplot-prev/.web/node_modules/mergician/dist/mergician.esm.js:289:20
+    at Array.reduce (<anonymous>)
+    at _mergician (...)
+[Error: Unexpected Server Error]
+Error: Prerender: Request failed for /none/: Prerender (html): Received a 500 status code from `entry.server.tsx` while prerendering the `/none/` path.
+error: script "export" exited with code 1

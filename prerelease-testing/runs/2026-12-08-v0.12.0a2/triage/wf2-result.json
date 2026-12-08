@@ -1,0 +1,708 @@
+{
+  "summary": "Exercise 0.12 upgrade-guide claims and never-run changelog bug fixes on 0.12.0a2 in a browser, then adversarially verify",
+  "agentCount": 4,
+  "logs": [
+    "bugfix_sweep_a2: 1 issue(s), 0 fixed claim(s) to verify",
+    "guide_claims_a2: 7 issue(s), 0 fixed claim(s) to verify"
+  ],
+  "result": [
+    {
+      "cluster": "guide_claims_a2",
+      "summary": "Built the upgrade guide's behavior claims (PR #8125 @ 51c853c14) into two apps. guideapp covers var ops, backend vars, og:image, data_table, event args and forms, background tasks and @rx.dynamic. gplot covers Plotly.js 4. Both ran in Chromium on 0.12.0a2 and 0.11.0, dev and prod. A stock-pip a2 venv covered HTTPX2, and a 0.11 to a2 upgrade in place covered plotly. Every behavior claim holds as written, including each quoted error text. No a2 regression was found. One pre-existing functional bug: in prod, rx.plotly on_relayout never reaches the backend (dev works; 0.11 prod is the same). Six low items are mostly wording corrections for the guide: the backend-var truth-test claim, the mixin error's fix, title() for ǆ and ß, on_relayout data, the StateProxy sentences, and the 0.11 data-urlcode name. The None-figure plotly case also still warns at compile.",
+      "tests": [
+        {
+          "name": "1a % follows Python (#7638)",
+          "status": "pass",
+          "details": "a2 dev+prod: 7 int + 5 float pairs (negative divisor, floats, -1 % 1e9), literal and state-held via event, all equal Python (-7%3=2, 7.5%-2=-0.5). 0.11: JS remainder (-1, 1.5)."
+        },
+        {
+          "name": "1b list ordering comparisons (#7656)",
+          "status": "pass",
+          "details": "a2: int, nested, str and mixed-length lists, literal and state, all 4 operators equal Python ([1,10,0]>=[1,9,0] true, [2]<[10] true). 0.11: comma-joined string compare (false)."
+        },
+        {
+          "name": "1c title()/capitalize() (#8041/#8071)",
+          "status": "anomaly",
+          "details": "jean-luc→Jean-Luc, o'neil's dog→O'Neil'S Dog, 1st place→1St Place, ΣΑΣ.capitalize()→Σας, '' all equal Python; capitalize ǆemal→ǅemal and ßa x→Ssa x (0.11: Ǆemal, SSa x). title() still gives Ǆemal and SSa X (Python ǅemal, Ssa X) on a2 AND 0.11 (issue 3)."
+        },
+        {
+          "name": "1d string methods on Optional[str] None (#7902)",
+          "status": "pass",
+          "details": "a2: lower/upper/strip/title/split/contains/startswith/replace on None give ''/false and the page renders; length() 0, reversed() '', [0] ''. + renders 'null!' and the f-string '[null]', exactly as the guide says. 0.11: the whole page shows 'TypeError: Cannot read properties of null (reading 'toLowerCase')'."
+        },
+        {
+          "name": "1e data-*/aria-* underscores (#8056)",
+          "status": "pass",
+          "details": "a2 DOM data-url_code, aria-my_label; the CSS [data-url_code] rule applies and the camelCase selector no longer matches. 0.11 DOM data-urlcode (lower-cased) plus a React 'does not recognize data-urlCode' console error (issue 6 is wording only)."
+        },
+        {
+          "name": "1f StringVar.split() with no argument",
+          "status": "anomaly",
+          "details": "Both versions split into characters (' | |H|e|...'); Python str.split() splits on whitespace runs (Hello|World). Pre-existing; not claimed by the guide."
+        },
+        {
+          "name": "2 backend vars raise BackendVarFormatError at build (#7908)",
+          "status": "pass",
+          "details": "a2 reflex compile rc=1 for compare, truth, python truth, child, href, handler arg, on_load (raised from add_page) and meta, each with the exact text 'Backend var 'BackState._secret' exists only on the server ... use repr().' The mixin case gives a different message (issue 2). 0.11: compare builds and always shows 'No match'; the python truth test always shows 'Truthy'; on_load builds then logs 'ValueError: Unexpected event type' per load; rx.cond(State._secret) already raised the same error on 0.11."
+        },
+        {
+          "name": "2b the guide's three fixes",
+          "status": "pass",
+          "details": "Regular var → Match; _secret.default_value() → x and Match in rx.cond; ClassVar → shared-const; mixin var read through the including state → 5. a2 dev+prod."
+        },
+        {
+          "name": "3 og:image (#8006)",
+          "status": "pass",
+          "details": "a2 prod prerendered HTML: / has no og:image; /og-abs/ has og:image https://example.com/og.png; 404 has none. 0.11 DOM: og:image=favicon.ico. DefaultPage.IMAGE == '' and Page404.IMAGE is missing on a2 and a1."
+        },
+        {
+          "name": "4a Plotly.js 4 figures dev+prod",
+          "status": "pass",
+          "details": "scatter, bar, heatmap, pie, 3D surface and a state figure replaced by an event render in a2 dev and prod. window.Plotly.version is 4.3.0 and node_modules/plotly.js is 4.3.0 (0.11: 3.7.0)."
+        },
+        {
+          "name": "4b Mapbox figure via rx.plotly / rx.plotly.mapbox",
+          "status": "pass",
+          "details": "Renders as scattermap on a MapLibre canvas with layout.map. Browser warning, once: 'Plotly.js 4 removed Mapbox traces and layout.mapbox. Reflex renames them to ... Use the MapLibre names in the figure instead.' rx.plotly.mapbox compile notice: 'rx.plotly.mapbox has been deprecated in version 0.12.0 ... (gplot/gplot.py:109)'. The sandbox blocks OSM tiles: markers and attribution only."
+        },
+        {
+          "name": "4c rx.plotly.map + guide migration",
+          "status": "pass",
+          "details": "Scattermap with layout.map via rx.plotly.map renders without a warning; the migration advice works as written."
+        },
+        {
+          "name": "4d on_relayout data keys",
+          "status": "anomaly",
+          "details": "Dev, through a subclass with passthrough_event_spec: map._derived, map.bearing, map.center, map.pitch, map.zoom (0.11: mapbox.*). The stock on_relayout passes no data (issue 4). In prod, no on_relayout reaches the backend on a2 or 0.11 (issue 1)."
+        },
+        {
+          "name": "4e None figure with layout/template",
+          "status": "pass",
+          "details": "a2 dev+prod: an empty plot titled 'layout set', then the figure after the event. 0.11 prod build fails prerendering the page: 'TypeError: Invalid value used as weak map key'. Both versions still warn 'Passing None to a Var that is not explicitly marked as Optional' (issue 7)."
+        },
+        {
+          "name": "4f upgrade in place 0.11 → a2 (same venv and .web)",
+          "status": "pass",
+          "details": "0.11 dev (Plotly 3.7.0, mapbox canvas). Then uv pip install --prerelease=allow reflex==0.12.0a2 (uv refuses -U without the flag: a uv rule, not a reflex one). Restart: plotly.js 4.3.0, all pages render, Mapbox renamed with the warning, relayout keys map.*."
+        },
+        {
+          "name": "5 rx.data_table theming (#8098)",
+          "status": "pass",
+          "details": "a2 under prefers-color-scheme dark: tables dark (td rgb(24,25,27)); 0.11 stays white. class_name, height=180px and style land on the wrapper div. '.my-table td.gridjs-td' does not override; '.my-table2 .gridjs-table td.gridjs-td' and style {'& td.gridjs-td'} do. Side notes: a nested rx.theme(appearance='dark') renders no appearance (prop removed), and the id prop lands nowhere (both versions)."
+        },
+        {
+          "name": "6a event lambdas (#7961)",
+          "status": "pass",
+          "details": "a2: lambda *args gets key and info; lambda key, **kwargs works. A keyword-only parameter fails the build with EventFnArgMismatchError '... Give 'info' a default value, or move it before the `*` ...'. 0.11: *args gets only the key (backend 'rec_all() missing 1 required positional argument: info'); **kwargs fails the build with 'takes 1 positional argument but 2 were given'."
+        },
+        {
+          "name": "6b set/frozenset/tuple args, rx.match sets (#7890)",
+          "status": "pass",
+          "details": "a2: set {'a','b'}, frozenset {1,3}, tuple (1,2,2), ('x',7); rx.match set cases match by elements. 0.11: lists and no-match."
+        },
+        {
+          "name": "6c forms (#7540)",
+          "status": "pass",
+          "details": "Checkbox/switch submit 'on' or nothing; TypedDict bool gives True/False; slider range[] → ['20','80'] for dict and unannotated handlers (0.11: '80'); FormData last '80', getlist ['20','80']. Compile warning 'The form control with id 'email' has no `name`...' (dev+prod, deduped per id). React 'Checkbox uncontrolled to controlled' warnings appear on both versions."
+        },
+        {
+          "name": "7a guide background-task sample verbatim",
+          "status": "pass",
+          "details": "a2: items unchanged; log 'ImmutableStateError: State is read-only outside of the event that holds its lock. Use `async with self` to modify state.' 0.11: items b,b. self.items += outside the lock: a2 raises with the backend unchanged; 0.11 raises after changing the backend to ['c']."
+        },
+        {
+          "name": "7b StateProxy imports, rx.get_state, super() override",
+          "status": "pass",
+          "details": "Importing the three names fails on a2 and a1 (ImportError naming reflex_base.state.proxy). rx.get_state result: read-only outside, writable in async with (0.11: ReadOnlyStateProxy, NotImplementedError both times). await super().bump() in a bg override (mixin and parent) works, n=11 (0.11: ImmutableStateError, n=10). Wording issue 5."
+        },
+        {
+          "name": "8 HTTPX2 in a stock pip venv (#7970)",
+          "status": "pass",
+          "details": "pip install reflex==0.12.0a2: import httpx/certifi/httpcore/sniffio → ModuleNotFoundError. import httpx2 as httpx has the common names. GET https://pypi.org through the proxy → 200 with SSL_CERT_FILE unset (OS store) and with the proxy bundle; SSL_CERT_FILE=/nonexistent → FileNotFoundError."
+        },
+        {
+          "name": "9 @rx.dynamic deprecation (#8079)",
+          "status": "pass",
+          "details": "'DeprecationWarning: @rx.dynamic has been deprecated. It will be completely removed in 1.0. (guideapp/guideapp.py:509)'. Line 509 is the decorator line. The notice names no version, unlike rx.plotly.mapbox's."
+        },
+        {
+          "name": "app_name shadowing stdlib",
+          "status": "anomaly",
+          "details": "An app named 'gc' fails reflex run with 'ModuleNotFoundError: No module named 'gc.gc'; 'gc' is not a package' and no hint. User error, pre-existing behavior; renamed to guideapp."
+        }
+      ],
+      "issues": [
+        {
+          "title": "rx.plotly on_relayout never reaches the backend in a prod build (dev works)",
+          "severity": "medium",
+          "regression": "no",
+          "since": "pre-existing",
+          "repro": "SB=/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa; W=$SB/a2/apps/guide_claims_a2; D=/home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/guide_claims_a2. Copy $D/gplot to $W/gplot-new (tar, no .web). Run: REFLEX_API_URL=http://localhost:3705 REFLEX_SECRET_KEY=qa-<64 hex> $SB/bin/srv_start.sh $SB/a2/envs/guide_claims_a2-new $W/gplot-new $W/logs/gp-new-prod.log http://localhost:3705/ -- run --env prod --frontend-port 3705 --backend-port 3705. Then NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1 $SB/a2/envs/driver/bin/python -I $D/probe_relayout.py http://localhost:3705 /map p-map, and drive_gplot.py http://localhost:3705 out.json. Wheel and drag on the map: plotly_relayout fires with map.* keys, but #relayout-keys stays empty and #relayout-plain (rx.plotly.mapbox with a no-arg handler) stays 0. The same app in dev (--frontend-port 3704 --backend-port 8704) gets map.* keys and counts 2-3. 0.11.0 (guide_claims_a2-prev, GP_NONONE=1) behaves the same: prod count 0, dev count 2.",
+          "evidence": "$D/logs/a2-prod-relayout-probe.txt: 'zoom after [1.50, [[map.center, map.zoom, ...] x2]]', 'relayout-keys <empty>'. $D/out/plot/new-dev.json vs new-prod.json and new-prod2.json (relayout_keys null, relayout_plain 0); prev-prod.json (0) vs upg-before.json (0.11 dev, 2). Only map figures were tested; a button on the same prod page updates state."
+        },
+        {
+          "title": "Guide 'Backend vars in the UI': truth-test claim wrong for rx.cond(State._secret); mixin error names a different fix",
+          "severity": "low",
+          "regression": "no",
+          "since": "a1",
+          "repro": "Guide line: 'That includes comparing it with a value or truth-testing it, which on 0.11 gave a plain False or True, so rx.cond always took the same branch'. Also: '...and so does a var read from a mixin state ... The error names the var and the fix: a regular state var ..., State._secret.default_value() ..., or ClassVar[...]'. Run $D/run_bad.sh guide_claims_a2-new and GC_KW=0 $D/run_bad.sh guide_claims_a2-prev (logs in $W/out/bad-<venv>/<case>.log; trimmed copies in $D/out/bad-new and $D/out/bad-prev). For 0.11 runtime: GC_KW=0 GC_BAD=compare,pytruth,onload srv_start.sh guide_claims_a2-prev guideapp-prev ports 3702/8702, then drive_bad.py http://localhost:3702 compare,pytruth,onload. Correction: 'That includes comparing it with a value, which on 0.11 gave a plain False, and a Python truth test such as `x if State._secret else y`, which on 0.11 was always true, so the page always showed the same branch.' Replace the mixin clause with: 'A var read from a mixin state instead of a state that includes the mixin raises it too, with an error that says to read it through that state.'",
+          "evidence": "0.11.0 truth.log: 'reflex_base.utils.exceptions.BackendVarFormatError: Backend var 'BackState._secret' exists only on the server ...' (identical to a2; 0.11 CHANGELOG #7651). 0.11 runtime: compare → 'No match', pytruth → 'Truthy', on_load → 'ValueError: Unexpected event type, <class 'reflex_base.vars.base.Field'>.' per load. a2 mixin.log: 'Var 'CountMixin.mcount' is declared on a mixin state, which has no frontend vars. Access it through a state that includes the mixin instead. To print or log the field itself in server code, use repr().'"
+        },
+        {
+          "title": "StringVar.title() differs from Python for ǆ/ß while capitalize() now matches; guide's 'follow Python' framing omits it",
+          "severity": "low",
+          "regression": "no",
+          "since": "pre-existing",
+          "repro": "Copy $D/guideapp and run it on guide_claims_a2-new (dev 3700/8700 or prod 3701). Run drive_guideapp.py http://localhost:3700 out.json varops. Literal and state-held: rx.Var.create('ǆemal').title() renders 'Ǆemal' (Python 'ǅemal'); 'ßa x'.title() renders 'SSa X' (Python 'Ssa X'). capitalize() gives 'ǅemal' and 'Ssa x' = Python. 0.11 gives the same title() output. Guide correction: add to the title bullet 'except characters whose title case differs from their upper case, such as ǆ or ß, which title() upper-cases'. Alternatively, make title() use the same titlecase mapping capitalize() now uses.",
+          "evidence": "$D/out/new-dev.json pages.varops.mismatches: \"lit 'ǆemal'.title: browser 'Ǆemal' python 'ǅemal'\", \"lit 'ßa x'.title: browser 'SSa X' python 'Ssa X'\" (also state-held; prod identical). The a2 StringVar.title docstring admits the ß case."
+        },
+        {
+          "title": "Guide/changelog 'on_relayout data uses map.* keys': the stock rx.plotly on_relayout gives a handler no data",
+          "severity": "low",
+          "regression": "no",
+          "since": "pre-existing",
+          "repro": "Packages reflex_components_plotly/plotly.py (0.10.0 and 0.11.0a1) declare on_relayout: EventHandler[no_args_event_spec]. In $D/gplot, /mapbox-ns uses the stock trigger: the handler only counts calls. The keys were observable only through RelayoutPlotly/RelayoutMap subclasses that redeclare on_relayout: rx.EventHandler[rx.event.passthrough_event_spec(dict[str, Any])], which give map.* keys on a2 and mapbox.* on 0.11 in dev. Correction for the guide and plotly.md: 'JavaScript that reads plotly_relayout, or a component that passes its data to Python, now gets map.* keys such as map.center and map.zoom.'",
+          "evidence": "$D/out/plot/new-dev.json: /mapbox relayout_keys 'map._derived,map.bearing,map.center,map.pitch,map.zoom' (subclass); /mapbox-ns relayout_plain '3' (stock trigger, no data). 0.11 dev (upg-before.json): 'mapbox._derived,...'."
+        },
+        {
+          "title": "Guide 'State locks in background tasks': 'its other names still import' and 'isinstance(self, StateProxy) ... is always false' are inaccurate",
+          "severity": "low",
+          "regression": "no",
+          "since": "a1",
+          "repro": "Run $SB/a2/envs/guide_claims_a2-new/bin/python -I $D/py/probe_imports.py, and the same on guide_claims_a2-prev and ctrl-0.12.0a1. The 0.11.0 reflex.istate.proxy also exported BaseStateToken, Event, EventContext, Field, MethodType and Sequence; none of them import from there on a1/a2. StateProxy is exported by nothing (reflex, reflex.state, reflex_base.state.proxy), so an isinstance check is never reached: the import fails first. Correction: 'Code that imports them fails with ImportError; remove the import, and with it an isinstance(self, StateProxy) check used to tell a background task from a handler: nothing replaces it.'",
+          "evidence": "a2: \"from reflex.istate.proxy import StateProxy: ImportError: cannot import name 'StateProxy' from 'reflex_base.state.proxy'\". Public names a2: [..., 'ImmutableStateError', 'MutableProxy', ...] vs 0.11: [..., 'BaseStateToken', 'Event', 'EventContext', 'Field', 'ImmutableMutableProxy', 'MethodType', 'ReadOnlyStateProxy', 'Sequence', 'StateProxy', ...]."
+        },
+        {
+          "title": "Guide 'data-* and aria-*': 0.11 rendered data-urlcode in the DOM, not data-urlCode",
+          "severity": "low",
+          "regression": "no",
+          "since": "a1",
+          "repro": "Run $D/guideapp /varops on 0.11 dev (guide_claims_a2-prev, GC_KW=0, ports 3702/8702) with drive_guideapp.py ... varops. The element with custom_attrs={'data-url_code': 'en'} has DOM attribute 'data-urlcode' (dataset key 'urlcode'). React logs 'React does not recognize the data-urlCode prop ... spell it as lowercase data-urlcode'. On a2 it is 'data-url_code'. The CSS advice holds: [data-urlCode=\"en\"] matched on 0.11 and does not on a2. Correction: 'where it rendered data-urlcode'.",
+          "evidence": "$D/out/prev-dev.json varops.dattr ['aria-mylabel=lbl','data-plain=p','data-urlcode=en',...]; a2 $D/out/new-dev.json ['aria-my_label=lbl','data-plain=p','data-url_code=en',...]; dattr_css outline solid (0.11) vs none (a2)."
+        },
+        {
+          "title": "rx.plotly(data=<Figure | None state var>) still warns 'Passing None to a Var that is not explicitly marked as Optional' after the None-figure fix",
+          "severity": "low",
+          "regression": "no",
+          "since": "pre-existing",
+          "repro": "$D/gplot/gplot/gplot.py page /none: PState.fig_none: go.Figure | None = None; rx.plotly(data=PState.fig_none, layout={...}). Run reflex compile with guide_claims_a2-new, then with guide_claims_a2-prev. The plotly 0.11.0a1 changelog says the None-figure page crash is fixed, and the page does render on a2. 0.11 prod cannot even prerender it.",
+          "evidence": "a2 and 0.11 compile: 'Warning: Passing None to a Var that is not explicitly marked as Optional (| None) is deprecated. Passed reflex___state____state__gplot___gplot___p_state.fig_none_rx_state_ of type plotly.graph_objs._figure.Figure | None to <class 'plotly.graph_objs._figure.Figure'>.' 0.11 prod: $D/logs/011-prod-none-prerender.txt ('TypeError: Invalid value used as weak map key', 'Prerender: Request failed for /none/')."
+        }
+      ],
+      "reverified": [],
+      "artifacts_dir": "/home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/guide_claims_a2/",
+      "not_covered": "- a1 (ctrl-0.12.0a1) was not run in the browser. Every a2 deviation also reproduced on 0.11.0 (since=pre-existing), and the docs items do not depend on the version; a1 was used only for the import and constant probe.\n- The sandbox proxy blocks OSM tiles, so maps render markers and attribution only. Not exercised: mapbox:// styles, buttons, sliders and templates with Mapbox paths, MathJax and Chart Studio removals.\n- on_relayout in prod was tested on map figures only, not cartesian zoom.\n- The app-level rx.App(theme=rx.theme(appearance='dark')) was not run. Dark mode was tested via prefers-color-scheme (color mode 'system'); a nested rx.theme drops appearance.\n- 0.11 prod of guideapp was not run separately (a2 dev == a2 prod for every guideapp value, and 0.11 dev covered the baseline).\n- Only Chromium was available. WebKit would add Safari attribute and cookie behavior, Firefox its MapLibre/WebGL path.",
+      "verification": {
+        "verdicts": [
+          {
+            "index": 0,
+            "title": "rx.plotly on_relayout never reaches the backend in a prod build (dev works)",
+            "verdict": "reclassified",
+            "regression": "no",
+            "severity": "low",
+            "notes": "Reproduced on a2 prod (port 4020) only when the map's tiles fail. The sandbox proxy refuses tile.openstreetmap.org. With blocked tiles, /map and /mapbox-ns showed 0 react-plotly plotly_relayout listeners on the graph div, so the state stayed '' / 0. Re-rendering the plot (a state-bound title changed to 't0+') did not attach the handler either. On the SAME prod server, on_relayout reached the backend every time when no tile failed. /scatter-rl: the stock trigger counted 2 and the data subclass got xaxis.range[0..1] and yaxis.range[0..1]. /map-white (white-bg style, needs no network) got map._derived,map.bearing,map.center,map.pitch,map.zoom. With Playwright serving a local PNG for tile.openstreetmap.org (VP_FAKE_TILES=1), the reporter's own pages worked in prod: /map and /mapbox gave map.* keys and /mapbox-ns counted 3. A control run in the same session without fake tiles counted 0. In a2 dev with blocked tiles there were 2 listeners and map.* keys, although the log also shows 'Error: Map error.'. Cause: in prod, a map whose first render sees any failed tile (offline, firewall, rate limit, a 404 tile) silently loses ALL its plotly event handlers: on_relayout, on_click, on_hover and the rest. This comes from upstream plotly.js and react-plotly.js and is not a Reflex defect. It is pre-existing: the reporter's 0.11 prod run shows the same, and the logic is the same. Evidence: verify/a2-prod-vprobe.txt, verify/a2-prod-vprobe-faketiles.txt, verify/a2-dev-vprobe.txt.",
+            "root_cause_guess": "plotly.js 4.3.0's map subplot rejects the Plotly.react promise on the first error/tile.error/source.error event (rejectOnError, .web/node_modules/plotly.js/dist/plotly.js:203375-203383, message 'Map error.'). react-plotly.js 4.1.0 runPlotlyReact calls syncEventHandlers() only in the .then after Plotly.react; its .catch only calls onError (.web/node_modules/react-plotly.js/dist/chunk-WUFMRSJ6.mjs:151-175). So no on_* handler is ever attached. Reflex only pins these libraries: packages/reflex-components-plotly/src/reflex_components_plotly/plotly.py:129,131 at v0.12.0a2. Dev differs by timing (StrictMode remount)."
+          },
+          {
+            "index": 1,
+            "title": "Guide 'Backend vars in the UI': truth-test claim wrong for rx.cond(State._secret); mixin error names a different fix",
+            "verdict": "confirmed",
+            "regression": "no",
+            "severity": "low",
+            "notes": "verify/py/vbackvars.py, run on 0.11.0, a1 and a2 (component creation + render, no server). On 0.11.0, bool(State._secret) is True because it is a Field. State._secret == 'x' is False. rx.cond(State._secret == 'x', ...) builds with cond_state false. A Python truth test (rx.text if State._secret else ...) builds the Truthy branch. But rx.cond(State._secret, ...) ALREADY raised the identical BackendVarFormatError on 0.11.0. So 'truth-testing it, which on 0.11 gave a plain True, so rx.cond always took the same branch' is wrong for rx.cond and holds only for a Python truth test. On a2 and a1 every case raises BackendVarFormatError. The mixin cases (rx.text(CountMixin.mcount) and rx.cond(CountMixin.mcount == 5, ...)) raise the same exception class, but the message is 'Var 'CountMixin.mcount' is declared on a mixin state, which has no frontend vars. Access it through a state that includes the mixin instead. ...'. It does not give the regular var / default_value() / ClassVar fix the guide lists. Side note: on 0.11, rx.cond(CountMixin.mcount == 5, ...) built silently with cond_state false. The reporter's corrections are accurate. Present since a1 (a1 output identical to a2).",
+            "root_cause_guess": "Docs: guide (PR #8125 @51c853c14) lines 160 and 167. The mixin message branch is packages/reflex-base/src/reflex_base/vars/base.py:4715-4720 (v0.12.0a2); the backend-var message is at base.py:4708-4714."
+          },
+          {
+            "index": 2,
+            "title": "StringVar.title() differs from Python for ǆ/ß while capitalize() now matches; guide's 'follow Python' framing omits it",
+            "verdict": "confirmed",
+            "regression": "no",
+            "severity": "low",
+            "notes": "Confirmed from the code and with node. pyTitle starts a word with char.toUpperCase(), while pyCapitalize uses toTitlecase(). So 'ǆemal'.title() gives 'Ǆemal' (Python 'ǅemal'), 'ßa x'.title() gives 'SSa X' (Python 'Ssa X'), and also 'ﬁne art'.title() gives 'FIne Art' (Python 'Fine Art'). The reporter's a2 prod JSON shows the same 4 mismatches, literal and state-held. 0.11 (verify/vtitle.txt) differs for title AND capitalize on ǆ/ß/ǈ/ﬁ, so the title() deviation is pre-existing and capitalize() was fixed. The StringVar.title docstring states the ß behavior (reflex_base/vars/sequence.py:923-931), so it is a documented limitation that the guide and changelog bullet omit. The reporter's proposed guide text, or reusing toTitlecase in pyTitle, is accurate.",
+            "root_cause_guess": "packages/reflex-frontend/src/utils/state.js (reflex_base/.templates/web/utils/state.js:2730-2747 in the a2 wheel). Line 2737 'mapped = char.toUpperCase();' should use toTitlecase(char), as pyCapitalize (line 2716) does."
+          },
+          {
+            "index": 3,
+            "title": "Guide/changelog 'on_relayout data uses map.* keys': the stock rx.plotly on_relayout gives a handler no data",
+            "verdict": "confirmed",
+            "regression": "no",
+            "severity": "low",
+            "notes": "verify/py/vrelayout_spec.py on a2 and 0.11. rx.plotly(on_relayout=S.with_data) and on_relayout=lambda d: S.with_data(d) both fail with 'EventFnArgMismatchError: Event on_relayout only provides 0 arguments, but ... requires at least 1 arguments to be passed to the event handler.' A no-arg handler compiles to ReflexEvent(..., ({  })), which carries no data. So the plotly CHANGELOG.md:5 line, docs/library/graphing/other-charts/plotly.md:276 and the guide bullet describe Plotly's JS event data, which a Python handler on the stock trigger never sees. It is observable only through JS or a subclass that redeclares the trigger. The verifier's prod runs show map.* keys through the reporter's RelayoutPlotly/RelayoutMap subclasses. Pre-existing: the spec is the same on 0.11's plotly 0.10.0.",
+            "root_cause_guess": "packages/reflex-components-plotly/src/reflex_components_plotly/plotly.py:202 (v0.12.0a2): on_relayout: EventHandler[no_args_event_spec]. The docs should qualify the claim, or the trigger should pass the event data."
+          },
+          {
+            "index": 4,
+            "title": "Guide 'State locks in background tasks': 'its other names still import' and 'isinstance(self, StateProxy) ... is always false' are inaccurate",
+            "verdict": "narrowed",
+            "regression": "no",
+            "severity": "low",
+            "notes": "verify/py/vproxy_names.py on 0.11.0, a1 and a2. Every name 0.11's reflex.istate.proxy DEFINED, other than the three removed classes, still imports on a2: MutableProxy and serialize_mutable_proxy, plus ImmutableStateError. What no longer imports are the module's incidental re-exports (BaseStateToken, Event, EventContext, Field, MethodType, Sequence, asyncio, constants), which are not API. So 'its other names still import' is fine for real names, and that half of the claim is overstated. The isinstance half is confirmed wrong: 'from reflex.istate.proxy import StateProxy' raises ImportError ('cannot import name StateProxy from reflex_base.state.proxy') on a1 and a2, so the isinstance check is never reached. StateProxy is not in reflex, reflex.state or reflex_base.state.proxy either. Extra gap not in the report: 0.11 also exported ImmutableMutableProxy from reflex.state, and a1/a2 do not; the guide names only reflex.istate.proxy. Present since a1.",
+            "root_cause_guess": "Docs: guide (PR #8125 @51c853c14) line 67. reflex.istate.proxy now resolves to reflex_base/state/proxy.py, which no longer defines StateProxy, ReadOnlyStateProxy or ImmutableMutableProxy."
+          },
+          {
+            "index": 5,
+            "title": "Guide 'data-* and aria-*': 0.11 rendered data-urlcode in the DOM, not data-urlCode",
+            "verdict": "confirmed",
+            "regression": "no",
+            "severity": "low",
+            "notes": "verify/py/vdattr.py: 0.11 compiles '\"data-urlCode\":\"en\"' and '\"aria-myLabel\":\"lbl\"'; a2 compiles '\"data-url_code\":\"en\"' and '\"aria-my_label\":\"lbl\"'. verify/vdom_attr.py in Chromium: a camel-cased data-urlCode set by script (the React client path) and one parsed from markup (the prerendered HTML path) both become DOM attribute 'data-urlcode'. dataset is {\"urlcode\":\"en\"}, dataset.urlCode is undefined, and [data-urlCode=\"en\"] still matches (outline solid). This agrees with the reporter's 0.11 dev run (data-urlcode=en, aria-mylabel). So 0.11 'rendered' data-urlCode only in the compiled JSX; what scripts saw was data-urlcode. The guide's CSS advice holds, but a script that needs updating is one using data-urlcode / dataset.urlcode. The reporter's correction is accurate.",
+            "root_cause_guess": "Docs: guide (PR #8125 @51c853c14) line 177, describing the #8056 change. 0.11 camel-cased the attribute key, and the HTML DOM lower-cases attribute names."
+          },
+          {
+            "index": 6,
+            "title": "rx.plotly(data=<Figure | None state var>) still warns 'Passing None to a Var that is not explicitly marked as Optional' after the None-figure fix",
+            "verdict": "confirmed",
+            "regression": "no",
+            "severity": "low",
+            "notes": "verify/py/vnonefig.py on a2 and 0.11: rx.plotly(data=PS.fig_none, layout=...) with fig_none: go.Figure | None logs 'Passing None to a Var that is not explicitly marked as Optional (| None) is deprecated. Passed ...fig_none... of type plotly.graph_objs._figure.Figure | None to <class plotly.graph_objs._figure.Figure>.' The same line is in the verifier's a2 prod run log (logs/gp-new-prod.log). The plotly CHANGELOG (line 17) advertises the None-figure page-crash fix, and the a2 page renders. But the prop is still typed non-Optional, so a supported pattern gets a 'deprecated' warning that implies a future error. Pre-existing; the 0.11 prod prerender crash was not re-run.",
+            "root_cause_guess": "packages/reflex-components-plotly/src/reflex_components_plotly/plotly.py:137 (v0.12.0a2) declares data: Var[Figure] rather than Var[Figure | None], while _render handles None. The warning is emitted by satisfies_type_hint in packages/reflex-base/src/reflex_base/components/component.py:594."
+          }
+        ],
+        "fixed_checks": []
+      }
+    },
+    {
+      "cluster": "bugfix_sweep_a2",
+      "summary": "Checked 49 of the 59 bug-fix and performance entries of the 0.12 train on reflex 0.12.0a2, using PyPI installs only. The checks used a python-level probe, a CLI app (exports, assets, exception handlers, loglevel, rename), a six-page probe app driven in Chromium in dev and in prod with Redis and 4 granian workers, and a header-injecting proxy for client_ip and the origin warning. Every promise that was checked holds on a2, and no regression against 0.11.0 turned up. 0.11.0 still fails where the fix applies: `reflex rename` leaves ModuleNotFoundError, and a reactive Var.range step does not compile there. One adjacent issue is pre-existing (0.11.0, a1 and a2 all show it): in prod with Redis and several workers, reloading while a long event chain runs sometimes gives the tab a new client token, and its state is lost. 10 entries were skipped: plotly x4 (package not installed), deploy (needs a login), OTel trace_flags, upload chunk parse logging, CORS Vary, and disk idle-scan performance.",
+      "tests": [
+        {
+          "name": "#7233 deleted assets removed from builds/exports",
+          "status": "pass",
+          "details": "rm assets/todelete.txt, then reflex export: it is gone from frontend.zip and from .web/public"
+        },
+        {
+          "name": "#7308/#7017 dataclasses.field state var",
+          "status": "pass",
+          "details": "StateValueError: DcState.items uses dataclasses.field(...), which state classes do not support. Use rx.field(...) instead."
+        },
+        {
+          "name": "#7714 exception handler annotations resolved in handler module + functools.wraps",
+          "status": "pass",
+          "details": "The handlers module uses __future__ annotations, annotates exception: AppError and wraps the backend handler with functools.wraps. Dev starts with no NameError; clicking boom runs the wrapper and the handler and shows the toast."
+        },
+        {
+          "name": "#7829 compile after interrupted dev run",
+          "status": "pass",
+          "details": "A reflex run killed 0.75 s after start left .web/nocompile behind. reflex compile and reflex export then compiled the edited page (v2/v3) and removed the marker."
+        },
+        {
+          "name": "#7849 backend-only start writes bundled_libraries.json",
+          "status": "pass",
+          "details": "With no .web, `reflex run --backend-only` wrote .web/backend/bundled_libraries.json including @radix-ui/themes, identical to a full compile. Not tried with reflex-enterprise."
+        },
+        {
+          "name": "#7867 decorator-above-@rx.event warning names every method",
+          "status": "pass",
+          "details": "console.deprecate printed one line each for `first` and `second`"
+        },
+        {
+          "name": "#7880 client_ip normalization (XFF port, [v6], ::ffff:, garbage; hops 0/1/2)",
+          "status": "pass",
+          "details": "Through the proxy with hops=1, the port, [2001:db8::1]:443, [v6] and ::ffff:198.51.100.9 forms are normalized; garbage, port 99999 and fe80::1%eth0 fall back to peer 127.0.0.1 (with a debug log line). hops=2 takes the 2nd entry from the right, and a short chain falls back to the peer. hops=0 ignores XFF."
+        },
+        {
+          "name": "#7892 websocket origin warning text",
+          "status": "pass",
+          "details": "`... X-Forwarded-Proto 'https' trusted); the page was loaded over http but the trusted X-Forwarded-Proto says https, so fix the reverse proxy's X-Forwarded-Proto or serve the page over https. This warning is logged once per worker.`"
+        },
+        {
+          "name": "#7903 memo lifecycle under cond/match/foreach",
+          "status": "pass",
+          "details": "In prod, load logs item-x/y/z and match-a only. cond-mount fires only when the branch is shown, cond-unmount on hide, match-b on switch and item-w on add. Dev logs each entry twice because of React StrictMode."
+        },
+        {
+          "name": "#7912 progress bar no N+1/N",
+          "status": "pass",
+          "details": "Compiling 14/14, Creating Production Build 4/4, and 25/25 on the probe app"
+        },
+        {
+          "name": "#7938 redis update from another instance right after first connect",
+          "status": "pass",
+          "details": "In prod + Redis with 4 workers, an API route on any worker calls modify_state: 0 of 50 updates lost (30 sent after the first state arrived, 20 sent as soon as the token existed), served by all 4 pids"
+        },
+        {
+          "name": "#7947 reflex deploy messages",
+          "status": "skipped",
+          "details": "needs a hosting login"
+        },
+        {
+          "name": "#7960 --loglevel info overrides rxconfig loglevel",
+          "status": "pass",
+          "details": "With rxconfig set to WARNING, no flag shows only the warning line. `--loglevel info` makes the worker print an Info line showing REFLEX_LOGLEVEL=info."
+        },
+        {
+          "name": "#7969 reflex rename updates imports + app_module_import",
+          "status": "pass",
+          "details": "On a2, rename rewrites app_module_import and the `from x.x import`, `from ..x import` and `import x.x as` forms, and compile returns rc=0. On 0.11.0 compile returns rc=1: `ModuleNotFoundError: Module renme.renme not found`."
+        },
+        {
+          "name": "#8042 export --zip-dest-dir inside app twice / new dir / --exclude-from-backend",
+          "status": "pass",
+          "details": "backend.zip was 29207 B on both exports and contained no zips. A nested dest dir that did not exist was created. .web/backend/stateful_pages.json and assets/keep.txt were excluded."
+        },
+        {
+          "name": "#8042 neighbor: earlier export in a different dest dir",
+          "status": "anomaly",
+          "details": "Exporting to newdir/sub packed zips/frontend.zip and zips/backend.zip left by the previous export (backend.zip 736 KB). Only the current dest dir is excluded."
+        },
+        {
+          "name": "#8048 stylesheet as rx.asset with ?v= and frontend_path",
+          "status": "pass",
+          "details": "The global CSS imports ./styles/main.css. With REFLEX_FRONTEND_PATH=/myapp, the built myapp/assets CSS has .qa-styled, and the browser applies rgb(1,2,3)."
+        },
+        {
+          "name": "#8048 rx.asset(shared=True) with directories",
+          "status": "pass",
+          "details": "rx.asset('icons/logo.svg', shared=True) is exported at external/cliapp/cliapp/icons/logo.svg and loads in the browser (naturalWidth 10)"
+        },
+        {
+          "name": "#8048 perf: shared asset without inspect.stack",
+          "status": "pass",
+          "details": "Installed rx.asset uses sys._getframe; shared assets work"
+        },
+        {
+          "name": "#8054 REFLEX_OPLOCK_ENABLED lock pruning",
+          "status": "pass",
+          "details": "Prod + Redis with 1 worker and OPLOCK_HOLD_TIME=2s: after 12 tabs, _cached_states_locks/_local_leases go from 2/2 to 0/0 within 3 s (no older-version control run)"
+        },
+        {
+          "name": "#8060 CORS Vary once",
+          "status": "skipped",
+          "details": "not reached within the timebox"
+        },
+        {
+          "name": "#6162 state delta building",
+          "status": "pass",
+          "details": "Correctness only: list/dict/set/tuple/nested dict-of-list/datetime/Decimal/Enum/dataclass/list[dataclass]/Optional render exactly after two mutation rounds, in dev and in prod + Redis"
+        },
+        {
+          "name": "#7060 disk state manager idle scan",
+          "status": "skipped",
+          "details": "perf-only; not reached"
+        },
+        {
+          "name": "#7945 prod workers freeze the heap",
+          "status": "pass",
+          "details": "granian with 4 workers: gc.get_freeze_count() is 119134/119156/119182/119158, differing per worker because each worker froze its own heap. 0.11.0 shows 100840 in every worker (forked). uvicorn/gunicorn not tried."
+        },
+        {
+          "name": "#7734 JSON log trace_flags",
+          "status": "skipped",
+          "details": "needs an OTel SDK span; not reached"
+        },
+        {
+          "name": "#7699 dataclass serialize get_type",
+          "status": "pass",
+          "details": "({'x': 1, 'y': 'a'}, <class 'dict'>)"
+        },
+        {
+          "name": "#7706 ChildrenTypeError text",
+          "status": "pass",
+          "details": "'received child of type Foo' with no repr; an EventSpec child adds the note 'Bind an event to an event trigger such as on_click, or pass it to on_load...'"
+        },
+        {
+          "name": "#7759 upload chunk parse error logged",
+          "status": "skipped",
+          "details": "needs a malformed upload response chunk; not reached"
+        },
+        {
+          "name": "#7777 cancelled backlog > 1000 events",
+          "status": "pass",
+          "details": "on_load chains 1500 tick events; a reload about 3 s later cancels them (ticks stop at 142). Later bump events process (n=2), with no RecursionError, in dev and in prod + Redis."
+        },
+        {
+          "name": "#7783 unannotated {} / () vars assignable",
+          "status": "pass",
+          "details": "d={} and t=() were assigned {'k':1} and (1,2) and rendered"
+        },
+        {
+          "name": "#7788 PropsBase nested include/exclude",
+          "status": "pass",
+          "details": "dict(include={'inner_p'}) keeps the nested {'aB':5,'cD':'y'}"
+        },
+        {
+          "name": "#7823 DataEditor fallback text cell",
+          "status": "pass",
+          "details": "A column of unknown type 'mystery' shows fallback-1/fallback-2 (evidence/grid_after_delete.png)"
+        },
+        {
+          "name": "#7866 StringVar.split by code points",
+          "status": "pass",
+          "details": "'a😀b🎉'.split() and split('') give a|😀|b|🎉; split('b') gives a😀|🎉"
+        },
+        {
+          "name": "#7887 generic TypedDict P[int] indexing",
+          "status": "pass",
+          "details": "TDState.p['a'] compiles, has _var_type int, and renders 1 then 42"
+        },
+        {
+          "name": "#7890 handler args set/frozenset/tuple",
+          "status": "pass",
+          "details": "set:[(1, 2), (3, 4)]|frozenset:['a', 'b']|tuple:(1, 'z'); set[int] given [[1],[2]] arrives as list"
+        },
+        {
+          "name": "#7904 set_focus/blur/set_value with Var ids in foreach",
+          "status": "pass",
+          "details": "clr-r1 yields ['', 'r2', 'r3']; focus-r1 and focus-r3 focus their own rows; rx.set_focus(State.target_id) focuses row-r2"
+        },
+        {
+          "name": "#7914 Var.range reactive step / zero step",
+          "status": "pass",
+          "details": "step 0 gives [0..9], 3 gives [0,3,6,9], -3 gives [] or [10,7,4,1]. 0.11.0 cannot compile the reactive step (VarTypeError, from `step or 1`)."
+        },
+        {
+          "name": "#7917 rx.cond(cond, client_state.set(...), None)",
+          "status": "pass",
+          "details": "Compiles to `?.(_e)`. With flag false: no TypeError and the value stays 0; after toggle it becomes 5."
+        },
+        {
+          "name": "#7920 package handler reported once",
+          "status": "pass",
+          "details": "`PkgState.pkg_block (from package qa_pkg) ... reported once per process`. The stack starts at the handler and the second click is not reported."
+        },
+        {
+          "name": "#7920 first-import blocking names module and app line",
+          "status": "pass",
+          "details": "`at sweep1/sweep1.py:391 in import_slow while importing sweep1.slowmod ... asyncio.to_thread(importlib.import_module, 'sweep1.slowmod')`. The stack has no importlib frames and is headed 'Stack when the threshold was reached'."
+        },
+        {
+          "name": "#7946 ClientStateVar global_value/global_set in call_script",
+          "status": "pass",
+          "details": "call_script with global_set sets 'from-script-global-set', global_value with a callback reads it back, and push(shared.global_value + '!') works"
+        },
+        {
+          "name": "#7957 foreach bound method (reflex-base)",
+          "status": "pass",
+          "details": "The classmethod row(item, index) renders a-0 b-1 c-2; the instance method Renderer('P:').render works"
+        },
+        {
+          "name": "#7961 callables in triggers: *args, **kwargs, kw-only",
+          "status": "pass",
+          "details": "lambda *args, lambda value, **kwargs and a kw-only param with a default all fire. A kw-only param with no default raises EventFnArgMismatchError with fix advice."
+        },
+        {
+          "name": "#7968 GC time excluded from blocking monitor",
+          "status": "pass",
+          "details": "A 0.30 s gc.collect() in a handler is not reported, nor is gc 0.28 s + sleep 0.15 s; allocation-only blocking reports 0.367s"
+        },
+        {
+          "name": "#8022 assign specialized TypedDict / NotRequired under future annotations",
+          "status": "pass",
+          "details": "Assigning P[str] and an Opt without its NotRequired key: no crash and no type warning in the server log"
+        },
+        {
+          "name": "#7878 collection validation fast path",
+          "status": "pass",
+          "details": "Correctness only: a wrong item still logs `Expected field 'DeltaState.li' to receive type 'list[int]', but got [1, 'x']`"
+        },
+        {
+          "name": "#7987 .wasm precompressed sidecars",
+          "status": "pass",
+          "details": "mod.wasm.gz is in the export (gzip default)"
+        },
+        {
+          "name": "#8074 serializer cache 4096",
+          "status": "pass",
+          "details": "The get_serializer and get_serializer_type lru caches have maxsize 4096"
+        },
+        {
+          "name": "#8051 fetch_priority / source width,height",
+          "status": "pass",
+          "details": "fetchPriority renders on img/link/script/rx.script and the DOM has fetchpriority=high; source gets width/height; 'urgent' is rejected"
+        },
+        {
+          "name": "#7890 rx.match set equality (components-core)",
+          "status": "pass",
+          "details": "pySetMatch still matches 'match-cd' after the server re-sends {'d','c'}, then switches to 'match-x'"
+        },
+        {
+          "name": "#7941 window_event_listener reads current state",
+          "status": "pass",
+          "details": "Recorded q:m1:cs-a, then w:m2:cs-b after both the state var and the client state changed"
+        },
+        {
+          "name": "#7944 object/bool Var child",
+          "status": "pass",
+          "details": "Basic only: the bool child goes false to true and the dict child renders {\"z\":9}, with no console error. A custom Var type with hooks in to_string() was not built."
+        },
+        {
+          "name": "#7957 foreach positional-only param validation (components-core)",
+          "status": "pass",
+          "details": "kw-only and **kwargs render functions are accepted, and **kwargs gets no index"
+        },
+        {
+          "name": "#7884 data_editor Delete with on_delete",
+          "status": "pass",
+          "details": "No browser TypeError. on_delete receives {'current': {'cell': [1, 0], ...}} and on_cell_edited gets 1,0=None (cleared)."
+        },
+        {
+          "name": "#7408 plotly 4.3 breaking change",
+          "status": "skipped",
+          "details": "The plotly python package is not installed in the shared venvs"
+        },
+        {
+          "name": "#7408 plotly mapbox deprecation",
+          "status": "skipped",
+          "details": "The plotly python package is not installed in the shared venvs"
+        },
+        {
+          "name": "#7408 rx.plotly.map feature",
+          "status": "skipped",
+          "details": "The plotly python package is not installed in the shared venvs"
+        },
+        {
+          "name": "#7408 plotly None figure crash fix",
+          "status": "skipped",
+          "details": "The plotly python package is not installed in the shared venvs"
+        },
+        {
+          "name": "#7824 toast.provider hotkey list",
+          "status": "pass",
+          "details": "Renders hotkey:[\"altKey\", \"KeyT\"]; a str now fails at build with TypeError (expected list[str]) instead of crashing the page"
+        },
+        {
+          "name": "adjacent: reload during long event chain, prod + Redis multi-worker",
+          "status": "fail",
+          "details": "The tab gets a new client token and its state resets (n 2 to 0). Seen in 3/5 runs on a2, 1/4 on a1 and 2/5 on 0.11.0, and in 0/8 reloads without the chain. Filed as ISSUE (pre-existing)."
+        },
+        {
+          "name": "adjacent: data_editor unknown column type console noise",
+          "status": "anomaly",
+          "details": "glide logs `Warning: column.type is undefined for column.title=weird` about 12x per page load"
+        },
+        {
+          "name": "adjacent: engineio duplicate origin rejection line",
+          "status": "anomaly",
+          "details": "Benign: after reflex's warning, engineio adds `http://localhost:3722 is not an accepted origin. (further occurrences ... INFO)`"
+        }
+      ],
+      "issues": [
+        {
+          "title": "Reloading while a long event chain runs (prod + Redis, several workers) sometimes gives the tab a new client token and loses its state",
+          "severity": "medium",
+          "since": "pre-existing",
+          "regression": "no",
+          "repro": "Artifacts in D=/home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/bugfix_sweep_a2, with E=/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs and SB=/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa. Copy $D/apps/sweep1 to a scratch dir. Run `setsid redis-server --port 8739 --save '' --appendonly no &`, then `PYTHONPATH=$D/apps/qa_pkg_root GRANIAN_WORKERS=4 REFLEX_REDIS_URL=redis://localhost:8739 REFLEX_API_URL=http://localhost:3721 REFLEX_SECRET_KEY=qa-<64 hex> $SB/bin/srv_start.sh $E/new <copy> <log> http://localhost:3721/ -- run --env prod --frontend-port 3721 --backend-port 3721`. Then run `cd $D/drivers && NO_PROXY=localhost,127.0.0.1 $E/driver/bin/python drive_queue_reload.py http://localhost:3721 yes` 3-5 times. The driver bumps n twice, arms, and reloads; on_load returns 1500 chained 20 ms events. It reloads again 3 s later, then reads the sessionStorage token and the state. NOTES.md section 7 has the full steps.",
+          "evidence": "a2: `reload 1 (backlog running): token=79b81a31f099 {'ticks': '136', 'n': '2'}` then `reload 2: token=6d812a0e34f6 {'ticks': '0', 'n': '0'}`. Rates: a2 with 4 workers 3/5 runs; a2 with GRANIAN_WORKERS=1 0/1; a2 dev 0/1; a1 (ctrl) with 4 workers 1/4; 0.11.0 with 4 workers 2/5 (sweep1 with its 0.12-only pages removed); 0.11.0 without the chain 0/8 reloads. Nothing is logged on the server or in the console. A likely cause, not verified: the old socket's token registration in Redis on another worker has not been cleared yet, so the new connection is treated as a duplicate tab. #7777's backlog skip itself works: the client keeps processing events."
+        }
+      ],
+      "reverified": [],
+      "artifacts_dir": "/home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/bugfix_sweep_a2/",
+      "not_covered": "Not reached within the timebox:\n- #7408 plotly (4 entries): the plotly python package is not installed in the shared venvs.\n- #7947 reflex deploy: needs a hosting login.\n- #7734 JSON log trace_flags: needs an OTel SDK span.\n- #7759 upload chunk parse logging: needs a malformed server chunk.\n- #8060 CORS Vary.\n- #7060 disk-manager idle-scan performance.\n- #7849 with reflex-enterprise: only core reflex was checked.\n- #7945 under uvicorn/gunicorn: only granian was checked.\n- #8048 fallback when a shared asset cannot be symlinked.\n- #7944 with a custom Var type whose to_string() carries hooks.\n\nNo 0.11.0/a1 positive controls were run for #7829, #7714, #7960 and #8054 (they passed on a2). Baselines were confirmed failing for #7969 and #7914 only. Performance entries (#6162, #7878, #8074, #7060, #7945) were checked for correctness or mechanism, not speed. Chromium only: a WebKit or Firefox run would add coverage of keyboard and focus events (#7904, #7941) and of glide canvas delete handling (#7884). Full logs are under /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/bugfix_sweep_a2/logs. The markdown report is at /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/reports/bugfix_sweep_a2.md.",
+      "verification": {
+        "verdicts": [
+          {
+            "index": 0,
+            "title": "Reloading while a long event chain runs (prod + Redis, several workers) sometimes gives the tab a new client token and loses its state",
+            "verdict": "confirmed",
+            "regression": "no",
+            "severity": "medium",
+            "notes": "Reproduced in my own dir (verify_bugfix_sweep_a2, port 4031, Redis 9039). On a2 with the reporter's sweep1 app and 4 workers, their driver reproduced it on the first run (token 6578a0011c3a with ticks 132 and n 2 became 28b8f39e084d with ticks 0 and n 0). My repeat driver reproduced it in 3 of 5 runs. A minimal app with only the /queue page (verify/qreload) also reproduces it: a2 with 4 workers 2/5; a2 with 4 workers and no chain 0/5 (0 of 15 reloads, 10 of which moved to another worker); a2 with GRANIAN_WORKERS=1 0/5; a1 (ctrl) with 4 workers 1/6; 0.11.0 with 4 workers 5/14. So it is pre-existing, not a regression. A filtered `redis-cli monitor` log shows the mechanism in all 12 token changes. The new socket's connect on worker B runs EXISTS on token_manager_socket_record_<T> before worker A, which owned the old socket, has sent its DEL. A's DEL arrives 0.087 to 0.234 s after B's EXISTS. B then takes the duplicate-tab branch: it mints a new token, emits new_token (seen as a second new_token frame in the browser) and hydrates a fresh state. Every reload that kept its token had the old DEL 0.004 to 0.140 s before the new EXISTS. A reload that lands on the same worker never loses its token. The chain only makes the old worker handle the disconnect late; any reason that worker is more than about 100 ms late (CPU-heavy or loop-blocking handlers, load) should give the same result. Over a real network the reload-to-connect gap is longer than the ~50-250 ms on localhost, so the race should be rarer there. Nothing is logged, even at --loglevel debug. Ruled out: host or proxy quirks (localhost throughout, NO_PROXY set on the client only), API misuse, documented behavior (docs at v0.12.0a2 say nothing about a reload getting a new token), and anything specific to the sweep1 app. Side note: on 0.11.0 a reload that keeps its token still shows ticks 0, n 0 and pid '' 3 s later, because the hydrate waits behind the backlog (the #7777 bug fixed in 0.12). Count 0.11.0 token changes from the token or the monitor log, not from n. Evidence and commands are in bugfix_sweep_a2/NOTES.md under '## VERIFICATION (independent)' and in bugfix_sweep_a2/verify/.",
+            "root_cause_guess": "reflex/utils/token_manager.py:350-364 (installed a2, RedisTokenManager.link_token_to_sid): any existing Redis socket record for the token is treated as a live duplicate tab and a new token is minted (`if token_exists_in_redis: token = new_token = token_factory()`), with no check that the recorded sid on the other instance is still connected. The old owner deletes that record only from a fire-and-forget task scheduled in reflex/app.py:3049-3079 (on_disconnect, then disconnect_token, which runs DEL at token_manager.py:422), so a new connect on another worker can run before the DEL. The decision is silent: app.py:3423-3425 emits new_token without logging anything. 0.11.0 has the same logic at reflex/utils/token_manager.py:338-346."
+          }
+        ],
+        "fixed_checks": []
+      }
+    }
+  ],
+  "workflowProgress": [
+    {
+      "type": "workflow_phase",
+      "index": 1,
+      "title": "Explore"
+    },
+    {
+      "type": "workflow_phase",
+      "index": 2,
+      "title": "Verify"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 1,
+      "label": "explore:guide_claims_a2",
+      "phaseIndex": 1,
+      "phaseTitle": "Explore",
+      "agentId": "a286688654e6aa480",
+      "model": "claude-opus-5-5",
+      "state": "done",
+      "startedAt": 1796696653257,
+      "queuedAt": 1796696653252,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "lastToolSummary": "guide_claims_a2",
+      "promptPreview": "FIRST read /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/CAMPAIGN_STATE.md, then /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/AGENT_BRIEF.md, and follow every rule in it (isolated PyPI-only installs, never install from or run python inside a checkout; end-to-end browser testing in real Chromium; artifact + NOTES.md deliverables; kill every process…",
+      "promptFramed": true,
+      "lastProgressAt": 1796699842665,
+      "tokens": 306859,
+      "toolCalls": 128,
+      "durationMs": 3189408,
+      "resultPreview": "{\"cluster\":\"guide_claims_a2\",\"summary\":\"Built the upgrade guide's behavior claims (PR #8125 @ 51c853c14) into two apps. guideapp covers var ops, backend vars, og:image, data_table, event args and forms, background tasks and @rx.dynamic. gplot covers Plotly.js 4. Both ran in Chromium on 0.12.0a2 and 0.11.0, dev and prod. A stock-pip a2 venv covered HTTPX2, and a 0.11 to a2 upgrade in place covered …"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 2,
+      "label": "explore:bugfix_sweep_a2",
+      "phaseIndex": 1,
+      "phaseTitle": "Explore",
+      "agentId": "a26fa2ba64ed6b823",
+      "model": "claude-opus-5-5",
+      "state": "done",
+      "startedAt": 1796696653257,
+      "queuedAt": 1796696653253,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "lastToolSummary": "bugfix_sweep_a2",
+      "promptPreview": "FIRST read /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/CAMPAIGN_STATE.md, then /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/AGENT_BRIEF.md, and follow every rule in it (isolated PyPI-only installs, never install from or run python inside a checkout; end-to-end browser testing in real Chromium; artifact + NOTES.md deliverables; kill every process…",
+      "promptFramed": true,
+      "lastProgressAt": 1796698390529,
+      "tokens": 262134,
+      "toolCalls": 108,
+      "durationMs": 1736601,
+      "resultPreview": "{\"cluster\":\"bugfix_sweep_a2\",\"summary\":\"Checked 49 of the 59 bug-fix and performance entries of the 0.12 train on reflex 0.12.0a2, using PyPI installs only. The checks used a python-level probe, a CLI app (exports, assets, exception handlers, loglevel, rename), a six-page probe app driven in Chromium in dev and in prod with Redis and 4 granian workers, and a header-injecting proxy for client_ip an…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 3,
+      "label": "verify:bugfix_sweep_a2",
+      "phaseIndex": 2,
+      "phaseTitle": "Verify",
+      "agentId": "a5928e1b85ef4de9b",
+      "model": "claude-opus-5-5",
+      "state": "done",
+      "startedAt": 1796698391778,
+      "queuedAt": 1796698391774,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "promptPreview": "FIRST read /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/CAMPAIGN_STATE.md, then /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/AGENT_BRIEF.md, and follow every rule in it.\nYou are an independent ADVERSARIAL VERIFIER for the \"bugfix_sweep_a2\" cluster of the reflex 0.12.0a2 re-verification pass. You have two jobs.\nJOB 1, claimed issues (below, if any…",
+      "promptFramed": true,
+      "lastProgressAt": 1796699601517,
+      "tokens": 159757,
+      "toolCalls": 46,
+      "durationMs": 1209739,
+      "resultPreview": "{\"verdicts\":[{\"index\":0,\"title\":\"Reloading while a long event chain runs (prod + Redis, several workers) sometimes gives the tab a new client token and loses its state\",\"verdict\":\"confirmed\",\"regression\":\"no\",\"severity\":\"medium\",\"notes\":\"Reproduced in my own dir (verify_bugfix_sweep_a2, port 4031, Redis 9039). On a2 with the reporter's sweep1 app and 4 workers, their driver reproduced it on the fi…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 4,
+      "label": "verify:guide_claims_a2",
+      "phaseIndex": 2,
+      "phaseTitle": "Verify",
+      "agentId": "aa53b1911f23c45c1",
+      "model": "claude-opus-5-5",
+      "state": "done",
+      "startedAt": 1796699843766,
+      "queuedAt": 1796699843763,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "promptPreview": "FIRST read /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/CAMPAIGN_STATE.md, then /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/AGENT_BRIEF.md, and follow every rule in it.\nYou are an independent ADVERSARIAL VERIFIER for the \"guide_claims_a2\" cluster of the reflex 0.12.0a2 re-verification pass. You have two jobs.\nJOB 1, claimed issues (below, if any…",
+      "promptFramed": true,
+      "lastProgressAt": 1796700461316,
+      "tokens": 182591,
+      "toolCalls": 51,
+      "durationMs": 617550,
+      "resultPreview": "{\"verdicts\":[{\"index\":0,\"title\":\"rx.plotly on_relayout never reaches the backend in a prod build (dev works)\",\"verdict\":\"reclassified\",\"regression\":\"no\",\"severity\":\"low\",\"notes\":\"Reproduced on a2 prod (port 4020) only when the map's tiles fail. The sandbox proxy refuses tile.openstreetmap.org. With blocked tiles, /map and /mapbox-ns showed 0 react-plotly plotly_relayout listeners on the graph div,…"
+    }
+  ],
+  "totalTokens": 911341,
+  "totalToolCalls": 333
+}

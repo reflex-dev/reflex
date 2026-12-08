@@ -1,0 +1,70 @@
+DeprecationWarning: Passing strings to disable_plugins has been deprecated in 
+version 0.8.28. pass Plugin classes directly instead, e.g. 
+disable_plugins=[SitemapPlugin]. It will be completely removed in 1.0. 
+(rxconfig.py:9)
+──────────────────────────── Initializing graphapp ─────────────────────────────
+Info: Initializing the web directory.
+Success: Initialized graphapp. Install dependencies from `requirements.txt` with
+`uv pip install -r requirements.txt` (or your preferred installer) before 
+running `uv run reflex run`.
+Traceback (most recent call last):
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/upgrade-pipgraph/bin/reflex", line 6, in <module>
+    sys.exit(cli())
+             ^^^^^
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/upgrade-pipgraph/lib/python3.12/site-packages/click/core.py", line 1653, in __call__
+    return self.main(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/upgrade-pipgraph/lib/python3.12/site-packages/click/core.py", line 1560, in main
+    rv = self.invoke(ctx)
+         ^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/upgrade-pipgraph/lib/python3.12/site-packages/click/core.py", line 2054, in invoke
+    return _process_result(sub_ctx.command.invoke(sub_ctx))
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/upgrade-pipgraph/lib/python3.12/site-packages/click/core.py", line 1414, in invoke
+    return ctx.invoke(self.callback, **ctx.params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/upgrade-pipgraph/lib/python3.12/site-packages/click/core.py", line 911, in invoke
+    return callback(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/upgrade-pipgraph/lib/python3.12/site-packages/reflex/reflex.py", line 945, in compile
+    prerequisites.get_compiled_app(dry_run=dry, use_rich=rich, trigger="cli_compile")
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/upgrade-pipgraph/lib/python3.12/site-packages/reflex/utils/prerequisites.py", line 342, in get_compiled_app
+    app._compile(
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/upgrade-pipgraph/lib/python3.12/site-packages/reflex/app.py", line 2300, in _compile
+    compiler.compile_app(
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/upgrade-pipgraph/lib/python3.12/site-packages/reflex/compiler/compiler.py", line 1444, in compile_app
+    compile_ctx.compile(
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/upgrade-pipgraph/lib/python3.12/site-packages/reflex_base/plugins/compiler.py", line 724, in compile
+    page_ctx = self.hooks.eval_page(
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/upgrade-pipgraph/lib/python3.12/site-packages/reflex_base/plugins/compiler.py", line 268, in eval_page
+    result = hook_impl(page_fn, page=page, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/upgrade-pipgraph/lib/python3.12/site-packages/reflex/compiler/plugins/builtin.py", line 44, in eval_page
+    component = compiler.into_component(page_fn)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/upgrade-pipgraph/lib/python3.12/site-packages/reflex/compiler/compiler.py", line 988, in into_component
+    component_called = component()
+                       ^^^^^^^^^^^
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/verify_findings_a2/f016/v/graphapp-ctrl/graphapp/graphapp.py", line 67, in index
+    rx.form.root(
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/upgrade-pipgraph/lib/python3.12/site-packages/reflex_components_core/el/elements/forms.py", line 424, in create
+    form._validate_on_submit_typed_dict_fields()  # pyright: ignore[reportAttributeAccessIssue]
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/upgrade-pipgraph/lib/python3.12/site-packages/reflex_components_core/el/elements/forms.py", line 624, in _validate_on_submit_typed_dict_fields
+    raise EventHandlerValueError(msg)
+reflex_base.utils.exceptions.EventHandlerValueError: Form field mismatch for on_submit handler `S.submit_b`.
+
+The handler expects form data matching `FD` with required fields:
+  - "email"
+  - "msg"
+
+Fields missing from the form:
+  - "email"
+  - "msg"
+
+Matching fields present in the form:
+  - "(none)"
+
+Hint: Add controls with matching static `name` values, or make the TypedDict fields optional.
+Happened while evaluating page 'index'

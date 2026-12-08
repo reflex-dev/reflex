@@ -1,0 +1,110 @@
+30326 reflex_base.config DEBUG Overriding config value loglevel with env var LOGLEVEL=info
+30326 reflex_base.config DEBUG Overriding config value api_url with env var API_URL=http://localhost:3963
+30326 reflex_base.config DEBUG Overriding config value telemetry_enabled with env var TELEMETRY_ENABLED=false
+30326 reflex_base.session WARNING REFLEX_SECRET_KEY is not set. Reflex generated a temporary key.
+ALL BROWSER SESSIONS RESET ON EVERY RESTART, and servers that do not share this key reject each other's sessions.
+Set REFLEX_SECRET_KEY to a random value of at least 32 bytes, for example the output of: python -c "import secrets; print(secrets.token_hex(32))"
+30326 reflex.istate.manager DEBUG Resetting disk state manager.
+30326 reflex.utils.processes DEBUG Checking if Fullstack port: 3963 is in use.
+30326 reflex.utils.processes DEBUG Unable to bind to any port for 10: [Errno 97] Address family not supported by protocol
+30326 reflex.utils.processes DEBUG Checking if Fullstack port: 3963 is in use for families: [<AddressFamily.AF_INET: 2>].
+30326 reflex.utils.processes DEBUG Fullstack port: 3963 is not in use.
+30326 reflex.app_mixins.lifespan DEBUG Registered lifespan task: _setup_event_processor
+30326 reflex.compiler.compiler DEBUG [timing] Compile pages: 0.01s
+30326 reflex.compiler.compiler DEBUG [timing] Copy assets: 0.00s
+30326 reflex_base.utils.decorator DEBUG Using cached value for _install_frontend_packages with payload: ['@radix-ui/themes@3.3.0', 'lucide-react@1.26.0', 'react-error-boundary@6.1.6', 'sonner@2.0.8'],[],True,['/root/.bun/bin/bun', '/opt/node22/bin/npm'],[('@react-router/node', '8.5.3'), ('isbot', '5.2.2'), ('mergician', 'v2.0.2'), ('react', '19.3.1'), ('react-dom', '19.3.1'), ('react-helmet', '6.1.0'), ('react-router', '8.5.3'), ('socket.io-client', '4.8.4'), ('universal-cookie', '8.1.2')],[('@emotion/react', '11.14.0'), ('@react-router/dev', '8.5.3'), ('@react-router/fs-routes', '8.5.3'), ('autoprefixer', '10.6.1'), ('postcss', '8.5.30'), ('postcss-import', '17.0.1'), ('vite', '8.3.4')],[('ws', '8.23.0')]
+30326 reflex.utils.frontend_skeleton DEBUG Copying .web/bun.lock to /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/verify_findings_a2/log/app-logapp_rxcfg-new/reflex.lock/bun.lock
+30326 reflex.utils.frontend_skeleton DEBUG Copying .web/package.json to /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/verify_findings_a2/log/app-logapp_rxcfg-new/reflex.lock/package.json
+30326 reflex.compiler.compiler DEBUG [timing] Install Frontend Packages: 0.00s
+30326 reflex.compiler.compiler DEBUG [timing] Write to Disk: 0.00s
+30326 reflex.utils.processes DEBUG Running command: [PosixPath('/opt/node22/bin/node'), '--version']
+30326 reflex.utils.processes DEBUG Running command: ['/root/.bun/bin/bun', 'run', 'export']
+30326 reflex.utils.processes DEBUG Creating Production Build
+30326 reflex.utils.processes DEBUG $ react-router build
+
+30326 reflex.utils.processes DEBUG Using Vite Environment API
+
+30326 reflex.utils.processes DEBUG vite v8.3.4 building client environment for production...
+
+30326 reflex.utils.processes DEBUG transforming...
+
+30326 reflex.utils.processes DEBUG ✓ 437 modules transformed.
+
+30326 reflex.utils.processes DEBUG rendering chunks...
+
+30326 reflex.utils.processes DEBUG computing gzip size...
+
+30326 reflex.utils.processes DEBUG build/client/.vite/manifest.json                             2.68 kB │ gzip:  0.59 kB
+
+30326 reflex.utils.processes DEBUG build/client/assets/__reflex_global_styles-NccINl-w.css    698.26 kB │ gzip: 84.10 kB
+
+30326 reflex.utils.processes DEBUG build/client/assets/reflex-env-3O4jxnSB.js                   0.33 kB │ gzip:  0.22 kB
+
+30326 reflex.utils.processes DEBUG build/client/assets/_404_._index-C7l7RkQl.js                 0.36 kB │ gzip:  0.27 kB
+
+30326 reflex.utils.processes DEBUG build/client/assets/_index-j4vZbbgO.js                       1.11 kB │ gzip:  0.54 kB
+
+30326 reflex.utils.processes DEBUG build/client/assets/react-dom-p3BhpdCH.js                    3.86 kB │ gzip:  1.39 kB
+
+30326 reflex.utils.processes DEBUG build/client/assets/emotion-react.browser.esm-BsAOM0HL.js   20.71 kB │ gzip:  8.12 kB
+
+30326 reflex.utils.processes DEBUG build/client/assets/button-B-M9FCQ9.js                     120.86 kB │ gzip: 40.16 kB
+
+30326 reflex.utils.processes DEBUG build/client/assets/components-DTH-w6ES.js                 123.99 kB │ gzip: 40.62 kB
+
+30326 reflex.utils.processes DEBUG build/client/assets/entry.client-B0iK3n9b.js               219.26 kB │ gzip: 68.85 kB
+
+30326 reflex.utils.processes DEBUG build/client/assets/root-mXdMJ-MV.js                       315.04 kB │ gzip: 88.85 kB
+
+30326 reflex.utils.processes DEBUG 
+
+30326 reflex.utils.processes DEBUG ✓ built in 995ms
+
+30326 reflex.utils.processes DEBUG vite v8.3.4 building ssr environment for production...
+
+30326 reflex.utils.processes DEBUG transforming...
+
+30326 reflex.utils.processes DEBUG ⚠️ Paths with dynamic/splat params cannot be prerendered when using `prerender: true`. You may want to use the `prerender()` API to prerender the following paths:
+
+30326 reflex.utils.processes DEBUG   - *
+
+30326 reflex.utils.processes DEBUG ✓ 27 modules transformed.
+
+30326 reflex.utils.processes DEBUG rendering chunks...
+
+30326 reflex.utils.processes DEBUG 
+
+30326 reflex.utils.processes DEBUG ✓ 1 asset cleaned from React Router server build.
+
+30326 reflex.utils.processes DEBUG build/client/assets/__reflex_global_styles-NccINl-w.css
+
+30326 reflex.utils.processes DEBUG 
+
+30326 reflex.utils.processes DEBUG computing gzip size...
+
+30326 reflex.utils.processes DEBUG build/server/.vite/manifest.json                           0.82 kB │ gzip:  0.32 kB
+
+30326 reflex.utils.processes DEBUG build/server/assets/__reflex_global_styles-NccINl-w.css  698.26 kB │ gzip: 84.10 kB
+
+30326 reflex.utils.processes DEBUG build/server/assets/reflex-env-3O4jxnSB.js                 0.33 kB │ gzip:  0.22 kB
+
+30326 reflex.utils.processes DEBUG build/server/index.js                                     54.19 kB │ gzip: 20.23 kB
+
+30326 reflex.utils.processes DEBUG 
+
+30326 reflex.utils.processes DEBUG ✓ built in 477ms
+
+30326 reflex.utils.processes DEBUG Prerender (html): / -> build/client/index.html
+
+30326 reflex.utils.processes DEBUG Prerender (html): SPA Fallback -> build/client/__spa-fallback.html
+
+30326 reflex.utils.processes DEBUG Running command: [PosixPath('/opt/node22/bin/node'), PosixPath('/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/verify_findings_a2/log/app-logapp_rxcfg-new/.web/compress-static.js'), PosixPath('/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/verify_findings_a2/log/app-logapp_rxcfg-new/.web/build/client'), 'gzip']
+30326 reflex.utils.exec DEBUG Using Granian for backend
+30369 reflex.app_mixins.lifespan DEBUG Started lifespan task: _setup_event_processor as asynccontextmanager
+30369 reflex.userplugin DEBUG RXPLUG-DEBUG n=1
+30369 reflex.userplugin INFO RXPLUG-INFO n=1
+30369 reflex.userplugin WARNING RXPLUG-WARNING n=1
+30369 reflex.userplugin ERROR RXPLUG-ERROR n=1
+30369 reflex.istate.manager.disk DEBUG StateManagerDisk._flush_write_queue: writing 0 remaining items to disk
+30369 reflex.istate.manager.disk DEBUG StateManagerDisk._flush_write_queue: Finished writing 0 items
+30326 reflex.utils.processes INFO Reflex app stopped.

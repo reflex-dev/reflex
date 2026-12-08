@@ -1,0 +1,222 @@
+{
+ "mode": "worker",
+ "who": {
+  "state": "resolved",
+  "vals": [
+   {
+    "tab": "K",
+    "tok": "5a434d",
+    "pid": 17271
+   }
+  ],
+  "t0": 1796699775089,
+  "t1": 1796699775092,
+  "err": null,
+  "last": {
+   "tab": "K",
+   "tok": "5a434d",
+   "pid": 17271
+  },
+  "isStream": true,
+  "cancelled": false,
+  "ms": 3
+ },
+ "before_kill": {
+  "slow": {
+   "state": "pending",
+   "n": 1,
+   "err": null,
+   "last": "<undefined>"
+  },
+  "script": {
+   "state": "pending",
+   "n": 0,
+   "err": null,
+   "last": "<undefined>"
+  },
+  "long": {
+   "state": "pending",
+   "n": 3,
+   "err": null,
+   "last": "<undefined>"
+  }
+ },
+ "ticks_before": "ticks=4",
+ "timeline_down": [
+  {
+   "t": 0.5,
+   "streams": {
+    "slow": {
+     "state": "rejected",
+     "n": 1,
+     "err": "Disconnected from the backend (transport close) before the event finished.",
+     "last": "<undefined>"
+    },
+    "script": {
+     "state": "rejected",
+     "n": 0,
+     "err": "Disconnected from the backend (transport close) before the event finished.",
+     "last": "<undefined>"
+    },
+    "long": {
+     "state": "rejected",
+     "n": 4,
+     "err": "Disconnected from the backend (transport close) before the event finished.",
+     "last": "<undefined>"
+    }
+   },
+   "connected": true,
+   "q_connected": true,
+   "body": "mt\n\nticks=0\n\ncounter=0\n\nBuilt with Reflex"
+  },
+  {
+   "t": 2,
+   "streams": {
+    "slow": {
+     "state": "rejected",
+     "n": 1,
+     "err": "Disconnected from the backend (transport close) before the event finished.",
+     "last": "<undefined>"
+    },
+    "script": {
+     "state": "rejected",
+     "n": 0,
+     "err": "Disconnected from the backend (transport close) before the event finished.",
+     "last": "<undefined>"
+    },
+    "long": {
+     "state": "rejected",
+     "n": 4,
+     "err": "Disconnected from the backend (transport close) before the event finished.",
+     "last": "<undefined>"
+    }
+   },
+   "connected": true,
+   "q_connected": true,
+   "body": "mt\n\nticks=0\n\ncounter=0\n\nBuilt with Reflex"
+  },
+  {
+   "t": 5,
+   "streams": {
+    "slow": {
+     "state": "rejected",
+     "n": 1,
+     "err": "Disconnected from the backend (transport close) before the event finished.",
+     "last": "<undefined>"
+    },
+    "script": {
+     "state": "rejected",
+     "n": 0,
+     "err": "Disconnected from the backend (transport close) before the event finished.",
+     "last": "<undefined>"
+    },
+    "long": {
+     "state": "rejected",
+     "n": 4,
+     "err": "Disconnected from the backend (transport close) before the event finished.",
+     "last": "<undefined>"
+    }
+   },
+   "connected": true,
+   "q_connected": true,
+   "body": "mt\n\nticks=0\n\ncounter=0\n\nBuilt with Reflex"
+  },
+  {
+   "t": 10,
+   "streams": {
+    "slow": {
+     "state": "rejected",
+     "n": 1,
+     "err": "Disconnected from the backend (transport close) before the event finished.",
+     "last": "<undefined>"
+    },
+    "script": {
+     "state": "rejected",
+     "n": 0,
+     "err": "Disconnected from the backend (transport close) before the event finished.",
+     "last": "<undefined>"
+    },
+    "long": {
+     "state": "rejected",
+     "n": 4,
+     "err": "Disconnected from the backend (transport close) before the event finished.",
+     "last": "<undefined>"
+    }
+   },
+   "connected": true,
+   "q_connected": true,
+   "body": "mt\n\nticks=0\n\ncounter=0\n\nBuilt with Reflex"
+  }
+ ],
+ "reconnected_after_s": 10.0,
+ "after_reconnect": {
+  "slow": {
+   "state": "rejected",
+   "n": 1,
+   "err": "Disconnected from the backend (transport close) before the event finished.",
+   "last": "<undefined>"
+  },
+  "script": {
+   "state": "rejected",
+   "n": 0,
+   "err": "Disconnected from the backend (transport close) before the event finished.",
+   "last": "<undefined>"
+  },
+  "long": {
+   "state": "rejected",
+   "n": 4,
+   "err": "Disconnected from the backend (transport close) before the event finished.",
+   "last": "<undefined>"
+  }
+ },
+ "who_after": {
+  "state": "resolved",
+  "vals": [
+   {
+    "tab": "K",
+    "tok": "07a357",
+    "pid": 22420
+   }
+  ],
+  "t0": 1796699791995,
+  "t1": 1796699791998,
+  "err": null,
+  "last": {
+   "tab": "K",
+   "tok": "07a357",
+   "pid": 22420
+  },
+  "isStream": true,
+  "cancelled": false,
+  "ms": 3
+ },
+ "final_streams": {
+  "slow": {
+   "state": "rejected",
+   "n": 1,
+   "err": "Disconnected from the backend (transport close) before the event finished.",
+   "last": "<undefined>"
+  },
+  "script": {
+   "state": "rejected",
+   "n": 0,
+   "err": "Disconnected from the backend (transport close) before the event finished.",
+   "last": "<undefined>"
+  },
+  "long": {
+   "state": "rejected",
+   "n": 4,
+   "err": "Disconnected from the backend (transport close) before the event finished.",
+   "last": "<undefined>"
+  }
+ },
+ "ticks_after": "ticks=0",
+ "ui_got": [],
+ "navigations": [],
+ "q_body": "mt\n\nticks=0\n\ncounter=0\n\nBuilt with Reflex",
+ "unhandled": [],
+ "console": [
+  "P [error] Failed to load resource: the server responded with a status of 404 (Not Found)"
+ ],
+ "failed": []
+}

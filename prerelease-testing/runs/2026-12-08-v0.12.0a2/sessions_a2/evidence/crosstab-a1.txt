@@ -1,0 +1,5 @@
+samples (want 3/5): t=  17s 3/5 | t=  23s 3/5 | t=  29s 3/5 | t=  35s 3/5 | t=  41s 3/5 | t=  47s 3/5 | t=  53s 3/5 | t=  59s 3/5 | t=  65s 3/5 | t=  71s 3/5
+session POSTs (14): [4.6, 10.4, 16.6, 22.6, 22.6, 34.6, 34.6, 40.6, 46.7, 52.7, 52.7, 64.7, 64.7, 70.7]
+jar: [('__Host-ref', True)]
+bad: []
+console: ['Failed to load resource: the server responded with a status of 404 (Not Found)']

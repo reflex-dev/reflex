@@ -1,0 +1,8 @@
+Debug: Registered lifespan task: _setup_event_processor
+Debug: Registered lifespan task: lifespan_worker
+Warning: Session cookies use insecure SameSite=Lax on this development HTTP API 
+URL. Use HTTPS for secure, cross-site session cookies.
+Debug: Started lifespan task: _setup_event_processor as asynccontextmanager
+Debug: Started lifespan task: lifespan_worker as coroutine
+[INFO] Started worker-1
+Debug:   ➜  Local:   http://localhost:3900/

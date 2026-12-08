@@ -1,0 +1,110 @@
+type '<class 'list'>'.
+Warning: Event handler BlockState.slow_app is blocking the event loop at 
+sweep1/sweep1.py:386 in slow_app (threshold: 0.200s), including state updates 
+such as computed vars. Move blocking I/O to a thread pool or use a non-blocking 
+async API.
+Stack when the threshold was reached (most recent call last):
+  File 
+"/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/
+envs/new/lib/python3.12/site-packages/reflex_base/event/processor/event_processo
+r.py", line 1011, in _process_event_queue_entry
+    return await run(entry=entry, registered_handler=registered_handler)
+  File 
+"/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/
+envs/new/lib/python3.12/site-packages/reflex_base/event/processor/event_processo
+r.py", line 1037, in _execute_reporting_result
+    result = await self._execute_event(
+  File 
+"/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/
+envs/new/lib/python3.12/site-packages/reflex_base/event/processor/base_state_pro
+cessor.py", line 1136, in _execute_event
+    return await process_event(
+  File 
+"/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/
+envs/new/lib/python3.12/site-packages/reflex_base/event/processor/base_state_pro
+cessor.py", line 863, in process_event
+    events = fn(state, **payload)
+  File 
+"/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/
+apps/bugfix_sweep_a2/apps/sweep1/sweep1/sweep1.py", line 386, in slow_app
+    time.sleep(0.5)
+Warning: Event handler BlockState.slow_app blocked the event loop for 0.501s in 
+total.
+Warning: Event handler BlockState.import_slow is blocking the event loop at 
+sweep1/sweep1.py:391 in import_slow while importing sweep1.slowmod (threshold: 
+0.200s), including state updates such as computed vars. Import sweep1.slowmod at
+the top of a module so it loads with the app, or, in an async handler, load it 
+in a thread first with `await asyncio.to_thread(importlib.import_module, 
+'sweep1.slowmod')`.
+Stack when the threshold was reached (most recent call last):
+  File 
+"/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/
+envs/new/lib/python3.12/site-packages/reflex_base/event/processor/event_processo
+r.py", line 1011, in _process_event_queue_entry
+    return await run(entry=entry, registered_handler=registered_handler)
+  File 
+"/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/
+envs/new/lib/python3.12/site-packages/reflex_base/event/processor/event_processo
+r.py", line 1037, in _execute_reporting_result
+    result = await self._execute_event(
+  File 
+"/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/
+envs/new/lib/python3.12/site-packages/reflex_base/event/processor/base_state_pro
+cessor.py", line 1136, in _execute_event
+    return await process_event(
+  File 
+"/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/
+envs/new/lib/python3.12/site-packages/reflex_base/event/processor/base_state_pro
+cessor.py", line 863, in process_event
+    events = fn(state, **payload)
+  File 
+"/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/
+apps/bugfix_sweep_a2/apps/sweep1/sweep1/sweep1.py", line 391, in import_slow
+    from . import slowmod
+  File 
+"/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/
+apps/bugfix_sweep_a2/apps/sweep1/sweep1/slowmod.py", line 3, in <module>
+    time.sleep(0.6)
+Warning: Event handler BlockState.import_slow blocked the event loop for 0.595s 
+in total.
+Warning: Event handler PkgState.pkg_block (from package qa_pkg) is blocking the 
+event loop (threshold: 0.200s), including state updates such as computed vars. 
+The handler is not part of this app, so it is reported once per process.
+Stack when the threshold was reached (most recent call last):
+  File 
+"/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/
+apps/bugfix_sweep_a2/apps/qa_pkg_root/qa_pkg/handlers.py", line 13, in pkg_block
+    time.sleep(0.5)
+Warning: Event handler PkgState.pkg_block (from package qa_pkg) blocked the 
+event loop for 0.497s in total.
+Warning: Event handler BlockState.gc_heavy is blocking the event loop at 
+sweep1/sweep1.py:398 in gc_heavy (threshold: 0.200s), including state updates 
+such as computed vars. Move blocking I/O to a thread pool or use a non-blocking 
+async API.
+Stack when the threshold was reached (most recent call last):
+  File 
+"/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/
+envs/new/lib/python3.12/site-packages/reflex_base/event/processor/event_processo
+r.py", line 1011, in _process_event_queue_entry
+    return await run(entry=entry, registered_handler=registered_handler)
+  File 
+"/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/
+envs/new/lib/python3.12/site-packages/reflex_base/event/processor/event_processo
+r.py", line 1037, in _execute_reporting_result
+    result = await self._execute_event(
+  File 
+"/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/
+envs/new/lib/python3.12/site-packages/reflex_base/event/processor/base_state_pro
+cessor.py", line 1136, in _execute_event
+    return await process_event(
+  File 
+"/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/
+envs/new/lib/python3.12/site-packages/reflex_base/event/processor/base_state_pro
+cessor.py", line 863, in process_event
+    events = fn(state, **payload)
+  File 
+"/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/
+apps/bugfix_sweep_a2/apps/sweep1/sweep1/sweep1.py", line 398, in gc_heavy
+    _GC_JUNK.extend([[i] for i in range(3_000_000)])
+Warning: Event handler BlockState.gc_heavy blocked the event loop for 0.367s in 
+total.

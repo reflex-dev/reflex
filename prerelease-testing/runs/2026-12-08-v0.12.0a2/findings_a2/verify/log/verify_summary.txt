@@ -1,0 +1,63 @@
+
+== /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/verify_findings_a2/log/out/ctrl-0.12.0a1/rxcfg-info
+  drive: LVL reflex=INFO eff=INFO handlers=[('RichConsoleHandler', 'INFO'), ('FileHandler', 'DEBUG'), ('FileHandler', 'NOTSET')] propagate=False | CONSOLE []
+  terminal markers: {'RXPLUG-ERROR': 1, 'RXPLUG-INFO': 1, 'RXPLUG-WARNING': 1}
+  terminal level prefixes: {'Warning': 2, 'Info': 3, 'Success': 1}
+  myapp.log: 6 lines; markers {'MYAPP-DEBUG': 1, 'MYAPP-ERROR': 1, 'MYAPP-IMPORT': 2, 'MYAPP-INFO': 1, 'MYAPP-WARNING': 1}; (logger-root, level) {('myapp', 'DEBUG'): 1, ('myapp', 'ERROR'): 1, ('myapp', 'INFO'): 3, ('myapp', 'WARNING'): 1}
+  user_reflex.log: 3 lines; markers {'RXPLUG-ERROR': 1, 'RXPLUG-INFO': 1, 'RXPLUG-WARNING': 1}; (logger-root, level) {('reflex', 'ERROR'): 1, ('reflex', 'INFO'): 1, ('reflex', 'WARNING'): 1}
+  root.log: 11 lines; markers {'MYAPP-DEBUG': 1, 'MYAPP-ERROR': 1, 'MYAPP-IMPORT': 2, 'MYAPP-INFO': 1, 'MYAPP-WARNING': 1}; (logger-root, level) {('asyncio', 'DEBUG'): 2, ('myapp', 'DEBUG'): 1, ('myapp', 'ERROR'): 1, ('myapp', 'INFO'): 3, ('myapp', 'WARNING'): 1, ('tokio_tungstenite', 'DEBUG'): 1, ('tungstenite', 'DEBUG'): 2}
+  user_reflex_cfg.log: 7 lines; markers {'RXPLUG-ERROR': 1, 'RXPLUG-INFO': 1, 'RXPLUG-WARNING': 1}; (logger-root, level) {('reflex', 'ERROR'): 1, ('reflex', 'INFO'): 3, ('reflex', 'SUCCESS'): 1, ('reflex', 'WARNING'): 1, ('reflex_base', 'WARNING'): 1}
+
+== /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/verify_findings_a2/log/out/new/appmod-debug-info
+  drive: LVL reflex=INFO eff=INFO handlers=[('RichConsoleHandler', 'INFO'), ('FileHandler', 'DEBUG')] propagate=False | CONSOLE []
+  terminal markers: {'RXPLUG-ERROR': 1, 'RXPLUG-INFO': 1, 'RXPLUG-WARNING': 1}
+  terminal level prefixes: {'Warning': 2, 'Info': 2}
+  myapp.log: 6 lines; markers {'MYAPP-DEBUG': 1, 'MYAPP-ERROR': 1, 'MYAPP-IMPORT': 2, 'MYAPP-INFO': 1, 'MYAPP-WARNING': 1}; (logger-root, level) {('myapp', 'DEBUG'): 1, ('myapp', 'ERROR'): 1, ('myapp', 'INFO'): 3, ('myapp', 'WARNING'): 1}
+  user_reflex.log: 3 lines; markers {'RXPLUG-ERROR': 1, 'RXPLUG-INFO': 1, 'RXPLUG-WARNING': 1}; (logger-root, level) {('reflex', 'ERROR'): 1, ('reflex', 'INFO'): 1, ('reflex', 'WARNING'): 1}
+  root.log: 11 lines; markers {'MYAPP-DEBUG': 1, 'MYAPP-ERROR': 1, 'MYAPP-IMPORT': 2, 'MYAPP-INFO': 1, 'MYAPP-WARNING': 1}; (logger-root, level) {('asyncio', 'DEBUG'): 2, ('myapp', 'DEBUG'): 1, ('myapp', 'ERROR'): 1, ('myapp', 'INFO'): 3, ('myapp', 'WARNING'): 1, ('tokio_tungstenite', 'DEBUG'): 1, ('tungstenite', 'DEBUG'): 2}
+  user_reflex_cfg.log: MISSING
+
+== /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/verify_findings_a2/log/out/new/fulllog-info
+  drive: LVL reflex=DEBUG eff=DEBUG handlers=[('RichConsoleHandler', 'INFO'), ('FileHandler', 'NOTSET'), ('FileHandler', 'NOTSET')] propagate=False | CONSOLE []
+  terminal markers: {'RXPLUG-ERROR': 1, 'RXPLUG-INFO': 1, 'RXPLUG-WARNING': 1}
+  terminal level prefixes: {'Warning': 2, 'Info': 3, 'Success': 1}
+  myapp.log: 6 lines; markers {'MYAPP-DEBUG': 1, 'MYAPP-ERROR': 1, 'MYAPP-IMPORT': 2, 'MYAPP-INFO': 1, 'MYAPP-WARNING': 1}; (logger-root, level) {('myapp', 'DEBUG'): 1, ('myapp', 'ERROR'): 1, ('myapp', 'INFO'): 3, ('myapp', 'WARNING'): 1}
+  user_reflex.log: 86 lines; markers {'RXPLUG-DEBUG': 1, 'RXPLUG-ERROR': 1, 'RXPLUG-INFO': 1, 'RXPLUG-WARNING': 1}; (logger-root, level) {('reflex', 'DEBUG'): 50, ('reflex', 'ERROR'): 1, ('reflex', 'INFO'): 1, ('reflex', 'WARNING'): 1}
+  root.log: 11 lines; markers {'MYAPP-DEBUG': 1, 'MYAPP-ERROR': 1, 'MYAPP-IMPORT': 2, 'MYAPP-INFO': 1, 'MYAPP-WARNING': 1}; (logger-root, level) {('asyncio', 'DEBUG'): 2, ('myapp', 'DEBUG'): 1, ('myapp', 'ERROR'): 1, ('myapp', 'INFO'): 3, ('myapp', 'WARNING'): 1, ('tokio_tungstenite', 'DEBUG'): 1, ('tungstenite', 'DEBUG'): 2}
+  user_reflex_cfg.log: MISSING
+
+== /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/verify_findings_a2/log/out/new/rxcfg-info
+  drive: LVL reflex=DEBUG eff=DEBUG handlers=[('RichConsoleHandler', 'INFO'), ('FileHandler', 'DEBUG'), ('FileHandler', 'NOTSET')] propagate=False | CONSOLE []
+  terminal markers: {'RXPLUG-ERROR': 1, 'RXPLUG-INFO': 1, 'RXPLUG-WARNING': 1}
+  terminal level prefixes: {'Warning': 2, 'Info': 3, 'Success': 1}
+  myapp.log: 6 lines; markers {'MYAPP-DEBUG': 1, 'MYAPP-ERROR': 1, 'MYAPP-IMPORT': 2, 'MYAPP-INFO': 1, 'MYAPP-WARNING': 1}; (logger-root, level) {('myapp', 'DEBUG'): 1, ('myapp', 'ERROR'): 1, ('myapp', 'INFO'): 3, ('myapp', 'WARNING'): 1}
+  user_reflex.log: 90 lines; markers {'RXPLUG-DEBUG': 1, 'RXPLUG-ERROR': 1, 'RXPLUG-INFO': 1, 'RXPLUG-WARNING': 1}; (logger-root, level) {('reflex', 'DEBUG'): 52, ('reflex', 'ERROR'): 1, ('reflex', 'INFO'): 1, ('reflex', 'WARNING'): 1}
+  root.log: 11 lines; markers {'MYAPP-DEBUG': 1, 'MYAPP-ERROR': 1, 'MYAPP-IMPORT': 2, 'MYAPP-INFO': 1, 'MYAPP-WARNING': 1}; (logger-root, level) {('asyncio', 'DEBUG'): 2, ('myapp', 'DEBUG'): 1, ('myapp', 'ERROR'): 1, ('myapp', 'INFO'): 3, ('myapp', 'WARNING'): 1, ('tokio_tungstenite', 'DEBUG'): 1, ('tungstenite', 'DEBUG'): 2}
+  user_reflex_cfg.log: 149 lines; markers {'RXPLUG-DEBUG': 1, 'RXPLUG-ERROR': 1, 'RXPLUG-INFO': 1, 'RXPLUG-WARNING': 1}; (logger-root, level) {('reflex', 'DEBUG'): 95, ('reflex', 'ERROR'): 1, ('reflex', 'INFO'): 3, ('reflex', 'SUCCESS'): 1, ('reflex', 'WARNING'): 1, ('reflex_base', 'DEBUG'): 7, ('reflex_base', 'WARNING'): 1}
+
+== /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/verify_findings_a2/log/out/new/rxcfg-info-prod
+  drive: LVL reflex=DEBUG eff=DEBUG handlers=[('RichConsoleHandler', 'INFO'), ('FileHandler', 'DEBUG'), ('FileHandler', 'NOTSET')] propagate=False | CONSOLE ['error: Failed to load resource: the server responded with a status of 404 (Not Found)']
+  terminal markers: {'RXPLUG-ERROR': 1, 'RXPLUG-INFO': 1, 'RXPLUG-WARNING': 1}
+  terminal level prefixes: {'Warning': 2, 'Info': 2}
+  myapp.log: 5 lines; markers {'MYAPP-DEBUG': 1, 'MYAPP-ERROR': 1, 'MYAPP-IMPORT': 1, 'MYAPP-INFO': 1, 'MYAPP-WARNING': 1}; (logger-root, level) {('myapp', 'DEBUG'): 1, ('myapp', 'ERROR'): 1, ('myapp', 'INFO'): 2, ('myapp', 'WARNING'): 1}
+  user_reflex.log: 99 lines; markers {'RXPLUG-DEBUG': 1, 'RXPLUG-ERROR': 1, 'RXPLUG-INFO': 1, 'RXPLUG-WARNING': 1}; (logger-root, level) {('reflex', 'DEBUG'): 55, ('reflex', 'ERROR'): 1, ('reflex', 'INFO'): 2, ('reflex', 'WARNING'): 1, ('reflex_base', 'DEBUG'): 1}
+  root.log: 11 lines; markers {'MYAPP-DEBUG': 1, 'MYAPP-ERROR': 1, 'MYAPP-IMPORT': 1, 'MYAPP-INFO': 1, 'MYAPP-WARNING': 1}; (logger-root, level) {('asyncio', 'DEBUG'): 3, ('myapp', 'DEBUG'): 1, ('myapp', 'ERROR'): 1, ('myapp', 'INFO'): 2, ('myapp', 'WARNING'): 1, ('tokio_tungstenite', 'DEBUG'): 1, ('tungstenite', 'DEBUG'): 2}
+  user_reflex_cfg.log: 110 lines; markers {'RXPLUG-DEBUG': 1, 'RXPLUG-ERROR': 1, 'RXPLUG-INFO': 1, 'RXPLUG-WARNING': 1}; (logger-root, level) {('BROWSER', 'SESSIONS'): 1, ('REFLEX_SECRET_KEY', 'to'): 1, ('reflex', 'DEBUG'): 60, ('reflex', 'ERROR'): 1, ('reflex', 'INFO'): 2, ('reflex', 'WARNING'): 1, ('reflex_base', 'DEBUG'): 4, ('reflex_base', 'WARNING'): 1}
+
+== /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/verify_findings_a2/log/out/prev/fulllog-info
+  drive: LVL reflex=DEBUG eff=DEBUG handlers=[('RichConsoleHandler', 'INFO'), ('FileHandler', 'NOTSET'), ('FileHandler', 'NOTSET')] propagate=False | CONSOLE []
+  terminal markers: {'RXPLUG-ERROR': 1, 'RXPLUG-INFO': 1, 'RXPLUG-WARNING': 1}
+  terminal level prefixes: {'Info': 3, 'Success': 1, 'Warning': 1}
+  myapp.log: 6 lines; markers {'MYAPP-DEBUG': 1, 'MYAPP-ERROR': 1, 'MYAPP-IMPORT': 2, 'MYAPP-INFO': 1, 'MYAPP-WARNING': 1}; (logger-root, level) {('myapp', 'DEBUG'): 1, ('myapp', 'ERROR'): 1, ('myapp', 'INFO'): 3, ('myapp', 'WARNING'): 1}
+  user_reflex.log: 98 lines; markers {'RXPLUG-DEBUG': 1, 'RXPLUG-ERROR': 1, 'RXPLUG-INFO': 1, 'RXPLUG-WARNING': 1}; (logger-root, level) {('reflex', 'DEBUG'): 52, ('reflex', 'ERROR'): 1, ('reflex', 'INFO'): 1, ('reflex', 'WARNING'): 1, ('reflex_base', 'DEBUG'): 6}
+  root.log: 11 lines; markers {'MYAPP-DEBUG': 1, 'MYAPP-ERROR': 1, 'MYAPP-IMPORT': 2, 'MYAPP-INFO': 1, 'MYAPP-WARNING': 1}; (logger-root, level) {('asyncio', 'DEBUG'): 2, ('myapp', 'DEBUG'): 1, ('myapp', 'ERROR'): 1, ('myapp', 'INFO'): 3, ('myapp', 'WARNING'): 1, ('tokio_tungstenite', 'DEBUG'): 1, ('tungstenite', 'DEBUG'): 2}
+  user_reflex_cfg.log: MISSING
+
+== /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/verify_findings_a2/log/out/prev/rxcfg-info
+  drive: LVL reflex=INFO eff=INFO handlers=[('RichConsoleHandler', 'INFO'), ('FileHandler', 'DEBUG'), ('FileHandler', 'NOTSET')] propagate=False | CONSOLE []
+  terminal markers: {'RXPLUG-ERROR': 1, 'RXPLUG-INFO': 1, 'RXPLUG-WARNING': 1}
+  terminal level prefixes: {'Info': 3, 'Success': 1, 'Warning': 1}
+  myapp.log: 6 lines; markers {'MYAPP-DEBUG': 1, 'MYAPP-ERROR': 1, 'MYAPP-IMPORT': 2, 'MYAPP-INFO': 1, 'MYAPP-WARNING': 1}; (logger-root, level) {('myapp', 'DEBUG'): 1, ('myapp', 'ERROR'): 1, ('myapp', 'INFO'): 3, ('myapp', 'WARNING'): 1}
+  user_reflex.log: 3 lines; markers {'RXPLUG-ERROR': 1, 'RXPLUG-INFO': 1, 'RXPLUG-WARNING': 1}; (logger-root, level) {('reflex', 'ERROR'): 1, ('reflex', 'INFO'): 1, ('reflex', 'WARNING'): 1}
+  root.log: 11 lines; markers {'MYAPP-DEBUG': 1, 'MYAPP-ERROR': 1, 'MYAPP-IMPORT': 2, 'MYAPP-INFO': 1, 'MYAPP-WARNING': 1}; (logger-root, level) {('asyncio', 'DEBUG'): 2, ('myapp', 'DEBUG'): 1, ('myapp', 'ERROR'): 1, ('myapp', 'INFO'): 3, ('myapp', 'WARNING'): 1, ('tokio_tungstenite', 'DEBUG'): 1, ('tungstenite', 'DEBUG'): 2}
+  user_reflex_cfg.log: 6 lines; markers {'RXPLUG-ERROR': 1, 'RXPLUG-INFO': 1, 'RXPLUG-WARNING': 1}; (logger-root, level) {('reflex', 'ERROR'): 1, ('reflex', 'INFO'): 3, ('reflex', 'SUCCESS'): 1, ('reflex', 'WARNING'): 1}

@@ -1,0 +1,39 @@
+defined: 125 of 172
+  window.location.pathname                                               -> OK /
+  document.getElementById('counter') ? document.getElementById('counter' -> OK counter=0
+  localStorage.setItem('qa', '1'); localStorage.getItem('qa')            -> OK 1
+  sessionStorage.length >= 0                                             -> OK true
+  window.scrollTo(0, 100); window.scrollY                                -> OK 0
+  typeof navigator.clipboard.writeText                                   -> OK function
+  document.title                                                         -> OK Sapp | Index
+  var qaVar = 5; qaVar * 2                                               -> OK 10
+  function qaFn() { return 7; } qaFn()                                   -> OK 7
+  let qaLet = 3; qaLet                                                   -> OK 3
+  this === undefined                                                     -> OK true
+  typeof token === 'string' && token.length                              -> OK 36
+  typeof getToken === 'function' ? getToken().length : 'no getToken'     -> OK 36
+  typeof refs === 'object' ? Object.keys(refs).length : 'no refs'        -> OK 28
+  typeof navigate === 'function' ? 'navigate fn' : typeof navigate       -> OK navigate fn
+  JSON.stringify(params)                                                 -> OK {"current":{}}
+  socket && typeof socket.emit                                           -> OK function
+  socket && socket.connected                                             -> OK true
+  socket && socket.current && socket.current.connected                   -> OK undefined
+  typeof addEvents                                                       -> OK function
+  addEvents([ReflexEvent(window.__S + '.noop', {})]) !== undefined       -> OK true
+  env.EVENT                                                              -> OK ws://localhost:8222/_event
+  getBackendURL(env.EVENT).href                                          -> OK ws://localhost:8222/_event
+  new Cookies().get('x') === undefined                                   -> OK true
+  io !== undefined                                                       -> OK true
+  event_queue.length                                                     -> OK 0
+  isStateful()                                                           -> OK false
+  JSON5                                                                  -> ERR ReferenceError: JSON5 is not defined
+  window.__reflex ? Object.keys(window.__reflex).join(',') : 'no window. -> OK react,@emotion/react,$/utils/context,$/utils/context-registry,$/utils/state,@rad
+  event && event.name                                                    -> OK _call_script
+  useEffect !== undefined                                                -> OK true
+  eventLoop !== undefined                                                -> OK true
+  applyRestEvent !== undefined                                           -> OK true
+  uploadFiles !== undefined                                              -> OK true
+  queueEvents !== undefined                                              -> OK true
+  ReflexEvent('x').name                                                  -> OK x
+  Object.keys(stateExports || {}).length                                 -> ERR ReferenceError: stateExports is not defined
+  await Promise.resolve(1)                                               -> ERR SyntaxError: await is only valid in async functions and the top level bodies of modules

@@ -1,0 +1,6 @@
+    _check_no_required_keyword_only(fn, parameters, key)
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/guide_claims_a2-new/lib/python3.12/site-packages/reflex_base/event/__init__.py", line 2906, in _check_no_required_keyword_only
+    raise EventFnArgMismatchError(msg)
+reflex_base.utils.exceptions.EventFnArgMismatchError: Event on_key_down cannot pass the keyword-only argument 'info' of <function bad_page.<locals>.<lambda> at 0x7f2acd74b880>: a function given to an event trigger gets the trigger's arguments by position only. Give 'info' a default value, or move it before the `*` so it takes one of the trigger's arguments.
+See https://reflex.dev/docs/events/event-arguments/
+Happened while evaluating page 'bad'

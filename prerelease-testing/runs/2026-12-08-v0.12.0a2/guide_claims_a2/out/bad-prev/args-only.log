@@ -1,0 +1,6 @@
+Radix CSS bundle. Configure `rx.plugins.RadixThemesPlugin()` in `rxconfig.py` to
+make this explicit, or remove Radix components to avoid loading the stylesheet. 
+It will be completely removed in 1.0. 
+(/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/
+envs/guide_claims_a2-prev/bin/reflex:10)
+Success: App compiled successfully in 0.945 seconds.

@@ -1,0 +1,43 @@
+{
+ "console": [
+  "log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module",
+  "debug: [vite] connecting...",
+  "debug: [vite] connected.",
+  "info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+ ],
+ "ws": [
+  "1.0s open",
+  "30.2s close",
+  "30.2s open"
+ ],
+ "steps": [
+  {
+   "form": "n",
+   "file": "a.bin",
+   "t": "9.1s",
+   "count": "1",
+   "got": "{\"data\": {\"n_doc\": \"<bytes len=1000> 5813e56dc23d9ca6\", \"n_txt\": \"t\"}, \"form\": \"n\"}"
+  },
+  {
+   "form": "i",
+   "file": "a.bin",
+   "t": "15.2s",
+   "count": "2",
+   "got": "{\"data\": {\"i_doc\": \"<bytes len=1000> 5813e56dc23d9ca6\", \"i_txt\": \"t\"}, \"form\": \"i\"}"
+  },
+  {
+   "form": "n",
+   "file": "big3.bin",
+   "t": "30.2s",
+   "count": "2",
+   "got": "{\"data\": {\"i_doc\": \"<bytes len=1000> 5813e56dc23d9ca6\", \"i_txt\": \"t\"}, \"form\": \"i\"}"
+  },
+  {
+   "form": "n",
+   "file": "a.bin",
+   "t": "38.3s",
+   "count": "3",
+   "got": "{\"data\": {\"n_doc\": \"<bytes len=1000> 5813e56dc23d9ca6\", \"n_txt\": \"t\"}, \"form\": \"n\"}"
+  }
+ ]
+}

@@ -1,0 +1,21 @@
+t=  4.7s __Host-reflex_session_4327e90fea3a Max-Age=30
+t=  4.7s reflex_session_4327e90fea3a Max-Age=30
+t= 15.4s __Host-reflex_session_4327e90fea3a Max-Age=30
+t= 15.4s reflex_session_4327e90fea3a Max-Age=30
+t= 25.5s __Host-reflex_session_4327e90fea3a Max-Age=30
+t= 25.5s reflex_session_4327e90fea3a Max-Age=30
+t= 35.5s __Host-reflex_session_4327e90fea3a Max-Age=30
+t= 35.5s reflex_session_4327e90fea3a Max-Age=30
+t= 45.5s __Host-reflex_session_4327e90fea3a Max-Age=20
+t= 45.5s reflex_session_4327e90fea3a Max-Age=20
+t= 55.5s __Host-reflex_session_4327e90fea3a Max-Age=10
+t= 55.5s reflex_session_4327e90fea3a Max-Age=10
+t= 65.5s __Host-reflex_session_4327e90fea3a Max-Age=30
+t= 65.5s reflex_session_4327e90fea3a Max-Age=30
+t= 75.5s __Host-reflex_session_4327e90fea3a Max-Age=30
+t= 75.5s reflex_session_4327e90fea3a Max-Age=30
+t= 85.5s __Host-reflex_session_4327e90fea3a Max-Age=30
+t= 85.5s reflex_session_4327e90fea3a Max-Age=30
+samples: t= 10.4s count=3 | t= 15.4s count=3 | t= 20.4s count=3 | t= 25.5s count=3 | t= 30.5s count=3 | t= 35.5s count=3 | t= 40.5s count=3 | t= 45.5s count=3 | t= 50.5s count=3 | t= 55.5s count=3 | t= 60.5s count=3 | t= 65.5s count=0 | t= 70.5s count=0 | t= 75.5s count=0 | t= 80.5s count=0 | t= 85.5s count=0 | t= 90.5s count=0
+jar: [('__Host-ref', True, 20), ('reflex_ses', False, 20)]
+console: ['t=  4.7s [error] Failed to load resource: the server responded with a status of 404 (Not Found)']

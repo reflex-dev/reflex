@@ -1,0 +1,26 @@
+##### prod FAKE_TILES /map p-map
+react-plotly relayout listeners (before probe): 0
+box {'x': 0, 'y': 36, 'width': 600, 'height': 400}
+plotly_relayout seen by probe: [['autosize'], ['map.center', 'map.zoom', 'map.bearing', 'map.pitch', 'map._derived'], ['map.center', 'map.zoom', 'map.bearing', 'map.pitch', 'map._derived']]
+state: relayout-keys='map._derived,map.bearing,map.center,map.pitch,map.zoom' relayout-plain=None
+--- console (first 12, tiles filtered)
+##### prod FAKE_TILES /mapbox p-mapbox
+react-plotly relayout listeners (before probe): 0
+box {'x': 0, 'y': 36, 'width': 600, 'height': 400}
+plotly_relayout seen by probe: [['autosize'], ['map.center', 'map.zoom', 'map.bearing', 'map.pitch', 'map._derived'], ['map.center', 'map.zoom', 'map.bearing', 'map.pitch', 'map._derived']]
+state: relayout-keys='map._derived,map.bearing,map.center,map.pitch,map.zoom' relayout-plain=None
+--- console (first 12, tiles filtered)
+warning: Plotly.js 4 removed Mapbox traces and layout.mapbox. Reflex renames them to scattermap, choroplethmap, densitymap and layout.map until Reflex 1.0. Use the MapLi
+##### prod FAKE_TILES /mapbox-ns p-mapbox-ns
+react-plotly relayout listeners (before probe): 0
+box {'x': 0, 'y': 36, 'width': 700, 'height': 450}
+plotly_relayout seen by probe: [['autosize'], ['map.center', 'map.zoom', 'map.bearing', 'map.pitch', 'map._derived'], ['map.center', 'map.zoom', 'map.bearing', 'map.pitch', 'map._derived']]
+state: relayout-keys=None relayout-plain='3'
+--- console (first 12, tiles filtered)
+warning: Plotly.js 4 removed Mapbox traces and layout.mapbox. Reflex renames them to scattermap, choroplethmap, densitymap and layout.map until Reflex 1.0. Use the MapLi
+react-plotly relayout listeners (before probe): 0
+box {'x': 0, 'y': 36, 'width': 700, 'height': 450}
+plotly_relayout seen by probe: [['map.center', 'map.zoom', 'map.bearing', 'map.pitch', 'map._derived'], ['map.center', 'map.zoom', 'map.bearing', 'map.pitch', 'map._derived']]
+state: relayout-keys=None relayout-plain='0'
+--- console (first 12, tiles filtered)
+warning: Plotly.js 4 removed Mapbox traces and layout.mapbox. Reflex renames them to scattermap, choroplethmap, densitymap and layout.map until Reflex 1.0. Use the MapLi

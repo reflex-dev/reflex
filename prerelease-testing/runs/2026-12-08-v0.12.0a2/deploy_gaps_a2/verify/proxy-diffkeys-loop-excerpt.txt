@@ -1,0 +1,31 @@
+201:   8.46 WS /_event/ -> http://127.0.0.1:9003 open
+202:   8.47 POST /_reflex/session -> http://127.0.0.1:9002 200 set-cookie __Host-reflex_session_4327e90fea3a,reflex_session_4327e90fea3a
+203:   8.47 WS /_event/ -> http://127.0.0.1:9003 closed
+204:   8.47 WS /_event/ -> http://127.0.0.1:9003 open
+205:   8.48 POST /_reflex/session -> http://127.0.0.1:9002 200 set-cookie __Host-reflex_session_4327e90fea3a,reflex_session_4327e90fea3a
+206:   8.48 WS /_event/ -> http://127.0.0.1:9003 closed
+207:   8.48 WS /_event/ -> http://127.0.0.1:9003 open
+208:   8.49 POST /_reflex/session -> http://127.0.0.1:9002 200 set-cookie __Host-reflex_session_4327e90fea3a,reflex_session_4327e90fea3a
+209:   8.49 WS /_event/ -> http://127.0.0.1:9003 closed
+210:   8.50 WS /_event/ -> http://127.0.0.1:9003 open
+211:   8.50 POST /_reflex/session -> http://127.0.0.1:9002 200 set-cookie __Host-reflex_session_4327e90fea3a,reflex_session_4327e90fea3a
+212:   8.50 WS /_event/ -> http://127.0.0.1:9003 closed
+213:   8.51 WS /_event/ -> http://127.0.0.1:9003 open
+214:   8.51 POST /_reflex/session -> http://127.0.0.1:9002 200 set-cookie __Host-reflex_session_4327e90fea3a,reflex_session_4327e90fea3a
+215:   8.52 WS /_event/ -> http://127.0.0.1:9003 closed
+216:   8.52 WS /_event/ -> http://127.0.0.1:9003 open
+217:   8.53 POST /_reflex/session -> http://127.0.0.1:9002 200 set-cookie __Host-reflex_session_4327e90fea3a,reflex_session_4327e90fea3a
+218:   8.53 WS /_event/ -> http://127.0.0.1:9003 closed
+219:   8.53 WS /_event/ -> http://127.0.0.1:9003 open
+220:   8.54 POST /_reflex/session -> http://127.0.0.1:9002 200 set-cookie __Host-reflex_session_4327e90fea3a,reflex_session_4327e90fea3a
+221:   8.54 WS /_event/ -> http://127.0.0.1:9003 closed
+222:   8.54 WS /_event/ -> http://127.0.0.1:9003 open
+223:   8.55 POST /_reflex/session -> http://127.0.0.1:9002 200 set-cookie __Host-reflex_session_4327e90fea3a,reflex_session_4327e90fea3a
+224:   8.55 WS /_event/ -> http://127.0.0.1:9003 closed
+225:   8.56 WS /_event/ -> http://127.0.0.1:9003 open
+226:   8.56 POST /_reflex/session -> http://127.0.0.1:9002 200 set-cookie __Host-reflex_session_4327e90fea3a,reflex_session_4327e90fea3a
+227:   8.56 WS /_event/ -> http://127.0.0.1:9003 closed
+228:   8.57 WS /_event/ -> http://127.0.0.1:9003 open
+229:   8.57 POST /_reflex/session -> http://127.0.0.1:9002 200 set-cookie __Host-reflex_session_4327e90fea3a,reflex_session_4327e90fea3a
+230:   8.58 WS /_event/ -> http://127.0.0.1:9003 closed
+231:   8.58 WS /_event/ -> http://127.0.0.1:9003 open

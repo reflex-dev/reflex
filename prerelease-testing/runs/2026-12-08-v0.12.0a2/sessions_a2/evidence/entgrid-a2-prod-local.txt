@@ -1,0 +1,16 @@
+=== a2+rxe0.9.15 prod api_url=http://localhost:3146 page http://localhost:3146
+[PASS] bump ws 
+[PASS] bg ticker 
+[PASS] state grid headers on / ['Make', 'Price']
+[PASS] /model rows rendered rows=20 first=['Friend 00', 'Friend 01', 'Friend 02', 'Friend 03'] loading_markers=0
+[PASS] /ssrm rows rendered rows=20 first=['Friend 00', 'Friend 01', 'Friend 02', 'Friend 03'] loading_markers=0
+[PASS] /coldefs direct load headers ['Make', 'Price']
+[PASS] /coldefs reload headers ['Make', 'Price']
+=== a2+rxe0.9.15 prod api_url=http://localhost:3146 page http://192.0.2.2:3146
+[PASS] bump ws 
+[PASS] bg ticker 
+[PASS] state grid headers on / ['Make', 'Price']
+[FAIL] /model rows rendered rows=0 first=[] loading_markers=0
+[FAIL] /ssrm rows rendered rows=0 first=[] loading_markers=1
+[PASS] /coldefs direct load headers ['Make', 'Price']
+[PASS] /coldefs reload headers ['Make', 'Price']

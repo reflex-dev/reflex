@@ -1,0 +1,6 @@
+cmd: /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/new/bin/reflex export
+exit: 0
+wall_s: 10.75
+user_s: 12.84
+sys_s: 1.69
+maxrss_MB: 556.0

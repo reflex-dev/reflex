@@ -1,0 +1,4 @@
+{"rep": 0, "login": true, "tab2_logged_in": true, "cookies_after_logout": [], "ls_hash_after_logout": "", "tab1_back_url": "http://localhost:3620/vault", "tab1_boot_events": ["hydrate_and_load", "reconcile_tokens_after_sync"], "tab1_who": "", "tab1_add": ["0", null, []], "tab1_path_final": "/login", "tab1_logged_out": true}
+{"rep": 1, "login": true, "tab2_logged_in": true, "cookies_after_logout": [], "ls_hash_after_logout": "", "tab1_back_url": "http://localhost:3620/vault", "tab1_boot_events": ["hydrate_and_load", "reconcile_tokens_after_sync"], "tab1_who": "", "tab1_add": ["0", null, []], "tab1_path_final": "/login", "tab1_logged_out": true}
+SUMMARY a2-dev-redis away: tab1 logged out after Back 2/2
+wrote /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/downstream_a2/fx/auth/logs/a2-dev-redis-away.json

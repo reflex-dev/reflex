@@ -1,0 +1,106 @@
+{
+ "before": [
+  {
+   "who": "T0|8ada58|5779",
+   "counter": "counter=1"
+  },
+  {
+   "who": "T1|026663|5781",
+   "counter": "counter=2"
+  },
+  {
+   "who": "T2|bfb64b|5779",
+   "counter": "counter=3"
+  },
+  {
+   "who": "T3|502f8e|5781",
+   "counter": "counter=4"
+  },
+  {
+   "who": "T4|08902b|5777",
+   "counter": "counter=5"
+  },
+  {
+   "who": "T5|7f793b|5779",
+   "counter": "counter=6"
+  }
+ ],
+ "threads": "  PID   LWP COMMAND\n 5730  5730 reflex\n 5730  5778 reflex\n 5730  5780 reflex\n 5730  5782 reflex\n 5777  5777 reflex\n 5777  5783 tokio-rt-worker\n 5777  5784 reflex\n 5777  5785 reflex\n 5777  5796 reflex\n 5777  5797 reflex\n 5777  5798 reflex\n 5777  5938 reflex\n 5777  5939 reflex\n 5777  5940 reflex\n 5777  5941 tokio-rt-worker\n 5777  5942 tokio-rt-worker\n 5779  5779 reflex\n 5779  5786 tokio-rt-worker\n 5779  5787 reflex\n 5779  5788 reflex\n 5779  5792 reflex\n 5779  5793 reflex\n 5779  5931 reflex\n 5779  5932 tokio-rt-worker\n 5779  5933 reflex\n 5779  5935 tokio-rt-worker\n 5779  5936 tokio-rt-worker\n 5779  5967 reflex\n 5781  5781 reflex\n 5781  5789 tokio-rt-worker\n 5781  5790 reflex\n 5781  5791 reflex\n 5781  5794 reflex\n 5781  5795 reflex\n 5781  5801 reflex\n 5781  5802 tokio-rt-worker\n 5781  5937 tokio-rt-worker\n 5781  5966 reflex\n 5781  5968 tokio-rt-worker\n 5781  5969 tokio-rt-worker\n",
+ "redis_before": [
+  "token_manager_socket_record_86a14fcc-182d-46bf-805b-51c0ee502f8e",
+  "token_manager_socket_record_6b1efff6-9f18-4bc7-f6d8-004c20bfb64b",
+  "token_manager_socket_record_536c0178-90ed-4e08-9ef9-91cc4b7f793b",
+  "token_manager_socket_record_400f12c7-b7f0-45b6-aea2-2f0567026663",
+  "token_manager_socket_record_e4f1e353-f0c1-4181-c265-a02cc608902b",
+  "token_manager_socket_record_e0fc9961-9e67-4246-d873-17a3f38ada58"
+ ],
+ "kill_s": 1.5,
+ "redis_after_stop": [],
+ "reconnected_s": 5.7,
+ "after": [
+  {
+   "who": "T0|8ada58|6139",
+   "counter": "counter=1"
+  },
+  {
+   "who": "T1|026663|6143",
+   "counter": "counter=2"
+  },
+  {
+   "who": "T2|bfb64b|6139",
+   "counter": "counter=3"
+  },
+  {
+   "who": "T3|502f8e|6141",
+   "counter": "counter=4"
+  },
+  {
+   "who": "T4|08902b|6143",
+   "counter": "counter=5"
+  },
+  {
+   "who": "T5|7f793b|6141",
+   "counter": "counter=6"
+  }
+ ],
+ "kept": [
+  true,
+  true,
+  true,
+  true,
+  true,
+  true
+ ],
+ "console": [
+  "T0 [error] Failed to load resource: the server responded with a status of 404 (Not Found)",
+  "T0 [log] T0:tick0",
+  "T1 [log] T1:tick0",
+  "T2 [log] T2:tick0",
+  "T3 [log] T3:tick0",
+  "T4 [log] T4:tick0",
+  "T0 [log] T0:tick1",
+  "T5 [log] T5:tick0",
+  "T1 [log] T1:tick1",
+  "T2 [log] T2:tick1",
+  "T3 [log] T3:tick1",
+  "T4 [log] T4:tick1",
+  "T0 [log] T0:tick2",
+  "T5 [log] T5:tick1",
+  "T1 [log] T1:tick2",
+  "T2 [log] T2:tick2",
+  "T3 [log] T3:tick2",
+  "T4 [log] T4:tick2",
+  "T0 [log] T0:tick3",
+  "T5 [log] T5:tick2",
+  "T1 [log] T1:tick3",
+  "T2 [log] T2:tick3",
+  "T3 [log] T3:tick3",
+  "T4 [log] T4:tick3",
+  "T0 [log] T0:tick4",
+  "T5 [log] T5:tick3",
+  "T1 [log] T1:tick4",
+  "T2 [log] T2:tick4",
+  "T3 [log] T3:tick4",
+  "T4 [log] T4:tick4"
+ ]
+}

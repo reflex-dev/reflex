@@ -1,0 +1,6 @@
+## guide_claims_a2-new
+Passing None to a Var that is not explicitly marked as Optional (| None) is deprecated. Passed reflex___state____state____main_____ps.fig_none_rx_state_ of type plotly.graph_objs._figure.Figure | None to <class 'plotly.graph_objs._figure.Figure'>.
+created OK
+## guide_claims_a2-prev
+Passing None to a Var that is not explicitly marked as Optional (| None) is deprecated. Passed reflex___state____state____main_____ps.fig_none_rx_state_ of type plotly.graph_objs._figure.Figure | None to <class 'plotly.graph_objs._figure.Figure'>.
+created OK

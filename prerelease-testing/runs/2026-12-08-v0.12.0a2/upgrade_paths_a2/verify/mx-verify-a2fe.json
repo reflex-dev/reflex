@@ -1,0 +1,428 @@
+{
+ "rounds": [
+  {
+   "round": 0,
+   "tabs": [
+    {
+     "tab": 0,
+     "after_reload": {
+      "count": "0",
+      "tok": "",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     },
+     "after_inc": {
+      "count": "0",
+      "tok": "",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     }
+    },
+    {
+     "tab": 1,
+     "after_reload": {
+      "count": "0",
+      "tok": "ceb8d91b240a",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     },
+     "after_inc": {
+      "count": "1",
+      "tok": "ceb8d91b240a",
+      "pid": "965",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "a2"
+     }
+    },
+    {
+     "tab": 2,
+     "after_reload": {
+      "count": "0",
+      "tok": "335b65088081",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     },
+     "after_inc": {
+      "count": "1",
+      "tok": "335b65088081",
+      "pid": "965",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "a2"
+     }
+    }
+   ]
+  },
+  {
+   "round": 1,
+   "tabs": [
+    {
+     "tab": 0,
+     "after_reload": {
+      "count": "0",
+      "tok": "",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     },
+     "after_inc": {
+      "count": "0",
+      "tok": "",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     },
+     "upload": ""
+    },
+    {
+     "tab": 1,
+     "after_reload": {
+      "count": "0",
+      "tok": "",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     },
+     "after_inc": {
+      "count": "0",
+      "tok": "",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     },
+     "reset": true,
+     "upload": "up.txt:2345"
+    },
+    {
+     "tab": 2,
+     "after_reload": {
+      "count": "0",
+      "tok": "",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     },
+     "after_inc": {
+      "count": "0",
+      "tok": "",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     },
+     "reset": true,
+     "upload": "up.txt:2345"
+    }
+   ],
+   "bg_started": {
+    "count": "0",
+    "tok": "",
+    "pid": "0",
+    "lt": "0",
+    "ltruns": "0",
+    "uploaded": "",
+    "items": "",
+    "be": "0"
+   }
+  },
+  {
+   "round": 2,
+   "tabs": [
+    {
+     "tab": 0,
+     "after_reload": {
+      "count": "0",
+      "tok": "",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     },
+     "after_inc": {
+      "count": "0",
+      "tok": "",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     }
+    },
+    {
+     "tab": 1,
+     "after_reload": {
+      "count": "1",
+      "tok": "ceb8d91b240a",
+      "pid": "965",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "up.txt:2345",
+      "items": "",
+      "be": "a2"
+     },
+     "after_inc": {
+      "count": "2",
+      "tok": "ceb8d91b240a",
+      "pid": "965",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "up.txt:2345",
+      "items": "",
+      "be": "a2"
+     }
+    },
+    {
+     "tab": 2,
+     "after_reload": {
+      "count": "0",
+      "tok": "",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     },
+     "after_inc": {
+      "count": "0",
+      "tok": "",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     }
+    }
+   ]
+  },
+  {
+   "round": 3,
+   "tabs": [
+    {
+     "tab": 0,
+     "after_reload": {
+      "count": "0",
+      "tok": "715ab7c917ed",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     },
+     "after_inc": {
+      "count": "1",
+      "tok": "715ab7c917ed",
+      "pid": "965",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "a2"
+     },
+     "upload": "up.txt:2345"
+    },
+    {
+     "tab": 1,
+     "after_reload": {
+      "count": "2",
+      "tok": "ceb8d91b240a",
+      "pid": "965",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "up.txt:2345",
+      "items": "",
+      "be": "a2"
+     },
+     "after_inc": {
+      "count": "3",
+      "tok": "ceb8d91b240a",
+      "pid": "965",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "up.txt:2345",
+      "items": "",
+      "be": "a2"
+     },
+     "upload": "up.txt:2345"
+    },
+    {
+     "tab": 2,
+     "after_reload": {
+      "count": "1",
+      "tok": "335b65088081",
+      "pid": "965",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "up.txt:2345",
+      "items": "",
+      "be": "a2"
+     },
+     "after_inc": {
+      "count": "2",
+      "tok": "335b65088081",
+      "pid": "965",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "up.txt:2345",
+      "items": "",
+      "be": "a2"
+     },
+     "upload": "up.txt:2345"
+    }
+   ]
+  }
+ ],
+ "problems": [
+  "r0 T0: inc lost/odd: 0 -> 0 (be 0)",
+  "r1 T0: inc lost/odd: 0 -> 0 (be 0)",
+  "r1 T0: upload shows ''",
+  "r1 T1: inc lost/odd: 0 -> 0 (be 0)",
+  "r1 T2: inc lost/odd: 0 -> 0 (be 0)",
+  "r1: shared token between tabs ['', '', '']",
+  "r2 T0: inc lost/odd: 0 -> 0 (be 0)",
+  "r2 T1: count after reload 1, expected 0 or 0 (foreign value?)",
+  "r2 T2: inc lost/odd: 0 -> 0 (be 0)",
+  "r2: shared token between tabs ['', 'ceb8d91b240a', '']",
+  "r3 T2: count after reload 1, expected 0 or 0 (foreign value?)"
+ ],
+ "final": [
+  {
+   "count": "1",
+   "tok": "715ab7c917ed",
+   "pid": "965",
+   "lt": "0",
+   "ltruns": "0",
+   "uploaded": "up.txt:2345",
+   "items": "",
+   "be": "a2"
+  },
+  {
+   "count": "3",
+   "tok": "ceb8d91b240a",
+   "pid": "965",
+   "lt": "0",
+   "ltruns": "0",
+   "uploaded": "up.txt:2345",
+   "items": "",
+   "be": "a2"
+  },
+  {
+   "count": "2",
+   "tok": "335b65088081",
+   "pid": "965",
+   "lt": "0",
+   "ltruns": "0",
+   "uploaded": "up.txt:2345",
+   "items": "",
+   "be": "a2"
+  }
+ ],
+ "console": [
+  [
+   "[error] Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "[log] Disconnect websocket on page navigation",
+   "[error] Failed to load resource: the server responded with a status of 400 (Bad Request)",
+   "[log] Upload error: HTTP error! status: 400",
+   "[log] Disconnect websocket on page navigation",
+   "[log] Disconnect websocket on page navigation",
+   "[error] Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "[error] Session request failed: 404. The browser has no session cookie until the exchange succeeds; it is retried in the background. Check that requests to /_reflex/session reach the backend, for example through your reverse proxy."
+  ],
+  [
+   "[error] Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "[error] Session request failed: 404. The browser has no session cookie until the exchange succeeds; it is retried in the background. Check that requests to /_reflex/session reach the backend, for example through your reverse proxy.",
+   "[log] Disconnect websocket on page navigation",
+   "[log] Disconnect websocket on page navigation",
+   "[log] Disconnect websocket on page navigation"
+  ],
+  [
+   "[error] Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "[error] Session request failed: 404. The browser has no session cookie until the exchange succeeds; it is retried in the background. Check that requests to /_reflex/session reach the backend, for example through your reverse proxy.",
+   "[error] Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "[log] Disconnect websocket on page navigation",
+   "[log] Disconnect websocket on page navigation",
+   "[log] Disconnect websocket on page navigation"
+  ]
+ ],
+ "bad_requests": [
+  [
+   "POST http://localhost:4044/_upload 400",
+   "POST http://localhost:4044/_reflex/session 404"
+  ],
+  [
+   "POST http://localhost:4044/_reflex/session 404"
+  ],
+  [
+   "POST http://localhost:4044/_reflex/session 404",
+   "POST http://localhost:4044/_reflex/session 404"
+  ]
+ ],
+ "session_posts": [
+  [
+   404,
+   200
+  ],
+  [
+   404,
+   200
+  ],
+  [
+   404,
+   404,
+   200
+  ]
+ ],
+ "ws_opened": [
+  4,
+  4,
+  4
+ ],
+ "failed": [
+  [],
+  [],
+  []
+ ]
+}

@@ -1,0 +1,42 @@
+=== dev page http://localhost:3140 ===
+count: 3
+set-cookie: [["__Host-reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=None", "Secure", "Partitioned"]], ["reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=Lax"]]]
+blocked: []
+jar: [('__Host-reflex_session_4327e90fea3a', 'localhost', True, 'None', 'http://localhost'), ('reflex_session_4327e90fea3a', 'localhost', False, 'Lax', None)]
+ctxinfo from page: {'GET': '200 {"session":"067cb278ba2ab628a6da6697fc042a0872d0bd87d5f1093ff1cb83cc34063248","scope_session":"067cb278ba2ab628a6da6697fc042a0872d0bd87d5f1093ff1cb83cc34063248"}', 'POST': '200 {"session":"067cb278ba2ab628a6da6697fc042a0872d0bd87d5f1093ff1cb83cc34063248","scope_session":"067cb278ba2ab628a6da6697fc042a0872d0bd87d5f1093ff1cb83cc34063248"}'}
+upload: 'hello.txt:13'
+after reload: 3
+after nav /other: 3
+after back: 3
+new tab count (fresh tab state expected 0): 0
+new tab after inc: 1
+bad responses: []
+console: ['[log] Disconnect websocket on page navigation']
+=== dev page http://127.0.0.1:3140 ===
+count: 3
+set-cookie: [["__Host-reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=None", "Secure", "Partitioned"]], ["reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=Lax"]]]
+blocked: []
+jar: [('__Host-reflex_session_4327e90fea3a', '127.0.0.1', True, 'None', 'http://127.0.0.1'), ('reflex_session_4327e90fea3a', '127.0.0.1', False, 'Lax', None)]
+ctxinfo from page: {'GET': '200 {"session":"c4e28375652f5bc80f2d5f49604992f649416edb839cc27334620625f7c67e9a","scope_session":"c4e28375652f5bc80f2d5f49604992f649416edb839cc27334620625f7c67e9a"}', 'POST': '200 {"session":"c4e28375652f5bc80f2d5f49604992f649416edb839cc27334620625f7c67e9a","scope_session":"c4e28375652f5bc80f2d5f49604992f649416edb839cc27334620625f7c67e9a"}'}
+upload: 'hello.txt:13'
+after reload: 3
+after nav /other: 3
+after back: 3
+new tab count (fresh tab state expected 0): 0
+new tab after inc: 1
+bad responses: []
+console: ['[log] Disconnect websocket on page navigation']
+=== dev page http://192.0.2.2:3140 ===
+count: 3
+set-cookie: [["__Host-reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=None", "Secure", "Partitioned"]], ["reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=Lax"]]]
+blocked: [(['InvalidPrefix'], '__Host-reflex_session_4327e90fea3a')]
+jar: [('reflex_session_4327e90fea3a', '192.0.2.2', False, 'Lax', None)]
+ctxinfo from page: {'GET': '200 {"session":"00ecd816a5ee8a922aec68142bbe172a90ee4afb9fe19e44060798439cc9a76e","scope_session":"00ecd816a5ee8a922aec68142bbe172a90ee4afb9fe19e44060798439cc9a76e"}', 'POST': '200 {"session":"00ecd816a5ee8a922aec68142bbe172a90ee4afb9fe19e44060798439cc9a76e","scope_session":"00ecd816a5ee8a922aec68142bbe172a90ee4afb9fe19e44060798439cc9a76e"}'}
+upload: 'hello.txt:13'
+after reload: 3
+after nav /other: 3
+after back: 3
+new tab count (fresh tab state expected 0): 0
+new tab after inc: 1
+bad responses: []
+console: ['[log] Disconnect websocket on page navigation']

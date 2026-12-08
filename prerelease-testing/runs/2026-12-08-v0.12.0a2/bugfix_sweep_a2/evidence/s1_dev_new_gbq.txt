@@ -1,0 +1,29 @@
+[grid] canvas box: {'x': 0, 'y': 42, 'width': 178, 'height': 104}
+[grid] deleted selection: {'current': {'cell': [1, 0], 'range': {'x': 1, 'y': 0, 'width': 1, 'height': 1}, 'rangeStack': []}, 'columns': {'items': []}, 'rows': {'items': []}}
+[block] after #slow-app: msg='slow_app done' pkg=0
+[block] after #import-slow: msg='slowmod-loaded' pkg=0
+[block] after #import-slow: msg='slowmod-loaded' pkg=0
+[block] after #pkg: msg='slowmod-loaded' pkg=1
+[block] after #pkg: msg='slowmod-loaded' pkg=2
+[block] after #gc: msg='gc took 0.300s' pkg=2
+[block] after #gc: msg='gc took 0.309s' pkg=2
+[block] after #gc-sleep: msg='gc 0.279s + sleep 0.15s' pkg=2
+[queue] armed: true
+[queue] ticks after 3s of backlog: 142
+[queue] ticks after reload: 142 -> 142 (should stop growing: backlog cancelled)
+[queue] n after 2 bumps (want 2): 2
+bad responses: []
+failed: []
+console:
+    [log] Warning: column.type is undefined for column.title=weird
+    [log] Warning: column.type is undefined for column.title=weird
+    [log] Warning: column.type is undefined for column.title=weird
+    [log] Warning: column.type is undefined for column.title=weird
+    [log] Warning: column.type is undefined for column.title=weird
+    [log] Warning: column.type is undefined for column.title=weird
+    [log] Warning: column.type is undefined for column.title=weird
+    [log] Warning: column.type is undefined for column.title=weird
+    [log] Warning: column.type is undefined for column.title=weird
+    [log] Warning: column.type is undefined for column.title=weird
+    [log] Warning: column.type is undefined for column.title=weird
+    [log] Warning: column.type is undefined for column.title=weird

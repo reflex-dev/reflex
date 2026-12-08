@@ -1,0 +1,230 @@
+{
+ "mode": "term",
+ "who": {
+  "state": "resolved-promise",
+  "vals": [],
+  "t0": 1796700822580,
+  "t1": 1796700822580,
+  "err": null,
+  "last": {
+   "tab": "K",
+   "tok": "8ff603",
+   "pid": 4727
+  },
+  "isStream": false,
+  "ms": 0
+ },
+ "before_kill": {
+  "slow": {
+   "state": "resolved-promise",
+   "n": 0,
+   "err": null,
+   "last": "<undefined>"
+  },
+  "script": {
+   "state": "resolved-promise",
+   "n": 0,
+   "err": null,
+   "last": "<undefined>"
+  },
+  "long": {
+   "state": "resolved-promise",
+   "n": 0,
+   "err": null,
+   "last": "<undefined>"
+  }
+ },
+ "ticks_before": "ticks=1",
+ "timeline_down": [
+  {
+   "t": 0.5,
+   "streams": {
+    "slow": {
+     "state": "resolved-promise",
+     "n": 0,
+     "err": null,
+     "last": "<undefined>"
+    },
+    "script": {
+     "state": "resolved-promise",
+     "n": 0,
+     "err": null,
+     "last": "<undefined>"
+    },
+    "long": {
+     "state": "resolved-promise",
+     "n": 0,
+     "err": null,
+     "last": "<undefined>"
+    }
+   },
+   "connected": false,
+   "q_connected": false,
+   "body": "Cannot connect to server: websocket error.\nCheck if server is reachable at ws://localhost:3300/_event\nmt\n\nticks=1\n\nK|8ff603|4727\n\ncounter=0\n\nBuilt with Reflex"
+  },
+  {
+   "t": 2,
+   "streams": {
+    "slow": {
+     "state": "resolved-promise",
+     "n": 0,
+     "err": null,
+     "last": "<undefined>"
+    },
+    "script": {
+     "state": "resolved-promise",
+     "n": 0,
+     "err": null,
+     "last": "<undefined>"
+    },
+    "long": {
+     "state": "resolved-promise",
+     "n": 0,
+     "err": null,
+     "last": "<undefined>"
+    }
+   },
+   "connected": false,
+   "q_connected": false,
+   "body": "Cannot connect to server: websocket error.\nCheck if server is reachable at ws://localhost:3300/_event\nmt\n\nticks=1\n\nK|8ff603|4727\n\ncounter=0\n\nBuilt with Reflex"
+  },
+  {
+   "t": 5,
+   "streams": {
+    "slow": {
+     "state": "resolved-promise",
+     "n": 0,
+     "err": null,
+     "last": "<undefined>"
+    },
+    "script": {
+     "state": "resolved-promise",
+     "n": 0,
+     "err": null,
+     "last": "<undefined>"
+    },
+    "long": {
+     "state": "resolved-promise",
+     "n": 0,
+     "err": null,
+     "last": "<undefined>"
+    }
+   },
+   "connected": false,
+   "q_connected": false,
+   "body": "Cannot connect to server: websocket error.\nCheck if server is reachable at ws://localhost:3300/_event\nmt\n\nticks=1\n\nK|8ff603|4727\n\ncounter=0\n\nBuilt with Reflex"
+  },
+  {
+   "t": 10,
+   "streams": {
+    "slow": {
+     "state": "resolved-promise",
+     "n": 0,
+     "err": null,
+     "last": "<undefined>"
+    },
+    "script": {
+     "state": "resolved-promise",
+     "n": 0,
+     "err": null,
+     "last": "<undefined>"
+    },
+    "long": {
+     "state": "resolved-promise",
+     "n": 0,
+     "err": null,
+     "last": "<undefined>"
+    }
+   },
+   "connected": false,
+   "q_connected": false,
+   "body": "Cannot connect to server: websocket error.\nCheck if server is reachable at ws://localhost:3300/_event\nmt\n\nticks=1\n\nK|8ff603|4727\n\ncounter=0\n\nBuilt with Reflex"
+  }
+ ],
+ "restart_started_s": 10.1,
+ "reconnected_after_s": 15.2,
+ "after_reconnect": {
+  "slow": {
+   "state": "resolved-promise",
+   "n": 0,
+   "err": null,
+   "last": "<undefined>"
+  },
+  "script": {
+   "state": "resolved-promise",
+   "n": 0,
+   "err": null,
+   "last": "<undefined>"
+  },
+  "long": {
+   "state": "resolved-promise",
+   "n": 0,
+   "err": null,
+   "last": "<undefined>"
+  }
+ },
+ "who_after": {
+  "state": "resolved-promise",
+  "vals": [],
+  "t0": 1796700844531,
+  "t1": 1796700844531,
+  "err": null,
+  "last": "<undefined>",
+  "isStream": false,
+  "ms": 0
+ },
+ "who_after_ui": "K|8ff603|5158",
+ "final_streams": {
+  "slow": {
+   "state": "resolved-promise",
+   "n": 0,
+   "err": null,
+   "last": "<undefined>"
+  },
+  "script": {
+   "state": "resolved-promise",
+   "n": 0,
+   "err": null,
+   "last": "<undefined>"
+  },
+  "long": {
+   "state": "resolved-promise",
+   "n": 0,
+   "err": null,
+   "last": "<undefined>"
+  }
+ },
+ "ticks_after": "ticks=1",
+ "ui_got": [],
+ "navigations": [],
+ "q_body": "mt\n\nticks=0\n\ncounter=0\n\nBuilt with Reflex",
+ "unhandled": [],
+ "console": [
+  "P [error] Failed to load resource: the server responded with a status of 404 (Not Found)",
+  "P [error] WebSocket connection to 'ws://localhost:3300/_event/?token=492e1056-5824-433d-b47b-78aab28ff603&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "Q [error] WebSocket connection to 'ws://localhost:3300/_event/?token=65028fc3-a715-45ed-97bb-ba06c0708749&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "P [error] WebSocket connection to 'ws://localhost:3300/_event/?token=492e1056-5824-433d-b47b-78aab28ff603&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "Q [error] WebSocket connection to 'ws://localhost:3300/_event/?token=65028fc3-a715-45ed-97bb-ba06c0708749&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "P [error] WebSocket connection to 'ws://localhost:3300/_event/?token=492e1056-5824-433d-b47b-78aab28ff603&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "Q [error] WebSocket connection to 'ws://localhost:3300/_event/?token=65028fc3-a715-45ed-97bb-ba06c0708749&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "P [error] WebSocket connection to 'ws://localhost:3300/_event/?token=492e1056-5824-433d-b47b-78aab28ff603&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "Q [error] WebSocket connection to 'ws://localhost:3300/_event/?token=65028fc3-a715-45ed-97bb-ba06c0708749&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "P [error] WebSocket connection to 'ws://localhost:3300/_event/?token=492e1056-5824-433d-b47b-78aab28ff603&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "Q [error] WebSocket connection to 'ws://localhost:3300/_event/?token=65028fc3-a715-45ed-97bb-ba06c0708749&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "P [error] WebSocket connection to 'ws://localhost:3300/_event/?token=492e1056-5824-433d-b47b-78aab28ff603&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "Q [error] WebSocket connection to 'ws://localhost:3300/_event/?token=65028fc3-a715-45ed-97bb-ba06c0708749&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "P [error] WebSocket connection to 'ws://localhost:3300/_event/?token=492e1056-5824-433d-b47b-78aab28ff603&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "Q [error] WebSocket connection to 'ws://localhost:3300/_event/?token=65028fc3-a715-45ed-97bb-ba06c0708749&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "P [error] WebSocket connection to 'ws://localhost:3300/_event/?token=492e1056-5824-433d-b47b-78aab28ff603&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "Q [error] WebSocket connection to 'ws://localhost:3300/_event/?token=65028fc3-a715-45ed-97bb-ba06c0708749&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "P [error] WebSocket connection to 'ws://localhost:3300/_event/?token=492e1056-5824-433d-b47b-78aab28ff603&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "Q [error] WebSocket connection to 'ws://localhost:3300/_event/?token=65028fc3-a715-45ed-97bb-ba06c0708749&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "P [error] WebSocket connection to 'ws://localhost:3300/_event/?token=492e1056-5824-433d-b47b-78aab28ff603&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "Q [error] WebSocket connection to 'ws://localhost:3300/_event/?token=65028fc3-a715-45ed-97bb-ba06c0708749&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "P [error] WebSocket connection to 'ws://localhost:3300/_event/?token=492e1056-5824-433d-b47b-78aab28ff603&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "Q [error] WebSocket connection to 'ws://localhost:3300/_event/?token=65028fc3-a715-45ed-97bb-ba06c0708749&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "P [error] WebSocket connection to 'ws://localhost:3300/_event/?token=492e1056-5824-433d-b47b-78aab28ff603&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "Q [error] WebSocket connection to 'ws://localhost:3300/_event/?token=65028fc3-a715-45ed-97bb-ba06c0708749&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED"
+ ],
+ "failed": []
+}

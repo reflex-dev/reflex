@@ -1,0 +1,7 @@
+=== random LB, reloads 1
+{'session_posts': 0, 'statuses': {}, 'ws_opened': 0, 'distinct_tokens_seen': 1, 'count_samples': ['1', '1', '1', '1', '1', '1', '1', '1'], 'after_inc': '2', 'console': {}}
+=== random LB, reloads 2
+{'session_posts': 0, 'statuses': {}, 'ws_opened': 0, 'distinct_tokens_seen': 1, 'count_samples': ['0', '0', '0', '0', '0', '0', '0', '0'], 'after_inc': '1', 'console': {}}
+=== random LB, reloads 3
+{'session_posts': 1, 'statuses': {'200': 1}, 'ws_opened': 0, 'distinct_tokens_seen': 1, 'count_samples': ['0', '0', '0', '0', '0', '0', '0', '0'], 'after_inc': '1', 'console': {}}
+random LB totals over 3 runs: session POSTs 11, WS opens 13

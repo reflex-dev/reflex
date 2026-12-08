@@ -1,0 +1,294 @@
+{
+ "/": {
+  "plots": [
+   {
+    "id": "p-scatter",
+    "svg": true,
+    "gl": 0,
+    "traces": [
+     "scatter"
+    ],
+    "layout_keys": [],
+    "full_map": [],
+    "title": "scatter",
+    "points": 3
+   },
+   {
+    "id": "p-bar",
+    "svg": true,
+    "gl": 0,
+    "traces": [
+     "bar"
+    ],
+    "layout_keys": [],
+    "full_map": [],
+    "title": null,
+    "points": 4
+   },
+   {
+    "id": "p-heat",
+    "svg": true,
+    "gl": 0,
+    "traces": [
+     "heatmap"
+    ],
+    "layout_keys": [],
+    "full_map": [],
+    "title": null,
+    "points": 2
+   },
+   {
+    "id": "p-pie",
+    "svg": true,
+    "gl": 0,
+    "traces": [
+     "pie"
+    ],
+    "layout_keys": [],
+    "full_map": [],
+    "title": null,
+    "points": 2
+   },
+   {
+    "id": "p-surface",
+    "svg": true,
+    "gl": 1,
+    "traces": [
+     "surface"
+    ],
+    "layout_keys": [],
+    "full_map": [],
+    "title": null,
+    "points": 0
+   },
+   {
+    "id": "p-state",
+    "svg": true,
+    "gl": 0,
+    "traces": [
+     "scatter"
+    ],
+    "layout_keys": [],
+    "full_map": [],
+    "title": "scatter",
+    "points": 3
+   }
+  ],
+  "version": {
+   "window_Plotly": "3.7.0",
+   "gd_version": 43
+  },
+  "after_bump": [
+   {
+    "id": "p-state",
+    "svg": true,
+    "gl": 0,
+    "traces": [
+     "bar"
+    ],
+    "layout_keys": [],
+    "full_map": [],
+    "title": "updated 1",
+    "points": 6
+   }
+  ],
+  "n": "1",
+  "console": [
+   "warning: Canvas2D: Multiple readback operations using getImageData are faster with the willReadFrequently attribute set to true. See: https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-will-read-frequently",
+   "warning: [.WebGL-0x68c00379000]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+   "warning: [.WebGL-0x68c00379000]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+   "warning: [.WebGL-0x68c00379000]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+   "warning: [.WebGL-0x68c00379000]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)",
+   "log: Disconnect websocket on pagehide"
+  ],
+  "pageerrors": [],
+  "net": []
+ },
+ "/none": {
+  "driver_error": "TimeoutError: Page.wait_for_selector: Timeout 180000ms exceeded.\nCall log:\n  - waiting for locator(\"#ready\") to be visible\n",
+  "body": "404: Page not found",
+  "console": [
+   "log: Disconnect websocket on pagehide"
+  ],
+  "pageerrors": [],
+  "net": []
+ },
+ "/mapbox": {
+  "plots": [
+   {
+    "id": "p-mapbox",
+    "svg": true,
+    "gl": 4,
+    "traces": [
+     "scattermapbox"
+    ],
+    "layout_keys": [
+     "mapbox"
+    ],
+    "full_map": [
+     "mapbox"
+    ],
+    "title": null,
+    "points": 0
+   }
+  ],
+  "body_head": "mapbox page\nautosize",
+  "wheeled": true,
+  "relayout_keys": "mapbox._derived,mapbox.bearing,mapbox.center,mapbox.pitch,mapbox.zoom",
+  "relayout_plain": null,
+  "map_canvas": {
+   "maplibre": 0,
+   "mapbox": 1
+  },
+  "console": [
+   "trace: WARN: mapbox subplots and traces are deprecated! Please consider switching to `map` subplots and traces. Learn more at: https://plotly.com/python/maplibre-migration/ as well as https://plotly.com/javascript/maplibre-migration/",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/react-plotly__js.js?v=7c2eb7b9:157890:19",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/react-plotly__js.js?v=7c2eb7b9:157890:19",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/react-plotly__js.js?v=7c2eb7b9:157890:19",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/react-plotly__js.js?v=7c2eb7b9:157890:19",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/react-plotly__js.js?v=7c2eb7b9:157890:19",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/react-plotly__js.js?v=7c2eb7b9:157890:19",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/react-plotly__js.js?v=7c2eb7b9:157890:19",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/react-plotly__js.js?v=7c2eb7b9:157890:19",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/react-plotly__js.js?v=7c2eb7b9:157890:19",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/react-plotly__js.js?v=7c2eb7b9:157890:19",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/react-plotly__js.js?v=7c2eb7b9:157890:19",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/react-plotly__js.js?v=7c2eb7b9:157890:19",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/react-plotly__js.js?v=7c2eb7b9:157890:19",
+   "log: Disconnect websocket on pagehide"
+  ],
+  "pageerrors": [],
+  "net": [
+   "FAILED https://a.tile.openstreetmap.org/0/0/0.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://a.tile.openstreetmap.org/1/0/0.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://a.tile.openstreetmap.org/1/1/1.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://a.tile.openstreetmap.org/2/0/0.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://a.tile.openstreetmap.org/2/0/2.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://a.tile.openstreetmap.org/2/1/1.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://a.tile.openstreetmap.org/2/2/0.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://a.tile.openstreetmap.org/2/2/2.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://b.tile.openstreetmap.org/1/0/1.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://b.tile.openstreetmap.org/1/1/0.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://b.tile.openstreetmap.org/2/0/1.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://b.tile.openstreetmap.org/2/1/0.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://b.tile.openstreetmap.org/2/1/2.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://b.tile.openstreetmap.org/2/2/1.png net::ERR_TUNNEL_CONNECTION_FAILED"
+  ]
+ },
+ "/mapbox-ns": {
+  "plots": [
+   {
+    "id": "p-mapbox-ns",
+    "svg": true,
+    "gl": 4,
+    "traces": [
+     "scattermapbox"
+    ],
+    "layout_keys": [
+     "mapbox"
+    ],
+    "full_map": [
+     "mapbox"
+    ],
+    "title": null,
+    "points": 0
+   }
+  ],
+  "body_head": "rx.plotly.mapbox page\n1",
+  "wheeled": true,
+  "relayout_keys": null,
+  "relayout_plain": "2",
+  "map_canvas": {
+   "maplibre": 0,
+   "mapbox": 1
+  },
+  "console": [
+   "trace: WARN: mapbox subplots and traces are deprecated! Please consider switching to `map` subplots and traces. Learn more at: https://plotly.com/python/maplibre-migration/ as well as https://plotly.com/javascript/maplibre-migration/",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/plotly__js-mapbox-dist-min.js?v=74701dd1:37000:31",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/plotly__js-mapbox-dist-min.js?v=74701dd1:37000:31",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/plotly__js-mapbox-dist-min.js?v=74701dd1:37000:31",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/plotly__js-mapbox-dist-min.js?v=74701dd1:37000:31",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/plotly__js-mapbox-dist-min.js?v=74701dd1:37000:31",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/plotly__js-mapbox-dist-min.js?v=74701dd1:37000:31",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/plotly__js-mapbox-dist-min.js?v=74701dd1:37000:31",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/plotly__js-mapbox-dist-min.js?v=74701dd1:37000:31",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/plotly__js-mapbox-dist-min.js?v=74701dd1:37000:31",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/plotly__js-mapbox-dist-min.js?v=74701dd1:37000:31",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/plotly__js-mapbox-dist-min.js?v=74701dd1:37000:31",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/plotly__js-mapbox-dist-min.js?v=74701dd1:37000:31",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/plotly__js-mapbox-dist-min.js?v=74701dd1:37000:31",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/plotly__js-mapbox-dist-min.js?v=74701dd1:37000:31",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/plotly__js-mapbox-dist-min.js?v=74701dd1:37000:31",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/plotly__js-mapbox-dist-min.js?v=74701dd1:37000:31",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/plotly__js-mapbox-dist-min.js?v=74701dd1:37000:31",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/plotly__js-mapbox-dist-min.js?v=74701dd1:37000:31",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/plotly__js-mapbox-dist-min.js?v=74701dd1:37000:31",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/plotly__js-mapbox-dist-min.js?v=74701dd1:37000:31",
+   "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+   "error: Error: Failed to fetch\n    at http://localhost:3708/node_modules/.vite/deps/plotly__js-mapbox-dist-min.js?v=74701dd1:37000:31",
+   "log: Disconnect websocket on pagehide"
+  ],
+  "pageerrors": [],
+  "net": [
+   "FAILED https://a.tile.openstreetmap.org/0/0/0.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://a.tile.openstreetmap.org/1/0/0.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://a.tile.openstreetmap.org/1/1/1.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://a.tile.openstreetmap.org/2/0/0.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://a.tile.openstreetmap.org/2/0/2.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://a.tile.openstreetmap.org/2/1/1.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://a.tile.openstreetmap.org/2/2/0.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://a.tile.openstreetmap.org/2/2/2.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://a.tile.openstreetmap.org/2/3/1.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://b.tile.openstreetmap.org/1/0/1.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://b.tile.openstreetmap.org/1/1/0.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://b.tile.openstreetmap.org/2/0/1.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://b.tile.openstreetmap.org/2/1/0.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://b.tile.openstreetmap.org/2/1/2.png net::ERR_TUNNEL_CONNECTION_FAILED",
+   "FAILED https://b.tile.openstreetmap.org/2/2/1.png net::ERR_TUNNEL_CONNECTION_FAILED"
+  ]
+ },
+ "/map": {
+  "plots": [],
+  "body_head": "no rx.plotly.map",
+  "console": [
+   "log: Disconnect websocket on pagehide"
+  ],
+  "pageerrors": [],
+  "net": []
+ }
+}

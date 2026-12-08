@@ -1,0 +1,40 @@
+export rc=0
+before:
+drwxr-xr-x 2 root root  4096 Dec  8 04:56 .
+drwxr-xr-x 8 root root  4096 Dec  8 04:56 ..
+-rw-r--r-- 1 root root 86556 Dec  8 04:56 bun.lock
+-rw-r--r-- 1 root root   871 Dec  8 04:56 package.json
+4dee12482f2053a2cb2019bebbf016a5  reflex.lock/bun.lock
+1d90b1e667d8655f00e986eb227bb371  reflex.lock/package.json
+4dee12482f2053a2cb2019bebbf016a5  .web/bun.lock
+ping: 200
+lockfile errors: 1  worker deaths: 1  tracebacks: 0
+after:
+drwxr-xr-x 2 root root  4096 Dec  8 04:56 .
+drwxr-xr-x 8 root root  4096 Dec  8 04:56 ..
+-rw-r--r-- 1 root root 86556 Dec  8 04:56 bun.lock
+-rw-r--r-- 1 root root   871 Dec  8 04:56 package.json
+4dee12482f2053a2cb2019bebbf016a5  reflex.lock/bun.lock
+1d90b1e667d8655f00e986eb227bb371  reflex.lock/package.json
+4dee12482f2053a2cb2019bebbf016a5  .web/bun.lock
+-----
+export rc=0
+before:
+drwxr-xr-x 2 root root  4096 Dec  8 04:57 .
+drwxr-xr-x 8 root root  4096 Dec  8 04:57 ..
+-rw-r--r-- 1 root root 86556 Dec  8 04:57 bun.lock
+-rw-r--r-- 1 root root   871 Dec  8 04:57 package.json
+4dee12482f2053a2cb2019bebbf016a5  reflex.lock/bun.lock
+1d90b1e667d8655f00e986eb227bb371  reflex.lock/package.json
+4dee12482f2053a2cb2019bebbf016a5  .web/bun.lock
+ping: 200
+lockfile errors: 0  worker deaths: 0  tracebacks: 0
+after:
+drwxr-xr-x 2 root root  4096 Dec  8 04:57 .
+drwxr-xr-x 8 root root  4096 Dec  8 04:57 ..
+-rw-r--r-- 1 root root 86556 Dec  8 04:57 bun.lock
+-rw-r--r-- 1 root root   871 Dec  8 04:57 package.json
+4dee12482f2053a2cb2019bebbf016a5  reflex.lock/bun.lock
+1d90b1e667d8655f00e986eb227bb371  reflex.lock/package.json
+4dee12482f2053a2cb2019bebbf016a5  .web/bun.lock
+-----

@@ -1,0 +1,12 @@
+token_manager_socket_record_<hex>.2a344c683440d03e58d18d1500c14920 pttl=2055392
+token_manager_socket_record_<hex>.e378b7ee38812e9698aa536a3a5a434d pttl=2118027
+token_manager_socket_record_<hex>.54e7ce88481ad4525bb000972c8bf0e5 pttl=3447820
+token_manager_socket_record_<hex>.42325ff0eb9509b1102d8c88d785272a pttl=3531157
+token_manager_socket_record_65028fc3-a715-45ed-97bb-ba06c0708749 pttl=3166746
+token_manager_socket_record_<hex>.4380851f44de48e755309ca2d9dfd1ee pttl=3091708
+token_manager_socket_record_<hex>.22dc5a0497a6d5cd5c71554b4c9d7a2a pttl=2208129
+token_manager_socket_record_6a21dc93-ea04-451a-dfc6-3f7ebcd02024 pttl=2398990
+token_manager_socket_record_<hex>.4ac0b324993a96659a79fef14d0b979f pttl=2119238
+token_manager_socket_record_ad3550be-50eb-4752-b9e4-ba9b3cf19ef1 pttl=2455377
+token_manager_socket_record_<hex>.36013adbc12f31bd53dc0837cdf08198 pttl=2209381
+token_manager_socket_record_cbe65e69-94cb-4712-c852-ff6b43fe0291 pttl=2454101

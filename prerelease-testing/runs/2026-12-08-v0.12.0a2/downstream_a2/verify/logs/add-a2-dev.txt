@@ -1,0 +1,23 @@
+DB row: ('QA-v-a2-dev-8e0425', 42, 1) page_errors: []
+[PASS] add dialog keeps ticked bool owes_me (v-a2-dev): row=('QA-v-a2-dev-8e0425', 42, 1)
+DB row: ('QA-v-a2-dev-8d3103', 42, 0) page_errors: []
+[PASS] add dialog keeps ticked bool owes_me (v-a2-dev): row=('QA-v-a2-dev-8d3103', 42, 0)
+Call log:
+  - waiting for locator("[role='dialog'] tr:has(td:text-is('owes_me')) button[role='checkbox']")
+
+playwright._impl._errors.TimeoutError: Locator.click: Timeout 30000ms exceeded.
+Call log:
+  - waiting for locator("[role='dialog'] tr:has(td:text-is('active')) button[role='checkbox']")
+
+DB row: ('QA-9a0b61', 0, 0) want: ('QA-9a0b61', 0, 0) page_errors: [] console: ['error: ****************************************************************************************************************************', 'error: ************************************************ AG Grid Enterprise License ************************************************', 'error: ************************************************** License Key Not Found ***************************************************', 'error: * All AG Grid Enterprise features are unlocked for trial.                                                                  *', 'error: * If you want to hide the watermark please email info@ag-grid.com for a trial license key.                                 *']
+[PASS] /flags add ticks=[] row=('QA-9a0b61', 0, 0)
+Call log:
+  - waiting for locator("[role='dialog'] tr:has(td:text-is('maybe')) button[role='checkbox']")
+
+ticked owes_me: aria-checked=true
+[PASS] /ssrm add ticks=['owes_me'] row=('QA-695c65', 1)
+ticked active: aria-checked=true
+ticked maybe: aria-checked=true
+[PASS] /flags add ticks=['active', 'maybe'] row=('QA-1106e0', 1, 1)
+ticked maybe: aria-checked=true
+[PASS] /flags add ticks=['maybe'] row=('QA-ff1c0c', 0, 1)

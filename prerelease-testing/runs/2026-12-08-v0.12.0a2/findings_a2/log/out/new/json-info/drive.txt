@@ -1,0 +1,2 @@
+LVL reflex=INFO eff=INFO handlers=[('JsonHandler', 'INFO'), ('FileHandler', 'NOTSET')] propagate=False
+CONSOLE []

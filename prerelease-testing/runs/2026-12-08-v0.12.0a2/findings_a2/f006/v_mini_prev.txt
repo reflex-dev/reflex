@@ -1,0 +1,53 @@
+{
+ "env": {
+  "callback_result": [
+   "ws://localhost:8222/_event"
+  ],
+  "console": []
+ },
+ "cookies": {
+  "callback_result": [
+   "undefined"
+  ],
+  "console": []
+ },
+ "io": {
+  "callback_result": [
+   "function:lookup"
+  ],
+  "console": []
+ },
+ "useeffect": {
+  "callback_result": [
+   ""
+  ],
+  "console": []
+ },
+ "event_name": {
+  "callback_result": [
+   "_call_script"
+  ],
+  "console": []
+ },
+ "event_what": {
+  "callback_result": [
+   "[object Object]|Object"
+  ],
+  "console": []
+ },
+ "token": {
+  "callback_result": [
+   "string"
+  ],
+  "console": []
+ },
+ "env_nocb": {
+  "callback_result": "NO CALLBACK RESULT",
+  "console": []
+ },
+ "cookies_nocb": {
+  "callback_result": "NO CALLBACK RESULT",
+  "console": []
+ }
+}
+unhandled: []

@@ -1,0 +1,253 @@
+{
+ "rounds": [
+  {
+   "round": 0,
+   "gcinfo": {
+    "pid": 25345,
+    "threshold": [
+     700,
+     10,
+     10
+    ],
+    "freeze_count": 84401,
+    "enabled": true,
+    "rss_MB": 74,
+    "maxrss_MB": 73
+   },
+   "group": {
+    "total_MB": 732,
+    "procs": [
+     {
+      "pid": 25306,
+      "rss_MB": 69,
+      "cmd": "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/ctrl-0"
+     },
+     {
+      "pid": 25337,
+      "rss_MB": 8,
+      "cmd": "/root/.bun/bin/bun run dev"
+     },
+     {
+      "pid": 25338,
+      "rss_MB": 581,
+      "cmd": "node /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/f"
+     },
+     {
+      "pid": 25345,
+      "rss_MB": 74,
+      "cmd": "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/ctrl-0"
+     }
+    ]
+   },
+   "wait_s": 3.7
+  },
+  {
+   "round": 1,
+   "gcinfo": {
+    "pid": 25511,
+    "threshold": [
+     700,
+     10,
+     10
+    ],
+    "freeze_count": 84393,
+    "enabled": true,
+    "rss_MB": 143,
+    "maxrss_MB": 142
+   },
+   "group": {
+    "total_MB": 563,
+    "procs": [
+     {
+      "pid": 25306,
+      "rss_MB": 69,
+      "cmd": "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/ctrl-0"
+     },
+     {
+      "pid": 25337,
+      "rss_MB": 8,
+      "cmd": "/root/.bun/bin/bun run dev"
+     },
+     {
+      "pid": 25338,
+      "rss_MB": 343,
+      "cmd": "node /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/f"
+     },
+     {
+      "pid": 25511,
+      "rss_MB": 143,
+      "cmd": "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/ctrl-0"
+     }
+    ]
+   },
+   "wait_s": 0.2
+  },
+  {
+   "round": 2,
+   "gcinfo": {
+    "pid": 25576,
+    "threshold": [
+     700,
+     10,
+     10
+    ],
+    "freeze_count": 84393,
+    "enabled": true,
+    "rss_MB": 143,
+    "maxrss_MB": 142
+   },
+   "group": {
+    "total_MB": 566,
+    "procs": [
+     {
+      "pid": 25306,
+      "rss_MB": 69,
+      "cmd": "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/ctrl-0"
+     },
+     {
+      "pid": 25337,
+      "rss_MB": 8,
+      "cmd": "/root/.bun/bin/bun run dev"
+     },
+     {
+      "pid": 25338,
+      "rss_MB": 346,
+      "cmd": "node /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/f"
+     },
+     {
+      "pid": 25576,
+      "rss_MB": 143,
+      "cmd": "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/ctrl-0"
+     }
+    ]
+   },
+   "wait_s": 0.2
+  },
+  {
+   "round": 3,
+   "gcinfo": {
+    "pid": 25808,
+    "threshold": [
+     700,
+     10,
+     10
+    ],
+    "freeze_count": 84393,
+    "enabled": true,
+    "rss_MB": 143,
+    "maxrss_MB": 143
+   },
+   "group": {
+    "total_MB": 566,
+    "procs": [
+     {
+      "pid": 25306,
+      "rss_MB": 69,
+      "cmd": "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/ctrl-0"
+     },
+     {
+      "pid": 25337,
+      "rss_MB": 8,
+      "cmd": "/root/.bun/bin/bun run dev"
+     },
+     {
+      "pid": 25338,
+      "rss_MB": 346,
+      "cmd": "node /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/f"
+     },
+     {
+      "pid": 25808,
+      "rss_MB": 143,
+      "cmd": "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/ctrl-0"
+     }
+    ]
+   },
+   "wait_s": 0.2
+  },
+  {
+   "round": 4,
+   "gcinfo": {
+    "pid": 25839,
+    "threshold": [
+     700,
+     10,
+     10
+    ],
+    "freeze_count": 84393,
+    "enabled": true,
+    "rss_MB": 143,
+    "maxrss_MB": 143
+   },
+   "group": {
+    "total_MB": 567,
+    "procs": [
+     {
+      "pid": 25306,
+      "rss_MB": 69,
+      "cmd": "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/ctrl-0"
+     },
+     {
+      "pid": 25337,
+      "rss_MB": 8,
+      "cmd": "/root/.bun/bin/bun run dev"
+     },
+     {
+      "pid": 25338,
+      "rss_MB": 347,
+      "cmd": "node /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/f"
+     },
+     {
+      "pid": 25839,
+      "rss_MB": 143,
+      "cmd": "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/ctrl-0"
+     }
+    ]
+   },
+   "wait_s": 0.2
+  },
+  {
+   "round": 5,
+   "gcinfo": {
+    "pid": 25887,
+    "threshold": [
+     700,
+     10,
+     10
+    ],
+    "freeze_count": 84393,
+    "enabled": true,
+    "rss_MB": 143,
+    "maxrss_MB": 142
+   },
+   "group": {
+    "total_MB": 568,
+    "procs": [
+     {
+      "pid": 25306,
+      "rss_MB": 69,
+      "cmd": "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/ctrl-0"
+     },
+     {
+      "pid": 25337,
+      "rss_MB": 8,
+      "cmd": "/root/.bun/bin/bun run dev"
+     },
+     {
+      "pid": 25338,
+      "rss_MB": 348,
+      "cmd": "node /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/f"
+     },
+     {
+      "pid": 25887,
+      "rss_MB": 143,
+      "cmd": "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/ctrl-0"
+     }
+    ]
+   },
+   "wait_s": 0.2
+  }
+ ],
+ "console": [],
+ "p5_ok": true,
+ "p7_ok_after": true
+}

@@ -1,0 +1,6 @@
+  File "/usr/lib/python3.12/pathlib.py", line 1344, in unlink
+    os.unlink(self)
+FileNotFoundError: [Errno 2] No such file or directory: '.web/app/_document.js'
+INFO:     Application startup complete.
+INFO:     Waiting for child process [13191]
+INFO:     Child process [13191] died

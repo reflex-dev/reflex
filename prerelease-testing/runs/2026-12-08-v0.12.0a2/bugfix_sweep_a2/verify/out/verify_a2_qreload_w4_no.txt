@@ -1,0 +1,22 @@
+run 0: start token=2aaa3ec39cdf {'ticks': '0', 'n': '2', 'pid': '8421'}
+run 0: reload 1 at 1796699082.543: token=2aaa3ec39cdf {'ticks': '0', 'n': '2', 'pid': '8427'}
+run 0: reload 2 at 1796699085.631: token=2aaa3ec39cdf {'ticks': '0', 'n': '2', 'pid': '8421'}
+run 0: reload 3 at 1796699088.701: token=2aaa3ec39cdf {'ticks': '0', 'n': '2', 'pid': '8423'}
+run 1: start token=ad9b9350be68 {'ticks': '0', 'n': '2', 'pid': '8425'}
+run 1: reload 1 at 1796699095.114: token=ad9b9350be68 {'ticks': '0', 'n': '2', 'pid': '8425'}
+run 1: reload 2 at 1796699098.187: token=ad9b9350be68 {'ticks': '0', 'n': '2', 'pid': '8425'}
+run 1: reload 3 at 1796699101.260: token=ad9b9350be68 {'ticks': '0', 'n': '2', 'pid': '8421'}
+run 2: start token=c8ba9a1342b4 {'ticks': '0', 'n': '2', 'pid': '8427'}
+run 2: reload 1 at 1796699107.622: token=c8ba9a1342b4 {'ticks': '0', 'n': '2', 'pid': '8423'}
+run 2: reload 2 at 1796699110.691: token=c8ba9a1342b4 {'ticks': '0', 'n': '2', 'pid': '8423'}
+run 2: reload 3 at 1796699113.792: token=c8ba9a1342b4 {'ticks': '0', 'n': '2', 'pid': '8423'}
+run 3: start token=fa6708069c84 {'ticks': '0', 'n': '2', 'pid': '8423'}
+run 3: reload 1 at 1796699120.143: token=fa6708069c84 {'ticks': '0', 'n': '2', 'pid': '8421'}
+run 3: reload 2 at 1796699123.216: token=fa6708069c84 {'ticks': '0', 'n': '2', 'pid': '8423'}
+run 3: reload 3 at 1796699126.282: token=fa6708069c84 {'ticks': '0', 'n': '2', 'pid': '8427'}
+run 4: start token=31b9f8157918 {'ticks': '0', 'n': '2', 'pid': '8427'}
+run 4: reload 1 at 1796699132.608: token=31b9f8157918 {'ticks': '0', 'n': '2', 'pid': '8427'}
+run 4: reload 2 at 1796699135.710: token=31b9f8157918 {'ticks': '0', 'n': '2', 'pid': '8425'}
+run 4: reload 3 at 1796699138.779: token=31b9f8157918 {'ticks': '0', 'n': '2', 'pid': '8427'}
+SUMMARY [{"run": 0, "token_changed_on_reload": [], "new_token_frames": 1}, {"run": 1, "token_changed_on_reload": [], "new_token_frames": 1}, {"run": 2, "token_changed_on_reload": [], "new_token_frames": 1}, {"run": 3, "token_changed_on_reload": [], "new_token_frames": 1}, {"run": 4, "token_changed_on_reload": [], "new_token_frames": 1}]
+RUNS_WITH_CHANGE 0 of 5

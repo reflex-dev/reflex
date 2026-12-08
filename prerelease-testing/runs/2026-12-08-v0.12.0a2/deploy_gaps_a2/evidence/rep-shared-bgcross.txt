@@ -1,0 +1,5 @@
+round 0: reloads=1 ticks=5 want=5 took=2.7s
+round 1: reloads=2 ticks=10 want=10 took=2.7s
+round 2: reloads=1 ticks=15 want=15 took=2.7s
+round 3: reloads=2 ticks=20 want=20 took=2.7s
+console: ['[error] Failed to load resource: the server responded with a status of 404 (Not Found)']

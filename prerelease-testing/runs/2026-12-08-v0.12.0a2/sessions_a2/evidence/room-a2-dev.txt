@@ -1,0 +1,8 @@
+after link: ['0', '0']
+after tab0 bump (other session should follow): ['1', '1']
+server bump request: {'ok': False, 'type': 'reflex_base.utils.exceptions.SessionAuthorizationError', 'err': 'No session authorizes this client token: the code runs outside any request or event, such '} -> tabs ['1', '1']
+server bump request_system: {'ok': True, 'n': 101} -> tabs ['101', '101']
+server bump thread_none: {'ok': False, 'type': 'reflex_base.utils.exceptions.SessionAuthorizationError', 'err': 'No session authorizes this client token: the code runs outside any request or event, such '} -> tabs ['101', '101']
+server bump thread_system: {'ok': True, 'n': 201} -> tabs ['201', '201']
+server bump lifespan: {'ok': True, 'n': 301} -> tabs ['301', '301']
+console: []

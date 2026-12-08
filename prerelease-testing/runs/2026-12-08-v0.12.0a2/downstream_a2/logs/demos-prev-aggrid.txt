@@ -1,0 +1,13 @@
+=== ag_grid
+smoke: 20 pass / 0 fail
+coldefs: 7 pass / 0 fail
+features: 46 pass / 1 fail
+[FAIL] clipboard: Ctrl+C/Ctrl+V copies gold row0 -> row4 and fires change event: {'golds': ['8', '6', '4', '1', '2'], 'toasts': []}
+model: 24 pass / 5 fail
+[FAIL] ssrm: rows render on reload right after generate (row_count_cached interval=10s): TimeoutError('Page.wait_for_function: Timeout 15000ms exceeded.')
+[FAIL] ssrm: filtered rows all match and count matches db: {'sub': 'Debo', 'shown': 22, 'blank_rows': 21, 'db_matches': 1, 'sample': ['Deborah Smith', '', '', '', '']}
+[FAIL] infinite: text filter matches db: {'sub': 'Reyn', 'shown': 23, 'blank_rows': 22, 'db': 1}
+[FAIL] infinite: add dialog inserts row: {'before': 50, 'after': 50, 'row': None}
+[FAIL] infinite: add dialog closes after submit: 1
+server tracebacks: 2
+reserved ports free

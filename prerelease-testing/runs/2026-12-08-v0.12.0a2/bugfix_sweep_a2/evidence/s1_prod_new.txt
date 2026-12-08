@@ -1,0 +1,120 @@
+[memo] log after load (want items x,y,z + match-a, no cond-mount): ["item-x","item-y","item-z","match-a"]
+[memo] after show: ["item-x","item-y","item-z","match-a","cond-mount"]
+[memo] after hide: ["item-x","item-y","item-z","match-a","cond-mount","cond-unmount"]
+[memo] after mode b: ["item-x","item-y","item-z","match-a","cond-mount","cond-unmount","match-b"]
+[memo] after add w: ["item-x","item-y","item-z","match-a","cond-mount","cond-unmount","match-b","item-w"]
+[events] n after typing 3 chars (want 3): 3
+[events] values after clr-r1 (want ['', 'r2', 'r3']): ['', 'r2', 'r3']
+[events] active after focus-r1: row-r1
+[events] active after focus-r3: row-r3
+[events] active after focus-var (target row-r2): row-r2
+[events] shared after script-set: from-script-global-set
+[events] retrieved after script-read: from-script-global-set
+[events] echoed after push-echo: from-script-global-set!
+[events] condcs after cond-set with flag false (want 0): 0
+[events] condcs after toggle + cond-set (want 5): 5
+[events] keys (want q:m1:cs-a then w:m2:cs-b): ["a:m1:cs-a","b:m1:cs-a","c:m1:cs-a","q:m1:cs-a","w:m2:cs-b"]
+[vars] initial
+   #split-default = 'a|😀|b|🎉'
+   #split-empty = 'a|😀|b|🎉'
+   #split-b = 'a😀|🎉'
+   #emoji-len = '4'
+   #emoji-rev = '🎉b😀a'
+   #range-up = '[0,2,4,6,8]'
+   #range-down = '[]'
+   #range-stop = '[0,1]'
+   #td-pa = '1'
+   #td-ps = 's y'
+   #td-opt = '{"req":1}'
+   #un-d = '{}'
+   #un-t = '[]'
+   #match-set = 'match-cd'
+   #bool-child = 'false'
+   #obj-child = '{"z":9}'
+   #foreach-cls = 'a-0\n\nb-1\n\nc-2'
+   #foreach-inst = 'P:a-0\n\nP:b-1\n\nP:c-2'
+   fp-img fetchpriority attr: high
+[vars] step=0
+   #range-up = '[0,1,2,3,4,5,6,7,8,9]'
+   #range-down = '[]'
+   #range-stop = '[]'
+[vars] step=3
+   #range-up = '[0,3,6,9]'
+   #range-down = '[]'
+   #range-stop = '[0,1,2]'
+[vars] step=-3
+   #range-up = '[]'
+   #range-down = '[10,7,4,1]'
+   #range-stop = '[]'
+[vars] step=1
+   #range-up = '[0,1,2,3,4,5,6,7,8,9]'
+   #range-down = '[]'
+   #range-stop = '[0]'
+[vars] after td/un/set
+   #td-pa = '42'
+   #td-ps = 'new z'
+   #td-opt = '{"req":2}'
+   #un-d = '{"k":1}'
+   #un-t = '[1,2]'
+   #set-got = "set:[(1, 2), (3, 4)]|frozenset:['a', 'b']|tuple:(1, 'z')"
+   #set-got = 'list:[[1], [2]]'
+[vars] after reorder:
+   #match-set = 'match-cd'
+[vars] after other:
+   #match-set = 'match-x'
+[vars] deltas before
+   #d-li = '[1,2]'
+   #d-di = '{"a":1}'
+   #d-st = '[1]'
+   #d-tu = '[1]'
+   #d-nested = '{"k":[1]}'
+   #d-dt = '"2020-01-01 00:00:00"'
+   #d-dec = '1.5'
+   #d-color = '"red"'
+   #d-pt = '{"x":1,"y":2}'
+   #d-pts = '[{"x":0,"y":0}]'
+   #d-opt = 'null'
+   #d-summary = '2-1-1-1'
+   #bool-child = 'false'
+   #obj-child = '{"z":9}'
+[vars] after mutate
+   #d-li = '[1,2,3]'
+   #d-di = '{"a":1,"b":2}'
+   #d-st = '[1,2]'
+   #d-tu = '[1,2]'
+   #d-nested = '{"k":[1,2]}'
+   #d-dt = '"2021-02-03 04:05:06"'
+   #d-dec = '2.25'
+   #d-color = '"blue"'
+   #d-pt = '{"x":3,"y":4}'
+   #d-pts = '[{"x":0,"y":0},{"x":5,"y":6}]'
+   #d-opt = '7'
+   #d-summary = '3-2-2-2'
+   #bool-child = 'true'
+   #obj-child = '{"z":10}'
+[vars] after mutate2
+   #d-li = '[2,3]'
+   #d-di = '{"b":2}'
+   #d-st = '[2]'
+   #d-tu = '[1,2]'
+   #d-nested = '{"k":[100,2],"new":[]}'
+   #d-dt = '"2021-02-03 04:05:06"'
+   #d-dec = '2.25'
+   #d-color = '"blue"'
+   #d-pt = '{"x":3,"y":4}'
+   #d-pts = '[{"x":9,"y":9},{"x":5,"y":6}]'
+   #d-opt = 'null'
+   #d-summary = '2-1-1-2'
+   #bool-child = 'true'
+   #obj-child = '{"z":10}'
+[vars] after bad-assign
+   #d-li = '[1,"x"]'
+   #d-summary = '2-1-1-2'
+[queue] armed: true
+[queue] ticks after 3s of backlog: 136
+[queue] ticks after reload: 0 -> 0 (should stop growing: backlog cancelled)
+[queue] n after 2 bumps (want 2): 2
+bad responses: []
+failed: []
+console:
+    [error] Failed to load resource: the server responded with a status of 404 (Not Found)

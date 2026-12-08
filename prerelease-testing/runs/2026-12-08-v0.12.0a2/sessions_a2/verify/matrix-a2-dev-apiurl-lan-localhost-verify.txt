@@ -1,0 +1,13 @@
+count: 3
+set-cookie: [["__Host-reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=None", "Secure", "Partitioned"]], ["reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=Lax"]]]
+blocked: [(['InvalidPrefix'], '__Host-reflex_session_4327e90fea3a'), (['SchemefulSameSiteLax'], 'reflex_session_4327e90fea3a')]
+jar: []
+ctxinfo from page: {'GET': '200 {"session":null,"scope_session":null}', 'POST': '200 {"session":null,"scope_session":null}'}
+upload: ''
+after reload: 0
+after nav /other: 0
+after back: 0
+new tab count (fresh tab state expected 0): 0
+new tab after inc: 1
+bad responses: ['403 POST http://192.0.2.2:8900/_upload']
+console: ['[error] Failed to load resource: the server responded with a status of 403 (Forbidden)', '[log] Upload error: HTTP error! status: 403', '[log] Disconnect websocket on page navigation']

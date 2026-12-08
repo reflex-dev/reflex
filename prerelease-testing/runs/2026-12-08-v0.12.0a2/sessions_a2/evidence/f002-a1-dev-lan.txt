@@ -1,0 +1,8 @@
+count: 2
+after reload: 0 token same: False
+POST http://192.0.2.2:8140/_reflex/session 200 set-cookie attrs: [' Path=/', ' Max-Age=604800', ' HttpOnly', ' SameSite=None', ' Secure', ' Partitioned']
+POST http://192.0.2.2:8140/_reflex/session 200 set-cookie attrs: [' Path=/', ' Max-Age=604800', ' HttpOnly', ' SameSite=None', ' Secure', ' Partitioned']
+ws: ['ws://192.0.2.2:8140/_event/?EIO=4&transport=websocket', 'ws://192.0.2.2:8140/_event/?EIO=4&transport=websocket']
+blocked cookies (CDP): [(['InvalidPrefix'], '__Host-reflex_session_4327e90fea3a=eyJhb'), (['InvalidPrefix'], '__Host-reflex_session_4327e90fea3a=eyJhb')]
+cookies: []
+console: ['[log] Disconnect websocket on page navigation']

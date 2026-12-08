@@ -1,0 +1,129 @@
+{
+ "ta": "qa-ta-f7ebb4",
+ "tb": "qa-tb-f7ebb4",
+ "variant": "supersede",
+ "link": {
+  "C1": "resolved-promise",
+  "C2": "resolved-promise",
+  "C3": "resolved-promise"
+ },
+ "redis_locks_while_waiting": {
+  "shared____shared_state_base_internal.rtapp___rtapp____lock_b": "3384348",
+  "shared____shared_state_base_internal.rtapp___rtapp____lock_a": "3384345"
+ },
+ "c3_inc": {
+  "state": "resolved-promise",
+  "vals": [],
+  "t0": 1796700191715,
+  "t1": 1796700191715,
+  "err": null,
+  "last": "<undefined>",
+  "isStream": false,
+  "ms": 0
+ },
+ "c3_inc_latency_s": 0.0,
+ "hold": {
+  "state": "resolved-promise",
+  "vals": [],
+  "t0": 1796700189841,
+  "t1": 1796700189841,
+  "err": null,
+  "last": "<undefined>",
+  "isStream": false,
+  "ms": 0
+ },
+ "c1": {
+  "first": {
+   "state": "resolved-promise",
+   "vals": [],
+   "t0": 1796700190546,
+   "t1": 1796700190547,
+   "err": null,
+   "last": "<undefined>",
+   "isStream": false,
+   "ms": 1
+  },
+  "second": {
+   "state": "resolved-promise",
+   "vals": [],
+   "t0": 1796700191411,
+   "t1": 1796700191412,
+   "err": null,
+   "last": "<undefined>",
+   "isStream": false,
+   "ms": 1
+  }
+ },
+ "redis_locks_after": {
+  "shared____shared_state_base_internal.rtapp___rtapp____lock_b": "3383892",
+  "shared____shared_state_base_internal.rtapp___rtapp____lock_a": "3383888"
+ },
+ "summary": {
+  "hold_s": 3.0,
+  "hold_done_s": 0.0,
+  "c3_inc_done_after_hold_start_s": 1.87,
+  "c1_second_done_after_hold_start_s": 1.57,
+  "c1_first": [
+   "resolved-promise",
+   null,
+   []
+  ]
+ },
+ "later": {
+  "c1": {
+   "state": "resolved-promise",
+   "vals": [],
+   "t0": 1796700192368,
+   "t1": 1796700192368,
+   "err": null,
+   "last": "<undefined>",
+   "isStream": false,
+   "ms": 0
+  },
+  "c2": {
+   "state": "resolved-promise",
+   "vals": [],
+   "t0": 1796700192370,
+   "t1": 1796700192370,
+   "err": null,
+   "last": "<undefined>",
+   "isStream": false,
+   "ms": 0
+  },
+  "c3": {
+   "state": "resolved-promise",
+   "vals": [],
+   "t0": 1796700192372,
+   "t1": 1796700192372,
+   "err": null,
+   "last": "<undefined>",
+   "isStream": false,
+   "ms": 0
+  }
+ },
+ "ui": {
+  "C2": [
+   "n=0",
+   "m=2",
+   "a_plus_m=2"
+  ],
+  "C3": [
+   "n=0",
+   "m=0",
+   "a_plus_m=0"
+  ],
+  "C1": [
+   "n=0",
+   "m=0",
+   "a_plus_m=0"
+  ]
+ },
+ "unhandled": {
+  "C2": [],
+  "C3": []
+ },
+ "console": [
+  "C1 [error] Failed to load resource: the server responded with a status of 404 (Not Found)"
+ ],
+ "failed": []
+}

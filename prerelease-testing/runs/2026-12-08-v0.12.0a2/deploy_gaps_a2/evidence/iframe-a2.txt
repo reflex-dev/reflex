@@ -1,0 +1,128 @@
+{
+ "tag": "a2",
+ "args": [],
+ "pref_block_3pc": false,
+ "initial": "0",
+ "after_inc": "3",
+ "top_reload0": "3",
+ "top_reload0_token_same": true,
+ "top_reload1": "3",
+ "top_reload1_token_same": true,
+ "frame_reload": "3",
+ "cookies": [
+  [
+   "__Host-reflex_session_",
+   "127.0.0.1",
+   true,
+   "None",
+   "http://localhost"
+  ]
+ ],
+ "session_requests": [
+  [
+   "POST",
+   "http://127.0.0.1:3460/_reflex/session",
+   200
+  ]
+ ],
+ "blocked_cookies": [],
+ "console": [
+  "[error] Failed to load resource: the server responded with a status of 404 (File not found)",
+  "[log] Disconnect websocket on page navigation",
+  "[log] Disconnect websocket on page navigation",
+  "[log] Disconnect websocket on page navigation"
+ ]
+}
+{
+ "tag": "a2--3pc-phaseout",
+ "args": [
+  "--test-third-party-cookie-phaseout"
+ ],
+ "pref_block_3pc": false,
+ "initial": "0",
+ "after_inc": "3",
+ "top_reload0": "3",
+ "top_reload0_token_same": true,
+ "top_reload1": "3",
+ "top_reload1_token_same": true,
+ "frame_reload": "3",
+ "cookies": [
+  [
+   "__Host-reflex_session_",
+   "127.0.0.1",
+   true,
+   "None",
+   "http://localhost"
+  ]
+ ],
+ "session_requests": [
+  [
+   "POST",
+   "http://127.0.0.1:3460/_reflex/session",
+   200
+  ]
+ ],
+ "blocked_cookies": [],
+ "console": [
+  "[error] Failed to load resource: the server responded with a status of 404 (File not found)",
+  "[log] Disconnect websocket on page navigation",
+  "[log] Disconnect websocket on page navigation",
+  "[log] Disconnect websocket on page navigation"
+ ]
+}
+Traceback (most recent call last):
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/deploy_gaps_a2/drivers/d_iframe.py", line 62, in <module>
+    tok0 = frame_token(pg)
+           ^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/deploy_gaps_a2/drivers/d_iframe.py", line 40, in frame_token
+    ss = fr.evaluate("() => Object.fromEntries(Object.entries(sessionStorage))")
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/driver/lib/python3.12/site-packages/playwright/sync_api/_generated.py", line 7558, in evaluate
+    self._sync(
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/driver/lib/python3.12/site-packages/playwright/_impl/_sync_base.py", line 124, in _sync
+    return task.result()
+           ^^^^^^^^^^^^^
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/driver/lib/python3.12/site-packages/playwright/_impl/frame.py", line 380, in evaluate
+    result = await self._channel.evaluateExpression(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/driver/lib/python3.12/site-packages/playwright/_impl/channel_owner.py", line 398, in _mapped
+    return mapper(await awaitable)
+                  ^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/driver/lib/python3.12/site-packages/playwright/_impl/channel_owner.py", line 387, in finish
+    raise e from None
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/driver/lib/python3.12/site-packages/playwright/_impl/channel_owner.py", line 352, in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/driver/lib/python3.12/site-packages/playwright/_impl/utils/zones.py", line 58, in run_async
+    return await func()
+           ^^^^^^^^^^^^
+playwright._impl._errors.Error: Frame.evaluate: SecurityError: Failed to read the 'sessionStorage' property from 'Window': Access is denied for this document.
+    at UtilityScript.evaluate (<anonymous>:377:18)
+    at UtilityScript.<anonymous> (<anonymous>:1:44)
+{
+ "frame_token0": "ERR Frame.evaluate: SecurityError: Failed to read the 'sessionStorage' property from 'Window': Access is denied for this doc",
+ "tag": "a2-block3pc",
+ "args": [],
+ "pref_block_3pc": true,
+ "initial": null,
+ "after_inc": null,
+ "top_reload0": null,
+ "top_reload0_token_same": true,
+ "top_reload1": null,
+ "top_reload1_token_same": true,
+ "frame_reload": null,
+ "frame_body_text": "Application Error\nSecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document.\n    at El (http://127.0.0.1:3460/assets/entry.client-B0iK3n9b.js:8:94923)\n    at Uu (http://127.0.0.1:3460/assets/entry.client-B0iK3n9b.js:8:118086)\n    at Hu (http://127.0.",
+ "cookies": [],
+ "session_requests": [],
+ "blocked_cookies": [],
+ "console": [
+  "[error] SecurityError: Failed to read the 'sessionStorage' property from 'Window': Access is denied for this document.\n    at http://127.0.0.1:3460/:37:4",
+  "[error] Failed to load resource: the server responded with a status of 404 (File not found)",
+  "[error] SecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document.\n    at El (http://127.0.0.1:3460/assets/entry.client-B0iK3n9b.js:8:94923)\n    at Uu (http://127.0.0.1:3460/asse",
+  "[error] SecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document.\n    at El (http://127.0.0.1:3460/assets/entry.client-B0iK3n9b.js:8:94923)\n    at Uu (http://127.0.0.1:3460/asse",
+  "[error] React Router caught the following error during render SecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document.\n    at El (http://127.0.0.1:3460/assets/entry.client-B0iK",
+  "[error] SecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document.\n    at El (http://127.0.0.1:3460/assets/entry.client-B0iK3n9b.js:8:94923)\n    at Uu (http://127.0.0.1:3460/asse",
+  "[error] SecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document.\n    at El (http://127.0.0.1:3460/assets/entry.client-B0iK3n9b.js:8:94923)\n    at Uu (http://127.0.0.1:3460/asse",
+  "[error] React Router caught the following error during render SecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document.\n    at El (http://127.0.0.1:3460/assets/entry.client-B0iK"
+ ]
+}

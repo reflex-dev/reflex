@@ -1,0 +1,26 @@
+=== dev api_url=http://192.0.2.2:8140, page http://192.0.2.2:3140
+count: 3
+set-cookie: [["__Host-reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=None", "Secure", "Partitioned"]], ["reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=Lax"]]]
+blocked: [(['InvalidPrefix'], '__Host-reflex_session_4327e90fea3a')]
+jar: [('reflex_session_4327e90fea3a', '192.0.2.2', False, 'Lax', None)]
+upload: 'hello.txt:13'
+after reload: 3
+after nav /other: 3
+after back: 3
+new tab count (fresh tab state expected 0): 0
+new tab after inc: 1
+bad responses: []
+console: ['[log] Disconnect websocket on page navigation']
+=== dev api_url=http://192.0.2.2:8140, page http://localhost:3140
+count: 3
+set-cookie: [["__Host-reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=None", "Secure", "Partitioned"]], ["reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=Lax"]]]
+blocked: [(['InvalidPrefix'], '__Host-reflex_session_4327e90fea3a'), (['SchemefulSameSiteLax'], 'reflex_session_4327e90fea3a')]
+jar: []
+upload: ''
+after reload: 0
+after nav /other: 0
+after back: 0
+new tab count (fresh tab state expected 0): 0
+new tab after inc: 1
+bad responses: ['403 POST http://192.0.2.2:8140/_upload']
+console: ['[error] Failed to load resource: the server responded with a status of 403 (Forbidden)', '[log] Upload error: HTTP error! status: 403', '[log] Disconnect websocket on page navigation']

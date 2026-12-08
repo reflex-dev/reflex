@@ -1,0 +1,5 @@
+=== rolling (rep1 KEYB,KEYA / rep2 KEYA), RR LB, reloads 1
+{'session_posts': 771, 'statuses': {'200': 771}, 'ws_opened': 852, 'distinct_tokens_seen': 8, 'count_samples': ['0', '0', '0', '0', '0', '0', '0', '0'], 'after_inc': '0', 'console': {}}
+=== rolling (rep1 KEYB,KEYA / rep2 KEYA), RR LB, reloads 2
+{'session_posts': 0, 'statuses': {}, 'ws_opened': 0, 'distinct_tokens_seen': 1, 'count_samples': ['0', '0', '0', '0', '0', '0', '0', '0'], 'after_inc': '1', 'console': {}}
+Warning: Unrecognized session signing key. Backend instances may be using 

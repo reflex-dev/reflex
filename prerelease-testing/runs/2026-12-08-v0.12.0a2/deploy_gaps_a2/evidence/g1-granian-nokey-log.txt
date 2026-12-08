@@ -1,0 +1,22 @@
+[INFO] Starting granian (main PID: 4753)
+[INFO] Listening at: http://127.0.0.1:8461
+[INFO] Spawning worker-1 with PID: 4756
+[INFO] Spawning worker-2 with PID: 4758
+[INFO] Spawning worker-3 with PID: 4760
+[INFO] Started worker-2
+[INFO] Started worker-3
+[INFO] Started worker-1
+REFLEX_SECRET_KEY is not set; browser sessions reset when `reflex run` restarts.
+REFLEX_SECRET_KEY is not set; browser sessions reset when `reflex run` restarts.
+Unrecognized session signing key. Backend instances may be using different REFLEX_SECRET_KEY values.
+Unrecognized session signing key. Backend instances may be using different REFLEX_SECRET_KEY values.
+REFLEX_SECRET_KEY is not set; browser sessions reset when `reflex run` restarts.
+Unrecognized session signing key. Backend instances may be using different REFLEX_SECRET_KEY values.
+[INFO] Shutting down granian
+[INFO] Stopping worker-1
+[INFO] Stopping worker-3
+[INFO] Stopping worker-2
+[INFO] Stopped worker-1
+[INFO] Stopped worker-2
+[INFO] Stopped worker-3
+[INFO] Granian shutdown completed, see ya!

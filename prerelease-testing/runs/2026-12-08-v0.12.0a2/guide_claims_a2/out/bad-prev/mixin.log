@@ -1,0 +1,6 @@
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/guide_claims_a2-prev/lib/python3.12/site-packages/reflex_base/components/component.py", line 1311, in create
+    cls._validate_children(children)
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/guide_claims_a2-prev/lib/python3.12/site-packages/reflex_base/components/component.py", line 1290, in _validate_children
+    raise ChildrenTypeError(component=cls.__name__, child=child)
+reflex_base.utils.exceptions.ChildrenTypeError: Component Text received child Field(default=5, is_var=True, annotated_type=<class 'int'>) of type <class 'reflex_base.vars.base.Field'>. Accepted types are other components, state vars, or primitive Python types (dict excluded).
+Happened while evaluating page 'bad'

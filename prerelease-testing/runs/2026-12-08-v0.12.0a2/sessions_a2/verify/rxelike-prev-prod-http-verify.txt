@@ -1,0 +1,5 @@
+GET (rxe ag_grid shape): 200 {"rows":2}
+POST (same route, for contrast): 200 {"rows":2}
+  GET sent Origin header: None
+  POST sent Origin header: 'http://192.0.2.2:3900'
+jar: []

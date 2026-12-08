@@ -1,0 +1,19 @@
+[PASS   ] A: page loads with no tasks: []
+[PASS   ] B: 3 task cards appear (task_ids newest first): [{'id': '2', 'len': 16, 'toggle': '⏯️', 'now': '1', 'max': '8'}, {'id': '1', 'len': 24, 'toggle': '⏯️', 'now': '1', 'max': '8'}, {'id': '0', 'len': 20, 'toggle': '⏯️', 'n
+[PASS   ] C: all 3 stream concurrently (text grows over 2 s): {'2': 16, '1': 24, '0': 20} -> {'2': 111, '1': 114, '0': 111}
+[PASS   ] D: all 3 run to completion (🔄, progress == max): [{'id': '2', 'len': 193, 'toggle': '🔄', 'now': '8', 'max': '8'}, {'id': '1', 'len': 173, 'toggle': '🔄', 'now': '8', 'max': '8'}, {'id': '0', 'len': 184, 'toggle': '🔄', '
+[PASS   ] E: restart a completed task resets and streams again: {'id': '1', 'len': 173, 'toggle': '🔄', 'now': '8', 'max': '8'} -> {'id': '1', 'len': 31, 'toggle': '⏯️', 'now': '2', 'max': '9'}
+[PASS   ] F: paused task stops streaming: {'id': '1', 'len': 31, 'toggle': '⏯️', 'now': '2', 'max': '9'} -> {'id': '1', 'len': 31, 'toggle': '⏯️', 'now': '2', 'max': '9'}
+[PASS   ] G: resumed task streams again: 31 -> 72
+[PASS   ] G2: resumed task completes: {'id': '1', 'len': 177, 'toggle': '🔄', 'now': '9', 'max': '9'}
+[PASS   ] H: kill removes the card: ['2', '1']
+[PASS   ] I: after reload mid-stream the running bg tasks keep streaming into the tab: before reload {'4': 53, '3': 65, '2': 193, '1': 177}; {'4': 79, '3': 65, '2': 193, '1': 177} -> {'4': 144, '3': 131, '2': 193, '1': 177}
+[PASS   ] I2: streams started before the reload complete (progress == max): {'4': ('10', '10'), '3': ('8', '8'), '2': ('8', '8'), '1': ('9', '9')}
+[PASS   ] J: 2nd tab has its own token and an empty task list: tok1=98196faeff2cded94712d6113eb01c80.5891b83295d5802858fb97116bd6feee tok2=f0cdc91602ba02c2b3f24f30bea68d4a.2650248b25e76b4479093be2e90f473d tasks=[]
+[PASS   ] J2: 2nd tab streams its own task; tab 1 unaffected: tab2=[{'id': '0', 'len': 99, 'toggle': '⏯️', 'now': '4', 'max': '8'}] tab1_count=4
+[PASS   ] K: duplicated-token tab gets a new_token and its own (empty) state: tok3=65816ea5d6ce6cf33ac0d4cdbede2580.b4ec53cff165c88421bd62f68b951b9b same_as_tab1=False tasks=[]
+[PASS   ] K2: tab 1 still works after the duplicate connected: 5 tasks, tok=True
+[PASS   ] K3: duplicated tab shows none of tab 1's tasks afterwards: []
+[PASS   ] console: no unexpected errors/warnings + no page errors: []
+[PASS   ] network: no unexpected failed/4xx/5xx requests: []
+== lorem-stream-prod-upgrade_paths_a2-ex: {'pass': 18, 'fail': 0, 'anomaly': 0, 'skipped': 0}  console_total=1 unexpected_console=0 page_errors=0 bad_requests=0 (unexpected 0) ws_frames=138

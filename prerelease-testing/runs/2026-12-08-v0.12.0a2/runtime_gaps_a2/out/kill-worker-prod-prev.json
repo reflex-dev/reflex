@@ -1,0 +1,205 @@
+{
+ "mode": "worker",
+ "who": {
+  "state": "resolved-promise",
+  "vals": [],
+  "t0": 1796700056094,
+  "t1": 1796700056095,
+  "err": null,
+  "last": {
+   "tab": "K",
+   "tok": "d02024",
+   "pid": 25592
+  },
+  "isStream": false,
+  "ms": 1
+ },
+ "before_kill": {
+  "slow": {
+   "state": "resolved-promise",
+   "n": 0,
+   "err": null,
+   "last": "<undefined>"
+  },
+  "script": {
+   "state": "resolved-promise",
+   "n": 0,
+   "err": null,
+   "last": "<undefined>"
+  },
+  "long": {
+   "state": "resolved-promise",
+   "n": 0,
+   "err": null,
+   "last": "<undefined>"
+  }
+ },
+ "ticks_before": "ticks=1",
+ "timeline_down": [
+  {
+   "t": 0.5,
+   "streams": {
+    "slow": {
+     "state": "resolved-promise",
+     "n": 0,
+     "err": null,
+     "last": "<undefined>"
+    },
+    "script": {
+     "state": "resolved-promise",
+     "n": 0,
+     "err": null,
+     "last": "<undefined>"
+    },
+    "long": {
+     "state": "resolved-promise",
+     "n": 0,
+     "err": null,
+     "last": "<undefined>"
+    }
+   },
+   "connected": true,
+   "q_connected": true,
+   "body": "An error occurred.\nContact the website administrator.\nmt\n\nticks=0\n\ncounter=0\n\nBuilt with Reflex"
+  },
+  {
+   "t": 2,
+   "streams": {
+    "slow": {
+     "state": "resolved-promise",
+     "n": 0,
+     "err": null,
+     "last": "<undefined>"
+    },
+    "script": {
+     "state": "resolved-promise",
+     "n": 0,
+     "err": null,
+     "last": "<undefined>"
+    },
+    "long": {
+     "state": "resolved-promise",
+     "n": 0,
+     "err": null,
+     "last": "<undefined>"
+    }
+   },
+   "connected": true,
+   "q_connected": true,
+   "body": "mt\n\nticks=0\n\ncounter=0\n\nBuilt with Reflex"
+  },
+  {
+   "t": 5,
+   "streams": {
+    "slow": {
+     "state": "resolved-promise",
+     "n": 0,
+     "err": null,
+     "last": "<undefined>"
+    },
+    "script": {
+     "state": "resolved-promise",
+     "n": 0,
+     "err": null,
+     "last": "<undefined>"
+    },
+    "long": {
+     "state": "resolved-promise",
+     "n": 0,
+     "err": null,
+     "last": "<undefined>"
+    }
+   },
+   "connected": true,
+   "q_connected": true,
+   "body": "mt\n\nticks=0\n\ncounter=0\n\nBuilt with Reflex"
+  },
+  {
+   "t": 10,
+   "streams": {
+    "slow": {
+     "state": "resolved-promise",
+     "n": 0,
+     "err": null,
+     "last": "<undefined>"
+    },
+    "script": {
+     "state": "resolved-promise",
+     "n": 0,
+     "err": null,
+     "last": "<undefined>"
+    },
+    "long": {
+     "state": "resolved-promise",
+     "n": 0,
+     "err": null,
+     "last": "<undefined>"
+    }
+   },
+   "connected": true,
+   "q_connected": true,
+   "body": "mt\n\nticks=0\n\ncounter=0\n\nBuilt with Reflex"
+  }
+ ],
+ "reconnected_after_s": 10.1,
+ "after_reconnect": {
+  "slow": {
+   "state": "resolved-promise",
+   "n": 0,
+   "err": null,
+   "last": "<undefined>"
+  },
+  "script": {
+   "state": "resolved-promise",
+   "n": 0,
+   "err": null,
+   "last": "<undefined>"
+  },
+  "long": {
+   "state": "resolved-promise",
+   "n": 0,
+   "err": null,
+   "last": "<undefined>"
+  }
+ },
+ "who_after": {
+  "state": "resolved-promise",
+  "vals": [],
+  "t0": 1796700072973,
+  "t1": 1796700072973,
+  "err": null,
+  "last": "<undefined>",
+  "isStream": false,
+  "ms": 0
+ },
+ "who_after_ui": "K|bd3703|25594",
+ "final_streams": {
+  "slow": {
+   "state": "resolved-promise",
+   "n": 0,
+   "err": null,
+   "last": "<undefined>"
+  },
+  "script": {
+   "state": "resolved-promise",
+   "n": 0,
+   "err": null,
+   "last": "<undefined>"
+  },
+  "long": {
+   "state": "resolved-promise",
+   "n": 0,
+   "err": null,
+   "last": "<undefined>"
+  }
+ },
+ "ticks_after": "ticks=0",
+ "ui_got": [],
+ "navigations": [],
+ "q_body": "mt\n\nticks=0\n\ncounter=0\n\nBuilt with Reflex",
+ "unhandled": [],
+ "console": [
+  "P [error] Failed to load resource: the server responded with a status of 404 (Not Found)"
+ ],
+ "failed": []
+}

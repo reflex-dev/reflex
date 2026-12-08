@@ -1,0 +1,1215 @@
+{
+ "phases": [
+  {
+   "label": "rollback-warm",
+   "cmd": "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/upgrade_paths_a2/drivers/rb_srv.sh stop; /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/upgrade_paths_a2/drivers/rb_srv.sh start /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/prev /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/upgrade_paths_a2/rb-a1 /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/upgrade_paths_a2/logs/rbA1-2-prev-warm.log",
+   "cmd_out": [
+    "stopped 16139\nPGID=16533\nUP after 4s\n",
+    ""
+   ],
+   "switch_s": 6.1,
+   "stale_5s": [
+    {
+     "tab": "A1",
+     "count": "3",
+     "note": "a1-note",
+     "lt": "0",
+     "ltruns": "0",
+     "items": "i1,i2",
+     "dlen": "2",
+     "tok": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9",
+     "uploaded": "",
+     "ss_token": {
+      "reflex:ws://localhost:3740/_event:token": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9"
+     },
+     "banner": []
+    },
+    {
+     "tab": "A2",
+     "count": "2",
+     "note": "",
+     "lt": "0",
+     "ltruns": "0",
+     "items": "i1",
+     "dlen": "1",
+     "tok": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82",
+     "uploaded": "",
+     "ss_token": {
+      "reflex:ws://localhost:3740/_event:token": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82"
+     },
+     "banner": []
+    },
+    {
+     "tab": "B1",
+     "count": "1",
+     "note": "",
+     "lt": "8",
+     "ltruns": "1",
+     "items": "",
+     "dlen": "0",
+     "tok": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136",
+     "uploaded": "",
+     "ss_token": {
+      "reflex:ws://localhost:3740/_event:token": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136"
+     },
+     "banner": []
+    }
+   ],
+   "stale_30s": [
+    {
+     "tab": "A1",
+     "count": "3",
+     "note": "a1-note",
+     "lt": "0",
+     "ltruns": "0",
+     "items": "i1,i2",
+     "dlen": "2",
+     "tok": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9",
+     "uploaded": "",
+     "ss_token": {
+      "reflex:ws://localhost:3740/_event:token": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9"
+     },
+     "banner": []
+    },
+    {
+     "tab": "A2",
+     "count": "2",
+     "note": "",
+     "lt": "0",
+     "ltruns": "0",
+     "items": "i1",
+     "dlen": "1",
+     "tok": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82",
+     "uploaded": "",
+     "ss_token": {
+      "reflex:ws://localhost:3740/_event:token": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82"
+     },
+     "banner": []
+    },
+    {
+     "tab": "B1",
+     "count": "1",
+     "note": "",
+     "lt": "8",
+     "ltruns": "1",
+     "items": "",
+     "dlen": "0",
+     "tok": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136",
+     "uploaded": "",
+     "ss_token": {
+      "reflex:ws://localhost:3740/_event:token": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136"
+     },
+     "banner": []
+    }
+   ],
+   "stale_after_inc": [
+    {
+     "tab": "A1",
+     "count": "3",
+     "note": "a1-note",
+     "lt": "0",
+     "ltruns": "0",
+     "items": "i1,i2",
+     "dlen": "2",
+     "tok": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9",
+     "uploaded": "",
+     "ss_token": {
+      "reflex:ws://localhost:3740/_event:token": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9"
+     },
+     "banner": []
+    },
+    {
+     "tab": "A2",
+     "count": "2",
+     "note": "",
+     "lt": "0",
+     "ltruns": "0",
+     "items": "i1",
+     "dlen": "1",
+     "tok": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82",
+     "uploaded": "",
+     "ss_token": {
+      "reflex:ws://localhost:3740/_event:token": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82"
+     },
+     "banner": []
+    },
+    {
+     "tab": "B1",
+     "count": "1",
+     "note": "",
+     "lt": "8",
+     "ltruns": "1",
+     "items": "",
+     "dlen": "0",
+     "tok": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136",
+     "uploaded": "",
+     "ss_token": {
+      "reflex:ws://localhost:3740/_event:token": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136"
+     },
+     "banner": []
+    }
+   ],
+   "redis_before_reload": [
+    {
+     "key": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9_reflex___state____state",
+     "type": "string",
+     "pttl": "3543614",
+     "len": "1612"
+    },
+    {
+     "key": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9_reflex___state____state.sessapp___sessapp___s",
+     "type": "string",
+     "pttl": "3555244",
+     "len": "161"
+    },
+    {
+     "key": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3554716",
+     "len": "241"
+    },
+    {
+     "key": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136_reflex___state____state",
+     "type": "string",
+     "pttl": "3543809",
+     "len": "1612"
+    },
+    {
+     "key": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136_reflex___state____state.sessapp___sessapp___s",
+     "type": "string",
+     "pttl": "3556116",
+     "len": "153"
+    },
+    {
+     "key": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3560361",
+     "len": "213"
+    },
+    {
+     "key": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82_reflex___state____state",
+     "type": "string",
+     "pttl": "3543642",
+     "len": "1612"
+    },
+    {
+     "key": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82_reflex___state____state.sessapp___sessapp___s",
+     "type": "string",
+     "pttl": "3555629",
+     "len": "153"
+    },
+    {
+     "key": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3555852",
+     "len": "227"
+    }
+   ],
+   "after_reload": [
+    {
+     "tab": "A1",
+     "count": "0",
+     "note": "",
+     "lt": "0",
+     "ltruns": "0",
+     "items": "",
+     "dlen": "0",
+     "tok": "b6ac3a5b-f942-4918-ccdf-ba15a3496fbc",
+     "uploaded": "",
+     "ss_token": {
+      "token": "b6ac3a5b-f942-4918-ccdf-ba15a3496fbc",
+      "reflex:ws://localhost:3740/_event:token": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9"
+     },
+     "banner": []
+    },
+    {
+     "tab": "A2",
+     "count": "0",
+     "note": "",
+     "lt": "0",
+     "ltruns": "0",
+     "items": "",
+     "dlen": "0",
+     "tok": "299d4988-471b-4001-f784-b67a7f9cabeb",
+     "uploaded": "",
+     "ss_token": {
+      "token": "299d4988-471b-4001-f784-b67a7f9cabeb",
+      "reflex:ws://localhost:3740/_event:token": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82"
+     },
+     "banner": []
+    },
+    {
+     "tab": "B1",
+     "count": "0",
+     "note": "",
+     "lt": "0",
+     "ltruns": "0",
+     "items": "",
+     "dlen": "0",
+     "tok": "9a62b82c-3ec4-43cc-8d59-48ef2e937dda",
+     "uploaded": "",
+     "ss_token": {
+      "token": "9a62b82c-3ec4-43cc-8d59-48ef2e937dda",
+      "reflex:ws://localhost:3740/_event:token": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136"
+     },
+     "banner": []
+    }
+   ],
+   "after_interact": [
+    {
+     "tab": "A1",
+     "count": "1",
+     "note": "",
+     "lt": "0",
+     "ltruns": "0",
+     "items": "i1",
+     "dlen": "1",
+     "tok": "b6ac3a5b-f942-4918-ccdf-ba15a3496fbc",
+     "uploaded": "up.txt:1234",
+     "ss_token": {
+      "token": "b6ac3a5b-f942-4918-ccdf-ba15a3496fbc",
+      "reflex:ws://localhost:3740/_event:token": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9"
+     },
+     "banner": []
+    },
+    {
+     "tab": "A2",
+     "count": "0",
+     "note": "",
+     "lt": "0",
+     "ltruns": "0",
+     "items": "",
+     "dlen": "0",
+     "tok": "299d4988-471b-4001-f784-b67a7f9cabeb",
+     "uploaded": "",
+     "ss_token": {
+      "token": "299d4988-471b-4001-f784-b67a7f9cabeb",
+      "reflex:ws://localhost:3740/_event:token": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82"
+     },
+     "banner": []
+    },
+    {
+     "tab": "B1",
+     "count": "0",
+     "note": "",
+     "lt": "8",
+     "ltruns": "1",
+     "items": "",
+     "dlen": "0",
+     "tok": "9a62b82c-3ec4-43cc-8d59-48ef2e937dda",
+     "uploaded": "",
+     "ss_token": {
+      "token": "9a62b82c-3ec4-43cc-8d59-48ef2e937dda",
+      "reflex:ws://localhost:3740/_event:token": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136"
+     },
+     "banner": []
+    }
+   ],
+   "redis_end": [
+    {
+     "key": "299d4988-471b-4001-f784-b67a7f9cabeb_reflex___state____state",
+     "type": "string",
+     "pttl": "3587498",
+     "len": "1903"
+    },
+    {
+     "key": "299d4988-471b-4001-f784-b67a7f9cabeb_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3587487",
+     "len": "184"
+    },
+    {
+     "key": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9_reflex___state____state",
+     "type": "string",
+     "pttl": "3530662",
+     "len": "1612"
+    },
+    {
+     "key": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9_reflex___state____state.sessapp___sessapp___s",
+     "type": "string",
+     "pttl": "3542291",
+     "len": "161"
+    },
+    {
+     "key": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3541762",
+     "len": "241"
+    },
+    {
+     "key": "9a62b82c-3ec4-43cc-8d59-48ef2e937dda_reflex___state____state",
+     "type": "string",
+     "pttl": "3587601",
+     "len": "1903"
+    },
+    {
+     "key": "9a62b82c-3ec4-43cc-8d59-48ef2e937dda_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3599783",
+     "len": "184"
+    },
+    {
+     "key": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136_reflex___state____state",
+     "type": "string",
+     "pttl": "3530831",
+     "len": "1612"
+    },
+    {
+     "key": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136_reflex___state____state.sessapp___sessapp___s",
+     "type": "string",
+     "pttl": "3543138",
+     "len": "153"
+    },
+    {
+     "key": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3547383",
+     "len": "213"
+    },
+    {
+     "key": "b6ac3a5b-f942-4918-ccdf-ba15a3496fbc_reflex___state____state",
+     "type": "string",
+     "pttl": "3587258",
+     "len": "1903"
+    },
+    {
+     "key": "b6ac3a5b-f942-4918-ccdf-ba15a3496fbc_reflex___state____state.sessapp___sessapp___s",
+     "type": "string",
+     "pttl": "3595676",
+     "len": "165"
+    },
+    {
+     "key": "b6ac3a5b-f942-4918-ccdf-ba15a3496fbc_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3593626",
+     "len": "198"
+    },
+    {
+     "key": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82_reflex___state____state",
+     "type": "string",
+     "pttl": "3530636",
+     "len": "1612"
+    },
+    {
+     "key": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82_reflex___state____state.sessapp___sessapp___s",
+     "type": "string",
+     "pttl": "3542623",
+     "len": "153"
+    },
+    {
+     "key": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3542845",
+     "len": "227"
+    },
+    {
+     "key": "token_manager_socket_record_299d4988-471b-4001-f784-b67a7f9cabeb",
+     "type": "string",
+     "pttl": "3587321",
+     "len": "148"
+    },
+    {
+     "key": "token_manager_socket_record_9a62b82c-3ec4-43cc-8d59-48ef2e937dda",
+     "type": "string",
+     "pttl": "3587465",
+     "len": "148"
+    },
+    {
+     "key": "token_manager_socket_record_b6ac3a5b-f942-4918-ccdf-ba15a3496fbc",
+     "type": "string",
+     "pttl": "3587165",
+     "len": "148"
+    }
+   ],
+   "console_A": [
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[log] Disconnect websocket on page navigation",
+    "[log] Disconnect websocket on page navigation"
+   ],
+   "console_B": [
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[log] Disconnect websocket on page navigation"
+   ],
+   "bad_requests": [],
+   "session_posts": [],
+   "ws_opened": 30,
+   "failed": []
+  },
+  {
+   "label": "forward",
+   "cmd": "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/upgrade_paths_a2/drivers/rb_srv.sh stop; /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/upgrade_paths_a2/drivers/rb_srv.sh start /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/ctrl-0.12.0a1 /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/upgrade_paths_a2/rb-a1 /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/upgrade_paths_a2/logs/rbA1-3-a1-forward.log",
+   "cmd_out": [
+    "stopped 16533\nPGID=17486\nUP after 4s\n",
+    ""
+   ],
+   "switch_s": 5.6,
+   "stale_5s": [
+    {
+     "tab": "A1",
+     "count": "0",
+     "note": "",
+     "lt": "0",
+     "ltruns": "0",
+     "items": "",
+     "dlen": "0",
+     "tok": "bcc8454e9bc8411f064152a37de66789.907bf8cb2ebc55468b2b83e94b748825",
+     "uploaded": "",
+     "ss_token": {
+      "token": "bcc8454e9bc8411f064152a37de66789.907bf8cb2ebc55468b2b83e94b748825",
+      "reflex:ws://localhost:3740/_event:token": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9"
+     },
+     "banner": []
+    },
+    {
+     "tab": "A2",
+     "count": "0",
+     "note": "",
+     "lt": "0",
+     "ltruns": "0",
+     "items": "",
+     "dlen": "0",
+     "tok": "399171f58d9199f0326bb6f2ac2a72f1.382a61b844277061ce33968d2149a013",
+     "uploaded": "",
+     "ss_token": {
+      "token": "399171f58d9199f0326bb6f2ac2a72f1.382a61b844277061ce33968d2149a013",
+      "reflex:ws://localhost:3740/_event:token": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82"
+     },
+     "banner": []
+    },
+    {
+     "tab": "B1",
+     "count": "0",
+     "note": "",
+     "lt": "0",
+     "ltruns": "0",
+     "items": "",
+     "dlen": "0",
+     "tok": "fe0a9450cb0b94d1803c7b163f7393a0.8cc22ab3263aa6068af5440ffaae01b0",
+     "uploaded": "",
+     "ss_token": {
+      "token": "fe0a9450cb0b94d1803c7b163f7393a0.8cc22ab3263aa6068af5440ffaae01b0",
+      "reflex:ws://localhost:3740/_event:token": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136"
+     },
+     "banner": []
+    }
+   ],
+   "stale_30s": [
+    {
+     "tab": "A1",
+     "count": "0",
+     "note": "",
+     "lt": "0",
+     "ltruns": "0",
+     "items": "",
+     "dlen": "0",
+     "tok": "bcc8454e9bc8411f064152a37de66789.907bf8cb2ebc55468b2b83e94b748825",
+     "uploaded": "",
+     "ss_token": {
+      "token": "bcc8454e9bc8411f064152a37de66789.907bf8cb2ebc55468b2b83e94b748825",
+      "reflex:ws://localhost:3740/_event:token": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9"
+     },
+     "banner": []
+    },
+    {
+     "tab": "A2",
+     "count": "0",
+     "note": "",
+     "lt": "0",
+     "ltruns": "0",
+     "items": "",
+     "dlen": "0",
+     "tok": "399171f58d9199f0326bb6f2ac2a72f1.382a61b844277061ce33968d2149a013",
+     "uploaded": "",
+     "ss_token": {
+      "token": "399171f58d9199f0326bb6f2ac2a72f1.382a61b844277061ce33968d2149a013",
+      "reflex:ws://localhost:3740/_event:token": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82"
+     },
+     "banner": []
+    },
+    {
+     "tab": "B1",
+     "count": "0",
+     "note": "",
+     "lt": "0",
+     "ltruns": "0",
+     "items": "",
+     "dlen": "0",
+     "tok": "fe0a9450cb0b94d1803c7b163f7393a0.8cc22ab3263aa6068af5440ffaae01b0",
+     "uploaded": "",
+     "ss_token": {
+      "token": "fe0a9450cb0b94d1803c7b163f7393a0.8cc22ab3263aa6068af5440ffaae01b0",
+      "reflex:ws://localhost:3740/_event:token": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136"
+     },
+     "banner": []
+    }
+   ],
+   "stale_after_inc": [
+    {
+     "tab": "A1",
+     "count": "1",
+     "note": "",
+     "lt": "0",
+     "ltruns": "0",
+     "items": "",
+     "dlen": "0",
+     "tok": "bcc8454e9bc8411f064152a37de66789.907bf8cb2ebc55468b2b83e94b748825",
+     "uploaded": "",
+     "ss_token": {
+      "token": "bcc8454e9bc8411f064152a37de66789.907bf8cb2ebc55468b2b83e94b748825",
+      "reflex:ws://localhost:3740/_event:token": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9"
+     },
+     "banner": []
+    },
+    {
+     "tab": "A2",
+     "count": "1",
+     "note": "",
+     "lt": "0",
+     "ltruns": "0",
+     "items": "",
+     "dlen": "0",
+     "tok": "399171f58d9199f0326bb6f2ac2a72f1.382a61b844277061ce33968d2149a013",
+     "uploaded": "",
+     "ss_token": {
+      "token": "399171f58d9199f0326bb6f2ac2a72f1.382a61b844277061ce33968d2149a013",
+      "reflex:ws://localhost:3740/_event:token": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82"
+     },
+     "banner": []
+    },
+    {
+     "tab": "B1",
+     "count": "1",
+     "note": "",
+     "lt": "0",
+     "ltruns": "0",
+     "items": "",
+     "dlen": "0",
+     "tok": "fe0a9450cb0b94d1803c7b163f7393a0.8cc22ab3263aa6068af5440ffaae01b0",
+     "uploaded": "",
+     "ss_token": {
+      "token": "fe0a9450cb0b94d1803c7b163f7393a0.8cc22ab3263aa6068af5440ffaae01b0",
+      "reflex:ws://localhost:3740/_event:token": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136"
+     },
+     "banner": []
+    }
+   ],
+   "redis_before_reload": [
+    {
+     "key": "299d4988-471b-4001-f784-b67a7f9cabeb_reflex___state____state",
+     "type": "string",
+     "pttl": "3548366",
+     "len": "1903"
+    },
+    {
+     "key": "299d4988-471b-4001-f784-b67a7f9cabeb_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3548356",
+     "len": "184"
+    },
+    {
+     "key": "399171f58d9199f0326bb6f2ac2a72f1.382a61b844277061ce33968d2149a013_reflex___state____state",
+     "type": "string",
+     "pttl": "3566698",
+     "len": "1610"
+    },
+    {
+     "key": "399171f58d9199f0326bb6f2ac2a72f1.382a61b844277061ce33968d2149a013_reflex___state____state.sessapp___sessapp___s",
+     "type": "string",
+     "pttl": "3596842",
+     "len": "153"
+    },
+    {
+     "key": "399171f58d9199f0326bb6f2ac2a72f1.382a61b844277061ce33968d2149a013_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3566677",
+     "len": "213"
+    },
+    {
+     "key": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9_reflex___state____state",
+     "type": "string",
+     "pttl": "3491500",
+     "len": "1612"
+    },
+    {
+     "key": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9_reflex___state____state.sessapp___sessapp___s",
+     "type": "string",
+     "pttl": "3503130",
+     "len": "161"
+    },
+    {
+     "key": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3502603",
+     "len": "241"
+    },
+    {
+     "key": "9a62b82c-3ec4-43cc-8d59-48ef2e937dda_reflex___state____state",
+     "type": "string",
+     "pttl": "3548441",
+     "len": "1903"
+    },
+    {
+     "key": "9a62b82c-3ec4-43cc-8d59-48ef2e937dda_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3560625",
+     "len": "184"
+    },
+    {
+     "key": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136_reflex___state____state",
+     "type": "string",
+     "pttl": "3491673",
+     "len": "1612"
+    },
+    {
+     "key": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136_reflex___state____state.sessapp___sessapp___s",
+     "type": "string",
+     "pttl": "3503981",
+     "len": "153"
+    },
+    {
+     "key": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3508223",
+     "len": "213"
+    },
+    {
+     "key": "b6ac3a5b-f942-4918-ccdf-ba15a3496fbc_reflex___state____state",
+     "type": "string",
+     "pttl": "3548097",
+     "len": "1903"
+    },
+    {
+     "key": "b6ac3a5b-f942-4918-ccdf-ba15a3496fbc_reflex___state____state.sessapp___sessapp___s",
+     "type": "string",
+     "pttl": "3556516",
+     "len": "165"
+    },
+    {
+     "key": "b6ac3a5b-f942-4918-ccdf-ba15a3496fbc_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3554466",
+     "len": "198"
+    },
+    {
+     "key": "bcc8454e9bc8411f064152a37de66789.907bf8cb2ebc55468b2b83e94b748825_reflex___state____state",
+     "type": "string",
+     "pttl": "3566558",
+     "len": "1610"
+    },
+    {
+     "key": "bcc8454e9bc8411f064152a37de66789.907bf8cb2ebc55468b2b83e94b748825_reflex___state____state.sessapp___sessapp___s",
+     "type": "string",
+     "pttl": "3596626",
+     "len": "153"
+    },
+    {
+     "key": "bcc8454e9bc8411f064152a37de66789.907bf8cb2ebc55468b2b83e94b748825_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3566537",
+     "len": "213"
+    },
+    {
+     "key": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82_reflex___state____state",
+     "type": "string",
+     "pttl": "3491445",
+     "len": "1612"
+    },
+    {
+     "key": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82_reflex___state____state.sessapp___sessapp___s",
+     "type": "string",
+     "pttl": "3503432",
+     "len": "153"
+    },
+    {
+     "key": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3503655",
+     "len": "227"
+    },
+    {
+     "key": "fe0a9450cb0b94d1803c7b163f7393a0.8cc22ab3263aa6068af5440ffaae01b0_reflex___state____state",
+     "type": "string",
+     "pttl": "3566498",
+     "len": "1610"
+    },
+    {
+     "key": "fe0a9450cb0b94d1803c7b163f7393a0.8cc22ab3263aa6068af5440ffaae01b0_reflex___state____state.sessapp___sessapp___s",
+     "type": "string",
+     "pttl": "3596701",
+     "len": "153"
+    },
+    {
+     "key": "fe0a9450cb0b94d1803c7b163f7393a0.8cc22ab3263aa6068af5440ffaae01b0_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3566478",
+     "len": "213"
+    },
+    {
+     "key": "token_manager_socket_record_399171f58d9199f0326bb6f2ac2a72f1.382a61b844277061ce33968d2149a013",
+     "type": "string",
+     "pttl": "3566450",
+     "len": "148"
+    },
+    {
+     "key": "token_manager_socket_record_bcc8454e9bc8411f064152a37de66789.907bf8cb2ebc55468b2b83e94b748825",
+     "type": "string",
+     "pttl": "3566453",
+     "len": "148"
+    },
+    {
+     "key": "token_manager_socket_record_fe0a9450cb0b94d1803c7b163f7393a0.8cc22ab3263aa6068af5440ffaae01b0",
+     "type": "string",
+     "pttl": "3566433",
+     "len": "148"
+    }
+   ],
+   "after_reload": [
+    {
+     "tab": "A1",
+     "count": "3",
+     "note": "a1-note",
+     "lt": "0",
+     "ltruns": "0",
+     "items": "i1,i2",
+     "dlen": "2",
+     "tok": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9",
+     "uploaded": "",
+     "ss_token": {
+      "token": "bcc8454e9bc8411f064152a37de66789.907bf8cb2ebc55468b2b83e94b748825",
+      "reflex:ws://localhost:3740/_event:token": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9"
+     },
+     "banner": []
+    },
+    {
+     "tab": "A2",
+     "count": "2",
+     "note": "",
+     "lt": "0",
+     "ltruns": "0",
+     "items": "i1",
+     "dlen": "1",
+     "tok": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82",
+     "uploaded": "",
+     "ss_token": {
+      "token": "399171f58d9199f0326bb6f2ac2a72f1.382a61b844277061ce33968d2149a013",
+      "reflex:ws://localhost:3740/_event:token": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82"
+     },
+     "banner": []
+    },
+    {
+     "tab": "B1",
+     "count": "1",
+     "note": "",
+     "lt": "8",
+     "ltruns": "1",
+     "items": "",
+     "dlen": "0",
+     "tok": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136",
+     "uploaded": "",
+     "ss_token": {
+      "token": "fe0a9450cb0b94d1803c7b163f7393a0.8cc22ab3263aa6068af5440ffaae01b0",
+      "reflex:ws://localhost:3740/_event:token": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136"
+     },
+     "banner": []
+    }
+   ],
+   "after_interact": [
+    {
+     "tab": "A1",
+     "count": "4",
+     "note": "a1-note",
+     "lt": "0",
+     "ltruns": "0",
+     "items": "i1,i2,i3",
+     "dlen": "3",
+     "tok": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9",
+     "uploaded": "up.txt:1234",
+     "ss_token": {
+      "token": "bcc8454e9bc8411f064152a37de66789.907bf8cb2ebc55468b2b83e94b748825",
+      "reflex:ws://localhost:3740/_event:token": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9"
+     },
+     "banner": []
+    },
+    {
+     "tab": "A2",
+     "count": "2",
+     "note": "",
+     "lt": "0",
+     "ltruns": "0",
+     "items": "i1",
+     "dlen": "1",
+     "tok": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82",
+     "uploaded": "",
+     "ss_token": {
+      "token": "399171f58d9199f0326bb6f2ac2a72f1.382a61b844277061ce33968d2149a013",
+      "reflex:ws://localhost:3740/_event:token": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82"
+     },
+     "banner": []
+    },
+    {
+     "tab": "B1",
+     "count": "1",
+     "note": "",
+     "lt": "16",
+     "ltruns": "2",
+     "items": "",
+     "dlen": "0",
+     "tok": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136",
+     "uploaded": "",
+     "ss_token": {
+      "token": "fe0a9450cb0b94d1803c7b163f7393a0.8cc22ab3263aa6068af5440ffaae01b0",
+      "reflex:ws://localhost:3740/_event:token": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136"
+     },
+     "banner": []
+    }
+   ],
+   "redis_end": [
+    {
+     "key": "299d4988-471b-4001-f784-b67a7f9cabeb_reflex___state____state",
+     "type": "string",
+     "pttl": "3535450",
+     "len": "1903"
+    },
+    {
+     "key": "299d4988-471b-4001-f784-b67a7f9cabeb_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3535439",
+     "len": "184"
+    },
+    {
+     "key": "399171f58d9199f0326bb6f2ac2a72f1.382a61b844277061ce33968d2149a013_reflex___state____state",
+     "type": "string",
+     "pttl": "3553781",
+     "len": "1610"
+    },
+    {
+     "key": "399171f58d9199f0326bb6f2ac2a72f1.382a61b844277061ce33968d2149a013_reflex___state____state.sessapp___sessapp___s",
+     "type": "string",
+     "pttl": "3583926",
+     "len": "153"
+    },
+    {
+     "key": "399171f58d9199f0326bb6f2ac2a72f1.382a61b844277061ce33968d2149a013_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3553760",
+     "len": "213"
+    },
+    {
+     "key": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9_reflex___state____state",
+     "type": "string",
+     "pttl": "3587425",
+     "len": "1641"
+    },
+    {
+     "key": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9_reflex___state____state.sessapp___sessapp___s",
+     "type": "string",
+     "pttl": "3595763",
+     "len": "173"
+    },
+    {
+     "key": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3593716",
+     "len": "253"
+    },
+    {
+     "key": "9a62b82c-3ec4-43cc-8d59-48ef2e937dda_reflex___state____state",
+     "type": "string",
+     "pttl": "3535524",
+     "len": "1903"
+    },
+    {
+     "key": "9a62b82c-3ec4-43cc-8d59-48ef2e937dda_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3547707",
+     "len": "184"
+    },
+    {
+     "key": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136_reflex___state____state",
+     "type": "string",
+     "pttl": "3587554",
+     "len": "1641"
+    },
+    {
+     "key": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136_reflex___state____state.sessapp___sessapp___s",
+     "type": "string",
+     "pttl": "3491063",
+     "len": "153"
+    },
+    {
+     "key": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3599739",
+     "len": "213"
+    },
+    {
+     "key": "b6ac3a5b-f942-4918-ccdf-ba15a3496fbc_reflex___state____state",
+     "type": "string",
+     "pttl": "3535183",
+     "len": "1903"
+    },
+    {
+     "key": "b6ac3a5b-f942-4918-ccdf-ba15a3496fbc_reflex___state____state.sessapp___sessapp___s",
+     "type": "string",
+     "pttl": "3543602",
+     "len": "165"
+    },
+    {
+     "key": "b6ac3a5b-f942-4918-ccdf-ba15a3496fbc_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3541551",
+     "len": "198"
+    },
+    {
+     "key": "bcc8454e9bc8411f064152a37de66789.907bf8cb2ebc55468b2b83e94b748825_reflex___state____state",
+     "type": "string",
+     "pttl": "3553646",
+     "len": "1610"
+    },
+    {
+     "key": "bcc8454e9bc8411f064152a37de66789.907bf8cb2ebc55468b2b83e94b748825_reflex___state____state.sessapp___sessapp___s",
+     "type": "string",
+     "pttl": "3583715",
+     "len": "153"
+    },
+    {
+     "key": "bcc8454e9bc8411f064152a37de66789.907bf8cb2ebc55468b2b83e94b748825_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3553626",
+     "len": "213"
+    },
+    {
+     "key": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82_reflex___state____state",
+     "type": "string",
+     "pttl": "3587376",
+     "len": "1641"
+    },
+    {
+     "key": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82_reflex___state____state.sessapp___sessapp___s",
+     "type": "string",
+     "pttl": "3490522",
+     "len": "153"
+    },
+    {
+     "key": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3587356",
+     "len": "227"
+    },
+    {
+     "key": "fe0a9450cb0b94d1803c7b163f7393a0.8cc22ab3263aa6068af5440ffaae01b0_reflex___state____state",
+     "type": "string",
+     "pttl": "3553588",
+     "len": "1610"
+    },
+    {
+     "key": "fe0a9450cb0b94d1803c7b163f7393a0.8cc22ab3263aa6068af5440ffaae01b0_reflex___state____state.sessapp___sessapp___s",
+     "type": "string",
+     "pttl": "3583791",
+     "len": "153"
+    },
+    {
+     "key": "fe0a9450cb0b94d1803c7b163f7393a0.8cc22ab3263aa6068af5440ffaae01b0_reflex___state____state.sessapp___sessapp___up",
+     "type": "string",
+     "pttl": "3553567",
+     "len": "213"
+    },
+    {
+     "key": "token_manager_socket_record_83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9",
+     "type": "string",
+     "pttl": "3587219",
+     "len": "148"
+    },
+    {
+     "key": "token_manager_socket_record_a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136",
+     "type": "string",
+     "pttl": "3587392",
+     "len": "148"
+    },
+    {
+     "key": "token_manager_socket_record_e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82",
+     "type": "string",
+     "pttl": "3587292",
+     "len": "148"
+    }
+   ],
+   "console_A": [
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?token=299d4988-471b-4001-f784-b67a7f9cabeb&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?token=b6ac3a5b-f942-4918-ccdf-ba15a3496fbc&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?token=299d4988-471b-4001-f784-b67a7f9cabeb&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?token=b6ac3a5b-f942-4918-ccdf-ba15a3496fbc&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?token=299d4988-471b-4001-f784-b67a7f9cabeb&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?token=b6ac3a5b-f942-4918-ccdf-ba15a3496fbc&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?token=299d4988-471b-4001-f784-b67a7f9cabeb&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?token=b6ac3a5b-f942-4918-ccdf-ba15a3496fbc&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?token=299d4988-471b-4001-f784-b67a7f9cabeb&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?token=b6ac3a5b-f942-4918-ccdf-ba15a3496fbc&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?token=299d4988-471b-4001-f784-b67a7f9cabeb&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?token=b6ac3a5b-f942-4918-ccdf-ba15a3496fbc&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?token=299d4988-471b-4001-f784-b67a7f9cabeb&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?token=b6ac3a5b-f942-4918-ccdf-ba15a3496fbc&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[log] Disconnect websocket on page navigation",
+    "[log] Disconnect websocket on page navigation"
+   ],
+   "console_B": [
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?token=9a62b82c-3ec4-43cc-8d59-48ef2e937dda&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?token=9a62b82c-3ec4-43cc-8d59-48ef2e937dda&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?token=9a62b82c-3ec4-43cc-8d59-48ef2e937dda&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?token=9a62b82c-3ec4-43cc-8d59-48ef2e937dda&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?token=9a62b82c-3ec4-43cc-8d59-48ef2e937dda&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?token=9a62b82c-3ec4-43cc-8d59-48ef2e937dda&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[error] WebSocket connection to 'ws://localhost:3740/_event/?token=9a62b82c-3ec4-43cc-8d59-48ef2e937dda&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+    "[log] Disconnect websocket on page navigation"
+   ],
+   "bad_requests": [],
+   "session_posts": [],
+   "ws_opened": 27,
+   "failed": []
+  }
+ ],
+ "setup": {
+  "tabs": [
+   {
+    "tab": "A1",
+    "count": "3",
+    "note": "a1-note",
+    "lt": "0",
+    "ltruns": "0",
+    "items": "i1,i2",
+    "dlen": "2",
+    "tok": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9",
+    "uploaded": "",
+    "ss_token": {
+     "reflex:ws://localhost:3740/_event:token": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9"
+    },
+    "banner": []
+   },
+   {
+    "tab": "A2",
+    "count": "2",
+    "note": "",
+    "lt": "0",
+    "ltruns": "0",
+    "items": "i1",
+    "dlen": "1",
+    "tok": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82",
+    "uploaded": "",
+    "ss_token": {
+     "reflex:ws://localhost:3740/_event:token": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82"
+    },
+    "banner": []
+   },
+   {
+    "tab": "B1",
+    "count": "1",
+    "note": "",
+    "lt": "8",
+    "ltruns": "1",
+    "items": "",
+    "dlen": "0",
+    "tok": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136",
+    "uploaded": "",
+    "ss_token": {
+     "reflex:ws://localhost:3740/_event:token": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136"
+    },
+    "banner": []
+   }
+  ],
+  "redis": [
+   {
+    "key": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9_reflex___state____state",
+    "type": "string",
+    "pttl": "3583160",
+    "len": "1612"
+   },
+   {
+    "key": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9_reflex___state____state.sessapp___sessapp___s",
+    "type": "string",
+    "pttl": "3594790",
+    "len": "161"
+   },
+   {
+    "key": "83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9_reflex___state____state.sessapp___sessapp___up",
+    "type": "string",
+    "pttl": "3594264",
+    "len": "241"
+   },
+   {
+    "key": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136_reflex___state____state",
+    "type": "string",
+    "pttl": "3583357",
+    "len": "1612"
+   },
+   {
+    "key": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136_reflex___state____state.sessapp___sessapp___s",
+    "type": "string",
+    "pttl": "3595665",
+    "len": "153"
+   },
+   {
+    "key": "a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136_reflex___state____state.sessapp___sessapp___up",
+    "type": "string",
+    "pttl": "3599911",
+    "len": "213"
+   },
+   {
+    "key": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82_reflex___state____state",
+    "type": "string",
+    "pttl": "3583195",
+    "len": "1612"
+   },
+   {
+    "key": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82_reflex___state____state.sessapp___sessapp___s",
+    "type": "string",
+    "pttl": "3595184",
+    "len": "153"
+   },
+   {
+    "key": "e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82_reflex___state____state.sessapp___sessapp___up",
+    "type": "string",
+    "pttl": "3595408",
+    "len": "227"
+   },
+   {
+    "key": "token_manager_socket_record_83548600c4f3c4c435b63026157e6ac5.ce16cea0f875cfddb676bf31d97415c9",
+    "type": "string",
+    "pttl": "3583068",
+    "len": "148"
+   },
+   {
+    "key": "token_manager_socket_record_a018257004e28510814a86a16b4c1eef.45a7687634c167e82e9df1d5e1409136",
+    "type": "string",
+    "pttl": "3583288",
+    "len": "148"
+   },
+   {
+    "key": "token_manager_socket_record_e14d194d0705822550bb5d7d013c5c73.4449bae9ff69b113d1138cad8d600e82",
+    "type": "string",
+    "pttl": "3583145",
+    "len": "148"
+   }
+  ]
+ }
+}

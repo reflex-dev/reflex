@@ -1,0 +1,12 @@
+[
+ {
+  "url": "http://192.0.2.2:3982/abstract-wrapper-data?startRow=0&endRow=50&sortModel=%5B%5",
+  "status": 403,
+  "origin": null,
+  "sec-fetch-site": null,
+  "sec-fetch-mode": null,
+  "cookie_names": [
+   "reflex_session_9f58ddf8812d"
+  ]
+ }
+]

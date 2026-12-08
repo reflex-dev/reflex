@@ -1,0 +1,90 @@
+26922 reflex.app_mixins.lifespan DEBUG Registered lifespan task: _setup_event_processor
+26922 reflex.compiler.compiler DEBUG [timing] Compile pages: 0.02s
+26922 reflex.compiler.compiler DEBUG [timing] Copy assets: 0.00s
+26922 reflex.utils.frontend_skeleton DEBUG Applying framework overrides to .web/package.json
+26922 reflex.utils.processes DEBUG Running command: ['/root/.bun/bin/bun', 'add', '--legacy-peer-deps', '-D', 'postcss-import@17.0.1', 'autoprefixer@10.6.1', '@react-router/dev@8.5.3', 'vite@8.3.4', '@react-router/fs-routes@8.5.3', '@emotion/react@11.14.0', 'postcss@8.5.30']
+26922 reflex.utils.processes DEBUG Installing frontend development dependencies
+26922 reflex.utils.processes DEBUG bun add v1.4.4 (38afee6c8)
+
+26922 reflex.utils.processes DEBUG Resolving dependencies
+
+26922 reflex.utils.processes DEBUG Resolved, downloaded and extracted [1]
+
+26922 reflex.utils.processes DEBUG Saved lockfile
+
+26922 reflex.utils.processes DEBUG 
+
+26922 reflex.utils.processes DEBUG installed postcss-import@17.0.1
+
+26922 reflex.utils.processes DEBUG installed autoprefixer@10.6.1 with binaries:
+
+26922 reflex.utils.processes DEBUG  - autoprefixer
+
+26922 reflex.utils.processes DEBUG installed @react-router/dev@8.5.3 with binaries:
+
+26922 reflex.utils.processes DEBUG  - react-router
+
+26922 reflex.utils.processes DEBUG installed vite@8.3.4 with binaries:
+
+26922 reflex.utils.processes DEBUG  - vite
+
+26922 reflex.utils.processes DEBUG installed @react-router/fs-routes@8.5.3
+
+26922 reflex.utils.processes DEBUG installed @emotion/react@11.14.0
+
+26922 reflex.utils.processes DEBUG installed postcss@8.5.30
+
+26922 reflex.utils.processes DEBUG 
+
+26922 reflex.utils.processes DEBUG 127 packages installed [73.00ms]
+
+26922 reflex.utils.processes DEBUG Running command: ['/root/.bun/bin/bun', 'add', '--legacy-peer-deps', 'react-error-boundary@6.1.6', 'lucide-react@1.26.0', 'react@19.3.1', 'react-dom@19.3.1', 'react-router@8.5.3', 'react-helmet@6.1.0', 'isbot@5.2.2', 'mergician@v2.0.2', 'socket.io-client@4.8.4', 'sonner@2.0.8', '@radix-ui/themes@3.3.0', '@react-router/node@8.5.3', 'universal-cookie@8.1.2']
+26922 reflex.utils.processes DEBUG Installing frontend packages
+26922 reflex.utils.processes DEBUG bun add v1.4.4 (38afee6c8)
+
+26922 reflex.utils.processes DEBUG Saved lockfile
+
+26922 reflex.utils.processes DEBUG 
+
+26922 reflex.utils.processes DEBUG installed react-error-boundary@6.1.6
+
+26922 reflex.utils.processes DEBUG installed lucide-react@1.26.0
+
+26922 reflex.utils.processes DEBUG installed react@19.3.1
+
+26922 reflex.utils.processes DEBUG installed react-dom@19.3.1
+
+26922 reflex.utils.processes DEBUG installed react-router@8.5.3
+
+26922 reflex.utils.processes DEBUG installed react-helmet@6.1.0
+
+26922 reflex.utils.processes DEBUG installed isbot@5.2.2
+
+26922 reflex.utils.processes DEBUG installed mergician@2.0.2
+
+26922 reflex.utils.processes DEBUG installed socket.io-client@4.8.4
+
+26922 reflex.utils.processes DEBUG installed sonner@2.0.8
+
+26922 reflex.utils.processes DEBUG installed @radix-ui/themes@3.3.0
+
+26922 reflex.utils.processes DEBUG installed @react-router/node@8.5.3
+
+26922 reflex.utils.processes DEBUG installed universal-cookie@8.1.2
+
+26922 reflex.utils.processes DEBUG 
+
+26922 reflex.utils.processes DEBUG 96 packages installed [56.00ms]
+
+26922 reflex.utils.frontend_skeleton DEBUG Copying .web/bun.lock to /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/verify_findings_a2/log/app-logapp_rxcfg-new/reflex.lock/bun.lock
+26922 reflex.utils.frontend_skeleton DEBUG Copying .web/package.json to /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/verify_findings_a2/log/app-logapp_rxcfg-new/reflex.lock/package.json
+26922 reflex.compiler.compiler DEBUG [timing] Install Frontend Packages: 0.14s
+26922 reflex.compiler.compiler DEBUG [timing] Write to Disk: 0.00s
+26954 reflex.app_mixins.lifespan DEBUG Registered lifespan task: _setup_event_processor
+26954 reflex.app_mixins.lifespan DEBUG Started lifespan task: _setup_event_processor as asynccontextmanager
+26954 reflex.userplugin DEBUG RXPLUG-DEBUG n=1
+26954 reflex.userplugin INFO RXPLUG-INFO n=1
+26954 reflex.userplugin WARNING RXPLUG-WARNING n=1
+26954 reflex.userplugin ERROR RXPLUG-ERROR n=1
+26954 reflex.istate.manager.disk DEBUG StateManagerDisk._flush_write_queue: writing 0 remaining items to disk
+26954 reflex.istate.manager.disk DEBUG StateManagerDisk._flush_write_queue: Finished writing 0 items

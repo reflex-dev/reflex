@@ -1,0 +1,5 @@
+[PASS] add dialog keeps ticked bool owes_me (v-a2-prod-redis): row=('QA-v-a2-prod-redis-30ca14', 42, 1)
+[PASS] add dialog keeps ticked bool owes_me (v-a2-prod-redis): row=('QA-v-a2-prod-redis-1f4094', 42, 0)
+[PASS] /ssrm add ticks=['owes_me'] row=('QA-05195c', 1)
+[PASS] /flags add ticks=['maybe'] row=('QA-4454b1', 0, 1)
+[PASS] /model add ticks=['owes_me'] row=('QA-6ea1ea', 1)

@@ -1,0 +1,53 @@
+   0.00 rr_proxy http://127.0.0.1:3741 static=/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/upgrade_paths_a2/mx/fe-a2/.web/build/client ups=['http://127.0.0.1:8741', 'http://127.0.0.1:8742'] no_session=0
+   1.74 WS /_event/ -> http://127.0.0.1:8741 open
+   1.90 WS /_event/ -> http://127.0.0.1:8742 open
+   1.93 POST /_reflex/session -> http://127.0.0.1:8741 404 
+   2.02 WS /_event/ -> http://127.0.0.1:8742 open
+   2.03 POST /_reflex/session -> http://127.0.0.1:8741 404 
+   2.94 POST /_reflex/session -> http://127.0.0.1:8742 200 set-cookie __Host-reflex_session_4327e90fea3a,reflex_session_4327e90fea3a
+   3.03 POST /_reflex/session -> http://127.0.0.1:8741 404 
+   5.04 POST /_reflex/session -> http://127.0.0.1:8742 200 set-cookie __Host-reflex_session_4327e90fea3a,reflex_session_4327e90fea3a
+   7.78 WS /_event/ -> http://127.0.0.1:8741 closed
+   7.88 WS /_event/ -> http://127.0.0.1:8741 open
+  10.97 POST /_upload -> http://127.0.0.1:8742 400 
+  12.99 WS /_event/ -> http://127.0.0.1:8742 closed
+  13.05 WS /_event/ -> http://127.0.0.1:8741 open
+  16.17 POST /_upload -> http://127.0.0.1:8742 200 
+  18.18 WS /_event/ -> http://127.0.0.1:8742 closed
+  18.25 WS /_event/ -> http://127.0.0.1:8741 open
+  21.36 POST /_upload -> http://127.0.0.1:8742 200 
+  26.40 WS /_event/ -> http://127.0.0.1:8741 closed
+  26.50 WS /_event/ -> http://127.0.0.1:8741 open
+  29.25 WS /_event/ -> http://127.0.0.1:8741 closed
+  29.32 WS /_event/ -> http://127.0.0.1:8742 open
+  32.12 WS /_event/ -> http://127.0.0.1:8741 closed
+  32.17 WS /_event/ -> http://127.0.0.1:8741 open
+  34.96 WS /_event/ -> http://127.0.0.1:8741 closed
+  35.06 WS /_event/ -> http://127.0.0.1:8742 open
+  35.07 POST /_reflex/session -> http://127.0.0.1:8741 404 
+  36.07 POST /_reflex/session -> http://127.0.0.1:8742 200 set-cookie __Host-reflex_session_4327e90fea3a,reflex_session_4327e90fea3a
+  38.14 POST /_upload -> http://127.0.0.1:8741 200 
+  40.15 WS /_event/ -> http://127.0.0.1:8742 closed
+  40.21 WS /_event/ -> http://127.0.0.1:8742 open
+  43.30 POST /_upload -> http://127.0.0.1:8741 200 
+  45.32 WS /_event/ -> http://127.0.0.1:8741 closed
+  45.38 WS /_event/ -> http://127.0.0.1:8742 open
+  48.49 POST /_upload -> http://127.0.0.1:8741 200 
+  50.50 WS /_event/ -> http://127.0.0.1:8742 closed
+  50.56 WS /_event/ -> http://127.0.0.1:8742 open
+  53.34 WS /_event/ -> http://127.0.0.1:8742 closed
+  53.41 WS /_event/ -> http://127.0.0.1:8741 open
+  56.19 WS /_event/ -> http://127.0.0.1:8742 closed
+  56.26 WS /_event/ -> http://127.0.0.1:8742 open
+  59.04 WS /_event/ -> http://127.0.0.1:8742 closed
+  59.10 WS /_event/ -> http://127.0.0.1:8741 open
+  62.22 POST /_upload -> http://127.0.0.1:8742 200 
+  64.23 WS /_event/ -> http://127.0.0.1:8741 closed
+  64.30 WS /_event/ -> http://127.0.0.1:8741 open
+  67.40 POST /_upload -> http://127.0.0.1:8742 200 
+  69.41 WS /_event/ -> http://127.0.0.1:8742 closed
+  69.48 WS /_event/ -> http://127.0.0.1:8741 open
+  72.59 POST /_upload -> http://127.0.0.1:8742 200 
+  79.64 WS /_event/ -> http://127.0.0.1:8741 closed
+  79.65 WS /_event/ -> http://127.0.0.1:8741 closed
+  79.66 WS /_event/ -> http://127.0.0.1:8741 closed

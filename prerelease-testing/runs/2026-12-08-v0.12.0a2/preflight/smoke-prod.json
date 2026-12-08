@@ -1,0 +1,16 @@
+{
+  "url": "http://localhost:3051/",
+  "title": "Smoke | Index",
+  "clean": true,
+  "load_error": null,
+  "actions_performed": [],
+  "action_error": null,
+  "screenshot_error": null,
+  "read_error": null,
+  "empty_page": false,
+  "console": [],
+  "page_errors": [],
+  "failed_requests": [],
+  "http_4xx_5xx": [],
+  "body_text": "Welcome to Reflex!\n\nGet started by editing smoke/smoke.py\n\nCheck out our docs!\nBuilt with Reflex"
+}

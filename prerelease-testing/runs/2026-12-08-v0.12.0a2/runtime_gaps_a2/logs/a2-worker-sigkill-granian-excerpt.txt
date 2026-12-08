@@ -1,0 +1,12 @@
+285:[INFO] Spawning worker-1 with PID: 17269
+286:[INFO] Spawning worker-2 with PID: 17271
+287:[INFO] Spawning worker-3 with PID: 17273
+289:[INFO] Started worker-1
+291:[INFO] Started worker-3
+293:[INFO] Started worker-2
+497:[ERROR] Unexpected exit from worker-1
+498:[INFO] Respawning worker-1
+499:[INFO] Spawning worker-1 with PID: 22420
+500:[INFO] Stopping old worker-1
+501:[INFO] Stopped old worker-1
+503:[INFO] Started worker-1

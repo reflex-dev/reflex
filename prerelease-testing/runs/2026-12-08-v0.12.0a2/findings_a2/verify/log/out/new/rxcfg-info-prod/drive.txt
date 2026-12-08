@@ -1,0 +1,2 @@
+LVL reflex=DEBUG eff=DEBUG handlers=[('RichConsoleHandler', 'INFO'), ('FileHandler', 'DEBUG'), ('FileHandler', 'NOTSET')] propagate=False
+CONSOLE ['error: Failed to load resource: the server responded with a status of 404 (Not Found)']

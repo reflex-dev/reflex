@@ -1,0 +1,2128 @@
+{
+ "base": "http://localhost:3702",
+ "pages": {
+  "varops": {
+   "lit": {
+    "mi0": [
+     -7,
+     3,
+     "-1",
+     2
+    ],
+    "mi1": [
+     7,
+     -3,
+     "1",
+     -2
+    ],
+    "mi2": [
+     -7,
+     -3,
+     "-1",
+     -1
+    ],
+    "mi3": [
+     7,
+     3,
+     "1",
+     1
+    ],
+    "mi4": [
+     0,
+     -3,
+     "0",
+     0
+    ],
+    "mi5": [
+     6,
+     -3,
+     "0",
+     0
+    ],
+    "mi6": [
+     -1,
+     1000000000,
+     "-1",
+     999999999
+    ],
+    "mf0": [
+     -7.5,
+     2.0,
+     "-1.5",
+     0.5
+    ],
+    "mf1": [
+     7.5,
+     -2.0,
+     "1.5",
+     -0.5
+    ],
+    "mf2": [
+     -0.5,
+     0.25,
+     "0",
+     0.0
+    ],
+    "mf3": [
+     5.25,
+     -1.5,
+     "0.75",
+     -0.75
+    ],
+    "mf4": [
+     -7.0,
+     3.0,
+     "-1",
+     2.0
+    ],
+    "li0lt": [
+     [
+      1,
+      10,
+      0
+     ],
+     [
+      1,
+      9,
+      0
+     ],
+     "true",
+     "false"
+    ],
+    "li0le": [
+     [
+      1,
+      10,
+      0
+     ],
+     [
+      1,
+      9,
+      0
+     ],
+     "true",
+     "false"
+    ],
+    "li0gt": [
+     [
+      1,
+      10,
+      0
+     ],
+     [
+      1,
+      9,
+      0
+     ],
+     "false",
+     "true"
+    ],
+    "li0ge": [
+     [
+      1,
+      10,
+      0
+     ],
+     [
+      1,
+      9,
+      0
+     ],
+     "false",
+     "true"
+    ],
+    "li1lt": [
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2,
+      0
+     ],
+     "true",
+     "true"
+    ],
+    "li1le": [
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2,
+      0
+     ],
+     "true",
+     "true"
+    ],
+    "li1gt": [
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2,
+      0
+     ],
+     "false",
+     "false"
+    ],
+    "li1ge": [
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2,
+      0
+     ],
+     "false",
+     "false"
+    ],
+    "li2lt": [
+     [
+      1,
+      2,
+      3
+     ],
+     [
+      1,
+      2
+     ],
+     "false",
+     "false"
+    ],
+    "li2le": [
+     [
+      1,
+      2,
+      3
+     ],
+     [
+      1,
+      2
+     ],
+     "false",
+     "false"
+    ],
+    "li2gt": [
+     [
+      1,
+      2,
+      3
+     ],
+     [
+      1,
+      2
+     ],
+     "true",
+     "true"
+    ],
+    "li2ge": [
+     [
+      1,
+      2,
+      3
+     ],
+     [
+      1,
+      2
+     ],
+     "true",
+     "true"
+    ],
+    "li3lt": [
+     [],
+     [
+      0
+     ],
+     "true",
+     "true"
+    ],
+    "li3le": [
+     [],
+     [
+      0
+     ],
+     "true",
+     "true"
+    ],
+    "li3gt": [
+     [],
+     [
+      0
+     ],
+     "false",
+     "false"
+    ],
+    "li3ge": [
+     [],
+     [
+      0
+     ],
+     "false",
+     "false"
+    ],
+    "li4lt": [
+     [
+      2
+     ],
+     [
+      10
+     ],
+     "false",
+     "true"
+    ],
+    "li4le": [
+     [
+      2
+     ],
+     [
+      10
+     ],
+     "false",
+     "true"
+    ],
+    "li4gt": [
+     [
+      2
+     ],
+     [
+      10
+     ],
+     "true",
+     "false"
+    ],
+    "li4ge": [
+     [
+      2
+     ],
+     [
+      10
+     ],
+     "true",
+     "false"
+    ],
+    "li5lt": [
+     [
+      -1
+     ],
+     [
+      -10
+     ],
+     "true",
+     "false"
+    ],
+    "li5le": [
+     [
+      -1
+     ],
+     [
+      -10
+     ],
+     "true",
+     "false"
+    ],
+    "li5gt": [
+     [
+      -1
+     ],
+     [
+      -10
+     ],
+     "false",
+     "true"
+    ],
+    "li5ge": [
+     [
+      -1
+     ],
+     [
+      -10
+     ],
+     "false",
+     "true"
+    ],
+    "li6lt": [
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     "false",
+     "false"
+    ],
+    "li6le": [
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     "true",
+     "true"
+    ],
+    "li6gt": [
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     "false",
+     "false"
+    ],
+    "li6ge": [
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     "true",
+     "true"
+    ],
+    "ln0lt": [
+     [
+      [
+       1,
+       2
+      ],
+      [
+       3
+      ]
+     ],
+     [
+      [
+       1,
+       3
+      ]
+     ],
+     "true",
+     "true"
+    ],
+    "ln0le": [
+     [
+      [
+       1,
+       2
+      ],
+      [
+       3
+      ]
+     ],
+     [
+      [
+       1,
+       3
+      ]
+     ],
+     "true",
+     "true"
+    ],
+    "ln0gt": [
+     [
+      [
+       1,
+       2
+      ],
+      [
+       3
+      ]
+     ],
+     [
+      [
+       1,
+       3
+      ]
+     ],
+     "false",
+     "false"
+    ],
+    "ln0ge": [
+     [
+      [
+       1,
+       2
+      ],
+      [
+       3
+      ]
+     ],
+     [
+      [
+       1,
+       3
+      ]
+     ],
+     "false",
+     "false"
+    ],
+    "ln1lt": [
+     [
+      [
+       1,
+       10
+      ]
+     ],
+     [
+      [
+       1,
+       9
+      ]
+     ],
+     "true",
+     "false"
+    ],
+    "ln1le": [
+     [
+      [
+       1,
+       10
+      ]
+     ],
+     [
+      [
+       1,
+       9
+      ]
+     ],
+     "true",
+     "false"
+    ],
+    "ln1gt": [
+     [
+      [
+       1,
+       10
+      ]
+     ],
+     [
+      [
+       1,
+       9
+      ]
+     ],
+     "false",
+     "true"
+    ],
+    "ln1ge": [
+     [
+      [
+       1,
+       10
+      ]
+     ],
+     [
+      [
+       1,
+       9
+      ]
+     ],
+     "false",
+     "true"
+    ],
+    "ln2lt": [
+     [
+      [
+       1
+      ],
+      [
+       2,
+       3
+      ]
+     ],
+     [
+      [
+       1
+      ],
+      [
+       2
+      ]
+     ],
+     "false",
+     "false"
+    ],
+    "ln2le": [
+     [
+      [
+       1
+      ],
+      [
+       2,
+       3
+      ]
+     ],
+     [
+      [
+       1
+      ],
+      [
+       2
+      ]
+     ],
+     "false",
+     "false"
+    ],
+    "ln2gt": [
+     [
+      [
+       1
+      ],
+      [
+       2,
+       3
+      ]
+     ],
+     [
+      [
+       1
+      ],
+      [
+       2
+      ]
+     ],
+     "true",
+     "true"
+    ],
+    "ln2ge": [
+     [
+      [
+       1
+      ],
+      [
+       2,
+       3
+      ]
+     ],
+     [
+      [
+       1
+      ],
+      [
+       2
+      ]
+     ],
+     "true",
+     "true"
+    ],
+    "ls0lt": [
+     [
+      "a",
+      "B"
+     ],
+     [
+      "a",
+      "b"
+     ],
+     "true",
+     "true"
+    ],
+    "ls0le": [
+     [
+      "a",
+      "B"
+     ],
+     [
+      "a",
+      "b"
+     ],
+     "true",
+     "true"
+    ],
+    "ls0gt": [
+     [
+      "a",
+      "B"
+     ],
+     [
+      "a",
+      "b"
+     ],
+     "false",
+     "false"
+    ],
+    "ls0ge": [
+     [
+      "a",
+      "B"
+     ],
+     [
+      "a",
+      "b"
+     ],
+     "false",
+     "false"
+    ],
+    "ls1lt": [
+     [
+      "b"
+     ],
+     [
+      "a",
+      "z"
+     ],
+     "false",
+     "false"
+    ],
+    "ls1le": [
+     [
+      "b"
+     ],
+     [
+      "a",
+      "z"
+     ],
+     "false",
+     "false"
+    ],
+    "ls1gt": [
+     [
+      "b"
+     ],
+     [
+      "a",
+      "z"
+     ],
+     "true",
+     "true"
+    ],
+    "ls1ge": [
+     [
+      "b"
+     ],
+     [
+      "a",
+      "z"
+     ],
+     "true",
+     "true"
+    ],
+    "ls2lt": [
+     [
+      "10"
+     ],
+     [
+      "9"
+     ],
+     "true",
+     "true"
+    ],
+    "ls2le": [
+     [
+      "10"
+     ],
+     [
+      "9"
+     ],
+     "true",
+     "true"
+    ],
+    "ls2gt": [
+     [
+      "10"
+     ],
+     [
+      "9"
+     ],
+     "false",
+     "false"
+    ],
+    "ls2ge": [
+     [
+      "10"
+     ],
+     [
+      "9"
+     ],
+     "false",
+     "false"
+    ],
+    "title0": [
+     "jean-luc",
+     "Jean-luc",
+     "Jean-Luc"
+    ],
+    "cap0": [
+     "jean-luc",
+     "Jean-luc",
+     "Jean-luc"
+    ],
+    "title1": [
+     "ǆemal",
+     "Ǆemal",
+     "ǅemal"
+    ],
+    "cap1": [
+     "ǆemal",
+     "Ǆemal",
+     "ǅemal"
+    ],
+    "title2": [
+     "o'neil's dog",
+     "O'neil's Dog",
+     "O'Neil'S Dog"
+    ],
+    "cap2": [
+     "o'neil's dog",
+     "O'neil's dog",
+     "O'neil's dog"
+    ],
+    "title3": [
+     "1st place",
+     "1st Place",
+     "1St Place"
+    ],
+    "cap3": [
+     "1st place",
+     "1st place",
+     "1st place"
+    ],
+    "title4": [
+     "hello WORLD",
+     "Hello World",
+     "Hello World"
+    ],
+    "cap4": [
+     "hello WORLD",
+     "Hello world",
+     "Hello world"
+    ],
+    "title5": [
+     "",
+     "",
+     ""
+    ],
+    "cap5": [
+     "",
+     "",
+     ""
+    ],
+    "title6": [
+     "ΣΑΣ",
+     "Σας",
+     "Σας"
+    ],
+    "cap6": [
+     "ΣΑΣ",
+     "Σας",
+     "Σας"
+    ],
+    "title7": [
+     "ßa x",
+     "SSa X",
+     "Ssa X"
+    ],
+    "cap7": [
+     "ßa x",
+     "SSa x",
+     "Ssa x"
+    ],
+    "title8": [
+     "élan vital",
+     "Élan Vital",
+     "Élan Vital"
+    ],
+    "cap8": [
+     "élan vital",
+     "Élan vital",
+     "Élan vital"
+    ],
+    "title9": [
+     "x-ray_tube 2nd",
+     "X-ray_tube 2nd",
+     "X-Ray_Tube 2Nd"
+    ],
+    "cap9": [
+     "x-ray_tube 2nd",
+     "X-ray_tube 2nd",
+     "X-ray_tube 2nd"
+    ],
+    "title10": [
+     "  lead space",
+     "  Lead Space",
+     "  Lead Space"
+    ],
+    "cap10": [
+     "  lead space",
+     "  lead space",
+     "  lead space"
+    ]
+   },
+   "state": {
+    "mi0": [
+     -7,
+     3,
+     "-1",
+     2
+    ],
+    "mi1": [
+     7,
+     -3,
+     "1",
+     -2
+    ],
+    "mi2": [
+     -7,
+     -3,
+     "-1",
+     -1
+    ],
+    "mi3": [
+     7,
+     3,
+     "1",
+     1
+    ],
+    "mi4": [
+     0,
+     -3,
+     "0",
+     0
+    ],
+    "mi5": [
+     6,
+     -3,
+     "0",
+     0
+    ],
+    "mi6": [
+     -1,
+     1000000000,
+     "-1",
+     999999999
+    ],
+    "mf0": [
+     -7.5,
+     2.0,
+     "-1.5",
+     0.5
+    ],
+    "mf1": [
+     7.5,
+     -2.0,
+     "1.5",
+     -0.5
+    ],
+    "mf2": [
+     -0.5,
+     0.25,
+     "0",
+     0.0
+    ],
+    "mf3": [
+     5.25,
+     -1.5,
+     "0.75",
+     -0.75
+    ],
+    "mf4": [
+     -7.0,
+     3.0,
+     "-1",
+     2.0
+    ],
+    "li0lt": [
+     [
+      1,
+      10,
+      0
+     ],
+     [
+      1,
+      9,
+      0
+     ],
+     "true",
+     "false"
+    ],
+    "li0le": [
+     [
+      1,
+      10,
+      0
+     ],
+     [
+      1,
+      9,
+      0
+     ],
+     "true",
+     "false"
+    ],
+    "li0gt": [
+     [
+      1,
+      10,
+      0
+     ],
+     [
+      1,
+      9,
+      0
+     ],
+     "false",
+     "true"
+    ],
+    "li0ge": [
+     [
+      1,
+      10,
+      0
+     ],
+     [
+      1,
+      9,
+      0
+     ],
+     "false",
+     "true"
+    ],
+    "li1lt": [
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2,
+      0
+     ],
+     "true",
+     "true"
+    ],
+    "li1le": [
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2,
+      0
+     ],
+     "true",
+     "true"
+    ],
+    "li1gt": [
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2,
+      0
+     ],
+     "false",
+     "false"
+    ],
+    "li1ge": [
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2,
+      0
+     ],
+     "false",
+     "false"
+    ],
+    "li2lt": [
+     [
+      1,
+      2,
+      3
+     ],
+     [
+      1,
+      2
+     ],
+     "false",
+     "false"
+    ],
+    "li2le": [
+     [
+      1,
+      2,
+      3
+     ],
+     [
+      1,
+      2
+     ],
+     "false",
+     "false"
+    ],
+    "li2gt": [
+     [
+      1,
+      2,
+      3
+     ],
+     [
+      1,
+      2
+     ],
+     "true",
+     "true"
+    ],
+    "li2ge": [
+     [
+      1,
+      2,
+      3
+     ],
+     [
+      1,
+      2
+     ],
+     "true",
+     "true"
+    ],
+    "li3lt": [
+     [],
+     [
+      0
+     ],
+     "true",
+     "true"
+    ],
+    "li3le": [
+     [],
+     [
+      0
+     ],
+     "true",
+     "true"
+    ],
+    "li3gt": [
+     [],
+     [
+      0
+     ],
+     "false",
+     "false"
+    ],
+    "li3ge": [
+     [],
+     [
+      0
+     ],
+     "false",
+     "false"
+    ],
+    "li4lt": [
+     [
+      2
+     ],
+     [
+      10
+     ],
+     "false",
+     "true"
+    ],
+    "li4le": [
+     [
+      2
+     ],
+     [
+      10
+     ],
+     "false",
+     "true"
+    ],
+    "li4gt": [
+     [
+      2
+     ],
+     [
+      10
+     ],
+     "true",
+     "false"
+    ],
+    "li4ge": [
+     [
+      2
+     ],
+     [
+      10
+     ],
+     "true",
+     "false"
+    ],
+    "li5lt": [
+     [
+      -1
+     ],
+     [
+      -10
+     ],
+     "true",
+     "false"
+    ],
+    "li5le": [
+     [
+      -1
+     ],
+     [
+      -10
+     ],
+     "true",
+     "false"
+    ],
+    "li5gt": [
+     [
+      -1
+     ],
+     [
+      -10
+     ],
+     "false",
+     "true"
+    ],
+    "li5ge": [
+     [
+      -1
+     ],
+     [
+      -10
+     ],
+     "false",
+     "true"
+    ],
+    "li6lt": [
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     "false",
+     "false"
+    ],
+    "li6le": [
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     "true",
+     "true"
+    ],
+    "li6gt": [
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     "false",
+     "false"
+    ],
+    "li6ge": [
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     "true",
+     "true"
+    ],
+    "ln0lt": [
+     [
+      [
+       1,
+       2
+      ],
+      [
+       3
+      ]
+     ],
+     [
+      [
+       1,
+       3
+      ]
+     ],
+     "true",
+     "true"
+    ],
+    "ln0le": [
+     [
+      [
+       1,
+       2
+      ],
+      [
+       3
+      ]
+     ],
+     [
+      [
+       1,
+       3
+      ]
+     ],
+     "true",
+     "true"
+    ],
+    "ln0gt": [
+     [
+      [
+       1,
+       2
+      ],
+      [
+       3
+      ]
+     ],
+     [
+      [
+       1,
+       3
+      ]
+     ],
+     "false",
+     "false"
+    ],
+    "ln0ge": [
+     [
+      [
+       1,
+       2
+      ],
+      [
+       3
+      ]
+     ],
+     [
+      [
+       1,
+       3
+      ]
+     ],
+     "false",
+     "false"
+    ],
+    "ln1lt": [
+     [
+      [
+       1,
+       10
+      ]
+     ],
+     [
+      [
+       1,
+       9
+      ]
+     ],
+     "true",
+     "false"
+    ],
+    "ln1le": [
+     [
+      [
+       1,
+       10
+      ]
+     ],
+     [
+      [
+       1,
+       9
+      ]
+     ],
+     "true",
+     "false"
+    ],
+    "ln1gt": [
+     [
+      [
+       1,
+       10
+      ]
+     ],
+     [
+      [
+       1,
+       9
+      ]
+     ],
+     "false",
+     "true"
+    ],
+    "ln1ge": [
+     [
+      [
+       1,
+       10
+      ]
+     ],
+     [
+      [
+       1,
+       9
+      ]
+     ],
+     "false",
+     "true"
+    ],
+    "ln2lt": [
+     [
+      [
+       1
+      ],
+      [
+       2,
+       3
+      ]
+     ],
+     [
+      [
+       1
+      ],
+      [
+       2
+      ]
+     ],
+     "false",
+     "false"
+    ],
+    "ln2le": [
+     [
+      [
+       1
+      ],
+      [
+       2,
+       3
+      ]
+     ],
+     [
+      [
+       1
+      ],
+      [
+       2
+      ]
+     ],
+     "false",
+     "false"
+    ],
+    "ln2gt": [
+     [
+      [
+       1
+      ],
+      [
+       2,
+       3
+      ]
+     ],
+     [
+      [
+       1
+      ],
+      [
+       2
+      ]
+     ],
+     "true",
+     "true"
+    ],
+    "ln2ge": [
+     [
+      [
+       1
+      ],
+      [
+       2,
+       3
+      ]
+     ],
+     [
+      [
+       1
+      ],
+      [
+       2
+      ]
+     ],
+     "true",
+     "true"
+    ],
+    "ls0lt": [
+     [
+      "a",
+      "B"
+     ],
+     [
+      "a",
+      "b"
+     ],
+     "true",
+     "true"
+    ],
+    "ls0le": [
+     [
+      "a",
+      "B"
+     ],
+     [
+      "a",
+      "b"
+     ],
+     "true",
+     "true"
+    ],
+    "ls0gt": [
+     [
+      "a",
+      "B"
+     ],
+     [
+      "a",
+      "b"
+     ],
+     "false",
+     "false"
+    ],
+    "ls0ge": [
+     [
+      "a",
+      "B"
+     ],
+     [
+      "a",
+      "b"
+     ],
+     "false",
+     "false"
+    ],
+    "ls1lt": [
+     [
+      "b"
+     ],
+     [
+      "a",
+      "z"
+     ],
+     "false",
+     "false"
+    ],
+    "ls1le": [
+     [
+      "b"
+     ],
+     [
+      "a",
+      "z"
+     ],
+     "false",
+     "false"
+    ],
+    "ls1gt": [
+     [
+      "b"
+     ],
+     [
+      "a",
+      "z"
+     ],
+     "true",
+     "true"
+    ],
+    "ls1ge": [
+     [
+      "b"
+     ],
+     [
+      "a",
+      "z"
+     ],
+     "true",
+     "true"
+    ],
+    "ls2lt": [
+     [
+      "10"
+     ],
+     [
+      "9"
+     ],
+     "true",
+     "true"
+    ],
+    "ls2le": [
+     [
+      "10"
+     ],
+     [
+      "9"
+     ],
+     "true",
+     "true"
+    ],
+    "ls2gt": [
+     [
+      "10"
+     ],
+     [
+      "9"
+     ],
+     "false",
+     "false"
+    ],
+    "ls2ge": [
+     [
+      "10"
+     ],
+     [
+      "9"
+     ],
+     "false",
+     "false"
+    ],
+    "title0": [
+     "jean-luc",
+     "Jean-luc",
+     "Jean-Luc"
+    ],
+    "cap0": [
+     "jean-luc",
+     "Jean-luc",
+     "Jean-luc"
+    ],
+    "title1": [
+     "ǆemal",
+     "Ǆemal",
+     "ǅemal"
+    ],
+    "cap1": [
+     "ǆemal",
+     "Ǆemal",
+     "ǅemal"
+    ],
+    "title2": [
+     "o'neil's dog",
+     "O'neil's Dog",
+     "O'Neil'S Dog"
+    ],
+    "cap2": [
+     "o'neil's dog",
+     "O'neil's dog",
+     "O'neil's dog"
+    ],
+    "title3": [
+     "1st place",
+     "1st Place",
+     "1St Place"
+    ],
+    "cap3": [
+     "1st place",
+     "1st place",
+     "1st place"
+    ],
+    "title4": [
+     "hello WORLD",
+     "Hello World",
+     "Hello World"
+    ],
+    "cap4": [
+     "hello WORLD",
+     "Hello world",
+     "Hello world"
+    ],
+    "title5": [
+     "",
+     "",
+     ""
+    ],
+    "cap5": [
+     "",
+     "",
+     ""
+    ],
+    "title6": [
+     "ΣΑΣ",
+     "Σας",
+     "Σας"
+    ],
+    "cap6": [
+     "ΣΑΣ",
+     "Σας",
+     "Σας"
+    ],
+    "title7": [
+     "ßa x",
+     "SSa X",
+     "Ssa X"
+    ],
+    "cap7": [
+     "ßa x",
+     "SSa x",
+     "Ssa x"
+    ],
+    "title8": [
+     "élan vital",
+     "Élan Vital",
+     "Élan Vital"
+    ],
+    "cap8": [
+     "élan vital",
+     "Élan vital",
+     "Élan vital"
+    ],
+    "title9": [
+     "x-ray_tube 2nd",
+     "X-ray_tube 2nd",
+     "X-Ray_Tube 2Nd"
+    ],
+    "cap9": [
+     "x-ray_tube 2nd",
+     "X-ray_tube 2nd",
+     "X-ray_tube 2nd"
+    ],
+    "title10": [
+     "  lead space",
+     "  Lead Space",
+     "  Lead Space"
+    ],
+    "cap10": [
+     "  lead space",
+     "  lead space",
+     "  lead space"
+    ]
+   },
+   "mismatches": [
+    "lit mod -7 % 3: browser '-1' python 2",
+    "lit mod 7 % -3: browser '1' python -2",
+    "lit mod -1 % 1000000000: browser '-1' python 999999999",
+    "lit mod -7.5 % 2.0: browser '-1.5' python 0.5",
+    "lit mod 7.5 % -2.0: browser '1.5' python -0.5",
+    "lit mod 5.25 % -1.5: browser '0.75' python -0.75",
+    "lit mod -7.0 % 3.0: browser '-1' python 2.0",
+    "lit [1, 10, 0] lt [1, 9, 0]: browser true python false",
+    "lit [1, 10, 0] le [1, 9, 0]: browser true python false",
+    "lit [1, 10, 0] gt [1, 9, 0]: browser false python true",
+    "lit [1, 10, 0] ge [1, 9, 0]: browser false python true",
+    "lit [2] lt [10]: browser false python true",
+    "lit [2] le [10]: browser false python true",
+    "lit [2] gt [10]: browser true python false",
+    "lit [2] ge [10]: browser true python false",
+    "lit [-1] lt [-10]: browser true python false",
+    "lit [-1] le [-10]: browser true python false",
+    "lit [-1] gt [-10]: browser false python true",
+    "lit [-1] ge [-10]: browser false python true",
+    "lit [[1, 10]] lt [[1, 9]]: browser true python false",
+    "lit [[1, 10]] le [[1, 9]]: browser true python false",
+    "lit [[1, 10]] gt [[1, 9]]: browser false python true",
+    "lit [[1, 10]] ge [[1, 9]]: browser false python true",
+    "lit 'jean-luc'.title: browser 'Jean-luc' python 'Jean-Luc'",
+    "lit 'ǆemal'.title: browser 'Ǆemal' python 'ǅemal'",
+    "lit 'ǆemal'.cap: browser 'Ǆemal' python 'ǅemal'",
+    "lit \"o'neil's dog\".title: browser \"O'neil's Dog\" python \"O'Neil'S Dog\"",
+    "lit '1st place'.title: browser '1st Place' python '1St Place'",
+    "lit 'ßa x'.title: browser 'SSa X' python 'Ssa X'",
+    "lit 'ßa x'.cap: browser 'SSa x' python 'Ssa x'",
+    "lit 'x-ray_tube 2nd'.title: browser 'X-ray_tube 2nd' python 'X-Ray_Tube 2Nd'",
+    "state mod -7 % 3: browser '-1' python 2",
+    "state mod 7 % -3: browser '1' python -2",
+    "state mod -1 % 1000000000: browser '-1' python 999999999",
+    "state mod -7.5 % 2.0: browser '-1.5' python 0.5",
+    "state mod 7.5 % -2.0: browser '1.5' python -0.5",
+    "state mod 5.25 % -1.5: browser '0.75' python -0.75",
+    "state mod -7.0 % 3.0: browser '-1' python 2.0",
+    "state [1, 10, 0] lt [1, 9, 0]: browser true python false",
+    "state [1, 10, 0] le [1, 9, 0]: browser true python false",
+    "state [1, 10, 0] gt [1, 9, 0]: browser false python true",
+    "state [1, 10, 0] ge [1, 9, 0]: browser false python true",
+    "state [2] lt [10]: browser false python true",
+    "state [2] le [10]: browser false python true",
+    "state [2] gt [10]: browser true python false",
+    "state [2] ge [10]: browser true python false",
+    "state [-1] lt [-10]: browser true python false",
+    "state [-1] le [-10]: browser true python false",
+    "state [-1] gt [-10]: browser false python true",
+    "state [-1] ge [-10]: browser false python true",
+    "state [[1, 10]] lt [[1, 9]]: browser true python false",
+    "state [[1, 10]] le [[1, 9]]: browser true python false",
+    "state [[1, 10]] gt [[1, 9]]: browser false python true",
+    "state [[1, 10]] ge [[1, 9]]: browser false python true",
+    "state 'jean-luc'.title: browser 'Jean-luc' python 'Jean-Luc'",
+    "state 'ǆemal'.title: browser 'Ǆemal' python 'ǅemal'",
+    "state 'ǆemal'.cap: browser 'Ǆemal' python 'ǅemal'",
+    "state \"o'neil's dog\".title: browser \"O'neil's Dog\" python \"O'Neil'S Dog\"",
+    "state '1st place'.title: browser '1st Place' python '1St Place'",
+    "state 'ßa x'.title: browser 'SSa X' python 'Ssa X'",
+    "state 'ßa x'.cap: browser 'SSa x' python 'Ssa x'",
+    "state 'x-ray_tube 2nd'.title: browser 'X-ray_tube 2nd' python 'X-Ray_Tube 2Nd'"
+   ],
+   "dattr": [
+    "aria-mylabel=lbl",
+    "data-plain=p",
+    "data-urlcode=en",
+    "id=dattr",
+    "class=rt-Box"
+   ],
+   "dattr_css": {
+    "attrs": [
+     "class",
+     "data-urlcode",
+     "id"
+    ],
+    "outline": "rgb(10, 20, 30) solid",
+    "deco": "none"
+   },
+   "console": [
+    "log: 💿 Hey developer 👋. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+    "error: Invalid aria prop %s on <%s> tag. For details, see https://react.dev/link/invalid-aria-props `aria-myLabel` div",
+    "error: React does not recognize the `%s` prop on a DOM element. If you intentionally want it to appear in the DOM as a custom attribute, spell it as lowercase `%s` instead. If you accidentally passed it from a parent component, remove it from the DOM element. data-urlCode data-urlcode",
+    "log: Disconnect websocket on pagehide"
+   ],
+   "pageerrors": [],
+   "http_errors": []
+  },
+  "opt": {
+   "load_error": "Page.wait_for_selector: Timeout 180000ms exceeded.\nCall log:\n  - waiting for locator(\"#applied\") to be visible\n    - waiting for \"http://localhost:3702/opt\" navigation to finish...\n    - navigated to \"http://localhost:3702/opt\"\n",
+   "body": "An error occurred while rendering this page.\n\nThis is an error with the application itself. Refreshing the page might help.\n\nTypeError: Cannot read properties of null (reading 'toLowerCase')\nTypeError: Cannot read properties of null (reading 'toLowerCase')\n    at Bare (http://localhost:3702/app_components/guideapp/guideapp.jsx:1356:82)\n    at Object.react_stack_bottom_frame (http://localhost:3702/node_modules/.vite/deps/react-dom_client.js?v=9905dbeb:14140:12)\n    at renderWithHooks (http://loca",
+   "console": [
+    "log: 💿 Hey developer 👋. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+    "error: %o\n\n%s\n\n%s\n TypeError: Cannot read properties of null (reading 'toLowerCase')\n    at Bare (http://localhost:3702/app_components/guideapp/guideapp.jsx:1356:82)\n    at Object.react_stack_bottom_frame (http://localhost:3702/node_modules/.vite/deps/react-dom_client.js?v=9905dbeb:14140:12)\n    at renderWithHooks (http://localhost:3702/node_modules/.vite/deps/react-dom_client.js?v=9905dbeb:4398:19)\n    at updateFunctionComponent (http://localhost:3702/node_modules/.vite/deps/react-dom_client.js?v=9905dbeb:5773:16)\n    at updateSimpleMemoComponent (http://localhost:3702/node_modules/.vite/deps/react-dom_client.js?v=9905dbeb:5631:11)\n    at updateMemoComponent (http://localhost:3702/node_modules/.vite/deps/react-dom_client.js?v=9905dbeb:5606:290)\n    at beginWork (http://localhost:3702/node_modules/.vite/deps/react-dom_client.js?v=9905dbeb:6459:21)\n    at runWithFiberInDEV (http://localhost:3702/node_modules/.vite/deps/react-dom_client.js?v=9905dbeb:942:66)\n    at performUnitOfWork (http://localhost:3702/node_modules/.vite/deps/react-dom_client.js?v=9905dbeb:9146:92)\n    at workLoopSync (http://localhost:3702/node_modules/.vite/deps/react-dom_client.js?v=9905dbeb:9042:37) The above error occurred in the <Bare> component. React will try to recreate this component tree from scratch using the error boundary you provided, C.",
+    "log: Disconnect websocket on page navigation",
+    "log: 💿 Hey developer 👋. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+    "error: %o\n\n%s\n\n%s\n TypeError: Cannot read properties of null (reading 'toLowerCase')\n    at Bare (http://localhost:3702/app_components/guideapp/guideapp.jsx:1356:82)\n    at Object.react_stack_bottom_frame (http://localhost:3702/node_modules/.vite/deps/react-dom_client.js?v=9905dbeb:14140:12)\n    at renderWithHooks (http://localhost:3702/node_modules/.vite/deps/react-dom_client.js?v=9905dbeb:4398:19)\n    at updateFunctionComponent (http://localhost:3702/node_modules/.vite/deps/react-dom_client.js?v=9905dbeb:5773:16)\n    at updateSimpleMemoComponent (http://localhost:3702/node_modules/.vite/deps/react-dom_client.js?v=9905dbeb:5631:11)\n    at updateMemoComponent (http://localhost:3702/node_modules/.vite/deps/react-dom_client.js?v=9905dbeb:5606:290)\n    at beginWork (http://localhost:3702/node_modules/.vite/deps/react-dom_client.js?v=9905dbeb:6459:21)\n    at runWithFiberInDEV (http://localhost:3702/node_modules/.vite/deps/react-dom_client.js?v=9905dbeb:942:66)\n    at performUnitOfWork (http://localhost:3702/node_modules/.vite/deps/react-dom_client.js?v=9905dbeb:9146:92)\n    at workLoopSync (http://localhost:3702/node_modules/.vite/deps/react-dom_client.js?v=9905dbeb:9042:37) The above error occurred in the <Bare> component. React will try to recreate this component tree from scratch using the error boundary you provided, C.",
+    "log: Disconnect websocket on pagehide"
+   ],
+   "pageerrors": [],
+   "http_errors": []
+  },
+  "opt-len": {
+   "initial": {
+    "opt-len": "0"
+   },
+   "initial_body": "none\nopt0\nopt1\nopt2\n0",
+   "case0": {
+    "value": null,
+    "applied": true,
+    "opt-len": "0"
+   },
+   "case1": {
+    "value": "  Hello World  ",
+    "applied": true,
+    "opt-len": "15"
+   },
+   "case2": {
+    "value": "",
+    "applied": true,
+    "opt-len": "0"
+   },
+   "console": [
+    "log: 💿 Hey developer 👋. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+    "log: Disconnect websocket on pagehide"
+   ],
+   "pageerrors": [],
+   "http_errors": []
+  },
+  "opt-rev": {
+   "initial": {
+    "opt-rev": ""
+   },
+   "initial_body": "none\nopt0\nopt1\nopt2",
+   "case0": {
+    "value": null,
+    "applied": true,
+    "opt-rev": ""
+   },
+   "case1": {
+    "value": "  Hello World  ",
+    "applied": true,
+    "opt-rev": "  dlroW olleH  "
+   },
+   "case2": {
+    "value": "",
+    "applied": true,
+    "opt-rev": ""
+   },
+   "console": [
+    "log: 💿 Hey developer 👋. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+    "log: Disconnect websocket on pagehide"
+   ],
+   "pageerrors": [],
+   "http_errors": []
+  },
+  "opt-idx": {
+   "initial": {
+    "opt-idx": ""
+   },
+   "initial_body": "none\nopt0\nopt1\nopt2",
+   "case0": {
+    "value": null,
+    "applied": true,
+    "opt-idx": ""
+   },
+   "case1": {
+    "value": "  Hello World  ",
+    "applied": true,
+    "opt-idx": " "
+   },
+   "case2": {
+    "value": "",
+    "applied": true,
+    "opt-idx": ""
+   },
+   "console": [
+    "log: 💿 Hey developer 👋. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+    "log: Disconnect websocket on pagehide"
+   ],
+   "pageerrors": [],
+   "http_errors": []
+  },
+  "backend-fixes": {
+   "fix-regular": "Match",
+   "fix-default": "x",
+   "fix-default-cond": "Match",
+   "fix-classvar": "shared-const",
+   "fix-mixin": "5",
+   "got": "x",
+   "console": [
+    "log: 💿 Hey developer 👋. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+    "log: Disconnect websocket on pagehide"
+   ],
+   "pageerrors": [],
+   "http_errors": []
+  },
+  "events": {
+   "driver_error": "TimeoutError: Page.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator(\"#in-kw\")\n",
+   "body": "set\nfset\ntuple\ntuple2\ntags\ntags3\nclear\n\nno-match\n\nsubmit dict\nsubmit untyped\nsubmit typed\nsubmit fd",
+   "console": [
+    "log: 💿 Hey developer 👋. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+    "log: Disconnect websocket on pagehide"
+   ],
+   "pageerrors": [],
+   "http_errors": []
+  },
+  "bg": {
+   "work_items": "b,b",
+   "pe_err": "ImmutableStateError: Background task StateProxy is immutable outside of a context manager. Use `async with self` to modify state.",
+   "pe_items2_ui": "",
+   "pe_seen_backend": "State.items=['c']",
+   "get_state_note": "type=ReadOnlyStateProxy | outside-write: NotImplementedError: This is a read-only state proxy. | inside-write: NotImplementedError: This is a read-only state proxy.",
+   "other_val": "init",
+   "mixin_n": "10",
+   "mixin_err": "ImmutableStateError: Background task StateProxy is immutable outside of a context manager. Use `async with self` to modify state.",
+   "parent_p": "10",
+   "parent_err": "ImmutableStateError: Background task StateProxy is immutable outside of a context manager. Use `async with self` to modify state.",
+   "console": [
+    "log: 💿 Hey developer 👋. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+    "log: Disconnect websocket on pagehide"
+   ],
+   "pageerrors": [],
+   "http_errors": []
+  },
+  "table": {
+   "light": {
+    "count": 5,
+    "ids_present": [],
+    "t-plain": {
+     "wrap_tag": "DIV",
+     "wrap_cls": "rt-Flex rt-r-fd-column rt-r-ai-start rt-r-gap-3 rx-Stack css-8atqhb",
+     "wrap_id": "",
+     "height": "1103px",
+     "overflow": "visible",
+     "border": "0px solid rgb(28, 32, 36)",
+     "container_cls": "gridjs gridjs-container",
+     "container_style": "width: 100%;",
+     "td_bg": "rgb(255, 255, 255)",
+     "td_color": "rgb(0, 0, 0)",
+     "th_bg": "rgb(249, 250, 251)",
+     "th_color": "rgb(107, 114, 128)"
+    },
+    "t-styled": {
+     "wrap_tag": "DIV",
+     "wrap_cls": "rt-Flex rt-r-fd-column rt-r-ai-start rt-r-gap-3 rx-Stack css-8atqhb",
+     "wrap_id": "",
+     "height": "1103px",
+     "overflow": "visible",
+     "border": "0px solid rgb(28, 32, 36)",
+     "container_cls": "gridjs gridjs-container",
+     "container_style": "width: 100%;",
+     "td_bg": "rgb(255, 255, 255)",
+     "td_color": "rgb(0, 0, 0)",
+     "th_bg": "rgb(249, 250, 251)",
+     "th_color": "rgb(107, 114, 128)"
+    },
+    "t-more": {
+     "wrap_tag": "DIV",
+     "wrap_cls": "rt-Flex rt-r-fd-column rt-r-ai-start rt-r-gap-3 rx-Stack css-8atqhb",
+     "wrap_id": "",
+     "height": "1103px",
+     "overflow": "visible",
+     "border": "0px solid rgb(28, 32, 36)",
+     "container_cls": "gridjs gridjs-container",
+     "container_style": "width: 100%;",
+     "td_bg": "rgb(255, 255, 255)",
+     "td_color": "rgb(0, 0, 0)",
+     "th_bg": "rgb(249, 250, 251)",
+     "th_color": "rgb(107, 114, 128)"
+    },
+    "t-styleprop": {
+     "wrap_tag": "DIV",
+     "wrap_cls": "rt-Flex rt-r-fd-column rt-r-ai-start rt-r-gap-3 rx-Stack css-8atqhb",
+     "wrap_id": "",
+     "height": "1103px",
+     "overflow": "visible",
+     "border": "0px solid rgb(28, 32, 36)",
+     "container_cls": "gridjs gridjs-container",
+     "container_style": "width: 100%;",
+     "td_bg": "rgb(255, 255, 255)",
+     "td_color": "rgb(0, 0, 0)",
+     "th_bg": "rgb(249, 250, 251)",
+     "th_color": "rgb(107, 114, 128)"
+    },
+    "t-dark": {
+     "wrap_tag": "DIV",
+     "wrap_cls": "radix-themes css-0",
+     "wrap_id": "",
+     "height": "211px",
+     "overflow": "visible",
+     "border": "0px solid rgb(28, 32, 36)",
+     "container_cls": "gridjs gridjs-container",
+     "container_style": "width: 100%;",
+     "td_bg": "rgb(255, 255, 255)",
+     "td_color": "rgb(0, 0, 0)",
+     "th_bg": "rgb(249, 250, 251)",
+     "th_color": "rgb(107, 114, 128)"
+    },
+    "html_class": "light"
+   },
+   "dark": {
+    "count": 5,
+    "ids_present": [],
+    "t-plain": {
+     "wrap_tag": "DIV",
+     "wrap_cls": "rt-Flex rt-r-fd-column rt-r-ai-start rt-r-gap-3 rx-Stack css-8atqhb",
+     "wrap_id": "",
+     "height": "1103px",
+     "overflow": "visible",
+     "border": "0px solid rgb(237, 238, 240)",
+     "container_cls": "gridjs gridjs-container",
+     "container_style": "width: 100%;",
+     "td_bg": "rgb(255, 255, 255)",
+     "td_color": "rgb(0, 0, 0)",
+     "th_bg": "rgb(249, 250, 251)",
+     "th_color": "rgb(107, 114, 128)"
+    },
+    "t-styled": {
+     "wrap_tag": "DIV",
+     "wrap_cls": "rt-Flex rt-r-fd-column rt-r-ai-start rt-r-gap-3 rx-Stack css-8atqhb",
+     "wrap_id": "",
+     "height": "1103px",
+     "overflow": "visible",
+     "border": "0px solid rgb(237, 238, 240)",
+     "container_cls": "gridjs gridjs-container",
+     "container_style": "width: 100%;",
+     "td_bg": "rgb(255, 255, 255)",
+     "td_color": "rgb(0, 0, 0)",
+     "th_bg": "rgb(249, 250, 251)",
+     "th_color": "rgb(107, 114, 128)"
+    },
+    "t-more": {
+     "wrap_tag": "DIV",
+     "wrap_cls": "rt-Flex rt-r-fd-column rt-r-ai-start rt-r-gap-3 rx-Stack css-8atqhb",
+     "wrap_id": "",
+     "height": "1103px",
+     "overflow": "visible",
+     "border": "0px solid rgb(237, 238, 240)",
+     "container_cls": "gridjs gridjs-container",
+     "container_style": "width: 100%;",
+     "td_bg": "rgb(255, 255, 255)",
+     "td_color": "rgb(0, 0, 0)",
+     "th_bg": "rgb(249, 250, 251)",
+     "th_color": "rgb(107, 114, 128)"
+    },
+    "t-styleprop": {
+     "wrap_tag": "DIV",
+     "wrap_cls": "rt-Flex rt-r-fd-column rt-r-ai-start rt-r-gap-3 rx-Stack css-8atqhb",
+     "wrap_id": "",
+     "height": "1103px",
+     "overflow": "visible",
+     "border": "0px solid rgb(237, 238, 240)",
+     "container_cls": "gridjs gridjs-container",
+     "container_style": "width: 100%;",
+     "td_bg": "rgb(255, 255, 255)",
+     "td_color": "rgb(0, 0, 0)",
+     "th_bg": "rgb(249, 250, 251)",
+     "th_color": "rgb(107, 114, 128)"
+    },
+    "t-dark": {
+     "wrap_tag": "DIV",
+     "wrap_cls": "radix-themes css-0",
+     "wrap_id": "",
+     "height": "211px",
+     "overflow": "visible",
+     "border": "0px solid rgb(237, 238, 240)",
+     "container_cls": "gridjs gridjs-container",
+     "container_style": "width: 100%;",
+     "td_bg": "rgb(255, 255, 255)",
+     "td_color": "rgb(0, 0, 0)",
+     "th_bg": "rgb(249, 250, 251)",
+     "th_color": "rgb(107, 114, 128)"
+    },
+    "html_class": "dark"
+   },
+   "console": [
+    "log: 💿 Hey developer 👋. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+    "log: Disconnect websocket on page navigation",
+    "log: 💿 Hey developer 👋. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+    "log: Disconnect websocket on pagehide"
+   ],
+   "pageerrors": [],
+   "http_errors": []
+  },
+  "og": {
+   "/": [
+    "og:image=favicon.ico"
+   ],
+   "/og-abs": [
+    "og:image=https://example.com/og.png"
+   ],
+   "console": [
+    "log: 💿 Hey developer 👋. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+    "log: Disconnect websocket on page navigation",
+    "log: 💿 Hey developer 👋. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+    "log: Disconnect websocket on pagehide"
+   ],
+   "pageerrors": [],
+   "http_errors": []
+  }
+ }
+}

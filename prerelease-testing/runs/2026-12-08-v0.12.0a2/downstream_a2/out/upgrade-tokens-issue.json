@@ -1,0 +1,27 @@
+{
+  "phase": "issue",
+  "rest_bump": {
+    "status": 200,
+    "www": null,
+    "body": "{\"reflex___state____state\": {\"rx_router_session\": {\"client_token\": \"\", \"client_ip\": \"127.0.0.1\", \"session_id\": \"\"}, \"rx_router_headers\": {\"host\": \"localhost:8620\", \"origin\": \"\", \"upgrade\": \"\", \"connection\": \"keep-alive\", \"pragma\": \"\", \"cache_control\": \"\", \"user_agent\": \"python-httpx/0.29.0\", \"sec_websocket_version\": \"\", \"sec_websocket_key\": \"\", \"sec_websocket_extensions\": \"\", \"accept_encoding\": \"g"
+  },
+  "rest_retrieve": {
+    "status": 200,
+    "count": 5
+  },
+  "mcp": {
+    "bump": {
+      "is_error": false,
+      "value": "{'event': 'entauth___entauth____agent_state.bump', 'delta': {'reflex___state____state': {'rx_router_route_id': '/_reflex/mcp', 'rx_router_url': {'scheme': '', 'netloc': '', 'origin': '://', 'path': '/"
+    },
+    "count": {
+      "is_error": false,
+      "value": {
+        "state": "reflex___state____state.entauth___entauth____agent_state",
+        "var": "count",
+        "computed": false,
+        "value": 7
+      }
+    }
+  }
+}

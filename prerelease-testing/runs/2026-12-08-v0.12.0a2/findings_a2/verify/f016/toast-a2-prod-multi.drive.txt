@@ -1,0 +1,9 @@
+== toast-a2-prod-multi: plain_id_dismissed=True
+  payload="x' + (window.__qa_pwned = 1) + '" pwned=None
+  payload='x" + (window.__qa_pwned = 2) + "' pwned=None
+  payload="x\\' + (window.__qa_pwned = 3) + '" pwned=None
+  payload='x` + (window.__qa_pwned = 4) + `${window.__qa_pwned = 5}' pwned=None
+  payload="x\u2028' + (window.__qa_pwned = 6) + '" pwned=None
+  payload='x</script><script>window.__qa_pwned = 7</script>' pwned=None
+  payload="x') ; window.__qa_pwned = 8; ('" pwned=None
+   error: Failed to load resource: the server responded with a status of 404 (Not Found)

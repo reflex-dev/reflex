@@ -1,0 +1,13 @@
+== prev dev
+{
+ "pid": 15650,
+ "env_REFLEX_DB_URL": "sqlite:///from_dotenv.db",
+ "env_REFLEX_REDIS_URL": "redis://localhost:8239",
+ "cfg_db_url": "sqlite:///from_dotenv.db",
+ "cfg_redis_url": "redis://localhost:8239",
+ "db_session": "ok",
+ "state_manager": "StateManagerRedis",
+ "db_files": [
+  "from_dotenv.db"
+ ]
+}

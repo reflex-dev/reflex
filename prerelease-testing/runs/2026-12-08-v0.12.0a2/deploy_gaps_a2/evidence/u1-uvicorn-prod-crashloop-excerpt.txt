@@ -1,0 +1,66 @@
+INFO:     Uvicorn running on http://127.0.0.1:8461 (Press CTRL+C to quit)
+INFO:     Started parent process [8381]
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 14/14 0:00:00
+INFO:     Started server process [8385]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 14/14 0:00:00
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 14/14 0:00:00
+INFO:     Started server process [8386]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+The persisted lockfile is out of sync with the recovered package.json. Delete the [bold]/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/deploy_gaps_a2/dgapp/reflex.lock[/bold] directory and rerun so Reflex regenerates it fro
+INFO:     127.0.0.1:34926 - "GET /ping HTTP/1.1" 200 OK
+INFO:     Waiting for child process [8387]
+INFO:     Child process [8387] died
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 14/14 0:00:00
+The persisted lockfile is out of sync with the recovered package.json. Delete the [bold]/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/deploy_gaps_a2/dgapp/reflex.lock[/bold] directory and rerun so Reflex regenerates it fro
+INFO:     Waiting for child process [8480]
+INFO:     Child process [8480] died
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 14/14 0:00:00
+The persisted lockfile is out of sync with the recovered package.json. Delete the [bold]/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/deploy_gaps_a2/dgapp/reflex.lock[/bold] directory and rerun so Reflex regenerates it fro
+INFO:     Waiting for child process [8491]
+INFO:     Child process [8491] died
+REFLEX_SECRET_KEY is not set. Reflex generated a temporary key.
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 14/14 0:00:00
+The persisted lockfile is out of sync with the recovered package.json. Delete the [bold]/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/deploy_gaps_a2/dgapp/reflex.lock[/bold] directory and rerun so Reflex regenerates it fro
+REFLEX_SECRET_KEY is not set. Reflex generated a temporary key.
+Unrecognized session signing key. Backend instances may be using different REFLEX_SECRET_KEY values.
+INFO:     Waiting for child process [8512]
+INFO:     Child process [8512] died
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 14/14 0:00:00
+The persisted lockfile is out of sync with the recovered package.json. Delete the [bold]/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/deploy_gaps_a2/dgapp/reflex.lock[/bold] directory and rerun so Reflex regenerates it fro
+INFO:     Waiting for child process [8644]
+INFO:     Child process [8644] died
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 14/14 0:00:00
+The persisted lockfile is out of sync with the recovered package.json. Delete the [bold]/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/deploy_gaps_a2/dgapp/reflex.lock[/bold] directory and rerun so Reflex regenerates it fro
+INFO:     Waiting for child process [8651]
+INFO:     Child process [8651] died
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 14/14 0:00:00
+The persisted lockfile is out of sync with the recovered package.json. Delete the [bold]/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/deploy_gaps_a2/dgapp/reflex.lock[/bold] directory and rerun so Reflex regenerates it fro
+INFO:     Waiting for child process [8659]
+INFO:     Child process [8659] died
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 14/14 0:00:00
+The persisted lockfile is out of sync with the recovered package.json. Delete the [bold]/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/deploy_gaps_a2/dgapp/reflex.lock[/bold] directory and rerun so Reflex regenerates it fro
+INFO:     Waiting for child process [8666]
+INFO:     Child process [8666] died
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 14/14 0:00:00
+The persisted lockfile is out of sync with the recovered package.json. Delete the [bold]/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/deploy_gaps_a2/dgapp/reflex.lock[/bold] directory and rerun so Reflex regenerates it fro
+INFO:     Waiting for child process [8674]
+INFO:     Child process [8674] died
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 14/14 0:00:00
+The persisted lockfile is out of sync with the recovered package.json. Delete the [bold]/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/deploy_gaps_a2/dgapp/reflex.lock[/bold] directory and rerun so Reflex regenerates it fro
+INFO:     Waiting for child process [8681]
+INFO:     Child process [8681] died
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 14/14 0:00:00
+The persisted lockfile is out of sync with the recovered package.json. Delete the [bold]/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/deploy_gaps_a2/dgapp/reflex.lock[/bold] directory and rerun so Reflex regenerates it fro
+INFO:     Waiting for child process [8689]
+INFO:     Child process [8689] died
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 14/14 0:00:00
+The persisted lockfile is out of sync with the recovered package.json. Delete the [bold]/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/deploy_gaps_a2/dgapp/reflex.lock[/bold] directory and rerun so Reflex regenerates it fro
+persisted-lockfile lines: 131; child died: 130
+total 12
+drwxr-xr-x 2 root root 4096 2026-12-08 03:33:15.550281924 +0000 .
+drwxr-xr-x 8 root root 4096 2026-12-08 04:36:17.103554659 +0000 ..
+-rw-r--r-- 1 root root    0 2026-12-08 03:40:56.095435890 +0000 bun.lock
+-rw-r--r-- 1 root root  893 2026-12-08 03:40:56.098089071 +0000 package.json

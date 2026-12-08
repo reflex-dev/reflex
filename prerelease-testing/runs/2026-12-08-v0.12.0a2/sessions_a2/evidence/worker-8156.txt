@@ -1,0 +1,22 @@
+=== worker venv new ===
+worker reflex 0.12.0a2 redis redis://localhost:8159/0
+client token b39b355a121f cookie __Host-reflex_session_4327e90fea3a
+QA-APP reflex from /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/new/lib/python3.12/site-packages/reflex/__init__.py
+Passing strings to disable_plugins has been deprecated in version 0.8.28. pass Plugin classes directly instead, e.g. disable_plugins=[SitemapPlugin]. It will be completely removed in 1.0. (rxconfig.py:14)
+none: reflex_base.utils.exceptions.SessionAuthorizationError: No session authorizes this client token: the code runs outside any request or event, such as in a plain thread or an executor, or its request has no valid session cookie. Pass the session that owns the client token as session_token, or SessionToken.SYSTEM for trusted server-side work.
+system: OK
+decoded owner session: 2c36bc9f002d
+owner: OK
+other: reflex_base.utils.exceptions.SessionAuthorizationError: The session does not authorize this client token.
+server sees (poke with owner cookie): {"ok":true,"count":77}
+=== worker venv ctrl-0.12.0a1 ===
+worker reflex 0.12.0a1 redis redis://localhost:8159/0
+client token 724364f40319 cookie __Host-reflex_session_4327e90fea3a
+QA-APP reflex from /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/ctrl-0.12.0a1/lib/python3.12/site-packages/reflex/__init__.py
+Passing strings to disable_plugins has been deprecated in version 0.8.28. pass Plugin classes directly instead, e.g. disable_plugins=[SitemapPlugin]. It will be completely removed in 1.0. (rxconfig.py:14)
+none: OK
+system: OK
+decoded owner session: 878adc4a4772
+owner: OK
+other: OK
+server sees (poke with owner cookie): {"ok":true,"count":99}

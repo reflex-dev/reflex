@@ -1,0 +1,568 @@
+{
+ "rounds": [
+  {
+   "round": 0,
+   "tabs": [
+    {
+     "tab": 0,
+     "after_reload": {
+      "count": "0",
+      "tok": "b4fa56a8-c0e",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     },
+     "after_inc": {
+      "count": "1",
+      "tok": "b4fa56a8-c0e",
+      "pid": "19373",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "v0.11"
+     }
+    },
+    {
+     "tab": 1,
+     "after_reload": {
+      "count": "0",
+      "tok": "2f612c99f800",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     },
+     "after_inc": {
+      "count": "1",
+      "tok": "2f612c99f800",
+      "pid": "19387",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "a2"
+     }
+    },
+    {
+     "tab": 2,
+     "after_reload": {
+      "count": "0",
+      "tok": "76697bbb-72e",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     },
+     "after_inc": {
+      "count": "1",
+      "tok": "76697bbb-72e",
+      "pid": "19373",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "v0.11"
+     }
+    }
+   ]
+  },
+  {
+   "round": 1,
+   "tabs": [
+    {
+     "tab": 0,
+     "after_reload": {
+      "count": "0",
+      "tok": "b17514f7d7f7",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     },
+     "after_inc": {
+      "count": "1",
+      "tok": "b17514f7d7f7",
+      "pid": "19387",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "a2"
+     },
+     "reset": true,
+     "upload": "up.txt:2345"
+    },
+    {
+     "tab": 1,
+     "after_reload": {
+      "count": "0",
+      "tok": "0bb2de3e1c03",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     },
+     "after_inc": {
+      "count": "1",
+      "tok": "0bb2de3e1c03",
+      "pid": "19387",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "a2"
+     },
+     "reset": true,
+     "upload": "up.txt:2345"
+    },
+    {
+     "tab": 2,
+     "after_reload": {
+      "count": "0",
+      "tok": "fbaf284df2fb",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     },
+     "after_inc": {
+      "count": "1",
+      "tok": "fbaf284df2fb",
+      "pid": "19387",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "a2"
+     },
+     "reset": true,
+     "upload": "up.txt:2345"
+    }
+   ],
+   "bg_started": {
+    "count": "1",
+    "tok": "b17514f7d7f7",
+    "pid": "19387",
+    "lt": "5",
+    "ltruns": "1",
+    "uploaded": "up.txt:2345",
+    "items": "",
+    "be": "a2"
+   }
+  },
+  {
+   "round": 2,
+   "tabs": [
+    {
+     "tab": 0,
+     "after_reload": {
+      "count": "0",
+      "tok": "1f29dd5a71ca",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     },
+     "after_inc": {
+      "count": "1",
+      "tok": "1f29dd5a71ca",
+      "pid": "19387",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "a2"
+     },
+     "reset": true
+    },
+    {
+     "tab": 1,
+     "after_reload": {
+      "count": "1",
+      "tok": "0bb2de3e1c03",
+      "pid": "19387",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "up.txt:2345",
+      "items": "",
+      "be": "a2"
+     },
+     "after_inc": {
+      "count": "2",
+      "tok": "0bb2de3e1c03",
+      "pid": "19373",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "up.txt:2345",
+      "items": "",
+      "be": "v0.11"
+     }
+    },
+    {
+     "tab": 2,
+     "after_reload": {
+      "count": "0",
+      "tok": "460f0c385c04",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     },
+     "after_inc": {
+      "count": "1",
+      "tok": "460f0c385c04",
+      "pid": "19387",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "a2"
+     },
+     "reset": true
+    }
+   ]
+  },
+  {
+   "round": 3,
+   "tabs": [
+    {
+     "tab": 0,
+     "after_reload": {
+      "count": "1",
+      "tok": "1f29dd5a71ca",
+      "pid": "19387",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "a2"
+     },
+     "after_inc": {
+      "count": "2",
+      "tok": "1f29dd5a71ca",
+      "pid": "19373",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "v0.11"
+     },
+     "upload": ""
+    },
+    {
+     "tab": 1,
+     "after_reload": {
+      "count": "2",
+      "tok": "0bb2de3e1c03",
+      "pid": "19373",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "up.txt:2345",
+      "items": "",
+      "be": "v0.11"
+     },
+     "after_inc": {
+      "count": "3",
+      "tok": "0bb2de3e1c03",
+      "pid": "19373",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "up.txt:2345",
+      "items": "",
+      "be": "v0.11"
+     },
+     "upload": "up.txt:2345"
+    },
+    {
+     "tab": 2,
+     "after_reload": {
+      "count": "1",
+      "tok": "460f0c385c04",
+      "pid": "19387",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "a2"
+     },
+     "after_inc": {
+      "count": "2",
+      "tok": "460f0c385c04",
+      "pid": "19373",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "v0.11"
+     },
+     "upload": ""
+    }
+   ]
+  },
+  {
+   "round": 4,
+   "tabs": [
+    {
+     "tab": 0,
+     "after_reload": {
+      "count": "2",
+      "tok": "1f29dd5a71ca",
+      "pid": "19373",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "v0.11"
+     },
+     "after_inc": {
+      "count": "3",
+      "tok": "1f29dd5a71ca",
+      "pid": "19373",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "v0.11"
+     }
+    },
+    {
+     "tab": 1,
+     "after_reload": {
+      "count": "0",
+      "tok": "e7fb6e6be144",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     },
+     "after_inc": {
+      "count": "1",
+      "tok": "e7fb6e6be144",
+      "pid": "19387",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "a2"
+     },
+     "reset": true
+    },
+    {
+     "tab": 2,
+     "after_reload": {
+      "count": "2",
+      "tok": "460f0c385c04",
+      "pid": "19373",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "v0.11"
+     },
+     "after_inc": {
+      "count": "3",
+      "tok": "460f0c385c04",
+      "pid": "19373",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "v0.11"
+     }
+    }
+   ]
+  },
+  {
+   "round": 5,
+   "tabs": [
+    {
+     "tab": 0,
+     "after_reload": {
+      "count": "0",
+      "tok": "7a1185a6fc02",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     },
+     "after_inc": {
+      "count": "1",
+      "tok": "7a1185a6fc02",
+      "pid": "19387",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "a2"
+     },
+     "reset": true,
+     "upload": "up.txt:2345"
+    },
+    {
+     "tab": 1,
+     "after_reload": {
+      "count": "0",
+      "tok": "8608b7194352",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     },
+     "after_inc": {
+      "count": "1",
+      "tok": "8608b7194352",
+      "pid": "19387",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "a2"
+     },
+     "reset": true,
+     "upload": "up.txt:2345"
+    },
+    {
+     "tab": 2,
+     "after_reload": {
+      "count": "0",
+      "tok": "872dc775de27",
+      "pid": "0",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "0"
+     },
+     "after_inc": {
+      "count": "1",
+      "tok": "872dc775de27",
+      "pid": "19387",
+      "lt": "0",
+      "ltruns": "0",
+      "uploaded": "",
+      "items": "",
+      "be": "a2"
+     },
+     "reset": true,
+     "upload": "up.txt:2345"
+    }
+   ]
+  }
+ ],
+ "problems": [
+  "r3 T0: upload shows ''",
+  "r3 T2: upload shows ''"
+ ],
+ "final": [
+  {
+   "count": "1",
+   "tok": "7a1185a6fc02",
+   "pid": "19387",
+   "lt": "0",
+   "ltruns": "0",
+   "uploaded": "up.txt:2345",
+   "items": "",
+   "be": "a2"
+  },
+  {
+   "count": "1",
+   "tok": "8608b7194352",
+   "pid": "19387",
+   "lt": "0",
+   "ltruns": "0",
+   "uploaded": "up.txt:2345",
+   "items": "",
+   "be": "a2"
+  },
+  {
+   "count": "1",
+   "tok": "872dc775de27",
+   "pid": "19387",
+   "lt": "0",
+   "ltruns": "0",
+   "uploaded": "up.txt:2345",
+   "items": "",
+   "be": "a2"
+  }
+ ],
+ "console": [
+  [
+   "[error] Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "[log] Disconnect websocket on page navigation",
+   "[log] Disconnect websocket on page navigation",
+   "[log] Disconnect websocket on page navigation",
+   "[error] Failed to load resource: the server responded with a status of 403 (Forbidden)",
+   "[log] Upload error: HTTP error! status: 403",
+   "[log] Disconnect websocket on page navigation",
+   "[log] Disconnect websocket on page navigation"
+  ],
+  [
+   "[log] Disconnect websocket on page navigation",
+   "[log] Disconnect websocket on page navigation",
+   "[log] Disconnect websocket on page navigation",
+   "[error] Failed to load resource: the server responded with a status of 403 (Forbidden)",
+   "[log] Upload error: HTTP error! status: 403",
+   "[log] Disconnect websocket on page navigation",
+   "[log] Disconnect websocket on page navigation"
+  ],
+  [
+   "[log] Disconnect websocket on page navigation",
+   "[log] Disconnect websocket on page navigation",
+   "[log] Disconnect websocket on page navigation",
+   "[error] Failed to load resource: the server responded with a status of 403 (Forbidden)",
+   "[log] Upload error: HTTP error! status: 403",
+   "[log] Disconnect websocket on page navigation",
+   "[log] Disconnect websocket on page navigation"
+  ]
+ ],
+ "bad_requests": [
+  [
+   "POST http://localhost:3741/_upload 403"
+  ],
+  [
+   "POST http://localhost:3741/_upload 403"
+  ],
+  [
+   "POST http://localhost:3741/_upload 403"
+  ]
+ ],
+ "session_posts": [
+  [],
+  [],
+  []
+ ],
+ "ws_opened": [
+  6,
+  6,
+  6
+ ],
+ "failed": [
+  [],
+  [],
+  []
+ ]
+}

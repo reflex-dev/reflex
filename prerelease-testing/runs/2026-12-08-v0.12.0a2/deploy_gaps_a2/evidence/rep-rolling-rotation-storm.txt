@@ -1,0 +1,2 @@
+rolling rotation rep1=KEYB,KEYA rep2=KEYA reloads=1 {'session_posts': 795, 'statuses': {'200': 795}, 'ws_opened': 877, 'distinct_tokens_seen': 8, 'after_inc': '0'} []
+rolling rotation rep1=KEYB,KEYA rep2=KEYA reloads=2 {'session_posts': 0, 'statuses': {}, 'ws_opened': 0, 'distinct_tokens_seen': 1, 'after_inc': '1'} []

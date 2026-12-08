@@ -1,0 +1,12 @@
+# a2 prod (guide_claims_a2-new, gplot, --env prod port 3705): probe_relayout.py http://localhost:3705 /map p-map
+zoom before 1
+box {'x': 0, 'y': 36, 'width': 600, 'height': 400}
+zoom after [1.503167203764325, [['map.center', 'map.zoom', 'map.bearing', 'map.pitch', 'map._derived'], ['map.center', 'map.zoom', 'map.bearing', 'map.pitch', 'map._derived']]]
+relayout-keys  plain None          <- state never updated (dev: 'map._derived,map.bearing,map.center,map.pitch,map.zoom')
+elementFromPoint CANVAS.maplibregl-canvas
+# drive_gplot.py summary, relayout fields (out/plot/*.json):
+# a2 dev:   /mapbox keys=map.* | /mapbox-ns plain count=3 | /map keys=map.*
+# a2 prod:  /mapbox keys=''    | /mapbox-ns plain count=0 | /map keys=''      (two runs)
+# 0.11 dev (upg-before): /mapbox keys=mapbox.* | /mapbox-ns plain count=2
+# 0.11 prod: /mapbox keys='' | /mapbox-ns plain count=0
+# a2 dev after in-place upgrade (upg-after): /mapbox keys=map.* | /mapbox-ns count=3 | /map keys=map.*

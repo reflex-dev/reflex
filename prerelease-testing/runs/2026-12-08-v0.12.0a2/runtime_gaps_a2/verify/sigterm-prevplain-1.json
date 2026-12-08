@@ -1,0 +1,77 @@
+{
+ "before": [
+  {
+   "who": "T0|ecc666|3323",
+   "counter": "counter=1"
+  },
+  {
+   "who": "T1|bee00f|3323",
+   "counter": "counter=2"
+  },
+  {
+   "who": "T2|c75f26|3323",
+   "counter": "counter=3"
+  },
+  {
+   "who": "T3|603492|3321",
+   "counter": "counter=4"
+  },
+  {
+   "who": "T4|5f53d5|3325",
+   "counter": "counter=5"
+  },
+  {
+   "who": "T5|d56b00|3321",
+   "counter": "counter=6"
+  }
+ ],
+ "threads": "  PID   LWP COMMAND\n 3252  3252 reflex\n 3252  3322 reflex\n 3252  3324 reflex\n 3252  3326 reflex\n 3321  3321 reflex\n 3321  3327 tokio-rt-worker\n 3321  3328 reflex\n 3321  3329 reflex\n 3321  3504 reflex\n 3321  3505 reflex\n 3321  3506 tokio-rt-worker\n 3321  3530 tokio-rt-worker\n 3321  3557 reflex\n 3321  3558 reflex\n 3323  3323 reflex\n 3323  3330 tokio-rt-worker\n 3323  3331 reflex\n 3323  3332 reflex\n 3323  3338 reflex\n 3323  3339 tokio-rt-worker\n 3323  3472 reflex\n 3323  3473 tokio-rt-worker\n 3323  3479 reflex\n 3323  3480 reflex\n 3323  3554 reflex\n 3325  3325 reflex\n 3325  3333 tokio-rt-worker\n 3325  3334 reflex\n 3325  3335 reflex\n 3325  3469 reflex\n 3325  3470 tokio-rt-worker\n 3325  3471 reflex\n 3325  3583 reflex\n 3325  3584 reflex\n",
+ "redis_before": [
+  "token_manager_socket_record_2043d68a-4b0a-4ac9-c690-20492bbee00f",
+  "token_manager_socket_record_3cf57666-b4dc-4df6-e2de-a7887e5f53d5",
+  "token_manager_socket_record_a493fc18-6879-4738-ac23-d4563ad56b00",
+  "token_manager_socket_record_e4730832-3636-4a58-e223-0be702603492",
+  "token_manager_socket_record_df8b1d92-7a4d-4d4e-e68e-2f5820ecc666",
+  "token_manager_socket_record_431b7f93-7e64-449b-ff74-7ea6f0c75f26"
+ ],
+ "kill_s": 1.5,
+ "redis_after_stop": [],
+ "reconnected_s": 5.7,
+ "after": [
+  {
+   "who": "T0|ecc666|3674",
+   "counter": "counter=1"
+  },
+  {
+   "who": "T1|bee00f|3672",
+   "counter": "counter=2"
+  },
+  {
+   "who": "T2|c75f26|3674",
+   "counter": "counter=3"
+  },
+  {
+   "who": "T3|603492|3674",
+   "counter": "counter=4"
+  },
+  {
+   "who": "T4|5f53d5|3674",
+   "counter": "counter=5"
+  },
+  {
+   "who": "T5|d56b00|3670",
+   "counter": "counter=6"
+  }
+ ],
+ "kept": [
+  true,
+  true,
+  true,
+  true,
+  true,
+  true
+ ],
+ "console": [
+  "T0 [error] Failed to load resource: the server responded with a status of 404 (Not Found)"
+ ]
+}

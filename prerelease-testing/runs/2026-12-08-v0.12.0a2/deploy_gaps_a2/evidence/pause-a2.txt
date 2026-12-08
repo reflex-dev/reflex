@@ -1,0 +1,29 @@
+== debugger pause 35s (ttl 20, refresh 8, engine.io pingTimeout 120 s)
+t=  0.6 console error Failed to load resource: the server responded with a status of 404 (Not Found)
+t=  2.1 WS open
+t=  2.1 POST 200
+t=  2.8 before freeze count 3 cookie exp in [18, 18]
+t=  2.8 PAUSED (debugger)
+t= 37.8 cookies while frozen (exp in) []
+t= 37.9 RESUMED
+t= 43.9 POST 200
+t= 43.9 after resume count 3 token_same True cookie exp in [14, 14]
+t= 44.9 after inc 4
+t= 44.9 console log Disconnect websocket on page navigation
+t= 44.9 WS open
+t= 45.3 after reload 4 token_same True
+== debugger pause 135s (ttl 20, refresh 8, engine.io pingTimeout 120 s)
+t=  0.6 console error Failed to load resource: the server responded with a status of 404 (Not Found)
+t=  2.1 WS open
+t=  2.1 POST 200
+t=  2.8 before freeze count 3 cookie exp in [18, 18]
+t=  2.8 PAUSED (debugger)
+t=137.8 cookies while frozen (exp in) []
+t=137.8 RESUMED
+t=143.9 POST 200
+t=143.9 after resume count 3 token_same True cookie exp in [14, 14]
+t=144.9 after inc 4
+t=144.9 console log Disconnect websocket on page navigation
+t=144.9 WS open
+t=145.0 POST 200
+t=145.3 after reload 4 token_same True

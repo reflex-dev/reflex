@@ -1,0 +1,14 @@
+{"t": 2.8, "step": "inc3", "count": "3", "pids": ["11441", "11441", "11441"], "cookies": [["__Host-reflex_session_4327e90fea3a", true, "None", "http://localhost"], ["reflex_session_4327e90fea3a", false, "Lax", null]]}
+{"t": 3.1, "step": "reload0", "count": "3", "token_same": true}
+{"t": 3.4, "step": "reload1", "count": "3", "token_same": true}
+{"t": 3.5, "step": "reload2", "count": "3", "token_same": true}
+{"t": 3.8, "step": "reload3", "count": "3", "token_same": true}
+{"t": 4.0, "step": "reload4", "count": "3", "token_same": true}
+{"t": 4.1, "step": "reload5", "count": "3", "token_same": true}
+{"t": 4.3, "step": "nav", "other": "3", "home": "3"}
+{"t": 4.8, "step": "upload", "uploaded": "up.txt:21", "statuses": [["POST", 200]]}
+{"t": 7.5, "step": "bg_tick_after_reload", "ticks": "5", "count": "3"}
+{"t": 10.1, "step": "bg_tick_same_page", "ticks": "10"}
+{"t": 50.2, "step": "renew_window", "samples": ["15s:3", "20s:3", "25s:3", "30s:3", "35s:3", "40s:3", "45s:3", "50s:3"]}
+{"t": 50.5, "step": "after_renew_reload", "count": "3", "token_same": true}
+{"t": 50.5, "step": "summary", "session_posts": [[200, 2], [200, 2], [200, 2], [200, 2], [200, 2], [200, 2]], "non2xx": [], "console": ["[error] Failed to load resource: the server responded with a status of 404 (Not Found)"]}

@@ -1,0 +1,63 @@
+{
+ "label": "xy-prev-dev",
+ "checks": [
+  {
+   "name": "scatter (@rxy.data) canvas present",
+   "ok": true,
+   "detail": "[[600, 300], [524, 248], [600, 300]]"
+  },
+  {
+   "name": "figure (@rxy.figure) canvas present",
+   "ok": true,
+   "detail": "[[600, 240], [524, 158], [600, 240]]"
+  },
+  {
+   "name": "event updates state",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "scatter re-rendered after event",
+   "ok": true,
+   "detail": "22c1a8ec0c22 -> 79ee75e469b4"
+  },
+  {
+   "name": "figure re-rendered after event",
+   "ok": true,
+   "detail": "265c0bfd42a1 -> e628550fe3ef"
+  },
+  {
+   "name": "on_point_hover reaches state",
+   "ok": true,
+   "detail": "{\"x\":-1.2997152730341506,\"y\":-0.8639070735943113,\"x_kind\":\"float\",\"y_kind\":\"float\",\"color_value\":1.5606393634547744}"
+  },
+  {
+   "name": "charts after navigate away/back",
+   "ok": true,
+   "detail": "1000"
+  },
+  {
+   "name": "reload keeps state + chart",
+   "ok": true,
+   "detail": "1"
+  }
+ ],
+ "console": [
+  "log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "debug: [vite] connecting...",
+  "debug: [vite] connected.",
+  "info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "warning: [.WebGL-0x34f400386600]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+  "warning: [.WebGL-0x34f400386600]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+  "warning: [.WebGL-0x34f400386600]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+  "warning: [.WebGL-0x34f400386600]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)",
+  "log: Disconnect websocket on page navigation",
+  "log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "debug: [vite] connecting...",
+  "debug: [vite] connected.",
+  "info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+ ],
+ "page_errors": [],
+ "bad_responses": [],
+ "ws_errors": []
+}

@@ -1,0 +1,4 @@
+=== a1 control diff keys, RR LB, reloads 1
+{'session_posts': 785, 'statuses': {'200': 785}, 'ws_opened': 865, 'distinct_tokens_seen': 8, 'count_samples': ['0', '0', '0', '0', '0', '0', '0', '0'], 'after_inc': '0', 'console': {}}
+=== a1 control diff keys, RR LB, reloads 2
+{'session_posts': 0, 'statuses': {}, 'ws_opened': 0, 'distinct_tokens_seen': 1, 'count_samples': ['0', '0', '0', '0', '0', '0', '0', '0'], 'after_inc': '1', 'console': {}}

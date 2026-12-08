@@ -1,0 +1,1100 @@
+{
+  "summary": "Re-verify every 0.12.0a1 finding on 0.12.0a2, attack the new a2 code, fill a1 coverage gaps, then adversarially verify",
+  "agentCount": 10,
+  "logs": [
+    "sessions_a2: 3 issue(s), 1 fixed claim(s) to verify",
+    "downstream_a2: 0 issue(s), 2 fixed claim(s) to verify",
+    "findings_a2: 1 issue(s), 1 fixed claim(s) to verify",
+    "runtime_gaps_a2: 2 issue(s), 0 fixed claim(s) to verify",
+    "deploy_gaps_a2: 3 issue(s), 0 fixed claim(s) to verify"
+  ],
+  "result": [
+    {
+      "cluster": "sessions_a2",
+      "summary": "#8132 fixes FINDING-002 for page state, reloads, navigation and uploads over plain HTTP (dev by LAN IP, prod by LAN IP, prod + Redis + 3 granian workers). The warning is logged once per worker and never for loopback. #8141 and #8156 fix FINDING-008: context-less code (thread, executor, call_soon_threadsafe, worker process) now raises a new, actionable SessionAuthorizationError. Passing the owning session or SYSTEM works, and lifespan tasks, including the api_transformer's own lifespan, stay SYSTEM. No first-party path newly raises. FINDING-005, 007 and 009 are unchanged. A real TLS-terminating proxy test found no cookie fixation or downgrade path. There are three new problems. (1) A same-origin GET on a plain-HTTP prod page sends no Origin, so the backend never reads the plain cookie: reflex-enterprise 0.9.15 AG Grid ModelWrapper/SSRM shows 0 rows with 403 (confirmed with the real grid; 0.11.0 works). (2) With api_url set to the LAN address and the page opened at localhost, both cookies are blocked as cross-site, so state resets and uploads return 403 silently (since a1, regression). (3) A forged Origin makes an HTTPS-only deployment log the plain-HTTP warning for an attacker-chosen origin.",
+      "tests": [
+        {
+          "name": "FINDING-002 dev by LAN IP (d11_lan.py, v_lan_upload.py)",
+          "status": "pass",
+          "details": "a1 control: 0 after reload, cookies [], upload 403. a2: 2 after reload, same token, plain reflex_session_...; SameSite=Lax stored, upload 200 (hello.txt:13)."
+        },
+        {
+          "name": "FINDING-002 prod plain HTTP by LAN IP (gapp, drive_http.py)",
+          "status": "pass",
+          "details": "a1 control: cookies [], counter 3->0, 403 POST /_upload. a2: plain cookie stored, counter 3->3, 200 POST /_upload."
+        },
+        {
+          "name": "Exact Set-Cookie per page origin (CDP)",
+          "status": "pass",
+          "details": "Origin http:// gets two Set-Cookie headers: '__Host-reflex_session_<h>=..; Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned' and 'reflex_session_<h>=..; Path=/; Max-Age=604800; HttpOnly; SameSite=Lax'. Origin https:// or no Origin gets only __Host-. Chromium keeps both on localhost and 127.0.0.1, and only the plain one on the LAN IP (InvalidPrefix)."
+        },
+        {
+          "name": "Prod + Redis + GRANIAN_WORKERS=3 over plain HTTP",
+          "status": "pass",
+          "details": "State survives reload, navigation and back. A new tab gets fresh per-tab state (same as 0.11). Upload 200. Warning logged exactly 3 times (once per worker)."
+        },
+        {
+          "name": "Plain-HTTP warning text and frequency",
+          "status": "pass",
+          "details": "'Warning: Session cookies for the page at 'http://192.0.2.2:3142' are not Secure, because the page is served over plain HTTP, where browsers drop Secure cookies. Serve the app over HTTPS. This warning is logged once per worker.' Logged once per worker (again after a dev hot-reload respawn); none for localhost or 127.0.0.1."
+        },
+        {
+          "name": "FINDING-008 / #8141 variants (f008_curl.sh, d_bg_exec.py) dev and prod+Redis",
+          "status": "pass",
+          "details": "a1 control: executor, thread and call_soon_threadsafe ok without any cookie (implicit SYSTEM). a2: webhook thread, executor, thread, call_soon, lifespan plain thread, pool without session and bg inner executor raise the new message. SYSTEM, pass=session (EventContext.get().session_token), create_task/to_thread/copy_context with a cookie, lifespan direct/create_task/to_thread, and a bg task that uses run_in_executor/rx.run_in_thread and then modifies its own token all still work."
+        },
+        {
+          "name": "#8156 worker process with Redis (worker_script.py)",
+          "status": "pass",
+          "details": "a2: no session raises the new message; SYSTEM ok; the owning session (manager.decode(cookie)) ok; another session raises 'The session does not authorize this client token.'; the server reads the worker's write (count 77). a1 control: all four succeed, including an explicitly wrong session."
+        },
+        {
+          "name": "Lifespan shapes and request isolation",
+          "status": "pass",
+          "details": "register_lifespan_task coroutine and the api_transformer Starlette lifespan= task both run as SYSTEM on a2. Requests never inherit SYSTEM (ctxinfo with no cookie gives session null) in dev and in prod with granian and 3 workers."
+        },
+        {
+          "name": "rx.SharedState fan-out across two sessions (d_room.py)",
+          "status": "pass",
+          "details": "A client bump reaches the other session. Server bumps with SYSTEM (thread, request, lifespan) reach both tabs. Only a thread without a session changed: it raises on a2 and worked on a1 (documented)."
+        },
+        {
+          "name": "Downgrade/fixation via TLS proxy (tls_proxy.py, d_tls_fixation.py, adv_spoof.sh)",
+          "status": "pass",
+          "details": "(a) A planted attacker plain cookie before the first HTTPS visit is ignored. (b) With Secure + planted plain, the victim's session is kept. (b2) With only the planted plain cookie, the server starts a new session, not the attacker's. (c) Cookie choice follows only Origin; the socket rejects an http Origin behind a trusted https proxy with an actionable warning. (d) Another app's cookie name is ignored."
+        },
+        {
+          "name": "Plain-cookie read rule edge cases (adv_plain_cookie.sh)",
+          "status": "pass",
+          "details": "Read only with an http:// Origin. Not read with an https Origin, no Origin, null, HTTP:// (upper case), or https + XFP http. A duplicate plain cookie gives no session. A garbage __Host- cookie plus a valid plain one gives no session."
+        },
+        {
+          "name": "Renewal a1 vs a2 (d_renew.py ttl30/refresh10/max60)",
+          "status": "pass",
+          "details": "HTTPS identical on a1 and a2: Max-Age 30,30,30,30,20,10, rollover at about 65 s (documented). Plain HTTP on a2: both cookies renewed with the same sequence."
+        },
+        {
+          "name": "Cross-tab renewal (d_crosstab.py)",
+          "status": "pass",
+          "details": "Two tabs keep 3/5 for 71 s on a2 (LAN and localhost) and on a1 (localhost). Per-tab renewal POST pairs, same on a1. Frontend templates byte-identical a1==a2."
+        },
+        {
+          "name": "Guide server-side SYSTEM sample",
+          "status": "pass",
+          "details": "Works as written in an API route on a1 and a2."
+        },
+        {
+          "name": "FINDING-005 two copies, different generated keys (d7_two_apps.py)",
+          "status": "fail",
+          "details": "a1 control and a2: 'app1 count=0 (want 3)  app2 count=0 (want 5)' in every round; 'Unrecognized session signing key' once per server. On a2 the copies share both __Host- and plain cookies."
+        },
+        {
+          "name": "FINDING-007 blocked localStorage (v_ls_only.py, v_ls_probe.py)",
+          "status": "fail",
+          "details": "a1 control and a2: 'Application Error', 111 storage hits, 213 console errors. a2 with ThemeProvider patched: socket connected False, on_mount call_script never runs, no console error. Unguarded reads still at state.js:1557/1657/1944."
+        },
+        {
+          "name": "FINDING-009 short REFLEX_SECRET_KEY",
+          "status": "fail",
+          "details": "a1 and a2: exit 1 after a 30-line traceback ending 'ValueError: REFLEX_SECRET_KEY keys must each be at least 32 bytes' (prod, and dev with 'KEY,short')."
+        },
+        {
+          "name": "Same-origin GET on a plain-HTTP prod page (d_rxe_like.py + real rxe entgrid)",
+          "status": "fail",
+          "details": "a2 LAN page: GET 403 'The session does not authorize this client token.' with no Origin sent; POST to the same route 200; localhost and HTTPS pages 200. Real rxe 0.9.15 grid: /model and /ssrm 0 rows, 403 on /abstract-wrapper-data. 0.11.0 + rxe 0.9.15: 20 rows. ISSUE 1."
+        },
+        {
+          "name": "api_url = LAN address, page opened at localhost (d_cookie_matrix.py)",
+          "status": "fail",
+          "details": "a2: InvalidPrefix + SchemefulSameSiteLax, jar empty, 3->0 after reload, upload 403, nothing logged. a1 the same, but with a startup SameSite=Lax warning. 0.11.0 works. ISSUE 2."
+        },
+        {
+          "name": "Plain-HTTP warning triggered by a forged Origin on an HTTPS-only deployment",
+          "status": "anomaly",
+          "details": "One request with Origin http://attacker.invalid behind a trusted TLS proxy logs the warning naming that origin and uses up the once-per-worker warning. ISSUE 3."
+        },
+        {
+          "name": "Same-origin GET from a plain-HTTP page has no session (documented)",
+          "status": "anomaly",
+          "details": "The guide says 'only on requests with an http:// Origin header', which is easy to miss. Core first-party calls (session POST, upload XHR POST, WS) always send Origin."
+        },
+        {
+          "name": "InvalidPrefix DevTools entry at every renewal over plain HTTP",
+          "status": "anomaly",
+          "details": "Chromium adds a 'rejected __Host- cookie' entry to DevTools at every refresh interval on non-loopback plain-HTTP pages. Documented, noisy."
+        },
+        {
+          "name": "Plain and __Host- cookie values are interchangeable",
+          "status": "anomaly",
+          "details": "The same credential authenticates under either name. A plain cookie is read with any http:// Origin, including a cross-site one. Only relevant to non-browser clients that already hold the cookie."
+        },
+        {
+          "name": "Duplicate plain cookie gives no session (cookie-tossing DoS over plain HTTP)",
+          "status": "anomaly",
+          "details": "curl only: two reflex_session_<h> values mean session None, so a cookie tossed from a sibling subdomain (Domain=parent) would keep a plain-HTTP tab session-less. Not run in a browser."
+        },
+        {
+          "name": "New error says 'client token' for an rx.SharedState token",
+          "status": "anomaly",
+          "details": "Nit: modifying the shared token 'qa-room' without a session gives 'No session authorizes this client token: ...'."
+        }
+      ],
+      "issues": [
+        {
+          "title": "Plain-HTTP prod page: same-origin GET requests get no session, so reflex-enterprise AG Grid ModelWrapper/SSRM shows no rows (403 on /abstract-wrapper-data)",
+          "severity": "high",
+          "since": "a1",
+          "regression": "yes",
+          "repro": "Commands are in NOTES.md 'NEW ISSUE (residual of FINDING-002)'. SB=/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa; DEST=/home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/sessions_a2; IP=$(hostname -I|awk '{print $1}').\n1. Start the account stub: QA_FIXTURE_TOKEN=qa-fixture-token QA_ACCOUNT_PORT=8158 QA_ACCOUNT_AUDIT=/tmp/audit.log setsid $SB/a2/envs/driver/bin/python -I /home/user/reflex-testing/prerelease-testing/fixtures/enterprise/account_stub.py &\n2. Copy $DEST/apps/entgrid to a scratch dir X and start it: cd X && CI=true REFLEX_SECRET_KEY=qa-<64hex> REFLEX_ACCESS_TOKEN=qa-fixture-token REFLEX_CLOUD_BACKEND_URL=http://127.0.0.1:8158 REFLEX_API_URL=http://$IP:3146 $SB/bin/srv_start.sh $SB/a2/envs/new-ent X log http://localhost:3146/ -- run --env prod --frontend-port 3146 --backend-port 3146\n3. Run: NO_PROXY=localhost,127.0.0.1,$IP $SB/a2/envs/driver/bin/python -I $DEST/drivers/drive_entgrid.py http://$IP:3146 a2 (from a copy of drivers/ with ../out and ../shots dirs).\n4. Compare with the page http://localhost:3146 (REFLEX_API_URL=http://localhost:3146) and with $SB/a2/envs/prev-ent (0.11.0 + rxe 0.9.15).\n5. Minimal variant without rxe: apps/sessapp route /api/rxe_like (verbatim get_data) plus drivers/d_rxe_like.py http://$IP:3142/ http://$IP:3142 against a prod sessapp with REFLEX_API_URL=http://$IP:3142.",
+          "evidence": "evidence/entgrid-a2-prod-http-lan.txt: '[FAIL] /model rows rendered rows=0', '[FAIL] /ssrm rows rendered rows=0', '403 GET http://192.0.2.2:3146/abstract-wrapper-data?...' with body {\"detail\":\"The session does not authorize this client token.\"}. Screenshot evidence/entgrid-a2-prod-http-lan-model.png. Same build, localhost page: 7/7 PASS (evidence/entgrid-a2-prod-local.txt). 0.11.0 + rxe 0.9.15, LAN page: 7/7 PASS, 20 rows (evidence/entgrid-prev-prod-http-lan.txt, entgrid-prev-prod-http-lan-model.png). evidence/rxelike-a2-prod-http.txt: GET 403 with 'GET sent Origin header: None'; POST to the same route 200; HTTPS and localhost 200; 0.11.0 200. Cause: SessionMiddleware reads the plain cookie only when origin.startswith('http://'). Chromium sends no Origin on a same-origin GET, and rxe's fetch helper (reflex_enterprise/utils.py:168) uses GET for the ag_grid data route (wrapper.py:141-165). This is the residual scope of FINDING-002 after #8132."
+        },
+        {
+          "title": "api_url set to the LAN address and the page opened at localhost: session cookies blocked as cross-site, state resets on every reload and uploads return 403, with no message",
+          "severity": "medium",
+          "since": "a1",
+          "regression": "yes",
+          "repro": "SB=/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa; DEST=/home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/sessions_a2; IP=$(hostname -I|awk '{print $1}').\n1. Copy $DEST/apps/sessapp to a scratch dir X.\n2. Start it: cd X && REFLEX_API_URL=http://$IP:8140 $SB/bin/srv_start.sh $SB/a2/envs/new X log http://localhost:3140/ -- run --frontend-port 3140 --backend-port 8140. reflex run prints 'App running at: http://localhost:3140/'.\n3. Run: cd $DEST/drivers && NO_PROXY=localhost,127.0.0.1,$IP no_proxy=localhost,127.0.0.1,$IP $SB/a2/envs/driver/bin/python d_cookie_matrix.py http://localhost:3140/ http://$IP:8140 <small file>\n4. Repeat with $SB/a2/envs/ctrl-0.12.0a1 and with $SB/a2/envs/prev (0.11.0).",
+          "evidence": "evidence/matrix-a2-dev-apiurl-lan.txt (second block): blocked [InvalidPrefix __Host-..., SchemefulSameSiteLax reflex_session_...], jar [], 'after reload: 0', '403 POST http://192.0.2.2:8140/_upload'. The console shows only 'Upload error: HTTP error! status: 403' and the server logs nothing. a1 (evidence/matrix-a1-dev-apiurl-lan-localhost.txt) loses state the same way, but printed a startup 'insecure SameSite=Lax' warning that a2 removed. 0.11.0 (evidence/matrix-prev-dev-apiurl-lan-localhost.txt) keeps 3 and the upload returns 200. The same server opened by the LAN address works on a2. Setting api_url to the LAN address is the a1 guide's own FINDING-002 workaround; #8132 does not cover the cross-site case."
+        },
+        {
+          "title": "A forged Origin makes an HTTPS-only deployment log the plain-HTTP session warning for an attacker-chosen origin and uses up the once-per-worker warning (SessionMiddleware ignores trusted X-Forwarded-Proto)",
+          "severity": "low",
+          "since": "a2",
+          "regression": "new-feature",
+          "repro": "Commands are in NOTES.md 'Downgrade / fixation through a TLS-terminating proxy', ISSUE (low). IP=$(hostname -I|awk '{print $1}').\n1. Generate a self-signed cert: openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 2 -subj /CN=$IP -addext subjectAltName=IP:$IP\n2. Start prod sessapp: REFLEX_TRUSTED_PROXY_HOPS=1 GRANIAN_WORKERS=1 REFLEX_SECRET_KEY=qa-<64hex> REFLEX_API_URL=https://$IP:3143 srv_start.sh $SB/a2/envs/new <copy of apps/sessapp> log http://localhost:3142/ -- run --env prod --frontend-port 3142 --backend-port 3142\n3. Start the proxy: setsid driver/bin/python drivers/tls_proxy.py 3143 3142 cert.pem key.pem &\n4. Get a plain cookie: P=$(curl -sk --noproxy '*' -D - -o /dev/null -X POST https://$IP:3143/_reflex/session -H 'Content-Type: application/json' -H 'Origin: http://attacker.invalid' -d '{}' | grep -i '^set-cookie: reflex_session_4327e90fea3a=' | sed 's/^[^=]*=\\([^;]*\\).*/\\1/')\n5. Send it back: curl -sk --noproxy '*' -X POST https://$IP:3143/api/ctxinfo -H 'Origin: http://attacker.invalid' -H \"Cookie: reflex_session_4327e90fea3a=$P\"\n6. grep -A2 'are not Secure' <log>",
+          "evidence": "evidence/warning-spoof-a2-log-excerpt.txt: 'Warning: Session cookies for the page at 'http://attacker.invalid' are not Secure, because the page is served over plain HTTP, where browsers drop Secure cookies. Serve the app over HTTPS. This warning is logged once per worker.' This is logged on a deployment served only over HTTPS through a trusted proxy that sends X-Forwarded-Proto: https. The socket origin check honors that header; SessionMiddleware decides from Origin alone. A real plain-HTTP misconfiguration later goes unlogged in that worker. There is no privilege gain: the client only uses its own session."
+        }
+      ],
+      "reverified": [
+        {
+          "id": "FINDING-002",
+          "result": "changed",
+          "control": "ctrl-0.12.0a1: reproduced. Dev by LAN: 'after reload: 0 token same: False', cookies [], CDP InvalidPrefix, upload 403. Prod by LAN: cookies [], counter 3->0, 403 POST /_upload.",
+          "evidence": "a2: dev by LAN 'after reload: 2 token same: True', plain reflex_session_...; SameSite=Lax stored, upload 200; prod by LAN counter 3->3, 200 POST /_upload; prod + Redis + 3 workers state and upload ok, warning once per worker. The scope changed materially: same-origin GET routes on plain-HTTP prod pages still get no session (real rxe 0.9.15 AG Grid ModelWrapper/SSRM 0 rows, 403), filed as a new issue. Bypass checks: HTTPS via proxy, localhost and 127.0.0.1 all fine. Evidence: evidence/f002-a{1,2}-*.txt and .png."
+        },
+        {
+          "id": "FINDING-005",
+          "result": "still-broken",
+          "control": "ctrl-0.12.0a1 prod copies on 3142/3144, generated keys: reproduced, 'app1 count=0 (want 3) app2 count=0 (want 5)' in every round.",
+          "evidence": "a2: identical counts and 8 session POSTs; 'Unrecognized session signing key' once per server. The jar now holds both __Host-reflex_session_4327e90fea3a and reflex_session_4327e90fea3a, both shared by the two copies (evidence/f005-a{1,2}-prod.txt)."
+        },
+        {
+          "id": "FINDING-007",
+          "result": "still-broken",
+          "control": "ctrl-0.12.0a1 dev, v_ls_only.py /mini: reproduced, 'Application Error', 111 storage hits, 213 console errors.",
+          "evidence": "a2: identical (evidence/f007-a2-ls-only.txt). With ThemeProvider's localStorage calls patched in .web, the socket never connects, on_mount call_script never runs and there is no console error (control without blocking connects). Unguarded window.localStorage reads are still at reflex_base/.templates/web/utils/state.js:1557 and :1657 (removeItem :1944). The frontend templates are byte-identical a1==a2."
+        },
+        {
+          "id": "FINDING-008",
+          "result": "fixed",
+          "control": "ctrl-0.12.0a1 dev: reproduced. Webhook thread, executor, plain thread and call_soon_threadsafe_from_thread return ok:true with no cookie (implicit SYSTEM); an explicitly wrong session also passed in a worker process.",
+          "evidence": "a2 (dev and prod+Redis+3 workers): those paths raise SessionAuthorizationError 'No session authorizes this client token: the code runs outside any request or event, such as in a plain thread or an executor, or its request has no valid session cookie. Pass the session that owns the client token as session_token, or SessionToken.SYSTEM for trusted server-side work.' SYSTEM and the owning session work. Lifespan direct/create_task/to_thread and the api_transformer lifespan stay SYSTEM. #8156 worker process: none raises, SYSTEM ok, owner ok, other raises (evidence/f008-*.txt, worker-8156.txt, bg-a2-dev.txt). Bypass checks: Redis, prod, browser bg tasks; no first-party regression found."
+        },
+        {
+          "id": "FINDING-009",
+          "result": "still-broken",
+          "control": "ctrl-0.12.0a1: reproduced, exit 1 after a 30-line traceback.",
+          "evidence": "a2: exit 1, 30-line traceback through reflex/reflex.py:912 run -> :714 _run -> reflex_base/session.py:109 ensure_secret_key, ending 'ValueError: REFLEX_SECRET_KEY keys must each be at least 32 bytes'. Dev mode with 'qa-<64>,short' is the same (evidence/f009-new.log)."
+        }
+      ],
+      "artifacts_dir": "/home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/sessions_a2/",
+      "not_covered": "Safari/WebKit (the #8147 localhost case) and Firefox: only Chromium was available. A WebKit run would show whether Safari on http://localhost falls back to the plain cookie, and whether the warning stays silent for loopback. Firefox has different SameSite-Lax and partitioning defaults. A real network MITM and sibling-subdomain cookie tossing in a browser were simulated: cookies were planted with Playwright add_cookies, and the duplicate-cookie DoS was run with curl only. ISSUE 2 was run only in dev; prod has the same mechanism. No a1 + rxe 0.9.15 venv existed for an ISSUE 1 control; a1 failed there anyway under FINDING-002. Not run: uvicorn instead of granian and free-threaded Python for the lifespan/root-context split; a worker script with the disk state manager (only Redis); EmbedPlugin and cross-site iframes over plain HTTP (documented as unsupported); Python 3.11 and 3.14. Nothing from memory was used. Full logs stay in /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/sessions_a2/logs/. The report markdown is at /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/reports/sessions_a2.md.",
+      "verification": {
+        "verdicts": [
+          {
+            "index": 0,
+            "title": "Plain-HTTP prod page by non-loopback host: same-origin GET carries no Origin, so the plain session cookie is ignored and the rxe AG Grid ModelWrapper/SSRM data route returns 403 (no rows)",
+            "verdict": "reclassified",
+            "regression": "yes",
+            "severity": "medium",
+            "notes": "Reproduced on my own copies. Minimal variant (sessapp /api/rxe_like, d_rxe_like.py) on a2 prod, page http://192.0.2.2:3900: GET 403 {\"detail\":\"The session does not authorize this client token.\"}, POST to the same route 200; the GET has Origin None, the POST has Origin 'http://192.0.2.2:3900'; the jar holds only the plain cookie. 0.11.0: GET and POST 200. a1 control: GET and POST both 403 with an empty jar, because the whole page had no session there (FINDING-002). So it has been broken since a1, and a2 narrows it to GET.\n\nReal rxe 0.9.15 grid (new-ent, account stub on 8918, prod on 3902, LAN page): /model and /ssrm show rows=0, with 403 GET /abstract-wrapper-data. I patched the driver to read all_headers(). The GET DOES carry the plain cookie (req_cookie true), but it has req_origin null and no Sec-Fetch-Site. The reporter's req_cookie:false came from Playwright's request.headers, which never lists Cookie. 0.11.0 + rxe 0.9.15 (prev-ent): 7/7 PASS, rows=20, 200, also with Origin null.\n\nWhy reclassified: the a2 guide documents this exact rule (docs/api-routes/sessions.md @v0.12.0a2 lines 140-146). The plain cookie is read only on requests with an http:// Origin, 'such as the event WebSocket, uploads, and cross-origin or non-GET fetches', and the guide says 'Serve production apps over HTTPS'. Reflex behaves as documented. The user-visible break is in reflex-enterprise 0.9.15: its data route is GET-only and its fetch helper issues a default GET.\n\nScope: prod (single origin), plain HTTP, non-loopback host only. HTTPS, a localhost page and dev (cross-origin, so Origin is sent) are unaffected. It is a regression against 0.11.0 for rxe grid users on that non-recommended deployment. Medium rather than high. Fix belongs in rxe (POST route, or a request the browser sends with Origin) and/or a guide example for custom GET routes. Evidence: verify/rxelike-*-verify.txt, verify/entgrid-a2-prod-http-lan-verify*.{txt,json}, verify/entgrid-a2-prod-http-lan-verify2-model.png, verify/entgrid-prev-prod-http-lan-verify*.",
+            "root_cause_guess": "reflex/session_middleware.py:218-221 @v0.12.0a2 (http_page = origin.startswith('http://'); the plain cookie found[False] is read only then) combined with reflex_enterprise 0.9.15 components/ag_grid/wrapper.py:165 (add_route(..., methods=['GET'])) and reflex_enterprise/utils.py:168 fetch() (default-method GET). Chromium omits Origin on same-origin GET and sends no Sec-Fetch-* to a non-secure origin."
+          },
+          {
+            "index": 1,
+            "title": "Dev with api_url set to the LAN address and the page opened at localhost: both session cookies are blocked as cross-site, so state resets on reload and uploads return 403 with no diagnostic",
+            "verdict": "narrowed",
+            "regression": "yes",
+            "severity": "low",
+            "notes": "Reproduced in dev (FE 3900 / BE 8900, REFLEX_API_URL=http://192.0.2.2:8900, page http://localhost:3900, d_cookie_matrix.py).\n- a2: both Set-Cookie lines arrive. Chromium blocks __Host- as InvalidPrefix and the plain cookie as SchemefulSameSiteLax. Jar []. After reload: 0. 403 POST http://192.0.2.2:8900/_upload. The console shows only 'Upload error: HTTP error! status: 403'. The server logs nothing.\n- a1 control: same loss and 403, plus the generic startup warning 'Session cookies use insecure SameSite=Lax on this development HTTP API URL. Use HTTPS for secure, cross-site session cookies.' That warning never named the host mismatch either.\n- 0.11.0: count 3 kept, upload 200.\n\nNarrowed to dev mode. The reporter's 'same mechanism applies to prod' does not hold. In prod, the localhost page with a LAN api_url fails earlier and differently (WebSocket handshake 403 and CORS-blocked fetches from the origin checks), and 0.11.0 prod fails the same way, so prod is pre-existing since 0.11.\n\nIn dev this is inherent to cookie sessions: a cross-site plain-HTTP response cannot set a usable cookie. The only actionable defect is the missing diagnostic, and the workaround is to open the page on the api_url host. Dev-only with a deterministic workaround, so low rather than medium. Evidence: verify/matrix-{a1,a2,prev}-dev-apiurl-lan-localhost-verify.txt, verify/matrix-{a2,prev}-prod-apiurl-lan-localhost-verify.txt, verify/a1-dev-startup-warning.txt.",
+            "root_cause_guess": "The cookie attributes in reflex/session_middleware.py:134 @v0.12.0a2 (plain cookie SameSite=Lax, Secure cookie needs HTTPS) cannot work for a page on localhost talking to a backend on 192.0.2.2 (cross-site). #8132 removed a1's only startup hint (v0.12.0a1 reflex/session_middleware.py:141) and added nothing that detects the page-host vs api_url-host mismatch."
+          },
+          {
+            "index": 2,
+            "title": "A forged http:// Origin makes an HTTPS-only deployment issue and read plain cookies and log the plain-HTTP warning for an attacker-chosen origin, using up the once-per-worker warning",
+            "verdict": "confirmed",
+            "regression": "new-feature",
+            "severity": "low",
+            "notes": "Reproduced against a2 prod with 1 worker and REFLEX_TRUSTED_PROXY_HOPS=1, behind the reporter's tls_proxy.py (3901 -> 3900, adds X-Forwarded-Proto: https).\n- A session POST with Origin http://attacker.invalid gets both Set-Cookie lines. /api/ctxinfo with that Origin and the plain cookie returns the session.\n- The log says: \"Warning: Session cookies for the page at 'http://attacker.invalid' are not Secure, because the page is served over plain HTTP, where browsers drop Secure cookies. Serve the app over HTTPS. This warning is logged once per worker.\"\n- A genuine Origin https://192.0.2.2:3901 gets only the __Host- cookie.\n- The flag was used up: a later real Chromium visit from the plain-HTTP LAN page to the same worker (the ISSUE 0 run) logged nothing more.\n\nThe reporter's evidence files warning-spoof-a2*.txt are EMPTY (0 bytes), because the server log wraps the line between 'are not' and 'Secure', so grep 'are not Secure' matched nothing. My excerpt is in verify/warning-spoof-verify.txt.\n\nScope note: this is not specific to the TLS proxy. Any client can do it on any deployment, because the decision ignores the request scheme and the trusted X-Forwarded-Proto. There is no privilege gain (the client uses only its own session). The logged value is repr-quoted and clipped to 200 characters, so there is no log-line injection.",
+            "root_cause_guess": "reflex/session_middleware.py:218 @v0.12.0a2: http_page = origin.startswith('http://') uses only the Origin header, not scope scheme or the trusted X-Forwarded-Proto. The warning at lines 224-231 is gated by a per-instance self._warned flag that any request can set."
+          }
+        ],
+        "fixed_checks": [
+          {
+            "id": "FINDING-008",
+            "verdict": "fix-incomplete",
+            "notes": "The positive control reproduces. On a1 dev (f008_curl.sh), webhook thread default and the executor, thread and call_soon_threadsafe_from_thread variants all return ok:true with no cookie, and a1's worker_script runs 'none: OK' and 'other: OK'.\n\nOn a2 with CPython 3.12 the fix holds as claimed:\n- Dev: all of those raise the new 'No session authorizes this client token: ...' error.\n- SYSTEM, the owner session, lifespan direct/create_task/to_thread, pool pass=session|system, and create_task/to_thread/thread_ctxcopy with the cookie all still work.\n- Chromium background handlers: bg_exec ok, bg_exec_inner raises, bg_exec_inner_session ok.\n- #8156 worker process: none raises, system OK, owner OK, other raises.\n\nBypass found: Python 3.14 thread context inheritance. I ran the same sessapp under $SB2/envs/py314t (reflex 0.12.0a2, CPython 3.14.6 free-threading, where sys.flags.thread_inherit_context=1 is the default) in prod. Dev does not start on 3.14t: granian raises ConfigurationError: reload.\n- After session A's request spawned the default-executor thread, a request with NO cookie whose executor code calls app.modify_state for A's token returns ok:true. A request with session B's cookie for A's token also returns ok:true, so B writes A's state. The direct request with B's cookie gets 403.\n- On a fresh server where a lifespan asyncio.to_thread was the first default-executor use, an unauthenticated request's executor code can modify ANY client token, because the thread inherited SYSTEM. The direct request gets 403.\n- Control on the same env with PYTHON_THREAD_INHERIT_CONTEXT=0: every executor case raises.\n- GIL CPython 3.14.6 ($SB2/envs/py3.14) with PYTHON_THREAD_INHERIT_CONTEXT=1 reproduces the same bypass.\n\nCause: loop.run_in_executor reuses pool threads without copying context. Under thread_inherit_context, each thread keeps the contextvars of the task that started it, so the lifespan SYSTEM context (reflex_base/event/processor/event_processor.py:430, EventContext.set(system_root_context)) or a request's session context (reflex/session_middleware.py:250) leaks into later, unrelated executor work. #8141's 'code outside any request or event has no session' only holds when threads start with an empty context.\n\nThis is not a regression against a1, which ran all such code as SYSTEM on every interpreter. On default GIL builds (3.11-3.14) the fix holds in dev and prod. Evidence: verify/f008-a{1,2}-dev-verify.txt, verify/bg-a2-dev-verify.txt, verify/worker-8156-verify.txt, verify/f008-py314t-prod-bypass*.txt, verify/f008-py314t-prod-control-inherit0.txt, verify/f008-py314gil-inherit1.txt. Not covered: Redis and multiple workers on 3.14t (the mechanism is per thread)."
+          }
+        ]
+      }
+    },
+    {
+      "cluster": "downstream_a2",
+      "summary": "rxe 0.9.15 fixes all three downstream failures a1 found on reflex 0.12. The controls (a1 + rxe 0.9.14) still reproduce each one; a2 + rxe 0.9.15 passes in dev, prod and an exported frontend on another origin. The three are FINDING-001 (ModelWrapper/SSRM 403), FINDING-003 (Add dialog drops bools) and the MCP upload \"State is read-only\" error (memory, disk and Redis; anonymous and OAuth). The gaps are filled. API tokens and MCP grants issued on 0.11.0 + rxe 0.9.14 stop working after the upgrade with a clean 401 or invalid_grant, and new ones work. The shipped rxe v0.9.15 demos, the vauth OIDC fixture, xy 0.0.10 (dev and prod; the 0.0.8 control fails) and reflex-workflow 0.2.0 + reflex-otel 0.2.1 all work on a2. No new issue. reflex-otel 0.2.1 does not contain the log bridge yet.",
+      "tests": [
+        {
+          "name": "FINDING-001 control dev (a1 + rxe 0.9.14)",
+          "status": "pass",
+          "details": "Positive control reproduces. $SB/envs/enterprise-demo-new, entgrid dev 3600/8600: /model 0 rows, /ssrm 0 rows. Every GET :8600/abstract-wrapper-data returns 403 {\"detail\":\"The session does not authorize this client token.\"} (out/entgrid-ctrl-a1-dev.json)."
+        },
+        {
+          "name": "FINDING-001 control: exported frontend on another origin (inferred in a1)",
+          "status": "pass",
+          "details": "Confirmed for the first time. `reflex export --frontend-only` (API_URL :8602) served on :3602, backend-only prod on :8602 with REFLEX_DEPLOY_URL: /model and /ssrm 0 rows, data route 403 (out/entgrid-ctrl-a1-export-xorigin.json)."
+        },
+        {
+          "name": "entgrid on a2 + rxe 0.9.15: dev, prod single port, export cross-origin",
+          "status": "pass",
+          "details": "7/7 each: 20 rows on /model and /ssrm, data route 200, websocket bump, bg ticker, State column_defs on direct load and reload. probe_credentials: a replay with same-origin still gets 403 (reflex unchanged); rxe utils.fetch now defaults to credentials 'include'."
+        },
+        {
+          "name": "FINDING-003 add dialog bools on a2 (dev, prod, export)",
+          "status": "pass",
+          "details": "Ticked gives owes_me=1 and unticked gives 0 in all three modes (drive_add2.py tick|untick). The control stores 0. The compile warning \"form control with id 'owes_me' has no name\" is gone."
+        },
+        {
+          "name": "drive_edit inline cell edit via queueEvents value_setter (never run in a1)",
+          "status": "pass",
+          "details": "age 77 persisted to sqlite on a2 in dev, prod (fresh db) and export (age reset to 20 first); no console errors."
+        },
+        {
+          "name": "export without REFLEX_DEPLOY_URL",
+          "status": "anomaly",
+          "details": "Every websocket gets 403. The backend logs a one-time warning naming REFLEX_DEPLOY_URL and cors_allowed_origins. The browser shows only 'WebSocket ... Unexpected response code: 403' and no UI hint. By design."
+        },
+        {
+          "name": "rxe MCP control (a1 + rxe 0.9.14, memory)",
+          "status": "pass",
+          "details": "Positive control reproduces. queue_event on the upload handler returns is_error 'State is read-only outside of the event that holds its lock. Use `async with self` to modify state.', both anonymous and OAuth (alice)."
+        },
+        {
+          "name": "rxe MCP anonymous on a2 (memory, disk, Redis)",
+          "status": "pass",
+          "details": "Token grant 200; tools search_events, queue_event, get_pending_updates. State reads work (count, computed doubled), and so do writes (bump, multi_yield, background task). The upload tool returns upload_required, the out-of-band POST returns 200 with uploaded ['a.txt:5','b.bin:1234'], and a reused ticket gets 401. 40 parallel bumps from 2 sessions give 40 with 0 errors; the second token is isolated; root state is redacted."
+        },
+        {
+          "name": "rxe MCP OAuth on a2 (memory, Redis) + REST Event Handler API",
+          "status": "pass",
+          "details": "oidc-provider-mock 8638 run from prev-ent. Dynamic client registration 201, PKCE exchange 200 with scope 'items:write profile:read'. whoami gives who-alice, scoped_write and the private resource work, the upload tool and POST return 200. REST POST /_reflex/event/<state>/bump and /whoami return 200, retrieve_state 200 with the signed-in state. No 'could not re-validate' warning."
+        },
+        {
+          "name": "retrieve_state preflight 503 / stale-claim path end to end",
+          "status": "anomaly",
+          "details": "Could not force it. With the IdP stopped, retrieve_state and whoami still return 200 (cached userinfo, consistent with registry ENT-36). With MOCK_OIDC_MAX_AGE=15 the consent page bounces back to 'Sign in' right after the IdP login (shots/a2-m15-consent.png), probably rxe's expiry leeway. Not investigated (timebox)."
+        },
+        {
+          "name": "fastmcp traceback on anonymous protected-resource read",
+          "status": "anomaly",
+          "details": "A full rich traceback is logged at ERROR for an expected auth denial on the private_summary resource. 2 per run, identical on the a1 control. Benign but noisy."
+        },
+        {
+          "name": "tokens across the upgrade 0.11.0+rxe 0.9.14 -> a2+rxe 0.9.15 (same app dir and Redis)",
+          "status": "pass",
+          "details": "The old anonymous REST token gets 401 WWW-Authenticate 'Bearer error=\"invalid_token\"' with a body pointing to POST /_reflex/auth/token. The old MCP token gets 401 with resource_metadata. The old OAuth access token gets 401; its refresh token gets 400 invalid_grant 'the session behind this grant has expired; re-run the authorization flow'. A new grant, a new MCP token and a re-run of the OAuth flow all work. No 500 or traceback. Matches the guide claim."
+        },
+        {
+          "name": "rxe v0.9.15 demos dev on a2 (dnd, flow, mantine, map, highcharts, tickets)",
+          "status": "pass",
+          "details": "dnd 27/0, flow 22/0, mantine 23/0, map 4/0, highcharts 13/0, tickets 18/0. map's 54 failed requests are all OSM tiles blocked by the sandbox proxy; highcharts' 5 warnings are its accessibility notice; tickets' 3 tracebacks come from the bad-argument probes (ENT-15). The oidc demo pins reflex 0.8.14.post1 and was not run."
+        },
+        {
+          "name": "AG Grid demo dev on a2 vs 0.11.0",
+          "status": "pass",
+          "details": "smoke 20/20, coldefs 7/7, features 46/47 (clipboard driver assumption), model 24/29 (ENT-32: filter blank rows; datetime add-dialog TypeError, 2 tracebacks). The 0.11.0 + rxe 0.9.15 run is identical and matches the fixture's recorded baseline."
+        },
+        {
+          "name": "vauth OIDC fixture on a2 + rxe 0.9.15 (dev + Redis)",
+          "status": "pass",
+          "details": "login_probe: login, alice, protected add 1, reload keeps alice, logout through end_session, cookies/sync 200; no _oidc_* cookies left. vdrv xtab: tab1 logged out 2/2, accepted after logout 0/2. vdrv away: 2/2. 0 tracebacks. The mock IdP is RS256 only, so the ML-DSA path is not exercised."
+        },
+        {
+          "name": "xy 0.0.8 control on a2",
+          "status": "pass",
+          "details": "Positive control reproduces: 8/8 FAIL, no canvases, state never updates; server ValueError 'cannot build a valid xyd1 token' (and xyv1) in hydrate_and_load; browser console silent."
+        },
+        {
+          "name": "xy 0.0.10 on a2 dev and prod, and on 0.11.0 dev",
+          "status": "pass",
+          "details": "8/8 each: the @rxy.data scatter and the @rxy.figure line render and re-render after an event (element screenshot hashes differ), hover row reaches state, navigation away and back, reload keeps state. Only SwiftShader ReadPixels warnings."
+        },
+        {
+          "name": "xy[reflex] dependency floor",
+          "status": "anomaly",
+          "details": "xy declares reflex>=0.9.6 with no upper bound, so `pip install -U reflex` on an xy 0.0.8 app resolves and then silently drops every state chart (server-side error only). An xy packaging concern, not reflex."
+        },
+        {
+          "name": "reflex-workflow 0.2.0 + reflex-otel 0.2.1 resolution with reflex 0.12.0a2",
+          "status": "pass",
+          "details": "uv and pip both resolve to reflex 0.12.0a2, reflex-base 0.12.0a2, otel 1.46.1, SQLAlchemy 2.1.10. The floors (workflow: none; otel: reflex-base>=0.10.0) admit a2 and 0.12.0 final."
+        },
+        {
+          "name": "minimal workflow + reflex-otel console traces",
+          "status": "pass",
+          "details": "Postgres 16 on 8635. Expense workflow submit -> wake_in(1s) -> approve: row ('approved:42', None, 0, None). Console spans expense_qa.submit and expense_qa.approve report reflex.workflow.outcome ok."
+        },
+        {
+          "name": "otel log bridge with published reflex-otel 0.2.1",
+          "status": "anomaly",
+          "details": "The log bridge is an unreleased news fragment at v0.12.0a2 (packages/reflex-otel/news/+reflex-logger-otlp-bridge.feature.md); with OTEL_LOGS_EXPORTER=console, 0.2.1 exports no log records. reflex-base a2 otel.flush() runs cleanly. #8160's user-visible half waits for the next reflex-otel release."
+        }
+      ],
+      "issues": [],
+      "reverified": [
+        {
+          "id": "FINDING-001",
+          "result": "fixed",
+          "control": "$SB/envs/enterprise-demo-new (reflex 0.12.0a1 + rxe 0.9.14): still reproduces. Dev 3600/8600 shows 0 rows with data route 403; an exported frontend on 3602 with the backend on 8602 also shows 0 rows with 403.",
+          "evidence": "a2 + rxe 0.9.15 ($SB2/envs/downstream_a2-entdemo-new) shows 20 rows on /model and /ssrm with data route 200 in dev, in prod single port 3601, and in the cross-origin export (3602 -> 8602, with REFLEX_DEPLOY_URL). rxe now fetches with credentials 'include'. Evidence: out/entgrid-{ctrl-a1-dev,a2-dev,a2-prod,a2-export-xorigin,ctrl-a1-export-xorigin}.json."
+        },
+        {
+          "id": "FINDING-003",
+          "result": "fixed",
+          "control": "$SB/envs/enterprise-demo-new: still reproduces; a ticked owes_me is stored as 0.",
+          "evidence": "a2 + rxe 0.9.15 stores ticked as 1 and unticked as 0 in dev, prod and export (drivers/drive_add2.py). The compile warning about owes_me having no name is gone."
+        },
+        {
+          "id": "rxe-MCP-320",
+          "result": "fixed",
+          "control": "$SB/envs/new-ent (a1 + rxe 0.9.14), memory state manager: still reproduces. queue_event on the upload handler returns 'State is read-only outside of the event that holds its lock', for both anonymous and OAuth sessions.",
+          "evidence": "a2 + rxe 0.9.15 ($SB2/envs/new-ent) returns upload_required, and the out-of-band POST returns 200 with the files recorded, on memory, disk and Redis (anonymous) and on memory and Redis (OAuth). REST event and retrieve_state return 200 with an OAuth bearer. Evidence: out/mcp-anon-*.json, out/mcp-oauth-a2-*-flow.json."
+        }
+      ],
+      "artifacts_dir": "/home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/downstream_a2/",
+      "not_covered": "I could not reach the retrieve_state 503 / stale-claim preflight path end to end. Stopping the IdP does nothing because of the cached userinfo (ENT-36), and a 15 s IdP token lifetime bounces the consent page back to Sign in; only rxe's unit test covers it. ML-DSA-65 id tokens (rxe #319) were not exercised because the mock IdP signs RS256 only. Not run: demos in prod, OIDC prod and stale matrix, the entauth explorer suite and the oidc demo (pinned to reflex 0.8.14.post1). reflex-workflow ran only as a standalone script, not inside a running Reflex app, and the pip-resolved workflow venv was not executed. The otel log bridge cannot be tested until reflex-otel ships it. Only Chromium was available: a WebKit/Safari run would add its handling of credentials 'include' with the SameSite=None/Partitioned session cookie on the cross-origin grid fetch and MCP consent pages; Firefox would add its partitioned-cookie behaviour.",
+      "verification": {
+        "verdicts": [],
+        "fixed_checks": [
+          {
+            "id": "FINDING-001",
+            "verdict": "fix-incomplete",
+            "notes": "The a1 repro is fixed, but one narrow case still fails. The positive control still fails: $SB/envs/enterprise-demo-new (a1 + rxe 0.9.14), dev on localhost 3980/8980, gives /model 0 rows and /ssrm 0 rows, with 3x 403 'The session does not authorize this client token.'.\n\nWhere a2 + rxe 0.9.15 ($SB2/envs/downstream_a2-entdemo-new) shows 20/20 rows with data route 200:\n- dev, page loaded from localhost, from 127.0.0.1, and from the LAN IP 192.0.2.2. The LAN case works because the cross-origin fetch carries Origin, so #8132's plain Lax cookie is read.\n- prod single port with Redis and 4 granian workers, from localhost.\n- prod on disk with 1 worker, from localhost.\n- the cross-origin export: I did not re-run it. The reporter's evidence shows 200 on a2 and 403 on the control.\n\nEnforcement is unchanged; the fix is client-side only. A raw httpx replay of the grid request gives: no cookie 403, another session's cookies 403, own cookies 200.\n\nWhat still fails, with the same symptom: prod single port (same origin) opened over plain HTTP from a non-loopback host (http://192.0.2.2:3982 with Redis/4 workers, and :3983 on disk/1 worker). /model and /ssrm show 0 rows and every data request returns 403. The rest of the app works there on a2: websocket events and the add dialog run on the plain cookie.\n\nMechanism: the browser's same-origin GET /abstract-wrapper-data sends the plain reflex_session_<h> cookie but no Origin header (req-headers-a2-prod-redis-lan.json). reflex/session_middleware.py:218 sets `http_page = origin.startswith(\"http://\")`, so it ignores the plain cookie. rxe's data route (reflex_enterprise/components/ag_grid/wrapper.py:157, `app.modify_state(BaseStateToken(ident=<header token>))`) then has no session and returns 403. The same raw request with `Origin: http://192.0.2.2:3982` added returns 200 with rows.\n\nReflex documents this rule in docs/api-routes/sessions.md: it reads the plain cookie only on requests with an http:// Origin, which covers cross-origin or non-GET fetches. Reflex behaves as documented, but the rxe grid's same-origin GET is exactly the excluded case.\n\nBaselines in the same shape:\n- 0.11.0 + rxe 0.9.15 from the LAN host: 20 rows. Regression vs 0.11.0: yes.\n- a1 + rxe 0.9.14 from the LAN host: 0 rows and no cookie at all (FINDING-002). Not a regression vs a1.\n\nInferred but not run (no WebKit here): Safari on http://localhost in prod single port keeps only the plain cookie, so the grid should be empty there too.\n\nSeverity: low-medium. The docs tell users to serve over HTTPS, but this plain-HTTP intranet shape is the one #8132 was added to support, and the grid fails silently.\n\nFix options: rxe sends the data request as a non-GET so it carries Origin, or reflex accepts the plain cookie on a same-origin plain-HTTP request that has no Origin.\n\nEvidence: downstream_a2/verify/out/entgrid-v-a2-prod-{redis,disk}-192.0.2.2.json, probe-raw-a2-prod-redis-lan.json, req-headers-a2-prod-redis-lan.json, entgrid-v-prev-prod-192.0.2.2.json, entgrid-v-ctrl-a1-{dev,prod-192.0.2.2}.json."
+          },
+          {
+            "id": "FINDING-003",
+            "verdict": "fix-holds",
+            "notes": "The control still fails. On a1 + rxe 0.9.14 dev, drive_add2 tick stores owes_me=0 even though the checkbox shows aria-checked=true. The log has the 'form control with id owes_me has no `name`' compile warning twice.\n\nOn a2 + rxe 0.9.15, every check passed:\n- dev: /model tick stores 1 and untick stores 0. /ssrm (ModelWrapperSSRM shares the add dialog) tick stores 1.\n- extra Flag model (active: bool = True, maybe: bool | None = None): both ticked stores 1,1. None ticked stores 0,0, so a default-True column is stored False when left unticked. Only maybe ticked stores 0,1.\n- prod single port with Redis and 4 workers: tick 1, untick 0, /ssrm 1, /flags maybe-only 0,1. Adding from the LAN host http://192.0.2.2:3982 also stores 1.\n- No 'has no name' warning and 0 tracebacks in the a2 logs.\n\nThe behaviour matches the fix in rxe v0.9.15 wrapper.py:387-393 (checkbox now has name=field; 'on' maps to True and absent to False). One minor point: an unticked Optional[bool] stores False, not None. That follows from a form checkbox submitting nothing when unticked, and I do not count it as a defect.\n\nI did not re-run export mode; the reporter's drive_add2 export evidence is the only coverage there. Baseline 0.11.0 + rxe 0.9.15 prod from the LAN host: tick stores 1.\n\nEvidence: downstream_a2/verify/logs/add-a2-dev.txt, add-a2-prod-redis.txt, ctrl-dev-noname-warning.txt, and drivers/drive_add3.py."
+          }
+        ]
+      }
+    },
+    {
+      "cluster": "findings_a2",
+      "summary": "I ran each assigned a1 finding on its positive control first, then on 0.12.0a2. FINDING-016 is fixed: in a pip -U graph built fresh on a2, the whole train resolves, the rx.toast.dismiss injection no longer runs, the TypedDict form compiles, and the false 'has no name' form-field warning is gone. The a1 graph still reproduces all three. The other findings (004, 006, 010-015, 017-019) give output identical to a1, and a2 adds no warning for the load_dotenv case. #8030 works as described: compile and export succeed and produce the same output as a1 apart from version strings. Exit time drops (a 600-page compile takes 13.3 s on a2 against 21.5 s on a1), peak RSS is unchanged, dev hot-reload memory stays flat, and a bad page still exits rc=1 cleanly. For logging, the terminal and --json behave correctly. One new low issue (L-1): a DEBUG handler that a user attaches to the 'reflex' logger in rxconfig.py lowers the whole logger to DEBUG on a2, so the user's other handlers on that logger that have no level of their own receive DEBUG records too.",
+      "tests": [
+        {
+          "name": "FINDING-016 re-verification in a fresh pip -U a2 graph",
+          "status": "pass",
+          "details": "$SB2/envs/findings_a2-pipU: 0.11.0 then pip install -U reflex[db]==0.12.0a2 resolves the whole train (radix/core 0.12.0a1, sonner 0.10.1a1). graphapp QA_GRAPH_TYPED=1 compiles rc 0 (control upgrade-pipgraph rc 1, EventHandlerValueError). bmapp prints no 'has no name' warning (the control prints it). toastapp: injected_script_ran=False (control True)."
+        },
+        {
+          "name": "#8030 compile timing and RSS, 160 and 600 pages, a2 vs a1",
+          "status": "pass",
+          "details": "Generated app with per-page State, computed var, foreach, cond, @rx.memo, ComponentState and dynamic routes (gc/gen_bigapp.py). 160 pages warm: a2 3.50 s wall (3.16 s compile) vs a1 5.43 s (3.56 s). 600 pages: a2 13.34 s (12.99 s) vs a1 21.52 s (15.76 s). Peak RSS identical (127/127 MB, 311/310 MB). a1 spends about 2-6 s after 'compiled successfully' collecting at exit."
+        },
+        {
+          "name": "#8030 compile/export output identity a2 vs a1",
+          "status": "pass",
+          "details": "The compiled .web/app trees are identical (162 routes). frontend.zip has 926 files on both sides; after stripping vite hashes, only reflex-env (REFLEX_VERSION) and the manifest version hash differ. In backend.zip only requirements.txt differs."
+        },
+        {
+          "name": "#8030 compile/export with a broken component",
+          "status": "pass",
+          "details": "rx.foreach over an int: reflex compile gives rc=1 with the same 51-line ForeachVarError output, 'Happened while evaluating page broken', on a2, a1 and 0.11.0. reflex export gives rc=1 on a2 and writes no zip."
+        },
+        {
+          "name": "#8030 dev hot-reload loop x5 (160 pages)",
+          "status": "pass",
+          "details": "I appended to bigapp.py 5 times; each time a new worker pid appeared and /p5 and /p7 rendered. The /gcinfo page showed the worker at 143 MB flat for rounds 1-5 and gc thresholds restored to [700,10,10]. Process-group total 773->574-579 MB, no growth. The a1 run has the same shape."
+        },
+        {
+          "name": "backend worker gc freeze count",
+          "status": "anomaly",
+          "details": "gc.get_freeze_count() is about 84k in the dev worker on both a1 and a2. This is the intended pre-fork gc.freeze (reflex/utils/exec.py:1131, present in 0.11 too), not #8030. Benign."
+        },
+        {
+          "name": "logging: terminal at --loglevel warning/info/debug",
+          "status": "pass",
+          "details": "No records below the CLI level reach the terminal, on a2, a1 and 0.11.0. Debug adds about 46 'Debug:' lines (0.11: 45)."
+        },
+        {
+          "name": "logging: --json keys for reflex vs granian loggers",
+          "status": "pass",
+          "details": "All lines are valid JSON. On a2, reflex.userplugin records carry the extras order_id and obj; obj, a non-JSON object, is rendered through str. Spoofed level/logger/timestamp/pid extras lose to the canonical keys. _granian and _granian.serve lines carry canonical keys only. a1 and 0.11 lines carry canonical keys only."
+        },
+        {
+          "name": "logging: --json --loglevel warning prints info banner lines",
+          "status": "anomaly",
+          "details": "Two 'level: info' lines (App running at / Backend running at, from reflex.console) appear at --loglevel warning on a2, a1 and 0.11.0. Pre-existing, benign."
+        },
+        {
+          "name": "logging: user myapp logger and root basicConfig",
+          "status": "pass",
+          "details": "myapp.log 6 lines (including DEBUG) and root.log 11 lines, identical on all versions in every mode. No duplicates, and no reflex records leak into root."
+        },
+        {
+          "name": "logging: user handler on 'reflex' attached in the app module",
+          "status": "pass",
+          "details": "Whether the handler's level is NOTSET or DEBUG, it receives only records at the CLI level and above (3 lines at info, 2 at warning) on a2, a1 and 0.11.0."
+        },
+        {
+          "name": "logging: user DEBUG handler on 'reflex' attached in rxconfig.py",
+          "status": "fail",
+          "details": "On a2 the worker's reflex logger becomes DEBUG. The DEBUG handler receives 102 DEBUG lines, and the app module's NOTSET handler receives 52 DEBUG lines. a1 and 0.11 keep INFO and log no DEBUG lines. See issue L-1."
+        },
+        {
+          "name": "blocking-detector stack sample",
+          "status": "anomaly",
+          "details": "On a2 the 'blocking the event loop' stack sample in the denv run ends inside the detector's own GC callback (reflex_base/event/processor/blocking.py:142 _time_collection). blocking.py is unchanged since a1, so this is a sampling artifact."
+        },
+        {
+          "name": "reflex compile on an uninitialized app",
+          "status": "anomaly",
+          "details": "The SitemapPlugin 'enabled by default' warning is printed twice, once before init and once after. The same happens on a1. Cosmetic."
+        }
+      ],
+      "issues": [
+        {
+          "title": "A DEBUG-level handler on the 'reflex' logger attached in rxconfig.py lowers the reflex logger to DEBUG for the whole process; the user's other handlers on it that have no level of their own then receive DEBUG records",
+          "severity": "low",
+          "regression": "yes",
+          "since": "a2",
+          "repro": "SB=/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa; SB2=$SB/a2; W=$SB2/apps/findings_a2; DEST=/home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/findings_a2. Rebuild W from DEST with `mkdir -p $W && cp -r $DEST/* $W/`. Then for each v in new, ctrl-0.12.0a1 and prev run `LOGAPP_SRC=logapp_rxcfg bash $W/log/run_log.sh <v> rxcfg-info NOTSET -- --loglevel info`. The script starts dev on FE 3226 / BE 8226, has Chromium click #emit, stops the server, and prints a summary. Where the handlers are: $W/log/logapp_rxcfg/rxconfig.py adds FileHandler(level=DEBUG) to logging.getLogger('reflex'), writing user_reflex_cfg.log. logapp.py adds a FileHandler with no level to the same logger, writing user_reflex.log. The app logs reflex.userplugin debug/info/warning/error. Output goes to $W/log/out/<v>/rxcfg-info/.",
+          "evidence": "a2: the page reports `reflex=DEBUG eff=DEBUG handlers=[('RichConsoleHandler','INFO'),('FileHandler','DEBUG'),('FileHandler','NOTSET')]`. user_reflex_cfg.log has 149 lines (95 reflex DEBUG + 7 reflex_base DEBUG). The app's NOTSET user_reflex.log has 90 lines, 52 of them DEBUG, including RXPLUG-DEBUG. The terminal is unchanged. a1: reflex=INFO, 7 and 3 lines, no DEBUG. 0.11.0: reflex=INFO, 6 and 3 lines, no DEBUG. The same DEBUG handler attached in the app module gets only INFO+ on all three versions, because the min() in reflex_base/utils/log.py runs before the app module is imported. Cause: #8115 sets _REFLEX_LOGGER.setLevel(min(cli_level, *(h.level for h in handlers if h.level > NOTSET))). The changelog describes this only for a handler with a lower level of its own, such as the otel bridge. It does not mention the side effect on NOTSET handlers, or that where a handler is attached decides whether it takes effect. Files: DEST/log/out/{new,ctrl-0.12.0a1,prev}/rxcfg-info/{drive.txt,user_reflex.log,user_reflex_cfg.log,terminal.log}, NOTES.md 'Logging' section."
+        }
+      ],
+      "reverified": [
+        {
+          "id": "FINDING-004",
+          "result": "still-broken",
+          "control": "$SB/envs/dotenv-new (a1 + python-dotenv), dev 3221/8221: reproduced",
+          "evidence": "a1 and a2 ($SB2/envs/findings_a2-dotenv-new) give identical results: env_REFLEX_DB_URL/REDIS_URL set, cfg_db_url=null, cfg_redis_url=null, 'ValueError: No database url configured', StateManagerDisk. The normalized server-log diff shows no new warning on a2. 0.11.0 (dotenv-prev): config values used, db ok, StateManagerRedis. Intended (#7144); a2 added no warning."
+        },
+        {
+          "name_note": "",
+          "id": "FINDING-006",
+          "result": "still-broken",
+          "control": "ctrl-0.12.0a1 dev 3222/8222: reproduced (54/172 names)",
+          "evidence": "a2 t4_scope: 'defined: 54 of 172', JSON byte-identical to a1. On /mini, env/Cookies/io/useEffect give '[log] _call_script ReferenceError', event.name returns undefined, and event is a PointerEvent. 0.11.0: 125/172, event.name='_call_script'. Docs at v0.12.0a2 still have only the reflex-base CHANGELOG Performance line (#7870)."
+        },
+        {
+          "id": "FINDING-010",
+          "result": "still-broken",
+          "control": "ctrl-0.12.0a1: reproduced",
+          "evidence": "p_mixins2.py on a2: first line 'console.warn has been deprecated in version 0.9.9. use logger.warning(msg) ... (a2/apps/findings_a2/probes/p_mixins2.py:72)' and then the type-mismatch warning, identical to a1. 0.11.0 prints no warning."
+        },
+        {
+          "id": "FINDING-011",
+          "result": "still-broken",
+          "control": "ctrl-0.12.0a1 prod+Redis (3223, Redis 8239, 2 workers): reproduced",
+          "evidence": "a2 verify_hint: 'V0 rx.get_state is self.get_state -> False'. 'VA hint `async with self` then write rx.get_state(own token) result: ImmutableStateError: Other is read-only outside of the event that holds its lock. Use `async with self` to modify state.' `async with s` works. The arrays are identical to a1."
+        },
+        {
+          "id": "FINDING-012",
+          "result": "still-broken",
+          "control": "ctrl-0.12.0a1: reproduced",
+          "evidence": "probe_static.py on a2: 'BaseVarShadowsInheritedVarError has been deprecated in version 0.11.0. Nothing raises it...', identical to a1."
+        },
+        {
+          "id": "FINDING-013",
+          "result": "still-broken",
+          "control": "ctrl-0.12.0a1 dev 3224/8224: reproduced",
+          "evidence": "fxnoid on a2: the name-only and id==name file inputs deliver <bytes len=1000>. The 3 MB submit never reaches the handler (count stays 2), and the websocket closes and reopens at 30.1 s with nothing in the console or the debug log. Identical to a1 (pre-existing on 0.11 per the a1 verification)."
+        },
+        {
+          "id": "FINDING-014",
+          "result": "still-broken",
+          "control": "ctrl-0.12.0a1 dev 3224/8224: reproduced",
+          "evidence": "empty_filename_variants on a2: httpx ('', b'hello') gives 500, raw filename=\"\" gives 200, raw part without filename gives 500, filename=x.txt gives 200. Log: 'UploadValueError: Uploaded file is not an UploadFile.hello'. Identical to a1."
+        },
+        {
+          "id": "FINDING-015",
+          "result": "still-broken",
+          "control": "ctrl-0.12.0a1 prod --backend-only 8225: reproduced",
+          "evidence": "a2: WRAP_MODE=wrap POST /_upload gives 404 and no upload_is_used marker. WRAP_MODE=memo gives 400 and writes .web/backend/upload_is_used. Identical to a1."
+        },
+        {
+          "id": "FINDING-016",
+          "result": "fixed",
+          "control": "$SB/envs/upgrade-pipgraph (a1 pip graph: radix 0.11.0, sonner 0.10.0): reproduced (graphapp rc=1, bmapp warning, injected_script_ran=True)",
+          "evidence": "Fresh $SB2/envs/findings_a2-pipU (0.11.0 then pip install -U reflex[db]==0.12.0a2) resolves radix/core 0.12.0a1 and sonner 0.10.1a1. graphapp QA_GRAPH_TYPED=1 compiles rc=0. bmapp prints no 'has no `name`' warning. toast: injected_script_ran=False, plain_id_dismissed=True."
+        },
+        {
+          "id": "FINDING-017",
+          "result": "still-broken",
+          "control": "mig_upgrade.sh prev ctrl-0.12.0a1: reproduced (rc=1)",
+          "evidence": "mig_upgrade.sh prev new (a2): makemigrations v2 rc=1 with 'CompileError: No literal value renderer is available for literal value \"<Status.B: 'b'>\" with datatype NULL'; env.py sha f501293b54cdc3d2 is unchanged. 'new new' gives rc=0 with server_default 'B'."
+        },
+        {
+          "id": "FINDING-018",
+          "result": "still-broken",
+          "control": "ctrl-0.12.0a1: reproduced",
+          "evidence": "cvapp compile on a2 gives rc=1 with AttributeError 'NoneType' object has no attribute 'upper' (cvapp.py:16). With initial_value=\"\" it gives rc=1 with IndexError at first_post. The output is identical to a1 apart from reflex.py/app.py line numbers. 0.11.0: rc=0."
+        },
+        {
+          "id": "FINDING-019",
+          "result": "still-broken",
+          "control": "none needed: reflex-components-core was not re-released (PyPI newest is still 0.12.0a1, uploaded 2026-12-04)",
+          "evidence": "A fresh sdist build with an isolated UV_CACHE_DIR (hatch-reflex-pyi 0.10.0, reflex-base 0.12.0a2 in the target env) gives 35 .pyi files; core/upload.pyi is missing. The published wheel has 36."
+        }
+      ],
+      "artifacts_dir": "/home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/findings_a2/",
+      "not_covered": "CPython 3.14.0-3.14.4, the _INCREMENTAL_GC branch of #8030: only 3.14.6 is installed. #8160: the reflex-otel log-handler flush with a real OTLP exporter belongs to downstream_a2. Logging in prod / multi-worker --json. FINDING-004 in prod (a1 showed dev and prod identical; config loading is unchanged since a1). FINDING-006 and 013 in prod. Only Chromium is available: a WebKit/Firefox run would add Safari's handling of named file inputs and websocket close/reopen for 013, and its call_script event semantics for 006. Timings are single runs on a shared 4-CPU box (noise about ±0.5 s), measured with a stdlib wrapper (gc/timev.py) because /usr/bin/time is not installed.",
+      "verification": {
+        "verdicts": [
+          {
+            "index": 0,
+            "title": "A DEBUG-level handler on the 'reflex' logger attached in rxconfig.py lowers the reflex logger to DEBUG for the whole process, so the user's handlers on it that set no level receive DEBUG records",
+            "verdict": "reclassified",
+            "regression": "new-feature",
+            "severity": "low",
+            "notes": "Reproduced exactly, in dev and prod. a2 dev: the worker reports reflex=DEBUG; user_reflex_cfg.log has 149 lines (95 reflex DEBUG + 7 reflex_base DEBUG); the NOTSET user_reflex.log has 90 lines, 52 of them DEBUG. a2 prod: reflex=DEBUG, NOTSET log 99 lines (55 DEBUG). a1: reflex=INFO, 7/3 lines. 0.11.0: reflex=INFO, 6/3 lines. The terminal is unchanged on all three. I reclassify it from a regression to a documentation gap, for three reasons. (1) It is the documented #8115 behavior. The a2 reflex-base changelog says the reflex logger 'passes the lowest level any of its handlers sets'. docs/api-reference/observability.md@v0.12.0a2 says 'the CLI lowers the `reflex` logger to whichever of the two levels is lower'. A handler with no level receiving whatever its logger passes is standard stdlib semantics. (2) The NOTSET side effect predates a2. On 0.11.0 with REFLEX_ENABLE_FULL_LOGGING=true, the worker reports reflex=DEBUG and the user's NOTSET handler on reflex gets 98 lines (52 reflex DEBUG + 6 reflex_base DEBUG) at --loglevel info. a2 adds a second trigger: a leveled handler that is present when configure() runs. (3) The attach-timing part is confirmed: a DEBUG handler attached in the app module leaves a2 at reflex=INFO and gets only 3 INFO+ lines. The shipped otel bridge does not depend on that timing, because reflex_otel/instrumentor.py:287-288 (v0.12.0a2 tree; not in reflex-otel 0.2.1 on PyPI) lowers the logger itself when it attaches. What remains is changelog wording. 'A handler attached with a lower level of its own ... receives records the terminal does not print' holds only for a handler attached before logging is configured (rxconfig.py) or one that lowers the logger itself. The changelog also does not mention that the lowered level reaches the logger's handlers that set no level. Not release-blocking. Evidence: findings_a2/verify/log/{verify_summary.txt,out/*}.",
+            "root_cause_guess": "packages/reflex-base/src/reflex_base/utils/log.py:752-757 (v0.12.0a2): configure() sets _REFLEX_LOGGER to min(cli_level, levels of the handlers that set one), computed once. ensure_configured() (log.py:763-782, called from reflex_base/config.py:482 when the worker loads rxconfig) re-runs it only when the json, full-logging or sink state changes, so a handler added later (in the app module) never lowers the logger. The same effect on NOTSET handlers existed in 0.11.0 log.py:668-669 under REFLEX_ENABLE_FULL_LOGGING."
+          }
+        ],
+        "fixed_checks": [
+          {
+            "id": "FINDING-016",
+            "verdict": "fix-holds",
+            "notes": "Positive control, run by me on $SB/envs/upgrade-pipgraph (a1 graph: radix 0.11.0, sonner 0.10.0). graphapp QA_GRAPH_TYPED=1 reflex compile: rc=1, EventHandlerValueError form field mismatch S.submit_b. bmapp compile: 1 'has no `name`' warning. toastapp dev: injected_script_ran=True. a2, on my own fresh venv $SB2/envs/verify_findings_a2-pipU (pip install reflex[db]==0.11.0, then pip install -U reflex[db]==0.12.0a2, then pip install plotly): it resolves the whole train (base 0.12.0a2, core/radix 0.12.0a1, sonner 0.10.1a1, ...). graphapp: rc=0. bmapp: 0 warnings. toast dev: injected_script_ran=False, plain_id_dismissed=True. Bypasses: (a) prod mode on port 3962 with 7 quoting payloads (single quote, double quote, backslash-quote, backtick/${}, U+2028, </script>, paren-semicolon): none executed, plain id still dismisses. (b) Resolution: pip --dry-run without -U over 0.11 picks the train. uv -U --prerelease=allow over 0.11 picks the train, with or without reflex-enterprise==0.9.15. uv without --prerelease=allow refuses: the transitive reflex-base==0.12.0a2 pre-release is standard uv behavior and does not produce a skewed graph. A frozen 0.11 requirements.txt with only reflex bumped fails with a clear message that reflex needs reflex-components-sonner>=0.10.1a1. No installer path I tried yields the a1 skew. Evidence: findings_a2/verify/f016/."
+          }
+        ]
+      }
+    },
+    {
+      "cluster": "runtime_gaps_a2",
+      "summary": "I filled four of the a1 runtime gaps on 0.12.0a2, all in prod with real Chromium. The #7776 linked-lock fix holds. A linked-SharedState event that a supersede cancels while it holds token A and waits for token B leaves nothing locked, in prod with Redis and with the memory manager. The 0.11.0 memory-manager control hangs every later event on token A for good. supersedes=True result streams always settle: superseded calls resolve with cancelled=true and no value, the last call gets its value, and there are no unhandled rejections. In prod with Redis and GRANIAN_WORKERS=3, 60 results over 5 tabs never reached another tab. These included result streams, yield streams and background tasks awaiting rx.call_script. A SIGKILL or SIGTERM mid-stream rejects every open stream at once with a clear message, and the page recovers without a reload loop. One new issue (since a1, feature new in 0.12): a graceful restart while a background task that yields values is running gives that tab a new client token and resets its state, because its token record stays in Redis. One pre-existing issue (0.11.0 behaves the same): a SIGKILLed worker leaves its token records in Redis, so every tab it served comes back with a new token and empty state. Rollback, prod runs of the example apps and prod render counts were not reached in the timebox.",
+      "tests": [
+        {
+          "name": "#7776 linked-lock leak: supersede cancels an event waiting on its 2nd linked lock (prod+Redis 3 workers, prod memory)",
+          "status": "pass",
+          "details": "C1 is linked to LockA@ta and then LockB@tb. C2 holds tb's lock for 3 s with LockB.hold. C1 fires LockA.bump_sup (supersedes=True) twice, and the first call is cancelled while it holds ta and waits on tb. On a2 the second call and C3's inc (which needs only ta) finish 0.2 s after tb is released. Later events on ta and tb from every client take 3-14 ms, no *_lock key is left in Redis, and there are no unhandled rejections. Positive control, 0.11.0 prod with the memory manager: C1's second call, C3's inc and every later LockA event never ran (no QA| LOCK RUN line, UI n=0 after 25 s waits). Only C2's tb events ran. On 0.11.0 with Redis the leak does not show, because GC finalizes the leaked generator context manager. Evidence: out/lock-prod-new-supersede-h3.json, out/lock-prodmem-new-supersede-h3.json, out/lock-prodmem-prev-supersede-h3.json, logs/prod-*-mem.lock-lines.txt."
+        },
+        {
+          "name": "#7907 / supersedes=True result streams (prod+Redis and prod memory)",
+          "status": "pass",
+          "details": "(a) Three calls 0.3 s apart: #1 and #2 resolve with cancelled=true and no value at ~305 ms, #3 gets 'ret-3', and runs=['done 3']. (c) For a chained supersedes handler, both streams resolve with their values and the first chain's tail is cancelled. (d) A bg task awaiting a run that is superseded mid-run gets CancelledError (empty message). (e) and (g) A bg task awaiting a run that finished before the newer call returns its value. (f) Awaiting a generator handler returns None, as documented. There are no unhandled rejections or console errors beyond the favicon 404. 0.11.0 bg-await results match (d) and (e), so the 0.11.0 control did not reproduce the pre-#7907 CancelledError in these scenarios. Evidence: out/sup-prod-new.json, out/sup-prodmem-new.json, out/sup-prod*-prev.json."
+        },
+        {
+          "name": "supersedes burst: stream reports cancelled although the handler ran (a2 + Redis)",
+          "status": "anomaly",
+          "details": "In a2 + Redis, five back-to-back calls of a sync supersedes=True handler: b1's stream resolved with cancelled=true and no value, although its body ran to completion and its state change was kept (runs=['sync 0','sync 1','sync 3','sync 4']). b2 was dropped before it ran, which is latest-wins. With the memory manager on a2, all 5 calls completed with values. 0.11.0 runs all 5 calls. This is a timing race seen in 1 Redis run and not rerun on a1. It is the frontend-stream counterpart of what #7907 fixed for bg awaits. Evidence: out/sup-prod-new.json case b_sync_burst."
+        },
+        {
+          "name": "Multi-worker identity: 5 tabs, GRANIAN_WORKERS=3, prod+Redis",
+          "status": "pass",
+          "details": "Five tabs (3 in one browser context, 2 in their own) were spread over all 3 workers. 4 rounds x (result stream, 5-value yield stream, bg task awaiting rx.call_script that returns window.__tabid) gave 60 results. 0 went to another tab, every token matched its own tab, and each tab's MT.got listed only its own 4 entries. Evidence: out/multitab-prod-new.json."
+        },
+        {
+          "name": "SIGKILL of the tab's granian worker mid-stream (prod+Redis)",
+          "status": "anomaly",
+          "details": "granian logs '[ERROR] Unexpected exit from worker-N' and respawns the worker. All 3 open streams (a 30 s result stream, a bg yield stream and a bg-awaited 20 s rx.call_script) reject within 0.5 s with 'Disconnected from the backend (transport close) before the event finished.' The socket reconnects to a live worker at once, with no banner, no reload loop and no unhandled rejection, and the page stays usable. However, the tab returns with a new client token and fresh state (ticks 4 -> 0). See issue 2, which is pre-existing: 0.11.0 does the same. Evidence: out/kill-worker-prod-new.json, out/kill-worker-prod-prev.json, logs/a2-worker-sigkill-granian-excerpt.txt."
+        },
+        {
+          "name": "SIGKILL of the whole backend process group, restart after 10 s (prod+Redis)",
+          "status": "anomaly",
+          "details": "Streams reject at once with the same message. The page keeps its last UI and shows 'Cannot connect to server: websocket error. Check if server is reachable at ws://localhost:3300/_event'. The restart took 4 s and the socket reconnected 15 s after the kill, with no reload loop, no unhandled rejection and a usable page. The tab got a new token and empty state (issue 2). 0.11.0 is identical, except that it also flashes an 'An error occurred. Contact the website administrator.' toast at the disconnect, which a2 does not. Evidence: out/kill-full-prod-new.json, out/kill-full-prod-prev.json, shots/full-*.png."
+        },
+        {
+          "name": "Graceful SIGTERM restart with in-flight work (prod+Redis)",
+          "status": "fail",
+          "details": "If a bg task that yields values (MT.bg_long) is running, a graceful restart gives that tab a new token and resets its state (a2: 8bf0e5 -> 3fd2f9, ticks 4 -> 0; a1 the same). Its token_manager_socket_record stays in Redis with the dead instance id and PTTL ~3540 s, while the other tab's record is removed. Controls on a2 kept their token and state: an idle tab, a 0.11-compatible bg loop with no yields plus a 30 s foreground handler, and a bg task awaiting call_script only. See issue 1. Evidence: out/kill-term-long-new.json, out/kill-term-long-a1.json, out/kill-term-plain-new.json, out/kill-term-script-new.json."
+        },
+        {
+          "name": "Graceful restart, idle tab (prod+Redis)",
+          "status": "pass",
+          "details": "0.11.0 and 0.12.0a2 both keep the same token and counter=2 across a SIGTERM restart, reconnecting about 5 s after the restart. Evidence: out/restart-idle-prev.json, out/restart-idle-new.json."
+        },
+        {
+          "name": "granian/pyo3 panic at SIGTERM shutdown",
+          "status": "anomaly",
+          "details": "Every graceful shutdown on both 0.11.0 and 0.12 logs: thread 'tokio-rt-worker' panicked at pyo3-0.30.1/src/internal/state.rs:364:9: Cannot drop pointer into Python heap without the thread being attached. Shutdown still completes with 'Granian shutdown completed'. This is pre-existing and probably a granian issue. Evidence: logs/a2-sigterm-shutdown-excerpt.txt."
+        },
+        {
+          "name": "Item 5 upgrade rollback / mixed-version backends on one Redis",
+          "status": "skipped",
+          "details": "Not reached within the 90-minute timebox."
+        },
+        {
+          "name": "Item 6 prod runs of nba/upload/lorem-stream and tp_components end to end",
+          "status": "skipped",
+          "details": "Not reached within the timebox."
+        },
+        {
+          "name": "Item 7 #7583 render counts in a prod build",
+          "status": "skipped",
+          "details": "Not attempted, for lack of time. The a1 drive_rcount.py DevTools-hook approach may work on a prod build, since React production builds still call __REACT_DEVTOOLS_GLOBAL_HOOK__.onCommitFiberRoot."
+        }
+      ],
+      "issues": [
+        {
+          "title": "A graceful backend restart while a background task that yields values is running leaves that tab's token record in Redis: the tab reconnects with a new client token and all its state is reset",
+          "severity": "medium",
+          "since": "a1",
+          "regression": "new-feature",
+          "repro": "SB=/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa; W=$SB/a2/apps/runtime_gaps_a2; DEST=/home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/runtime_gaps_a2. Steps: (1) Run `cd $W && setsid redis-server --port 8339 --save '' --appendonly no &`. (2) Run `cp -r $DEST/rtapp $W/run-new`. (3) Run `$DEST/scripts/start_prod.sh new $W/run-new $W/logs/p.log`, which serves prod on port 3300 with Redis and GRANIAN_WORKERS=3, and note the printed PGID. (4) Run `cd $DEST/scripts && QA_ONLY=long $SB/a2/envs/driver/bin/python t_kill.py http://localhost:3300 /tmp/out.json /tmp/shots term-long \"kill -TERM -- -<PGID>; for i in \\$(seq 1 20); do kill -0 -- -<PGID> 2>/dev/null || break; sleep 0.5; done; kill -9 -- -<PGID> 2>/dev/null; true\" \"$DEST/scripts/start_prod.sh new $W/run-new $W/logs/p2.log > $W/logs/p2.out 2>&1\"`. Tab P runs MT.bg_long, a bg handler that does `async with self: ticks += 1` and then `yield f'{tab}:tick{i}'` every 1 s. Tab Q is idle. The driver SIGTERMs the server and restarts it 10 s later. (5) Compare who / who_after_ui and ticks_before / ticks_after in out.json. (6) Run `redis-cli -p 8339 --scan --pattern 'token_manager_socket_record_*'`. For a1, use ctrl-0.12.0a1 instead of new. Controls: QA_ONLY=script, QA_PLAIN=1 and t_restart_idle.py all keep the token.",
+          "evidence": "a2: out/kill-term-long-new.json shows P 'K|158..' tok 8bf0e5 -> 3fd2f9 and ticks=4 -> ticks=0, while Q keeps 05146d. After the restart Redis still holds token_manager_socket_record_ae2d...8bf0e5 with the old instance_id d9e9d2cf-... and PTTL 3540963 ms, and Q's record is gone. a1: out/kill-term-long-a1.json shows the same (85272a -> d21cbf, ticks 4 -> 0). Controls on a2 that keep their token and state: out/kill-term-plain-new.json (bg loop without yield plus a 30 s fg handler), out/kill-term-script-new.json (bg task awaiting a 20 s call_script), out/restart-idle-new.json (idle tab). Mechanism: RedisTokenManager.link_token_to_sid (reflex/utils/token_manager.py) issues a new token whenever a record for the token exists ('Duplicate exists somewhere'), so the leftover record from the shut-down instance turns the reconnect into a 'duplicate tab'. 0.11.0 cannot run this handler, because yielding a value is a TypeError there. A 0.11 bg task yielding events was not tested."
+        },
+        {
+          "title": "After a SIGKILLed backend worker (OOM kill, crash, docker kill -9), every tab it served reconnects with a new client token and loses its Redis-held state; the dead instance's token records stay for redis_token_expiration (1 h)",
+          "severity": "medium",
+          "since": "pre-existing",
+          "regression": "no",
+          "repro": "Use the same setup as the issue above (Redis on 8339, start_prod.sh new, port 3300). Worker crash: `cd $DEST/scripts && $SB/a2/envs/driver/bin/python t_kill.py http://localhost:3300 /tmp/out.json /tmp/shots worker`. The driver reads the tab's worker PID from MT.whoami and sends it SIGKILL, and granian respawns it. Whole backend: `... t_kill.py http://localhost:3300 /tmp/out.json /tmp/shots full \"kill -9 -- -<PGID>\" \"$DEST/scripts/start_prod.sh new $W/run-new $W/logs/p3.log > $W/logs/p3.out 2>&1\"`. Compare who['last']['tok'] with who_after, and ticks_before with ticks_after. Afterwards run `redis-cli -p 8339 --scan --pattern 'token_manager_socket_record_*' | xargs -n1 redis-cli -p 8339 pttl`. Baseline: the same steps with start_prod.sh prev against a copy in $W/run-prev.",
+          "evidence": "a2: out/kill-worker-prod-new.json shows tok 5a434d -> 07a357 and ticks=4 -> 0. out/kill-full-prod-new.json shows 9d7a2a -> f17165 and ticks 4 -> 0. 0.11.0: out/kill-worker-prod-prev.json shows d02024 -> bd3703 and ticks reset, and out/kill-full-prod-prev.json shows fe0291 -> e6e9dc. Redis afterwards holds token_manager_socket_record_<killed tokens> with the dead workers' instance_ids and PTTL ~3460 s (out/redis-orphan-socket-records.txt). The state itself is still in Redis under the old token but can no longer be reached. The duplicate-tab check in RedisTokenManager.link_token_to_sid is identical in 0.11.0 and 0.12.0a2."
+        }
+      ],
+      "reverified": [
+        {
+          "id": "#7776",
+          "result": "fixed",
+          "control": "0.11.0 ($SB2/envs/prev) prod with REFLEX_STATE_MANAGER_MODE=memory and 1 worker: reproduced. After the cancel, every later LockA event (C1's second call, C3's inc, the later incs) never ran. On 0.11.0 with Redis the leak does not show, because GC finalizes the leaked asynccontextmanager, so Redis is not a valid control.",
+          "evidence": "a2 memory (out/lock-prodmem-new-supersede-h3.json): the second call and C3's inc finish 0.2 s after the 3 s hold ends, and later events take 3-6 ms. a2 Redis, 3 workers (out/lock-prod-new-supersede-h3.json): the same timings, and no *_lock key remains afterwards (PTTL ~9.2 s while waiting, with redis_lock_expiration=10000). 0.11.0 memory (out/lock-prodmem-prev-supersede-h3.json, logs/prod-prev-mem.lock-lines.txt): after hold END the only RUN line is C2's inc_m, and C1/C3 show n=0."
+        }
+      ],
+      "artifacts_dir": "/home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/runtime_gaps_a2/",
+      "not_covered": "These were not reached in the ~95-minute timebox: (5) upgrade rollback 0.12.0a2 -> 0.11.0 -> 0.12.0a2 on one Redis with live state, and mixed-version backends behind a round-robin proxy; (6) prod runs of the upgraded reflex-examples nba, upload and lorem-stream on a2, and tp_components (reflex-global-hotkey, reflex-chat) end to end; (7) #7583 render counts in a prod build. The a1 DevTools-hook driver (bgstate/drivers/drive_rcount.py) may work on a prod build. Two #7776 trigger variants were not run: an exception while taking linked locks, and many tabs hammering one shared token; the supersede trigger was the deterministic one. The supersedes-burst anomaly (stream reports cancelled although the handler ran) was seen once on a2 + Redis and not rerun on a1. For issue 1, whether a 0.11.0 bg task that yields events (rather than values) also leaves its token record at graceful shutdown was not tested, so the regression status rests on the feature being new. Only Chromium was used. Firefox or WebKit would add browsers whose websocket close and reconnect timing (and so stream rejection and reconnect behaviour) differs. The report markdown is at /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/reports/runtime_gaps_a2.md. All my servers and Redis 8339 were stopped by process group, and the .web dirs were deleted.",
+      "verification": {
+        "verdicts": [
+          {
+            "index": 0,
+            "title": "A graceful backend restart while a background task that yields values is running leaves that tab's token record in Redis: the tab reconnects with a new client token and all its state is reset",
+            "verdict": "reclassified",
+            "regression": "no",
+            "severity": "medium",
+            "notes": "Neither the bg task nor yielding a value is the trigger. A granian 2.8.10 worker panics at SIGTERM shutdown (tokio-rt-worker: 'Cannot drop pointer into Python heap without the thread being attached'). That worker then skips reflex's lifespan cleanup, so its socket records stay in Redis and every tab it served gets a new token on reconnect. Run 1 of the reporter's repro on a2 (port 3940, Redis 8959): the bg_long tab P KEPT its token and ticks=4, and the idle tab Q (on another worker) got a new token. Redis MONITOR shows P's record DELeted at SIGTERM and Q's never deleted, and that shutdown logged the panic. Run 2 had no panic and both tabs kept their tokens. With 6 tabs over 3 workers and a ps -L thread map taken before SIGTERM, the tabs that lost their token were exactly the tabs on the worker that panicked, in every run. Tabs on the other workers ran the same bg task and kept theirs. Panic rates: a2 bg_long 4/4 runs, a2 bg_plain (no yield) 1/3, a2 idle 0/1, 0.11.0 bg_plain 0/4. 0.11.0 with a 0.11-compatible bg task that yields rx.console_log every second panicked in 2/4 runs and lost 1 and 3 tokens. So this is pre-existing, and it is ISSUE 1's defect reached through an unclean graceful shutdown. The reporter's own logs match: the panic appears only in the killed-server logs of the two term-long runs that lost a token. Severity is medium as one root cause with ISSUE 1. On its own it is low-medium: it is intermittent and needs Redis, several workers and bg work in flight during a deploy. Evidence: runtime_gaps_a2/verify/{term-long-new-run1.json, term-long-new-run2.json, sigterm-*.json, panic-per-server-log.txt, monitor-term-long-new-run1-socket-records.txt}.",
+            "root_cause_guess": "In the release source, reflex/utils/token_manager.py:353-364 @ v0.12.0a2 (RedisTokenManager.link_token_to_sid) issues a new token for any existing record ('Duplicate exists somewhere') and never checks whether the record's instance_id is alive. Cleanup happens only in reflex/app_mixins/lifespan.py:247-258 (disconnect_all), which does not run in a granian worker that panics at SIGTERM (granian 2.8.10 / pyo3 0.30.1, outside reflex). Both lines are identical in 0.11.0."
+          },
+          {
+            "index": 1,
+            "title": "After a SIGKILLed backend worker (OOM kill, crash, docker kill -9), every tab it served reconnects with a new client token and loses its Redis-held state; the dead instance's token records stay for redis_token_expiration (1 h)",
+            "verdict": "confirmed",
+            "regression": "no",
+            "severity": "medium",
+            "notes": "Reproduced on a2 (verify/kill-worker-new.json): P and Q were both on worker 6967, and granian logged 'Unexpected exit from worker-3' and respawned it. P went 3c2b71 -> ee9be4 with ticks 4 -> 0, and Q went 4642eb -> ea1bd1. Both old token_manager_socket_record_* keys stayed in Redis with PTTL ~3555 s. The old state keys (<tok>_reflex___state____state.rtapp___rtapp___mt, ...) are still in Redis but nothing can reach them. The 0.11.0 baseline (verify/kill-worker-prev.json) behaves the same: 76e8cf -> 0583a0 with ticks 1 -> 0, 849136 -> d759e2, and two orphaned records. It is pre-existing, and the duplicate check is byte-identical in both versions. I did not rerun the full-group SIGKILL variant (timebox). It works the same way, and the reporter's kill-full-prod-{new,prev}.json shows it on both versions. Severity medium is fair for multi-worker Redis deployments: a crash or OOM kill silently resets every user session on that worker for up to 1 h of orphaned records, though the old state does not leak.",
+            "root_cause_guess": "In the release source, reflex/utils/token_manager.py:353-364 @ v0.12.0a2 (0.11.0: token_manager.py:345): any EXISTS hit on token_manager_socket_record_<token> is treated as a duplicate tab and gets a new token. Nothing tracks whether an instance is alive (no heartbeat key per instance_id), so a dead instance's records count as live for redis_token_expiration (3600 s). Cleanup happens only through disconnect_token/disconnect_all on a clean shutdown (reflex/app_mixins/lifespan.py:247-258)."
+          }
+        ],
+        "fixed_checks": []
+      }
+    },
+    {
+      "cluster": "deploy_gaps_a2",
+      "summary": "Shared-key deployments work on 0.12.0a2. Two replicas behind a round-robin proxy, and granian started directly with 3 workers, keep state across reloads, navigation, uploads, renewals and background tasks. A TLS proxy with api_url set and a cross-site iframe (partitioned cookie, also under third-party-cookie phase-out) work too. The single-instance key rotation matrix matches a1. There are three new problems. (A) Replicas whose keys differ put each tab into a tight loop: about 100 /_reflex/session POSTs and 100 socket reconnects per second, clicks are lost, and the console stays silent. Following the guide's rolling key rotation (\"new,old\" on one replica, \"old\" on another) causes the same loop. Present since a1. (B) self-hosting.md says a single-port deployment behind a TLS proxy needs no api_url. With 0.12 sessions the exchange returns 403 and every reload starts fresh, even with trusted_proxy_hops=1. (C) When granian or uvicorn runs its own workers, every worker compiles into the shared .web and reflex.lock. This intermittently crashes workers, and once it left a 0-byte committed bun.lock and a worker crash-loop. With third-party cookies blocked, an embedded app shows 'Application Error'. 0.11.0 does the same (FINDING-007, wider trigger).",
+      "tests": [
+        {
+          "name": "granian --factory --workers 3 + Redis + shared key behind rr_proxy",
+          "status": "pass",
+          "details": "10/10 inc+reload rounds and 3x3 fresh-context reloads keep state and token; all 3 worker pids answered; one session POST 200 (evidence/g2-key-flap.txt)."
+        },
+        {
+          "name": "granian/uvicorn --workers 3 WITHOUT REFLEX_SECRET_KEY (documented per-worker keys)",
+          "status": "anomaly",
+          "details": "5/10 reloads reset; fresh tabs reset on every reload because /_reflex/session -> 401 on a worker other than the socket's. Console: 'Session request failed: 401 ... Check that requests to /_reflex/session reach the backend, for example through your reverse proxy' (blames the proxy). Granian log (REFLEX_ENV_MODE unset): per-worker dev-wording warning 'REFLEX_SECRET_KEY is not set; browser sessions reset when `reflex run` restarts.' although reflex run was not used, plus 'Unrecognized session signing key...'. No reload loop. Documented in sessions.md/self-hosting.md, but the troubleshooting section does not map a 401 to the key (evidence/g1-nokey-flap.txt, g1-granian-nokey-log.txt, u1-nokey-prod-flap.txt)."
+        },
+        {
+          "name": "Two prod backend-only replicas, shared key + Redis, round-robin proxy, static export",
+          "status": "pass",
+          "details": "6/6 reloads alternate replicas and keep count/token; nav ok; upload 200 via the other replica; renewals (ttl 30/refresh 10) alternate replicas, all 200, state kept for 40 s (evidence/rep-shared.txt)."
+        },
+        {
+          "name": "Background task across replicas",
+          "status": "pass",
+          "details": "tick started on one replica, tab reloaded onto the other: 4/4 rounds deliver all 5 ticks (evidence/rep-shared-bgcross.txt)."
+        },
+        {
+          "name": "Replicas with different keys (KEYA / KEYB)",
+          "status": "fail",
+          "details": "One tab: 768 session POSTs + 851 socket opens in 8 s, an inc lost, 8 distinct client tokens, console silent; 9,036 POSTs in ~110 s during the flap run. a1 control identical; 0.11.0 0 POSTs (ISSUE A)."
+        },
+        {
+          "name": "Rolling key rotation per sessions.md (rep1 KEYB,KEYA; rep2 KEYA)",
+          "status": "fail",
+          "details": "Same loop: 795 POSTs / 877 sockets in 8 s, inc lost (evidence/rep-rolling-rotation-storm.txt) (ISSUE A)."
+        },
+        {
+          "name": "HTTPS TLS-terminating proxy, prod single port, api_url = public https URL",
+          "status": "pass",
+          "details": "Only __Host- Secure partitioned cookie issued; 6/6 reloads keep state; nav ok; upload 200; bg ticks ok (evidence/tls-hops0.txt)."
+        },
+        {
+          "name": "TLS proxy, backend without api_url/deploy_url (self-hosting.md claim)",
+          "status": "fail",
+          "details": "Exchange 403 'The backend does not trust the origin https://127.0.0.1:3465', count 0 after reloads; same with REFLEX_TRUSTED_PROXY_HOPS=1 and on a1 (ISSUE B, evidence/tls-noapiurl.txt)."
+        },
+        {
+          "name": "TLS + deploy_url, proxy answering 405 for /_reflex/session (#8061)",
+          "status": "pass",
+          "details": "One console hint, background retries, events work, reload fresh, as documented (evidence/tls-deployurl.txt)."
+        },
+        {
+          "name": "HTTPS port rewrite vs self-hosting.md 'connects to its own origin'",
+          "status": "anomaly",
+          "details": "A page on https://localhost:3465 opens wss://localhost/_event (port 443): state.js getBackendURL sets endpoint.port=''. Same code in 0.11.0 (pre-existing); only matters for TLS on a non-default port."
+        },
+        {
+          "name": "Cross-site iframe (parent localhost:3461, app 127.0.0.1:3460), default Chromium and --test-third-party-cookie-phaseout",
+          "status": "pass",
+          "details": "3/3/3 kept across top reloads and frame reload; partitioned __Host- cookie (partitionKey http://localhost); plain Lax cookie not used cross-site (evidence/iframe-a2.txt)."
+        },
+        {
+          "name": "Cross-site iframe with 'block third-party cookies' preference",
+          "status": "fail",
+          "details": "Application Error: SecurityError reading localStorage; no socket, no session POST, nothing in the server log. Identical on 0.11.0 (FINDING-007, pre-existing) (evidence/iframe-a2-block3pc.png, iframe-prev.txt)."
+        },
+        {
+          "name": "EmbedPlugin host-page embedding",
+          "status": "skipped",
+          "details": "The plugin exists in a2 and 0.11.0; its only documentation is one line in sessions.md and plugins.md does not mention it; not run for time."
+        },
+        {
+          "name": "CDP Page.setWebLifecycleState frozen in headless Chromium",
+          "status": "anomaly",
+          "details": "No effect: visibilityState stays visible and renewals continue every 8 s during 'freeze' (proxy log). A debugger pause was used instead."
+        },
+        {
+          "name": "Tab suspended (debugger pause) 35 s and 135 s past ttl 20",
+          "status": "pass",
+          "details": "The cookie was dropped by the browser during the pause; on resume the overdue refresh renews over the still-open socket, count and token kept, reload keeps state (evidence/pause-a2.txt)."
+        },
+        {
+          "name": "Tab suspended 165 s (past engine.io ping timeout and ttl)",
+          "status": "pass",
+          "details": "Socket dropped; the tab reconnects without a cookie and starts fresh (new token) with no error loop; documented idle expiry, silent (evidence/pause-a2-165s.txt)."
+        },
+        {
+          "name": "session_token_max_age rollover renewal cadence (prod+Redis+3 workers)",
+          "status": "pass",
+          "details": "One Set-Cookie pair per 10 s before and after rollover (Max-Age 30,30,30,30,20,10 then 30...); count 3->0 at rollover silently (documented); no doubled POSTs on a2 (evidence/maxage-a2.txt)."
+        },
+        {
+          "name": "REFLEX_SECRET_KEY rotation matrix, prod + Redis + GRANIAN_WORKERS=3 (a2)",
+          "status": "pass",
+          "details": "KEY1->KEY1 kept; ->KEY2,KEY1 kept; ->KEY2 reset (documented); ->KEY2,KEY1 kept; no key resets each restart; identical to the a1 matrix (evidence/keys-a2.txt)."
+        },
+        {
+          "name": "ASGI-server workers compiling concurrently (uvicorn/granian REFLEX_ENV_MODE=prod, 3 workers)",
+          "status": "anomaly",
+          "details": "uvicorn on a2: one worker slot crash-looped (104 deaths) with 94x 'The persisted lockfile is out of sync ... Delete the [bold].../reflex.lock[/bold] directory' (raw rich markup) and reflex.lock/bun.lock truncated to 0 bytes. In another run a worker died with FileNotFoundError '.web/app/_document.js' in purge_web_pages_dir. 2 of 4 uvicorn starts on a2; 0 of 2 granian on a2; 0 of 2 granian on 0.11.0 (ISSUE C)."
+        },
+        {
+          "name": "Self-written proxy and the websocket subprotocol",
+          "status": "anomaly",
+          "details": "The 0.12 frontend sends Sec-WebSocket-Protocol: <reflex version>; a proxy that does not echo it fails every handshake ('Sent non-empty Sec-WebSocket-Protocol header but no response was received'). Not mentioned in self-hosting docs; nginx/Caddy pass it through."
+        }
+      ],
+      "issues": [
+        {
+          "title": "Replicas with different signing keys (including mid rolling key rotation) put every tab into a tight /_reflex/session + socket reconnect loop; events lost, console silent",
+          "severity": "high",
+          "since": "a1",
+          "regression": "new-feature",
+          "repro": "See /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/deploy_gaps_a2/NOTES.md 'ISSUES / A'. Start Redis on 8519. Start two `reflex run --env prod --backend-only` replicas from copies of dgapp/: 8462 with REFLEX_SECRET_KEY=KEYA and 8463 with KEYB (rolling variant: 8462 'KEYB,KEYA', 8463 'KEYA'). Give both REFLEX_REDIS_URL=redis://localhost:8519, GRANIAN_WORKERS=1 and REFLEX_DEPLOY_URL=http://localhost:3460. Run drivers/rr_proxy.py --port 3460 --static <export with REFLEX_API_URL=http://localhost:3460> --up http://127.0.0.1:8462 --up http://127.0.0.1:8463. Then run `$SB2/envs/driver/bin/python drivers/d_storm.py http://localhost:3460/ 8 --reloads 1` (also try --reloads 2).",
+          "evidence": "a2: session_posts 768, ws_opened 851, distinct tokens 8, after_inc '0' in an 8 s idle window, console empty (evidence/rep-diffkeys-storm-reloads.txt). Rolling-rotation variant: 795/877 (evidence/rep-rolling-rotation-storm.txt). a1 control: 774/785 (evidence/ctrl-a1-diffkeys-storm.txt). 0.11.0: 0 POSTs, state kept (evidence/prev-replicas-storm.txt). The proxy log alternates 'WS -> 8463 open/closed' and 'POST /_reflex/session -> 8462 200' about every 12 ms; 9,036 POSTs in ~110 s (evidence/proxy-diffkeys-loop-excerpt.txt). Each replica logs 'Unrecognized session signing key...' once, then nothing. Cause: the state.js session_token handler reconnects the socket whenever a successful exchange returns a different client token, with no backoff. A per-request round-robin balancer keeps the tab in the loop. The guide's 'Changing the key' step 1 ('new,old', restart every backend) creates exactly this mixed state during a rolling restart."
+        },
+        {
+          "title": "Single-port prod behind a TLS-terminating proxy without api_url (as self-hosting.md says works) gets 403 on the session exchange; every reload starts fresh, trusted_proxy_hops does not help",
+          "severity": "medium",
+          "since": "a1",
+          "regression": "yes",
+          "repro": "See NOTES.md 'ISSUES / B'. Create a self-signed cert with openssl. Export the frontend with REFLEX_API_URL=https://127.0.0.1:3465 (the page's own origin). Start the backend `reflex run --env prod --backend-only --backend-port 8465` without api_url or deploy_url, with REFLEX_TRUSTED_PROXY_HOPS=0 or 1, a key and Redis. Run `drivers/rr_proxy.py --port 3465 --tls cert key --static <export> --up http://127.0.0.1:8465`, then `drivers/d_storm.py https://127.0.0.1:3465/ 4 --reloads 2 --ignore-cert`.",
+          "evidence": "evidence/tls-noapiurl.txt: a2 with hops 0 and hops 1, and the a1 control: POST /_reflex/session 403, console 'Session request failed: 403. The backend does not trust the origin https://127.0.0.1:3465; add it to deploy_url or cors_allowed_origins ...', count 0 after the reloads. With REFLEX_DEPLOY_URL=https://127.0.0.1:3465, state is kept (evidence/tls-deployurl.txt). self-hosting.md 'API URL' says no api_url is needed behind a TLS proxy that keeps Host; sessions.md says to set api_url. Cause: session_middleware._trusted_origin compares the Origin scheme with request.url.scheme (http behind TLS termination) and ignores the trusted X-Forwarded-Proto. Regression basis: 0.11.0 has no exchange, and its reload continuity rides the sessionStorage token (verified in the proxy and iframe shapes). 0.11.0 was not run in this exact TLS shape."
+        },
+        {
+          "title": "Backend started by an ASGI server with its own workers: each worker compiles into the shared .web/reflex.lock; intermittent worker crash, once a 0-byte committed bun.lock and a permanent worker crash loop",
+          "severity": "medium",
+          "since": "unknown",
+          "regression": "unknown",
+          "repro": "See NOTES.md 'ISSUES / C' and section 1b. Run `drivers/lockrace.sh $SB2/envs/deploy_gaps_a2-uv uvicorn <label>` repeatedly. It exports the frontend, then runs `REFLEX_ENV_MODE=prod uvicorn --factory --workers 3 sessapp.sessapp:app` for 60 s and compares the reflex.lock md5 before and after. The original occurrence: granian --factory --workers 3 (dev env) followed by uvicorn prod --workers 3 in the same app dir.",
+          "evidence": "evidence/u1-uvicorn-prod-crashloop-excerpt.txt: 94x 'The persisted lockfile is out of sync with the recovered package.json. Delete the [bold].../dgapp/reflex.lock[/bold] directory and rerun' (raw rich markup), 104 'Child process died', reflex.lock/bun.lock and .web/bun.lock 0 bytes at 03:40:56. evidence/lockrace-a2-uvicorn-3-traceback.txt: FileNotFoundError '.web/app/_document.js' in purge_web_pages_dir. Hit in 2 of 4 uvicorn starts on a2, 0 of 2 granian on a2, 0 of 2 granian on 0.11.0. Cause: App.__call__ runs the full _compile, including install_frontend_packages with a frozen lockfile, in every worker. reflex run guards its own workers with REFLEX_SKIP_COMPILE."
+        }
+      ],
+      "reverified": [
+        {
+          "id": "FINDING-007",
+          "result": "still-broken",
+          "control": "0.11.0 ($SB2/envs/prev, own export) in the same cross-site iframe with the 'block third-party cookies' preference: reproduced (Application Error). a1 not run for this shape.",
+          "evidence": "Scope note: the trigger now includes any cross-site iframe viewed with third-party cookies blocked. a2 shows 'Application Error / SecurityError: Failed to read the localStorage property' inside the frame, with no socket and no session POST (evidence/iframe-a2.txt, evidence/iframe-a2-block3pc.png). 0.11.0 is identical (evidence/iframe-prev.txt). Default Chromium and --test-third-party-cookie-phaseout work on a2 (partitioned cookie)."
+        },
+        {
+          "id": "a1-sessions-anomaly-maxage-doubled-renewal-POSTs",
+          "result": "not-run",
+          "control": "a1 control ($SB2/envs/ctrl-0.12.0a1) not re-run; the a1 observation was intermittent",
+          "evidence": "a2 prod + Redis + GRANIAN_WORKERS=3 with ttl 30, refresh 10, max_age 60: exactly one Set-Cookie pair per 10 s before and after the rollover at 65 s (evidence/maxage-a2.txt). Without a reproducing control this is not a verification."
+        }
+      ],
+      "artifacts_dir": "/home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/deploy_gaps_a2/",
+      "not_covered": "- EmbedPlugin host-page embedding (time). The plugin exists but is effectively undocumented.\n- Real tab freezing or discarding: headless Chromium ignores Page.setWebLifecycleState, so a debugger pause stood in for it. Headed Chromium or a device would show real background throttling.\n- WebKit/Safari and Firefox. Safari blocks third-party cookies by default, so the iframe case is likely FINDING-007 out of the box there. Firefox's Total Cookie Protection partitions differently.\n- TLS on port 443. The sandbox cannot bind it, so the default-api_url case was emulated with a static build pointed at the page origin.\n- The a1 control for the max_age doubled-POST anomaly.\n- 0.11.0 in the exact TLS shape of ISSUE B (inferred from the 0.11 proxy and iframe runs).\n- uvicorn worker races on a1 and 0.11.0 (only granian was run there; the race is intermittent).\n- nginx or Caddy balancers: the round-robin proxy is hand-written, and a real balancer's phase decides how long a tab stays in the ISSUE A loop.\n- Report also at /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/reports/deploy_gaps_a2.md.",
+      "verification": {
+        "verdicts": [
+          {
+            "index": 0,
+            "title": "Replicas with different signing keys (incl. documented rolling key rotation) put a tab into a tight /_reflex/session + socket reconnect loop; events lost, console silent",
+            "verdict": "narrowed",
+            "regression": "new-feature",
+            "severity": "high",
+            "notes": "Reproduced independently in my own dir and ports (proxy 4000, replicas 9002/9003, Redis 9019). a2 KEYA vs KEYB with the strict round-robin proxy: 784 and 795 session POSTs, 864 and 877 socket opens in 8 s, 8 tokens, inc lost, console empty. Rolling-rotation variant (rep1 'KEYB,KEYA', rep2 'KEYA'): 771/852 with reloads 1. With reloads 2 there was no loop but state was still lost. a1 positive control (ctrl-0.12.0a1 replicas plus a1 export): 785/865, so the bug has been there since a1. Each replica logs one 'Unrecognized session signing key' line, then nothing. NARROWED: the sustained loop needs a balancer that deterministically alternates the socket and the POST between two replicas (strict per-request round robin with little other traffic, which is nginx's default upstream behaviour for a low-traffic app). With a uniform random balancer (verify/rr_proxy_v.py --random) the loops end within a few cycles: 11 POSTs across 3 runs. What remains is the documented consequence: state reset on reload in 2 of 3 runs. Control: putting the new key in second position on every replica first ('KEYA,KEYB' vs 'KEYA') gives no loop and keeps state, so a two-phase rotation in the guide would avoid the mixed state. Severity stays high because sessions.md 'Changing the key' step 1 ('new,old', restart every backend) produces exactly this state during any rolling restart, at about 100 req/s per affected tab. The verifier did not re-run 0.11.0, which has no key or exchange, so the issue is a new feature. Evidence: verify/a2-diffkeys-storm.txt, a2-rolling-rotation-storm.txt, ctrl-a1-diffkeys-storm.txt, a2-diffkeys-random-lb.txt, a2-oldkey-first-control.txt, proxy-diffkeys-loop-excerpt.txt.",
+            "root_cause_guess": "packages/reflex-frontend/src/utils/state.js (v0.12.0a2) lines 1917-1938: after a successful exchange, if getToken() !== previousToken it calls currentSocket.disconnect(); await currentSocket.reconnect(); with no backoff or loop cap. Combined with reflex/session_middleware.py:371 (session_endpoint), where session = request.scope.get(\"reflex.session\") (a cookie the replica can verify) takes precedence over the payload credential, so the cookie-signing replica answers 200 with its own client token and ignores the socket replica's credential."
+          },
+          {
+            "index": 1,
+            "title": "Single-port prod behind a TLS-terminating proxy without api_url/deploy_url: session exchange 403, every reload starts fresh; trusted_proxy_hops does not help",
+            "verdict": "confirmed",
+            "regression": "yes",
+            "severity": "medium",
+            "notes": "Own cert, own a2/a1/0.11 exports with REFLEX_API_URL=https://127.0.0.1:4005, TLS proxy on 4005, backend 9005. a2 with hops 1 and with hops 0: POST /_reflex/session returns 403, the console says 'Session request failed: 403. The backend does not trust the origin https://127.0.0.1:4005; add it to deploy_url or cors_allowed_origins', and count is 0 after inc plus 2 reloads. Events work. With REFLEX_DEPLOY_URL=https://127.0.0.1:4005, or REFLEX_API_URL=https://127.0.0.1:4005 on the backend, state is kept. a1 control: identical 403. 0.11.0 baseline (own 0.11 export and backend, same TLS proxy), which the reporter had not run in this shape: state kept across both reloads with no console errors, so this is confirmed as a regression for this shape. Not an environment artifact: the build points at the page's own https origin with Host kept, which is what the port-dropping rewrite gives on :443. The two origin checks in a2 disagree: the websocket check accepts an https Origin on a plain-http request on purpose, but the session exchange rejects it. The docs conflict too: self-hosting.md says no api_url is needed, sessions.md says to set api_url when TLS terminates at a proxy. Severity stays medium because the console message names the fix. Uvicorn (proxy_headers on for 127.0.0.1 by default) would mask the bug; granian, the default under reflex run, does not. Evidence: verify/tls-noapiurl-a2-hops1.txt, tls-variants-a2.txt, tls-noapiurl-ctrl-a1.txt, tls-noapiurl-prev.txt.",
+            "root_cause_guess": "reflex/session_middleware.py:316 (v0.12.0a2) in _trusted_origin: `if page.scheme != request.url.scheme or hostname != request.url.hostname: return False`. request.url.scheme is http behind TLS termination, and the trusted X-Forwarded-Proto is never consulted. Contrast reflex/app.py:709 _origin_matches_request, whose docstring says 'An https origin matches a request that arrived over plain http, since a TLS-terminating proxy need not send X-Forwarded-Proto'."
+          },
+          {
+            "index": 2,
+            "title": "ASGI server with its own workers (uvicorn --factory --workers N): each worker compiles into the shared .web/reflex.lock; intermittent worker crash",
+            "verdict": "reclassified",
+            "regression": "no",
+            "severity": "medium",
+            "notes": "Reproduced on a2 at a low rate. In 1 of 12 uvicorn starts (3 lockrace runs on fresh exports, 6 starts with 4 workers, 3 starts after a granian dev run in the same dir) a worker died with FileNotFoundError '.web/app/_document.js' in purge_web_pages_dir, and uvicorn respawned it (/ping 200). No lockfile errors on a2, and reflex.lock/bun.lock was never truncated (86869 bytes, md5 unchanged). The reporter's 0-byte bun.lock and permanent crash loop remain a single observation. RECLASSIFIED AS PRE-EXISTING: in my own venv with reflex 0.11.0 and uvicorn, 1 of 2 starts with 3 workers hit 'Failed to read .../reflex.lock/package.json: Expecting value ... treating it as empty', then 'The persisted lockfile is out of sync with the recovered package.json. Delete the [bold].../reflex.lock[/bold] directory ...' (the same raw rich markup), then a worker death. The reporter's 0.11 baseline used only granian, and its claim that '0.11 has no frozen-lockfile install' does not hold. Severity stays medium only because of the reporter's observed permanent crash loop and committed-lockfile truncation. Otherwise it self-heals; it is not a 0.12 release blocker. Evidence: verify/lockrace-a2-uvicorn.txt, restarts-a2-uvicorn-w4.txt, restarts-a2-after-granian-dev.txt, a2-uvicorn-document-js-excerpt.txt, lockrace-prev-uvicorn.txt, prev-0.11.0-uvicorn-lockrace-excerpt.txt.",
+            "root_cause_guess": "reflex/app.py:1346-1366 (v0.12.0a2): App.__call__ runs self._compile(...) in every worker, including the frontend package install (app.py:2145 js_runtimes.install_frontend_packages) and purge_web_pages_dir (reflex/compiler/compiler.py:876). Only reflex run guards its workers, by setting REFLEX_SKIP_COMPILE=true (reflex/utils/exec.py:1072, reflex/reflex.py:1141). A user who starts uvicorn or granian directly gets no guard and no documented command or warning."
+          }
+        ],
+        "fixed_checks": []
+      }
+    }
+  ],
+  "workflowProgress": [
+    {
+      "type": "workflow_phase",
+      "index": 1,
+      "title": "Explore"
+    },
+    {
+      "type": "workflow_phase",
+      "index": 2,
+      "title": "Verify"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 1,
+      "label": "explore:sessions_a2",
+      "phaseIndex": 1,
+      "phaseTitle": "Explore",
+      "agentId": "a5ffa1ee092a28e1c",
+      "model": "claude-opus-5-5",
+      "state": "done",
+      "startedAt": 1796696053546,
+      "queuedAt": 1796696053538,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "lastToolSummary": "sessions_a2",
+      "promptPreview": "FIRST read /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/CAMPAIGN_STATE.md, then /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/AGENT_BRIEF.md, and follow every rule in it (isolated PyPI-only installs, never install from or run python inside a checkout; end-to-end browser testing in real Chromium; artifact + NOTES.md deliverables; kill every process…",
+      "promptFramed": true,
+      "lastProgressAt": 1796699003193,
+      "tokens": 347266,
+      "toolCalls": 142,
+      "durationMs": 2949645,
+      "resultPreview": "{\"cluster\":\"sessions_a2\",\"summary\":\"#8132 fixes FINDING-002 for page state, reloads, navigation and uploads over plain HTTP (dev by LAN IP, prod by LAN IP, prod + Redis + 3 granian workers). The warning is logged once per worker and never for loopback. #8141 and #8156 fix FINDING-008: context-less code (thread, executor, call_soon_threadsafe, worker process) now raises a new, actionable SessionAut…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 2,
+      "label": "explore:downstream_a2",
+      "phaseIndex": 1,
+      "phaseTitle": "Explore",
+      "agentId": "a4bf84ca1b08c1182",
+      "model": "claude-opus-5-5",
+      "state": "done",
+      "startedAt": 1796696053547,
+      "queuedAt": 1796696053538,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "lastToolSummary": "downstream_a2",
+      "promptPreview": "FIRST read /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/CAMPAIGN_STATE.md, then /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/AGENT_BRIEF.md, and follow every rule in it (isolated PyPI-only installs, never install from or run python inside a checkout; end-to-end browser testing in real Chromium; artifact + NOTES.md deliverables; kill every process…",
+      "promptFramed": true,
+      "lastProgressAt": 1796699117518,
+      "tokens": 317814,
+      "toolCalls": 147,
+      "durationMs": 3063395,
+      "resultPreview": "{\"cluster\":\"downstream_a2\",\"summary\":\"rxe 0.9.15 fixes all three downstream failures a1 found on reflex 0.12. The controls (a1 + rxe 0.9.14) still reproduce each one; a2 + rxe 0.9.15 passes in dev, prod and an exported frontend on another origin. The three are FINDING-001 (ModelWrapper/SSRM 403), FINDING-003 (Add dialog drops bools) and the MCP upload \\\"State is read-only\\\" error (memory, disk and…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 3,
+      "label": "explore:findings_a2",
+      "phaseIndex": 1,
+      "phaseTitle": "Explore",
+      "agentId": "ae7375ce17724f914",
+      "model": "claude-opus-5-5",
+      "state": "done",
+      "startedAt": 1796699004089,
+      "queuedAt": 1796696053538,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "lastToolSummary": "findings_a2",
+      "promptPreview": "FIRST read /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/CAMPAIGN_STATE.md, then /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/AGENT_BRIEF.md, and follow every rule in it (isolated PyPI-only installs, never install from or run python inside a checkout; end-to-end browser testing in real Chromium; artifact + NOTES.md deliverables; kill every process…",
+      "promptFramed": true,
+      "lastProgressAt": 1796700648797,
+      "tokens": 270870,
+      "toolCalls": 110,
+      "durationMs": 1644707,
+      "resultPreview": "{\"cluster\":\"findings_a2\",\"summary\":\"I ran each assigned a1 finding on its positive control first, then on 0.12.0a2. FINDING-016 is fixed: in a pip -U graph built fresh on a2, the whole train resolves, the rx.toast.dismiss injection no longer runs, the TypedDict form compiles, and the false 'has no name' form-field warning is gone. The a1 graph still reproduces all three. The other findings (004, 0…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 4,
+      "label": "explore:runtime_gaps_a2",
+      "phaseIndex": 1,
+      "phaseTitle": "Explore",
+      "agentId": "a45e26460c4fecae8",
+      "model": "claude-opus-5-5",
+      "state": "done",
+      "startedAt": 1796699118492,
+      "queuedAt": 1796696053539,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "lastToolSummary": "runtime_gaps_a2",
+      "promptPreview": "FIRST read /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/CAMPAIGN_STATE.md, then /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/AGENT_BRIEF.md, and follow every rule in it (isolated PyPI-only installs, never install from or run python inside a checkout; end-to-end browser testing in real Chromium; artifact + NOTES.md deliverables; kill every process…",
+      "promptFramed": true,
+      "lastProgressAt": 1796701382961,
+      "tokens": 290637,
+      "toolCalls": 115,
+      "durationMs": 2264468,
+      "resultPreview": "{\"cluster\":\"runtime_gaps_a2\",\"summary\":\"I filled four of the a1 runtime gaps on 0.12.0a2, all in prod with real Chromium. The #7776 linked-lock fix holds. A linked-SharedState event that a supersede cancels while it holds token A and waits for token B leaves nothing locked, in prod with Redis and with the memory manager. The 0.11.0 memory-manager control hangs every later event on token A for good…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 5,
+      "label": "explore:deploy_gaps_a2",
+      "phaseIndex": 1,
+      "phaseTitle": "Explore",
+      "agentId": "ad4ca8bd429f4d3a4",
+      "model": "claude-opus-5-5",
+      "state": "done",
+      "startedAt": 1796700649734,
+      "queuedAt": 1796696053539,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "lastToolSummary": "deploy_gaps_a2",
+      "promptPreview": "FIRST read /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/CAMPAIGN_STATE.md, then /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/AGENT_BRIEF.md, and follow every rule in it (isolated PyPI-only installs, never install from or run python inside a checkout; end-to-end browser testing in real Chromium; artifact + NOTES.md deliverables; kill every process…",
+      "promptFramed": true,
+      "lastProgressAt": 1796704730550,
+      "tokens": 325020,
+      "toolCalls": 112,
+      "durationMs": 4080816,
+      "resultPreview": "{\"cluster\":\"deploy_gaps_a2\",\"summary\":\"Shared-key deployments work on 0.12.0a2. Two replicas behind a round-robin proxy, and granian started directly with 3 workers, keep state across reloads, navigation, uploads, renewals and background tasks. A TLS proxy with api_url set and a cross-site iframe (partitioned cookie, also under third-party-cookie phase-out) work too. The single-instance key rotati…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 6,
+      "label": "verify:sessions_a2",
+      "phaseIndex": 2,
+      "phaseTitle": "Verify",
+      "agentId": "a81079deb9091b8d9",
+      "model": "claude-opus-5-5",
+      "state": "done",
+      "startedAt": 1796701383776,
+      "queuedAt": 1796699004120,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "promptPreview": "FIRST read /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/CAMPAIGN_STATE.md, then /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/AGENT_BRIEF.md, and follow every rule in it.\nYou are an independent ADVERSARIAL VERIFIER for the \"sessions_a2\" cluster of the reflex 0.12.0a2 re-verification pass. You have two jobs.\nJOB 1, claimed issues (below, if any). F…",
+      "promptFramed": true,
+      "lastProgressAt": 1796702542944,
+      "tokens": 205903,
+      "toolCalls": 81,
+      "durationMs": 1159168,
+      "resultPreview": "{\"verdicts\":[{\"index\":0,\"title\":\"Plain-HTTP prod page by non-loopback host: same-origin GET carries no Origin, so the plain session cookie is ignored and the rxe AG Grid ModelWrapper/SSRM data route returns 403 (no rows)\",\"verdict\":\"reclassified\",\"regression\":\"yes\",\"severity\":\"medium\",\"notes\":\"Reproduced on my own copies. Minimal variant (sessapp /api/rxe_like, d_rxe_like.py) on a2 prod, page http…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 7,
+      "label": "verify:downstream_a2",
+      "phaseIndex": 2,
+      "phaseTitle": "Verify",
+      "agentId": "a1b9a8b4e1fbc36a8",
+      "model": "claude-opus-5-5",
+      "state": "done",
+      "startedAt": 1796702543955,
+      "queuedAt": 1796699118518,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "promptPreview": "FIRST read /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/CAMPAIGN_STATE.md, then /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/AGENT_BRIEF.md, and follow every rule in it.\nYou are an independent ADVERSARIAL VERIFIER for the \"downstream_a2\" cluster of the reflex 0.12.0a2 re-verification pass. You have two jobs.\nJOB 1, claimed issues (below, if any).…",
+      "promptFramed": true,
+      "lastProgressAt": 1796703510279,
+      "tokens": 167724,
+      "toolCalls": 50,
+      "durationMs": 966323,
+      "resultPreview": "{\"verdicts\":[],\"fixed_checks\":[{\"id\":\"FINDING-001\",\"verdict\":\"fix-incomplete\",\"notes\":\"The a1 repro is fixed, but one narrow case still fails. The positive control still fails: $SB/envs/enterprise-demo-new (a1 + rxe 0.9.14), dev on localhost 3980/8980, gives /model 0 rows and /ssrm 0 rows, with 3x 403 'The session does not authorize this client token.'.\\n\\nWhere a2 + rxe 0.9.15 ($SB2/envs/downstre…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 8,
+      "label": "verify:findings_a2",
+      "phaseIndex": 2,
+      "phaseTitle": "Verify",
+      "agentId": "a1055325e1f102792",
+      "model": "claude-opus-5-5",
+      "state": "done",
+      "startedAt": 1796703510907,
+      "queuedAt": 1796700649760,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "promptPreview": "FIRST read /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/CAMPAIGN_STATE.md, then /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/AGENT_BRIEF.md, and follow every rule in it.\nYou are an independent ADVERSARIAL VERIFIER for the \"findings_a2\" cluster of the reflex 0.12.0a2 re-verification pass. You have two jobs.\nJOB 1, claimed issues (below, if any). F…",
+      "promptFramed": true,
+      "lastProgressAt": 1796704003531,
+      "tokens": 163033,
+      "toolCalls": 52,
+      "durationMs": 492623,
+      "resultPreview": "{\"verdicts\":[{\"index\":0,\"title\":\"A DEBUG-level handler on the 'reflex' logger attached in rxconfig.py lowers the reflex logger to DEBUG for the whole process, so the user's handlers on it that set no level receive DEBUG records\",\"verdict\":\"reclassified\",\"regression\":\"new-feature\",\"severity\":\"low\",\"notes\":\"Reproduced exactly, in dev and prod. a2 dev: the worker reports reflex=DEBUG; user_reflex_cfg…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 9,
+      "label": "verify:runtime_gaps_a2",
+      "phaseIndex": 2,
+      "phaseTitle": "Verify",
+      "agentId": "a0434af726cc95da0",
+      "model": "claude-opus-5-5",
+      "state": "done",
+      "startedAt": 1796704004403,
+      "queuedAt": 1796701383814,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "promptPreview": "FIRST read /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/CAMPAIGN_STATE.md, then /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/AGENT_BRIEF.md, and follow every rule in it.\nYou are an independent ADVERSARIAL VERIFIER for the \"runtime_gaps_a2\" cluster of the reflex 0.12.0a2 re-verification pass. You have two jobs.\nJOB 1, claimed issues (below, if any…",
+      "promptFramed": true,
+      "lastProgressAt": 1796704810788,
+      "tokens": 157706,
+      "toolCalls": 41,
+      "durationMs": 806384,
+      "resultPreview": "{\"verdicts\":[{\"index\":0,\"title\":\"A graceful backend restart while a background task that yields values is running leaves that tab's token record in Redis: the tab reconnects with a new client token and all its state is reset\",\"verdict\":\"reclassified\",\"regression\":\"no\",\"severity\":\"medium\",\"notes\":\"Neither the bg task nor yielding a value is the trigger. A granian 2.8.10 worker panics at SIGTERM shu…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 10,
+      "label": "verify:deploy_gaps_a2",
+      "phaseIndex": 2,
+      "phaseTitle": "Verify",
+      "agentId": "ae00bfb535918d4e0",
+      "model": "claude-opus-5-5",
+      "state": "done",
+      "startedAt": 1796704731792,
+      "queuedAt": 1796704731789,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "promptPreview": "FIRST read /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/CAMPAIGN_STATE.md, then /home/user/reflex-testing/prerelease-testing/runs/2026-12-08-v0.12.0a2/AGENT_BRIEF.md, and follow every rule in it.\nYou are an independent ADVERSARIAL VERIFIER for the \"deploy_gaps_a2\" cluster of the reflex 0.12.0a2 re-verification pass. You have two jobs.\nJOB 1, claimed issues (below, if any)…",
+      "promptFramed": true,
+      "lastProgressAt": 1796706031027,
+      "tokens": 184200,
+      "toolCalls": 64,
+      "durationMs": 1299234,
+      "resultPreview": "{\"verdicts\":[{\"index\":0,\"title\":\"Replicas with different signing keys (incl. documented rolling key rotation) put a tab into a tight /_reflex/session + socket reconnect loop; events lost, console silent\",\"verdict\":\"narrowed\",\"regression\":\"new-feature\",\"severity\":\"high\",\"notes\":\"Reproduced independently in my own dir and ports (proxy 4000, replicas 9002/9003, Redis 9019). a2 KEYA vs KEYB with the s…"
+    }
+  ],
+  "totalTokens": 2430173,
+  "totalToolCalls": 914
+}

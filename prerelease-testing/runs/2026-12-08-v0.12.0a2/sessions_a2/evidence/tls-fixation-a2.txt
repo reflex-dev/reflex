@@ -1,0 +1,7 @@
+attacker session: 51f3c1eea362 | Set-Cookie names for http Origin: ['__Host-reflex_session_4327e90fea3a', 'reflex_session_4327e90fea3a']
+(a) victim https session: 9f352384864b == attacker? False | jar: [('reflex_s', False), ('__Host-r', True)]
+    Set-Cookie seen by the https page: ['__Host-reflex_session_4327e90fea3a | Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned']
+    victim tab storage: reflex:wss://192.0.2.2:3143/_event:token=37338a5c122bcc2dad292c8bffa24954.bdc5a21f65d49cdaa497e280377d11b8
+    after reload count: 2 session same: True
+(b) before plant: c2ebdf84d92d after plant+reload: c2ebdf84d92d == attacker? False count: 3 | jar: [('__Host-r', True), ('reflex_s', False)]
+(b2) only planted plain cookie, https page -> session: ff64649eb890 == attacker? False == victim? False count: 0 | jar: [('reflex_s', False), ('__Host-r', True)]

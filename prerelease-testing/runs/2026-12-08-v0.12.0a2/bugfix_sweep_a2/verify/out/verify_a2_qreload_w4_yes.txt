@@ -1,0 +1,17 @@
+run 0: start token=61ed01d54b47 {'ticks': '0', 'n': '2', 'pid': '8425'}
+run 0: reload 1 at 1796699023.903: token=61ed01d54b47 {'ticks': '130', 'n': '2', 'pid': '8427'}
+run 0: reload 2 at 1796699027.043: token=61ed01d54b47 {'ticks': '130', 'n': '2', 'pid': '8423'}
+run 1: start token=b2bca0e8cfe6 {'ticks': '0', 'n': '2', 'pid': '8423'}
+run 1: reload 1 at 1796699034.683: token=b2bca0e8cfe6 {'ticks': '135', 'n': '2', 'pid': '8421'}
+run 1: reload 2 at 1796699037.764: token=b2bca0e8cfe6 {'ticks': '136', 'n': '2', 'pid': '8421'}
+run 2: start token=03e916a11fee {'ticks': '0', 'n': '2', 'pid': '8423'}
+run 2: reload 1 at 1796699045.150: token=03e916a11fee {'ticks': '134', 'n': '2', 'pid': '8425'}
+run 2: reload 2 at 1796699048.237: token=c662ade1a7e6 {'ticks': '0', 'n': '0', 'pid': '8427'}
+run 3: start token=bcec6997baa0 {'ticks': '0', 'n': '2', 'pid': '8423'}
+run 3: reload 1 at 1796699055.633: token=bcec6997baa0 {'ticks': '136', 'n': '2', 'pid': '8421'}
+run 3: reload 2 at 1796699058.713: token=f341659fc16f {'ticks': '0', 'n': '0', 'pid': '8427'}
+run 4: start token=9b8647dc83e4 {'ticks': '0', 'n': '2', 'pid': '8423'}
+run 4: reload 1 at 1796699066.048: token=9b8647dc83e4 {'ticks': '135', 'n': '2', 'pid': '8423'}
+run 4: reload 2 at 1796699069.133: token=9b8647dc83e4 {'ticks': '136', 'n': '2', 'pid': '8423'}
+SUMMARY [{"run": 0, "token_changed_on_reload": [], "new_token_frames": 1}, {"run": 1, "token_changed_on_reload": [], "new_token_frames": 1}, {"run": 2, "token_changed_on_reload": [2], "new_token_frames": 2}, {"run": 3, "token_changed_on_reload": [2], "new_token_frames": 2}, {"run": 4, "token_changed_on_reload": [], "new_token_frames": 1}]
+RUNS_WITH_CHANGE 2 of 5

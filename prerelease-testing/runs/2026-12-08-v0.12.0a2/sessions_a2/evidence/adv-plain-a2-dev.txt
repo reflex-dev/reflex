@@ -1,0 +1,21 @@
+Set-Cookie lines for Origin http://192.0.2.2:3140:
+set-cookie: __Host-reflex_session_4327e90fea3a=<v>; Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned
+set-cookie: reflex_session_4327e90fea3a=<v>; Path=/; Max-Age=604800; HttpOnly; SameSite=Lax
+Set-Cookie lines for Origin https://192.0.2.2:3140:
+set-cookie: __Host-reflex_session_4327e90fea3a=<v>; Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned
+Set-Cookie lines without Origin:
+set-cookie: __Host-reflex_session_4327e90fea3a=<v>; Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned
+plain + Origin http:                     {"session":"b9ef60916a23fd56c330c60f81c716895e11a2528bdd57c8c1626aa6c9144e0f",}
+plain + Origin https:                    {"session":null,}
+plain + no Origin:                       {"session":null,}
+plain + Origin null:                     {"session":null,}
+plain + Origin HTTP:// (upper):          {"session":null,}
+plain + Origin https + XFP http:         {"session":null,}
+plain + Origin http://evil.example:      {"session":"b9ef60916a23fd56c330c60f81c716895e11a2528bdd57c8c1626aa6c9144e0f",}
+plain twice (dup) + Origin http:         {"session":null,}
+garbage Secure + valid plain, Origin http: {"session":null,}
+valid Secure + other plain, Origin http:   {"session":"b9ef60916a23fd56c330c60f81c716895e11a2528bdd57c8c1626aa6c9144e0f",}
+plain value as __Host- (Origin https):     {"session":"b9ef60916a23fd56c330c60f81c716895e11a2528bdd57c8c1626aa6c9144e0f",}
+Secure value as plain name (Origin http):  {"session":"b9ef60916a23fd56c330c60f81c716895e11a2528bdd57c8c1626aa6c9144e0f",}
+plain in 2 Cookie headers + Origin http:   {"session":"b9ef60916a23fd56c330c60f81c716895e11a2528bdd57c8c1626aa6c9144e0f",}
+other app name cookie (Origin http):       {"session":null,}

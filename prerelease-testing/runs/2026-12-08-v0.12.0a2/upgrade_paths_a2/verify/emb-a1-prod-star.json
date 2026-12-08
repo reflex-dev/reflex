@@ -1,0 +1,55 @@
+{
+ "host": "http://127.0.0.1:4041/",
+ "browser": {
+  "args": [],
+  "block_3pc_pref": false
+ },
+ "mounted": true,
+ "host_title_kept": "Host page served from its own origin",
+ "tok0": "a67e80d299",
+ "ss0": {
+  "reflex:ws://127.0.0.1:4040/_event:token": "a67e80d299"
+ },
+ "count_after_inc3": "3",
+ "count_after_reload1": "0",
+ "tok_after_reload1": "516567a86e",
+ "count_after_reload2": "0",
+ "tok_after_reload2": "9b8ebb81bb",
+ "uploaded": "",
+ "nav_other": "0",
+ "host_url_after_nav": "http://127.0.0.1:4041/",
+ "nav_home": "0",
+ "ss_end": {
+  "reflex:ws://127.0.0.1:4040/_event:token": "9b8ebb81bb"
+ },
+ "cookies": [],
+ "session_posts": [
+  403,
+  403
+ ],
+ "uploads": [
+  403
+ ],
+ "ws": [
+  "ws://127.0.0.1:4040/_event/",
+  "ws://127.0.0.1:4040/_event/",
+  "ws://127.0.0.1:4040/_event/"
+ ],
+ "ws_frames_recv": 23,
+ "bad_requests": [
+  "POST http://127.0.0.1:4040/_reflex/session 403",
+  "POST http://127.0.0.1:4040/_reflex/session 403",
+  "POST http://127.0.0.1:4040/_upload 403"
+ ],
+ "console": [
+  "[error] Failed to load resource: the server responded with a status of 403 (Forbidden)",
+  "[error] Failed to load resource: the server responded with a status of 404 (File not found)",
+  "[error] Session request failed: 403. The backend does not trust the origin http://127.0.0.1:4041; add it to deploy_url or cors_allowed_origins to persist the browser session.",
+  "[log] Upload error: HTTP error! status: 403",
+  "[warning] No `HydrateFallback` element provided to render during initial hydration"
+ ],
+ "failed": [
+  "POST http://127.0.0.1:4040/_reflex/session net::ERR_ABORTED",
+  "POST http://127.0.0.1:4040/_reflex/session net::ERR_ABORTED"
+ ]
+}

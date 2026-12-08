@@ -1,0 +1,17 @@
+export rc=0
+before:
+drwxr-xr-x 2 root root  4096 Dec  8 03:47 .
+drwxr-xr-x 8 root root  4096 Dec  8 03:47 ..
+-rw-r--r-- 1 root root 86869 Dec  8 03:47 bun.lock
+-rw-r--r-- 1 root root   893 Dec  8 03:47 package.json
+7e950b908a51dbc93ed23dc88176035f  reflex.lock/bun.lock
+e7652a72143c398049e6e49e7eacf322  reflex.lock/package.json
+ping: 200
+lockfile errors: 0  worker deaths: 1
+after:
+drwxr-xr-x 2 root root  4096 Dec  8 03:47 .
+drwxr-xr-x 9 root root  4096 Dec  8 03:47 ..
+-rw-r--r-- 1 root root 86869 Dec  8 03:47 bun.lock
+-rw-r--r-- 1 root root   893 Dec  8 03:47 package.json
+7e950b908a51dbc93ed23dc88176035f  reflex.lock/bun.lock
+e7652a72143c398049e6e49e7eacf322  reflex.lock/package.json

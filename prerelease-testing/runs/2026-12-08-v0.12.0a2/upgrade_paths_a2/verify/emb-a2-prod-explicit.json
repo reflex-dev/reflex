@@ -1,0 +1,47 @@
+{
+ "host": "http://127.0.0.1:4041/",
+ "browser": {
+  "args": [],
+  "block_3pc_pref": false
+ },
+ "mounted": true,
+ "host_title_kept": "Host page served from its own origin",
+ "tok0": "696c1480fa",
+ "ss0": {
+  "reflex:ws://127.0.0.1:4040/_event:token": "696c1480fa"
+ },
+ "count_after_inc3": "3",
+ "count_after_reload1": "3",
+ "tok_after_reload1": "696c1480fa",
+ "count_after_reload2": "3",
+ "tok_after_reload2": "696c1480fa",
+ "uploaded": "up.txt:777",
+ "nav_other": "3",
+ "host_url_after_nav": "http://127.0.0.1:4041/",
+ "nav_home": "3",
+ "ss_end": {
+  "reflex:ws://127.0.0.1:4040/_event:token": "696c1480fa"
+ },
+ "cookies": [
+  "__Host-reflex_session_4327e90fea3a dom=127.0.0.1 secure=True ss=None part=http://127.0.0.1",
+  "reflex_session_4327e90fea3a dom=127.0.0.1 secure=False ss=Lax part=None"
+ ],
+ "session_posts": [
+  200
+ ],
+ "uploads": [
+  200
+ ],
+ "ws": [
+  "ws://127.0.0.1:4040/_event/",
+  "ws://127.0.0.1:4040/_event/",
+  "ws://127.0.0.1:4040/_event/"
+ ],
+ "ws_frames_recv": 19,
+ "bad_requests": [],
+ "console": [
+  "[error] Failed to load resource: the server responded with a status of 404 (File not found)",
+  "[warning] No `HydrateFallback` element provided to render during initial hydration"
+ ],
+ "failed": []
+}

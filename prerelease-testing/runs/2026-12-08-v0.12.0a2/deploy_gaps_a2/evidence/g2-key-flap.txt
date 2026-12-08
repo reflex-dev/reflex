@@ -1,0 +1,6 @@
+pids seen: {'7862', '7864', '7860'}
+main tab problems: 0 []
+fresh ctx problems: 0 []
+session POST statuses: [200]
+non2xx: []
+console errors: ['[error] Failed to load resource: the server responded with a status of 404 (Not Found)']

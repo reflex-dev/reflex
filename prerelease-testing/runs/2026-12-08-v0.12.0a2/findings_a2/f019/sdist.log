@@ -1,0 +1,42 @@
+DEBUG At least one requirement is not satisfied: reflex-base==0.12.0a2
+DEBUG Adding direct dependency: reflex-base>=0.12.0a2, <0.12.0a2+
+DEBUG No cache entry for: https://pypi.org/simple/reflex-base/
+DEBUG Sending fresh GET request for: https://pypi.org/simple/reflex-base/
+DEBUG No cache entry for: https://files.pythonhosted.org/packages/32/93/f00a6fb2503d2201d05084d395b427fcb87ed832c1d89db43b59eb08f780/reflex_base-0.12.0a2-py3-none-any.whl.metadata
+DEBUG Sending fresh GET request for: https://files.pythonhosted.org/packages/32/93/f00a6fb2503d2201d05084d395b427fcb87ed832c1d89db43b59eb08f780/reflex_base-0.12.0a2-py3-none-any.whl.metadata
+DEBUG Adding transitive dependency for reflex-components-core==0.12.0a1: reflex-base>=0.12.0a1
+DEBUG Searching for a compatible version of reflex-base (>=0.12.0a2, <0.12.0a2+)
+DEBUG Selecting: reflex-base==0.12.0a2 [compatible] (reflex_base-0.12.0a2-py3-none-any.whl)
+DEBUG Adding transitive dependency for reflex-base==0.12.0a2: packaging>=24.2, <27
+DEBUG Adding transitive dependency for reflex-base==0.12.0a2: platformdirs>=4.3.7, <5.0
+DEBUG Adding transitive dependency for reflex-base==0.12.0a2: rich>=13, <16
+DEBUG Adding transitive dependency for reflex-base==0.12.0a2: typing-extensions>=4.13.0
+DEBUG Adding transitive dependency for reflex-base==0.12.0a2: wrapt>=1.17.0, <2.6
+DEBUG Adding transitive dependency for reflex-components-lucide==1.1.3a1: reflex-base>=0.10.0
+DEBUG Adding transitive dependency for reflex-components-sonner==0.10.1a1: reflex-base>=0.10.0
+DEBUG Tried 16 versions: anyio 1, idna 1, markdown-it-py 1, mdurl 1, packaging 1, platformdirs 1, pygments 1, python-multipart 1, reflex-base 1, reflex-components-core 1, reflex-components-lucide 1, reflex-components-sonner 1, rich 1, starlette 1, typing-extensions 1, wrapt 1
+DEBUG Identified uncached distribution: reflex-base==0.12.0a2
+DEBUG No cache entry for: https://files.pythonhosted.org/packages/32/93/f00a6fb2503d2201d05084d395b427fcb87ed832c1d89db43b59eb08f780/reflex_base-0.12.0a2-py3-none-any.whl
+DEBUG Sending fresh GET request for: https://files.pythonhosted.org/packages/32/93/f00a6fb2503d2201d05084d395b427fcb87ed832c1d89db43b59eb08f780/reflex_base-0.12.0a2-py3-none-any.whl
+   Building reflex-components-core==0.12.0a1
+DEBUG Building: reflex-components-core==0.12.0a1
+DEBUG Creating build environment for: reflex-components-core==0.12.0a1
+DEBUG Resolving build requirements
+DEBUG Installing in markupsafe==3.0.4, hatchling==1.33.0, hatch-reflex-pyi==0.10.0, jinja2==3.1.6, dunamai==1.26.5, pluggy==1.7.0, tomlkit==0.15.3, trove-classifiers==2026.9.21.13, packaging==26.4, pathspec==1.1.1, uv-dynamic-versioning==0.14.1 in /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/findings_a2/f019/uvcache/builds-v0/.tmpfzbgkl
+DEBUG Downloading and building requirements for build: markupsafe==3.0.4, hatchling==1.33.0, hatch-reflex-pyi==0.10.0, jinja2==3.1.6, dunamai==1.26.5, pluggy==1.7.0, tomlkit==0.15.3, trove-classifiers==2026.9.21.13, pathspec==1.1.1, uv-dynamic-versioning==0.14.1
+DEBUG Installing build requirements: hatch-reflex-pyi==0.10.0, uv-dynamic-versioning==0.14.1, dunamai==1.26.5, pathspec==1.1.1, trove-classifiers==2026.9.21.13, hatchling==1.33.0, pluggy==1.7.0, markupsafe==3.0.4, jinja2==3.1.6, tomlkit==0.15.3, packaging==26.4
+DEBUG Failed to reflink `/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/findings_a2/f019/uvcache/archive-v0/YneGMOsNonkLmO6Q/dunamai-1.26.5.dist-info/RECORD` to `/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/findings_a2/f019/uvcache/builds-v0/.tmpfzbgkl/lib/python3.12/site-packages/dunamai-1.26.5.dist-info/RECORD`: Operation not supported (os error 95), falling back
+DEBUG Failed to reflink `/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/findings_a2/f019/uvcache/archive-v0/FiVB8Crk1Nv9sKfY/hatch_reflex_pyi/plugin.py` to `/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/findings_a2/f019/uvcache/builds-v0/.tmpfzbgkl/lib/python3.12/site-packages/hatch_reflex_pyi/plugin.py`: Operation not supported (os error 95), falling back
+DEBUG Failed to reflink `/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/findings_a2/f019/uvcache/archive-v0/YE5wtgESbGj9CZpB/hatchling-1.33.0.dist-info/RECORD` to `/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/findings_a2/f019/uvcache/builds-v0/.tmpfzbgkl/lib/python3.12/site-packages/hatchling-1.33.0.dist-info/RECORD`: Operation not supported (os error 95), falling back
+DEBUG Failed to reflink `/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/findings_a2/f019/uvcache/archive-v0/EY0QizHOLo4gH_A9/jinja2-3.1.6.dist-info/RECORD` to `/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/findings_a2/f019/uvcache/builds-v0/.tmpfzbgkl/lib/python3.12/site-packages/jinja2-3.1.6.dist-info/RECORD`: Operation not supported (os error 95), falling back
+DEBUG Failed to reflink `/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/findings_a2/f019/uvcache/archive-v0/DTuxF_3xDc6a33NY/uv_dynamic_versioning-0.14.1.dist-info/RECORD` to `/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/findings_a2/f019/uvcache/builds-v0/.tmpfzbgkl/lib/python3.12/site-packages/uv_dynamic_versioning-0.14.1.dist-info/RECORD`: Operation not supported (os error 95), falling back
+DEBUG Failed to reflink `/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/findings_a2/f019/uvcache/archive-v0/mcFxNs_FMsswQrYd/tomlkit/container.py` to `/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/findings_a2/f019/uvcache/builds-v0/.tmpfzbgkl/lib/python3.12/site-packages/tomlkit/container.py`: Operation not supported (os error 95), falling back
+DEBUG Failed to reflink `/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/findings_a2/f019/uvcache/archive-v0/VqlNFLr6JyqMW6vV/packaging/_ranges.py` to `/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/findings_a2/f019/uvcache/builds-v0/.tmpfzbgkl/lib/python3.12/site-packages/packaging/_ranges.py`: Operation not supported (os error 95), falling back
+DEBUG Failed to reflink `/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/findings_a2/f019/uvcache/archive-v0/itM0RZCaoh3CdV9n/pathspec/patterns/__init__.py` to `/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/findings_a2/f019/uvcache/builds-v0/.tmpfzbgkl/lib/python3.12/site-packages/pathspec/patterns/__init__.py`: Operation not supported (os error 95), falling back
+DEBUG Failed to reflink `/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/findings_a2/f019/uvcache/archive-v0/ZGFN0hRY2e_OYE9t/pluggy-1.7.0.dist-info/RECORD` to `/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/findings_a2/f019/uvcache/builds-v0/.tmpfzbgkl/lib/python3.12/site-packages/pluggy-1.7.0.dist-info/RECORD`: Operation not supported (os error 95), falling back
+DEBUG Failed to reflink `/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/findings_a2/f019/uvcache/archive-v0/iAbVYnD-K1y8yMZ-/trove_classifiers/__init__.py` to `/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/findings_a2/f019/uvcache/builds-v0/.tmpfzbgkl/lib/python3.12/site-packages/trove_classifiers/__init__.py`: Operation not supported (os error 95), falling back
+DEBUG Failed to reflink `/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/findings_a2/f019/uvcache/archive-v0/p9JLb2xTHDvqcwhy/markupsafe/_speedups.cpython-312-x86_64-linux-gnu.so` to `/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/apps/findings_a2/f019/uvcache/builds-v0/.tmpfzbgkl/lib/python3.12/site-packages/markupsafe/_speedups.cpython-312-x86_64-linux-gnu.so`: Operation not supported (os error 95), falling back
+DEBUG Creating PEP 517 build environment
+DEBUG Calling `hatchling.build.get_requires_for_build_wheel()`
+rc=0
+35

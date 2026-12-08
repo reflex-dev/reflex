@@ -1,0 +1,24 @@
+Warning: REFLEX_SECRET_KEY is not set; browser sessions reset when `reflex run` 
+restarts.
+───────────────────────────── Initializing logapp ──────────────────────────────
+Info: Initializing the web directory.
+Success: Initialized logapp. Install dependencies from `requirements.txt` with 
+`uv pip install -r requirements.txt` (or your preferred installer) before 
+running `uv run reflex run`.
+───────────────────────────── Starting Reflex App ──────────────────────────────
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 13/13 0:00:00
+───────────────────────────────── App Running ──────────────────────────────────
+[INFO] Starting granian (main PID: 32536)
+[INFO] Listening at: http://0.0.0.0:8226
+[INFO] Spawning worker-1 with PID: 32576
+[INFO] Started worker-1
+App running at: http://localhost:3226/
+Backend running at: http://0.0.0.0:8226
+Info: RXPLUG-INFO n=1
+Warning: RXPLUG-WARNING n=1
+RXPLUG-ERROR n=1
+[INFO] Stopping worker-1
+[INFO] Shutting down granian
+[INFO] Stopped worker-1
+[INFO] Granian shutdown completed, see ya!
+Info: Reflex app stopped.

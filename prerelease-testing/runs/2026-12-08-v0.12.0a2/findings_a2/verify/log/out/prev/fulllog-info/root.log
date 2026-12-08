@@ -1,0 +1,11 @@
+27792 myapp INFO MYAPP-IMPORT pid=27792 reflex_level=DEBUG
+27792 asyncio DEBUG Using selector: EpollSelector
+27832 myapp INFO MYAPP-IMPORT pid=27832 reflex_level=DEBUG
+27832 asyncio DEBUG Using selector: EpollSelector
+27832 myapp DEBUG MYAPP-DEBUG n=1
+27832 myapp INFO MYAPP-INFO n=1
+27832 myapp WARNING MYAPP-WARNING n=1
+27832 myapp ERROR MYAPP-ERROR n=1
+27832 tungstenite.protocol DEBUG Received close frame: Some(CloseFrame { code: Away, reason: Utf8Bytes(b"") })
+27832 tungstenite.protocol DEBUG Replying to close with Frame { header: FrameHeader { is_final: true, rsv1: false, rsv2: false, rsv3: false, opcode: Control(Close), mask: None }, payload: b"\x03\xe9" }
+27832 tokio_tungstenite DEBUG websocket start_send error: WebSocket protocol error: Sending after closing is not allowed

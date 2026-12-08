@@ -1,0 +1,33 @@
+######## guide_claims_a2-new  [input, method, browser(JS), python]
+ERR ǆemal title ReferenceError: pyTitle is not defined
+ERR ǆemal capitalize ReferenceError: pyCapitalize is not defined
+ERR ßa x title ReferenceError: pyTitle is not defined
+ERR ßa x capitalize ReferenceError: pyCapitalize is not defined
+ERR jean-luc title ReferenceError: pyTitle is not defined
+ERR jean-luc capitalize ReferenceError: pyCapitalize is not defined
+ERR ǈ x title ReferenceError: pyTitle is not defined
+ERR ǈ x capitalize ReferenceError: pyCapitalize is not defined
+ERR ﬁne art title ReferenceError: pyTitle is not defined
+ERR ﬁne art capitalize ReferenceError: pyCapitalize is not defined
+######## guide_claims_a2-prev  [input, method, browser(JS), python]
+DIFF 'ǆemal' title js='Ǆemal' py='ǅemal'
+DIFF 'ǆemal' capitalize js='Ǆemal' py='ǅemal'
+DIFF 'ßa x' title js='SSa X' py='Ssa X'
+DIFF 'ßa x' capitalize js='SSa x' py='Ssa x'
+DIFF 'jean-luc' title js='Jean-luc' py='Jean-Luc'
+OK   'jean-luc' capitalize js='Jean-luc' py='Jean-luc'
+DIFF 'ǈ x' title js='Ǉ X' py='ǈ X'
+DIFF 'ǈ x' capitalize js='Ǉ x' py='ǈ x'
+DIFF 'ﬁne art' title js='FIne Art' py='Fine Art'
+DIFF 'ﬁne art' capitalize js='FIne art' py='Fine art'
+######## ctrl-0.12.0a1  [input, method, browser(JS), python]
+ERR ǆemal title ReferenceError: pyTitle is not defined
+ERR ǆemal capitalize ReferenceError: pyCapitalize is not defined
+ERR ßa x title ReferenceError: pyTitle is not defined
+ERR ßa x capitalize ReferenceError: pyCapitalize is not defined
+ERR jean-luc title ReferenceError: pyTitle is not defined
+ERR jean-luc capitalize ReferenceError: pyCapitalize is not defined
+ERR ǈ x title ReferenceError: pyTitle is not defined
+ERR ǈ x capitalize ReferenceError: pyCapitalize is not defined
+ERR ﬁne art title ReferenceError: pyTitle is not defined
+ERR ﬁne art capitalize ReferenceError: pyCapitalize is not defined
