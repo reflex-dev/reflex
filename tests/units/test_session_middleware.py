@@ -194,40 +194,67 @@ def test_exchange_websocket_session(manager: SessionTokenManager):
     [None, "null", "https://evil.test", "*", "https://api.test.evil.test", "https://["],
 )
 def test_exchange_rejects_untrusted_origin(
-    manager: SessionTokenManager, origin: str | None
+    manager: SessionTokenManager,
+    origin: str | None,
+    caplog: pytest.LogCaptureFixture,
 ):
     """An attacker cannot install a known session through wildcard CORS.
+
+    The worker logs the first refusal for a page, since the page's own console
+    leaves the cause to the backend log in production.
 
     Args:
         manager: The session manager.
         origin: An untrusted or missing request Origin.
+        caplog: Captured log fixture.
     """
     with TestClient(_app(manager), base_url="https://api.test") as client:
-        response = client.post(
-            "/_reflex/session",
-            json={"session_token": manager.encode(manager.create(), exchange=True)},
-            headers={"Origin": origin} if origin else {},
-        )
-    assert response.status_code == 403
-    assert "set-cookie" not in response.headers
+        responses = [
+            client.post(
+                "/_reflex/session",
+                json={"session_token": manager.encode(manager.create(), exchange=True)},
+                headers={"Origin": origin} if origin else {},
+            )
+            for _ in range(2)
+        ]
+    for response in responses:
+        assert response.status_code == 403
+        assert "set-cookie" not in response.headers
+    warning = (
+        f"Refused a browser session to the page at {origin!r}, whose origin "
+        "the backend does not trust, so the page loses its state on every "
+        "reload. Add the origin to deploy_url or cors_allowed_origins. This "
+        "warning is logged once per worker."
+    )
+    assert caplog.messages == ([] if origin is None else [warning])
 
 
 @pytest.mark.parametrize(
-    ("mode", "origin", "status"),
+    ("mode", "scheme", "origin", "status"),
     [
-        ("dev", "https://api.test:3000", 200),
-        ("dev", "http://api.test:3000", 403),
-        ("dev", "https://other.test:3000", 403),
-        ("dev", "https://sub.api.test", 403),
-        ("prod", "https://api.test", 200),
-        ("prod", "https://api.test:3000", 403),
-        ("prod", "http://api.test", 403),
+        ("dev", "https", "https://api.test:3000", 200),
+        ("dev", "https", "http://api.test:3000", 403),
+        ("dev", "https", "https://other.test:3000", 403),
+        ("dev", "https", "https://sub.api.test", 403),
+        ("dev", "http", "http://api.test:3000", 200),
+        ("dev", "http", "https://api.test:3000", 200),
+        ("dev", "http", "https://other.test:3000", 403),
+        ("prod", "https", "https://api.test", 200),
+        ("prod", "https", "https://api.test:3000", 403),
+        ("prod", "https", "http://api.test", 403),
+        ("prod", "http", "http://api.test", 200),
+        # A TLS-terminating proxy forwards an https page's request over http.
+        ("prod", "http", "https://api.test", 200),
+        ("prod", "http", "https://api.test:3000", 403),
+        ("prod", "http", "https://other.test", 403),
+        ("prod", "http", "ftp://api.test", 403),
     ],
 )
 def test_exchange_trusts_origins_on_the_backend_host(
     manager: SessionTokenManager,
     monkeypatch: pytest.MonkeyPatch,
     mode: str,
+    scheme: str,
     origin: str,
     status: int,
 ):
@@ -236,19 +263,22 @@ def test_exchange_trusts_origins_on_the_backend_host(
     The frontend replaces a loopback API host with the host of its own page, so
     the configured URLs do not list that origin. Development serves the
     frontend on another port of that host. Production trusts only the origin
-    of the request itself. The scheme must match in both modes: a plain HTTP
-    page cannot set the secure cookie itself, so it must not get it here.
+    of the request itself. An https page is trusted also on a request that
+    arrived over plain http, which is how a TLS-terminating proxy forwards it,
+    but a plain HTTP page is never trusted on a request that arrived over
+    https, where a network attacker could have injected it.
 
     Args:
         manager: The session manager.
         monkeypatch: Environment fixture.
         mode: The app runtime mode.
+        scheme: The scheme that the request reached the backend over.
         origin: The request Origin.
         status: The expected response status.
     """
     monkeypatch.setenv("REFLEX_ENV_MODE", mode)
     app = _app(manager, allowed_origins=())
-    with TestClient(app, base_url="https://api.test") as client:
+    with TestClient(app, base_url=f"{scheme}://api.test") as client:
         response = client.post(
             "/_reflex/session",
             json={"session_token": manager.encode(manager.create(), exchange=True)},
@@ -934,3 +964,54 @@ def test_plain_http_session_survives_reload(
     assert session is not None
     assert reload.json()["client_token"] == token
     assert inspected.json() == {"cookies": [], "session": session.id}
+
+
+@pytest.mark.parametrize("forwarded", [{}, {"X-Forwarded-Proto": "https"}])
+def test_https_session_survives_reload_behind_tls_terminating_proxy(
+    manager: SessionTokenManager,
+    monkeypatch: pytest.MonkeyPatch,
+    forwarded: dict[str, str],
+):
+    """A single-port app behind a TLS-terminating proxy needs no api_url.
+
+    The proxy keeps the Host header and forwards the page's requests over plain
+    http, with or without X-Forwarded-Proto. The page exchanges the credential
+    from its WebSocket for the Secure cookie, which the browser sends back over
+    https after a reload.
+
+    Args:
+        manager: The session manager.
+        monkeypatch: Environment fixture.
+        forwarded: The forwarding headers that the proxy adds.
+    """
+    monkeypatch.setenv("REFLEX_ENV_MODE", "prod")
+    session = manager.create()
+    token = manager.create_client_token(session)
+    headers = {"Origin": "https://app.test", **forwarded}
+    app = _app(manager, allowed_origins=())
+    with TestClient(app, base_url="http://app.test") as client:
+        exchange = client.post(
+            "/_reflex/session",
+            json={"session_token": manager.encode(session, exchange=True)},
+            headers={**headers, "Reflex-Client-Token": token},
+        )
+        assert exchange.status_code == 200
+        [set_cookie] = exchange.headers.get_list("set-cookie")
+        cookie = set_cookie.partition(";")[0]
+        client.cookies.clear()
+        reload = client.get("/", headers={**headers, "cookie": cookie})
+    credential = cookie.partition("=")[2]
+    exchanged = manager.decode(credential)
+    assert exchanged is not None
+    assert exchanged.id == session.id
+    assert set_cookie == (
+        f"__Host-{manager.cookie_name}={credential}; Path=/; Max-Age=100; HttpOnly; "
+        "SameSite=None; Secure; Partitioned"
+    )
+    assert exchange.json() == {
+        "token_type": "cookie",
+        "expires_in": 100,
+        "refresh_in": manager.refresh_interval,
+        "client_token": token,
+    }
+    assert reload.json() == {"cookies": [], "session": session.id}
