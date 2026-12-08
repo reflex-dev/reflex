@@ -1517,7 +1517,7 @@ class App(MiddlewareMixin, LifespanMixin):
         return plugins
 
     def _add_optional_endpoints(self):
-        """Add optional api endpoints (codespaces auth, all routes)."""
+        """Add optional api endpoints (codespaces auth)."""
         if not self._api:
             return
         config = get_config()
@@ -1527,8 +1527,6 @@ class App(MiddlewareMixin, LifespanMixin):
                 codespaces.auth_codespace,
                 methods=["GET"],
             )
-        if environment.REFLEX_ADD_ALL_ROUTES_ENDPOINT.get():
-            self.add_all_routes_endpoint()
 
     @staticmethod
     def _cors_options() -> dict[str, Any] | None:
@@ -2413,21 +2411,6 @@ class App(MiddlewareMixin, LifespanMixin):
         except BaseException:
             tmp_marker.unlink(missing_ok=True)
             raise
-
-    def add_all_routes_endpoint(self):
-        """Add an endpoint to the app that returns all the routes."""
-        if not self._api:
-            return
-
-        def all_routes(_request: Request) -> Response:
-            return JSONResponse(list(self._unevaluated_pages.keys()))
-
-        config = get_config()
-        self._api.add_route(
-            config.prepend_backend_path(str(constants.Endpoint.ALL_ROUTES)),
-            all_routes,
-            methods=["GET"],
-        )
 
     @overload
     @deprecated("pass token as rx.BaseStateToken instead of str")
