@@ -612,3 +612,15 @@ def test_plain_property_on_typing_union_raises() -> None:
 
     with pytest.raises(VarAttributeError, match="union type"):
         _ = UnionState.item.label
+
+
+def test_get_keeps_a_falsy_value() -> None:
+    """A key holding 0, "", false or [] is returned, not the default."""
+    obj = Var(_js_expr="obj", _var_type=dict[str, int]).guess_type()
+
+    assert str(obj.get("a", 1)) == (
+        '(isTrue(isNotNullOrUndefined(obj?.["a"])) ? obj?.["a"] : 1)'
+    )
+    assert str(obj.get("a")) == (
+        '(isTrue(isNotNullOrUndefined(obj?.["a"])) ? obj?.["a"] : null)'
+    )

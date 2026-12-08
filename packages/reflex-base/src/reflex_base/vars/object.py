@@ -271,7 +271,7 @@ class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
 
         Args:
             key: The key to get from the object.
-            default: The default value if the key is not found.
+            default: The value when the key is missing or holds null.
 
         Returns:
             The item from the object.
@@ -284,7 +284,7 @@ class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
         value = self.__getitem__(key)  # pyright: ignore[reportUnknownVariableType,reportAttributeAccessIssue,reportUnknownMemberType]
 
         return cond(  # pyright: ignore[reportUnknownVariableType]
-            value,
+            value.is_not_none(),  # pyright: ignore[reportUnknownMemberType]
             value,
             default,
         )
