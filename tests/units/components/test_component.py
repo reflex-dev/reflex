@@ -5,6 +5,7 @@ from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Any, ClassVar, TypedDict
+from unittest.mock import call, patch
 
 import pytest
 from reflex_base.compiler.templates import _render_hooks
@@ -57,7 +58,7 @@ def test_plain_tag_render_matches_tag_protocol(name, monkeypatch):
     """Direct rendering preserves names, props, children, and render caching."""
     tag = Tag(name=name).add_props(title="hello")
     component = Component._create(children=[Bare.create("child")])
-    monkeypatch.setattr(component, "_render", lambda: tag)
+    monkeypatch.setattr(Component, "_render", lambda self: tag)
     expected = dict(tag.set(children=[child.render() for child in component.children]))
     assert component.render() == expected
     assert component.render() is component.render()
@@ -75,7 +76,7 @@ def test_custom_tag_render_uses_subclass_protocol(monkeypatch):
             yield "child_count", len(self.children)
 
     component = Component._create(children=[Bare.create("child")])
-    monkeypatch.setattr(component, "_render", lambda: ChildrenTag())
+    monkeypatch.setattr(Component, "_render", lambda self: ChildrenTag())
     assert component.render() == {"child_count": 1}
 
 
@@ -331,7 +332,7 @@ def test_create_component(component1):
     attrs = {"color": "white", "text_align": "center"}
     c = component1.create(*children, **attrs)
     assert isinstance(c, component1)
-    assert c.children == children
+    assert c.children == tuple(children)
     assert (
         str(LiteralVar.create(c.style))
         == '({ ["color"] : "white", ["textAlign"] : "center" })'
@@ -482,7 +483,7 @@ def test_create_component_prop_validation(
     with ctx:
         c = component1.create(**kwargs)
         assert isinstance(c, component1)
-        assert c.children == []
+        assert c.children == ()
         assert c.style == {}
 
 
@@ -2350,7 +2351,7 @@ def test_add_style_embedded_vars(test_state: type[TestState]):
             }
 
     page = rx.vstack(StyledComponent.create())
-    page._add_style_recursive(Style())
+    page = page._add_style_recursive(Style())
 
     assert (
         f'const {test_state.get_name()} = useStateContext("{test_state.get_full_name()}", ["num{FIELD_MARKER}"])'
@@ -2379,7 +2380,7 @@ def test_add_style_foreach():
             return Style({"color": "red"})
 
     page = rx.vstack(rx.foreach(Var.range(3), lambda i: StyledComponent.create(i)))
-    page._add_style_recursive(Style())
+    page = page._add_style_recursive(Style())
 
     # Expect only a single child of the foreach on the python side
     assert len(page.children[0].children) == 1
@@ -2540,6 +2541,165 @@ def test_ref():
     assert "ref" not in rx.box()._render().props
 
 
+_SETATTR_DEPRECATION = call(
+    feature_name="Setting attributes on a created component",
+    reason="Build a modified copy with copy_with() instead",
+    deprecation_version="0.11.1",
+    removal_version="1.0",
+)
+
+
+def test_setting_attribute_on_created_component_is_deprecated():
+    """A write to a created component warns, applies, and drops its render cache."""
+    c = rx.box()
+    assert c.render()["props"] == []
+    with patch("reflex_base.utils.console.deprecate") as deprecate:
+        c.id = "changed"
+    assert deprecate.call_args_list == [_SETATTR_DEPRECATION]
+    assert c.id == "changed"
+    assert c.render()["props"] == ['id:"changed"', "ref:ref_changed"]
+
+
+def test_set_updates_a_created_component_in_place():
+    """``set`` keeps its in-place behavior during the deprecation."""
+    c = rx.box()
+    with patch("reflex_base.utils.console.deprecate") as deprecate:
+        assert c.set(id="a", class_name="b") is c
+    assert deprecate.call_args_list == [_SETATTR_DEPRECATION, _SETATTR_DEPRECATION]
+    assert (c.id, c.class_name) == ("a", "b")
+
+
+def test_children_is_tuple_after_create():
+    """Children should be stored as an immutable tuple."""
+    c = rx.box(rx.text("a"), rx.text("b"))
+    assert isinstance(c.children, tuple)
+    assert not hasattr(c.children, "append")
+
+
+def test_copy_with_returns_new_frozen_instance():
+    """``copy_with`` returns a new frozen instance with overrides applied."""
+    a = rx.box(rx.text("a"), id="orig")
+    b = a.copy_with(id="new")
+    assert a is not b
+    assert a.id == "orig"
+    assert b.id == "new"
+    assert a.children is b.children
+    assert b._frozen
+
+
+def test_copy_with_drops_render_caches():
+    """``copy_with`` drops render-path caches that may depend on replaced fields."""
+    a = rx.box()
+    a.render()
+    assert "_cached_render_result" in a.__dict__
+    b = a.copy_with(id="x")
+    assert "_cached_render_result" not in b.__dict__
+
+
+def test_copy_with_coerces_children_list_to_tuple():
+    """``copy_with(children=[...])`` should coerce the iterable to a tuple."""
+    a = rx.box()
+    b = a.copy_with(children=[rx.text("x")])
+    assert isinstance(b.children, tuple)
+    assert len(b.children) == 1
+
+
+def test_set_coerces_children_list_to_tuple():
+    """Setting children, through ``set`` or an attribute, stores a tuple."""
+    child = rx.text("x")
+    c = rx.box()
+    with patch("reflex_base.utils.console.deprecate"):
+        c.set(children=[child])
+        assert c.children == (child,)
+        c.children = [child, child]  # pyright: ignore[reportAttributeAccessIssue]
+    assert c.children == (child, child)
+
+
+def test_cache_writes_allowed_on_frozen():
+    """Cache attribute writes should bypass the freeze guard."""
+    c = rx.box(rx.text("a"))
+    # These populate the various caches and would raise if blocked.
+    c.render()
+    c._get_imports()
+    c._get_hooks_internal()
+    list(c._get_vars())
+
+
+def test_cached_property_on_frozen_component():
+    """``cached_property`` should work on frozen components via __dict__ writes."""
+    c = rx.box(rx.text("a"))
+    result1 = c._get_component_prop_property
+    result2 = c._get_component_prop_property
+    assert result1 is result2
+    assert "_get_component_prop_property" in c.__dict__
+
+
+def test_unsafe_create_returns_frozen():
+    """``Bare`` (uses ``_unsafe_create``) returns a frozen instance."""
+    assert Bare.create("hello")._frozen
+
+
+def test_add_hooks_writing_to_its_component_is_deprecated():
+    """A hook that writes to its frozen component warns, like any other write."""
+
+    class HookMutator(Component):
+        tag = "HookMutator"
+
+        callback: Var[Any] = field(default=LiteralVar.create(None))
+
+        def add_hooks(self):
+            self.callback = Var(_js_expr="generatedCallback")
+            return ["function generatedCallback(){ return true; }"]
+
+    c = HookMutator.create()
+    with patch("reflex_base.utils.console.deprecate") as deprecate:
+        c._get_added_hooks()
+    assert deprecate.call_args_list == [_SETATTR_DEPRECATION]
+
+
+def test_add_style_recursive_no_op_returns_self():
+    """A recursive style pass with no addition and no child change returns ``self``."""
+
+    class NoStyleComponent(Component):
+        tag = "NoStyleComponent"
+
+    parent = NoStyleComponent.create(NoStyleComponent.create())
+    result = parent._add_style_recursive({})
+    assert result is parent
+
+
+def test_bare_add_style_recursive_threads_var_components():
+    """A styled embedded component reachable via ``Var._var_data.components`` is rethreaded."""
+
+    class StyledEmbedded(Component):
+        tag = "StyledEmbedded"
+
+        def add_style(self):
+            return Style({"color": "red"})
+
+    embedded = StyledEmbedded.create()
+    contents = Var(
+        _js_expr="value",
+        _var_type=str,
+        _var_data=VarData(components=[embedded]),
+    )
+    bare = Bare.create(contents)
+    result = bare._add_style_recursive({})
+
+    assert result is not bare
+    assert isinstance(result, Bare)
+    assert isinstance(result.contents, Var)
+    new_var_data = result.contents._var_data
+    assert new_var_data is not None
+    new_components = new_var_data.components
+    assert new_components
+    rebuilt_embedded = new_components[0]
+    assert rebuilt_embedded is not embedded
+    assert isinstance(rebuilt_embedded, Component)
+    assert rebuilt_embedded.render()["props"] == ['css:({ ["color"] : "red" })']
+    assert embedded.render()["props"] == []
+
+
 def test_component_equality_compares_fields():
     """``BaseComponent.__eq__`` must compare field values, not just class identity.
 
@@ -2607,19 +2767,14 @@ def test_component_equality_handles_var_fields():
 
 
 def test_deepcopy_drops_stale_render_cache() -> None:
-    """A deep-copied component must re-render after its children are mutated.
-
-    ``render()`` memoizes ``_cached_render_result``. The compiler deep-copies
-    app-wrap components and rebinds their ``children`` (e.g. in
-    ``App._app_root``); if the clone kept the original's cache, the appended
-    child would be silently dropped — the page content ``children`` would
-    never reach the rendered tree and the page would render blank.
-    """
+    """A deep-copied component drops render caches and supports copied children."""
     original = Fragment.create()
     original.render()  # populate _cached_render_result with no children
 
     clone = copy.deepcopy(original)
-    clone.children.append(Bare.create(contents="page-content"))
+    assert "_cached_render_result" not in vars(clone)
+    assert clone._frozen
+    clone = clone.copy_with(children=(*clone.children, Bare.create("page-content")))
 
     assert len(clone.render()["children"]) == 1
     # The original must be untouched (independent deep copy).
@@ -2627,10 +2782,12 @@ def test_deepcopy_drops_stale_render_cache() -> None:
 
 
 def test_deepcopy_produces_independent_children() -> None:
-    """Deep copy must not share the ``children`` list with the original."""
+    """Deep copy produces independent child components and keeps them frozen."""
     original = Fragment.create(Bare.create(contents="a"))
     clone = copy.deepcopy(original)
-    clone.children.append(Bare.create(contents="b"))
+    assert clone.children[0] is not original.children[0]
+    assert clone.children[0]._frozen
+    clone = clone.copy_with(children=(*clone.children, Bare.create("b")))
 
     assert len(original.children) == 1
     assert len(clone.children) == 2

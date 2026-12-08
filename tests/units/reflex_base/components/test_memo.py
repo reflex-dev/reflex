@@ -8,6 +8,7 @@ from reflex_base.components import memo
 from reflex_base.components.component import Component
 from reflex_base.constants.compiler import MemoizationMode
 from reflex_base.registry import RegistrationContext
+from reflex_base.style import Style
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import Var, VarData
 from reflex_components_core.base.bare import Bare
@@ -21,8 +22,10 @@ from reflex.compiler import utils
 def test_auto_memo_evaluates_body_once(snapshot: bool, has_children: bool):
     """Generated wrappers reuse their body and fixed parameter metadata."""
     component = Div.create("child") if has_children else Div.create()
-    original_children = list(component.children)
-    component._memoization_mode = MemoizationMode(recursive=not snapshot)
+    original_children = component.children
+    component = component.copy_with(
+        _memoization_mode=MemoizationMode(recursive=not snapshot)
+    )
     with patch.object(
         memo, "_evaluate_memo_function", wraps=memo._evaluate_memo_function
     ) as evaluate:
@@ -49,7 +52,7 @@ def test_auto_memo_evaluates_body_once(snapshot: bool, has_children: bool):
 def test_auto_memo_snapshot_renders_lifted_rest_props():
     """The retained memo body must render props lifted out of its children."""
     component = Div.create(Bare.create(memo._rest_placeholder("rest")))
-    component._memoization_mode = MemoizationMode(recursive=False)
+    component = component.copy_with(_memoization_mode=MemoizationMode(recursive=False))
     _, definition = memo.create_passthrough_component_memo(component)
     rendered = definition.component.render()
     assert rendered["children"] == []
@@ -105,14 +108,15 @@ def test_identical_memo_bodies_share_one_analysis():
         assert analysis.can_reuse(second)
 
 
-def test_memo_analysis_is_invalidated_with_component_caches():
-    """Explicitly invalidating a mutated body also invalidates its analysis."""
+def test_memo_analysis_is_dropped_by_copy_with():
+    """A copy with new fields does not reuse the original body's analysis."""
     with RegistrationContext.ensure_context().fork():
         _, definition = memo.create_passthrough_component_memo(Div.create("child"))
-        definition.component.style["color"] = "blue"
-        definition.component._clear_compile_caches()
-        assert "_memo_analysis_key" not in definition.component.__dict__
-        compiled, _ = utils.compile_experimental_component_memo(definition)
+        component = definition.component.copy_with(style=Style({"color": "blue"}))
+        assert "_memo_analysis_key" not in component.__dict__
+        compiled, _ = utils.compile_experimental_component_memo(
+            dataclasses.replace(definition, _component=memo._LazyBody.ready(component))
+        )
         assert any("blue" in prop for prop in compiled["render"]["props"])
 
 
@@ -150,28 +154,3 @@ def test_memo_analysis_checks_style_dependencies_even_when_css_matches():
         _, definition = memo.create_passthrough_component_memo(component)
         _, imports = utils.compile_experimental_component_memo(definition)
         assert "extra" in imports
-
-
-def test_memo_analysis_does_not_bypass_custom_copy():
-    """A custom copy can change fields besides the root's style."""
-
-    class CopyDiv(Div):
-        """A component whose copies carry an increasing marker."""
-
-        def __copy__(self):
-            """Copy the component and advance its marker.
-
-            Returns:
-                A component with the next marker value.
-            """
-            clone = super().__copy__()
-            assert isinstance(clone, CopyDiv)
-            count = self.custom_attrs.get("data-copy", 0)
-            assert isinstance(count, int)
-            clone.custom_attrs = {"data-copy": count + 1}
-            return clone
-
-    with RegistrationContext.ensure_context().fork():
-        _, definition = memo.create_passthrough_component_memo(CopyDiv.create("child"))
-        compiled, _ = utils.compile_experimental_component_memo(definition)
-        assert any('"data-copy":2' in prop for prop in compiled["render"]["props"])

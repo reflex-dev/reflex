@@ -78,4 +78,4 @@ def test_dialog_parts_inside_root(children: Callable[[], list[Component]]) -> No
     parts = children()
     root = DialogRoot.create(*parts)
 
-    assert root.children == parts
+    assert root.children == tuple(parts)

@@ -51,3 +51,17 @@ def test_progress_forwards_defaults_to_root_and_indicator() -> None:
         props = part._render().props
         assert props["value"]._js_expr == "0"
         assert props["max"]._js_expr == "100"
+
+
+def test_progress_data_attributes_follow_the_props() -> None:
+    """The data attributes render from the current props, copies included."""
+    component = progress(radius="small", color_scheme="blue")
+    indicator = component.children[0]
+    assert isinstance(indicator, ProgressIndicator)
+
+    assert str(component._render().props["data-radius"]) == '"small"'
+    assert str(indicator._render().props["data-accent-color"]) == '"blue"'
+    moved = indicator.copy_with(color_scheme=Var.create("red"))
+    assert str(moved._render().props["data-accent-color"]) == '"red"'
+    assert component.custom_attrs == {}
+    assert indicator.custom_attrs == {}

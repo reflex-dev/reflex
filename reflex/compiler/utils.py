@@ -12,7 +12,7 @@ import os
 import tempfile
 import traceback
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import MISSING
+from dataclasses import MISSING, replace
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypedDict, get_args, get_origin
@@ -23,7 +23,11 @@ from reflex_base.components.client_state_context import (
     local_client_state_names,
     scoped_memo_wrapper,
 )
-from reflex_base.components.component import BaseComponent, Component, ComponentStyle
+from reflex_base.components.component import (
+    Component,
+    ComponentStyle,
+    LiteralComponentVar,
+)
 from reflex_base.components.dynamic import _bundle_imports
 from reflex_base.components.memo import (
     DEFAULT_MEMO_WRAPPER,
@@ -503,33 +507,25 @@ def _apply_component_style_for_compile(component: Component) -> Component:
     Returns:
         The styled component tree.
     """
-    component._add_style_recursive(_app_style())
-    return component
+    return component._add_style_recursive(_app_style())
 
 
-def _apply_root_style(component: Component) -> None:
+def _apply_root_style(component: Component) -> Component:
     """Merge app-level style into ``component.style`` without recursing.
 
     Used for passthrough memo bodies where descendants render (and are styled)
     in the page scope — only the root's style needs merging here.
 
     Args:
-        component: The root component to style in place.
+        component: The root component to style.
+
+    Returns:
+        A component with the root style applied; the same instance if nothing changed.
     """
-    if type(component)._add_style != Component._add_style:
-        msg = "Do not override _add_style directly. Use add_style instead."
-        raise UserWarning(msg)
-    style = _app_style()
-    new_style = component._add_style()
-    style_vars = [new_style._var_data]
-    component_style = component._get_component_style(style)
-    if component_style:
-        new_style.update(component_style)
-        style_vars.append(component_style._var_data)
-    new_style.update(component.style)
-    style_vars.append(component.style._var_data)
-    new_style._var_data = VarData.merge(*style_vars)
-    component.style = new_style
+    new_style = component._merge_app_style(_app_style())
+    if new_style is None:
+        return component
+    return component.copy_with(style=new_style)
 
 
 def _app_style() -> ComponentStyle | Style:
@@ -597,11 +593,13 @@ def compile_experimental_component_memo(
     """
     if definition.passthrough_hole_child is not None:
         # Passthrough memo: the body's only child is the ``{children}`` hole,
-        # so shallow-copy the root and skip the O(n) deepcopy + recursive style
-        # pass. Descendants are rendered AND styled in the page scope, not
-        # here, so only the root needs app-level style merged.
-        render = copy.copy(definition.component)
-        _apply_root_style(render)
+        # so skip the O(n) deepcopy + recursive style pass. Descendants are
+        # rendered AND styled in the page scope, not here, so only the root
+        # needs app-level style merged.
+        render = _apply_root_style(definition.component)
+        if render is definition.component:
+            # Keep the caches set below off the shared memo body.
+            render = copy.copy(render)
 
         analysis = None
         if (key := definition.component.__dict__.get("_memo_analysis_key")) is not None:
@@ -817,20 +815,66 @@ def compile_experimental_function_memo(
     )
 
 
-def _literalize_static_ids(component: BaseComponent) -> None:
+def _with_var_component(
+    var: LiteralComponentVar, component: Component
+) -> LiteralComponentVar:
+    """Copy a component var to render another component, keeping its own metadata.
+
+    The var data keeps the hooks and imports the var carries, with the old
+    component swapped for the new one, so the old component's refs go with it.
+
+    Args:
+        var: The component var to copy.
+        component: The component the copy renders in place of the var's own.
+
+    Returns:
+        The copied var.
+    """
+    var_data = var._var_data
+    if var_data is not None:
+        var_data = VarData(
+            imports=var_data.old_school_imports(),
+            hooks=dict.fromkeys(var_data.hooks),
+            deps=list(var_data.deps),
+            components=[
+                component if c is var._var_value else c for c in var_data.components
+            ],
+            app_wraps=var_data.app_wraps,
+            field_dependencies=var_data.field_dependencies,
+        )
+    return replace(var, _var_data=var_data, _var_value=component)
+
+
+def _literalize_static_ids(component: Component) -> Component:
     """Replace static component IDs with literal variables, recursively.
 
     Args:
-        component: The component or nested component to update in place.
+        component: The component or nested component to copy.
+
+    Returns:
+        A component with static IDs replaced, sharing unchanged subtrees.
     """
-    if not isinstance(component, Component):
-        return
+    updates: dict[str, Any] = {}
     if component.id is not None and not isinstance(component.id, Var):
-        component.id = Var.create(component.id)
-    for child in component.children:
-        _literalize_static_ids(child)
-    for child in component._get_components_in_props():
-        _literalize_static_ids(child)
+        updates["id"] = Var.create(component.id)
+    children = tuple(
+        _literalize_static_ids(child) if isinstance(child, Component) else child
+        for child in component.children
+    )
+    if any(a is not b for a, b in zip(children, component.children, strict=True)):
+        updates["children"] = children
+    for prop, value in component._iter_set_props():
+        if isinstance(value, Component):
+            updated = _literalize_static_ids(value)
+            if updated is not value:
+                updates[prop] = updated
+        elif isinstance(value, LiteralComponentVar) and isinstance(
+            value._var_value, Component
+        ):
+            updated = _literalize_static_ids(value._var_value)
+            if updated is not value._var_value:
+                updates[prop] = _with_var_component(value, updated)
+    return component.copy_with(**updates) if updates else component
 
 
 def _without_static_id_refs(component: Component) -> Component:
@@ -848,9 +892,7 @@ def _without_static_id_refs(component: Component) -> Component:
     """
     if not component._get_all_refs():
         return component
-    component = copy.deepcopy(component)
-    _literalize_static_ids(component)
-    return component
+    return _literalize_static_ids(component)
 
 
 def create_document_root(
@@ -1116,16 +1158,13 @@ def add_meta(
         item if isinstance(item, Component) else Meta.create(**item) for item in meta
     ]
 
-    children: list[Any] = [Title.create(title)]
+    extras: list[Any] = [Title.create(title)]
     if is_page_meta_set(description):
-        children.append(Description.create(content=description))
+        extras.append(Description.create(content=description))
     if is_page_meta_set(image):
-        children.append(Image.create(content=image))
+        extras.append(Image.create(content=image))
 
-    page.children.extend(children)
-    page.children.extend(meta_tags)
-
-    return page
+    return page.copy_with(children=(*page.children, *extras, *meta_tags))
 
 
 def resolve_path_of_web_dir(path: str | Path) -> Path:

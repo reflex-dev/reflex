@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import pytest
 from reflex_base.components.component import Component
 from reflex_base.components.memo import memo
@@ -266,3 +268,15 @@ def test_markdown_var_child_inlined_not_wrapped():
         f"component; ReactMarkdown requires a string child.\nOutput:\n{output}"
     )
     assert "some_text_rx_state_" in output
+
+
+def test_markdown_format_component_does_not_write_to_components():
+    """Formatting the component map builds copies instead of deprecated writes."""
+    with patch("reflex_base.utils.console.deprecate") as deprecate:
+        formatted = Markdown.create("x").format_component("p")
+
+    assert deprecate.call_args_list == []
+    assert formatted == (
+        'jsx(RadixThemesText,{as:"p",css:({ ["marginTop"] : "1em", '
+        '["marginBottom"] : "1em" }),...props},children)'
+    )

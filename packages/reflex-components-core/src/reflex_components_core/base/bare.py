@@ -2,18 +2,24 @@
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import logging
 from collections.abc import Iterator, Sequence
 from typing import Any
 
-from reflex_base.components.component import BaseComponent, Component, ComponentStyle
+from reflex_base.components.component import (
+    BaseComponent,
+    Component,
+    ComponentStyle,
+    LiteralComponentVar,
+)
 from reflex_base.components.tags import CommonTag
 from reflex_base.components.tags.tagless import Tagless
 from reflex_base.environment import PerformanceMode, environment
 from reflex_base.utils.decorator import once
 from reflex_base.vars import BooleanVar, ObjectVar, Var
-from reflex_base.vars.base import GLOBAL_CACHE, VarData
+from reflex_base.vars.base import VarData
 from reflex_base.vars.sequence import LiteralStringVar
 
 logger = logging.getLogger(__name__)
@@ -200,21 +206,50 @@ class Bare(Component):
             theme: The theme to add.
 
         Returns:
-            The component with the style added.
+            A component with the style added; ``self`` if nothing changed.
         """
         new_self = super()._add_style_recursive(style, theme)
 
-        are_components_touched = False
+        contents = self.contents
+        if isinstance(contents, LiteralComponentVar) and isinstance(
+            contents._var_value, Component
+        ):
+            # The var bakes its JSX from the component, so build a new one
+            # from the styled component.
+            styled = contents._var_value._add_style_recursive(style, theme)
+            if styled is contents._var_value:
+                return new_self
+            return new_self.copy_with(contents=LiteralComponentVar.create(styled))
+        if not isinstance(contents, Var):
+            return new_self
+        var_data = contents._var_data
+        if not var_data or not var_data.components:
+            return new_self
 
-        for component in self._contents_components():
-            if isinstance(component, Component):
-                component._add_style_recursive(style, theme)
-                are_components_touched = True
+        rebuilt: list | None = None
+        for i, embedded in enumerate(var_data.components):
+            if not isinstance(embedded, Component):
+                continue
+            updated = embedded._add_style_recursive(style, theme)
+            if updated is embedded:
+                continue
+            if rebuilt is None:
+                rebuilt = list(var_data.components)
+            rebuilt[i] = updated
 
-        if are_components_touched:
-            GLOBAL_CACHE.clear()
+        if rebuilt is None:
+            return new_self
 
-        return new_self
+        new_var_data = VarData(
+            imports=var_data.old_school_imports(),
+            hooks=dict.fromkeys(var_data.hooks),
+            deps=list(var_data.deps),
+            components=rebuilt,
+            app_wraps=var_data.app_wraps,
+            field_dependencies=var_data.field_dependencies,
+        )
+        new_contents = dataclasses.replace(contents, _var_data=new_var_data)
+        return new_self.copy_with(contents=new_contents)
 
     def _get_vars(
         self, include_children: bool = False, ignore_ids: set[int] | None = None

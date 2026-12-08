@@ -51,15 +51,12 @@ page = next(
 )
 first = page.component()
 original_count = len(first.children)
-original_child_count = len(first.children[0].children)
 original_style = dict(first.children[0].style)
 before = {state.get_full_name() for state in rx.State.get_substates()}
 add_meta(first, title="First compile", image="first.png", meta=[])
-first.children[0].children.append(rx.el.div("compile-only child"))
 first.children[0].style["marginTop"] = "937px"
 second = page.component()
 assert len(second.children) == original_count
-assert len(second.children[0].children) == original_child_count
 assert dict(second.children[0].style) == original_style
 assert {state.get_full_name() for state in rx.State.get_substates()} == before
 add_meta(second, title="Second compile", image="second.png", meta=[])

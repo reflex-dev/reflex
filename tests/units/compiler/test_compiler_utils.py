@@ -10,8 +10,14 @@ from typing import Annotated, Literal, TypedDict
 
 import pytest
 from reflex_base import constants
-from reflex_base.components.memo import create_passthrough_component_memo
+from reflex_base.components.component import Component, LiteralComponentVar
+from reflex_base.components.memo import (
+    create_component_memo,
+    create_passthrough_component_memo,
+)
 from reflex_base.registry import RegistrationContext
+from reflex_base.utils.imports import ImportVar
+from reflex_base.vars.base import Var, VarData
 from reflex_components_core.base.fragment import Fragment
 from reflex_components_core.base.script import Script
 from reflex_components_core.el.elements.metadata import Link
@@ -878,3 +884,91 @@ def test_document_root_controls_preserve_no_id_and_page_refs():
 
     assert not document_root._get_all_hooks()
     assert page_script._get_all_hooks()
+
+
+class _ComponentPropHead(Component):
+    tag = "HeadContainer"
+    content: Component
+
+
+class _VarPropHead(Component):
+    tag = "HeadContainer"
+    content: Var[Component]
+
+
+@pytest.mark.parametrize("head_cls", [_ComponentPropHead, _VarPropHead])
+def test_document_root_literalizes_component_prop_ids(head_cls: type[Component]):
+    """Head components passed through props lose refs only on the compiled copy.
+
+    Args:
+        head_cls: A head container taking the script as a component or a Var prop.
+    """
+    script = Script.create(src="/probe.js", id="prop-probe")
+    head = head_cls.create(content=script)
+    result = utils._without_static_id_refs(head)
+
+    assert result._get_all_refs() == {}
+    assert result._get_all_hooks() == {}
+    assert head._get_all_refs() == {"ref_prop_probe": None}
+    assert result.render() == {
+        "name": "HeadContainer",
+        "props": [
+            (
+                'content:(jsx(Helmet, ({defer:false}), (jsx("script", '
+                '({id:"prop-probe",src:"/probe.js"})))))'
+            )
+        ],
+        "children": [],
+    }
+    assert script._get_all_hooks()
+    assert head.render() == {
+        "name": "HeadContainer",
+        "props": [
+            (
+                'content:(jsx(Helmet, ({defer:false}), (jsx("script", '
+                '({id:"prop-probe",ref:ref_prop_probe,src:"/probe.js"})))))'
+            )
+        ],
+        "children": [],
+    }
+
+
+def test_document_root_keeps_a_component_var_s_own_metadata():
+    """Literalizing a component var keeps the hooks and imports it carries itself."""
+    extra_hook = "const extra = useExtra();"
+    script = Script.create(src="/probe.js", id="prop-probe")
+    content = LiteralComponentVar.create(
+        script,
+        _var_data=VarData(hooks={extra_hook: None}, imports={"extra-lib": "useExtra"}),
+    )
+    result = utils._without_static_id_refs(_VarPropHead.create(content=content))
+
+    assert result._get_all_refs() == {}
+    assert result._get_all_hooks() == {extra_hook: None}
+    var_data = result.content._get_all_var_data()  # pyright: ignore[reportAttributeAccessIssue]
+    assert var_data is not None
+    assert dict(var_data.imports)["extra-lib"] == (ImportVar(tag="useExtra"),)
+    assert result.render() == {
+        "name": "HeadContainer",
+        "props": [
+            (
+                'content:(jsx(Helmet, ({defer:false}), (jsx("script", '
+                '({id:"prop-probe",src:"/probe.js"})))))'
+            )
+        ],
+        "children": [],
+    }
+
+
+def test_standalone_memo_emission_applies_app_style(monkeypatch) -> None:
+    """A standalone memo, like the hydrate fallback, is styled when it is emitted."""
+    monkeypatch.setattr(utils, "_app_style", lambda: {rx.heading: {"color": "green"}})
+    with RegistrationContext.ensure_context().fork():
+        definition = create_component_memo(rx.heading("Loading"), "hydrate_fallback")
+        compiled, _ = utils.compile_experimental_component_memo(definition)
+
+    assert compiled["render"] == {
+        "name": "RadixThemesHeading",
+        "props": ['css:({ ["color"] : "green" })'],
+        "children": [{"contents": '"Loading"'}],
+    }
