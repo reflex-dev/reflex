@@ -768,6 +768,15 @@ describe("events", () => {
   });
 });
 
+// Urls with a scheme that `new URL()` rejects even against a base, which
+// a scheme check reading the parsed url cannot see.
+const INVALID_URLS = [
+  "javascript://a b/%0aglobalThis.pwned=1",
+  "javascript://x:99999999/%0aglobalThis.pwned=1",
+  "javascript://[/%0aglobalThis.pwned=1",
+  "http://a b/",
+];
+
 describe("_redirect", () => {
   let assign;
   let open;
@@ -814,6 +823,21 @@ describe("_redirect", () => {
     expect(navigate).not.toHaveBeenCalled();
     expect(errors.mock.calls).toEqual(
       Array(4).fill([`Blocked _redirect with a ${scheme} url.`]),
+    );
+  });
+
+  test("refuses a url that does not parse, so none reaches a sink", async () => {
+    for (const path of INVALID_URLS) {
+      await redirect({ path, external: false, replace: false });
+      await redirect({ path, external: true, popup: false });
+    }
+    expect(assign).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(errors.mock.calls).toEqual(
+      Array(INVALID_URLS.length * 2).fill([
+        "Blocked _redirect with an invalid url.",
+      ]),
     );
   });
 
@@ -935,6 +959,18 @@ describe("_download urls", () => {
     expect(errors.mock.calls).toEqual(
       Array(13).fill([
         "Blocked _download of an upload url that is not a string concatenation.",
+      ]),
+    );
+  });
+
+  test("refuses a url that does not parse, so none is clicked", async () => {
+    for (const url of INVALID_URLS) {
+      await download(url);
+    }
+    expect(clicked).toEqual([]);
+    expect(errors.mock.calls).toEqual(
+      Array(INVALID_URLS.length).fill([
+        "Blocked _download with an invalid url.",
       ]),
     );
   });

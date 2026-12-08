@@ -643,14 +643,25 @@ const BLOCKED_SCHEMES = {
 
 /**
  * Check whether an event may navigate to a url, logging when it may not.
- * @param {string} eventName The event navigating, a key of BLOCKED_SCHEMES.
- * @param {URL | undefined} url The parsed url, undefined for a relative one.
  *
- * @returns {boolean} True when the url has a scheme the event refuses.
+ * Resolves the url against the page, as the browser will, so a relative path
+ * keeps the page's scheme and a url that still fails to parse is refused: the
+ * browser cannot navigate to it either, and its scheme cannot be read.
+ * @param {string} eventName The event navigating, a key of BLOCKED_SCHEMES.
+ * @param {string} string The url the event navigates to.
+ *
+ * @returns {boolean} True when the url is invalid or has a scheme the event refuses.
  */
-function isBlockedUrl(eventName, url) {
-  if (url && BLOCKED_SCHEMES[eventName].has(url.protocol)) {
-    console.error(`Blocked ${eventName} with a ${url.protocol} url.`);
+function isBlockedUrl(eventName, string) {
+  let protocol;
+  try {
+    ({ protocol } = new URL(string, document.baseURI));
+  } catch {
+    console.error(`Blocked ${eventName} with an invalid url.`);
+    return true;
+  }
+  if (BLOCKED_SCHEMES[eventName].has(protocol)) {
+    console.error(`Blocked ${eventName} with a ${protocol} url.`);
     return true;
   }
   return false;
@@ -1073,10 +1084,7 @@ export const applyEvent = async (event, socket, navigate, params) => {
     if ((event.payload.path ?? undefined) === undefined) {
       return;
     }
-    // Parse the path as the browser will: a path that is not an absolute url
-    // resolves against the page and keeps its scheme.
-    const url = urlFrom(event.payload.path);
-    if (isBlockedUrl(event.name, url)) {
+    if (isBlockedUrl(event.name, event.payload.path)) {
       return;
     }
     if (event.payload.external) {
@@ -1087,6 +1095,7 @@ export const applyEvent = async (event, socket, navigate, params) => {
       );
       return;
     }
+    const url = urlFrom(event.payload.path);
     let pathname = event.payload.path;
     if (url) {
       if (url.host !== window.location.host) {
@@ -1174,8 +1183,7 @@ export const applyEvent = async (event, socket, navigate, params) => {
       }
     }
     a.href = href;
-    // The anchor resolves the url as a click will navigate to it.
-    if (isBlockedUrl(event.name, urlFrom(a.href))) {
+    if (isBlockedUrl(event.name, a.href)) {
       return;
     }
     a.download = event.payload.filename;
