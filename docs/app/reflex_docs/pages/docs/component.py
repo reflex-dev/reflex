@@ -1556,6 +1556,11 @@ def library_page(
         api_toc, api_ref_section = api_reference(component_list[1:], previews)
 
     def page():
+        """Render the doc page with its table of contents.
+
+        Returns:
+            The table of contents and the markdown, then the page's component.
+        """
         toc = get_docgen_toc(actual_path)
         doc_content = (
             source

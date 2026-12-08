@@ -363,11 +363,24 @@ def _cell_texts(component) -> list[list[str]]:
     rows = []
 
     def texts(node) -> list[str]:
+        """Collect the text below a node.
+
+        Args:
+            node: A rendered component.
+
+        Returns:
+            The literal text of each piece of text below it, in order.
+        """
         if (contents := getattr(node, "contents", None)) is not None:
             return [contents._var_value]
         return [text for child in node.children for text in texts(child)]
 
     def walk(node):
+        """Add the cell texts of each table body below a node to ``rows``.
+
+        Args:
+            node: A rendered component.
+        """
         if getattr(node, "tag", None) == "tbody":
             rows.extend(
                 ["".join(texts(cell)) for cell in row.children] for row in node.children
