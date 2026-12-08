@@ -2,9 +2,16 @@ from __future__ import annotations
 
 import datetime
 from collections.abc import AsyncIterator
+from urllib.parse import parse_qsl
 
 import pytest
-from reflex_build_sdk import AsyncReflexBuild, ConflictError, InternalServerError
+from reflex_build_sdk import (
+    AsyncReflexBuild,
+    BadRequestError,
+    ConflictError,
+    InternalServerError,
+    MissingTokenError,
+)
 from reflex_build_sdk.types import (
     ConnectionProvider,
     ConnectionStatus,
@@ -260,3 +267,160 @@ async def test_mutations_are_not_retried(client: AsyncReflexBuild, mock_api: Moc
     with pytest.raises(InternalServerError):
         await client.apps.connections.connect_link(APP_ID, "openai", end_user=END_USER)
     assert len(mock_api.requests) == 1
+
+
+SIGN_IN = "person-sign-in-token"
+TOKEN_PATH = "/oidc/token"
+
+
+def _traded(token: str = "traded-1", expires_in: int = 300):
+    return reply(
+        200,
+        json={
+            "access_token": token,
+            "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
+            "token_type": "Bearer",
+            "expires_in": expires_in,
+            "scope": "connections",
+        },
+    )
+
+
+def _form(request) -> dict[str, str]:
+    assert request.headers["Content-Type"] == "application/x-www-form-urlencoded"
+    content = request.content
+    assert isinstance(content, bytes)
+    return dict(parse_qsl(content.decode()))
+
+
+@pytest.mark.parametrize(
+    ("method", "suffix", "call"),
+    [
+        ("GET", "/status", "status"),
+        ("GET", "/credential", "credential"),
+        ("POST", "/session", "connect_link"),
+        ("POST", "/disconnect", "disconnect"),
+    ],
+)
+async def test_a_sign_in_is_traded_for_a_connections_token(
+    client: AsyncReflexBuild, mock_api: MockAPI, method: str, suffix: str, call: str
+):
+    mock_api.add("POST", TOKEN_PATH, _traded())
+    body: dict = {"provider": "openai", "connected": True}
+    if call == "credential":
+        body = {"access_token": "sk-live", "kind": "oauth2"}
+    elif call == "connect_link":
+        body = {"url": "https://connect.example/start"}
+    mock_api.add(method, f"{PROVIDER_PATH}{suffix}", reply(200, json=body))
+
+    await getattr(client.apps.connections, call)(
+        APP_ID, "openai", end_user_token=SIGN_IN
+    )
+
+    exchange, routed = mock_api.requests
+    assert exchange.url == f"https://build.reflex.dev{TOKEN_PATH}"
+    assert "X-API-TOKEN" not in exchange.headers
+    assert _form(exchange) == {
+        "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+        "client_id": APP_ID,
+        "client_secret": "test-token",
+        "subject_token": SIGN_IN,
+        "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
+        "resource": "urn:reflex:resource:connections",
+    }
+    # The traded token, never the sign-in itself, and nobody named beside it.
+    assert routed.headers["X-End-User-Token"] == "traded-1"
+    assert "X-End-User" not in routed.headers
+
+
+async def test_a_traded_token_is_reused_until_it_nears_expiry(
+    client: AsyncReflexBuild, mock_api: MockAPI
+):
+    mock_api.add("POST", TOKEN_PATH, _traded("traded-1"), _traded("traded-2"))
+    mock_api.add(
+        "GET",
+        f"{PROVIDER_PATH}/status",
+        reply(200, json={"provider": "openai", "connected": True}),
+    )
+
+    for _ in range(3):
+        await client.apps.connections.status(APP_ID, "openai", end_user_token=SIGN_IN)
+
+    sent = [r.headers.get("X-End-User-Token") for r in mock_api.requests]
+    assert sent == [None, "traded-1", "traded-1", "traded-1"]
+
+
+async def test_a_token_too_short_lived_to_reuse_is_traded_again(
+    client: AsyncReflexBuild, mock_api: MockAPI
+):
+    mock_api.add("POST", TOKEN_PATH, _traded("traded-1", 10), _traded("traded-2", 10))
+    mock_api.add(
+        "GET",
+        f"{PROVIDER_PATH}/status",
+        reply(200, json={"provider": "openai", "connected": True}),
+    )
+
+    for _ in range(2):
+        await client.apps.connections.status(APP_ID, "openai", end_user_token=SIGN_IN)
+
+    sent = [r.headers.get("X-End-User-Token") for r in mock_api.requests]
+    assert sent == [None, "traded-1", None, "traded-2"]
+
+
+async def test_a_sign_in_named_beside_its_user_sends_both(
+    client: AsyncReflexBuild, mock_api: MockAPI
+):
+    mock_api.add("POST", TOKEN_PATH, _traded())
+    mock_api.add(
+        "GET",
+        f"{PROVIDER_PATH}/credential",
+        reply(200, json={"access_token": "sk-live", "kind": "oauth2"}),
+    )
+
+    await client.apps.connections.credential(
+        APP_ID, "openai", end_user=END_USER, end_user_token=SIGN_IN
+    )
+
+    routed = mock_api.requests[1]
+    assert routed.headers["X-End-User"] == END_USER
+    assert routed.headers["X-End-User-Token"] == "traded-1"
+
+
+async def test_a_refused_trade_reaches_no_connection(
+    client: AsyncReflexBuild, mock_api: MockAPI
+):
+    mock_api.add(
+        "POST",
+        TOKEN_PATH,
+        reply(400, json={"error": "invalid_scope", "error_description": "no"}),
+    )
+
+    with pytest.raises(BadRequestError):
+        await client.apps.connections.credential(
+            APP_ID, "openai", end_user_token=SIGN_IN
+        )
+    assert len(mock_api.requests) == 1
+
+
+@pytest.fixture
+async def anonymous(mock_api: MockAPI) -> AsyncIterator[AsyncReflexBuild]:
+    """A client with no token, talking to the mock API.
+
+    Args:
+        mock_api: The mock API.
+
+    Yields:
+        The client.
+    """
+    async with AsyncReflexBuild(transport=AsyncMockTransport(mock_api)) as client:
+        yield client
+
+
+async def test_trading_needs_the_apps_own_token(
+    anonymous: AsyncReflexBuild, mock_api: MockAPI
+):
+    with pytest.raises(MissingTokenError):
+        await anonymous.apps.connections.status(
+            APP_ID, "openai", end_user_token=SIGN_IN
+        )
+    assert mock_api.requests == []

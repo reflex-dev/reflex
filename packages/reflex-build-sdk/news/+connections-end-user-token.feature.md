@@ -1,0 +1,1 @@
+`apps.connections` methods take `end_user_token`, the signed-in person's access token: the client trades it at Reflex Build for a short-lived token scoped to connections, caches it until shortly before it expires, and sends that as `X-End-User-Token`.
