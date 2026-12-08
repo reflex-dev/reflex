@@ -351,9 +351,10 @@ def test_app_harness_failed_start_stops_what_it_started(tmp_path, monkeypatch):
     monkeypatch.setattr(harness, "_start_frontend", start_frontend)
     monkeypatch.setattr(harness, "_wait_frontend", wait_frontend)
 
-    with pytest.raises(RuntimeError, match="Frontend did not start"), harness:
+    with pytest.raises(RuntimeError) as exc_info, harness:
         pytest.fail("A harness that failed to start must not run the block.")
 
+    assert str(exc_info.value) == "Frontend did not start"
     assert harness.frontend_process is not None
     assert harness.frontend_process.returncode is not None
     assert backend.should_exit
@@ -385,10 +386,16 @@ def test_app_harness_failed_start_keeps_its_error_when_cleanup_fails(
     monkeypatch.setattr(harness, "_start_backend", start_backend)
     monkeypatch.setattr(harness, "stop", stop)
 
-    with pytest.raises(ImportError, match="uvicorn") as exc_info:
+    with pytest.raises(ImportError) as exc_info:
         harness.start()
 
-    assert any("psutil is not installed" in note for note in exc_info.value.__notes__)
+    assert str(exc_info.value) == "uvicorn is not installed"
+    assert exc_info.value.__notes__ == [
+        (
+            "Stopping the harness after it failed to start also failed: "
+            "ImportError('psutil is not installed')"
+        )
+    ]
 
 
 def test_app_harness_failed_start_leaves_the_callers_states(tmp_path, monkeypatch):
@@ -411,9 +418,10 @@ def test_app_harness_failed_start_leaves_the_callers_states(tmp_path, monkeypatc
     monkeypatch.setattr(harness, "_initialize_app", initialize_app)
     monkeypatch.setattr(harness, "_reload_state_module", reload_state_module)
 
-    with pytest.raises(RuntimeError, match="frontend dependencies"):
+    with pytest.raises(RuntimeError) as exc_info:
         harness.start()
 
+    assert str(exc_info.value) == "frontend dependencies failed to install"
     reload_state_module.assert_not_called()
 
 
