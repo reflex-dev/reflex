@@ -641,12 +641,17 @@ const BLOCKED_SCHEMES = {
   _download: new Set(SCRIPT_SCHEMES),
 };
 
+// A relative url takes the scheme of the http(s) page it resolves against,
+// which no event refuses, and http and https bases parse a url alike, so this
+// base gives the verdict the page's own would without reading the document.
+const RELATIVE_URL_BASE = "http://relative.invalid/";
+
 /**
  * Check whether an event may navigate to a url, logging when it may not.
  *
- * Resolves the url against the page, as the browser will, so a relative path
- * keeps the page's scheme and a url that still fails to parse is refused: the
- * browser cannot navigate to it either, and its scheme cannot be read.
+ * Resolves the url as the browser will, so a relative path keeps the page's
+ * scheme and a url that still fails to parse is refused: the browser cannot
+ * navigate to it either, and its scheme cannot be read.
  * @param {string} eventName The event navigating, a key of BLOCKED_SCHEMES.
  * @param {string} string The url the event navigates to.
  *
@@ -655,7 +660,7 @@ const BLOCKED_SCHEMES = {
 function isBlockedUrl(eventName, string) {
   let protocol;
   try {
-    ({ protocol } = new URL(string, document.baseURI));
+    ({ protocol } = new URL(string, RELATIVE_URL_BASE));
   } catch {
     console.error(`Blocked ${eventName} with an invalid url.`);
     return true;
