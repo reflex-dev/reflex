@@ -59,10 +59,11 @@ Before you deploy the upgrade:
   Without it, every restart resets the state of all tabs, and replicas reject
   each other's sessions.
 - Route every path under `/_reflex/` to the backend in your reverse proxy, as
-  you route `/_event` and `/_upload`. That covers `/_reflex/session` and the
-  backend routes that later releases add under the same prefix. Without it,
-  the browser never stores the session cookie, so each reload starts with
-  fresh state.
+  you route `/_event` and `/_upload`. Without `/_reflex/session`, the browser
+  never stores the session cookie, so each reload starts with fresh state. The
+  prefix also covers the routes reflex-enterprise serves there, such as
+  `/_reflex/cookies/sync` and `/_reflex/mcp`, and the backend routes that later
+  releases add under it.
 
 After the upgrade:
 
