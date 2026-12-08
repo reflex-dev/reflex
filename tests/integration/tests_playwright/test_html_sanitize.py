@@ -26,6 +26,8 @@ def SanitizeApp():
         )
 
     class State(rx.State):
+        # A prod build prerenders the page with this default.
+        html_default: str = html_payload("html_default")
         html_sanitized: str = ""
         html_raw: str = ""
         markdown_sanitized: str = ""
@@ -41,6 +43,7 @@ def SanitizeApp():
 
     def index():
         return rx.vstack(
+            rx.html(State.html_default, id="html_default"),
             rx.html(State.html_sanitized, id="html_sanitized"),
             rx.html(State.html_raw, sanitize=False, id="html_raw"),
             rx.markdown(State.markdown_sanitized, id="markdown_sanitized"),
@@ -85,7 +88,8 @@ def test_state_html_is_sanitized(sanitize_app: AppHarness, page: Page):
     page.wait_for_function("(window.xss ?? []).length >= 2")
     assert sorted(page.evaluate("window.xss")) == ["html_raw", "markdown_raw"]
 
-    assert page.locator("#html_sanitized").inner_html() == '<b>safe</b><img src="x">'
+    for html_id in ("html_default", "html_sanitized"):
+        assert page.locator(f"#{html_id}").inner_html() == '<b>safe</b><img src="x">'
 
     markdown = page.locator("#markdown_sanitized")
     expect(markdown.locator(".katex")).to_have_count(1)
