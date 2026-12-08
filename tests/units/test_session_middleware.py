@@ -17,6 +17,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
+from reflex.app import _SocketOriginCheck
 from reflex.session_middleware import (
     SessionMiddleware,
     session_authorization_error,
@@ -54,12 +55,14 @@ def _inspect(request: Request) -> JSONResponse:
 def _app(
     manager: SessionTokenManager,
     allowed_origins: tuple[str, ...] = ("https://api.test",),
+    trusted_proxy_hops: int = 0,
 ) -> SessionMiddleware:
     """Build the session routes without Reflex application state.
 
     Args:
         manager: The session manager.
         allowed_origins: Origins allowed to exchange a session credential.
+        trusted_proxy_hops: The number of trusted reverse proxies.
 
     Returns:
         A minimal ASGI app with session middleware.
@@ -74,6 +77,7 @@ def _app(
                         session_endpoint,
                         manager=manager,
                         allowed_origins=allowed_origins,
+                        trusted_proxy_hops=trusted_proxy_hops,
                     ),
                     methods=["POST"],
                 ),
@@ -322,6 +326,107 @@ def test_production_same_origin_ignores_host_case_and_default_port(
             headers={"Origin": origin, "Host": host},
         )
     assert response.status_code == status
+
+
+_XFH_APP = {"X-Forwarded-Host": "app.example.com"}
+_XFH_APP_HTTPS = {**_XFH_APP, "X-Forwarded-Proto": "https"}
+
+
+@pytest.mark.parametrize(
+    ("origin", "forwarded", "hops", "trusted"),
+    [
+        # Azure Front Door and nginx's default proxy_pass rewrite Host and send
+        # the original host as X-Forwarded-Host.
+        ("https://app.example.com", _XFH_APP_HTTPS, 1, True),
+        ("https://app.example.com", _XFH_APP_HTTPS, 0, False),
+        ("https://app.example.com", _XFH_APP, 1, True),
+        ("https://app.example.com", {}, 1, False),
+        (
+            "https://app.example.com:8443",
+            {"X-Forwarded-Host": "app.example.com:8443"},
+            1,
+            True,
+        ),
+        ("https://app.example.com:8443", _XFH_APP, 1, False),
+        (
+            "https://app.example.com",
+            {"X-Forwarded-Host": "APP.example.com:443"},
+            1,
+            True,
+        ),
+        # A trusted chain takes the entry trusted_proxy_hops from the right.
+        (
+            "https://app.example.com",
+            {"X-Forwarded-Host": "evil.example, app.example.com"},
+            1,
+            True,
+        ),
+        (
+            "https://evil.example",
+            {"X-Forwarded-Host": "evil.example, app.example.com"},
+            1,
+            False,
+        ),
+        (
+            "https://app.example.com",
+            {"X-Forwarded-Host": "app.example.com, edge.internal"},
+            2,
+            True,
+        ),
+        # Proxies set X-Forwarded-Host rather than append, so a chain shorter
+        # than the trusted hops is read from its leftmost entry.
+        ("https://app.example.com", _XFH_APP, 2, True),
+        ("https://evil.example", _XFH_APP, 2, False),
+        # A trusted X-Forwarded-Proto of https rejects a page served over http.
+        ("http://app.example.com", _XFH_APP_HTTPS, 1, False),
+        ("http://app.example.com", {**_XFH_APP, "X-Forwarded-Proto": "http"}, 1, True),
+        ("http://app.example.com", _XFH_APP, 1, True),
+        # The Host header that reached the backend still names its own origin.
+        ("http://origin.internal:8000", _XFH_APP, 1, True),
+        ("http://origin.internal:8000", {}, 0, True),
+    ],
+)
+def test_exchange_trusts_forwarded_host_like_the_websocket(
+    manager: SessionTokenManager,
+    monkeypatch: pytest.MonkeyPatch,
+    origin: str,
+    forwarded: dict[str, str],
+    hops: int,
+    trusted: bool,
+):
+    """A proxy that rewrites Host keeps sessions when it sends X-Forwarded-Host.
+
+    The backend reads X-Forwarded-Host and X-Forwarded-Proto only through
+    trusted_proxy_hops trusted proxies, and the session exchange accepts
+    exactly the page origins that the event WebSocket accepts, or the page
+    would have a working WebSocket but lose its state on every reload.
+
+    Args:
+        manager: The session manager.
+        monkeypatch: Environment fixture.
+        origin: The request Origin.
+        forwarded: The forwarding headers that the proxy sends.
+        hops: The configured trusted_proxy_hops.
+        trusted: Whether the page's origin is trusted.
+    """
+    monkeypatch.setenv("REFLEX_ENV_MODE", "prod")
+    app = _app(manager, allowed_origins=(), trusted_proxy_hops=hops)
+    with TestClient(app, base_url="http://origin.internal:8000") as client:
+        response = client.post(
+            "/_reflex/session",
+            json={"session_token": manager.encode(manager.create(), exchange=True)},
+            headers={"Origin": origin, **forwarded},
+        )
+    socket_check = _SocketOriginCheck((), same_origin=True, trusted_proxy_hops=hops)
+    environ = {
+        "HTTP_HOST": "origin.internal:8000",
+        **{
+            "HTTP_" + name.upper().replace("-", "_"): value
+            for name, value in forwarded.items()
+        },
+    }
+    assert response.status_code == (200 if trusted else 403)
+    assert socket_check(origin, environ) is trusted
 
 
 def test_exchange_rejects_cookie_credential_and_cookie_rejects_exchange(
