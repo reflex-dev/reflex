@@ -15,7 +15,7 @@ Before you deploy:
 
 - Set `REFLEX_SECRET_KEY` on every backend worker and replica, to a random value of at least 32 bytes. Without it, each `reflex run` signs cookies with a temporary key, so every restart resets the state of all tabs, and replicas reject each other's sessions. Generate one with `python -c "import secrets; print(secrets.token_hex(32))"`. A key shorter than 32 bytes fails at startup.
 - Route `/_reflex/session` to the backend in your reverse proxy, as you route `/_event` and `/_upload`. Without it, the browser never stores the cookie, and each reload starts with fresh state.
-- Serve a production app over HTTPS. A page served over plain HTTP, such as an intranet tool on a LAN address, a docker-compose stack or a test VM, or `localhost` in Safari, keeps its session through a second cookie without `Secure` or the `__Host-` prefix, with `SameSite=Lax` ([#8132](https://github.com/reflex-dev/reflex/pull/8132)). Cross-site iframes do not get that cookie, and each backend worker logs a warning the first time a page on a host other than a loopback address uses it. See [Origins, cookies, and embedding](/docs/api-routes/sessions/#origins,-cookies,-and-embedding).
+- Serve a production app over HTTPS. Over plain HTTP on a host other than `localhost`, such as an intranet tool on a LAN address, a docker-compose stack or a test VM, or on `localhost` in Safari, the browser drops the `Secure` session cookie. The backend then falls back to a second cookie without `Secure` or the `__Host-` prefix, with `SameSite=Lax`, which anyone on the network can read and replay ([#8132](https://github.com/reflex-dev/reflex/pull/8132)), and each backend worker logs a warning the first time a page on a host other than a loopback address uses it. An app that other sites embed in an iframe needs HTTPS in any case: browsers do not send that cookie to a cross-site iframe, so over plain HTTP the embedded app starts with fresh state on every reload, and its uploads return 403. See [Origins, cookies, and embedding](/docs/api-routes/sessions/#origins,-cookies,-and-embedding).
 - Serve each copy of an app on its own hostname. The session cookie is named after `app_name`, and cookies ignore ports, so two copies of one app on one host, such as staging and production, or two development checkouts, share a session cookie and reset each other's state on every reload. Give each copy a hostname of its own, such as `staging.example.com`, or `localhost` and `127.0.0.1` in development. Two different apps are not affected.
 - Raise `session_token_max_age` in `rx.Config` for tabs that stay open for more than a week, such as kiosks and wall dashboards. A session ends at that age, seven days after it was first issued by default, however often the tab renews its cookie, and the open tab then loses its state without a notice.
 
@@ -64,7 +64,7 @@ Values from the file override variables already set in the environment, which `l
 
 A background task now receives the state itself, and a state is writable only while the running event holds its lock ([#7313](https://github.com/reflex-dev/reflex/pull/7313)). On 0.11 the task received a `StateProxy`. Assigning a var outside `async with self` raises `ImmutableStateError` as it did then; what breaks is code that relied on the proxy, and in-place changes the proxy let through:
 
-- `StateProxy`, `ReadOnlyStateProxy` and `ImmutableMutableProxy` are removed from `reflex.istate.proxy`; its other names still import. Code that imported them fails to import, and `isinstance(self, StateProxy)`, used to tell a background task from a handler, is always false.
+- `StateProxy`, `ReadOnlyStateProxy` and `ImmutableMutableProxy` are removed from `reflex.istate.proxy`; its other names still import. Importing one raises `ImportError`: remove the import, and with it any `isinstance(self, StateProxy)` check used to tell a background task from a handler, which nothing replaces.
 - Changing a var in place outside `async with self` raises `ImmutableStateError` and leaves the var unchanged ([#7713](https://github.com/reflex-dev/reflex/pull/7713)). On 0.11, `items = self.items` followed by `items += ["b"]` changed the backend value silently without sending it, and `self.items += ["b"]` raised only after changing it:
 
 ```python
@@ -160,14 +160,14 @@ Give the initial value the getter's type, such as `initial_value=""` or `initial
 
 ## Backend vars in the UI
 
-A backend var, such as `State._secret`, has no value in the browser, and every use of one in a page now raises `BackendVarFormatError` when the page is built ([#7908](https://github.com/reflex-dev/reflex/pull/7908)). That includes comparing it with a value or truth-testing it, which on 0.11 gave a plain `False` or `True`, so `rx.cond` always took the same branch:
+A backend var, such as `State._secret`, has no value in the browser, and every use of one in a page now raises `BackendVarFormatError` when the page is built ([#7908](https://github.com/reflex-dev/reflex/pull/7908)). That includes comparing it with a value, which on 0.11 gave a plain `False`, and a Python truth test such as `x if State._secret else y`, which on 0.11 was always true, so the page always showed the same branch:
 
 ```python
 # 0.11: always "No match". 0.12: raises BackendVarFormatError.
 rx.cond(State._secret == "x", rx.text("Match"), rx.text("No match"))
 ```
 
-A backend var used as a component child, a typed prop such as `rx.link(href=State._secret)`, an event handler argument, or the `on_load` of `app.add_page` raises the same error, and so does a var read from a mixin state instead of a state that includes the mixin. The error names the var and the fix: a regular state var for a value the page shows and updates, `State._secret.default_value()` for its default value, or `ClassVar[...]` for a constant that every session shares.
+A backend var used as a component child, a typed prop such as `rx.link(href=State._secret)`, an event handler argument, or the `on_load` of `app.add_page` raises the same error. The error names the var and the fix: a regular state var for a value the page shows and updates, `State._secret.default_value()` for its default value, or `ClassVar[...]` for a constant that every session shares. A var read from a mixin state instead of a state that includes the mixin raises it too, with an error that says to read it through that state.
 
 ## Var operations follow Python
 
@@ -175,9 +175,9 @@ Several var operations now give in the browser what the same Python expression g
 
 - `%` takes the sign of the divisor: `-7 % 3` is `2`, where it was `-1` ([#7638](https://github.com/reflex-dev/reflex/pull/7638)).
 - `<`, `<=`, `>` and `>=` on list vars compare item by item, where they compared comma-joined strings: `[1, 10, 0] >= [1, 9, 0]` is now true ([#7656](https://github.com/reflex-dev/reflex/pull/7656)).
-- `title()` starts a word after any character without case, such as a hyphen or an apostrophe, so `"jean-luc"` renders as `Jean-Luc` ([#8041](https://github.com/reflex-dev/reflex/pull/8041)), and `capitalize()` follows `str.capitalize()` ([#8071](https://github.com/reflex-dev/reflex/pull/8071)).
+- `title()` starts a word after any character without case, such as a hyphen or an apostrophe, so `"jean-luc"` renders as `Jean-Luc` ([#8041](https://github.com/reflex-dev/reflex/pull/8041)), and `capitalize()` follows `str.capitalize()` ([#8071](https://github.com/reflex-dev/reflex/pull/8071)). `title()` still upper-cases a letter whose title case differs from its upper case, such as `ǆ` or `ß`, so `"ǆemal"` renders as `Ǆemal`, where Python gives `ǅemal`.
 - String methods such as `lower`, `strip`, `split` and `contains` on an optional string var that holds `None` act on `""`, where they crashed the page ([#7902](https://github.com/reflex-dev/reflex/pull/7902)). `+` and f-strings still render `None` as `null`.
-- `data-*` and `aria-*` attributes keep an underscore in their name: `custom_attrs={"data-url_code": "en"}` renders `data-url_code`, where it rendered `data-urlCode`. Update CSS selectors and scripts that use the camel-cased name ([#8056](https://github.com/reflex-dev/reflex/pull/8056)).
+- `data-*` and `aria-*` attributes keep an underscore in their name: `custom_attrs={"data-url_code": "en"}` renders `data-url_code`, where it rendered `data-urlcode`. Update CSS selectors and scripts that use the old name ([#8056](https://github.com/reflex-dev/reflex/pull/8056)).
 
 ## Event results in the browser
 
@@ -187,7 +187,7 @@ JavaScript that awaited a trigger's callback is affected: on 0.11 the promise re
 
 ## Plotly.js 4
 
-`rx.plotly` renders with Plotly.js 4.3 ([#7408](https://github.com/reflex-dev/reflex/pull/7408)). MathJax 2, the Chart Studio options and the source-reference attributes are removed. `rx.plotly.mapbox` and Mapbox figures are deprecated in favor of `rx.plotly.map` with MapLibre traces and `layout.map`: existing Mapbox figures keep rendering until 1.0 through a rename of their trace types and layout keys, with a browser warning, but Mapbox paths in buttons, sliders and templates no longer act, `on_relayout` data uses `map.*` keys, and `mapbox://` styles no longer load. See [Migrating Mapbox figures](/docs/library/graphing/other-charts/plotly/#migrating-mapbox-figures) and [Plotly.js 4 compatibility](/docs/library/graphing/other-charts/plotly/#plotly.js-4-compatibility).
+`rx.plotly` renders with Plotly.js 4.3 ([#7408](https://github.com/reflex-dev/reflex/pull/7408)). MathJax 2, the Chart Studio options and the source-reference attributes are removed. `rx.plotly.mapbox` and Mapbox figures are deprecated in favor of `rx.plotly.map` with MapLibre traces and `layout.map`: existing Mapbox figures keep rendering until 1.0 through a rename of their trace types and layout keys, with a browser warning, but Mapbox paths in buttons, sliders and templates no longer act, JavaScript that reads `plotly_relayout` events gets `map.*` keys, and `mapbox://` styles no longer load. See [Migrating Mapbox figures](/docs/library/graphing/other-charts/plotly/#migrating-mapbox-figures) and [Plotly.js 4 compatibility](/docs/library/graphing/other-charts/plotly/#plotly.js-4-compatibility).
 
 ## Upgrading reflex-enterprise
 
