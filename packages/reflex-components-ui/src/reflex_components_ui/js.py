@@ -22,7 +22,7 @@ import itertools
 import json
 import re
 import sys
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -493,7 +493,8 @@ class _Body:
     Attributes:
         statements: The JavaScript of each statement.
         values: The values they are made of, for their imports.
-        names: The constants it declares.
+        names: The names it binds: its function's parameters and its
+            constants, as JavaScript spells them.
     """
 
     statements: list[str] = dataclasses.field(default_factory=list)
@@ -516,13 +517,17 @@ _bodies: list[_Body] = []
 
 
 @contextmanager
-def _body() -> Iterator[_Body]:
+def _body(names: Iterable[str] = ()) -> Iterator[_Body]:
     """Collect the statements of a function or a block while it is written.
+
+    Args:
+        names: The parameters of a function, which no constant of its body
+            may declare again.
 
     Yields:
         The body.
     """
-    body = _Body()
+    body = _Body(names=set(names))
     _bodies.append(body)
     try:
         yield body
@@ -602,7 +607,7 @@ def function(fn: Callable[..., Any]) -> FunctionVar:
             raise JSError(msg)
     names = [_binding(parameter.name) for parameter in parameters]
     head = f"({', '.join(names)}) =>"
-    with _body() as body:
+    with _body(names) as body:
         returned = fn(*(Expr(_js_expr=name) for name in names))
         if returned is not None and not body.statements:
             value = to_expr(returned)
@@ -652,16 +657,16 @@ def const(name: str, value: Any) -> Expr:
         The constant.
 
     Raises:
-        JSError: Outside a function being written, or for a name declared
-            twice in it.
+        JSError: Outside a function being written, or for a name it
+            declares already, as a constant or a parameter.
     """
     body = _current(f"js.const({name!r})")
-    if name in body.names:
+    binding = _binding(name)
+    if binding in body.names:
         msg = f"js.const({name!r}): the function declares {name} already."
         raise JSError(msg)
-    body.names.add(name)
+    body.names.add(binding)
     value = to_expr(value)
-    binding = _binding(name)
     body.add(f"const {binding} = {value!s};", value)
     return Expr(_js_expr=binding)
 

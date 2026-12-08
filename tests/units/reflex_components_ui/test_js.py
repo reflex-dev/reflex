@@ -195,6 +195,18 @@ def test_statement_errors():
         js.function(twice)
     assert str(error.value) == "js.const('x'): the function declares x already."
 
+    # A parameter is declared too, under the name its function binds it to.
+    for fn, name in (
+        (lambda x: js.const("x", 1), "x"),
+        (lambda new: js.const("new", 1), "new"),
+        (lambda new: js.const("new$", 1), "new$"),
+    ):
+        with pytest.raises(js.JSError) as error:
+            js.function(fn)
+        assert str(error.value) == (
+            f"js.const({name!r}): the function declares {name} already."
+        )
+
     def branches():
         js.const("x", 1)
         js.if_(True, lambda: js.const("x", 2))
