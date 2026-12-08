@@ -63,7 +63,12 @@ from reflex_base.event.processor.browser_calls import (
     RequestId,
 )
 from reflex_base.registry import RegistrationContext
-from reflex_base.session import SessionToken, SessionTokenManager, authorize
+from reflex_base.session import (
+    SHARED_TOKEN_PREFIX,
+    SessionToken,
+    SessionTokenManager,
+    authorize,
+)
 from reflex_base.state.token import BaseStateToken
 from reflex_base.telemetry_context import CompileTrigger, TelemetryContext
 from reflex_base.utils import memo_paths
@@ -2886,7 +2891,8 @@ class EventNamespace(AsyncNamespace):
             )
         issued_session = None
         if environment.REFLEX_SESSION_TOKEN_MODE.get() == "off":
-            if not token:
+            # A token in the namespace of shared states would open one.
+            if not token or token.startswith(SHARED_TOKEN_PREFIX):
                 token = str(uuid.uuid4())
                 await self.emit("new_token", token, to=sid)
         else:

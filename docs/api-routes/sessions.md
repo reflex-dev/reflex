@@ -180,8 +180,13 @@ with a non-secret `id`, `issued_at`, `expires_at`, and
 
 `app.modify_state`, event enqueueing, and chained events use the session of
 the current event or request. Under `enforce`, a handler cannot change the
-state of another session, or link an `rx.SharedState` to a client token that
-another session owns.
+state of another session.
+
+Shared states are stored apart from client states: `_link_to` never reaches the
+state of a client, and in every mode a client token that starts with
+`reflex-shared/` is replaced on connect and rejected elsewhere. To change a
+shared state from server code, pass `SharedState.shared_state_token(token)`
+and `SessionToken.SYSTEM` to `app.modify_state`.
 
 Code outside any request or event has no session, so under `enforce` it raises
 `SessionAuthorizationError` for a client token. That is code in a plain
