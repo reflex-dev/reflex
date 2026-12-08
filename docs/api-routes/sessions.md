@@ -235,12 +235,12 @@ await sio.connect(
 ## Troubleshooting
 
 **Every reload starts with fresh state.** The browser has no session cookie.
-When the cookie exchange fails, the browser console logs the status, such as
-`Session request failed: 405`. In development, it also says what to check, and
-in production the backend log names the cause, as the next items describe. A
-status that the backend log does not explain, such as 404 or 405, means that
-the request did not reach the backend: check that your proxy forwards
-`/_reflex/session`.
+When the cookie exchange fails, the browser console logs the failure, such as
+`Session request failed: 405`. In development, it also says what to check. In
+production, the backend log names the setup problems that the next items
+describe. A 404 or 405 means that the request did not reach the session route:
+check that your proxy forwards `POST` requests for `/_reflex/session` (under
+`backend_path`, if you set one) to the backend.
 
 **All tabs lose their state after a restart or deploy.** `REFLEX_SECRET_KEY`
 is not set, or the backends do not share it.
