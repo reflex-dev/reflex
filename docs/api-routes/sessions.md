@@ -58,9 +58,12 @@ Before you deploy the upgrade:
 - Set `REFLEX_SECRET_KEY` on every backend (see [Signing keys](#signing-keys)).
   Without it, every restart resets the state of all tabs, and replicas reject
   each other's sessions.
-- Route `/_reflex/session` to the backend in your reverse proxy, as you route
-  `/_event` and `/_upload`. Without it, the browser never stores the session
-  cookie, so each reload starts with fresh state.
+- Route every path under `/_reflex/` to the backend in your reverse proxy, as
+  you route `/_event` and `/_upload`. Without `/_reflex/session`, the browser
+  never stores the session cookie, so each reload starts with fresh state. The
+  prefix also covers the routes reflex-enterprise serves there, such as
+  `/_reflex/cookies/sync` and `/_reflex/mcp`, and the backend routes that later
+  releases add under it.
 
 After the upgrade:
 
@@ -244,8 +247,9 @@ When the cookie exchange fails, the browser console logs the failure, such as
 `Session request failed: 405`. In development, it also says what to check. In
 production, the backend log names the setup problems that the next items
 describe. A 404 or 405 means that the request did not reach the session route:
-check that your proxy forwards `POST` requests for `/_reflex/session` (under
-`backend_path`, if you set one) to the backend.
+check that your proxy forwards every path under `/_reflex/` (under
+`backend_path`, if you set one), including `POST` requests for
+`/_reflex/session`, to the backend.
 
 **All tabs lose their state after a restart or deploy.** `REFLEX_SECRET_KEY`
 is not set, or the backends do not share it.
