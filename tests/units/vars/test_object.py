@@ -1,8 +1,9 @@
 import dataclasses
 from collections.abc import Sequence
-from typing import Annotated, Any, Literal, Union, assert_type
+from typing import Annotated, Any, Literal, TypedDict, Union, assert_type
 
 import pytest
+import typing_extensions
 from reflex_base.utils import serializers
 from reflex_base.utils.exceptions import VarAttributeError
 from reflex_base.utils.imports import ImportVar
@@ -612,3 +613,40 @@ def test_plain_property_on_typing_union_raises() -> None:
 
     with pytest.raises(VarAttributeError, match="union type"):
         _ = UnionState.item.label
+
+
+class _TypingItem(TypedDict):
+    """A TypedDict created with typing.TypedDict."""
+
+    x: int
+    name: str
+
+
+class _ExtensionsItem(typing_extensions.TypedDict):
+    """A TypedDict created with typing_extensions.TypedDict."""
+
+    x: int
+    name: str
+
+
+@pytest.mark.parametrize("typed_dict_cls", [_TypingItem, _ExtensionsItem])
+def test_typed_dict_state_var_key_access(typed_dict_cls: type[Any]) -> None:
+    """TypedDict state vars resolve key types, values type, and reject unknown keys.
+
+    Args:
+        typed_dict_cls: Either a typing.TypedDict or typing_extensions.TypedDict class.
+    """
+
+    class TypedDictState(rx.State):
+        item: typed_dict_cls = {"x": 1, "name": "a"}  # type: ignore[valid-type]
+
+    item = TypedDictState.item
+    assert item["x"]._var_type is int
+    assert item["name"]._var_type is str
+    assert item.values()._var_type == list[int | str]
+    with pytest.raises(VarAttributeError) as raised:
+        _ = item["missing"]
+    assert str(raised.value) == (
+        f"The State var `{item!s}` of type {typed_dict_cls} has no attribute "
+        "'missing' or may have been annotated wrongly."
+    )
