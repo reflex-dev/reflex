@@ -1,3 +1,24 @@
+## v0.12.0a4 (2026-12-08)
+
+### Breaking Changes
+
+- `rx.SharedState` now stores linked states apart from client states, so `_link_to` never reaches a client's own state and a client can no longer open a shared state by connecting with its token. Link tokens may now contain underscores, and a token longer than 256 characters is stored under its first 256 characters and a hash. To change a shared state from server code, use `MySharedState.shared_state_token(token)` instead of `rx.BaseStateToken(ident=token, cls=MySharedState)`:
+
+  ```python
+  async with app.modify_state(
+      MySharedState.shared_state_token(room), session_token=SessionToken.SYSTEM
+  ) as root_state:
+      ...
+  ```
+
+  Shared states saved by earlier versions are not carried over. ([#8180](https://github.com/reflex-dev/reflex/issues/8180))
+- Remove internal backend endpoints that had no authentication: the private `rx.plugins._ScreenshotPlugin` (`/_active_connections`, `/_clone_state`) and the `/_all_routes` endpoint, along with `App.add_all_routes_endpoint()`. If your `rxconfig.py` lists `_ScreenshotPlugin`, remove it. ([#8182](https://github.com/reflex-dev/reflex/issues/8182))
+
+### Bug Fixes
+
+- A production app behind a reverse proxy that rewrites `Host` and sends the original host as `X-Forwarded-Host`, such as Azure Front Door or nginx with `proxy_set_header X-Forwarded-Host $host;`, now keeps its session when `trusted_proxy_hops` is set: the session endpoint no longer answers 403, so state survives a reload and uploads work. ([#8186](https://github.com/reflex-dev/reflex/issues/8186))
+
+
 ## v0.12.0a3 (2026-12-08)
 
 ### Bug Fixes

@@ -1,3 +1,27 @@
+## v0.12.0a4 (2026-12-08)
+
+### Breaking Changes
+
+- Remove the private `reflex_base.plugins._ScreenshotPlugin`, the `REFLEX_ADD_ALL_ROUTES_ENDPOINT` environment variable, `constants.Endpoint.ALL_ROUTES` and the `ALL_ROUTES` key of the compiled `env.json`. ([#8182](https://github.com/reflex-dev/reflex/issues/8182))
+- `rx.download` returned from a backend event handler only downloads an upload url built from `rx.get_upload_url(...)` with string concatenation, `+` or an f-string. One built with other operations, such as `.lower()`, is refused with an error in the browser console. Apply the operation to the file name in Python instead: ([#8183](https://github.com/reflex-dev/reflex/issues/8183))
+
+  ```python
+  # Before
+  return rx.download(url=rx.get_upload_url(name).to(str).lower())
+  # After
+  return rx.download(url=rx.get_upload_url(name.lower()))
+  ```
+
+### Bug Fixes
+
+- Client tokens that start with `reflex-shared/`, the prefix of shared state tokens, are now replaced on connect and rejected by `authorize` in every `REFLEX_SESSION_TOKEN_MODE`, so a client can never open a shared state as its own. `SessionToken.SYSTEM` still reaches a shared state by its token, for trusted server code. ([#8180](https://github.com/reflex-dev/reflex/issues/8180))
+- `rx.redirect` refuses `javascript:`, `vbscript:` and `data:` urls, and `rx.download` refuses `javascript:` and `vbscript:` urls and no longer evaluates its url as JavaScript, so passing a user-supplied url to either can no longer run script in the app's page. A refused url logs an error in the browser console instead of navigating. ([#8183](https://github.com/reflex-dev/reflex/issues/8183))
+
+### Documentation
+
+- The `trusted_proxy_hops` setting's description now says that the session endpoint also reads `X-Forwarded-Host` and `X-Forwarded-Proto` through it. ([#8186](https://github.com/reflex-dev/reflex/issues/8186))
+
+
 ## v0.12.0a3 (2026-12-08)
 
 ### Bug Fixes

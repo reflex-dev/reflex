@@ -1,3 +1,10 @@
+## v0.10.1a2 (2026-12-08)
+
+### Breaking Changes
+
+- `rx.markdown` now sanitizes raw HTML in markdown that depends on state with `rehype-sanitize`, using GitHub's schema: scripts, event handlers, iframes, `style` attributes and other markup outside it are removed, and element ids gain a `user-content-` prefix. Literal markdown written in the app still renders raw HTML as is. To keep rendering trusted dynamic markdown unchanged, pass `sanitize=False`, e.g. `rx.markdown(State.trusted_markdown, sanitize=False)`; `sanitize=True` sanitizes literal markdown too. ([#8185](https://github.com/reflex-dev/reflex/issues/8185))
+
+
 ## v0.10.1a1 (2026-12-04)
 
 ### Bug Fixes

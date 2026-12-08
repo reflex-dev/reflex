@@ -1,3 +1,14 @@
+## v0.12.0a2 (2026-12-08)
+
+### Breaking Changes
+
+- `rx.html` now sanitizes HTML that depends on state with DOMPurify in the browser, removing scripts, event handlers, iframes and other markup that can run code, as well as `<style>` elements and `style` attributes, since state may hold user input. Literal HTML written in the app still renders as is. To keep rendering trusted dynamic HTML unchanged, pass `sanitize=False`, e.g. `rx.html(State.trusted_html, sanitize=False)`; `sanitize=True` sanitizes literal HTML too. ([#8185](https://github.com/reflex-dev/reflex/issues/8185))
+
+### Bug Fixes
+
+- Upload filenames are now sanitized for Windows: a drive letter can no longer survive behind a leading `./` or `../` segment, colons and control characters become `_`, and Win32 device names such as `CON` or `NUL.txt` get a `_` prefix. ([#8181](https://github.com/reflex-dev/reflex/issues/8181))
+
+
 ## v0.12.0a1 (2026-12-04)
 
 ### Breaking Changes
