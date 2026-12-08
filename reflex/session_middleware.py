@@ -21,6 +21,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from reflex_base.config import Config
 
 logger = logging.getLogger(__name__)
@@ -33,6 +35,8 @@ _HTTP_PAGE_SCOPE_KEY = "reflex.session_http_page"
 # page on an untrusted origin: the browser console of a production page does
 # not say why, so the backend log does, once per worker.
 _warned_untrusted_origin: WeakSet[SessionTokenManager] = WeakSet()
+
+_DEFAULT_PORTS = {"http": 80, "https": 443}
 
 
 def _origin(url: str) -> str:
@@ -294,43 +298,176 @@ async def session_authorization_error(  # noqa: RUF029
     )
 
 
-def _trusted_origin(request: Request, allowed_origins: tuple[str, ...]) -> bool:
+def _host_authority(host: str, default_port: int) -> tuple[str | None, int] | None:
+    """Split a ``Host`` header value into a lowercase hostname and a port.
+
+    Args:
+        host: The header value; only its first comma-separated entry is used.
+        default_port: The port to assume when the value names none.
+
+    Returns:
+        The (hostname, port) pair, or None when the value is malformed.
+    """
+    try:
+        parts = urlsplit(f"//{host.partition(',')[0].strip()}")
+        port = parts.port
+    except ValueError:
+        return None
+    return parts.hostname, port or default_port
+
+
+def _trusted_forwarded_value(
+    value: str, trusted_proxy_hops: int, *, appended: bool = True
+) -> str | None:
+    """Pick the entry a trusted proxy chain wrote into a comma-separated header.
+
+    A proxy that appends what it received makes the entry ``trusted_proxy_hops``
+    from the right the outermost trusted proxy's, and any entry left of it the
+    client's. Proxies set ``X-Forwarded-Host`` and ``X-Forwarded-Proto`` rather
+    than append to them, so for those a chain shorter than
+    ``trusted_proxy_hops`` holds only entries trusted proxies wrote, and its
+    leftmost entry is the outermost one.
+
+    Args:
+        value: The header value, e.g. of ``X-Forwarded-For``.
+        trusted_proxy_hops: The number of trusted reverse proxies; 0 trusts none.
+        appended: Whether every trusted proxy appends an entry, as for
+            ``X-Forwarded-For``.
+
+    Returns:
+        The trusted entry, or None when no proxy is trusted, the header is
+        empty, or an appended chain is shorter than ``trusted_proxy_hops``.
+    """
+    if not trusted_proxy_hops:
+        return None
+    entries = [entry.strip() for entry in value.split(",") if entry.strip()]
+    if len(entries) >= trusted_proxy_hops:
+        return entries[-trusted_proxy_hops]
+    return None if appended or not entries else entries[0]
+
+
+def _request_hosts(
+    host: str | None,
+    forwarded_host: str | None,
+    forwarded_proto: str | None,
+    trusted_proxy_hops: int,
+) -> tuple[tuple[str | None, str | None], str | None]:
+    """Get the hosts that a request was sent to, as trusted proxies report them.
+
+    The event websocket and the session exchange both read the forwarding
+    headers here, so that they trust the same page origins.
+
+    Args:
+        host: The request's ``Host`` header.
+        forwarded_host: The request's ``X-Forwarded-Host`` header.
+        forwarded_proto: The request's ``X-Forwarded-Proto`` header.
+        trusted_proxy_hops: The number of trusted reverse proxies; 0 trusts none.
+
+    Returns:
+        The ``Host`` header and the trusted ``X-Forwarded-Host`` entry, and the
+        trusted ``X-Forwarded-Proto`` entry, if any.
+    """
+    trusted_host = _trusted_forwarded_value(
+        forwarded_host or "", trusted_proxy_hops, appended=False
+    )
+    trusted_proto = _trusted_forwarded_value(
+        forwarded_proto or "", trusted_proxy_hops, appended=False
+    )
+    return (host, trusted_host), trusted_proto
+
+
+def _origin_matches_request(
+    origin: str,
+    hosts: Iterable[str | None],
+    forwarded_proto: str | None,
+    *,
+    any_port: bool = False,
+) -> bool:
+    """Whether a browser ``Origin`` names the host the request was sent to.
+
+    An https origin matches a request that arrived over plain http, since a
+    TLS-terminating proxy need not send ``X-Forwarded-Proto``, but an http
+    origin never matches a request that arrived over https.
+
+    Args:
+        origin: The request's ``Origin`` header.
+        hosts: The request's ``Host`` header and any trusted forwarded host.
+        forwarded_proto: The trusted ``X-Forwarded-Proto`` entry or the scheme
+            that the request arrived over, if known.
+        any_port: Whether to match the host on any port.
+
+    Returns:
+        Whether the origin is the request's own origin.
+    """
+    try:
+        parts = urlsplit(origin)
+        port = parts.port
+    except ValueError:
+        return False
+    default_port = _DEFAULT_PORTS.get(parts.scheme)
+    # A browser serializes an origin as scheme://host[:port], nothing more.
+    if (
+        default_port is None
+        or not parts.hostname
+        or "@" in parts.netloc
+        or origin != f"{parts.scheme}://{parts.netloc}"
+    ):
+        return False
+    if parts.scheme == "http" and (forwarded_proto or "").lower() in ("https", "wss"):
+        return False
+    hostname, port = parts.hostname, port or default_port
+    return any(
+        (authority := _host_authority(host, default_port)) is not None
+        and authority[0] == hostname
+        and (any_port or authority[1] == port)
+        for host in hosts
+        if host
+    )
+
+
+def _trusted_origin(
+    request: Request, allowed_origins: tuple[str, ...], trusted_proxy_hops: int
+) -> bool:
     """Check whether the page that sent a request may install a session credential.
 
     The frontend replaces a loopback API host with the host of its own page, so
-    a page on the host that this request reached is trusted when it uses the
-    scheme of the request, or https, since a TLS-terminating proxy need not
-    send X-Forwarded-Proto. Development serves that page on another port.
-    Production trusts only the origin of the request itself.
+    a page on the host that this request was sent to is trusted as the event
+    websocket trusts it: by the ``Host`` header, or an ``X-Forwarded-Host``
+    from a trusted proxy. A page cannot set headers on a websocket handshake,
+    but it can set ``X-Forwarded-Host`` on a fetch, which a proxy may pass
+    through, so that header counts only when the browser reports the page as
+    same-origin. A plain HTTP page never matches a request that arrived over
+    https, whatever a trusted proxy reports. Development serves that page on
+    another port.
 
     Args:
         request: The incoming session request.
         allowed_origins: Explicit browser origins trusted to exchange credentials.
+        trusted_proxy_hops: The number of trusted reverse proxies.
 
     Returns:
         Whether the request Origin is trusted.
     """
-    origin = request.headers.get("origin")
+    headers = request.headers
+    origin = headers.get("origin")
     if origin is None:
         return False
     if origin in allowed_origins:
         return True
-    try:
-        page = urlsplit(origin)
-        hostname, port = page.hostname, page.port
-    except ValueError:
-        return False
-    # An http page never matches a request that arrived over https.
-    if page.scheme not in ("https", request.url.scheme) or (
-        hostname != request.url.hostname
-    ):
-        return False
-    # Development serves the frontend on another port of the backend host.
-    if environment.REFLEX_ENV_MODE.get() == constants.Env.DEV:
+    # Join repeated header lines as engine.io does for the websocket.
+    (host, forwarded_host), forwarded_proto = _request_hosts(
+        headers.get("host"),
+        ",".join(headers.getlist("x-forwarded-host")),
+        ",".join(headers.getlist("x-forwarded-proto")),
+        trusted_proxy_hops,
+    )
+    scheme = "https" if request.scope.get("scheme") == "https" else forwarded_proto
+    any_port = environment.REFLEX_ENV_MODE.get() == constants.Env.DEV
+    if _origin_matches_request(origin, (host,), scheme, any_port=any_port):
         return True
-    # A proxy can forward the Host header with the default port written out.
-    default_port = 443 if page.scheme == "https" else 80
-    return (port or default_port) == (request.url.port or default_port)
+    return headers.get("sec-fetch-site") == "same-origin" and _origin_matches_request(
+        origin, (forwarded_host,), scheme, any_port=any_port
+    )
 
 
 async def session_endpoint(
@@ -338,6 +475,7 @@ async def session_endpoint(
     *,
     manager: SessionTokenManager,
     allowed_origins: tuple[str, ...] = (),
+    trusted_proxy_hops: int = 0,
 ) -> JSONResponse:
     """Create or renew a browser session and return a bound client token.
 
@@ -350,6 +488,8 @@ async def session_endpoint(
         request: The incoming POST request, after SessionMiddleware.
         manager: The app's session manager.
         allowed_origins: Explicit browser origins trusted to exchange credentials.
+        trusted_proxy_hops: The number of trusted reverse proxies, whose
+            X-Forwarded-Host and X-Forwarded-Proto name the page's host.
 
     Returns:
         A no-store response with session metadata or a request rejection.
@@ -380,7 +520,7 @@ async def session_endpoint(
 
     session = request.scope.get("reflex.session")
     if session is None and "session_token" in payload:
-        if not _trusted_origin(request, allowed_origins):
+        if not _trusted_origin(request, allowed_origins, trusted_proxy_hops):
             origin = request.headers.get("origin")
             if origin is not None and manager not in _warned_untrusted_origin:
                 _warned_untrusted_origin.add(manager)
