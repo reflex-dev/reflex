@@ -1,0 +1,1 @@
+The Browser Javascript docs now show how to pass values to `rx.call_script`, `rx.call_function` and `rx.run_script` without opening a cross-site scripting hole: keep the code fixed and pass user input as arguments, as in `rx.run_script(rx.vars.FunctionStringVar.create("showMessage").call(self.message))`, never inside the code string.
