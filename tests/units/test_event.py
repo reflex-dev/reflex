@@ -2035,11 +2035,27 @@ def test_rx_event_on_a_handler_of_another_state_raises(options: dict):
     with pytest.raises(TypeError, match="already an event handler"):
 
         class OtherState(BaseState):
-            # Type-checks, but raises at runtime.
-            alias = event(OwnerState.handle, **options)
+            alias = event(OwnerState.handle, **options)  # pyright: ignore [reportArgumentType, reportCallIssue]
 
     handler = OwnerState.__dict__["handle"]
     assert handler.is_background is False
+    assert not hasattr(handler.fn, EVENT_ACTIONS_MARKER)
+
+
+def test_rx_event_curried_on_a_handler_of_another_state_raises():
+    """Decorating a handler bound to a state with the curried form raises."""
+
+    class OwnerState(BaseState):
+        @event
+        def handle(self):
+            pass
+
+    with pytest.raises(TypeError, match="already an event handler"):
+
+        class OtherState(BaseState):
+            alias = event(throttle=300)(OwnerState.handle)  # pyright: ignore [reportArgumentType, reportCallIssue]
+
+    handler = OwnerState.__dict__["handle"]
     assert not hasattr(handler.fn, EVENT_ACTIONS_MARKER)
 
 

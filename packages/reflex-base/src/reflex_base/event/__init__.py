@@ -3755,6 +3755,10 @@ class EventCallback(Generic[*P], EventActionsMixin):
         return partial(self.func, instance)
 
 
+class _DecoratedEventCallback(EventCallback[*P]):
+    """An event callback returned by ``@rx.event`` before binding to a state."""
+
+
 class LambdaEventCallback(Protocol[*P]):
     """A protocol for a lambda event callback."""
 
@@ -3828,16 +3832,19 @@ class EventDecorator(Protocol):
 
     # A repeated @rx.event decorates the handler the inner one returned.
     @overload
-    def __call__(self, func: EventCallback[*P]) -> EventCallback[*P]: ...
+    def __call__(
+        self, func: "_DecoratedEventCallback[*P]"
+    ) -> "_DecoratedEventCallback[*P]": ...
 
     @overload
     def __call__(
         self, func: "Callable[[BASE_STATE, Unpack[P]], Any]"
-    ) -> EventCallback[*P]: ...
+    ) -> "_DecoratedEventCallback[*P]": ...
 
     def __call__(
-        self, func: "EventCallback[*P] | Callable[[BASE_STATE, Unpack[P]], Any]"
-    ) -> EventCallback[*P]:
+        self,
+        func: "_DecoratedEventCallback[*P] | Callable[[BASE_STATE, Unpack[P]], Any]",
+    ) -> "_DecoratedEventCallback[*P]":
         """Wrap a function to be used as an event.
 
         Args:
@@ -3939,7 +3946,7 @@ class EventNamespace:
     @overload
     def __new__(
         cls,
-        func: EventCallback[*P],
+        func: "_DecoratedEventCallback[*P]",
         *,
         background: bool | None = None,
         supersedes: bool | None = None,
@@ -3948,7 +3955,7 @@ class EventNamespace:
         throttle: int | None = None,
         debounce: int | None = None,
         temporal: bool | None = None,
-    ) -> EventCallback[*P]: ...
+    ) -> "_DecoratedEventCallback[*P]": ...
 
     @overload
     def __new__(
@@ -3962,7 +3969,7 @@ class EventNamespace:
         throttle: int | None = None,
         debounce: int | None = None,
         temporal: bool | None = None,
-    ) -> EventCallback[*P]: ...
+    ) -> "_DecoratedEventCallback[*P]": ...
 
     def __new__(
         cls,
@@ -3975,7 +3982,7 @@ class EventNamespace:
         throttle: int | None = None,
         debounce: int | None = None,
         temporal: bool | None = None,
-    ) -> "EventCallback | EventDecorator":
+    ) -> "_DecoratedEventCallback | EventDecorator":
         """Wrap a function to be used as an event.
 
         Args:
@@ -4017,7 +4024,7 @@ class EventNamespace:
                 if value is not None
             }
 
-        def wrapper(func: Callable[..., Any]) -> EventCallback:
+        def wrapper(func: Callable[..., Any]) -> _DecoratedEventCallback:
             if isinstance(func, (staticmethod, classmethod)):
                 # Never an event handler; left as it is, like before.
                 console.deprecate(
