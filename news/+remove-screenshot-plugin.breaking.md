@@ -1,0 +1,1 @@
+Remove the private `rx.plugins._ScreenshotPlugin`, which exposed the unauthenticated `/_active_connections` and `/_clone_state` backend endpoints. Remove it from `plugins` in `rxconfig.py` if you added it.
