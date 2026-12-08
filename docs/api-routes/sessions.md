@@ -123,7 +123,10 @@ next:
 2. Put the new key first: `REFLEX_SECRET_KEY=<new key>,<old key>`. Restart
    every backend. Active sessions move to the new key as their cookies renew.
 3. Wait at least `session_token_max_age` after step 2. Then remove the old
-   key: `REFLEX_SECRET_KEY=<new key>`, and restart every backend.
+   key: `REFLEX_SECRET_KEY=<new key>`, and restart every backend. If you use
+   the reflex-enterprise Event Handler API or MCP, wait for the longer
+   lifetimes that [Signing key](/docs/enterprise/mcp/deployment/#signing-key)
+   lists.
 
 If all your backends restart at the same time, as a single server does, you
 can skip step 1.
