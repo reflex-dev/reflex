@@ -14,7 +14,6 @@ declare module "$/env.json" {
     UPLOAD: string;
     AUTH_CODESPACE: string;
     HEALTH: string;
-    ALL_ROUTES: string;
     TRANSPORT: "websocket" | "polling";
     TEST_MODE: boolean;
     REFLEX_VERSION: string;

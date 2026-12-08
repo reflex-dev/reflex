@@ -139,7 +139,7 @@ time or export time to retain the default for local development.
 If you want to serve the backend behind a reverse proxy at a subpath (e.g.
 nginx routing `/api/*` to Reflex), set `backend_path` on the config instead of
 baking the prefix into `api_url`. Every backend endpoint (event websocket,
-`/ping`, `/_upload`, `/_health`, `/_all_routes`, and the routes under
+`/ping`, `/_upload`, `/_health`, and the routes under
 `/_reflex/`) is mounted under that prefix,
 and the frontend baked into the export automatically calls the backend at the
 prefixed URLs — no request rewriting in the proxy is required.
