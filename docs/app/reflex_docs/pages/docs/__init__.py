@@ -213,6 +213,7 @@ FAN_OUT_DOC = "docs/workflows/fan_out.md"
 manual_titles = {
     "docs/ai_builder/apis.md": "APIs",
     "docs/ai_builder/urls.md": "URLs",
+    "docs/ai_builder/features/workflows.md": "Workflows and Triggers",
     "docs/database/overview.md": "Database Overview",
     "docs/workflows/overview.md": "Workflows Overview",
     "docs/workflows/tutorial.md": "Tutorial: Build an Onboarding Workflow",

@@ -715,22 +715,27 @@ def active_tracer() -> trace.Tracer:
     return otel._tracer
 
 
-def metric_points(reader: InMemoryMetricReader, name: str) -> list:
+def metric_points(
+    reader: InMemoryMetricReader, name: str, scope: str | None = None
+) -> list:
     """Collect the data points recorded for one metric.
 
     Args:
         reader: The in-memory reader to collect from.
         name: The metric name.
+        scope: The instrumentation scope (meter) to read it from; any when None.
 
     Returns:
-        The data points, in recording order.
+        The data points, in recording order; none when nothing was recorded.
     """
     data = reader.get_metrics_data()
-    assert data is not None
+    if data is None:
+        return []
     return [
         point
         for rm in data.resource_metrics
         for sm in rm.scope_metrics
+        if scope is None or sm.scope.name == scope
         for metric in sm.metrics
         if metric.name == name
         for point in metric.data.data_points
