@@ -1,0 +1,1 @@
+A single-port production app behind a TLS-terminating reverse proxy that keeps the `Host` header now gets its session cookie without setting `api_url` or `deploy_url`. The session endpoint no longer rejects the `https` page with 403 because the proxy forwards it over plain HTTP, so state survives a reload and uploads work.
