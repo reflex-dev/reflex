@@ -39,6 +39,7 @@ ROUTER_VARS = (
 class RouteVar(SimpleNamespace):
     """Names of variables used in the router_data dict stored in State."""
 
+    BACKEND_URL = "backend_url"
     CLIENT_IP = "ip"
     CLIENT_TOKEN = "token"
     HEADERS = "headers"

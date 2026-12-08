@@ -6207,6 +6207,67 @@ def _connect_environ() -> dict[str, Any]:
     }
 
 
+_LONGEST_BACKEND_URL = "https://app.example.com/" + "a" * 2024
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("reported", "recorded"),
+    [
+        ("https://app.example.com/", "https://app.example.com/"),
+        ("http://10.0.0.5:8000/api/", "http://10.0.0.5:8000/api/"),
+        ("http://[::1]:8000/", "http://[::1]:8000/"),
+        (_LONGEST_BACKEND_URL, _LONGEST_BACKEND_URL),
+        (_LONGEST_BACKEND_URL + "a", ""),
+        (None, ""),
+        (8000, ""),
+        ("", ""),
+        ("/api/", ""),
+        ("javascript:alert(1)//", ""),
+        ("ws://app.example.com/", ""),
+        ("https://user:pw@app.example.com/", ""),
+        ("https:///api/", ""),
+        ("http://[::1/", ""),
+        ("http://app.example.com:65536/", ""),
+        ("https://@app.example.com/", ""),
+        ("https://app.example.com/\nforged log line", ""),
+        ("https://app.example.com/a b", ""),
+        ("https://app.ex\u00e4mple.com/", ""),
+    ],
+)
+async def test_on_connect_records_reported_backend_url(
+    token: str,
+    event_namespace_with_processor_mock: EventNamespace,
+    reported: Any,
+    recorded: str,
+):
+    """The backend url the browser reports at connect reaches every event.
+
+    Only an absolute http(s) url without credentials, as `URL.href` gives it,
+    is kept; anything else records no url. An event's own router data cannot
+    replace the url its connection reported.
+
+    Args:
+        token: A token.
+        event_namespace_with_processor_mock: The event namespace fixture.
+        reported: The backend url in the CONNECT auth packet, None for none.
+        recorded: The backend url the events' router data carries.
+    """
+    event_namespace = event_namespace_with_processor_mock
+    auth: dict[str, Any] = {"token": token}
+    if reported is not None:
+        auth[constants.CompileVars.CONNECT_AUTH_BACKEND_URL] = reported
+    await event_namespace.on_connect("sid1", _connect_environ(), auth)
+
+    payload = _client_event_payload()
+    payload["router_data"][constants.RouteVar.BACKEND_URL] = "https://forged.example/"
+    await event_namespace.on_event("sid1", payload)
+
+    enqueue_mock = cast(AsyncMock, event_namespace.app.event_processor.enqueue)
+    _, event = enqueue_mock.call_args[0]
+    assert event.router_data[constants.RouteVar.BACKEND_URL] == recorded
+
+
 def _client_event_payload() -> dict[str, Any]:
     return {
         "name": "state.hydrate",

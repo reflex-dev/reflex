@@ -711,6 +711,41 @@ def _forwarded_client_ip(entry: str) -> str | None:
     return str(ip)
 
 
+_MAX_BACKEND_URL_LENGTH = 2048
+
+
+def _reported_backend_url(value: object) -> str:
+    """Keep a backend url the browser reported only if it is shaped like one.
+
+    The browser reports ``URL.href``: absolute, ASCII and free of whitespace. A
+    raw client can report anything, but only into its own connection, so the
+    shape is all there is to check.
+
+    Args:
+        value: The CONNECT auth packet's backend url.
+
+    Returns:
+        The url, or "" when it is not an absolute http(s) url without
+        credentials of at most ``_MAX_BACKEND_URL_LENGTH`` characters.
+    """
+    if (
+        not isinstance(value, str)
+        or len(value) > _MAX_BACKEND_URL_LENGTH
+        or not value.isascii()
+        or not value.isprintable()
+        or " " in value
+    ):
+        return ""
+    try:
+        parts = urllib.parse.urlsplit(value)
+        parts.port  # noqa: B018 - raises for a port out of range.
+    except ValueError:
+        return ""
+    if parts.scheme not in _DEFAULT_PORTS or not parts.hostname or "@" in parts.netloc:
+        return ""
+    return value
+
+
 def _origin_matches_request(
     origin: str, hosts: Iterable[str | None], forwarded_proto: str | None
 ) -> bool:
@@ -2837,7 +2872,7 @@ class EventNamespace(AsyncNamespace):
             # Make sure this instance is watching for updates from other instances.
             await self._token_manager.ensure_lost_and_found_subscribed(self.emit_update)
         boot_event = frontend_schema = None
-        token = ""
+        token = backend_url = ""
         page = PageId("")
         if isinstance(auth, dict):
             boot_event = auth.get(constants.CompileVars.CONNECT_AUTH_EVENT)
@@ -2847,6 +2882,9 @@ class EventNamespace(AsyncNamespace):
             ):
                 token = client_token
             page = PageId(auth.get(constants.CompileVars.CONNECT_AUTH_PAGE, ""))
+            backend_url = _reported_backend_url(
+                auth.get(constants.CompileVars.CONNECT_AUTH_BACKEND_URL)
+            )
         # A frontend compiled for another state tree is told so before it
         # hydrates; an older frontend sends no hash and is left alone. The
         # backend hash is cached on the state class, so this is one lookup.
@@ -2923,9 +2961,12 @@ class EventNamespace(AsyncNamespace):
             if otel.enabled:
                 otel.record_connection(1)
 
-            # Headers, client IP, and session id cannot change for the lifetime of
-            # the connection; compute them once instead of on every event.
-            self._static_router_data[sid] = self._build_static_router_data(sid, environ)
+            # Headers, client IP, session id and backend url cannot change for the
+            # lifetime of the connection; compute them once instead of on every
+            # event.
+            self._static_router_data[sid] = self._build_static_router_data(
+                sid, environ, backend_url
+            )
             self._sid_pages[sid] = page
 
             if boot_event is not None:
@@ -2994,12 +3035,16 @@ class EventNamespace(AsyncNamespace):
         socket_session.refresh_at = renewed.issued_at + manager.refresh_interval
         await self.emit("session_token", manager.encode(renewed, exchange=True), to=sid)
 
-    def _build_static_router_data(self, sid: str, environ: dict) -> dict[str, Any]:
+    def _build_static_router_data(
+        self, sid: str, environ: dict, backend_url: str = ""
+    ) -> dict[str, Any]:
         """Build the connection-scoped router_data entries for a socket.
 
         Args:
             sid: The Socket.IO session id.
             environ: The request information, including HTTP headers.
+            backend_url: The validated backend url the browser reported at
+                connect, or "" for none.
 
         Returns:
             The router_data entries that are constant for the connection.
@@ -3033,6 +3078,7 @@ class EventNamespace(AsyncNamespace):
             constants.RouteVar.SESSION_ID: sid,
             constants.RouteVar.HEADERS: headers,
             constants.RouteVar.CLIENT_IP: client_ip,
+            constants.RouteVar.BACKEND_URL: backend_url,
         }
 
     def on_disconnect(self, sid: str) -> asyncio.Task | None:

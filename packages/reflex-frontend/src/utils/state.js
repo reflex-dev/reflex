@@ -1617,16 +1617,21 @@ export const connect = async (
 
   // Get backend URL object from the endpoint.
   const endpoint = getBackendURL(EVENTURL);
+  // The root of the backend the socket reaches, as an http(s) url.
+  const backendRoot = new URL(".", endpoint);
+  backendRoot.protocol = backendRoot.protocol.replace("ws", "http");
   let bootRoute;
 
   // The hydrate event rides in the socket.io CONNECT packet, so the backend
   // starts loading state as soon as the namespace connects instead of after
   // an extra round trip for the connect acknowledgement. The keys are read by
   // the backend as CompileVars.CONNECT_AUTH_EVENT, CONNECT_AUTH_STATE_SCHEMA,
-  // CONNECT_AUTH_TOKEN and CONNECT_AUTH_PAGE; all go along on every
-  // (re)connect, since a reconnect can land on another backend version or
-  // follow a token change. The token rides here rather than in the URL to stay
-  // out of request logs.
+  // CONNECT_AUTH_TOKEN, CONNECT_AUTH_PAGE and CONNECT_AUTH_BACKEND_URL; all go
+  // along on every (re)connect, since a reconnect can land on another backend
+  // version or follow a token change. The token rides here rather than in the
+  // URL to stay out of request logs. The backend url is the root of the socket
+  // endpoint, which only the browser knows once getBackendURL has swapped in
+  // the page's host.
   const bootAuth = (first) => (callback) => {
     const boot_event = withRouterData(app.initialEvents(first)[0], params);
     bootRoute = currentRouteKey();
@@ -1638,6 +1643,7 @@ export const connect = async (
       state_schema: app.stateSchema,
       token: getToken(),
       page: PAGE_ID,
+      backend_url: backendRoot.href,
     });
   };
 

@@ -129,6 +129,7 @@ formatted_router_vars = {
         "client_token": "",
         "client_ip": "",
         "session_id": "",
+        "backend_url": "",
     },
     "rx_router_headers" + FIELD_MARKER: {
         "host": "",
@@ -1202,6 +1203,17 @@ def test_get_client_ip(test_state, router_data):
     """
     test_state.router = RouterData.from_router_data(router_data)
     assert test_state.router.session.client_ip == "127.0.0.1"
+
+
+def test_get_backend_url(test_state, router_data):
+    """Test getting the backend url the client reported at connect.
+
+    Args:
+        test_state: A state.
+        router_data: The router data fixture.
+    """
+    test_state.router = RouterData.from_router_data(router_data)
+    assert test_state.router.session.backend_url == "http://localhost:8000/"
 
 
 def test_get_current_page(test_state):
@@ -5026,6 +5038,17 @@ def test_update_router_vars_granular_delta(test_state: TestState) -> None:
     assert test_state.dirty_vars & set(constants.ROUTER_VARS) == {"rx_router_session"}
     assert test_state.router.session.session_id == "sid2"
     test_state._clean()
+
+    # A reconnect through another backend url also rebuilds only the session.
+    moved_router_data = {
+        **reconnect_router_data,
+        RouteVar.BACKEND_URL: "https://app.example.com/",
+    }
+    test_state._update_router_vars(moved_router_data, reconnect_router_data)
+    assert test_state.dirty_vars & set(constants.ROUTER_VARS) == {"rx_router_session"}
+    assert test_state.router.session.backend_url == "https://app.example.com/"
+    test_state._clean()
+    reconnect_router_data = moved_router_data
 
     # Header change: headers, and the page/URL whose host derives from them.
     # route_id derives from the path alone, so it is left clean.

@@ -390,6 +390,37 @@ test("every connect of a page load sends its page id, and a reload sends a new o
       state_schema: "schema",
       token: "<token>",
       page: "<page>",
+      backend_url: "http://localhost:8000/",
     }),
   );
+});
+
+test.each([
+  // The env.json default bakes in localhost, which the page's own host replaces.
+  ["http://app.example.com:3000/dashboard", "http://app.example.com:8000/"],
+  // An https page reaches the backend through its load balancer's https port.
+  ["https://app.example.com/dashboard?tab=1", "https://app.example.com/"],
+])("a page at %s reports %s as its backend url on connect", async (page, backendUrl) => {
+  const location = Object.getOwnPropertyDescriptor(window, "location");
+  Object.defineProperty(window, "location", {
+    configurable: true,
+    value: Object.assign(new URL(page), {
+      assign: vi.fn(),
+      replace: vi.fn(),
+      reload: vi.fn(),
+    }),
+  });
+  registry.registerApp({
+    ...appConfig,
+    initialEvents: () => [{ name: "reflex___state____state.hydrate_and_load" }],
+  });
+  try {
+    const socketRef = await connectSocket();
+    const auth = await new Promise((resolve) =>
+      socketRef.current.auth(resolve),
+    );
+    expect(auth.backend_url).toBe(backendUrl);
+  } finally {
+    Object.defineProperty(window, "location", location);
+  }
 });
