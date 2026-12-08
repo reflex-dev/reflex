@@ -150,9 +150,14 @@ async function setup({
         }
         this.finishNamespaceConnect = () => {
           if (typeof this.auth === "function") {
+            let resolved = false;
             this.auth((auth) => {
+              resolved = true;
               this.auth = auth;
             });
+            if (!resolved) {
+              return;
+            }
           }
           // Like Manager._packet: encode the auth callback's resolved payload.
           const frames = this.io.encoder.encode({
@@ -285,6 +290,7 @@ async function setup({
     window,
     localStorage,
     socket,
+    appRegistry: imports["$/utils/context-registry"].app,
     updates,
     consoleErrors,
     get connectErrors() {
@@ -731,14 +737,75 @@ test("hot reload before the microtask runs prevents speculative setup", async ()
 
 test("blocked session storage rejects the connect, not speculative setup", async () => {
   const app = await setup();
+  const blocked = new Error("storage blocked");
   app.window.sessionStorage.getItem = () => {
-    throw new Error("storage blocked");
+    throw blocked;
   };
   // The warmed transport carries no token, so it never reads session storage.
   app.flush();
   assert.equal(app.sockets.length, 1);
-  await assert.rejects(app.connect(), new Error("storage blocked"));
+  await assert.rejects(
+    app.connect(),
+    (error) =>
+      error.code === "storage_blocked" &&
+      error.cause === blocked &&
+      error.message ===
+        "Site storage is blocked by the browser. Allow cookies and site data for this site and reload.",
+  );
+});
+
+test("blocked localStorage during delayed bootAuth reports storage_blocked without retrying", async () => {
+  const app = await setup({ deferNamespaceConnect: true });
+  app.flush();
+  const blocked = new Error("localStorage blocked");
+  app.localStorage.getItem = () => {
+    throw blocked;
+  };
+  const { hydrateClientStorage, ReflexEvent } = app.module.namespace;
+  app.appRegistry.initialEvents = () => [
+    ReflexEvent("root.hydrate_and_load", {
+      vars: hydrateClientStorage({ local_storage: { "child.value": {} } }),
+    }),
+  ];
+  await app.connect();
+  const socket = app.socket.current;
+  assert.equal(socket.namespaceConnects, 0);
+
+  socket.finishNamespaceConnect();
+
+  assert.equal(socket.namespaceConnects, 0);
+  assert.equal(socket.disconnects, 1);
+  assert.equal(app.timers.size, 0);
+  assert.equal(app.connectErrors.length, 1);
+  const [error] = app.connectErrors;
+  assert.equal(error.code, "storage_blocked");
+  assert.equal(error.cause, blocked);
+  assert.equal(
+    error.message,
+    "Site storage is blocked by the browser. Allow cookies and site data for this site and reload.",
+  );
   assert.equal(app.sockets[0].namespaceConnects, 0);
+});
+
+test("blocked sessionStorage during delayed bootAuth reports storage_blocked without retrying", async () => {
+  const app = await setup({ deferNamespaceConnect: true, storedToken: null });
+  app.flush();
+  await app.connect();
+  const socket = app.socket.current;
+  const blocked = new Error("sessionStorage blocked later");
+  app.window.sessionStorage.getItem = () => {
+    throw blocked;
+  };
+
+  socket.finishNamespaceConnect();
+
+  assert.equal(socket.namespaceConnects, 0);
+  assert.equal(socket.disconnects, 1);
+  assert.equal(app.timers.size, 0);
+  assert.equal(app.connectErrors.length, 1);
+  const [error] = app.connectErrors;
+  assert.equal(error.code, "storage_blocked");
+  assert.equal(error.cause, blocked);
 });
 
 test("a caller selecting another transport gets its requested configuration", async () => {
