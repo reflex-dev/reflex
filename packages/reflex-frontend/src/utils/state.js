@@ -632,6 +632,113 @@ function urlFrom(string) {
   }
 }
 
+// Schemes that run code in the page when navigated to.
+const SCRIPT_SCHEMES = ["javascript:", "vbscript:"];
+// A redirect also refuses data: urls, which render attacker content; a
+// download needs them for inline data.
+const BLOCKED_SCHEMES = {
+  _redirect: new Set([...SCRIPT_SCHEMES, "data:"]),
+  _download: new Set(SCRIPT_SCHEMES),
+};
+
+// A relative url takes the scheme of the http(s) page it resolves against,
+// which no event refuses, and http and https bases parse a url alike, so this
+// base gives the verdict the page's own would without reading the document.
+const RELATIVE_URL_BASE = "http://relative.invalid/";
+
+/**
+ * Check whether an event may navigate to a url, logging when it may not.
+ *
+ * Resolves the url as the browser will, so a relative path keeps the page's
+ * scheme and a url that still fails to parse is refused: the browser cannot
+ * navigate to it either, and its scheme cannot be read.
+ * @param {string} eventName The event navigating, a key of BLOCKED_SCHEMES.
+ * @param {string} string The url the event navigates to.
+ *
+ * @returns {boolean} True when the url is invalid or has a scheme the event refuses.
+ */
+function isBlockedUrl(eventName, string) {
+  let protocol;
+  try {
+    ({ protocol } = new URL(string, RELATIVE_URL_BASE));
+  } catch {
+    console.error(`Blocked ${eventName} with an invalid url.`);
+    return true;
+  }
+  if (BLOCKED_SCHEMES[eventName].has(protocol)) {
+    console.error(`Blocked ${eventName} with a ${protocol} url.`);
+    return true;
+  }
+  return false;
+}
+
+// The source text a backend handler sends for an url built on
+// `rx.get_upload_url`: the upload endpoint concatenated with JSON string
+// literals, such as `((getBackendURL(env.UPLOAD)+"/a.txt")+"?v=2")`.
+const UPLOAD_URL_ENDPOINT = "getBackendURL(env.UPLOAD)";
+const UPLOAD_URL_TOKEN =
+  /(getBackendURL\(env\.UPLOAD\))|("(?:[^"\\]|\\.)*")|([()+])/y;
+
+/**
+ * Build the url of an uploaded file from the source text a backend handler sent.
+ *
+ * Parses the concatenation instead of evaluating it, so no payload runs as
+ * code. Concatenation is associative, so the parentheses only need to balance.
+ * The endpoint must be the first operand and appear once, which keeps the url
+ * on the upload origin.
+ * @param {string} source The source text, which contains UPLOAD_URL_ENDPOINT.
+ *
+ * @returns {string | undefined} The upload url, undefined when the source is
+ * anything but such a concatenation.
+ */
+function uploadUrlFrom(source) {
+  let depth = 0;
+  let afterOperand = false;
+  let hasEndpoint = false;
+  let suffix = "";
+  UPLOAD_URL_TOKEN.lastIndex = 0;
+  while (UPLOAD_URL_TOKEN.lastIndex < source.length) {
+    const token = UPLOAD_URL_TOKEN.exec(source);
+    if (!token) {
+      return undefined;
+    }
+    const [, endpoint, literal, punctuation] = token;
+    if (punctuation === ")") {
+      if (!afterOperand || --depth < 0) {
+        return undefined;
+      }
+    } else if (punctuation === "+") {
+      if (!afterOperand) {
+        return undefined;
+      }
+      afterOperand = false;
+    } else if (afterOperand) {
+      return undefined;
+    } else if (punctuation === "(") {
+      depth++;
+    } else if (endpoint) {
+      if (hasEndpoint) {
+        return undefined;
+      }
+      hasEndpoint = afterOperand = true;
+    } else {
+      if (!hasEndpoint) {
+        return undefined;
+      }
+      try {
+        suffix += JSON.parse(literal);
+      } catch {
+        return undefined;
+      }
+      afterOperand = true;
+    }
+  }
+  if (!afterOperand || depth !== 0) {
+    return undefined;
+  }
+  return `${getBackendURL(env.UPLOAD)}${suffix}`;
+}
+
 /**
  * Run server-provided JavaScript with this module's exports in scope.
  *
@@ -982,6 +1089,9 @@ export const applyEvent = async (event, socket, navigate, params) => {
     if ((event.payload.path ?? undefined) === undefined) {
       return;
     }
+    if (isBlockedUrl(event.name, event.payload.path)) {
+      return;
+    }
     if (event.payload.external) {
       window.open(
         event.payload.path,
@@ -1067,15 +1177,19 @@ export const applyEvent = async (event, socket, navigate, params) => {
   if (event.name === "_download") {
     const a = document.createElement("a");
     a.hidden = true;
-    a.href = event.payload.url;
-    // Special case when linking to uploaded files
-    if (a.href.includes("getBackendURL(env.UPLOAD)")) {
-      a.href = eval?.(
-        event.payload.url.replace(
-          "getBackendURL(env.UPLOAD)",
-          `"${getBackendURL(env.UPLOAD)}"`,
-        ),
-      );
+    let href = event.payload.url;
+    if (typeof href === "string" && href.includes(UPLOAD_URL_ENDPOINT)) {
+      href = uploadUrlFrom(href);
+      if (href === undefined) {
+        console.error(
+          "Blocked _download of an upload url that is not a string concatenation.",
+        );
+        return;
+      }
+    }
+    a.href = href;
+    if (isBlockedUrl(event.name, a.href)) {
+      return;
     }
     a.download = event.payload.filename;
     // iOS WebKit ignores the download attribute of data: urls and only shows
