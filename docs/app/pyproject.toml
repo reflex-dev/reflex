@@ -22,7 +22,7 @@ dependencies = [
     "ruff-format",
     "sqlalchemy",
     "sqlmodel",
-    "xy==0.0.8",
+    "xy==0.0.10",
     "griffelib>=2.0.1",
 ]
 

@@ -7,6 +7,7 @@ import contextlib
 import copy
 import dataclasses
 import functools
+import gc
 import importlib
 import inspect
 import ipaddress
@@ -16,6 +17,7 @@ import operator
 import os
 import sys
 import tempfile
+import threading
 import time
 import traceback
 import urllib.parse
@@ -26,6 +28,7 @@ from collections.abc import (
     Collection,
     Coroutine,
     Iterable,
+    Iterator,
     Mapping,
     Sequence,
 )
@@ -873,6 +876,54 @@ def _socket_cors_allowed_origins() -> list[str] | _SocketOriginCheck:
         same_origin=not _cors_origins_explicit(config),
         trusted_proxy_hops=config.trusted_proxy_hops,
     )
+
+
+# Above any count a compile reaches, so no automatic full collection starts.
+_DEFERRED_FULL_COLLECTION_THRESHOLD = 1 << 30
+# CPython 3.14.0 to 3.14.4 collect the old generation incrementally: they ignore
+# threshold2 and pace the old generation's increments by threshold1.
+_INCREMENTAL_GC = (3, 14) <= sys.version_info[:3] < (3, 14, 5)
+# The thresholds are process-wide and compiles can overlap in threads, so only
+# the first block to enter defers and only the last to leave restores.
+_deferral_lock = threading.Lock()
+_deferral_depth = 0
+_thresholds_before_deferral = gc.get_threshold()
+
+
+@contextlib.contextmanager
+def _defer_full_collections() -> Iterator[None]:
+    """Hold back the cyclic GC's automatic full collections for the block.
+
+    A compile keeps every page's component tree alive until it returns, so each
+    full collection during it walks a heap that only grows. Young collections
+    still free the short-lived cycles, and the first full collection after the
+    block walks the compiled app once.
+
+    Yields:
+        None.
+    """
+    global _deferral_depth, _thresholds_before_deferral
+
+    with _deferral_lock:
+        if not _deferral_depth:
+            _thresholds_before_deferral = gc.get_threshold()
+            threshold0, threshold1, threshold2 = _thresholds_before_deferral
+            if _INCREMENTAL_GC:
+                gc.set_threshold(
+                    threshold0, _DEFERRED_FULL_COLLECTION_THRESHOLD, threshold2
+                )
+            else:
+                gc.set_threshold(
+                    threshold0, threshold1, _DEFERRED_FULL_COLLECTION_THRESHOLD
+                )
+        _deferral_depth += 1
+    try:
+        yield
+    finally:
+        with _deferral_lock:
+            _deferral_depth -= 1
+            if not _deferral_depth:
+                gc.set_threshold(*_thresholds_before_deferral)
 
 
 @dataclasses.dataclass()
@@ -2294,8 +2345,13 @@ class App(MiddlewareMixin, LifespanMixin):
         """
         from reflex_base.utils.deterministic_hash import clear_hash_caches
 
-        # One record of client state declarations spans the whole compile.
-        with otel.compile_span(trigger, dry_run), _collect_declarations():
+        # One record of client state declarations spans the whole compile. Full
+        # collections come back only once everything else has exited.
+        with (
+            _defer_full_collections(),
+            otel.compile_span(trigger, dry_run),
+            _collect_declarations(),
+        ):
             ctx = TelemetryContext.start(trigger=trigger)
             try:
                 if ctx is None:

@@ -2,6 +2,13 @@
 
 <!-- towncrier release notes start -->
 
+## v0.1.6 (2026-12-07)
+
+### Features
+
+- `reflex_build_sdk.triggers` verifies the platform's ML-DSA-65 (`v1m65`) delivery signatures, which are designed to resist quantum attacks, against the `whpk_mldsa65_` key in `REFLEX_TRIGGER_MLDSA_PUBLIC_KEY`. Once that variable is set, a delivery must carry a matching ML-DSA-65 signature, and a matching Ed25519 one too while `REFLEX_TRIGGER_PUBLIC_KEY` is set; without it, nothing changes. `sign` and `public_key` take `whsk_mldsa65_` keys too. The `triggers` extra now requires `cryptography` 48 or later. ([#8149](https://github.com/reflex-dev/reflex/issues/8149))
+
+
 ## v0.1.5 (2026-12-04)
 
 ### Features

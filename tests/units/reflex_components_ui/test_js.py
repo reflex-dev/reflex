@@ -149,6 +149,16 @@ def test_a_name_javascript_reserves_is_bound_with_a_dollar():
     """
 
     def handler(new, this, value):
+        """Read a parameter of each kind into a constant and a nested function.
+
+        Args:
+            new: A parameter named as a word JavaScript reserves.
+            this: Another such parameter, which the nested function reads.
+            value: A parameter named as no such word.
+
+        Returns:
+            The nested function, whose own ``new`` shadows the outer one.
+        """
         default = js.const("default", new.value)
         return js.function(lambda new: [new, this, value, default])
 
