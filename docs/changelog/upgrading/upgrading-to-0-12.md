@@ -82,10 +82,10 @@ class State(rx.State):
 - `rx.get_state` returns the state, read-only until it is entered with `async with`.
 - A background handler that overrides one from a mixin or a parent state can call it with `await super().handler()` again, where 0.11 raised `ImmutableStateError`.
 
-An `ImmutableStateError` raised outside the lock names the state class and reads:
+An `ImmutableStateError` raised outside the lock names the state class, here `MyState`, and reads:
 
 ```text
-State is read-only outside of the event that holds its lock. Use `async with self` to modify state.
+MyState is read-only outside of the event that holds its lock. Use `async with self` to modify state.
 ```
 
 See [Background Events](/docs/events/background-events/).
@@ -113,7 +113,7 @@ rx.input(id="email")  # 0.11: form_data["email"], with a deprecation warning.
 rx.input(id="email", name="email")  # 0.12.
 ```
 
-Compiling a form whose handler takes the form data still logs a warning for each value-bearing control that has a static `id` but no `name`, naming the control. A checkbox or switch submits `"on"` or nothing under its `name`, rather than `True` or `False`, so a handler that tested `form_data["agree"] is True` now always takes the other branch. Annotate the handler with a `TypedDict` that declares the field as `bool` to get a `bool`.
+Compiling a form whose handler takes the form data still logs a warning for each value-bearing control that has a static `id` but no `name`, naming the control. A checkbox or switch submits `"on"` or nothing under its `name`, rather than `True` or `False`, so a checked submission makes `form_data["agree"] is True` false, and an unchecked one omits the key. Annotate the handler with a `TypedDict` that declares the field as `bool` to get a `bool`.
 
 A handler annotated `dict`, or not annotated, now receives a field whose name ends in `[]`, such as the `range[]` a two-thumb `rx.slider(name="range")` submits, as the list of its values (`["20", "80"]`) instead of its last value. Read `form_data["range[]"][-1]` for the last value, or annotate the handler with `rx.form.FormData`, where indexing gives the last value and `getlist("range[]")` every value. See [Form](/docs/library/forms/form/).
 

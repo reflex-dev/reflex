@@ -79,8 +79,8 @@ deployment breaks on code that you cannot fix at once, `warn` keeps it running
 and logs each call site that needs a fix. Return to `enforce` as soon as you
 can.
 
-[Upgrading to Reflex 0.12](/docs/changelog/upgrading/upgrading-to-0-12/) lists
-every 0.12 change to review, these steps among them.
+[Upgrading to Reflex 0.12](/docs/changelog/upgrading/upgrading-to-0-12/) covers
+the 0.12 changes most likely to need a fix, these steps among them.
 
 ## Signing keys
 
