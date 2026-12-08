@@ -72,11 +72,14 @@ class State(rx.State):
     items: list[str] = []
 
     @rx.event(background=True)
-    async def work(self):
+    async def broken(self):
         items = self.items
-        items += ["b"]  # 0.11: silent change. 0.12: ImmutableStateError.
+        items += ["b"]  # 0.11: changes the value silently. 0.12: raises.
+
+    @rx.event(background=True)
+    async def fixed(self):
         async with self:
-            self.items += ["b"]  # Correct on both.
+            self.items += ["b"]
 ```
 
 - `rx.get_state` returns the state, read-only until it is entered with `async with`.
