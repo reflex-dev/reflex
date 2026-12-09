@@ -65,8 +65,11 @@ env:
      `python -c "import secrets; print(secrets.token_hex(32))"`
    - Store it in a Databricks secret scope, and add that secret to the app as a
      resource with the key `reflex-secret-key`
-   - `REFLEX_SECRET_KEY` signs the browser session cookies. Without it, every
-     restart or redeploy of the app resets the state of open tabs. See
+   - `REFLEX_SECRET_KEY` signs the browser session cookies, so open tabs keep
+     their session across restarts and redeploys. The key keeps the session,
+     not the state of the tabs: by default the state lives on the app's disk,
+     which a redeploy starts without. To keep the state too, set
+     `REFLEX_REDIS_URL` to a Redis instance. See
      [browser sessions](/docs/api-routes/sessions/#signing-keys)
 3. **Databricks Resources**
    - Update `DATABRICKS_WAREHOUSE_ID` with your SQL warehouse ID
@@ -178,7 +181,9 @@ rx.table.root(
         ),
         rx.table.row(
             rx.table.cell(rx.code("REFLEX_SECRET_KEY")),
-            rx.table.cell("Signs browser session cookies; read from a secret resource"),
+            rx.table.cell(
+                "Signs browser session cookies. Read from a secret resource."
+            ),
             rx.table.cell(rx.code("valueFrom: reflex-secret-key")),
         ),
         rx.table.row(
