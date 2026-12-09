@@ -77,7 +77,7 @@ reflex cloud scan --no-interactive
 
 ## Refresh or transfer a token
 
-On **Tokens**, **Refresh** issues a new value with the same name and access. The old value stops working immediately. Copy the new value when shown and update the clients that use it. Use **Renew** for an expired token where offered.
+On **Tokens**, **Refresh** issues a new value with the same name and access. Copy the replacement when shown and update the clients that use it. Refresh normally revokes the old value. If revocation fails, both credentials stay active. When using the API, check `previous_revoked` in the response. If it is `false`, revoke the old credential separately. Use **Renew** for an expired token where offered.
 
 To keep an existing CI credential working when its owner leaves, choose **Transfer to a service account** where offered. The token value stays the same, but its effective access changes to that of the service account. Check the account's project roles first. After transfer, manage it under **Service accounts**.
 
