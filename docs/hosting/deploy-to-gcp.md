@@ -100,7 +100,7 @@ gcloud run services update my-reflex-app \
     --update-secrets=REFLEX_SECRET_KEY=reflex-secret-key:1
 ```
 
-The service's runtime service account needs the Secret Manager Secret Accessor role on the secret. A deploy that passes `--env` or `--envfile` to `reflex cloud deploy --gcp` sets the service's environment variables from that list, so after such a deploy check that `REFLEX_SECRET_KEY` is still set, for example with `gcloud run services describe my-reflex-app --region us-central1`. To change the key without resetting every session, follow [Changing the key](/docs/api-routes/sessions/#changing-the-key).
+The service's runtime service account needs the Secret Manager Secret Accessor role on the secret. A deploy that passes `--env` or `--envfile` to `reflex cloud deploy --gcp` sets the service's environment variables from that list, so after such a deploy check that `REFLEX_SECRET_KEY` is still set, for example with `gcloud run services describe my-reflex-app --project my-gcp-project-id --region us-central1`. To change the key without resetting every session, follow [Changing the key](/docs/api-routes/sessions/#changing-the-key).
 
 ## How the build runs
 
