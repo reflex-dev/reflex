@@ -32,6 +32,9 @@ _BASE64URL = re.compile(r"[A-Za-z0-9_-]+\Z")
 _AUTH_CACHE_SIZE = 128
 # Seconds that a credential sent over a socket stays exchangeable for a cookie.
 _EXCHANGE_TTL = 60
+# Seconds that a credential may be issued ahead of this backend's clock, so
+# replicas whose clocks differ accept each other's credentials.
+_CLOCK_LEEWAY = 60
 
 
 def _base64url(value: bytes) -> str:
@@ -305,6 +308,7 @@ class SessionTokenManager:
         )
         self._configured_secrets = secrets
         self._unknown_key_warned = False
+        self._clock_skew_warned = False
 
     @cached_property
     def _keys(self) -> dict[str, bytes]:
@@ -366,6 +370,9 @@ class SessionTokenManager:
     def decode(self, token: str, *, exchange: bool = False) -> SessionToken | None:
         """Verify the signature, schema, version, and lifetime of a session JWT.
 
+        A credential issued up to a minute ahead of this backend's clock, by a
+        backend whose clock runs ahead, is accepted.
+
         Args:
             token: An untrusted cookie value or exchange credential.
             exchange: Whether to accept only a credential encoded for exchange.
@@ -413,10 +420,23 @@ class SessionTokenManager:
                 or type(issued_at) is not int
                 or type(expires_at) is not int
                 or type(created_at) is not int
-                or not issued_at <= int(time.time()) < expires_at
-                or not created_at <= issued_at
+                or not created_at <= issued_at < expires_at
                 or expires_at > created_at + self.max_age
             ):
+                return None
+            now = int(time.time())
+            if issued_at > now + _CLOCK_LEEWAY:
+                if not self._clock_skew_warned:
+                    logger.warning(
+                        "Rejected a session credential issued "
+                        f"{issued_at - now} seconds ahead of this backend's "
+                        "clock, so browser sessions are lost. Backend clocks "
+                        "may be out of sync: synchronize them, for example "
+                        "with NTP. This warning is logged once per worker."
+                    )
+                    self._clock_skew_warned = True
+                return None
+            if now >= expires_at:
                 return None
             return SessionToken(issued_at, expires_at, created_at, sid)
         except (ValueError, UnicodeError, binascii.Error, RecursionError):
@@ -425,13 +445,16 @@ class SessionTokenManager:
     def refresh(self, session: SessionToken) -> SessionToken:
         """Renew a session while preserving its client-token bindings.
 
+        A session issued ahead of this backend's clock keeps its time of issue,
+        which stays at or after its time of first issue.
+
         Args:
             session: The verified session to renew.
 
         Returns:
             The session with updated issuance and expiration times.
         """
-        now = int(time.time())
+        now = max(int(time.time()), session.issued_at)
         return SessionToken(
             now,
             min(now + self.ttl, session.created_at + self.max_age),

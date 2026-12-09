@@ -108,7 +108,8 @@ def test_decode_malformed(manager, token):
         ("sid", "g" * 32),
         ("sid", 123),
         ("sid", "a" * 31),
-        ("iat", 1001),
+        ("iat", 1061),
+        ("iat", 1100),
         ("iat", "1000"),
         ("iat", True),
         ("iat", None),
@@ -342,6 +343,55 @@ def test_unknown_signing_key_warns_once(manager, caplog):
         (
             "Unrecognized session signing key. Backend instances may be using "
             "different REFLEX_SECRET_KEY values."
+        )
+    ]
+
+
+def test_credentials_from_a_backend_with_a_faster_clock(manager, caplog):
+    """A credential issued up to a minute ahead of this clock is accepted.
+
+    Replicas whose clocks differ by up to a minute accept each other's cookies
+    and exchange credentials, and renewing such a session keeps its time of
+    issue. Past that minute the credential is rejected and the cause is logged
+    once.
+
+    Args:
+        manager: The session codec fixture.
+        caplog: The captured log records.
+    """
+    ahead = SessionTokenManager("test", ttl=100, secrets=(SECRET,))
+    with patch("reflex_base.session.time.time", lambda: 1060):
+        session = ahead.create()
+        cookie = ahead.encode(session)
+        exchange = ahead.encode(session, exchange=True)
+    assert manager.decode(cookie) == session
+    exchanged = manager.decode(exchange, exchange=True)
+    assert exchanged is not None
+    assert (exchanged.id, exchanged.issued_at, exchanged.expires_at) == (
+        session.id,
+        1060,
+        1120,
+    )
+    refreshed = manager.refresh(session)
+    assert (refreshed.issued_at, refreshed.expires_at, refreshed.created_at) == (
+        1060,
+        1160,
+        1060,
+    )
+    assert refreshed.id == session.id
+    assert manager.decode(manager.encode(refreshed)) == refreshed
+    assert caplog.messages == []
+
+    with patch("reflex_base.session.time.time", lambda: 1061):
+        too_far = ahead.encode(ahead.create())
+    for _ in range(2):
+        assert manager.decode(too_far) is None
+    assert caplog.messages == [
+        (
+            "Rejected a session credential issued 61 seconds ahead of this "
+            "backend's clock, so browser sessions are lost. Backend clocks may "
+            "be out of sync: synchronize them, for example with NTP. This "
+            "warning is logged once per worker."
         )
     ]
 
