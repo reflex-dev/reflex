@@ -313,6 +313,67 @@ test("a connection that cannot be attempted is a connection error, not a rejecti
   await loop.unmount();
 });
 
+test("a page the browser denies storage and the Web Locks API still connects and exchanges its session", async () => {
+  // What Chromium does for a cross-site iframe with third-party cookies
+  // blocked: reading either storage property throws, and a lock request
+  // rejects before its callback runs.
+  const denied = ["localStorage", "sessionStorage"].map((name) =>
+    vi.spyOn(window, name, "get").mockImplementation(() => {
+      throw new DOMException(
+        "Access is denied for this document.",
+        "SecurityError",
+      );
+    }),
+  );
+  const request = vi.fn(() =>
+    Promise.reject(
+      new DOMException("The request was denied.", "SecurityError"),
+    ),
+  );
+  Object.defineProperty(navigator, "locks", {
+    configurable: true,
+    value: { request },
+  });
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(
+    async () =>
+      new Response(
+        JSON.stringify({
+          expires_in: 60,
+          refresh_in: 30,
+          client_token: "tab",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+  );
+  const rejections = [];
+  const record = (reason) => rejections.push(reason);
+  process.on("unhandledRejection", record);
+  let loop;
+  try {
+    loop = await mountEventLoop();
+    const { socket } = loop;
+    // Long enough for a retry at the first backoff, were the denied lock retried.
+    await act(() => new Promise((done) => setTimeout(done, 500)));
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+
+    socket.connected = true;
+    await act(async () => socket.trigger("connect"));
+    await act(async () => socket.trigger("session_token", "credential"));
+    await act(() => new Promise((done) => setTimeout(done, 0)));
+
+    for (const spy of denied) expect(spy).toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(state.getToken()).toBe("tab");
+    expect(rejections).toEqual([]);
+    expect(loop.connectErrors()).toEqual([]);
+  } finally {
+    await loop?.unmount();
+    process.off("unhandledRejection", record);
+    delete navigator.locks;
+  }
+});
+
 test("a failed session exchange is logged once per streak, not reported as a connection error", async () => {
   // What a reverse proxy that does not forward /_reflex/session answers.
   const failed = () => new Response("", { status: 405 });
