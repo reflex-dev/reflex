@@ -1,0 +1,52 @@
+# Feedback
+
+An app that uses `rx.plugins.FeedbackPlugin` to collect feedback. The plugin
+adds a **Feedback** button to the corner of every page. The button records the
+current tab, with the user's microphone if they allow it. While recording, a
+toolbar at the bottom of the page offers **Add comment**, which draws a box
+over part of the page with a note attached, and **Stop**, which sends the
+recording. The toolbar counts down to a time limit (10 minutes by default),
+when the recording stops and is sent on its own. The recording keeps going as
+the user moves between pages.
+
+The toolbar's microphone button shows whether the user can be heard. When the
+microphone is blocked or unavailable, the button reads **Muted**, explains why
+on hover, and asks for the microphone again when clicked. Once the microphone
+is on, the button mutes and unmutes it. If the browser cannot record the tab's
+sound, the toolbar offers to record without it. If the browser cannot record
+at all, the toolbar says why.
+
+When the user finishes adding or editing a comment, the plugin captures a frame
+of the recording that shows the box and the note. The frame is sent with the
+video, so a timeline of the comments can be built without extracting frames
+from the video.
+
+```bash
+cd examples/feedback
+uv run reflex run
+```
+
+Open the app, press **Feedback** and pick this tab. Submissions appear on the
+`/submissions` page. The count on the **Submissions** link goes up as soon as
+the tab's feedback is stored.
+
+The example needs the unreleased `FeedbackPlugin`, so run it from this
+repository's checkout.
+
+## How the example uses the plugin
+
+`rxconfig.py` enables the plugin and names the function that receives each
+submission:
+
+```python
+rx.plugins.FeedbackPlugin(on_feedback_received="feedback.feedback.receive_feedback")
+```
+
+`receive_feedback` in `feedback/feedback.py` saves the metadata, the video and
+the frames in a folder under the upload directory (`feedback/store.py`). Then it
+adds the submission to the `state` of the tab that sent it, which the plugin
+passes in, so that tab's list updates right away.
+
+The plugin's documentation covers the metadata, the artifacts, the options and
+how the backend checks the sender's session: see
+[FeedbackPlugin](../../docs/api-reference/plugins.md#feedbackplugin).

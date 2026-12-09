@@ -194,6 +194,78 @@ With the plugin disabled:
 
 After you remove uploads from an app, run `reflex run`, `reflex compile` or `reflex export` once to update the setting. The backend stops serving `/_upload` on its next start; a backend already running keeps it until restarted. `reflex export --backend-only` does not compile, so it keeps the previous setting.
 
+### FeedbackPlugin
+
+The `FeedbackPlugin` adds a **Feedback** button to the corner of every page. It records the current tab, with the user's microphone if they allow it. While recording, a toolbar lets the user draw boxes over parts of the page and write a note for each. Navigating between pages keeps the recording going. When the user stops, the browser sends the recording to the app's backend, which passes it to your `on_feedback_received` function:
+
+```python
+import json
+from collections.abc import Mapping, Sequence
+
+import httpx
+
+from reflex.plugins.feedback import FeedbackArtifact, FeedbackMetadata
+
+
+async def store_feedback(
+    metadata: FeedbackMetadata,
+    artifacts: Sequence[FeedbackArtifact],
+    cookies: Mapping[str, str],
+) -> None:
+    async with httpx.AsyncClient() as client:
+        response = await client.post(
+            "https://feedback.example.com/submissions",
+            data={"metadata": json.dumps(metadata)},
+            # httpx streams each file instead of reading it into memory.
+            files=[
+                (a.filename, (a.filename, a.file, a.content_type)) for a in artifacts
+            ],
+        )
+        response.raise_for_status()
+```
+
+```python
+config = rx.Config(
+    app_name="my_app",
+    plugins=[
+        rx.plugins.FeedbackPlugin(
+            on_feedback_received="my_app.feedback.store_feedback"
+        ),
+    ],
+)
+```
+
+`on_feedback_received` takes the function itself or its import path. Use an import path when the function lives in a module that `rxconfig.py` cannot import, such as the app's own module. The backend imports it when it starts, and fails to start if it cannot.
+
+`FeedbackMetadata` describes the submission: the page, the video, the pages the user navigated to, and each comment, with its text, its box and the CSS selector of the element the box was drawn on. Times are in milliseconds from the start of the video. The backend adds `id`, `received_at`, the `session_id` of the browser session that sent the feedback, and the tab's `client_token`. The artifacts are the video (`video.webm`, or `video.mp4` in Safari) and an image of the tab for each comment (`comment-<id>.webp`, or `.jpg` in Safari), taken when the user finished writing it. The `filename` in the metadata's `recording` entry and in each comment's `frame` entry names the matching artifact.
+
+Each artifact's `file` is a temporary file: the backend keeps up to 1 MiB of it in memory and the rest on disk, and deletes it when the handler returns. Reading it blocks, so copy a large file in a thread (`asyncio.to_thread`) or hand it to a client that streams it, as above.
+
+The third argument holds the cookies of the upload request. The browser sends the backend's cookies with it, `HttpOnly` and partitioned ones included, so a handler can verify the id token an authentication plugin keeps in a cookie and record who sent the feedback.
+
+A handler with a keyword parameter `state` also gets the root state of the tab that sent the feedback, which often already knows who the user is. Like the state of a background event handler, it is read-only: enter it with `async with state:` to change it, and the changes reach the tab when the block ends.
+
+```python
+async def store_feedback(metadata, artifacts, cookies, *, state: rx.State) -> None:
+    user = await state.get_state(UserState)
+    await save(metadata, artifacts, user_id=user.id)
+    async with state:
+        user.feedback_sent += 1
+```
+
+Only a browser with a session of the app can send feedback. The browser first sends the metadata, with its session cookie and client token. The backend answers with an upload URL that is valid for 15 minutes, only for that session and that metadata, and is signed with `REFLEX_SECRET_KEY`. The browser then uploads the metadata, the video and the images to that URL in one multipart form. The URL works once: the backend remembers the URLs used until they expire, in redis when the app has it, so every worker refuses them, and in the backend process otherwise. If the handler raises, the upload fails and the user is offered a retry or a download of the video.
+
+| Option | Default | |
+| --- | --- | --- |
+| `on_feedback_received` | `REFLEX_FEEDBACK_HANDLER` | The function that receives each submission, or its import path. |
+| `max_duration` | `600` | Seconds after which the recording stops and is sent. The toolbar counts down. |
+| `microphone` | `True` | Whether to ask for the microphone. |
+| `max_upload_size` | 512 MiB | The largest submission the backend accepts. |
+
+To turn the plugin on for a deployment without editing `rxconfig.py`, set `REFLEX_EXTRA_PLUGINS=reflex.plugins.FeedbackPlugin` and `REFLEX_FEEDBACK_HANDLER` to the handler's import path. Listing the plugin in `disable_plugins`, or in `REFLEX_DISABLE_PLUGINS`, turns it off even when `rxconfig.py` configures it.
+
+Recording uses `getDisplayMedia` and `MediaRecorder`. The button does not appear in browsers without them, such as mobile browsers. Chromium browsers offer the current tab first. Firefox and Safari ask the user to pick a window or screen.
+
 ## Plugin Management
 
 ### Default Plugins

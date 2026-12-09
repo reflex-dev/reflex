@@ -19,6 +19,14 @@ declare module "$/env.json" {
     REFLEX_VERSION: string;
     /** Set by the embed plugin: the selector of the element to mount in. */
     MOUNT_TARGET?: string;
+    /** Set by the feedback plugin: where feedback goes and how it is recorded. */
+    FEEDBACK?: {
+      endpoint: string;
+      /** Seconds after which a recording stops on its own. */
+      max_duration: number;
+      /** Whether to ask for the microphone. */
+      microphone: boolean;
+    };
   };
   export default env;
 }

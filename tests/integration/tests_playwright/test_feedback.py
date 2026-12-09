@@ -1,0 +1,308 @@
+"""Integration test for the feedback plugin: record the tab, comment, and submit."""
+
+from __future__ import annotations
+
+from collections.abc import Generator
+from typing import Any
+
+import pytest
+from playwright.sync_api import Page, Playwright, expect
+
+import reflex as rx
+from reflex.testing import AppHarness, AppHarnessProd
+
+# Chromium shares the current tab, the microphone and a fake camera without
+# asking, so a recording starts unattended.
+CAPTURE_ARGS = [
+    "--auto-accept-this-tab-capture",
+    "--use-fake-ui-for-media-stream",
+    "--use-fake-device-for-media-stream",
+]
+
+
+def FeedbackApp():
+    import reflex as rx
+    from reflex.utils.exceptions import ImmutableStateError
+
+    class UserState(rx.State):
+        name: str = ""
+        submissions: int = 0
+
+        @rx.event
+        def sign_in(self):
+            self.name = "Ada"
+
+    # What the handler received: the metadata, each file's name, bytes and
+    # type, the cookies, the user's name from the state, and whether the state
+    # was read-only.
+    received: list[
+        tuple[Any, list[tuple[str, bytes, str]], dict[str, str], str, bool]
+    ] = []
+
+    async def receive(metadata, artifacts, cookies, *, state):
+        user = await state.get_state(UserState)
+        try:
+            user.submissions = -1
+        except ImmutableStateError:
+            read_only = True
+        else:
+            read_only = False
+        received.append((
+            metadata,
+            [(a.filename, a.file.read(), a.content_type) for a in artifacts],
+            dict(cookies),
+            user.name,
+            read_only,
+        ))
+        async with state:
+            user.submissions += 1
+
+    def index():
+        return rx.el.main(
+            rx.el.h1("Feedback test"),
+            rx.link("Other page", href="/other"),
+            rx.el.button("Sign in", on_click=UserState.sign_in),
+            rx.el.p(UserState.name, id="name"),
+            rx.el.p(UserState.submissions, id="submissions"),
+            rx.el.div(
+                "A card to comment on",
+                id="card",
+                style={"width": "300px", "height": "120px"},
+            ),
+        )
+
+    def other():
+        return rx.el.p("The other page", id="other")
+
+    def add_sign_in_route(api):
+        from starlette.responses import Response
+
+        # Sets an id token the way an auth plugin would: a partitioned cookie,
+        # which the browser sends cross-site to the backend that set it.
+        def set_id_token(request):
+            return Response(
+                headers={
+                    "Set-Cookie": "id_token=the-id-token; Path=/; HttpOnly; "
+                    "Secure; SameSite=None; Partitioned"
+                }
+            )
+
+        api.add_route("/set-id-token", set_id_token)
+        return api
+
+    app = rx.App(api_transformer=add_sign_in_route)
+    app.add_page(index)
+    app.add_page(other)
+
+    # Set after rx.App(), which reloads the config from rxconfig.py.
+    rx.config.get_config().plugins = [
+        rx.plugins.RadixThemesPlugin(),
+        rx.plugins.FeedbackPlugin(on_feedback_received=receive),
+    ]
+
+
+@pytest.fixture(scope="module")
+def feedback_app(tmp_path_factory) -> Generator[AppHarness, None, None]:
+    """Start the feedback app.
+
+    Args:
+        tmp_path_factory: pytest tmp_path_factory fixture.
+
+    Yields:
+        The running app harness.
+    """
+    with AppHarnessProd.create(
+        root=tmp_path_factory.mktemp("feedback"), app_source=FeedbackApp
+    ) as harness:
+        assert harness.app_instance is not None, "app is not running"
+        yield harness
+
+
+@pytest.fixture
+def capture_page(
+    playwright: Playwright, feedback_app: AppHarness
+) -> Generator[Page, None, None]:
+    """A page in a Chromium that may record its own tab, on another site than the backend.
+
+    The page is served from localhost and the backend from 127.0.0.1, so the
+    browser sends the backend only its partitioned cookies.
+
+    Args:
+        playwright: The Playwright instance.
+        feedback_app: The running app.
+
+    Yields:
+        The page.
+    """
+    browser = playwright.chromium.launch(args=CAPTURE_ARGS)
+    context = browser.new_context(viewport={"width": 1200, "height": 800})
+    yield context.new_page()
+    browser.close()
+
+
+def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page):
+    """A recording with a comment, across a navigation, reaches the handler.
+
+    The handler gets the sender's state read-only, and updates their page by
+    entering it.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    assert feedback_app.frontend_url is not None
+    assert feedback_app.app_module is not None
+    received = feedback_app.app_module.received
+    frontend_url = feedback_app.frontend_url.replace("127.0.0.1", "localhost")
+    # The backend, running in this process, trusts the page's origin as it
+    # would a deploy_url on another site.
+    rx.config.get_config().deploy_url = frontend_url
+    page.goto(frontend_url)
+    api_url = rx.config.get_config().api_url
+    assert (
+        page.evaluate(
+            "url => fetch(url, {credentials: 'include'}).then(r => r.status)",
+            f"{api_url}/set-id-token",
+        )
+        == 200
+    )
+    assert [
+        (c.get("name"), c.get("httpOnly"), c.get("partitionKey"))
+        for c in page.context.cookies(api_url)
+        if c.get("name") == "id_token"
+    ] == [("id_token", True, "http://localhost")]
+
+    launcher = page.get_by_role("button", name="Feedback")
+    launcher.click()
+    toolbar = page.get_by_role("toolbar", name="Feedback recording")
+    expect(toolbar).to_be_visible()
+    expect(launcher).to_be_hidden()
+
+    page.get_by_role("button", name="Add comment").click()
+    card = page.locator("#card").bounding_box()
+    assert card is not None
+    page.mouse.move(card["x"] + 10, card["y"] + 10)
+    page.mouse.down()
+    page.mouse.move(card["x"] + 110, card["y"] + 60, steps=5)
+    page.mouse.up()
+    page.get_by_role("textbox", name="Comment 1").fill("The card is too plain")
+    # Leaving the note captures its frame.
+    page.mouse.click(1100, 600)
+
+    # Signing in shows the name above the card, moving it down: the comment's
+    # box follows it.
+    page.get_by_role("button", name="Sign in").click()
+    expect(page.locator("#name")).to_have_text("Ada")
+    page.wait_for_function(
+        """top => {
+            const card = document.getElementById("card").getBoundingClientRect();
+            const box = document.querySelector(".rxfb-comment").getBoundingClientRect();
+            return card.top > top && box.top - card.top === 10;
+        }""",
+        arg=card["y"],
+    )
+    moved = page.locator("#card").bounding_box()
+    box = page.locator(".rxfb-comment").bounding_box()
+    assert moved is not None
+    assert box is not None
+    assert (box["x"] - moved["x"], box["y"] - moved["y"]) == (10, 10)
+
+    # The recording carries on across client-side navigation.
+    page.get_by_role("link", name="Other page").click()
+    expect(page.locator("#other")).to_be_visible()
+    expect(toolbar).to_be_visible()
+
+    page.get_by_role("button", name="Stop").click()
+    expect(page.get_by_text("Thanks! Your feedback was sent.")).to_be_visible(
+        timeout=20_000
+    )
+    expect(launcher).to_be_visible(timeout=10_000)
+    page.go_back()
+    expect(page.locator("#submissions")).to_have_text("1")
+
+    # The upload, and so the handler, finished before the browser said thanks.
+    assert len(received) == 1
+    metadata, artifacts, cookies, name, read_only = received[0]
+    assert (name, read_only) == ("Ada", True)
+    (video_name, video, video_type), (frame_name, frame, frame_type) = artifacts
+    # A WebM (EBML) video, and a WebP image.
+    assert (video_name, video_type, video[:4]) == (
+        "video.webm",
+        "video/webm",
+        b"\x1a\x45\xdf\xa3",
+    )
+    assert (frame_name, frame_type, frame[:4], frame[8:12]) == (
+        "comment-1.webp",
+        "image/webp",
+        b"RIFF",
+        b"WEBP",
+    )
+    # The partitioned HttpOnly cookie reaches the handler, as an auth plugin's
+    # id token would.
+    assert cookies == {"id_token": "the-id-token"}
+
+    # Ids, times and sizes vary between runs: they are taken from what was
+    # received, and checked against each other.
+    base = frontend_url.rstrip("/")
+    comment = metadata["comments"][0]
+    frame_record = comment["frame"]
+    navigated_ms = metadata["navigations"][1]["time_ms"]
+    assert (
+        0
+        < comment["time_ms"]
+        <= frame_record["time_ms"]
+        < navigated_ms
+        < metadata["duration_ms"]
+    )
+    assert metadata == {
+        "id": metadata["id"],
+        "received_at": metadata["received_at"],
+        "session_id": metadata["session_id"],
+        "client_token": metadata["client_token"],
+        "started_at": metadata["started_at"],
+        "duration_ms": metadata["duration_ms"],
+        "page": {
+            "url": f"{base}/",
+            "title": "Feedbackapp | Index",
+            "user_agent": page.evaluate("navigator.userAgent"),
+            "viewport": {"width": 1200, "height": 800},
+            "device_pixel_ratio": 1,
+        },
+        "recording": {
+            "filename": "video.webm",
+            "mime_type": "video/webm;codecs=vp8,opus",
+            "size": len(video),
+            "microphone": True,
+            "tab_audio": True,
+        },
+        "navigations": [
+            {"time_ms": 0, "url": f"{base}/"},
+            {"time_ms": navigated_ms, "url": f"{base}/other"},
+        ],
+        "comments": [
+            {
+                "id": 1,
+                "time_ms": comment["time_ms"],
+                "text": "The card is too plain",
+                "url": f"{base}/",
+                "rect": {
+                    "x": round(card["x"]) + 10,
+                    "y": round(card["y"]) + 10,
+                    "width": 100,
+                    "height": 50,
+                },
+                "viewport": {"width": 1200, "height": 800},
+                "anchor": {"selector": "#card", "x": 10, "y": 10},
+                "frame": {
+                    "filename": "comment-1.webp",
+                    "time_ms": frame_record["time_ms"],
+                    "text": "The card is too plain",
+                    "width": 1200,
+                    "height": 800,
+                    "mime_type": "image/webp",
+                    "size": len(frame),
+                },
+            }
+        ],
+    }

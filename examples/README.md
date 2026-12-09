@@ -35,3 +35,5 @@ uv run --directory examples/playground --project ../.. reflex run
 - [`playground`](playground/): a small multi-page app exercising state, events and
   routing. It is also the app the Reflex macro benchmarks drive, which adds a few rules;
   see its README.
+- [`feedback`](feedback/): collects recordings of the current tab, with comments
+  pinned to the page, through `rx.plugins.FeedbackPlugin`.

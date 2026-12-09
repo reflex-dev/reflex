@@ -1,0 +1,142 @@
+"""Where the example keeps feedback: one folder per submission under the upload directory."""
+
+import dataclasses
+import json
+import shutil
+from collections.abc import Sequence
+from pathlib import Path
+
+import reflex as rx
+
+METADATA_FILE = "metadata.json"
+
+
+@dataclasses.dataclass(frozen=True)
+class Comment:
+    """A comment as the review page shows it."""
+
+    number: int
+    time: str
+    text: str
+    url: str
+    selector: str
+    frame_time: str
+    frame_path: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Submission:
+    """A feedback submission as the review page shows it."""
+
+    id: str
+    received_at: str
+    page_url: str
+    duration: str
+    microphone: bool
+    video_path: str
+    comments: list[Comment]
+
+
+def submissions_dir() -> Path:
+    """The folder holding one subfolder per submission.
+
+    Returns:
+        The path, which may not exist yet.
+    """
+    return rx.get_upload_dir() / "feedback"
+
+
+def save(
+    metadata: rx.plugins.feedback.FeedbackMetadata,
+    artifacts: Sequence[rx.plugins.feedback.FeedbackArtifact],
+) -> Submission:
+    """Store a submission: its metadata and its files, in a folder of its own.
+
+    Args:
+        metadata: The submission.
+        artifacts: The video and the comments' frames.
+
+    Returns:
+        The submission as the review page shows it.
+    """
+    folder = submissions_dir() / metadata["id"]
+    folder.mkdir(parents=True)
+    for artifact in artifacts:
+        with (folder / artifact.filename).open("wb") as file:
+            shutil.copyfileobj(artifact.file, file)
+    (folder / METADATA_FILE).write_text(json.dumps(metadata, indent=2))
+    return _submission(folder, metadata)
+
+
+def _upload_path(folder: Path, filename: str) -> str:
+    """The path of a stored file below the upload directory.
+
+    Args:
+        folder: The submission's folder.
+        filename: The file's name.
+
+    Returns:
+        The path, for ``rx.get_upload_url``.
+    """
+    return (folder / filename).relative_to(rx.get_upload_dir()).as_posix()
+
+
+def _clock(ms: int) -> str:
+    """Format a duration for display.
+
+    Args:
+        ms: The duration in milliseconds.
+
+    Returns:
+        The duration as ``m:ss``.
+    """
+    minutes, seconds = divmod(ms // 1000, 60)
+    return f"{minutes}:{seconds:02d}"
+
+
+def _submission(
+    folder: Path, metadata: rx.plugins.feedback.FeedbackMetadata
+) -> Submission:
+    """Describe a stored submission for the review page.
+
+    Args:
+        folder: The submission's folder.
+        metadata: The submission.
+
+    Returns:
+        The submission as the review page shows it.
+    """
+    return Submission(
+        id=metadata["id"],
+        received_at=metadata["received_at"],
+        page_url=metadata["page"]["url"],
+        duration=_clock(metadata["duration_ms"]),
+        microphone=metadata["recording"]["microphone"],
+        video_path=_upload_path(folder, metadata["recording"]["filename"]),
+        comments=[
+            Comment(
+                number=comment["id"],
+                time=_clock(comment["time_ms"]),
+                text=comment["text"],
+                url=comment["url"],
+                selector=comment["anchor"]["selector"],
+                frame_time=_clock(frame["time_ms"]) if frame else "",
+                frame_path=_upload_path(folder, frame["filename"]) if frame else "",
+            )
+            for comment in metadata["comments"]
+            for frame in [comment["frame"]]
+        ],
+    )
+
+
+def list_submissions() -> list[Submission]:
+    """Read every stored submission, newest first.
+
+    Returns:
+        The submissions.
+    """
+    submissions = [
+        _submission(path.parent, json.loads(path.read_text()))
+        for path in submissions_dir().glob(f"*/{METADATA_FILE}")
+    ]
+    return sorted(submissions, key=lambda s: s.received_at, reverse=True)

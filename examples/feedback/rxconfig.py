@@ -1,0 +1,15 @@
+"""Reflex configuration of the feedback example."""
+
+import reflex as rx
+
+config = rx.Config(
+    app_name="feedback",
+    plugins=[
+        rx.plugins.RadixThemesPlugin(theme=rx.theme(accent_color="orange")),
+        # A path rather than the function: the app module is imported after the config.
+        rx.plugins.FeedbackPlugin(
+            on_feedback_received="feedback.feedback.receive_feedback"
+        ),
+    ],
+    disable_plugins=[rx.plugins.SitemapPlugin],
+)

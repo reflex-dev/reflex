@@ -1,0 +1,9 @@
+[project]
+name = "reflex-feedback-example"
+version = "0.1.0"
+description = "Reflex example app: record the current tab with comments pinned to the page."
+readme = "README.md"
+requires-python = ">=3.11"
+# PyPI rejects uploads carrying this classifier: the example is never published.
+classifiers = ["Private :: Do Not Upload"]
+dependencies = ["reflex>=0.9.2"]
