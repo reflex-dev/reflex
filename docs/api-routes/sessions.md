@@ -170,9 +170,12 @@ instead of one at a time.
   the `Secure` one is missing, and only on requests with an `http://`
   `Origin` header, such as the event WebSocket, uploads, and cross-origin or
   non-`GET` fetches, so a cookie set over plain HTTP never takes over the
-  session of an HTTPS page. The first time a page on a host other than a
-  loopback address, such as a LAN address, sends only the plain cookie, each
-  backend worker logs a warning. Serve production apps over HTTPS.
+  session of an HTTPS page. A request that arrives over HTTPS, as the server
+  running the backend or a proxy trusted through `trusted_proxy_hops` reports
+  it, gets and reads only the `Secure` cookie, whatever its `Origin` says. The
+  first time a page on a host other than a loopback address, such as a LAN
+  address, sends only the plain cookie, each backend worker logs a warning.
+  Serve production apps over HTTPS.
 - Cross-site iframes served over HTTPS keep their session in browsers that
   support partitioned cookies. The session belongs to the top-level site.
   Browsers do not send the plain HTTP cookie to cross-site iframes.

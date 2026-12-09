@@ -1348,7 +1348,11 @@ class App(MiddlewareMixin, LifespanMixin):
                 lifespan_apps.append(asgi_app)
 
         cors_options = App._cors_options()
-        asgi_app = SessionMiddleware(asgi_app, manager=self._session_token_manager)
+        asgi_app = SessionMiddleware(
+            asgi_app,
+            manager=self._session_token_manager,
+            trusted_proxy_hops=get_config().trusted_proxy_hops,
+        )
         top_asgi_app = _RootMiddleware(
             # Covers the routes a callable transformer adds and the 500 responses
             # that the outermost Starlette app's error handler sends.
