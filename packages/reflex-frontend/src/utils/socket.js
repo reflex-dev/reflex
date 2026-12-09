@@ -179,6 +179,11 @@ const ensureSession = async (sessionCredential, controller) => {
   }
 };
 
+/** The hint for a session credential that a backend did not accept. */
+const SESSION_NOT_ACCEPTED_HINT =
+  "Backends may be using different REFLEX_SECRET_KEY values or clocks about " +
+  "a minute or more apart; see the backend log.";
+
 /**
  * Log a session problem. The hint names backend settings that only the app's
  * developer can change, so only a development page shows it; a production
@@ -1085,14 +1090,15 @@ export const connect = async (
     if (sessionController) return;
     // The connection opened to adopt the cookie's session got a credential
     // for a new session, so its backend did not accept the cookie, for
-    // example a replica with another key. Reconnecting again would loop.
+    // example a replica with another key or a clock about a minute or more
+    // behind. Reconnecting again would loop.
     if (reconnectingSession && sessionCredential) {
       cookieNotAccepted = true;
       logSessionProblem(
         "",
         "The backend of this connection did not accept the session cookie, " +
-          "so this page keeps the session of its connection. Backends may be " +
-          "using different REFLEX_SECRET_KEY values.",
+          "so this page keeps the session of its connection. " +
+          SESSION_NOT_ACCEPTED_HINT,
       );
     }
     const controller = new AbortController();
@@ -1162,7 +1168,7 @@ export const connect = async (
             "it is retried in the background. " +
             // A backend that cannot verify the credential answers 401.
             (error.status === 401
-              ? "Backends may be using different REFLEX_SECRET_KEY values."
+              ? SESSION_NOT_ACCEPTED_HINT
               : "Check that requests to /_reflex/session reach the backend, " +
                 "for example through your reverse proxy."),
         );
