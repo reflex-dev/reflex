@@ -167,11 +167,11 @@ class BaseConfig:
         frontend_port: The port to run the frontend on. NOTE: When running in dev mode, the next available port will be used if this is taken.
         frontend_path: The path to run the frontend on. For example, "/app" will run the frontend on http://localhost:3000/app
         backend_port: The port to run the backend on. NOTE: When running in dev mode, the next available port will be used if this is taken.
-        backend_path: The path prefix for backend routes. For example, "/api" mounts the event websocket, /ping, /_upload, /_health, and /_all_routes under /api, and is automatically included in URLs baked into the frontend. Changing this requires a full `reflex run` restart — routes are registered at startup.
+        backend_path: The path prefix for backend routes. For example, "/api" mounts the event websocket, /ping, /_upload, and /_health under /api, and is automatically included in URLs baked into the frontend. Changing this requires a full `reflex run` restart — routes are registered at startup.
         api_url: The backend url the frontend will connect to. Only needs to be set when the backend is listening on a different address than the frontend.
         deploy_url: The public url the frontend is hosted on, when it differs from the backend origin. Unset by default: in prod mode the backend then serves the frontend from its own origin, and frontend_url falls back to http://localhost:<frontend_port>.
         backend_host: The url the backend will be hosted on.
-        trusted_proxy_hops: Number of trusted reverse proxies used to resolve client IPs from X-Forwarded-For, and the host and scheme of event websocket requests from X-Forwarded-Host and X-Forwarded-Proto. Defaults to 0, which ignores these headers.
+        trusted_proxy_hops: Number of trusted reverse proxies used to resolve client IPs from X-Forwarded-For, and the host and scheme of event websocket and session requests from X-Forwarded-Host and X-Forwarded-Proto. Defaults to 0, which ignores these headers.
         db_url: The database url used by rx.Model.
         async_db_url: The async database url used by rx.Model.
         redis_url: The redis url.
@@ -206,6 +206,8 @@ class BaseConfig:
         disable_plugins: List of plugin types to disable in the app.
         transport: The transport method for client-server communication.
         event_loop_blocking_threshold: Minimum event-loop blocking duration in seconds to report in development. Set to 0 to disable detection.
+        browser_call_timeout: Seconds an awaited browser call, such as `await rx.call_script(...)` in a background event handler, waits for the browser's result before raising TimeoutError, or None to wait without a limit. A call's own `timeout=` overrides it.
+        browser_call_grace_period: Seconds an awaited browser call survives its tab disconnecting: a reconnect to the same backend worker within it delivers the result, otherwise the call raises BrowserDisconnectedError.
     """
 
     app_name: str
@@ -309,6 +311,10 @@ class BaseConfig:
 
     event_loop_blocking_threshold: float = 0.2
 
+    browser_call_timeout: float | None = 30.0
+
+    browser_call_grace_period: float = 5.0
+
     # Whether to skip plugin checks.
     _skip_plugins_checks: bool = dataclasses.field(default=False, repr=False)
 
@@ -318,6 +324,50 @@ class BaseConfig:
 _PLUGINS_ENABLED_BY_DEFAULT = [
     SitemapPlugin,
 ]
+
+
+def _is_seconds(value: object, *, positive: bool) -> bool:
+    """Whether a config value is a finite, non-negative number of seconds.
+
+    Args:
+        value: The configured value.
+        positive: Whether 0 is rejected too.
+
+    Returns:
+        False for a bool, a non-number, a negative number, inf and nan.
+    """
+    return (
+        not isinstance(value, bool)
+        and isinstance(value, (int, float))
+        and (value > 0 if positive else value >= 0)
+        and value < math.inf
+    )
+
+
+def _check_browser_call_timeout(
+    timeout: object, name: str, where: str, error: type[Exception]
+) -> None:
+    """Raise unless a browser call timeout is None or a positive, finite number of seconds.
+
+    A timeout of 0 would fail the call before the browser can answer.
+
+    Args:
+        timeout: The timeout.
+        name: The name the timeout is set under.
+        where: Where it is set, as the error's fix names it after the name.
+        error: The exception to raise.
+
+    Raises:
+        error: If the timeout is invalid.
+    """
+    if timeout is not None and not _is_seconds(timeout, positive=True):
+        msg = (
+            f"{name} is {timeout!r}, but awaited browser calls need a positive, "
+            "finite number of seconds to wait for a result. Set "
+            f"{name}{where} to a number of seconds such as 30, or to None to "
+            "wait without a limit."
+        )
+        raise error(msg)
 
 
 def _is_plain_path_segment(segment: str) -> bool:
@@ -378,6 +428,29 @@ class Config(BaseConfig):
 
     # Track whether the app name has already been validated for this Config instance.
     _app_name_is_valid: bool = dataclasses.field(default=False, repr=False)
+
+    def _check_browser_call_settings(self) -> None:
+        """Check the timeout and the grace period of awaited browser calls.
+
+        Raises:
+            ConfigError: If either is not a valid number of seconds.
+        """
+        _check_browser_call_timeout(
+            self.browser_call_timeout,
+            "browser_call_timeout",
+            " in rxconfig.py",
+            ConfigError,
+        )
+        if not _is_seconds(self.browser_call_grace_period, positive=False):
+            msg = (
+                f"browser_call_grace_period is {self.browser_call_grace_period!r}, "
+                "but awaited browser calls need a non-negative, finite number of "
+                "seconds to wait for a disconnected tab to reconnect. Set "
+                "browser_call_grace_period in rxconfig.py to a number of seconds "
+                "such as 5, or to 0 to fail the calls as soon as their tab "
+                "disconnects."
+            )
+            raise ConfigError(msg)
 
     def _post_init(self, **kwargs):
         """Post-initialization method to set up the config.
@@ -444,14 +517,11 @@ class Config(BaseConfig):
             msg = "trusted_proxy_hops must be a non-negative integer."
             raise ConfigError(msg)
 
-        threshold = self.event_loop_blocking_threshold
-        if (
-            isinstance(threshold, bool)
-            or not isinstance(threshold, (int, float))
-            or not 0 <= threshold < math.inf
-        ):
+        if not _is_seconds(self.event_loop_blocking_threshold, positive=False):
             msg = "event_loop_blocking_threshold must be a non-negative finite number."
             raise ConfigError(msg)
+
+        self._check_browser_call_settings()
 
         # Normalize route prefixes to ensure they start with a slash.
         self._normalize_paths()
@@ -924,6 +994,10 @@ class Config(BaseConfig):
 _config_module_deps: set[str] = set()
 _config_module_deps_root: Path | None = None
 
+# The rxconfig module that _get_config last executed. Any other rxconfig in
+# sys.modules was imported by project code. Only mutated under _load_config_lock.
+_loaded_config_module: ModuleType | None = None
+
 
 class _ImportRecorder:
     """Meta-path finder that records import attempts made on one thread.
@@ -1069,6 +1143,32 @@ def get_state_explicit_event_handlers() -> bool:
     return _get_state_flag("state_explicit_event_handlers")
 
 
+def _imported_config(project_root: Path) -> Config | None:
+    """Get the config of an rxconfig module that project code already imported.
+
+    Executing rxconfig.py again would create a second copy of every class it
+    defines, distinct from the one the app module holds.
+
+    Args:
+        project_root: The resolved root the imported module must live under.
+
+    Returns:
+        The imported module's config, or None when project code has not
+        imported rxconfig from project_root.
+    """
+    module = sys.modules.get(constants.Config.MODULE)
+    if module is None or module is _loaded_config_module:
+        return None
+    origin = getattr(module, "__file__", None)
+    # Resolve the origin too: a module imported through a symlink to the
+    # project carries the link path, which the resolved root never matches.
+    if not origin or not Path(origin).resolve().is_relative_to(project_root):
+        return None
+    # Read directly: a module still mid-import has no config yet, and loading
+    # rxconfig.py again from inside its own import would never finish.
+    return module.config
+
+
 def _get_config(project_root: Path | None = None) -> Config:
     """Import rxconfig.py fresh from the project root and return its config.
 
@@ -1086,7 +1186,7 @@ def _get_config(project_root: Path | None = None) -> Config:
     Returns:
         The app config.
     """
-    global _config_module_deps_root
+    global _config_module_deps_root, _loaded_config_module
 
     project_root = (project_root or Path.cwd()).resolve()
     with _load_config_lock:
@@ -1117,6 +1217,7 @@ def _get_config(project_root: Path | None = None) -> Config:
             with _record_imports() as recorder:
                 try:
                     rxconfig = importlib.import_module(constants.Config.MODULE)
+                    _loaded_config_module = rxconfig
                 finally:
                     # Record even on failure so a later load from another root
                     # evicts what this one imported. Nothing is evicted here:
@@ -1186,7 +1287,7 @@ def get_config(reload: bool = False) -> Config:
         # Serialize check/load/set so threads sharing a context load once.
         with _load_config_lock:
             if ctx._config is None:
-                ctx._set_config(_get_config())
+                ctx._set_config(_imported_config(Path.cwd().resolve()) or _get_config())
     return ctx.config
 
 

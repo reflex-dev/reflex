@@ -6,6 +6,7 @@ import contextlib
 import json
 import logging
 import os
+import pathlib
 import select
 import signal
 import subprocess
@@ -290,6 +291,42 @@ def test_run_exports_secret_key_before_backend_starts(
         reflex._run(running_mode=running_mode)
 
     assert (generated_key in os.environ) is generated
+
+
+@pytest.mark.parametrize("fails", [False, True])
+@pytest.mark.parametrize(
+    ("command", "target"),
+    [
+        ("compile", "reflex.utils.prerequisites.get_compiled_app"),
+        ("export", "reflex.utils.export.export"),
+    ],
+)
+def test_one_shot_commands_freeze_the_heap_before_exit(
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+    target: str,
+    fails: bool,
+):
+    """Commands that exit right after compiling spare the exit collections the app."""
+    # export sets these; set and delete them so pytest restores their absence
+    for name in (
+        environment.REFLEX_COMPILE_CONTEXT.name,
+        environment.REFLEX_SSR.name,
+    ):
+        monkeypatch.setenv(name, "unset")
+        monkeypatch.delenv(name)
+    mocker.patch("reflex.utils.prerequisites.needs_reinit", return_value=False)
+    mocker.patch("reflex.utils.prerequisites.assert_in_reflex_dir")
+    compiled = mocker.patch(target, side_effect=RuntimeError if fails else None)
+    freeze = mocker.patch("reflex.reflex.gc.freeze")
+    freeze.side_effect = lambda: compiled.assert_called_once()
+
+    result = click.testing.CliRunner().invoke(reflex.cli, [command])
+
+    assert result.exit_code == (1 if fails else 0), result.output
+    assert type(result.exception) is (RuntimeError if fails else type(None))
+    freeze.assert_called_once_with()
 
 
 def test_cloud_commands_registered():
@@ -683,6 +720,7 @@ def test_init_existing_app_in_reflex_dir(
 ):
     """Reinitializing an existing app validates its app_name, not its directory."""
     constants.Config.FILE.write_text("")
+    pathlib.Path("fooapp").mkdir()
     monkeypatch.setattr(
         reflex, "get_config", lambda: SimpleNamespace(app_name="fooapp")
     )
@@ -699,6 +737,45 @@ def test_init_new_app_in_reflex_dir(init_in_reflex_dir: list[str]):
 
     assert result.exit_code == 1
     assert init_in_reflex_dir == []
+
+
+@pytest.mark.parametrize("existing", ["directory", "broken symlink"])
+def test_init_refuses_an_existing_app_path(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    existing: str,
+):
+    """A path named after a new app stops init before it writes anything."""
+    monkeypatch.chdir(tmp_path)
+    if existing == "directory":
+        (tmp_path / "shop").mkdir()
+        (tmp_path / "shop" / "models.py").write_text("x = 1")
+    else:
+        try:
+            (tmp_path / "shop").symlink_to(tmp_path / "missing")
+        except OSError:
+            pytest.skip("symlinks are not available")
+    monkeypatch.setattr("reflex.utils.exec.output_system_info", lambda: None)
+    setup: list[str] = []
+    for target in (
+        "reflex.utils.prerequisites.initialize_reflex_user_directory",
+        "reflex.utils.prerequisites.ensure_reflex_installation_id",
+        "reflex.utils.prerequisites.initialize_frontend_dependencies",
+    ):
+        monkeypatch.setattr(target, lambda target=target: setup.append(target))
+
+    result = click.testing.CliRunner().invoke(reflex.init, ["--name", "shop"])
+
+    assert result.exit_code == 1
+    assert [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR] == [
+        (
+            "Cannot initialize shop: shop already exists in this directory. Move it "
+            "aside, or pass --name to choose another app name."
+        )
+    ]
+    assert setup == []
+    assert [p.name for p in tmp_path.iterdir()] == ["shop"]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")

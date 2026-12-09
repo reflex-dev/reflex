@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import logging
 import os
 import select
@@ -293,6 +294,15 @@ def _init(
 
     # Validate the app name.
     app_name = prerequisites.validate_app_name(name)
+    if not constants.Config.FILE.exists() and os.path.lexists(app_name):
+        # The app's code goes there and init rewrites its imports, so stop
+        # before anything is written.
+        logger.error(
+            f"Cannot initialize {app_name}: {app_name} already exists in this "
+            "directory. Move it aside, or pass --name to choose another app name."
+        )
+        raise SystemExit(1)
+
     console.rule(f"[bold]Initializing {app_name}")
 
     # Check prerequisites.
@@ -737,9 +747,6 @@ def _run(
     if backend_host != config.backend_host:
         config._set_persistent(backend_host=backend_host)
 
-    # Reload the config to make sure the env vars are persistent.
-    reload_config()
-
     console.rule("[bold]Starting Reflex App")
 
     prerequisites.check_latest_package_version(constants.Reflex.MODULE_NAME)
@@ -911,6 +918,18 @@ def run(
     )
 
 
+def _skip_exit_collections() -> None:
+    """Keep the interpreter's collections at exit off the compiled app.
+
+    The compiled pages stay alive until the process ends, and the full
+    collections the interpreter runs while it shuts down walk all of them again,
+    which for an app with many pages takes as long as the compile. Only for
+    commands that exit right after, whether they succeeded or not: a long-lived
+    process must not keep garbage frozen.
+    """
+    gc.freeze()
+
+
 @cli.command()
 @log_options
 @click.option(
@@ -936,7 +955,12 @@ def compile(dry: bool, rich: bool):
         _init(name=get_config().app_name)
     reload_config()
     starting_time = time.monotonic()
-    prerequisites.get_compiled_app(dry_run=dry, use_rich=rich, trigger="cli_compile")
+    try:
+        prerequisites.get_compiled_app(
+            dry_run=dry, use_rich=rich, trigger="cli_compile"
+        )
+    finally:
+        _skip_exit_collections()
     elapsed_time = time.monotonic() - starting_time
     logger.log(log.SUCCESS, f"App compiled successfully in {elapsed_time:.3f} seconds.")
 
@@ -1026,17 +1050,20 @@ def export(
     if running_mode.has_frontend() and prerequisites.needs_reinit():
         _init(name=config.app_name)
 
-    export_utils.export(
-        zipping=zip,
-        frontend=running_mode.has_frontend(),
-        backend=running_mode.has_backend(),
-        zip_dest_dir=zip_dest_dir,
-        upload_db_file=upload_db_file,
-        env=constants.Env.DEV if env == constants.Env.DEV else constants.Env.PROD,
-        loglevel=config.loglevel.subprocess_level(),
-        backend_excluded_dirs=backend_excluded_dirs,
-        prerender_routes=ssr,
-    )
+    try:
+        export_utils.export(
+            zipping=zip,
+            frontend=running_mode.has_frontend(),
+            backend=running_mode.has_backend(),
+            zip_dest_dir=zip_dest_dir,
+            upload_db_file=upload_db_file,
+            env=constants.Env.DEV if env == constants.Env.DEV else constants.Env.PROD,
+            loglevel=config.loglevel.subprocess_level(),
+            backend_excluded_dirs=backend_excluded_dirs,
+            prerender_routes=ssr,
+        )
+    finally:
+        _skip_exit_collections()
 
 
 @cli.command()

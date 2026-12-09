@@ -808,7 +808,7 @@ class EnvironmentVariables:
 
     # Rollout mode for session-bound client tokens.
     REFLEX_SESSION_TOKEN_MODE: EnvVar[Literal["off", "warn", "enforce"]] = env_var(
-        "warn"
+        "enforce"
     )
 
     # Whether to keep React's development-build owner-stack capture in dev mode.
@@ -870,9 +870,6 @@ class EnvironmentVariables:
     REFLEX_BACKEND_COLD_START_TIMEOUT: EnvVar[timedelta] = env_var(
         timedelta(seconds=10)
     )
-
-    # Used by flexgen to enumerate the pages.
-    REFLEX_ADD_ALL_ROUTES_ENDPOINT: EnvVar[bool] = env_var(False)
 
     # The address to bind the HTTP client to. You can set this to "::" to enable IPv6.
     REFLEX_HTTP_CLIENT_BIND_ADDRESS: EnvVar[str | None] = env_var(None)
