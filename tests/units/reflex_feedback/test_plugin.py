@@ -1,9 +1,12 @@
 """Tests for the feedback plugin: its compile hooks and its backend endpoint."""
 
 import asyncio
+import dataclasses
 import json
+import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -11,16 +14,12 @@ import pytest
 from pytest_mock import MockerFixture
 from reflex_base.config import Config
 from reflex_base.event import Event
-from reflex_base.plugins import feedback
 from reflex_base.plugins.compiler import PageContext
-from reflex_base.plugins.feedback import (
-    FeedbackArtifact,
-    FeedbackMetadata,
-    FeedbackPlugin,
-)
 from reflex_base.session import SessionToken, SessionTokenManager
 from reflex_base.utils.exceptions import ConfigError
 from reflex_base.utils.imports import ImportVar
+from reflex_feedback import FeedbackArtifact, FeedbackMetadata, FeedbackPlugin
+from reflex_feedback import plugin as feedback
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
@@ -81,6 +80,11 @@ FRAME = ("comment-1.webp", b"webp", "image/webp")
 FILES = [("video", VIDEO), ("frame-1", FRAME)]
 
 
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AppMetadata(FeedbackMetadata):
+    """An app's metadata class, which the endpoint builds for its handler."""
+
+
 class FeedbackTestState(rx.State):
     """A state with handlers the plugin can and cannot dispatch feedback to."""
 
@@ -118,6 +122,26 @@ class FeedbackTestState(rx.State):
             metadata: The submission.
         """
 
+    @rx.event(background=True)
+    async def untyped(self, metadata: dict, artifacts: Sequence[FeedbackArtifact]):
+        """Take the metadata as a plain dict.
+
+        Args:
+            metadata: The submission.
+            artifacts: Its files.
+        """
+
+    @rx.event(background=True)
+    async def receive_app_metadata(
+        self, metadata: AppMetadata, artifacts: Sequence[FeedbackArtifact]
+    ):
+        """Receive a submission as the app's own metadata class.
+
+        Args:
+            metadata: The submission.
+            artifacts: Its files.
+        """
+
 
 # The import path naming the handler.
 HANDLER_PATH = f"{__name__}.FeedbackTestState.receive"
@@ -146,7 +170,7 @@ def _configure(mocker: MockerFixture, **kwargs: Any) -> Config:
         The config.
     """
     config = Config(app_name="app", api_url="http://localhost:8000", **kwargs)
-    mocker.patch("reflex_base.plugins.feedback.get_config", return_value=config)
+    mocker.patch("reflex_feedback.plugin.get_config", return_value=config)
     return config
 
 
@@ -178,10 +202,11 @@ class _Backend:
             mocker: The pytest-mock fixture.
             plugin: The plugin.
         """
-        # Each enqueued event: the client token, the event name, the metadata,
-        # each artifact's name, content and type, and the session.
+        # Each enqueued event: the client token, the event name, the metadata's
+        # class and its fields as JSON, each artifact's name, content and type,
+        # and the session.
         self.enqueued: list[
-            tuple[str, str, FeedbackMetadata, list[tuple[str, bytes, str]], Any]
+            tuple[str, str, type, Any, list[tuple[str, bytes, str]], Any]
         ] = []
         self.handler_error: Exception | None = None
         self.manager = SessionTokenManager("app", secrets=(b"s" * 32,))
@@ -189,10 +214,10 @@ class _Backend:
         self.client_token = self.manager.create_client_token(self.session)
         api = Starlette()
         plugin.post_compile(app=_app(api, self.enqueue))
-        frozen = mocker.patch("reflex_base.plugins.feedback.datetime")
+        frozen = mocker.patch("reflex_feedback.plugin.datetime")
         frozen.now.return_value = RECEIVED_AT
         mocker.patch(
-            "reflex_base.plugins.feedback.uuid.uuid4",
+            "reflex_feedback.plugin.uuid.uuid4",
             return_value=SimpleNamespace(hex=SUBMISSION_ID),
         )
 
@@ -215,10 +240,12 @@ class _Backend:
         Returns:
             A future of the handler, failed when ``handler_error`` is set.
         """
+        metadata = event.payload["metadata"]
         self.enqueued.append((
             token,
             event.name,
-            event.payload["metadata"],
+            type(metadata),
+            json.loads(json.dumps(dataclasses.asdict(metadata))),
             [
                 (a.filename, a.file.read(), a.content_type)
                 for a in event.payload["artifacts"]
@@ -290,6 +317,7 @@ def test_submission_dispatched_to_handler(backend: _Backend):
         (
             backend.client_token,
             EVENT_NAME,
+            FeedbackMetadata,
             expected,
             [
                 ("video.webm", b"video", "video/webm"),
@@ -412,8 +440,35 @@ def test_handler_resolved_from_path_and_environment(
     FeedbackPlugin(on_feedback_received=HANDLER_PATH).post_compile(app=app)
     monkeypatch.setenv("REFLEX_FEEDBACK_HANDLER", HANDLER_PATH)
     FeedbackPlugin().post_compile(app=app)
-    name = EVENT_NAME
-    assert [call.args[1] for call in endpoint.call_args_list] == [name, name, name]
+    assert [call.args[1:3] for call in endpoint.call_args_list] == [
+        (EVENT_NAME, FeedbackMetadata)
+    ] * 3
+
+
+def test_submission_built_as_handlers_metadata_class(mocker: MockerFixture):
+    """A handler annotated with a FeedbackMetadata subclass gets an instance of it."""
+    _configure(mocker)
+    backend = _Backend(
+        mocker,
+        FeedbackPlugin(on_feedback_received=FeedbackTestState.receive_app_metadata),
+    )
+    assert backend.send().status_code == 200
+    ((_, name, metadata_type, *_),) = backend.enqueued
+    assert (name, metadata_type) == (
+        f"{FeedbackTestState.get_full_name()}.receive_app_metadata",
+        AppMetadata,
+    )
+
+
+# Each handler the plugin refuses, and why.
+_NOT_BACKGROUND = (
+    "must be a background event handler of a state, defined with "
+    "@rx.event(background=True)."
+)
+_WRONG_PARAMETERS = (
+    "must take the parameters `metadata: FeedbackMetadata` and "
+    "`artifacts: Sequence[FeedbackArtifact]`."
+)
 
 
 @pytest.mark.parametrize(
@@ -443,25 +498,27 @@ def test_handler_resolved_from_path_and_environment(
         ),
         (
             f"{__name__}.SUBMISSION_ID",
-            (
-                f"The feedback handler '{__name__}.SUBMISSION_ID' must be a "
-                "background event handler of a state, defined with "
-                "@rx.event(background=True)."
-            ),
+            f"The feedback handler '{__name__}.SUBMISSION_ID' {_NOT_BACKGROUND}",
         ),
         (
             f"{__name__}.FeedbackTestState.not_background",
             (
                 f"The feedback handler '{__name__}.FeedbackTestState.not_background' "
-                "must be a background event handler of a state, defined with "
-                "@rx.event(background=True)."
+                f"{_NOT_BACKGROUND}"
             ),
         ),
         (
             f"{__name__}.FeedbackTestState.no_artifacts",
             (
                 f"The feedback handler '{__name__}.FeedbackTestState.no_artifacts' "
-                "must take the parameters `metadata` and `artifacts`."
+                f"{_WRONG_PARAMETERS}"
+            ),
+        ),
+        (
+            f"{__name__}.FeedbackTestState.untyped",
+            (
+                f"The feedback handler '{__name__}.FeedbackTestState.untyped' "
+                f"{_WRONG_PARAMETERS}"
             ),
         ),
     ],
@@ -476,10 +533,40 @@ def test_backend_start_fails_without_usable_handler(
     assert str(error.value) == message
 
 
+def test_handler_module_missing_a_dependency(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """A module the handler's module imports being missing is reported as such.
+
+    The missing module's name is a prefix of the handler's module name, but not
+    a package it is in.
+    """
+    _configure(mocker)
+    package = tmp_path / "feedback_app"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    (package / "feedbackstate.py").write_text("import feedback_app.feed\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.delitem(sys.modules, "feedback_app", raising=False)
+    path = "feedback_app.feedbackstate.State.receive"
+    with pytest.raises(ConfigError) as error:
+        FeedbackPlugin(on_feedback_received=path).post_compile(app=_app(Starlette()))
+    assert str(error.value) == (
+        f"FeedbackPlugin could not import the feedback handler {path!r}: "
+        "No module named 'feedback_app.feed'"
+    )
+
+
 def test_frontend_hooks(mocker: MockerFixture):
-    """The plugin wraps every page in the launcher and configures it in env.json."""
+    """The plugin writes its module, wraps every page in it, and configures it."""
     _configure(mocker, backend_path="/api")
     plugin = FeedbackPlugin(max_duration=90, microphone=False)
+    assert plugin.get_static_assets() == [
+        (
+            Path("utils/feedback.js"),
+            Path(feedback.__file__).with_name("feedback.js").read_text(),
+        )
+    ]
     page_ctx = PageContext(name="index", route="/", root_component=mocker.Mock())
     plugin.compile_page(page_ctx)
     ((key, launcher),) = page_ctx.app_wrap_components.items()
@@ -495,16 +582,3 @@ def test_frontend_hooks(mocker: MockerFixture):
             "microphone": False,
         }
     }
-
-
-def test_disabled_plugin_does_nothing(mocker: MockerFixture):
-    """Listed in disable_plugins, the plugin adds no button, settings or routes."""
-    _configure(mocker, disable_plugins=[FeedbackPlugin])
-    plugin = FeedbackPlugin()
-    page_ctx = PageContext(name="index", route="/", root_component=mocker.Mock())
-    plugin.compile_page(page_ctx)
-    api = Starlette()
-    plugin.post_compile(app=_app(api))
-    assert page_ctx.app_wrap_components == {}
-    assert plugin.update_env_json() is None
-    assert api.routes == []

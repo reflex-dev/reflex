@@ -1,13 +1,13 @@
 # Feedback
 
-An app that uses `rx.plugins.FeedbackPlugin` to collect feedback. The plugin
-adds a **Feedback** button to the corner of every page. The button records the
-current tab, with the user's microphone if they allow it. While recording, a
-toolbar at the bottom of the page offers **Add comment**, which draws a box
-over part of the page with a note attached, and **Stop**, which sends the
-recording. The toolbar counts down to a time limit (10 minutes by default),
-when the recording stops and is sent on its own. The recording keeps going as
-the user moves between pages.
+An app that uses `FeedbackPlugin`, from the `reflex-feedback` add-on, to
+collect feedback. The plugin adds a **Feedback** button to the corner of every
+page. The button records the current tab, with the user's microphone if they
+allow it. While recording, a toolbar at the bottom of the page offers **Add
+comment**, which draws a box over part of the page with a note attached, and
+**Stop**, which sends the recording. The toolbar counts down to a time limit
+(10 minutes by default), when the recording stops and is sent on its own. The
+recording keeps going as the user moves between pages.
 
 The toolbar's microphone button shows whether the user can be heard. When the
 microphone is blocked or unavailable, the button reads **Muted**, explains why
@@ -29,9 +29,8 @@ Open the app, press **Feedback** and pick this tab. Submissions appear on the
 `/submissions` page. The count on the **Submissions** link goes up as soon as
 the tab's feedback is stored.
 
-The example needs `FeedbackPlugin`, which no release of Reflex has yet, so the
-command runs it with this repository's checkout. `pyproject.toml` asks for the
-first release that will have it.
+`reflex-feedback` is not released yet, so the command runs the example with
+this repository's checkout, where the workspace installs it.
 
 ## How the example uses the plugin
 
@@ -39,9 +38,7 @@ first release that will have it.
 receives each submission:
 
 ```python
-rx.plugins.FeedbackPlugin(
-    on_feedback_received="feedback.feedback.ReviewState.receive_feedback"
-)
+FeedbackPlugin(on_feedback_received="feedback.feedback.ReviewState.receive_feedback")
 ```
 
 `ReviewState.receive_feedback` in `feedback/feedback.py` saves the metadata,

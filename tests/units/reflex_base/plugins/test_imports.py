@@ -34,7 +34,6 @@ def test_plugin_package_preserves_submodule_attributes():
         "base",
         "compiler",
         "embed",
-        "feedback",
         "shared_tailwind",
         "sitemap",
         "tailwind_v3",

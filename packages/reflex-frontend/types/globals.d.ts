@@ -19,7 +19,7 @@ declare module "$/env.json" {
     REFLEX_VERSION: string;
     /** Set by the embed plugin: the selector of the element to mount in. */
     MOUNT_TARGET?: string;
-    /** Set by the feedback plugin: where feedback goes and how it is recorded. */
+    /** Set by reflex-feedback's plugin: where feedback goes and how it is recorded. */
     FEEDBACK?: {
       endpoint: string;
       /** Seconds after which a recording stops on its own. */

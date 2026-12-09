@@ -194,20 +194,29 @@ With the plugin disabled:
 
 After you remove uploads from an app, run `reflex run`, `reflex compile` or `reflex export` once to update the setting. The backend stops serving `/_upload` on its next start; a backend already running keeps it until restarted. `reflex export --backend-only` does not compile, so it keeps the previous setting.
 
+## Add-on Plugins
+
+These plugins come in packages of their own: install the package to use one.
+
 ### FeedbackPlugin
+
+```bash
+pip install reflex-feedback
+```
 
 The `FeedbackPlugin` adds a **Feedback** button to the corner of every page. It records the current tab, with the user's microphone if they allow it. While recording, a toolbar lets the user draw boxes over parts of the page and write a note for each. Navigating between pages keeps the recording going. When the user stops, the browser sends the recording to the app's backend, which passes it to your `on_feedback_received` event handler.
 
-The handler is a background event handler of a state, with the parameters `metadata` and `artifacts`. It runs in the state of the tab that sent the feedback, so `self.router.session.client_token` identifies the tab and other states, such as the one that knows who is signed in, are a `get_state` away:
+The handler is a background event handler of a state, taking `metadata: FeedbackMetadata` and `artifacts: Sequence[FeedbackArtifact]`. It runs in the state of the tab that sent the feedback, so `self.router.session.client_token` identifies the tab and other states, such as the one that knows who is signed in, are a `get_state` away:
 
 ```python
+import dataclasses
 import json
 from collections.abc import Sequence
 
 import httpx
 
 import reflex as rx
-from reflex.plugins.feedback import FeedbackArtifact, FeedbackMetadata
+from reflex_feedback import FeedbackArtifact, FeedbackMetadata
 
 
 class FeedbackState(rx.State):
@@ -223,7 +232,10 @@ class FeedbackState(rx.State):
         async with httpx.AsyncClient() as client:
             response = await client.post(
                 "https://feedback.example.com/submissions",
-                data={"metadata": json.dumps(metadata), "user_id": user.id},
+                data={
+                    "metadata": json.dumps(dataclasses.asdict(metadata)),
+                    "user_id": user.id,
+                },
                 # httpx streams each file instead of reading it into memory.
                 files=[
                     ("attachments", (a.filename, a.file, a.content_type))
@@ -237,26 +249,27 @@ class FeedbackState(rx.State):
 
 ```python
 import reflex as rx
+from reflex_feedback import FeedbackPlugin
 
 config = rx.Config(
     app_name="my_app",
     plugins=[
-        rx.plugins.FeedbackPlugin(
-            on_feedback_received="my_app.state.FeedbackState.receive"
-        ),
+        FeedbackPlugin(on_feedback_received="my_app.state.FeedbackState.receive"),
     ],
 )
 ```
 
-`on_feedback_received` takes the event handler itself or its import path. Use an import path when the state lives in a module that `rxconfig.py` cannot import, such as the app's own module. The backend imports it when it starts, and fails to start if it cannot, or if the handler is not a background event handler taking `metadata` and `artifacts`.
+`on_feedback_received` takes the event handler itself or its import path. Use an import path when the state lives in a module that `rxconfig.py` cannot import, such as the app's own module. The backend imports it when it starts, and fails to start if it cannot, or if the handler is not a background event handler taking `metadata` annotated with `FeedbackMetadata` (or a subclass of it, which the backend then builds) and `artifacts`.
 
 As in any background event handler, the state is read-only until the handler enters it with `async with self:`, and the changes reach the tab when the block ends.
 
-`FeedbackMetadata` describes the submission: the page, the video, the pages the user navigated to, and each comment, with its text, its box and the CSS selector of the element the box was drawn on. Times are in milliseconds from the start of the video. The backend adds an `id` and `received_at`. The artifacts are the video (`video.webm`, or `video.mp4` in Safari) and an image of the tab for each comment (`comment-<id>.webp`, or `.jpg` in Safari), taken when the user finished writing it. The `filename` in the metadata's `recording` entry and in each comment's `frame` entry names the matching artifact.
+`FeedbackMetadata` is a frozen dataclass describing the submission: the `page`, the `recording`, the `navigations` the user made, and each of the `comments`, with its text, its box and the CSS selector of the element the box was drawn on. Times are in milliseconds from the start of the video. The backend checks every field as it builds the metadata and refuses a submission that does not match. It also sets `id`, `received_at`, and the `filename` of the `recording` and of each comment's `frame`, naming the matching artifact. The artifacts are the video (`video.webm`, or `video.mp4` in Safari) and an image of the tab for each comment (`comment-<id>.webp`, or `.jpg` in Safari), taken when the user finished writing it.
 
 Each artifact's `file` is a temporary file: the backend keeps up to 1 MiB of it in memory and the rest on disk, and deletes it when the handler returns. Reading it blocks, so copy a large file in a thread (`asyncio.to_thread`) or hand it to a client that streams it, as above.
 
 Only a tab with a session of the app can send feedback. The browser posts the metadata, the video and the images in one multipart form, with the session cookie and the tab's client token, and the backend refuses a token the session does not own. The browser waits for the handler to finish: if it raises, the user is offered a retry or a download of the video.
+
+Like any event handler, the feedback handler can also be called by a tab over its socket, without going through the backend's checks. Such a call cannot set `id`, `received_at` or a `filename`: metadata that names them fails to build, and the handler receives a plain dict, while metadata without them has none, and reading them raises `AttributeError`. A handler that uses these fields, as a storage path for example, only ever sees the backend's.
 
 | Option | Default | |
 | --- | --- | --- |
@@ -265,7 +278,7 @@ Only a tab with a session of the app can send feedback. The browser posts the me
 | `microphone` | `True` | Whether to ask for the microphone. |
 | `max_upload_size` | 512 MiB | The largest submission the backend accepts. |
 
-To turn the plugin on for a deployment without editing `rxconfig.py`, set `REFLEX_EXTRA_PLUGINS=reflex.plugins.FeedbackPlugin` and `REFLEX_FEEDBACK_HANDLER` to the handler's import path. Listing the plugin in `disable_plugins`, or in `REFLEX_DISABLE_PLUGINS`, turns it off even when `rxconfig.py` configures it.
+To turn the plugin on for a deployment without editing `rxconfig.py`, set `REFLEX_EXTRA_PLUGINS=reflex_feedback.FeedbackPlugin` and `REFLEX_FEEDBACK_HANDLER` to the handler's import path.
 
 Recording uses `getDisplayMedia` and `MediaRecorder`. The button does not appear in browsers without them, such as mobile browsers. Chromium browsers offer the current tab first. Firefox and Safari ask the user to pick a window or screen.
 

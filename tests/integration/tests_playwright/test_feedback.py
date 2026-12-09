@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 
 import pytest
 from playwright.sync_api import Page, Playwright, expect
+from reflex_feedback import FeedbackMetadata
 
 import reflex as rx
 from reflex.testing import AppHarness, AppHarnessProd
@@ -22,14 +23,18 @@ CAPTURE_ARGS = [
 
 
 def FeedbackApp():
+    import dataclasses
+    import json
     from collections.abc import Sequence
+
+    import reflex_feedback
 
     import reflex as rx
     from reflex.utils.exceptions import ImmutableStateError
 
-    # What the handler received: the metadata, each file's name, bytes and
-    # type, the tab's client token, the user's name, and whether the state was
-    # read-only.
+    # What the handler received: the metadata's class and its fields as JSON,
+    # each file's name, bytes and type, the tab's client token, the user's
+    # name, and whether the state was read-only.
     received: list[tuple] = []
 
     class UserState(rx.State):
@@ -43,8 +48,8 @@ def FeedbackApp():
         @rx.event(background=True)
         async def receive_feedback(
             self,
-            metadata: rx.plugins.feedback.FeedbackMetadata,
-            artifacts: Sequence[rx.plugins.feedback.FeedbackArtifact],
+            metadata: reflex_feedback.FeedbackMetadata,
+            artifacts: Sequence[reflex_feedback.FeedbackArtifact],
         ):
             try:
                 self.submissions = -1
@@ -53,7 +58,8 @@ def FeedbackApp():
             else:
                 read_only = False
             received.append((
-                metadata,
+                type(metadata),
+                json.loads(json.dumps(dataclasses.asdict(metadata))),
                 [(a.filename, a.file.read(), a.content_type) for a in artifacts],
                 self.router.session.client_token,
                 self.name,
@@ -88,7 +94,7 @@ def FeedbackApp():
     config = rx.config.get_config()
     config.plugins = [
         rx.plugins.RadixThemesPlugin(),
-        rx.plugins.FeedbackPlugin(on_feedback_received=UserState.receive_feedback),
+        reflex_feedback.FeedbackPlugin(on_feedback_received=UserState.receive_feedback),
     ]
 
 
@@ -211,7 +217,8 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
 
     # The upload, and so the handler, finished before the browser said thanks.
     assert len(received) == 1
-    metadata, artifacts, token, name, read_only = received[0]
+    metadata_type, metadata, artifacts, token, name, read_only = received[0]
+    assert metadata_type is FeedbackMetadata
     assert (token, name, read_only) == (client_token.inner_text(), "Ada", True)
     (video_name, video, video_type), (frame_name, frame, frame_type) = artifacts
     # A WebM (EBML) video, and a WebP image.

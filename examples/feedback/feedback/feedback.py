@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Sequence
 
 import reflex as rx
+from reflex_feedback import FeedbackArtifact, FeedbackMetadata
 
 from . import store
 
@@ -32,8 +33,8 @@ class ReviewState(rx.State):
     @rx.event(background=True)
     async def receive_feedback(
         self,
-        metadata: rx.plugins.feedback.FeedbackMetadata,
-        artifacts: Sequence[rx.plugins.feedback.FeedbackArtifact],
+        metadata: FeedbackMetadata,
+        artifacts: Sequence[FeedbackArtifact],
     ):
         """Store a submission, and list it on the sender's review page.
 

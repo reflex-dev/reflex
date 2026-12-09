@@ -1,7 +1,8 @@
 /**
- * Unit tests for `utils/feedback.js`: the launcher the FeedbackPlugin wraps the
- * app in. Recording itself needs a real browser's capture APIs, which the
- * example app's manual runs exercise.
+ * Unit tests for reflex-feedback's `utils/feedback.js`, the launcher its plugin
+ * wraps the app in. The module lives in that package and runs against this
+ * one's runtime, as it does in an app's `.web`. Recording itself needs a real
+ * browser's capture APIs, which the Playwright test exercises.
  */
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";

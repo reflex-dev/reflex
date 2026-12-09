@@ -9,7 +9,6 @@ if TYPE_CHECKING:
         base,
         compiler,
         embed,
-        feedback,
         shared_tailwind,
         sitemap,
         tailwind_v3,
@@ -34,7 +33,6 @@ if TYPE_CHECKING:
         PageDefinition,
     )
     from .embed import EmbedPlugin
-    from .feedback import FeedbackPlugin
     from .sitemap import SitemapPlugin
     from .tailwind_v3 import TailwindV3Plugin
     from .tailwind_v4 import TailwindV4Plugin
@@ -46,7 +44,6 @@ if TYPE_CHECKING:
         "CompilerHooks",
         "ComponentAndChildren",
         "EmbedPlugin",
-        "FeedbackPlugin",
         "PageContext",
         "PageDefinition",
         "Plugin",
@@ -59,7 +56,6 @@ if TYPE_CHECKING:
         "TailwindV3Plugin",
         "TailwindV4Plugin",
         "embed",
-        "feedback",
         "get_plugin",
         "sitemap",
         "tailwind_v3",
@@ -70,7 +66,6 @@ _SUBMODULES: set[str] = {
     "base",
     "compiler",
     "embed",
-    "feedback",
     "shared_tailwind",
     "sitemap",
     "tailwind_v3",
@@ -97,7 +92,6 @@ _SUBMOD_ATTRS: lazy_loader.SubmodAttrsType = {
         "PageDefinition",
     ],
     "embed": ["EmbedPlugin"],
-    "feedback": ["FeedbackPlugin"],
     "sitemap": ["SitemapPlugin"],
     "tailwind_v3": ["TailwindV3Plugin"],
     "tailwind_v4": ["TailwindV4Plugin"],

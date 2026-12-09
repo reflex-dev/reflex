@@ -15,10 +15,19 @@
     "types": [],
     "skipLibCheck": true,
     "paths": {
-      "$/*": ["./src/*"]
+      "$/utils/feedback": ["../reflex-feedback/src/reflex_feedback/feedback.js"],
+      "$/*": ["./src/*"],
+      // An add-on module lives outside this package: resolve its packages here.
+      "react": ["./node_modules/@types/react"]
     }
   },
-  "include": ["src/utils", "src/components", "types"],
+  // reflex-feedback's module is written into an app's `.web` beside these.
+  "include": [
+    "src/utils",
+    "src/components",
+    "types",
+    "../reflex-feedback/src/reflex_feedback/feedback.js"
+  ],
   // Left unchecked, each because it imports something this package cannot
   // install or does not contain:
   // - src/app: the entry points import modules compiled into each app

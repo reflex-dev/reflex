@@ -15,32 +15,40 @@ from __future__ import annotations
 
 import dataclasses
 import importlib
-import inspect
 import json
+import os
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
-from typing import IO, TYPE_CHECKING, Any, NamedTuple, TypedDict, TypeGuard
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from reflex_base.components.component import Component
 from reflex_base.config import get_config
-from reflex_base.environment import environment
 from reflex_base.event import Event, EventCallback, EventHandler
+from reflex_base.plugins import Plugin
 from reflex_base.utils.exceptions import ConfigError
 from reflex_base.utils.format import format_event_handler
 
-from .base import Plugin
+from .metadata import (
+    FeedbackArtifact,
+    FeedbackFrame,
+    FeedbackMetadata,
+    FeedbackRecording,
+)
 
 if TYPE_CHECKING:
+    from reflex_base.plugins.base import CommonContext, PostCompileContext
+    from reflex_base.plugins.compiler import PageContext
     from starlette.requests import Request
     from starlette.responses import Response
     from typing_extensions import Unpack
 
     from reflex.app import App
-    from reflex_base.plugins.base import CommonContext, PostCompileContext
-    from reflex_base.plugins.compiler import PageContext
 
 FEEDBACK_ENDPOINT = "/_reflex/feedback"
+# The environment variable naming the handler when the plugin is given none.
+HANDLER_ENV_VAR = "REFLEX_FEEDBACK_HANDLER"
 MAX_METADATA_SIZE = 1 << 20
 VIDEO_TYPES = {"video/webm": "webm", "video/mp4": "mp4"}
 FRAME_TYPES = {"image/webp": "webp", "image/jpeg": "jpg"}
@@ -48,125 +56,13 @@ FRAME_TYPES = {"image/webp": "webp", "image/jpeg": "jpg"}
 METADATA_FIELD = "metadata"
 VIDEO_FIELD = "video"
 FRAME_FIELD_PREFIX = "frame-"
-# The parameters the feedback event handler receives.
-_HANDLER_PARAMS = ("metadata", "artifacts")
 # The most files a submission may hold: the video and a frame for each comment.
 _MAX_FILES = 1000
 # Wraps every page, just inside the app's providers.
 _WRAP_KEY = (1, "FeedbackLauncher")
-
-
-class FeedbackRect(TypedDict):
-    """A comment's box, in document pixels when it was drawn."""
-
-    x: int
-    y: int
-    width: int
-    height: int
-
-
-class FeedbackSize(TypedDict):
-    """A width and height in CSS pixels."""
-
-    width: int
-    height: int
-
-
-class FeedbackAnchor(TypedDict):
-    """The page element a comment's box moved with, and the box's offset from it."""
-
-    selector: str
-    x: int
-    y: int
-
-
-class FeedbackFrame(TypedDict):
-    """The recording's frame when the user finished writing a comment."""
-
-    # The artifact holding the image.
-    filename: str
-    time_ms: int
-    # The note's text in the image.
-    text: str
-    width: int
-    height: int
-    mime_type: str
-    size: int
-
-
-class FeedbackComment(TypedDict):
-    """A box the user drew over the page, with their note."""
-
-    id: int
-    # When the box was drawn, from the start of the recording.
-    time_ms: int
-    text: str
-    url: str
-    rect: FeedbackRect
-    viewport: FeedbackSize
-    anchor: FeedbackAnchor
-    frame: FeedbackFrame | None
-
-
-class FeedbackPage(TypedDict):
-    """The page the recording started on."""
-
-    url: str
-    title: str
-    user_agent: str
-    viewport: FeedbackSize
-    device_pixel_ratio: float
-
-
-class FeedbackRecording(TypedDict):
-    """The recorded video."""
-
-    # The artifact holding the video.
-    filename: str
-    mime_type: str
-    size: int
-    # Whether the user's microphone was recorded.
-    microphone: bool
-    # Whether the tab's own sound was recorded.
-    tab_audio: bool
-
-
-class FeedbackNavigation(TypedDict):
-    """A page the user moved to while recording."""
-
-    time_ms: int
-    url: str
-
-
-class FeedbackMetadata(TypedDict):
-    """A feedback submission.
-
-    The backend sets ``id``, ``received_at`` and the ``filename`` of the
-    recording and frames. The browser reports the rest, and the backend only
-    checks its shape where it relies on it.
-    """
-
-    id: str
-    received_at: str
-    started_at: str
-    duration_ms: int
-    page: FeedbackPage
-    recording: FeedbackRecording
-    navigations: list[FeedbackNavigation]
-    comments: list[FeedbackComment]
-
-
-class FeedbackArtifact(NamedTuple):
-    """A file of a feedback submission: the video, or a comment's frame.
-
-    ``file`` is a temporary file, kept in memory up to 1 MiB and on disk past
-    that, and deleted once the event handler returns. Its reads block, so read
-    a large one in a thread, or pass it to a client that streams it.
-    """
-
-    filename: str
-    file: IO[bytes]
-    content_type: str
+# The browser module, written into each app's .web directory.
+_BROWSER_MODULE = Path("utils/feedback.js")
+_BROWSER_MODULE_SOURCE = Path(__file__).with_name("feedback.js")
 
 
 class _FeedbackLauncher(Component):
@@ -174,36 +70,6 @@ class _FeedbackLauncher(Component):
 
     library = "$/utils/feedback"
     tag = "FeedbackLauncher"
-
-
-def _well_formed(metadata: Any) -> TypeGuard[dict[str, Any]]:
-    """Check the parts of browser-sent metadata the backend relies on.
-
-    Args:
-        metadata: The decoded JSON.
-
-    Returns:
-        Whether it has a ``recording`` object and a list of ``comments``, each
-        with a distinct integer ``id`` and a ``frame`` that is an object or null.
-    """
-    if not isinstance(metadata, dict) or not isinstance(
-        metadata.get("recording"), dict
-    ):
-        return False
-    comments = metadata.get("comments")
-    if not isinstance(comments, list):
-        return False
-    ids = set()
-    for comment in comments:
-        if (
-            not isinstance(comment, dict)
-            or type(comment.get("id")) is not int
-            or comment["id"] in ids
-            or not isinstance(comment.get("frame"), dict | None)
-        ):
-            return False
-        ids.add(comment["id"])
-    return True
 
 
 def _import_path(path: str) -> Any:
@@ -225,8 +91,9 @@ def _import_path(path: str) -> Any:
         try:
             resolved = importlib.import_module(module_name)
         except ModuleNotFoundError as error:
-            # A module the named one imports being missing is the real error.
-            if error.name is None or not module_name.startswith(error.name):
+            # Only this module or a package it is in being missing means the
+            # path names an attribute; any other missing module is the error.
+            if error.name is None or not f"{module_name}.".startswith(f"{error.name}."):
                 raise
             continue
         for name in parts[split:]:
@@ -236,7 +103,9 @@ def _import_path(path: str) -> Any:
     raise ImportError(msg)
 
 
-def _resolve_handler(handler: EventHandler | EventCallback | str) -> EventHandler:
+def _resolve_handler(
+    handler: EventHandler | EventCallback | str,
+) -> tuple[EventHandler, type[FeedbackMetadata]]:
     """Get the configured feedback event handler, checking that it can take feedback.
 
     Args:
@@ -244,11 +113,11 @@ def _resolve_handler(handler: EventHandler | EventCallback | str) -> EventHandle
             ``"my_app.state.FeedbackState.receive"``.
 
     Returns:
-        The handler.
+        The handler, and the class its ``metadata`` is annotated with.
 
     Raises:
         ConfigError: When the handler cannot be imported, or is not a background
-            event handler taking ``metadata`` and ``artifacts``.
+            event handler taking ``metadata: FeedbackMetadata`` and ``artifacts``.
     """
     if isinstance(handler, str):
         try:
@@ -258,20 +127,23 @@ def _resolve_handler(handler: EventHandler | EventCallback | str) -> EventHandle
             raise ConfigError(msg) from error
     else:
         resolved = handler
+    name = repr(handler)
     if not isinstance(resolved, EventHandler) or not resolved.is_background:
         msg = (
-            f"The feedback handler {handler!r} must be a background event handler "
+            f"The feedback handler {name} must be a background event handler "
             "of a state, defined with @rx.event(background=True)."
         )
         raise ConfigError(msg)
-    parameters = inspect.signature(resolved.fn).parameters
-    if any(name not in parameters for name in _HANDLER_PARAMS):
+    metadata_type = resolved._get_type_hints().get("metadata")
+    if "artifacts" not in resolved._parameters or not (
+        isinstance(metadata_type, type) and issubclass(metadata_type, FeedbackMetadata)
+    ):
         msg = (
-            f"The feedback handler {handler!r} must take the parameters "
-            "`metadata` and `artifacts`."
+            f"The feedback handler {name} must take the parameters "
+            "`metadata: FeedbackMetadata` and `artifacts: Sequence[FeedbackArtifact]`."
         )
         raise ConfigError(msg)
-    return resolved
+    return resolved, metadata_type
 
 
 @dataclasses.dataclass(kw_only=True, frozen=True)
@@ -279,9 +151,7 @@ class FeedbackPlugin(Plugin):
     """Lets users record the app and pin comments to the page, as feedback.
 
     Enable it in ``rxconfig.py``, or for a deployment with
-    ``REFLEX_EXTRA_PLUGINS=reflex.plugins.FeedbackPlugin``. Listing it in
-    ``disable_plugins`` (or ``REFLEX_DISABLE_PLUGINS``) turns it off even when
-    ``rxconfig.py`` configures it.
+    ``REFLEX_EXTRA_PLUGINS=reflex_feedback.FeedbackPlugin``.
     """
 
     # The background event handler each submission is dispatched to, as an
@@ -297,15 +167,18 @@ class FeedbackPlugin(Plugin):
     # each file to disk past 1 MiB.
     max_upload_size: int = 512 << 20
 
-    def _enabled(self) -> bool:
-        """Whether the config leaves the plugin on.
+    def get_static_assets(
+        self, **context: Unpack[CommonContext]
+    ) -> list[tuple[Path, str]]:
+        """Get the browser module that records feedback.
+
+        Args:
+            context: The context for the plugin.
 
         Returns:
-            False when ``disable_plugins`` lists the plugin's type.
+            The module's path in ``.web`` and its source.
         """
-        return not any(
-            isinstance(self, disabled) for disabled in get_config().disable_plugins
-        )
+        return [(_BROWSER_MODULE, _BROWSER_MODULE_SOURCE.read_text())]
 
     def compile_page(self, page_ctx: PageContext, /, **kwargs: Any) -> None:
         """Render the feedback button around every page, so it survives navigation.
@@ -314,12 +187,9 @@ class FeedbackPlugin(Plugin):
             page_ctx: The page being compiled.
             kwargs: The compiler's context.
         """
-        if self._enabled():
-            page_ctx.app_wrap_components[_WRAP_KEY] = _FeedbackLauncher.create()
+        page_ctx.app_wrap_components[_WRAP_KEY] = _FeedbackLauncher.create()
 
-    def update_env_json(
-        self, **context: Unpack[CommonContext]
-    ) -> dict[str, Any] | None:
+    def update_env_json(self, **context: Unpack[CommonContext]) -> dict[str, Any]:
         """Tell the browser where to send feedback and how to record it.
 
         Args:
@@ -328,8 +198,6 @@ class FeedbackPlugin(Plugin):
         Returns:
             The ``FEEDBACK`` entry the feedback module reads.
         """
-        if not self._enabled():
-            return None
         config = get_config()
         return {
             "FEEDBACK": {
@@ -350,40 +218,68 @@ class FeedbackPlugin(Plugin):
             ConfigError: When no usable feedback handler is configured.
         """
         app = context["app"]
-        if app._api is None or not self._enabled():
+        if app._api is None:
             return
-        handler = self.on_feedback_received or environment.REFLEX_FEEDBACK_HANDLER.get()
-        if handler is None:
+        handler = self.on_feedback_received or os.environ.get(HANDLER_ENV_VAR)
+        if not handler:
             msg = (
                 "FeedbackPlugin needs an event handler to send feedback to: pass "
-                "on_feedback_received or set REFLEX_FEEDBACK_HANDLER."
+                f"on_feedback_received or set {HANDLER_ENV_VAR}."
             )
             raise ConfigError(msg)
+        resolved, metadata_type = _resolve_handler(handler)
         app._api.add_route(
             get_config().prepend_backend_path(FEEDBACK_ENDPOINT),
             _endpoint(
                 app,
-                format_event_handler(_resolve_handler(handler)),
+                format_event_handler(resolved),
+                metadata_type,
                 max_upload_size=self.max_upload_size,
             ),
             methods=["POST"],
         )
 
 
+def _parse_metadata(
+    text: Any, metadata_type: type[FeedbackMetadata]
+) -> FeedbackMetadata | None:
+    """Build the metadata from the form's JSON field.
+
+    Args:
+        text: The form field.
+        metadata_type: The class the handler takes.
+
+    Returns:
+        The metadata, or None when it is not valid.
+    """
+    if not isinstance(text, str):
+        return None
+    try:
+        data = json.loads(text)
+        return metadata_type(**data) if isinstance(data, dict) else None
+    except (TypeError, ValueError, RecursionError):
+        return None
+
+
 def _endpoint(
-    app: App, event_name: str, *, max_upload_size: int
+    app: App,
+    event_name: str,
+    metadata_type: type[FeedbackMetadata],
+    *,
+    max_upload_size: int,
 ) -> Callable[[Request], Awaitable[Response]]:
     """Create the endpoint that receives feedback.
 
     Args:
         app: The app, whose event processor runs the handler.
         event_name: The name of the feedback event handler.
+        metadata_type: The class the handler's ``metadata`` is annotated with.
         max_upload_size: The largest submission accepted, in bytes.
 
     Returns:
         The endpoint.
     """
-    # Starlette comes with reflex, which runs the backend; reflex-base alone has none.
+    # Starlette comes with reflex, which runs the backend.
     from starlette.datastructures import UploadFile
     from starlette.responses import JSONResponse
 
@@ -418,25 +314,24 @@ def _endpoint(
             return error(411, "The feedback needs a Content-Length.")
         if int(length) > max_upload_size:
             return error(413, "The feedback is too large.")
+        # Closing the form closes its files, which deletes them.
         async with request.form(
             max_files=_MAX_FILES, max_fields=1, max_part_size=MAX_METADATA_SIZE
         ) as form:
-            text = form.get(METADATA_FIELD)
-            try:
-                metadata = json.loads(text) if isinstance(text, str) else None
-            except (ValueError, RecursionError):
-                metadata = None
-            if not _well_formed(metadata):
+            metadata = _parse_metadata(form.get(METADATA_FIELD), metadata_type)
+            if metadata is None:
                 return error(400, "The feedback metadata is malformed.")
             # Each file's form field: its file name, its types, and the record
             # of it in the metadata.
-            expected = {VIDEO_FIELD: ("video", VIDEO_TYPES, metadata["recording"])}
-            for comment in metadata["comments"]:
-                if (frame := comment["frame"]) is not None:
-                    expected[f"{FRAME_FIELD_PREFIX}{comment['id']}"] = (
-                        f"comment-{comment['id']}",
+            expected: dict[
+                str, tuple[str, dict[str, str], FeedbackRecording | FeedbackFrame]
+            ] = {VIDEO_FIELD: ("video", VIDEO_TYPES, metadata.recording)}
+            for comment in metadata.comments:
+                if comment.frame is not None:
+                    expected[f"{FRAME_FIELD_PREFIX}{comment.id}"] = (
+                        f"comment-{comment.id}",
                         FRAME_TYPES,
-                        frame,
+                        comment.frame,
                     )
             files = [item for item in form.multi_items() if item[0] != METADATA_FIELD]
             if sorted(name for name, _ in files) != sorted(expected):
@@ -450,13 +345,14 @@ def _endpoint(
                     not in types
                 ):
                     return error(415, f"{name} must be one of {sorted(types)}.")
-                record["filename"] = f"{stem}.{types[content_type]}"
-                artifacts.append(
-                    FeedbackArtifact(record["filename"], file.file, content_type)
-                )
-            metadata.update(
-                id=uuid.uuid4().hex,
-                received_at=datetime.now(UTC).isoformat(timespec="seconds"),
+                filename = f"{stem}.{types[content_type]}"
+                object.__setattr__(record, "filename", filename)
+                artifacts.append(FeedbackArtifact(filename, file.file, content_type))
+            object.__setattr__(metadata, "id", uuid.uuid4().hex)
+            object.__setattr__(
+                metadata,
+                "received_at",
+                datetime.now(UTC).isoformat(timespec="seconds"),
             )
             event = Event(
                 name=event_name,
@@ -465,12 +361,12 @@ def _endpoint(
             future = await app.event_processor.enqueue(
                 token, event, session_token=session
             )
-            # Within the form, whose files are deleted when it closes. The event
+            # Within the form, so the files outlive the handler. The event
             # processor reports a failure to the app's exception handler.
             try:
                 await future
             except Exception:
                 return error(500, "The feedback could not be stored.")
-        return JSONResponse({"id": metadata["id"]})
+        return JSONResponse({"id": metadata.id})
 
     return receive_feedback

@@ -6,8 +6,10 @@ import logging
 import shutil
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import reflex as rx
+from reflex_feedback import FeedbackArtifact, FeedbackMetadata
 
 METADATA_FILE = "metadata.json"
 
@@ -50,8 +52,7 @@ def submissions_dir() -> Path:
 
 
 def save(
-    metadata: rx.plugins.feedback.FeedbackMetadata,
-    artifacts: Sequence[rx.plugins.feedback.FeedbackArtifact],
+    metadata: FeedbackMetadata, artifacts: Sequence[FeedbackArtifact]
 ) -> Submission:
     """Store a submission: its metadata and its files, in a folder of its own.
 
@@ -62,16 +63,15 @@ def save(
     Returns:
         The submission as the review page shows it.
     """
-    folder = submissions_dir() / metadata["id"]
-    # Built first: the browser reports most fields, and one it left out stops
-    # the submission before anything is written.
-    submission = _submission(folder, metadata)
+    # The id and the file names are the backend's own, safe as paths.
+    folder = submissions_dir() / metadata.id
+    stored = dataclasses.asdict(metadata)
     folder.mkdir(parents=True)
     for artifact in artifacts:
         with (folder / artifact.filename).open("wb") as file:
             shutil.copyfileobj(artifact.file, file)
-    (folder / METADATA_FILE).write_text(json.dumps(metadata, indent=2))
-    return submission
+    (folder / METADATA_FILE).write_text(json.dumps(stored, indent=2))
+    return _submission(folder, stored)
 
 
 def _upload_path(folder: Path, filename: str) -> str:
@@ -100,14 +100,12 @@ def _clock(ms: int) -> str:
     return f"{minutes}:{seconds:02d}"
 
 
-def _submission(
-    folder: Path, metadata: rx.plugins.feedback.FeedbackMetadata
-) -> Submission:
+def _submission(folder: Path, metadata: dict[str, Any]) -> Submission:
     """Describe a stored submission for the review page.
 
     Args:
         folder: The submission's folder.
-        metadata: The submission.
+        metadata: The submission's fields, as stored.
 
     Returns:
         The submission as the review page shows it.

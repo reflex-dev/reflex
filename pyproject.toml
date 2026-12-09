@@ -121,6 +121,7 @@ dev = [
   "pyyaml",
   "reflex-bench",
   "reflex-docgen",
+  "reflex-feedback",
   "reflex-otel",
   "reflex-release",
   "reflex-build-sdk[aiohttp,httpx,httpx2,triggers]",
@@ -191,6 +192,7 @@ extraPaths = [
   "packages/reflex-recharts/src",
   "packages/reflex-sonner/src",
   "packages/reflex-components-internal/src",
+  "packages/reflex-feedback/src",
   "packages/reflex-otel/src",
   "packages/reflex-build-sdk/src",
   "packages/reflex-site-shared/src",
@@ -355,6 +357,7 @@ source = [
   "reflex_components_sonner",
   "reflex_base",
   "reflex_docgen",
+  "reflex_feedback",
   "reflex_otel",
   "reflex_release",
   "reflex_build_sdk",
@@ -584,6 +587,7 @@ reflex-components-sonner.workspace = true
 reflex-docgen.workspace = true
 reflex-release.workspace = true
 reflex-hosting-cli.workspace = true
+reflex-feedback.workspace = true
 reflex-otel.workspace = true
 reflex-build-sdk.workspace = true
 reflex-components-internal.workspace = true
