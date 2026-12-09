@@ -1,24 +1,32 @@
 """Unit tests for shared state fan-out to other linked clients."""
 
 import asyncio
+import dataclasses
 import hashlib
 import pickle
+import uuid
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
-from typing import cast
+from typing import Any, cast
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
+import pytest_asyncio
 from reflex_base.constants import ROUTER_VARS
 from reflex_base.constants.state import FIELD_MARKER
+from reflex_base.event import Event
 from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import SessionToken
 from reflex_base.utils.exceptions import ReflexRuntimeError
 
 import reflex as rx
+from reflex.app import App, EventNamespace
 from reflex.istate.data import RouterData, SessionData
+from reflex.istate.manager import StateManager
 from reflex.istate.manager.token import BaseStateToken
 from reflex.istate.shared import (
+    UPDATE_OTHER_CLIENT_TASKS,
     SharedState,
     SharedStateBaseInternal,
     _do_update_other_tokens,
@@ -275,6 +283,12 @@ class LinkedPatchShared(LinkedPatchRoot):
         return self.router.session.client_token
 
 
+class LinkedPatchChild(LinkedPatchShared):
+    """A substate of the linked state, swapped into the client's tree with it."""
+
+    depth: int = 0
+
+
 def _linked_trees() -> tuple[LinkedPatchRoot, LinkedPatchShared, LinkedPatchShared]:
     """Build a client's tree and a linked tree, both clean, with their own tokens.
 
@@ -303,7 +317,7 @@ async def test_linked_state_event_delta_omits_unchanged_router(
     """A linked-state event sends its change and router readers, not the router.
 
     An event sets the counter. A link changes nothing, and sends the unchanged
-    counter because it sends all the vars of the linked state.
+    counter because it sends all the vars of the linked state and its substates.
 
     Args:
         full_delta: Whether the patch links the state, sending all its vars.
@@ -316,12 +330,15 @@ async def test_linked_state_event_delta_omits_unchanged_router(
             linked_state.counter = counter
         delta = await private_tree._get_resolved_delta()
 
-    assert delta == {
+    expected = {
         linked_state.get_full_name(): {
             "client_token" + FIELD_MARKER: "private",
             "counter" + FIELD_MARKER: counter,
         }
     }
+    if full_delta:
+        expected[LinkedPatchChild.get_full_name()] = {"depth" + FIELD_MARKER: 0}
+    assert delta == expected
 
 
 @pytest.mark.asyncio
@@ -501,6 +518,352 @@ async def test_taking_a_lock_records_no_fetched_state(
         assert dict(ctx.state_locks.fetched) == {}
     finally:
         EventContext.reset(context_token)
+
+
+@dataclasses.dataclass
+class LinkedClients:
+    """An app with a shared state that has a substate, and what its clients show.
+
+    Attributes:
+        app: The app whose state the events modify.
+        emit: The mock that receives the updates emitted to the clients.
+        room: The shared state, with the vars x and y.
+        child: The substate of the shared state, with the var z.
+        reader: A private state whose async computed vars read x and z.
+        suffix: What follows the name of a client in its token, and the name
+            of the room in its link token, to keep the states of a test apart.
+        shown: The vars each client has received, by client name and state.
+    """
+
+    app: App
+    emit: AsyncMock
+    room: type[SharedState]
+    child: type[SharedState]
+    reader: type[State]
+    suffix: str = dataclasses.field(default_factory=lambda: f"-{uuid.uuid4()}")
+    shown: dict[str, dict[str, dict[str, Any]]] = dataclasses.field(
+        default_factory=dict
+    )
+
+    async def event(
+        self,
+        client: str | None,
+        cls: type[BaseState],
+        handler: Callable[[Any], Awaitable[None] | None],
+    ) -> None:
+        """Run a handler on a state, then deliver the updates to the clients.
+
+        Args:
+            client: The name of the client, or None to modify the shared
+                state of the room through its state token.
+            cls: The state class the event is for; its tree is what gets loaded.
+            handler: Called with the instance of the state class.
+        """
+        if client is None:
+            token = self.room.shared_state_token(f"room{self.suffix}").with_cls(cls)
+        else:
+            token = BaseStateToken(ident=client + self.suffix, cls=cls)
+        async with self.app.modify_state(
+            token, session_token=SessionToken.SYSTEM
+        ) as root:
+            if (result := handler(await root.get_state(cls))) is not None:
+                await result
+        await asyncio.gather(*UPDATE_OTHER_CLIENT_TASKS)
+        for call in self.emit.await_args_list:
+            self._show(call.kwargs["to"], call.args[1].delta)
+        self.emit.reset_mock()
+
+    async def flush(self, client: str, state: BaseState) -> None:
+        """Send the client of a running event its delta, like a handler's yield does.
+
+        Args:
+            client: The name of the client.
+            state: A state of the tree the event runs on.
+        """
+        root = state._get_root_state()
+        delta = await root._get_resolved_delta()
+        root._clean()
+        self._show(client, delta)
+
+    def _show(self, client: str, delta: Mapping[str, Mapping[str, Any]]) -> None:
+        """Apply a delta to what a client shows.
+
+        Args:
+            client: The name of the client, which is also its socket id.
+            delta: The delta the client receives.
+        """
+        shown = self.shown.setdefault(client, {})
+        for state_name, state_delta in delta.items():
+            shown.setdefault(state_name, {}).update(state_delta)
+
+    def view(self, client: str) -> dict[str, Any]:
+        """Get the values a client shows.
+
+        Args:
+            client: The name of the client.
+
+        Returns:
+            The vars x and z, and the computed vars room_x and child_z that
+            read them, as the client last received them.
+        """
+        shown = self.shown[client]
+        return {
+            name: shown[cls.get_full_name()][name + FIELD_MARKER]
+            for cls, name in (
+                (self.room, "x"),
+                (self.child, "z"),
+                (self.reader, "room_x"),
+                (self.reader, "child_z"),
+            )
+        }
+
+    async def set_values(self, client: str | None, x: int, z: int) -> None:
+        """Set x and z in the tree of a client, or in the room.
+
+        Args:
+            client: The name of the client, or None for the room.
+            x: The value of x.
+            z: The value of z.
+        """
+
+        async def handler(room: Any) -> None:
+            room.x = x
+            (await room.get_state(self.child)).z = z
+
+        await self.event(client, self.room, handler)
+
+    async def link(self, client: str) -> None:
+        """Link the shared state of a client to the room.
+
+        Args:
+            client: The name of the client.
+        """
+
+        async def handler(room: Any) -> None:
+            await room._link_to(f"room{self.suffix}")
+
+        await self.event(client, self.room, handler)
+
+
+@pytest_asyncio.fixture
+async def linked_clients(
+    monkeypatch: pytest.MonkeyPatch,
+    clean_registration_context: RegistrationContext,
+    state_manager: StateManager,
+) -> LinkedClients:
+    """Create an app with the connected clients a and b, on each state manager.
+
+    Args:
+        monkeypatch: Restore root metadata changed by defining shared states.
+        clean_registration_context: Isolate the temporary state classes.
+        state_manager: The state manager of the app.
+
+    Returns:
+        The app and what its clients show.
+    """
+    links = State.get_fields()["_reflex_internal_links"]
+    monkeypatch.setattr(links, "default", links.default)
+    monkeypatch.setattr(links, "default_factory", links.default_factory)
+    monkeypatch.setattr(
+        State, "_always_dirty_substates", State._always_dirty_substates.copy()
+    )
+
+    class Room(rx.SharedState):
+        x: int = 0
+        y: int = 0
+
+    class RoomChild(Room):
+        z: int = 0
+
+    class Reader(State):
+        @rx.var
+        async def room_x(self) -> int:
+            return (await self.get_state(Room)).x
+
+        @rx.var
+        async def child_z(self) -> int:
+            return (await self.get_state(RoomChild)).z
+
+    app = App(_state=State)
+    app._state_manager = state_manager
+    app._event_processor = Mock(
+        _root_context=EventContext(
+            token="", state_manager=state_manager, enqueue_impl=AsyncMock()
+        )
+    )
+    event_namespace = app._event_namespace = EventNamespace("/event", app)
+    event_namespace._token_manager = LocalTokenManager()
+    emit = event_namespace.emit = AsyncMock()
+    clients = LinkedClients(
+        app=app, emit=emit, room=Room, child=RoomChild, reader=Reader
+    )
+    with app.set_contexts():
+        for client in ("a", "b"):
+            await event_namespace.link_token_to_sid(client, client + clients.suffix)
+    return clients
+
+
+async def test_link_shows_the_substates_of_the_linked_state(
+    linked_clients: LinkedClients,
+):
+    """Linking sends a client the shared values of the state and of its substates.
+
+    Args:
+        linked_clients: The app and what its clients show.
+    """
+    clients = linked_clients
+    await clients.set_values("a", x=1, z=2)
+    await clients.set_values("b", x=3, z=4)
+    assert clients.view("a") == {"x": 1, "z": 2, "room_x": 1, "child_z": 2}
+    assert clients.view("b") == {"x": 3, "z": 4, "room_x": 3, "child_z": 4}
+
+    await clients.link("a")
+    assert clients.view("a") == {"x": 0, "z": 0, "room_x": 0, "child_z": 0}
+    await clients.set_values("a", x=5, z=6)
+    assert clients.view("a") == {"x": 5, "z": 6, "room_x": 5, "child_z": 6}
+    assert clients.view("b") == {"x": 3, "z": 4, "room_x": 3, "child_z": 4}
+
+    await clients.link("b")
+    assert clients.view("b") == {"x": 5, "z": 6, "room_x": 5, "child_z": 6}
+    assert clients.view("a") == {"x": 5, "z": 6, "room_x": 5, "child_z": 6}
+
+
+async def test_linked_substate_change_reaches_the_other_linked_clients(
+    linked_clients: LinkedClients,
+):
+    """A change to a substate of a linked state is sent to every linked client.
+
+    Whether a client makes it in an event on the substate or on the linked
+    state, or the server makes it through the state token of the shared state.
+
+    Args:
+        linked_clients: The app and what its clients show.
+    """
+    clients = linked_clients
+    await clients.set_values("a", x=1, z=2)
+    await clients.set_values("b", x=3, z=4)
+    await clients.link("a")
+    await clients.link("b")
+
+    def set_z(child: Any) -> None:
+        child.z = 7
+
+    await clients.event("a", clients.child, set_z)
+    assert clients.view("a") == {"x": 0, "z": 7, "room_x": 0, "child_z": 7}
+    assert clients.view("b") == {"x": 0, "z": 7, "room_x": 0, "child_z": 7}
+
+    await clients.set_values("b", x=8, z=9)
+    assert clients.view("a") == {"x": 8, "z": 9, "room_x": 8, "child_z": 9}
+    assert clients.view("b") == {"x": 8, "z": 9, "room_x": 8, "child_z": 9}
+
+    def add_to_z(child: Any) -> None:
+        child.z += 1
+
+    await clients.event(None, clients.child, add_to_z)
+    assert clients.view("a") == {"x": 8, "z": 10, "room_x": 8, "child_z": 10}
+    assert clients.view("b") == {"x": 8, "z": 10, "room_x": 8, "child_z": 10}
+
+
+async def test_changes_before_a_flush_reach_the_other_linked_clients(
+    linked_clients: LinkedClients,
+):
+    """What an event changed before it sent a delta still reaches the other clients.
+
+    A handler that yields sends its client a delta and goes on. The other
+    linked clients are updated once, after the event, with all its changes.
+
+    Args:
+        linked_clients: The app and what its clients show.
+    """
+    clients = linked_clients
+    await clients.link("a")
+    await clients.link("b")
+    room_name = clients.room.get_full_name()
+    x, y = "x" + FIELD_MARKER, "y" + FIELD_MARKER
+    assert clients.shown["b"][room_name] == {x: 0, y: 0}
+
+    async def set_x_flush_set_y(room: Any) -> None:
+        room.x = 5
+        await clients.flush("a", room)
+        assert clients.shown["a"][room_name] == {x: 5, y: 0}
+        room.y = 6
+
+    await clients.event("a", clients.room, set_x_flush_set_y)
+    assert clients.shown["a"][room_name] == {x: 5, y: 6}
+    assert clients.shown["b"][room_name] == {x: 5, y: 6}
+
+
+async def test_get_state_returns_the_substate_of_the_linked_state(
+    linked_clients: LinkedClients,
+):
+    """A state that is not loaded with the linked state still gets its shared substate.
+
+    An event on a private state loads neither the linked state nor its
+    substate where states are loaded on demand. Getting the substate then
+    returns the one of the linked state, not the private one of the client.
+
+    Args:
+        linked_clients: The app and what its clients show.
+    """
+    clients = linked_clients
+    await clients.set_values("a", x=1, z=2)
+    await clients.set_values("b", x=3, z=4)
+    await clients.link("a")
+    await clients.link("b")
+    seen: list[int] = []
+
+    async def add_to_z(state: Any) -> None:
+        child = await state.get_state(clients.child)
+        seen.append(child.z)
+        child.z += 5
+
+    await clients.event("a", clients.reader, add_to_z)
+    await clients.event("b", clients.reader, add_to_z)
+    await clients.event(None, clients.room, add_to_z)
+    assert seen == [0, 5, 10]
+
+
+async def test_unlink_shows_the_private_state(linked_clients: LinkedClients):
+    """The delta of the event that unlinks a state carries the client's private values.
+
+    Of the state, of its substates and of the async computed vars reading
+    them, before the rehydrate the unlink asks for. The clients are apart
+    from then on.
+
+    Args:
+        linked_clients: The app and what its clients show.
+    """
+    clients = linked_clients
+    await clients.set_values("a", x=1, z=2)
+    await clients.set_values("b", x=3, z=4)
+    await clients.set_values(None, x=5, z=6)
+    await clients.link("a")
+    await clients.link("b")
+    rehydrate: list[list[str]] = []
+
+    async def unlink(room: Any) -> None:
+        rehydrate.append([
+            event.name if isinstance(event, Event) else event.handler.fn.__qualname__
+            for event in await room._unlink()
+        ])
+
+    await clients.event("b", clients.room, unlink)
+    assert rehydrate == [
+        [f"{State.get_full_name()}.hydrate", "OnLoadInternalState.set_is_hydrated"]
+    ]
+    assert clients.view("b") == {"x": 3, "z": 4, "room_x": 3, "child_z": 4}
+
+    await clients.set_values("a", x=15, z=16)
+    assert clients.view("a") == {"x": 15, "z": 16, "room_x": 15, "child_z": 16}
+    assert clients.view("b") == {"x": 3, "z": 4, "room_x": 3, "child_z": 4}
+    await clients.set_values("b", x=13, z=14)
+    assert clients.view("b") == {"x": 13, "z": 14, "room_x": 13, "child_z": 14}
+    assert clients.view("a") == {"x": 15, "z": 16, "room_x": 15, "child_z": 16}
+
+    await clients.link("b")
+    assert clients.view("b") == {"x": 15, "z": 16, "room_x": 15, "child_z": 16}
+    await clients.event("b", clients.room, unlink)
+    assert clients.view("b") == {"x": 13, "z": 14, "room_x": 13, "child_z": 14}
 
 
 @pytest.mark.parametrize(
