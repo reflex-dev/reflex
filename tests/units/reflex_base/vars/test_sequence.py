@@ -4,12 +4,22 @@ import operator
 from collections.abc import Callable
 from datetime import date, datetime
 from typing import Any
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from reflex_base.constants.base import Dirs
+from reflex_base.constants.event import Endpoint
+from reflex_base.constants.route import RouteVar
+from reflex_base.event.context import EventContext
+from reflex_base.session import SessionToken
 from reflex_base.utils.imports import ImportVar
-from reflex_base.vars.base import Var
-from reflex_base.vars.sequence import ArrayVar, LiteralStringVar, StringVar
+from reflex_base.vars.base import Var, VarData
+from reflex_base.vars.sequence import (
+    ArrayVar,
+    BackendEndpointVar,
+    LiteralStringVar,
+    StringVar,
+)
 
 
 def _array(var_type: Any, js_expr: str = "state.maybe") -> ArrayVar:
@@ -233,3 +243,63 @@ def test_title_compiles_to_python_title_semantics():
     assert dict(var_data.imports) == {
         f"$/{Dirs.STATE_PATH}": (ImportVar(tag="pyTitle"),)
     }
+
+
+def _event_context(router_data: dict[str, str]) -> EventContext:
+    return EventContext(
+        token="",
+        session_token=SessionToken.SYSTEM,
+        state_manager=Mock(),
+        enqueue_impl=AsyncMock(),
+        router_data=router_data,
+    )
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "backend_url", "expected"),
+    [
+        (
+            Endpoint.UPLOAD,
+            "https://app.example.com/",
+            "https://app.example.com/_upload",
+        ),
+        (Endpoint.PING, "http://10.0.0.5:8000/api/", "http://10.0.0.5:8000/api/ping"),
+        (
+            Endpoint.EVENT,
+            "https://app.example.com/api/",
+            "wss://app.example.com/api/_event",
+        ),
+        (Endpoint.EVENT, "http://localhost:8000/", "ws://localhost:8000/_event"),
+    ],
+)
+def test_backend_endpoint_var_resolves_against_reported_backend_url(
+    endpoint: Endpoint, backend_url: str, expected: str
+):
+    """The backend resolves an endpoint url as the page's getBackendURL would."""
+    var = BackendEndpointVar.create(endpoint)
+    assert str(var) == f"getBackendURL(env.{endpoint.name})"
+    assert var._get_all_var_data() == VarData(
+        imports={
+            f"$/{Dirs.STATE_PATH}": [ImportVar(tag="getBackendURL")],
+            "$/env.json": [ImportVar(tag="env", is_default=True)],
+        }
+    )
+    with _event_context({RouteVar.BACKEND_URL: backend_url}):
+        assert var._decode() == expected
+    assert var._decode() == endpoint.get_url()
+
+
+def test_concat_decodes_backend_strings_and_keeps_frontend_source():
+    """A concatenation decodes to its string only if every part is known."""
+    upload = BackendEndpointVar.create(Endpoint.UPLOAD)
+    name = Var(_js_expr="name").to(str)
+    with _event_context({RouteVar.BACKEND_URL: "https://app.example.com/"}):
+        assert (upload + "/a" + ("/b" + upload))._decode() == (
+            "https://app.example.com/_upload/a/bhttps://app.example.com/_upload"
+        )
+        assert (upload + "/" + name)._decode() == (
+            '((getBackendURL(env.UPLOAD)+"/")+name)'
+        )
+        assert ((upload + "/" + name) + "?v=2")._decode() == (
+            '(((getBackendURL(env.UPLOAD)+"/")+name)+"?v=2")'
+        )
