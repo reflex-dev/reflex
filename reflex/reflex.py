@@ -921,8 +921,7 @@ def run(
             # a cross-origin request, so serve the app on one port.
             logger.info(
                 "Running in preview mode on one port: in GitHub Codespaces "
-                "the page cannot reach a separately forwarded backend port. "
-                "Pass --env dev to use the Vite dev server instead."
+                "the page cannot reach a separately forwarded backend port."
             )
             env = constants.Env.PREVIEW.value
             backend_port = None
