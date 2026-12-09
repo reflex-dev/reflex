@@ -36,4 +36,5 @@ uv run --directory examples/playground --project ../.. reflex run
   routing. It is also the app the Reflex macro benchmarks drive, which adds a few rules;
   see its README.
 - [`feedback`](feedback/): collects recordings of the current tab, with comments
-  pinned to the page, through `rx.plugins.FeedbackPlugin`.
+  pinned to the page, through `rx.plugins.FeedbackPlugin`. Until a release ships the
+  plugin, run it against this checkout.

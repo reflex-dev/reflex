@@ -29,8 +29,9 @@ Open the app, press **Feedback** and pick this tab. Submissions appear on the
 `/submissions` page. The count on the **Submissions** link goes up as soon as
 the tab's feedback is stored.
 
-The example needs the unreleased `FeedbackPlugin`, so the command runs it with
-this repository's checkout of Reflex.
+The example needs `FeedbackPlugin`, which no release of Reflex has yet, so the
+command runs it with this repository's checkout. `pyproject.toml` asks for the
+first release that will have it.
 
 ## How the example uses the plugin
 
