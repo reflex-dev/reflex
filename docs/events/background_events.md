@@ -202,7 +202,7 @@ Background tasks mostly work like normal `EventHandler` methods, with certain ex
 - Background tasks must be `async` functions.
 - Background tasks cannot modify the state outside of an `async with self` context block.
 - Background tasks may read the state outside of an `async with self` context block, but the value may be stale.
-- An `rx.SharedState` linked to a shared token is the exception: `await self.get_state(...)` raises `ImmutableStateError` for it outside of `async with self`, so get it inside the block.
+- An `rx.SharedState` linked to a shared token, and every substate of it, is the exception: `await self.get_state(...)` raises `ImmutableStateError` for it outside of `async with self`, so get it inside the block.
 - Calling another event handler as a method of `self`, including one inherited from a parent state, runs it on the same state, so do it inside `async with self` when it modifies the state.
 - Awaiting an event handler through its state class, like `await State.increment()`, works in a background task. Outside `async with self` the event is queued and awaited, so it takes the lock on its own. Inside `async with self` a regular handler runs right away on the locked state, but a background handler raises `EventHandlerTypeError`; `yield` it instead. See [Awaiting Event Handlers](/docs/events/chaining-events/#awaiting-event-handlers).
 - Background tasks may not be directly called from other event handlers or background tasks. Instead use `yield` or `return` to trigger the background task.

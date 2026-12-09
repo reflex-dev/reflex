@@ -1,8 +1,10 @@
 """Unit tests for shared state fan-out to other linked clients."""
 
 import asyncio
+import dataclasses
 import hashlib
 import pickle
+from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import cast
 from unittest.mock import AsyncMock, Mock, patch
@@ -506,23 +508,34 @@ async def test_taking_a_lock_records_no_fetched_state(
         EventContext.reset(context_token)
 
 
-@pytest.mark.asyncio
-async def test_background_get_state_of_a_linked_state_needs_the_lock(
+@dataclasses.dataclass
+class _LinkedRoom:
+    """A client with a shared room, a substate of it, and background readers."""
+
+    room: type[SharedState]
+    child: type[SharedState]
+    reader: type[BaseState]
+    link_token: str
+    # What the background handlers got outside `async with self`.
+    outcomes: list[str]
+    # Set by a background handler once it got its state before the link.
+    fetched: asyncio.Event
+    # Set once the client is linked, for the handler to go on.
+    linked: asyncio.Event
+    event: Callable[..., Event]
+    run: Callable[..., Awaitable[None]]
+    values: Callable[[], Awaitable[tuple[tuple[int, str, int, int, int], int]]]
+
+
+@pytest.fixture
+def linked_room(
     monkeypatch: pytest.MonkeyPatch,
     clean_registration_context: RegistrationContext,
     state_manager: StateManager,
     mock_base_state_event_processor: BaseStateEventProcessor,
     token: str,
-):
-    """A background task gets a linked state only inside `async with self`.
-
-    Outside the lock the client's tree holds its private copy of a linked
-    state, not the linked one. Getting it there must fail the same way with
-    every state manager, and must leave the private copy intact for the client
-    to unlink to. A state the task got before the client linked it stays the
-    private copy too, whether the task enters `async with self` or that state.
-    The linked state the task got inside the lock can be entered on its own,
-    and an async computed var gets the linked state while an event locks it.
+) -> _LinkedRoom:
+    """Define a shared room with a substate, and a state reading them in the background.
 
     Args:
         monkeypatch: Restore root metadata changed by defining shared states.
@@ -531,6 +544,9 @@ async def test_background_get_state_of_a_linked_state_needs_the_lock(
             copies the context holding it.
         mock_base_state_event_processor: Processes the client's events.
         token: The client token.
+
+    Returns:
+        The room, its substate and reader classes, and helpers to drive them.
     """
     links = State.get_fields()["_reflex_internal_links"]
     monkeypatch.setattr(links, "default", links.default)
@@ -574,12 +590,46 @@ async def test_background_get_state_of_a_linked_state_needs_the_lock(
             """Unlink the room."""
             await self._unlink()
 
+    class RoomChild(Room):
+        z: int = 0
+
+        @rx.event
+        def set_z(self, value: int):
+            """Set z.
+
+            Args:
+                value: The new z.
+            """
+            self.z = value
+
+    def get(cls_name: str) -> type[Room]:
+        """Get the room or its substate by class name.
+
+        Args:
+            cls_name: The class name.
+
+        Returns:
+            The class.
+        """
+        return {"Room": Room, "RoomChild": RoomChild}[cls_name]
+
+    def value(state: Room) -> int:
+        """Get x of a room, or z of its substate.
+
+        Args:
+            state: The instance.
+
+        Returns:
+            The value its class adds.
+        """
+        return state.z if isinstance(state, RoomChild) else state.x
+
     class Reader(State):
         read_inside: int = -1
 
         @rx.var
         async def room_x(self) -> int:
-            """Get x of the room, resolved in the delta of every event.
+            """Get x of the room, resolved in the delta of the link event.
 
             Returns:
                 The x of the room in this client's tree.
@@ -587,38 +637,56 @@ async def test_background_get_state_of_a_linked_state_needs_the_lock(
             return (await self.get_state(Room)).x
 
         @rx.event(background=True)
-        async def read(self):
-            """Get the room outside of the lock, then inside it and enter it."""
+        async def read(self, cls_name: str):
+            """Get a state outside of the lock, then inside it and enter it.
+
+            Args:
+                cls_name: The class to get.
+            """
+            cls = get(cls_name)
             try:
-                room = await self.get_state(Room)
+                state = await self.get_state(cls)
             except Exception as err:
                 outcomes.append(f"{type(err).__name__}: {err}")
             else:
-                outcomes.append(f"read x={room.x}")
+                outcomes.append(f"read {value(state)}")
             async with self:
-                room = await self.get_state(Room)
-                self.read_inside = room.x
-            async with room:
-                room.x += 1
+                state = await self.get_state(cls)
+                self.read_inside = value(state)
+            async with state:
+                if isinstance(state, RoomChild):
+                    state.z += 1
+                else:
+                    state.x += 1
 
         @rx.event(background=True)
-        async def read_before_link(self):
-            """Get the room outside of the lock, then inside it once linked."""
-            outcomes.append(f"read x={(await self.get_state(Room)).x}")
+        async def read_before_link(self, cls_name: str):
+            """Get a state outside of the lock, then inside it once linked.
+
+            Args:
+                cls_name: The class to get.
+            """
+            cls = get(cls_name)
+            outcomes.append(f"read {value(await self.get_state(cls))}")
             fetched.set()
             await linked.wait()
             async with self:
-                self.read_inside = (await self.get_state(Room)).x
+                self.read_inside = value(await self.get_state(cls))
 
         @rx.event(background=True)
-        async def enter_before_link(self):
-            """Get the room outside of the lock, then enter it once linked."""
-            room = await self.get_state(Room)
+        async def enter_before_link(self, cls_name: str):
+            """Get a state outside of the lock, then enter it once linked.
+
+            Args:
+                cls_name: The class to get.
+            """
+            cls = get(cls_name)
+            state = await self.get_state(cls)
             fetched.set()
             await linked.wait()
             try:
-                async with room:
-                    room.x = -1
+                async with state:
+                    state.x = -1
             except Exception as err:
                 outcomes.append(f"{type(err).__name__}: {err}")
             async with self:
@@ -654,17 +722,17 @@ async def test_background_get_state_of_a_linked_state_needs_the_lock(
         async with mock_base_state_event_processor as processor:
             await processor.enqueue(token, event(state_cls, handler, **payload))
 
-    async def values() -> tuple[tuple[int, str, list[str], int], int]:
+    async def values() -> tuple[tuple[int, str, int, int, int], int]:
         """Get the client's private room, the shared room and the background read.
 
         Returns:
-            The private x, _linked_to and _linked_from, the shared x, and the
-            value the background task read inside `async with self`.
+            The private x, _linked_to and z, the shared x and z, and the value
+            the background task read inside `async with self`.
         """
         states = []
         for state_token, state_cls in (
-            (BaseStateToken(ident=token, cls=Room), Room),
-            (Room.shared_state_token(link_token), Room),
+            (BaseStateToken(ident=token, cls=RoomChild), RoomChild),
+            (RoomChild.shared_state_token(link_token), RoomChild),
             (BaseStateToken(ident=token, cls=Reader), Reader),
         ):
             # Under the lock: with opportunistic locking, only the manager
@@ -672,74 +740,148 @@ async def test_background_get_state_of_a_linked_state_needs_the_lock(
             async with state_manager.modify_state(state_token) as tree:
                 states.append(await tree.get_state(state_cls))
         private, shared, reader = states
-        assert isinstance(private, Room)
-        assert isinstance(shared, Room)
+        assert isinstance(private, RoomChild)
+        assert isinstance(shared, RoomChild)
         assert isinstance(reader, Reader)
+        private_room, shared_room = private.parent_state, shared.parent_state
+        assert isinstance(private_room, Room)
+        assert isinstance(shared_room, Room)
         return (
-            private.x,
-            private._linked_to,
-            sorted(private._linked_from),
-            shared.x,
+            private_room.x,
+            private_room._linked_to,
+            private.z,
+            shared_room.x,
+            shared.z,
         ), reader.read_inside
 
-    await run(Room, "set_x", value=5)
-    await run(Room, "link", link_token=link_token)
-    await run(Room, "set_x", value=99)
-    await run(Reader, "read")
+    return _LinkedRoom(
+        room=Room,
+        child=RoomChild,
+        reader=Reader,
+        link_token=link_token,
+        outcomes=outcomes,
+        fetched=fetched,
+        linked=linked,
+        event=event,
+        run=run,
+        values=values,
+    )
 
-    assert outcomes == [
+
+@pytest.mark.asyncio
+async def test_background_get_state_of_a_linked_state_needs_the_lock(
+    linked_room: _LinkedRoom,
+):
+    """A background task gets a linked state, or a substate of one, only inside `async with self`.
+
+    Outside the lock the client's tree holds its private copy of a linked
+    state, not the linked one. Getting it there must fail the same way with
+    every state manager, and must leave the private copy intact for the client
+    to unlink to. The linked state the task got inside the lock can be entered
+    on its own, and an async computed var gets the linked state while the link
+    event locks it.
+
+    Args:
+        linked_room: The client with a shared room.
+    """
+    case = linked_room
+    room, child, reader = case.room, case.child, case.reader
+    await case.run(room, "set_x", value=5)
+    await case.run(child, "set_z", value=7)
+    await case.run(room, "link", link_token=case.link_token)
+    await case.run(room, "set_x", value=99)
+    await case.run(child, "set_z", value=70)
+    await case.run(reader, "read", cls_name="Room")
+    await case.run(reader, "read", cls_name="RoomChild")
+
+    assert case.outcomes == [
         (
-            f"ImmutableStateError: {Room.__name__} is linked to a shared state, "
+            f"ImmutableStateError: {cls.__name__} is linked to a shared state, "
             "which a background task can only get inside `async with self`."
         )
+        for cls in (room, child)
     ]
-    assert await values() == ((5, "", [], 100), 99)
+    assert await case.values() == ((5, "", 7, 100, 71), 70)
 
-    await run(Room, "unlink")
-    await run(Room, "inc")
-    assert await values() == ((6, "", [], 100), 99)
+    await case.run(room, "unlink")
+    await case.run(room, "inc")
+    assert await case.values() == ((6, "", 7, 100, 71), 70)
 
-    await run(Room, "link", link_token=link_token)
-    await run(Room, "inc")
-    assert await values() == ((6, "", [], 101), 99)
+    await case.run(room, "link", link_token=case.link_token)
+    await case.run(room, "inc")
+    assert await case.values() == ((6, "", 7, 101, 71), 70)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cls_name", ["Room", "RoomChild"])
+async def test_background_task_keeps_a_state_got_before_the_link_private(
+    linked_room: _LinkedRoom,
+    mock_base_state_event_processor: BaseStateEventProcessor,
+    token: str,
+    cls_name: str,
+):
+    """A state a background task got before the client linked it stays the private copy.
+
+    Getting it again inside `async with self` gets the linked state, and
+    entering the private copy raises rather than overwrite the linked state.
+
+    Args:
+        linked_room: The client with a shared room.
+        mock_base_state_event_processor: Processes the client's events.
+        token: The client token.
+        cls_name: The room, or its substate.
+    """
+    case = linked_room
+    room = case.room
+    cls = room if cls_name == "Room" else case.child
+    await case.run(room, "set_x", value=6)
+    await case.run(case.child, "set_z", value=7)
+    await case.run(room, "link", link_token=case.link_token)
+    await case.run(room, "set_x", value=101)
+    await case.run(case.child, "set_z", value=70)
 
     async def race(handler: str) -> None:
-        """Link the client while a background task holds the private room.
+        """Link the client while a background task holds its private copy.
 
         Args:
-            handler: The background handler, which gets the room, then waits
+            handler: The background handler, which gets the state, then waits
                 for the link before taking the lock.
         """
-        await run(Room, "unlink")
-        outcomes.clear()
-        fetched.clear()
-        linked.clear()
+        await case.run(room, "unlink")
+        case.outcomes.clear()
+        case.fetched.clear()
+        case.linked.clear()
         async with asyncio.timeout(5), mock_base_state_event_processor as processor:
-            await processor.enqueue(token, event(Reader, handler))
-            await fetched.wait()
+            await processor.enqueue(
+                token, case.event(case.reader, handler, cls_name=cls_name)
+            )
+            await case.fetched.wait()
             await (
                 await processor.enqueue(
-                    token, event(Room, "link", link_token=link_token)
+                    token, case.event(room, "link", link_token=case.link_token)
                 )
             )
-            linked.set()
+            case.linked.set()
 
     await race("read_before_link")
-    assert outcomes == ["read x=6"]
-    assert await values() == ((6, "", [], 101), 101)
+    assert case.outcomes == ["read 6" if cls_name == "Room" else "read 7"]
+    assert await case.values() == (
+        (6, "", 7, 101, 70),
+        101 if cls_name == "Room" else 70,
+    )
 
     await race("enter_before_link")
-    assert outcomes == [
+    assert case.outcomes == [
         (
-            f"ImmutableStateError: {Room.__name__} was linked to a shared state "
+            f"ImmutableStateError: {cls.__name__} was linked to a shared state "
             "after this task got it. Get it again inside `async with self`."
         )
     ]
-    assert await values() == ((6, "", [], 102), 102)
+    assert await case.values() == ((6, "", 7, 102, 70), 102)
 
-    await run(Room, "unlink")
-    await run(Room, "inc")
-    assert await values() == ((7, "", [], 102), 102)
+    await case.run(room, "unlink")
+    await case.run(room, "inc")
+    assert await case.values() == ((7, "", 7, 102, 70), 102)
 
 
 @pytest.mark.parametrize(

@@ -1598,19 +1598,20 @@ class BaseState(StateNode, state_root=True):
             raise StateMismatchError(msg)
         return substate
 
-    def _is_linked(self, state_cls: type[BaseState]) -> bool:
-        """Whether this root state links a state class to a shared state.
+    def _linked_class(self, state_cls: type[BaseState]) -> type[BaseState] | None:
+        """Get the class, state_cls or a parent of it, that this root state links to a shared state.
 
-        The tree holds the linked state only while its lock is held, and the
-        client's private copy of it otherwise.
+        Linking swaps in the whole subtree of the linked state. The tree holds
+        it only while its lock is held, and the client's private copy of it
+        otherwise.
 
         Args:
             state_cls: The state class.
 
         Returns:
-            False: only the app's root state links states.
+            None: only the app's root state links states.
         """
-        return False
+        return None
 
     async def get_state(self, state_cls: type[T_STATE]) -> T_STATE:
         """Get an instance of the state associated with this token.
@@ -1646,7 +1647,7 @@ class BaseState(StateNode, state_root=True):
         ):
             # Not locked by the running event: read-only until a state of this
             # tree is entered, which may reload it.
-            if running is ctx and root._is_linked(state_cls):
+            if running is ctx and root._linked_class(state_cls) is not None:
                 # Only the lock patches the linked state into the tree, which
                 # holds the client's private copy otherwise.
                 msg = (
@@ -1958,18 +1959,22 @@ class State(BaseState):
     _reflex_internal_links: dict[str, str] | None = None
 
     @_override_base_method
-    def _is_linked(self, state_cls: type[BaseState]) -> bool:
-        """Whether this root state links a state class to a shared state.
+    def _linked_class(self, state_cls: type[BaseState]) -> type[BaseState] | None:
+        """Get the class, state_cls or a parent of it, that this root state links to a shared state.
 
         Args:
             state_cls: The state class.
 
         Returns:
-            Whether the client is linked to a shared state of state_cls.
+            The nearest of state_cls and its parents that the client links to
+            a shared state, or None.
         """
-        return (
-            links := self._reflex_internal_links
-        ) is not None and state_cls.get_full_name() in links
+        if not (links := self._reflex_internal_links):
+            return None
+        cls: type[BaseState] | None = state_cls
+        while cls is not None and cls.get_full_name() not in links:
+            cls = cls.get_parent_state()
+        return cls
 
     @_override_base_method
     async def _get_state_from_redis(self, state_cls: type[T_STATE]) -> T_STATE:
@@ -1981,19 +1986,18 @@ class State(BaseState):
         Returns:
             The instance of state_cls associated with this state's client_token.
         """
-        if (
-            self._reflex_internal_links
-            and (
-                linked_token := self._reflex_internal_links.get(
-                    state_cls.get_full_name()
-                )
-            )
-            is not None
-        ):
+        if (linked_cls := self._linked_class(state_cls)) is not None:
             from reflex.istate.shared import SharedStateBaseInternal
 
             shared_base = await self.get_state(SharedStateBaseInternal)
-            return await shared_base._resolve_linked_state(state_cls, linked_token)  # type: ignore[return-value]
+            linked_state = await shared_base._resolve_linked_state(
+                linked_cls,
+                self._reflex_internal_links[linked_cls.get_full_name()],  # pyright: ignore[reportOptionalSubscript]
+            )
+            if linked_cls is state_cls:
+                return linked_state  # pyright: ignore[reportReturnType]
+            # A substate of the linked state, which came with it.
+            return linked_state._get_state_from_cache(state_cls)
         return await super()._get_state_from_redis(state_cls)
 
     @event

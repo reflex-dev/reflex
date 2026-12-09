@@ -588,16 +588,30 @@ class SharedState(SharedStateBaseInternal, mixin=True):
         """Whether this instance can take the place of its state's instance in a locked tree.
 
         A private copy cannot take the place of the linked state that its
-        client linked to since: it would take the shared values, and keep
-        them as the client's own.
+        client linked to since, or of a substate of it: it would take the
+        shared values, and keep them as the client's own.
 
         Args:
             live: The instance of this state in the locked tree.
 
         Returns:
-            Whether live is linked to no token, or to the one this instance is.
+            Whether live is linked to no token, or to the one this instance
+            is, through itself or the shared state it is a substate of.
         """
-        return not live._linked_to or live._linked_to == self._linked_to
+        return not (token := live._linked_token()) or token == self._linked_token()
+
+    def _linked_token(self) -> str:
+        """Get the token this state, or the nearest shared state it is a substate of, is linked to.
+
+        Returns:
+            The token, or an empty string if none is linked.
+        """
+        state = self
+        while not state._linked_to and isinstance(
+            parent := state.parent_state, SharedState
+        ):
+            state = parent
+        return state._linked_to
 
     @_override_base_method
     def _init_bookkeeping(self, parent_state: BaseState | None = None) -> None:

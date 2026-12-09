@@ -37,9 +37,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The task taking, holding or releasing a state lock through `modify_state`. A
-# task it starts meanwhile, like one resolving a computed var of the delta,
-# inherits it.
+# The task taking or releasing a state lock through `modify_state`. A task it
+# starts meanwhile, like one resolving a computed var of the delta, inherits it.
 _locking_task: contextvars.ContextVar[asyncio.Task | None] = contextvars.ContextVar(
     "_locking_task", default=None
 )
@@ -186,8 +185,9 @@ class StateLocks:
     def taking_part(self) -> bool:
         """Whether the running task takes, holds or releases a lock through this context.
 
-        A task started meanwhile by one that does, like one resolving a
-        computed var of the delta, takes part in it too.
+        A task started by one while it takes or releases the lock, like one
+        resolving a computed var of the delta, takes part in it too. A task
+        started while the lock is held does not.
 
         Returns:
             True if the running task or the task that started it is locking.
@@ -389,9 +389,13 @@ class EventContext(BaseContext):
                 previous_owner = tree_lock.owner
                 tree_lock.owner = self
                 previous = locks.hold(token.ident, root, task)
+                # Only while the lock is taken and released: a task started
+                # by the body does not take part in it.
+                _locking_task.set(previous_locking_task)
                 try:
                     yield root
                 finally:
+                    _locking_task.set(task)
                     try:
                         if self.inline_tasks and token.ident == self.token:
                             await self._finish_inline_tasks()
