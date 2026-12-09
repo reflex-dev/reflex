@@ -47,11 +47,18 @@ describe("FeedbackLauncher", () => {
     unmount();
   });
 
-  test("adds the button where a tab can be recorded", () => {
+  test("adds the button where a tab can be recorded", async () => {
+    /** @type {(error: Error) => void} */
+    let dismiss = () => {};
     vi.stubGlobal("MediaRecorder", class {});
     vi.stubGlobal("navigator", {
       ...navigator,
-      mediaDevices: { getDisplayMedia: () => new Promise(() => {}) },
+      mediaDevices: {
+        getDisplayMedia: () =>
+          new Promise((_, reject) => {
+            dismiss = reject;
+          }),
+      },
     });
     const { container, unmount } = mount();
     const button = container.querySelector("button");
@@ -61,6 +68,9 @@ describe("FeedbackLauncher", () => {
     // The button hides while the browser asks which tab to record.
     act(() => button.click());
     expect(container.innerHTML).toBe("<main>the app</main>");
+    // And comes back when the user dismisses the prompt.
+    await act(async () => dismiss(new DOMException("", "NotAllowedError")));
+    expect(container.innerHTML).toBe(`<main>the app</main>${button.outerHTML}`);
     unmount();
   });
 });

@@ -967,8 +967,9 @@ class EnvironmentVariables:
     # Extra plugins to append to the config's plugins list.
     REFLEX_EXTRA_PLUGINS: EnvVar[list[type[Plugin]]] = env_var([])
 
-    # The function the FeedbackPlugin hands submissions to when it is not given
-    # one, as an import path such as "my_app.feedback.store_feedback".
+    # The background event handler the FeedbackPlugin dispatches submissions to
+    # when it is not given one, as an import path such as
+    # "my_app.state.FeedbackState.receive".
     REFLEX_FEEDBACK_HANDLER: EnvVar[str | None] = env_var(None)
 
     # Referrer identifier appended (urlencoded) to the "Built with Reflex"

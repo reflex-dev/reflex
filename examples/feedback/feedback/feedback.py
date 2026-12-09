@@ -1,7 +1,7 @@
 """Example app for the feedback plugin: a page to leave feedback on and a page to review it."""
 
 import asyncio
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 
 import reflex as rx
 
@@ -25,32 +25,28 @@ class ReviewState(rx.State):
     submissions: rx.Field[list[store.Submission]] = rx.field(default_factory=list)
 
     @rx.event
-    def load(self):
+    async def load(self):
         """Read the submissions from disk."""
-        self.submissions = store.list_submissions()
+        self.submissions = await asyncio.to_thread(store.list_submissions)
 
+    @rx.event(background=True)
+    async def receive_feedback(
+        self,
+        metadata: rx.plugins.feedback.FeedbackMetadata,
+        artifacts: Sequence[rx.plugins.feedback.FeedbackArtifact],
+    ):
+        """Store a submission, and list it on the sender's review page.
 
-async def receive_feedback(
-    metadata: rx.plugins.feedback.FeedbackMetadata,
-    artifacts: Sequence[rx.plugins.feedback.FeedbackArtifact],
-    cookies: Mapping[str, str],
-    *,
-    state: rx.State,
-) -> None:
-    """Store a submission, and list it on the sender's review page.
+        The plugin dispatches each submission here, named in ``rxconfig.py``,
+        as an event of the tab that sent it.
 
-    The plugin calls this, named in ``rxconfig.py``, with each submission.
-
-    Args:
-        metadata: The submission.
-        artifacts: The video and the comments' frames.
-        cookies: The upload request's cookies, unused: the example has no sign-in.
-        state: The state of the tab that sent it, read-only until entered.
-    """
-    submission = await asyncio.to_thread(store.save, metadata, artifacts)
-    review = await state.get_state(ReviewState)
-    async with state:
-        review.submissions = [submission, *review.submissions]
+        Args:
+            metadata: The submission.
+            artifacts: The video and the comments' frames.
+        """
+        submission = await asyncio.to_thread(store.save, metadata, artifacts)
+        async with self:
+            self.submissions = [submission, *self.submissions]
 
 
 def navbar() -> rx.Component:

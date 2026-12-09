@@ -22,12 +22,15 @@ import { createElement, Fragment, useSyncExternalStore } from "react";
  * @typedef {object} Comment
  * @property {number} id
  * @property {HTMLElement} anchor The page element the box moves with.
+ * @property {string} url The page the comment was made on.
+ * @property {string} selector Finds the anchor again, when the page replaced it.
  * @property {{x: number, y: number}} offset Box position relative to the anchor's top left.
  * @property {{width: number, height: number}} size
  * @property {Record<string, unknown>} record What is reported about the comment.
  * @property {HTMLElement} el
  * @property {HTMLTextAreaElement} input
  * @property {string} placed The transform last written, to skip identical writes.
+ * @property {boolean} above Whether the note is shown above the box.
  * @property {Frame | null} frame The latest frame captured for the comment.
  * @property {string | null} capturedText The text when the frame was captured.
  * @property {Promise<void>} capturing Settles once the latest capture is encoded.
@@ -44,6 +47,8 @@ import { createElement, Fragment, useSyncExternalStore } from "react";
  * @property {MediaStream | null} mic
  * @property {boolean} micUsed Whether the microphone was ever recorded.
  * @property {string} micProblem Why the microphone is off, when it is.
+ * @property {Promise<void> | null} micRequest The request for the microphone,
+ *   while the browser asks for it.
  * @property {AudioContext} audioContext
  * @property {MediaStreamAudioDestinationNode} mix Every audio source, mixed into
  *   the recording's one audio track.
@@ -320,6 +325,23 @@ async function createSession() {
     }
     return null;
   }
+  try {
+    return startRecording(display, config);
+  } catch (err) {
+    console.error("Feedback recording could not start:", err);
+    for (const track of display.getTracks()) track.stop();
+    showNotice(`Recording could not start: ${err}`);
+    return null;
+  }
+}
+
+/**
+ * Start recording a captured tab, with the toolbar to comment and stop.
+ * @param {MediaStream} display The captured tab.
+ * @param {typeof env.FEEDBACK} config
+ * @returns {Session}
+ */
+function startRecording(display, config) {
   // Every audio source goes through one mix, so the recording has a single
   // audio track from the start and the microphone can join or mute later.
   const audioContext = new AudioContext();
@@ -355,6 +377,7 @@ async function createSession() {
     mic: null,
     micUsed: false,
     micProblem: "",
+    micRequest: null,
     audioContext,
     mix,
     tabAudio: display.getAudioTracks().length > 0,
@@ -382,7 +405,11 @@ async function createSession() {
   s.ui.mic.hidden = !config.microphone;
   s.ui.mic.addEventListener("click", () => void toggleMic(s));
   renderMic(s);
-  if (config.microphone) await enableMic(s);
+  // Starting the mix may need the user's gesture, which started the recording.
+  void audioContext.resume();
+  // Not awaited: the toolbar works while the browser asks for the microphone,
+  // which joins the mix once allowed.
+  if (config.microphone) void enableMic(s);
   // A timer rather than the frame loop, which pauses while the tab is hidden.
   s.limitTimer = window.setTimeout(() => void stopFeedback(), s.limitMs);
   // The browser's own "Stop sharing" button ends the track.
@@ -395,10 +422,22 @@ async function createSession() {
 }
 
 /**
+ * Ask for the microphone and add it to the recording's audio, once at a time.
+ * @param {Session} s
+ * @returns {Promise<void>}
+ */
+function enableMic(s) {
+  s.micRequest ??= requestMic(s).finally(() => {
+    s.micRequest = null;
+  });
+  return s.micRequest;
+}
+
+/**
  * Ask for the microphone and add it to the recording's audio.
  * @param {Session} s
  */
-async function enableMic(s) {
+async function requestMic(s) {
   try {
     const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
     if (s.stopping) {
@@ -583,7 +622,7 @@ function noteNavigation(s) {
  */
 function placeAll(comments) {
   const rects = comments.map((comment) =>
-    comment.anchor.isConnected ? comment.anchor.getBoundingClientRect() : null,
+    anchored(comment) ? comment.anchor.getBoundingClientRect() : null,
   );
   const viewportHeight = window.innerHeight;
   comments.forEach((comment, i) => {
@@ -593,14 +632,31 @@ function placeAll(comments) {
     const x = rect.left + comment.offset.x;
     const y = rect.top + comment.offset.y;
     const placed = `translate(${x}px, ${y}px)`;
-    if (placed === comment.placed) return;
-    comment.placed = placed;
-    comment.el.style.transform = placed;
-    comment.el.classList.toggle(
-      "rxfb-above",
-      y + comment.size.height + NOTE_HEIGHT > viewportHeight,
-    );
+    if (placed !== comment.placed) {
+      comment.placed = placed;
+      comment.el.style.transform = placed;
+    }
+    const above = y + comment.size.height + NOTE_HEIGHT > viewportHeight;
+    if (above !== comment.above) {
+      comment.above = above;
+      comment.el.classList.toggle("rxfb-above", above);
+    }
   });
+}
+
+/**
+ * Whether a comment's anchor is in the page, finding it again by its selector
+ * when the user is back on the comment's page after the page replaced it.
+ * @param {Comment} comment
+ * @returns {boolean}
+ */
+function anchored(comment) {
+  if (comment.anchor.isConnected) return true;
+  if (location.href !== comment.url) return false;
+  const found = document.querySelector(comment.selector);
+  if (!(found instanceof HTMLElement)) return false;
+  comment.anchor = found;
+  return true;
 }
 
 /**
@@ -697,20 +753,25 @@ function addComment(s, rect) {
   remove.type = "button";
   remove.textContent = "×";
   remove.title = "Remove comment";
+  remove.setAttribute("aria-label", `Remove comment ${id}`);
   note.append(input, remove);
   el.append(badge, note);
   s.ui.layer.append(el);
 
+  const url = location.href;
+  const selector = cssPath(anchor);
   /** @type {Comment} */
   const comment = {
     id,
     anchor,
+    url,
+    selector,
     offset: { x: rect.left - anchorRect.left, y: rect.top - anchorRect.top },
     size: { width: rect.width, height: rect.height },
     record: {
       id,
       time_ms: elapsed(s),
-      url: location.href,
+      url,
       rect: {
         x: Math.round(rect.left + window.scrollX),
         y: Math.round(rect.top + window.scrollY),
@@ -719,7 +780,7 @@ function addComment(s, rect) {
       },
       viewport: { width: window.innerWidth, height: window.innerHeight },
       anchor: {
-        selector: cssPath(anchor),
+        selector,
         x: Math.round(rect.left - anchorRect.left),
         y: Math.round(rect.top - anchorRect.top),
       },
@@ -727,6 +788,7 @@ function addComment(s, rect) {
     el,
     input,
     placed: "",
+    above: false,
     frame: null,
     capturedText: null,
     capturing: Promise.resolve(),
@@ -945,7 +1007,7 @@ function describe(s, blob) {
 async function submit(s, blob, metadata) {
   setStatus(s, "Uploading…", []);
   try {
-    await send(s, blob, JSON.stringify(metadata));
+    await send(s, blob, metadata);
   } catch (err) {
     console.error("Feedback upload failed:", err);
     setStatus(s, "Upload failed.", [
@@ -960,31 +1022,16 @@ async function submit(s, blob, metadata) {
 }
 
 /**
- * POST the metadata, which the backend answers with a URL signed for this
- * session, then POST the metadata, the video and the frames there in one form.
+ * POST the metadata, the video and the frames to the backend in one form,
+ * with the session cookie and the tab's client token.
  * @param {Session} s
  * @param {Blob} blob The video.
- * @param {string} metadata The metadata as JSON: the upload must repeat the
- *   bytes that were signed.
+ * @param {ReturnType<typeof describe>} metadata
  */
 async function send(s, blob, metadata) {
   await waitForSession();
-  const endpoint = getBackendURL(env.FEEDBACK.endpoint);
-  const response = await fetch(endpoint, {
-    method: "POST",
-    credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      "Reflex-Client-Token": getToken(),
-    },
-    body: metadata,
-  });
-  if (!response.ok) {
-    throw new Error(`Feedback endpoint answered ${response.status}`);
-  }
-  const { upload_url } = await response.json();
   const form = new FormData();
-  form.append("metadata", metadata);
+  form.append("metadata", JSON.stringify(metadata));
   form.append("video", blob, `video.${extension(blob)}`);
   for (const comment of s.comments) {
     if (!comment.frame) continue;
@@ -995,13 +1042,16 @@ async function send(s, blob, metadata) {
       `comment-${comment.id}.${FRAME_EXTENSIONS[image.type]}`,
     );
   }
-  const uploaded = await fetch(new URL(upload_url, endpoint), {
+  const response = await fetch(getBackendURL(env.FEEDBACK.endpoint), {
     method: "POST",
+    // Partitioned and cross-site session cookies included.
     credentials: "include",
+    headers: { "Reflex-Client-Token": getToken() },
     body: form,
   });
-  if (!uploaded.ok)
-    throw new Error(`Feedback upload answered ${uploaded.status}`);
+  if (!response.ok) {
+    throw new Error(`Feedback endpoint answered ${response.status}`);
+  }
 }
 
 /**

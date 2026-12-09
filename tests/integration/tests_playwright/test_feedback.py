@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Generator
-from typing import Any
+from datetime import UTC, datetime
 
 import pytest
 from playwright.sync_api import Page, Playwright, expect
@@ -21,8 +22,15 @@ CAPTURE_ARGS = [
 
 
 def FeedbackApp():
+    from collections.abc import Sequence
+
     import reflex as rx
     from reflex.utils.exceptions import ImmutableStateError
+
+    # What the handler received: the metadata, each file's name, bytes and
+    # type, the tab's client token, the user's name, and whether the state was
+    # read-only.
+    received: list[tuple] = []
 
     class UserState(rx.State):
         name: str = ""
@@ -32,30 +40,27 @@ def FeedbackApp():
         def sign_in(self):
             self.name = "Ada"
 
-    # What the handler received: the metadata, each file's name, bytes and
-    # type, the cookies, the user's name from the state, and whether the state
-    # was read-only.
-    received: list[
-        tuple[Any, list[tuple[str, bytes, str]], dict[str, str], str, bool]
-    ] = []
-
-    async def receive(metadata, artifacts, cookies, *, state):
-        user = await state.get_state(UserState)
-        try:
-            user.submissions = -1
-        except ImmutableStateError:
-            read_only = True
-        else:
-            read_only = False
-        received.append((
-            metadata,
-            [(a.filename, a.file.read(), a.content_type) for a in artifacts],
-            dict(cookies),
-            user.name,
-            read_only,
-        ))
-        async with state:
-            user.submissions += 1
+        @rx.event(background=True)
+        async def receive_feedback(
+            self,
+            metadata: rx.plugins.feedback.FeedbackMetadata,
+            artifacts: Sequence[rx.plugins.feedback.FeedbackArtifact],
+        ):
+            try:
+                self.submissions = -1
+            except ImmutableStateError:
+                read_only = True
+            else:
+                read_only = False
+            received.append((
+                metadata,
+                [(a.filename, a.file.read(), a.content_type) for a in artifacts],
+                self.router.session.client_token,
+                self.name,
+                read_only,
+            ))
+            async with self:
+                self.submissions += 1
 
     def index():
         return rx.el.main(
@@ -64,6 +69,7 @@ def FeedbackApp():
             rx.el.button("Sign in", on_click=UserState.sign_in),
             rx.el.p(UserState.name, id="name"),
             rx.el.p(UserState.submissions, id="submissions"),
+            rx.el.p(UserState.router.session.client_token, id="client-token"),
             rx.el.div(
                 "A card to comment on",
                 id="card",
@@ -74,30 +80,15 @@ def FeedbackApp():
     def other():
         return rx.el.p("The other page", id="other")
 
-    def add_sign_in_route(api):
-        from starlette.responses import Response
-
-        # Sets an id token the way an auth plugin would: a partitioned cookie,
-        # which the browser sends cross-site to the backend that set it.
-        def set_id_token(request):
-            return Response(
-                headers={
-                    "Set-Cookie": "id_token=the-id-token; Path=/; HttpOnly; "
-                    "Secure; SameSite=None; Partitioned"
-                }
-            )
-
-        api.add_route("/set-id-token", set_id_token)
-        return api
-
-    app = rx.App(api_transformer=add_sign_in_route)
+    app = rx.App()
     app.add_page(index)
     app.add_page(other)
 
     # Set after rx.App(), which reloads the config from rxconfig.py.
-    rx.config.get_config().plugins = [
+    config = rx.config.get_config()
+    config.plugins = [
         rx.plugins.RadixThemesPlugin(),
-        rx.plugins.FeedbackPlugin(on_feedback_received=receive),
+        rx.plugins.FeedbackPlugin(on_feedback_received=UserState.receive_feedback),
     ]
 
 
@@ -141,10 +132,10 @@ def capture_page(
 
 
 def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page):
-    """A recording with a comment, across a navigation, reaches the handler.
+    """A recording with a comment, across a navigation, reaches the event handler.
 
-    The handler gets the sender's state read-only, and updates their page by
-    entering it.
+    The background handler runs in the sender's state, read-only, and updates
+    their page by entering it.
 
     Args:
         feedback_app: The running app.
@@ -159,19 +150,16 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
     # would a deploy_url on another site.
     rx.config.get_config().deploy_url = frontend_url
     page.goto(frontend_url)
+    client_token = page.locator("#client-token")
+    expect(client_token).not_to_have_text("")
+    # The session is a partitioned cookie of the backend's site, which the
+    # browser sends with the upload because it asks for credentials.
     api_url = rx.config.get_config().api_url
-    assert (
-        page.evaluate(
-            "url => fetch(url, {credentials: 'include'}).then(r => r.status)",
-            f"{api_url}/set-id-token",
-        )
-        == 200
-    )
     assert [
-        (c.get("name"), c.get("httpOnly"), c.get("partitionKey"))
+        (c.get("httpOnly"), c.get("partitionKey"))
         for c in page.context.cookies(api_url)
-        if c.get("name") == "id_token"
-    ] == [("id_token", True, "http://localhost")]
+        if c.get("name", "").startswith("__Host-reflex_session_")
+    ] == [(True, "http://localhost")]
 
     launcher = page.get_by_role("button", name="Feedback")
     launcher.click()
@@ -223,8 +211,8 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
 
     # The upload, and so the handler, finished before the browser said thanks.
     assert len(received) == 1
-    metadata, artifacts, cookies, name, read_only = received[0]
-    assert (name, read_only) == ("Ada", True)
+    metadata, artifacts, token, name, read_only = received[0]
+    assert (token, name, read_only) == (client_token.inner_text(), "Ada", True)
     (video_name, video, video_type), (frame_name, frame, frame_type) = artifacts
     # A WebM (EBML) video, and a WebP image.
     assert (video_name, video_type, video[:4]) == (
@@ -238,12 +226,14 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
         b"RIFF",
         b"WEBP",
     )
-    # The partitioned HttpOnly cookie reaches the handler, as an auth plugin's
-    # id token would.
-    assert cookies == {"id_token": "the-id-token"}
-
     # Ids, times and sizes vary between runs: they are taken from what was
-    # received, and checked against each other.
+    # received, and checked for their form or against each other.
+    assert re.fullmatch(r"[0-9a-f]{32}", metadata["id"])
+    assert (
+        datetime.fromisoformat(metadata["received_at"]).tzinfo
+        == datetime.fromisoformat(metadata["started_at"]).tzinfo
+        == UTC
+    )
     base = frontend_url.rstrip("/")
     comment = metadata["comments"][0]
     frame_record = comment["frame"]
@@ -258,8 +248,6 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
     assert metadata == {
         "id": metadata["id"],
         "received_at": metadata["received_at"],
-        "session_id": metadata["session_id"],
-        "client_token": metadata["client_token"],
         "started_at": metadata["started_at"],
         "duration_ms": metadata["duration_ms"],
         "page": {

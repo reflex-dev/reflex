@@ -22,30 +22,31 @@ video, so a timeline of the comments can be built without extracting frames
 from the video.
 
 ```bash
-cd examples/feedback
-uv run reflex run
+uv run --directory examples/feedback --project ../.. reflex run
 ```
 
 Open the app, press **Feedback** and pick this tab. Submissions appear on the
 `/submissions` page. The count on the **Submissions** link goes up as soon as
 the tab's feedback is stored.
 
-The example needs the unreleased `FeedbackPlugin`, so run it from this
-repository's checkout.
+The example needs the unreleased `FeedbackPlugin`, so the command runs it with
+this repository's checkout of Reflex.
 
 ## How the example uses the plugin
 
-`rxconfig.py` enables the plugin and names the function that receives each
-submission:
+`rxconfig.py` enables the plugin and names the background event handler that
+receives each submission:
 
 ```python
-rx.plugins.FeedbackPlugin(on_feedback_received="feedback.feedback.receive_feedback")
+rx.plugins.FeedbackPlugin(
+    on_feedback_received="feedback.feedback.ReviewState.receive_feedback"
+)
 ```
 
-`receive_feedback` in `feedback/feedback.py` saves the metadata, the video and
-the frames in a folder under the upload directory (`feedback/store.py`). Then it
-adds the submission to the `state` of the tab that sent it, which the plugin
-passes in, so that tab's list updates right away.
+`ReviewState.receive_feedback` in `feedback/feedback.py` saves the metadata,
+the video and the frames in a folder under the upload directory
+(`feedback/store.py`). It runs in the state of the tab that sent the feedback,
+so it then adds the submission to that tab's list, which updates right away.
 
 The plugin's documentation covers the metadata, the artifacts, the options and
 how the backend checks the sender's session: see

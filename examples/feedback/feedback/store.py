@@ -2,6 +2,7 @@
 
 import dataclasses
 import json
+import logging
 import shutil
 from collections.abc import Sequence
 from pathlib import Path
@@ -9,6 +10,8 @@ from pathlib import Path
 import reflex as rx
 
 METADATA_FILE = "metadata.json"
+
+logger = logging.getLogger(__name__)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -60,12 +63,15 @@ def save(
         The submission as the review page shows it.
     """
     folder = submissions_dir() / metadata["id"]
+    # Built first: the browser reports most fields, and one it left out stops
+    # the submission before anything is written.
+    submission = _submission(folder, metadata)
     folder.mkdir(parents=True)
     for artifact in artifacts:
         with (folder / artifact.filename).open("wb") as file:
             shutil.copyfileobj(artifact.file, file)
     (folder / METADATA_FILE).write_text(json.dumps(metadata, indent=2))
-    return _submission(folder, metadata)
+    return submission
 
 
 def _upload_path(folder: Path, filename: str) -> str:
@@ -135,8 +141,10 @@ def list_submissions() -> list[Submission]:
     Returns:
         The submissions.
     """
-    submissions = [
-        _submission(path.parent, json.loads(path.read_text()))
-        for path in submissions_dir().glob(f"*/{METADATA_FILE}")
-    ]
+    submissions = []
+    for path in submissions_dir().glob(f"*/{METADATA_FILE}"):
+        try:
+            submissions.append(_submission(path.parent, json.loads(path.read_text())))
+        except (ValueError, KeyError, TypeError):
+            logger.warning("Skipping the unreadable submission %s", path.parent.name)
     return sorted(submissions, key=lambda s: s.received_at, reverse=True)

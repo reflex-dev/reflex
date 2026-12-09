@@ -1,8 +1,8 @@
-"""Tests for the feedback plugin: its compile hooks and its backend endpoints."""
+"""Tests for the feedback plugin: its compile hooks and its backend endpoint."""
 
-import contextlib
+import asyncio
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -10,14 +10,13 @@ from typing import Any
 import pytest
 from pytest_mock import MockerFixture
 from reflex_base.config import Config
+from reflex_base.event import Event
 from reflex_base.plugins import feedback
 from reflex_base.plugins.compiler import PageContext
 from reflex_base.plugins.feedback import (
     FeedbackArtifact,
     FeedbackMetadata,
     FeedbackPlugin,
-    decode_upload_token,
-    encode_upload_token,
 )
 from reflex_base.session import SessionToken, SessionTokenManager
 from reflex_base.utils.exceptions import ConfigError
@@ -25,9 +24,10 @@ from reflex_base.utils.imports import ImportVar
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
-KEY = "k" * 32
-OLD_KEY = "o" * 32
+import reflex as rx
+
 RECEIVED_AT = datetime(2026, 12, 8, 12, 30, 15, tzinfo=UTC)
+SUBMISSION_ID = "0" * 32
 METADATA = {
     "started_at": "2026-12-08T12:29:00.000Z",
     "duration_ms": 75000,
@@ -39,7 +39,7 @@ METADATA = {
         "device_pixel_ratio": 2,
     },
     "recording": {
-        "mime_type": "video/webm;codecs=vp9,opus",
+        "mime_type": "video/webm;codecs=vp8,opus",
         "size": 5,
         "microphone": True,
         "tab_audio": False,
@@ -76,34 +76,63 @@ METADATA = {
     ],
 }
 BODY = json.dumps(METADATA)
-VIDEO = ("video.webm", b"video", "video/webm;codecs=vp9,opus")
+VIDEO = ("video.webm", b"video", "video/webm;codecs=vp8,opus")
 FRAME = ("comment-1.webp", b"webp", "image/webp")
-# What the handler got: the metadata, each artifact's name, content and type,
-# and the cookies.
-Received = tuple[FeedbackMetadata, list[tuple[str, bytes, str]], dict[str, str]]
+FILES = [("video", VIDEO), ("frame-1", FRAME)]
+
+
+class FeedbackTestState(rx.State):
+    """A state with handlers the plugin can and cannot dispatch feedback to."""
+
+    @rx.event(background=True)
+    async def receive(
+        self,
+        metadata: FeedbackMetadata,
+        artifacts: Sequence[FeedbackArtifact],
+    ):
+        """Receive a submission.
+
+        Args:
+            metadata: The submission.
+            artifacts: Its files.
+        """
+
+    @rx.event
+    async def not_background(
+        self,
+        metadata: FeedbackMetadata,
+        artifacts: Sequence[FeedbackArtifact],
+    ):
+        """Take feedback without being a background handler.
+
+        Args:
+            metadata: The submission.
+            artifacts: Its files.
+        """
+
+    @rx.event(background=True)
+    async def no_artifacts(self, metadata: FeedbackMetadata):
+        """Take only the metadata.
+
+        Args:
+            metadata: The submission.
+        """
+
+
+# The import path naming the handler.
+HANDLER_PATH = f"{__name__}.FeedbackTestState.receive"
+# The name of the handler's events.
+EVENT_NAME = f"{FeedbackTestState.get_full_name()}.receive"
 
 
 @pytest.fixture(autouse=True)
-def secret_key(monkeypatch: pytest.MonkeyPatch):
-    """Sign with a fixed key ring.
+def no_handler_env(monkeypatch: pytest.MonkeyPatch):
+    """Configure no feedback handler in the environment.
 
     Args:
         monkeypatch: The pytest monkeypatch fixture.
     """
-    monkeypatch.setenv("REFLEX_SECRET_KEY", KEY)
     monkeypatch.delenv("REFLEX_FEEDBACK_HANDLER", raising=False)
-
-
-def _app(api: Starlette) -> Any:
-    """Stand in for the app the plugin adds its routes to.
-
-    Args:
-        api: The app's Starlette app.
-
-    Returns:
-        The stand-in.
-    """
-    return SimpleNamespace(_api=api, set_contexts=contextlib.nullcontext)
 
 
 def _configure(mocker: MockerFixture, **kwargs: Any) -> Config:
@@ -121,57 +150,51 @@ def _configure(mocker: MockerFixture, **kwargs: Any) -> Config:
     return config
 
 
-class _FakeRedis:
-    """Stands in for the app's redis client, for the one command the plugin sends."""
+def _app(api: Starlette, enqueue: Any = None) -> Any:
+    """Stand in for the app the plugin adds its route to.
 
-    def __init__(self):
-        """Start with no keys."""
-        self.keys: dict[str, tuple[Any, int]] = {}
+    Args:
+        api: The app's Starlette app.
+        enqueue: The event processor's enqueue.
 
-    async def set(self, name: str, value: Any, *, nx: bool, exat: int) -> bool | None:
-        """Set a key that expires at a unix time, only if it is not set.
-
-        Args:
-            name: The key.
-            value: Its value.
-            nx: Must be True: the plugin only sets missing keys.
-            exat: When the key expires.
-
-        Returns:
-            True when the key was set, None when it existed.
-        """
-        assert nx
-        if name in self.keys:
-            return None
-        self.keys[name] = (value, exat)
-        return True
+    Returns:
+        The stand-in.
+    """
+    return SimpleNamespace(_api=api, event_processor=SimpleNamespace(enqueue=enqueue))
 
 
 class _Backend:
-    """The plugin's endpoints, behind a stand-in for the session middleware."""
+    """The plugin's endpoint, behind a stand-in for the session middleware.
 
-    def __init__(
-        self,
-        mocker: MockerFixture,
-        plugin: FeedbackPlugin,
-        redis: _FakeRedis | None = None,
-    ):
-        """Register the plugin's routes on a backend.
+    The app's event processor is a stand-in too: it records each event, reading
+    the files while the endpoint keeps them open, and fails the handler when
+    told to.
+    """
+
+    def __init__(self, mocker: MockerFixture, plugin: FeedbackPlugin):
+        """Register the plugin's route on a backend.
 
         Args:
             mocker: The pytest-mock fixture.
             plugin: The plugin.
-            redis: The app's redis client, None for an app without redis.
         """
-        self.received: list[Received] = []
+        # Each enqueued event: the client token, the event name, the metadata,
+        # each artifact's name, content and type, and the session.
+        self.enqueued: list[
+            tuple[str, str, FeedbackMetadata, list[tuple[str, bytes, str]], Any]
+        ] = []
+        self.handler_error: Exception | None = None
         self.manager = SessionTokenManager("app", secrets=(b"s" * 32,))
         self.session: SessionToken | None = self.manager.create()
         self.client_token = self.manager.create_client_token(self.session)
         api = Starlette()
-        mocker.patch("reflex.utils.prerequisites.get_redis", return_value=redis)
-        plugin.post_compile(app=_app(api))
+        plugin.post_compile(app=_app(api, self.enqueue))
         frozen = mocker.patch("reflex_base.plugins.feedback.datetime")
         frozen.now.return_value = RECEIVED_AT
+        mocker.patch(
+            "reflex_base.plugins.feedback.uuid.uuid4",
+            return_value=SimpleNamespace(hex=SUBMISSION_ID),
+        )
 
         async def with_session(scope, receive, send):
             scope["reflex.session"] = self.session
@@ -179,30 +202,47 @@ class _Backend:
 
         self.client = TestClient(with_session)
 
-    async def handler(
-        self,
-        metadata: FeedbackMetadata,
-        artifacts: Sequence[FeedbackArtifact],
-        cookies: Mapping[str, str],
-    ) -> None:
-        """Record a submission, reading its files before they are deleted.
+    async def enqueue(
+        self, token: str, event: Event, *, session_token: Any
+    ) -> asyncio.Future:
+        """Record an event, as the event processor would run it.
 
         Args:
-            metadata: The submission.
-            artifacts: Its files.
-            cookies: The upload request's cookies.
+            token: The client token the event is for.
+            event: The event.
+            session_token: The session that sent it.
+
+        Returns:
+            A future of the handler, failed when ``handler_error`` is set.
         """
-        self.received.append((
-            metadata,
-            [(a.filename, a.file.read(), a.content_type) for a in artifacts],
-            dict(cookies),
+        self.enqueued.append((
+            token,
+            event.name,
+            event.payload["metadata"],
+            [
+                (a.filename, a.file.read(), a.content_type)
+                for a in event.payload["artifacts"]
+            ],
+            session_token,
         ))
+        future = asyncio.get_running_loop().create_future()
+        if self.handler_error is None:
+            future.set_result(None)
+        else:
+            future.set_exception(self.handler_error)
+        return future
 
-    def request_upload(self, body: str = BODY, client_token: str | None = None):
-        """Ask for an upload URL.
+    def send(
+        self,
+        files: list[tuple[str, tuple[str, bytes, str]]] = FILES,
+        metadata: str = BODY,
+        client_token: str | None = None,
+    ):
+        """Send a submission.
 
         Args:
-            body: The metadata.
+            files: The form's files.
+            metadata: The metadata field.
             client_token: The client token sent, the session's by default.
 
         Returns:
@@ -210,47 +250,19 @@ class _Backend:
         """
         return self.client.post(
             "/_reflex/feedback",
-            content=body,
+            data={"metadata": metadata},
+            files=files,
             headers={
-                "Content-Type": "application/json",
                 "Reflex-Client-Token": self.client_token
                 if client_token is None
-                else client_token,
+                else client_token
             },
         )
-
-    def upload(
-        self,
-        url: str,
-        files: list[tuple[str, tuple[str, bytes, str]]],
-        metadata: str = BODY,
-    ):
-        """Send a submission's files.
-
-        Args:
-            url: The upload URL.
-            files: The form's files.
-            metadata: The metadata field.
-
-        Returns:
-            The response.
-        """
-        return self.client.post(url, data={"metadata": metadata}, files=files)
-
-    def upload_url(self) -> str:
-        """Get an upload URL for the standard metadata.
-
-        Returns:
-            The URL.
-        """
-        response = self.request_upload()
-        assert response.status_code == 200
-        return response.json()["upload_url"]
 
 
 @pytest.fixture
 def backend(mocker: MockerFixture) -> _Backend:
-    """A backend with the plugin's endpoints.
+    """A backend with the plugin's endpoint.
 
     Args:
         mocker: The pytest-mock fixture.
@@ -259,88 +271,51 @@ def backend(mocker: MockerFixture) -> _Backend:
         The backend.
     """
     _configure(mocker)
-    plugin = FeedbackPlugin(on_feedback_received=lambda *args: backend.handler(*args))
-    backend = _Backend(mocker, plugin)
-    return backend
+    return _Backend(
+        mocker, FeedbackPlugin(on_feedback_received=FeedbackTestState.receive)
+    )
 
 
-def test_upload_token_round_trip_and_rotation(monkeypatch: pytest.MonkeyPatch):
-    """Tokens verify under any key of the ring, and not once tampered with or expired."""
-    claims = {"sub": "a", "exp": 4102444800}
-    token = encode_upload_token(claims)
-    assert decode_upload_token(token) == claims
-    body, _, signature = token.partition(".")
-    assert decode_upload_token(f"{body}x.{signature}") is None
-    assert decode_upload_token(f"{body}.{signature[:-2]}") is None
-    assert decode_upload_token("") is None
-    assert decode_upload_token(encode_upload_token({"exp": 1})) is None
-
-    # A token signed before a key rotation still verifies; one signed by a
-    # retired key does not.
-    monkeypatch.setenv("REFLEX_SECRET_KEY", f"{OLD_KEY},{KEY}")
-    assert decode_upload_token(token) == claims
-    monkeypatch.setenv("REFLEX_SECRET_KEY", OLD_KEY)
-    assert decode_upload_token(token) is None
-
-
-def test_submission_reaches_handler(backend: _Backend):
-    """A session's metadata, files and cookies reach the handler with the backend's fields."""
-    backend.client.cookies.set("id_token", "the-id-token")
-    response = backend.request_upload()
+def test_submission_dispatched_to_handler(backend: _Backend):
+    """A session's submission is dispatched to the handler as an event of its tab."""
+    response = backend.send()
     assert response.status_code == 200
-    assert response.headers["cache-control"] == "no-store"
-    url = response.json()["upload_url"]
-    assert url.startswith("/_reflex/feedback/upload?token=")
-
-    uploaded = backend.upload(url, [("video", VIDEO), ("frame-1", FRAME)])
-    assert uploaded.status_code == 200
-    submission_id = uploaded.json()["id"]
-    claims = decode_upload_token(url.partition("token=")[2])
-    assert claims is not None
+    assert response.json() == {"id": SUBMISSION_ID}
 
     expected = json.loads(BODY)
     expected["recording"]["filename"] = "video.webm"
     expected["comments"][0]["frame"]["filename"] = "comment-1.webp"
-    expected.update(
-        id=submission_id,
-        received_at="2026-12-08T12:30:15+00:00",
-        session_id=backend.session.id if backend.session else None,
-        client_token=backend.client_token,
-    )
-    assert backend.received == [
+    expected.update(id=SUBMISSION_ID, received_at="2026-12-08T12:30:15+00:00")
+    assert backend.enqueued == [
         (
+            backend.client_token,
+            EVENT_NAME,
             expected,
             [
                 ("video.webm", b"video", "video/webm"),
                 ("comment-1.webp", b"webp", "image/webp"),
             ],
-            {"id_token": "the-id-token"},
+            backend.session,
         )
     ]
-    assert claims == {
-        "sub": submission_id,
-        "sid": expected["session_id"],
-        "tok": backend.client_token,
-        "mh": claims["mh"],
-        "exp": claims["exp"],
-    }
 
 
 @pytest.mark.parametrize(
     ("has_session", "client_token"),
     [(False, None), (True, ""), (True, "0" * 32 + "." + "0" * 32)],
 )
-def test_upload_url_requires_session_owning_token(
+def test_submission_requires_session_owning_token(
     backend: _Backend, has_session: bool, client_token: str | None
 ):
-    """Without a session that owns the client token, no upload URL is handed out."""
+    """Without a session that owns the client token, nothing is dispatched."""
     if not has_session:
         backend.session = None
-    response = backend.request_upload(client_token=client_token)
+    response = backend.send(client_token=client_token)
     assert response.status_code == 403
     assert response.json() == {
         "detail": "Sending feedback requires a session of this app."
     }
+    assert backend.enqueued == []
 
 
 @pytest.mark.parametrize(
@@ -356,106 +331,30 @@ def test_upload_url_requires_session_owning_token(
         json.dumps({**METADATA, "comments": [{"id": 1, "frame": "x"}]}),
     ],
 )
-def test_upload_url_rejects_malformed_metadata(backend: _Backend, body: str):
-    """Metadata without the shape the upload relies on is refused."""
-    response = backend.request_upload(body)
+def test_submission_rejects_malformed_metadata(backend: _Backend, body: str):
+    """Metadata without the shape the backend relies on is refused."""
+    response = backend.send(metadata=body)
     assert response.status_code == 400
     assert response.json() == {"detail": "The feedback metadata is malformed."}
-
-
-def test_upload_url_rejects_large_metadata(backend: _Backend):
-    """Metadata larger than the limit is refused before it is parsed."""
-    response = backend.request_upload(" " * (feedback.MAX_METADATA_SIZE + 1))
-    assert response.status_code == 413
-    assert response.json() == {"detail": "The feedback metadata is too large."}
-
-
-def test_upload_rejects_other_session(backend: _Backend):
-    """An upload URL works only for the session it was signed for."""
-    url = backend.upload_url()
-    backend.session = backend.manager.create()
-    response = backend.upload(url, [("video", VIDEO), ("frame-1", FRAME)])
-    assert response.status_code == 403
-    assert response.json() == {"detail": "The upload URL is invalid or expired."}
-    assert backend.received == []
-
-
-def test_upload_url_works_once(backend: _Backend):
-    """A used upload URL is refused, even when the first upload failed."""
-    url = backend.upload_url()
-    assert backend.upload(url, [("video", VIDEO)]).status_code == 400
-    response = backend.upload(url, [("video", VIDEO), ("frame-1", FRAME)])
-    assert response.status_code == 403
-    assert response.json() == {"detail": "The upload URL was already used."}
-    assert backend.received == []
-
-
-def test_used_upload_urls_shared_through_redis(mocker: MockerFixture):
-    """With redis, a used upload URL is marked there until it expires, for every worker."""
-    _configure(mocker)
-    redis = _FakeRedis()
-    plugin = FeedbackPlugin(on_feedback_received=lambda *args: backend.handler(*args))
-    backend = _Backend(mocker, plugin, redis)
-    url = backend.upload_url()
-    files = [("video", VIDEO), ("frame-1", FRAME)]
-    assert backend.upload(url, files).status_code == 200
-    response = backend.upload(url, files)
-    assert response.status_code == 403
-    assert response.json() == {"detail": "The upload URL was already used."}
-    claims = decode_upload_token(url.partition("token=")[2])
-    assert claims is not None
-    assert redis.keys == {f"reflex:feedback-upload:{claims['sub']}": (1, claims["exp"])}
-    assert len(backend.received) == 1
-
-
-async def test_used_upload_urls_forgotten_once_expired(mocker: MockerFixture):
-    """Without redis, the process forgets a used URL once it has expired."""
-    spent = feedback._SpentUploads(None)
-    clock = mocker.patch("reflex_base.plugins.feedback.time.time", return_value=100)
-    assert await spent.spend("a", 110)
-    assert await spent.spend("b", 120)
-    assert not await spent.spend("a", 110)
-    clock.return_value = 110
-    assert await spent.spend("c", 130)
-    assert spent._spent == {"b", "c"}
-    assert spent._expiries == [(120, "b"), (130, "c")]
-
-
-def test_upload_rejects_expired_url(backend: _Backend, mocker: MockerFixture):
-    """An upload URL stops working once it expires."""
-    url = backend.upload_url()
-    mocker.patch("reflex_base.plugins.feedback.time.time", return_value=4102444800)
-    response = backend.upload(url, [("video", VIDEO), ("frame-1", FRAME)])
-    assert response.status_code == 403
-    assert response.json() == {"detail": "The upload URL is invalid or expired."}
-
-
-def test_upload_rejects_changed_metadata(backend: _Backend):
-    """The upload must carry the metadata the URL was signed for."""
-    url = backend.upload_url()
-    changed = json.dumps({**METADATA, "comments": []})
-    response = backend.upload(url, [("video", VIDEO)], metadata=changed)
-    assert response.status_code == 400
-    assert response.json() == {
-        "detail": "The metadata differs from the metadata signed."
-    }
+    assert backend.enqueued == []
 
 
 @pytest.mark.parametrize(
     "files",
     [
         [("video", VIDEO)],
-        [("video", VIDEO), ("frame-1", FRAME), ("frame-2", FRAME)],
-        [("video", VIDEO), ("video", VIDEO), ("frame-1", FRAME)],
+        [*FILES, ("frame-2", FRAME)],
+        [*FILES, ("video", VIDEO)],
     ],
 )
-def test_upload_requires_declared_files(
+def test_submission_requires_declared_files(
     backend: _Backend, files: list[tuple[str, tuple[str, bytes, str]]]
 ):
-    """The upload holds the video and exactly the frames the metadata declares."""
-    response = backend.upload(backend.upload_url(), files)
+    """The submission holds the video and exactly the frames the metadata declares."""
+    response = backend.send(files)
     assert response.status_code == 400
     assert response.json() == {"detail": "Expected the files ['frame-1', 'video']."}
+    assert backend.enqueued == []
 
 
 @pytest.mark.parametrize(
@@ -471,97 +370,50 @@ def test_upload_requires_declared_files(
         ),
     ],
 )
-def test_upload_rejects_unexpected_types(
+def test_submission_rejects_unexpected_types(
     backend: _Backend, files: list[tuple[str, tuple[str, bytes, str]]], detail: str
 ):
     """The video and frames must be of the types the browser records."""
-    response = backend.upload(backend.upload_url(), files)
+    response = backend.send(files)
     assert response.status_code == 415
     assert response.json() == {"detail": detail}
+    assert backend.enqueued == []
 
 
-def test_upload_rejects_large_upload(mocker: MockerFixture):
-    """An upload larger than max_upload_size is refused."""
+def test_submission_rejects_large_upload(mocker: MockerFixture):
+    """A submission larger than max_upload_size is refused before it is read."""
     _configure(mocker)
-    plugin = FeedbackPlugin(
-        on_feedback_received=lambda *args: backend.handler(*args), max_upload_size=10
+    backend = _Backend(
+        mocker,
+        FeedbackPlugin(on_feedback_received=HANDLER_PATH, max_upload_size=10),
     )
-    backend = _Backend(mocker, plugin)
-    response = backend.upload(backend.upload_url(), [("video", VIDEO)])
+    response = backend.send()
     assert response.status_code == 413
     assert response.json() == {"detail": "The feedback is too large."}
+    assert backend.enqueued == []
 
 
-def test_handler_failure_is_reported(mocker: MockerFixture):
+def test_handler_failure_is_reported(backend: _Backend):
     """A failing handler answers 500, so the browser offers to retry."""
-    _configure(mocker)
-
-    async def fail(*args: Any) -> None:  # noqa: RUF029
-        raise RuntimeError
-
-    backend = _Backend(mocker, FeedbackPlugin(on_feedback_received=fail))
-    response = backend.upload(
-        backend.upload_url(), [("video", VIDEO), ("frame-1", FRAME)]
-    )
+    backend.handler_error = RuntimeError("the store is down")
+    response = backend.send()
     assert response.status_code == 500
     assert response.json() == {"detail": "The feedback could not be stored."}
-
-
-async def handler_by_path(
-    metadata: FeedbackMetadata,
-    artifacts: Sequence[FeedbackArtifact],
-    cookies: Mapping[str, str],
-) -> None:
-    """A handler named by its import path.
-
-    Args:
-        metadata: The submission.
-        artifacts: Its files.
-        cookies: The upload request's cookies.
-    """
-
-
-async def _plain(metadata, artifacts, cookies): ...
-
-
-async def _with_state(metadata, artifacts, cookies, *, state): ...
-
-
-async def _with_kwargs(metadata, artifacts, cookies, **kwargs): ...
-
-
-async def _with_positional_state(metadata, artifacts, cookies, state, /): ...
-
-
-@pytest.mark.parametrize(
-    ("handler", "accepts"),
-    [
-        (_plain, False),
-        (lambda *args: None, False),
-        (_with_state, True),
-        (_with_kwargs, True),
-        (_with_positional_state, False),
-    ],
-)
-def test_state_passed_only_to_handlers_taking_it(handler: Any, accepts: bool):
-    """Only a handler with a ``state`` keyword parameter is given the state."""
-    assert feedback._accepts_state(handler) is accepts
 
 
 def test_handler_resolved_from_path_and_environment(
     mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
 ):
-    """A handler may be an import path, given to the plugin or in the environment."""
+    """A handler may be given, or named by its import path in the plugin or the environment."""
     _configure(mocker)
-    path = f"{__name__}.handler_by_path"
-    resolve = mocker.spy(feedback, "_endpoints")
-    FeedbackPlugin(on_feedback_received=path).post_compile(app=_app(Starlette()))
-    monkeypatch.setenv("REFLEX_FEEDBACK_HANDLER", path)
-    FeedbackPlugin().post_compile(app=_app(Starlette()))
-    assert [call.args[1] for call in resolve.call_args_list] == [
-        handler_by_path,
-        handler_by_path,
-    ]
+    endpoint = mocker.spy(feedback, "_endpoint")
+    app = _app(Starlette())
+    FeedbackPlugin(on_feedback_received=FeedbackTestState.receive).post_compile(app=app)
+    FeedbackPlugin(on_feedback_received=HANDLER_PATH).post_compile(app=app)
+    monkeypatch.setenv("REFLEX_FEEDBACK_HANDLER", HANDLER_PATH)
+    FeedbackPlugin().post_compile(app=app)
+    name = EVENT_NAME
+    assert [call.args[1] for call in endpoint.call_args_list] == [name, name, name]
 
 
 @pytest.mark.parametrize(
@@ -570,24 +422,51 @@ def test_handler_resolved_from_path_and_environment(
         (
             None,
             (
-                "FeedbackPlugin needs a function to send feedback to: pass "
+                "FeedbackPlugin needs an event handler to send feedback to: pass "
                 "on_feedback_received or set REFLEX_FEEDBACK_HANDLER."
             ),
         ),
         (
-            f"{__name__}.missing",
+            f"{__name__}.Missing.receive",
             (
-                f"FeedbackPlugin could not import the feedback handler "
-                f"'{__name__}.missing': module '{__name__}' has no attribute 'missing'"
+                "FeedbackPlugin could not import the feedback handler "
+                f"'{__name__}.Missing.receive': module '{__name__}' has no "
+                "attribute 'Missing'"
             ),
         ),
         (
-            f"{__name__}.KEY",
-            f"The feedback handler '{__name__}.KEY' is not callable.",
+            "no_such_module.State.receive",
+            (
+                "FeedbackPlugin could not import the feedback handler "
+                "'no_such_module.State.receive': No module named 'no_such_module'"
+            ),
+        ),
+        (
+            f"{__name__}.SUBMISSION_ID",
+            (
+                f"The feedback handler '{__name__}.SUBMISSION_ID' must be a "
+                "background event handler of a state, defined with "
+                "@rx.event(background=True)."
+            ),
+        ),
+        (
+            f"{__name__}.FeedbackTestState.not_background",
+            (
+                f"The feedback handler '{__name__}.FeedbackTestState.not_background' "
+                "must be a background event handler of a state, defined with "
+                "@rx.event(background=True)."
+            ),
+        ),
+        (
+            f"{__name__}.FeedbackTestState.no_artifacts",
+            (
+                f"The feedback handler '{__name__}.FeedbackTestState.no_artifacts' "
+                "must take the parameters `metadata` and `artifacts`."
+            ),
         ),
     ],
 )
-def test_backend_start_fails_without_handler(
+def test_backend_start_fails_without_usable_handler(
     mocker: MockerFixture, handler: str | None, message: str
 ):
     """A backend with the plugin does not start without a usable handler."""
