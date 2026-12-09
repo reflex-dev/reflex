@@ -1,0 +1,5 @@
+extend = "../../pyproject.toml"
+
+[lint]
+# Scripts and a test directory outside any package, and a benchmark that prints.
+extend-ignore = ["INP001", "T201"]

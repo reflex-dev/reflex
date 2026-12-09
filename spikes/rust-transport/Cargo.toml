@@ -1,0 +1,8 @@
+[workspace]
+members = ["transport", "loadgen"]
+resolver = "2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

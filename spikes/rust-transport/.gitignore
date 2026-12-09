@@ -1,0 +1,6 @@
+target/
+*.so
+bench_app/.web/
+bench_app/.states/
+bench_app/reflex.lock/
+results/raw/

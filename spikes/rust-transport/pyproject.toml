@@ -1,0 +1,14 @@
+[build-system]
+requires = ["maturin>=1.8,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "reflex-rs-transport"
+version = "0.0.0"
+description = "Spike: the Reflex event socket served from Rust."
+requires-python = ">=3.12"
+
+[tool.maturin]
+manifest-path = "transport/Cargo.toml"
+module-name = "reflex_rs_transport._native"
+python-source = "python"
