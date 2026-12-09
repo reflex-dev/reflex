@@ -10,12 +10,26 @@ import statistics
 import sys
 from pathlib import Path
 
-TRANSPORTS = ("python", "uvicorn", "rust")
 LABELS = {
     "python": "python-socketio, granian",
     "uvicorn": "python-socketio, uvicorn",
     "rust": "Rust transport",
 }
+
+
+def label(variant: str) -> str:
+    """Name a variant of `bench.py` for a table.
+
+    Args:
+        variant: The variant as in the name of its result file, such as
+            `rust+json,state`.
+
+    Returns:
+        The transport, and the native parts of the Rust transport.
+    """
+    transport, _, parts = variant.partition("+")
+    name = LABELS[transport]
+    return f"{name}, native {parts.replace(',', ', ')}" if parts else name
 
 
 def load(directory: Path) -> dict[str, dict[str, list[dict]]]:
@@ -32,7 +46,16 @@ def load(directory: Path) -> dict[str, dict[str, list[dict]]]:
         transport = path.stem.split("-", 1)[1]
         for scenario, result in json.loads(path.read_text()).items():
             runs.setdefault(scenario, {}).setdefault(transport, []).append(result)
-    return runs
+    order = list(LABELS)
+    return {
+        scenario: dict(
+            sorted(
+                by_variant.items(),
+                key=lambda item: (order.index(item[0].partition("+")[0]), item[0]),
+            )
+        )
+        for scenario, by_variant in runs.items()
+    }
 
 
 def median(results: list[dict], key: str) -> float:
@@ -60,29 +83,28 @@ def main() -> None:
         if scenario.startswith("idle"):
             continue
         base = median(by_transport["python"], "events_per_s")
-        for transport in TRANSPORTS:
-            results = by_transport[transport]
+        for transport, results in by_transport.items():
             rate = median(results, "events_per_s")
             rounds = ", ".join(f"{result['events_per_s']:.0f}" for result in results)
             print(
-                f"| {scenario} | {LABELS[transport]} | {rate:,.0f} | {rate / base:.2f}x "
+                f"| {scenario} | {label(transport)} | {rate:,.0f} | {rate / base:.2f}x "
                 f"| {median(results, 'p50_us') / 1000:.2f} "
                 f"| {median(results, 'p99_us') / 1000:.2f} "
                 f"| {median(results, 'server_cpu_us_per_event'):,.0f} | {rounds} |"
             )
+    idle = {name: runs[name] for name in runs if name.startswith("idle")}
+    if not idle:
+        return
     print()
     print(
         "| Scenario | Transport | Server CPU s | Slowest connect ms "
         "| Memory growth MB | Errors |"
     )
     print("|---|---|--:|--:|--:|--:|")
-    for scenario, by_transport in runs.items():
-        if not scenario.startswith("idle"):
-            continue
-        for transport in TRANSPORTS:
-            results = by_transport[transport]
+    for scenario, by_transport in idle.items():
+        for transport, results in by_transport.items():
             print(
-                f"| {scenario} | {LABELS[transport]} "
+                f"| {scenario} | {label(transport)} "
                 f"| {median(results, 'server_cpu_total_s'):.1f} "
                 f"| {median(results, 'connect_max_ms'):.0f} "
                 f"| {median(results, 'server_rss_delta_mb'):.0f} "

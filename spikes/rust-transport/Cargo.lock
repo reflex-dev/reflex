@@ -367,8 +367,10 @@ version = "0.0.0"
 dependencies = [
  "futures-util",
  "getrandom",
+ "itoa",
  "parking_lot",
  "pyo3",
+ "rand",
  "serde_json",
  "socket2",
  "tokio",

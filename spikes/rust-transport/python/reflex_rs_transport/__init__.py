@@ -19,11 +19,13 @@ from typing import TYPE_CHECKING, Any
 
 from reflex.app import _sio_dumps, _sio_loads, _socket_cors_allowed_origins
 from reflex.session_middleware import SessionMiddleware
-from reflex_base import constants
+from reflex_base import constants, otel
 from reflex_base.config import get_config
 from reflex_base.environment import environment
+from reflex_base.utils import format as format_module
 from socketio.exceptions import ConnectionRefusedError as SocketConnectionRefusedError
 
+from . import accel
 from ._native import CONNECT, EVENT, Server
 
 if TYPE_CHECKING:
@@ -54,6 +56,7 @@ class RustSocketServer:
         threads: int = 2,
         ping_interval: float | None = None,
         ping_timeout: float | None = None,
+        native: frozenset[str] | None = None,
     ):
         """Configure the server. It starts with the app's lifespan.
 
@@ -68,7 +71,14 @@ class RustSocketServer:
                 `REFLEX_SOCKET_INTERVAL`.
             ping_timeout: The seconds a client may take to answer a ping, by
                 default the app's `REFLEX_SOCKET_TIMEOUT`.
+            native: The parts of `accel` to use, by default those named in
+                `REFLEX_RS_NATIVE`.
         """
+        self._parts = accel.parts_from_env() if native is None else native
+        accel.install(self._parts)
+        # Telemetry measures payloads in the Python encoder and decoder.
+        self._native_json = "json" in self._parts and not otel.enabled
+        self._serialize = format_module._get_serialize()
         self.port = port
         self._ping_interval = ping_interval
         self._ping_timeout = ping_timeout
@@ -181,6 +191,8 @@ class RustSocketServer:
             environment.REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE.get(),
             self._threads,
             self._upstream_port,
+            self._native_json,
+            "batch" in self._parts,
         )
         self._loop = loop = asyncio.get_running_loop()
         wake_fd = native.wake_fd()
@@ -297,14 +309,17 @@ class RustSocketServer:
             sid: The socket's id.
             data: The JSON of an event or of a connect's auth, or the reason of
                 a disconnect.
-            handshake: The upgrade request of a connect.
+            handshake: The upgrade request of a connect, or the decoded
+                arguments of an event.
         """
         namespace = self._namespace
         native = self._native
         if namespace is None or native is None:
             return
         if kind == EVENT:
-            args = _sio_loads(data)
+            # With native JSON the event arrives decoded, unless Python's
+            # decoder has to decide what the frame is.
+            args = _sio_loads(data) if handshake is None else handshake
             await namespace.trigger_event(args[0], sid, *args[1:])
         elif kind == CONNECT:
             environ = self._environs[sid]
@@ -384,12 +399,20 @@ class RustSocketServer:
         if sid is None:
             msg = "The Rust transport only sends to one socket."
             raise NotImplementedError(msg)
-        if self._native is not None:
-            self._native.emit(
-                sid,
-                event,
-                None if data is None else _sio_dumps(data, separators=(",", ":")),
-            )
+        native = self._native
+        if native is None:
+            return
+        if (
+            self._native_json
+            and data is not None
+            and native.emit_object(sid, event, data, self._serialize) is not None
+        ):
+            return
+        native.emit(
+            sid,
+            event,
+            None if data is None else _sio_dumps(data, separators=(",", ":")),
+        )
 
     def get_environ(
         self, sid: str, namespace: str | None = None

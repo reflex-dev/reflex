@@ -1,5 +1,7 @@
 //! Python bindings of the event socket server.
 
+mod accel;
+mod json;
 mod server;
 
 use std::collections::{HashMap, VecDeque};
@@ -17,6 +19,9 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyList, PyTuple};
 use socket2::{Domain, Protocol, Socket, Type};
 use tokio::runtime::{Builder, Runtime};
+use tokio::sync::Notify;
+
+use json::{Encoder, Stop};
 
 use server::{Config, Inbound, Outbound, Shared, Stats};
 
@@ -35,12 +40,14 @@ struct Server {
     runtime: Mutex<Option<Runtime>>,
     /// `4`, `2`, the namespace and a comma: the start of every event frame.
     event_prefix: String,
+    /// Whether `drain` decodes the JSON of events.
+    decode_events: bool,
 }
 
 #[pymethods]
 impl Server {
     #[new]
-    #[pyo3(signature = (host, port, path, namespace, ping_interval, ping_timeout, max_payload, threads=2, upstream_port=None))]
+    #[pyo3(signature = (host, port, path, namespace, ping_interval, ping_timeout, max_payload, threads=2, upstream_port=None, decode_events=false, batch_sends=false))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         host: &str,
@@ -52,6 +59,8 @@ impl Server {
         max_payload: usize,
         threads: usize,
         upstream_port: Option<u16>,
+        decode_events: bool,
+        batch_sends: bool,
     ) -> PyResult<Self> {
         let ip: IpAddr = host
             .parse()
@@ -72,6 +81,10 @@ impl Server {
             inbox: Mutex::new(VecDeque::new()),
             wake_pending: AtomicBool::new(false),
             wake_tx,
+            outbox: Mutex::new(Vec::new()),
+            outbox_pending: AtomicBool::new(false),
+            outbox_ready: Notify::new(),
+            batch_sends,
             stats: Stats::default(),
         });
         Ok(Self {
@@ -81,6 +94,7 @@ impl Server {
             threads: threads.max(1),
             runtime: Mutex::new(None),
             event_prefix: format!("42{namespace},"),
+            decode_events,
         })
     }
 
@@ -118,6 +132,7 @@ impl Server {
             let _guard = built.enter();
             tokio::net::TcpListener::from_std(listener)?
         };
+        built.spawn(server::dispatch_outbox(shared.clone()));
         built.spawn(server::serve(shared, listener));
         *runtime = Some(built);
         Ok(port)
@@ -157,7 +172,17 @@ impl Server {
         for message in messages {
             let item = match message {
                 Inbound::Event { sid, data } => {
-                    (EVENT, &*sid, data, py.None()).into_pyobject(py)?
+                    // Only an array is an event: anything else is Python's, and
+                    // so is a frame that fails here, or the batch would be lost.
+                    let decoded = if self.decode_events {
+                        json::loads(py, &data)
+                            .ok()
+                            .flatten()
+                            .filter(|value| value.is_instance_of::<PyList>())
+                    } else {
+                        None
+                    };
+                    (EVENT, &*sid, data, decoded).into_pyobject(py)?
                 }
                 Inbound::Connect {
                     sid,
@@ -214,6 +239,45 @@ impl Server {
         self.shared.send(sid, Outbound::Frame(frame))
     }
 
+    /// Queue an event for a socket, encoding its argument into the frame.
+    ///
+    /// Args:
+    ///     sid: The socket's id.
+    ///     event: The event name.
+    ///     obj: The event's argument.
+    ///     default: The function that converts what JSON has no type for.
+    ///
+    /// Returns:
+    ///     Whether the socket is connected, or None when Python's encoder must
+    ///     handle the argument.
+    fn emit_object(
+        &self,
+        py: Python<'_>,
+        sid: &str,
+        event: &str,
+        obj: &Bound<'_, PyAny>,
+        default: &Bound<'_, PyAny>,
+    ) -> PyResult<Option<bool>> {
+        let mut frame = Vec::with_capacity(self.event_prefix.len() + event.len() + 256);
+        frame.extend_from_slice(self.event_prefix.as_bytes());
+        frame.push(b'[');
+        json::write_string(&mut frame, event.as_bytes());
+        frame.push(b',');
+        let mut encoder = Encoder::new(frame, default.as_ptr(), b",", b":");
+        // SAFETY: the GIL is held and both objects are alive for the call.
+        match unsafe { encoder.encode(obj.as_ptr()) } {
+            Ok(()) => {}
+            Err(Stop::Fallback) => return Ok(None),
+            Err(Stop::Error) => return Err(PyErr::fetch(py)),
+        }
+        let mut frame = encoder.out;
+        frame.push(b']');
+        let Ok(frame) = String::from_utf8(frame) else {
+            return Ok(None);
+        };
+        Ok(Some(self.shared.send(sid, Outbound::Frame(frame))))
+    }
+
     /// Acknowledge the connect of a socket.
     fn accept(&self, sid: &str) -> bool {
         let frame = format!("40{},{{\"sid\":\"{sid}\"}}", self.shared.cfg.namespace);
@@ -252,6 +316,12 @@ impl Server {
 #[pymodule(gil_used = false)]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<Server>()?;
+    module.add_class::<accel::DeltaBuilder>()?;
+    module.add_class::<accel::EventPreparer>()?;
+    module.add_function(wrap_pyfunction!(accel::dumps, module)?)?;
+    module.add_function(wrap_pyfunction!(accel::loads, module)?)?;
+    module.add_function(wrap_pyfunction!(accel::txid, module)?)?;
+    module.add_function(wrap_pyfunction!(accel::clean_state, module)?)?;
     module.add("CONNECT", CONNECT)?;
     module.add("EVENT", EVENT)?;
     module.add("DISCONNECT", DISCONNECT)?;

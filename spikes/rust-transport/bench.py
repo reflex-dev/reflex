@@ -1,10 +1,15 @@
 """Measure the bench app on the Python and on the Rust transport.
 
-Each round starts the backend once per transport, in alternation, and runs
+Each round starts the backend once per variant, in alternation, and runs
 every scenario through the same load generator. The server's CPU time is read
 from /proc, per thread, around each scenario.
 
+A variant is a transport (`python`, `uvicorn` or `rust`), and for `rust` the
+native parts to turn on after a colon: `rust:json`, `rust:json,state`,
+`rust:all`.
+
     uv run python spikes/rust-transport/bench.py --rounds 3 --out results/raw
+    uv run python spikes/rust-transport/bench.py --variants rust rust:all --only c=64
 """
 
 from __future__ import annotations
@@ -161,20 +166,26 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=HERE / "results/raw")
     parser.add_argument("--only", default="")
     parser.add_argument("--first-round", type=int, default=0)
+    parser.add_argument("--variants", nargs="+", default=list(TRANSPORTS))
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     for round_ in range(args.first_round, args.rounds):
-        order = TRANSPORTS if round_ % 2 == 0 else TRANSPORTS[::-1]
-        for transport in order:
-            subprocess.run([str(HERE / "run_backend.sh"), transport], check=True)
+        order = args.variants if round_ % 2 == 0 else args.variants[::-1]
+        for variant in order:
+            transport, _, parts = variant.partition(":")
+            subprocess.run(
+                [str(HERE / "run_backend.sh"), transport],
+                check=True,
+                env={**os.environ, "REFLEX_RS_NATIVE": parts},
+            )
             results = {}
             for name, mode, conns, extra in SCENARIOS:
-                if args.only and args.only not in name:
+                if args.only and not any(only in name for only in args.only.split("|")):
                     continue
                 duration = args.idle_duration if mode == "idle" else args.duration
                 results[name] = run_scenario(mode, conns, extra, duration)
-                print(round_, transport, name, json.dumps(results[name]), flush=True)
-            (args.out / f"round{round_}-{transport}.json").write_text(
+                print(round_, variant, name, json.dumps(results[name]), flush=True)
+            (args.out / f"round{round_}-{variant.replace(':', '+')}.json").write_text(
                 json.dumps(results, indent=1)
             )
     subprocess.run(["pkill", "-f", "reflex run --backend-only"], check=False)

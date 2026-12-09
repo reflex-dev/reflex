@@ -1,0 +1,5 @@
+{
+  "include": ["."],
+  "exclude": ["target", "**/.web", "**/.states"],
+  "extraPaths": ["python", "bench_app"]
+}

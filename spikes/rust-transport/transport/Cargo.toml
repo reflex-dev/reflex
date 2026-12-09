@@ -10,9 +10,11 @@ crate-type = ["cdylib"]
 
 [dependencies]
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
-parking_lot = "0.12"
-pyo3 = { version = "0.30", features = ["abi3-py312", "extension-module"] }
 getrandom = "0.3"
+itoa = "1"
+parking_lot = "0.12"
+pyo3 = { version = "0.30", features = ["extension-module"] }
+rand = "0.9"
 serde_json = "1"
 socket2 = "0.6"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }

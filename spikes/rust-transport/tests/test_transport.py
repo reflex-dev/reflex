@@ -16,6 +16,7 @@ import pytest_asyncio
 import websockets
 from reflex_rs_transport import RustSocketServer
 from socketio import AsyncNamespace
+from websockets.typing import Subprotocol
 
 NAMESPACE = "/_event"
 OPEN = '0{"sid":"<sid>","upgrades":[],"pingTimeout":<timeout>,"pingInterval":<interval>,"maxPayload":1000000}'
@@ -81,14 +82,24 @@ class Recorder(AsyncNamespace):
         self.calls.append(("disconnect", reason))
 
 
-@pytest_asyncio.fixture
-async def served() -> AsyncIterator[tuple[RustSocketServer, Recorder]]:
+@pytest_asyncio.fixture(
+    params=[frozenset(), frozenset({"json", "batch"})], ids=["python", "native"]
+)
+async def served(
+    request: pytest.FixtureRequest,
+) -> AsyncIterator[tuple[RustSocketServer, Recorder]]:
     """Serve a recorder namespace on a free port.
+
+    Every test runs twice: with Python's JSON and one wake for each frame, and
+    with the native JSON and batched frames.
+
+    Args:
+        request: The parts of the server to make native.
 
     Yields:
         The server and its namespace.
     """
-    server = RustSocketServer(port=0, host="127.0.0.1")
+    server = RustSocketServer(port=0, host="127.0.0.1", native=request.param)
     recorder = Recorder()
     server.register_namespace(recorder)
     async with server.lifespan():
@@ -149,11 +160,14 @@ async def test_connect_event_disconnect(served: tuple[RustSocketServer, Recorder
     """A socket connects, exchanges events and leaves, frame for frame."""
     server, recorder = served
     async with websockets.connect(
-        url(server), subprotocols=["1.2.3"], additional_headers={"X-Test": "yes"}
+        url(server),
+        subprotocols=[Subprotocol("1.2.3")],
+        additional_headers={"X-Test": "yes"},
     ) as socket:
         assert socket.subprotocol == "1.2.3"
         sid = await join(socket, {"token": "abc"})
-        assert server.get_environ(sid)["HTTP_X_TEST"] == "yes"
+        assert (environ := server.get_environ(sid)) is not None
+        assert environ["HTTP_X_TEST"] == "yes"
 
         await socket.send(f'42{NAMESPACE},["event",{{"n":1,"text":"é,]"}}]')
         assert (
