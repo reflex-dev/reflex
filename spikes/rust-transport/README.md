@@ -49,14 +49,15 @@ What the numbers say:
 
 - Against Reflex's default (python-socketio under granian), the Rust transport
   handles about 2.1x to 2.2x the events per second when deltas are small, with
-  about half the CPU per event and a third of the p99 latency.
+  about half the CPU per event and a p99 latency between a sixth and a half.
 - The gain shrinks as the delta grows: 1.6x at 8 KB and 1.4x at 87 KB. There
   the time goes to state, the delta and its JSON, which are still Python.
 - uvicorn is a control for granian's share. It is faster than granian with few
   sockets and no faster with many. The Rust transport is ahead of both in every
   scenario.
-- 3,000 sockets connect in a quarter of the time and grow the server by 64 MB,
-  against 545 MB (granian) and 158 MB (uvicorn).
+- With 3,000 sockets connecting, the slowest connect takes a quarter of the
+  time, and the server grows by 64 MB, against 545 MB (granian) and 158 MB
+  (uvicorn).
 - The rounds differ from each other by up to 30%, as the last column shows. An
   earlier full run, before the read buffer of a socket was reduced, gave ratios
   from 1.6x to 3.1x. Read the result as "about twice the events on small
