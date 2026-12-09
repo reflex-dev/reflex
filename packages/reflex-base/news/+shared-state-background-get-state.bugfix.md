@@ -1,1 +1,1 @@
-Entering `async with self` in a background task no longer overwrites the private copy of a shared state the client linked after the task got it, which left the state read-only after `_unlink()`.
+A background task that got an `rx.SharedState` before the client linked it no longer overwrites the client's private copy with the shared values when it enters `async with self`; entering that stale instance directly with `async with` now raises `ImmutableStateError`, asking to get it again inside `async with self`.

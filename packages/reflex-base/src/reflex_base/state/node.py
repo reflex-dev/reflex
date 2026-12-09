@@ -855,33 +855,43 @@ class StateNode(EvenMoreBasicBaseState):
 
         Returns:
             Each state with its instance in the locked tree, this one first.
+
+        Raises:
+            ImmutableStateError: If this state cannot take the place of its
+                instance in the locked tree.
         """
-        twins: list[tuple[StateNode, StateNode]] = [
-            (self, await live_root.get_state(type(self)))  # pyright: ignore[reportArgumentType]
-        ]
-        twins.extend([
-            (kept, await live_root.get_state(type(kept)))
-            for kept in list(ctx.state_locks.fetched.values())
-            # This state stands for its own class in the locked tree. A state
-            # linked since it was fetched is the client's private copy: the
-            # locked tree holds the linked state, which it must not overwrite.
-            if type(kept) is not type(self) and not live_root._is_linked(type(kept))
-        ])
+        live = await live_root.get_state(type(self))  # pyright: ignore[reportArgumentType]
+        if not self._stands_for(live):
+            msg = (
+                f"{type(self).__name__} was linked to a shared state after this "
+                "task got it. Get it again inside `async with self`."
+            )
+            raise ImmutableStateError(msg)
+        twins: list[tuple[StateNode, StateNode]] = [(self, live)]
+        for kept in list(ctx.state_locks.fetched.values()):
+            # This state stands for its own class in the locked tree.
+            if type(kept) is type(self):
+                continue
+            live = await live_root.get_state(type(kept))  # pyright: ignore[reportArgumentType]
+            # A private copy of a state linked since it was fetched stays out:
+            # it must not overwrite the linked state the locked tree holds.
+            if kept._stands_for(live):
+                twins.append((kept, live))
         return twins
 
-    def _is_linked(self, state_cls: type[StateNode]) -> bool:
-        """Whether this root state links a state class to a shared state.
+    def _stands_for(self, live: Self) -> bool:
+        """Whether this instance can take the place of its state's instance in a locked tree.
 
-        The tree holds the linked state only while its lock is held, and the
-        client's private copy of it otherwise.
+        It takes the values of that instance, and its place until the state
+        is exited.
 
         Args:
-            state_cls: The state class.
+            live: The instance of this state in the locked tree.
 
         Returns:
-            False: only the app's root state links states.
+            True: any instance of a state can stand for another.
         """
-        return False
+        return True
 
     async def __aexit__(self, *exc_info: Any) -> None:
         """Release the lock taken by entering the state, emitting the changes made.

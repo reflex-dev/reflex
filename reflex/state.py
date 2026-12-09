@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import builtins
 import contextlib
 import dataclasses
@@ -1599,6 +1598,20 @@ class BaseState(StateNode, state_root=True):
             raise StateMismatchError(msg)
         return substate
 
+    def _is_linked(self, state_cls: type[BaseState]) -> bool:
+        """Whether this root state links a state class to a shared state.
+
+        The tree holds the linked state only while its lock is held, and the
+        client's private copy of it otherwise.
+
+        Args:
+            state_cls: The state class.
+
+        Returns:
+            False: only the app's root state links states.
+        """
+        return False
+
     async def get_state(self, state_cls: type[T_STATE]) -> T_STATE:
         """Get an instance of the state associated with this token.
 
@@ -1621,9 +1634,12 @@ class BaseState(StateNode, state_root=True):
         if (
             (running is None or id(root) not in running.state_locks.held_roots)
             and (ctx := _entering_context(root)) is not None
-            # Not a state the framework gets for itself while this task takes
-            # or releases a lock through the context the state would enter.
-            and asyncio.current_task() not in ctx.state_locks.locking
+            # Not a state the framework gets for itself while this task, or the
+            # one that started it, takes or releases a lock through the
+            # context the state would enter: like an async computed var
+            # resolved while linked states are patched in, before the lock is
+            # recorded as held.
+            and not ctx.state_locks.taking_part()
             # A tree of a token the client is linked to is bound to the
             # client's context as well, but is not the tree its states enter.
             and _tree_lock_of(root).token == ctx.token
@@ -1942,7 +1958,7 @@ class State(BaseState):
     _reflex_internal_links: dict[str, str] | None = None
 
     @_override_base_method
-    def _is_linked(self, state_cls: type[StateNode]) -> bool:
+    def _is_linked(self, state_cls: type[BaseState]) -> bool:
         """Whether this root state links a state class to a shared state.
 
         Args:
