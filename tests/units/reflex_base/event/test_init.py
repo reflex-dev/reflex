@@ -1,5 +1,6 @@
-"""Tests for trigger-argument placeholders and the event chains built on them."""
+"""Tests for trigger-argument placeholders, the event chains built on them, and event specs."""
 
+from collections.abc import Callable
 from typing import Any, cast
 
 import pytest
@@ -10,6 +11,8 @@ from reflex_base.event import (
     EventHandler,
     EventSpec,
     LambdaEventCallback,
+    _BrowserCallSpec,
+    blur_focus,
     call_event_fn,
     call_event_handler,
     event_arg_placeholder,
@@ -17,10 +20,13 @@ from reflex_base.event import (
     no_args_event_spec,
     parse_args_spec,
     passthrough_event_spec,
+    set_focus,
+    set_value,
 )
-from reflex_base.utils.exceptions import EventFnArgMismatchError
-from reflex_base.utils.format import format_event_handler
-from reflex_base.vars.base import Var
+from reflex_base.utils import format
+from reflex_base.utils.exceptions import EventFnArgMismatchError, EventHandlerValueError
+from reflex_base.utils.types import Unset
+from reflex_base.vars.base import LiteralVar, Var
 from reflex_base.vars.number import NumberVar
 
 import reflex as rx
@@ -74,6 +80,44 @@ def test_event_args_signature_reaches_into_a_nested_lambda() -> None:
     assert event_args_signature(nested) == ("_ev_0",)
 
 
+@pytest.mark.parametrize(
+    ("func", "qualname"), [(set_focus, "_set_focus"), (blur_focus, "_blur_focus")]
+)
+def test_focus_id_built_from_a_var(
+    func: Callable[[str | Var[str]], EventSpec], qualname: str
+):
+    """An id built from a Var is sent as the id it evaluates to.
+
+    Regression for reflex-dev/reflex#7838: the Var was dropped from the ref
+    name, so every row of an ``rx.foreach`` named the same ref. The id is sent
+    as ``id``, apart from the ``ref`` name of a registered ref, so it cannot be
+    taken for one spelled the same.
+
+    Args:
+        func: The event function.
+        qualname: The sig qual name passed to JS.
+    """
+    item = Var(_js_expr="item").to(str)
+    assert (
+        format.format_event(func(f"row-{item}"))
+        == f'ReflexEvent("{qualname}", {{id:("row-"+item)}})'
+    )
+    assert format.format_event(func(item)) == f'ReflexEvent("{qualname}", {{id:item}})'
+
+
+def test_set_value_id_built_from_a_var():
+    """An id built from a Var is sent as the id it evaluates to."""
+    item = Var(_js_expr="item").to(str)
+    assert (
+        format.format_event(set_value(f"row-{item}", item))
+        == 'ReflexEvent("_set_value", {id:("row-"+item),value:item})'
+    )
+    assert (
+        format.format_event(set_value(item, ""))
+        == 'ReflexEvent("_set_value", {id:item,value:""})'
+    )
+
+
 def test_cond_between_function_and_none_is_a_no_op_when_false() -> None:
     """A `None` branch of a cond around a client state setter is skipped, not called."""
     flag = client_state("", name="flag")
@@ -104,6 +148,64 @@ def test_cond_between_function_and_none_inside_lambda_is_a_no_op_when_false() ->
     assert (
         str(chain)
         == '((_ev_0) => (((_ev_0?.valueOf?.() === "go"?.valueOf?.()) ? ((_ev_0) => (flagRxClientStateSet(_ev_0))) : null)?.(_ev_0)))'
+    )
+
+
+def test_script_events_keep_their_timeout_off_the_wire():
+    """A script event's timeout stays on the spec: neither its payload nor its compiled trigger has it."""
+    specs = cast(
+        "list[_BrowserCallSpec]",
+        [
+            rx.call_script("1", timeout=5),
+            rx.call_function("() => 1", timeout=None),
+            rx.run_script("2", timeout=1.5),
+        ],
+    )
+    assert [(spec._to_event().payload, spec.timeout) for spec in specs] == [
+        ({"javascript_code": "1", "callback": None}, 5),
+        ({"function": "() => 1", "callback": None}, None),
+        ({"function": "(() => 2)", "callback": None}, 1.5),
+    ]
+    assert str(LiteralVar.create(specs[0])) == (
+        '(ReflexEvent("_call_script", ({ ["javascript_code"] : "1", '
+        '["callback"] : null }), ({  })))'
+    )
+    assert isinstance(cast("_BrowserCallSpec", rx.call_script("1")).timeout, Unset)
+
+
+def test_copies_of_a_script_event_keep_its_timeout():
+    """A copy with new args or event actions is still awaitable with the same timeout."""
+    spec = cast("_BrowserCallSpec", rx.call_script("1", timeout=5))
+    copies = [
+        spec.with_args(spec.args),
+        spec.add_args(),
+        spec.stop_propagation,
+        spec.debounce(10),
+    ]
+    assert [(type(copy), copy.timeout) for copy in copies] == [
+        (_BrowserCallSpec, 5)
+    ] * 4
+
+
+@pytest.mark.parametrize(
+    "timeout", [0, -5, float("inf"), float("nan"), True, "30"], ids=repr
+)
+@pytest.mark.parametrize("script", [rx.call_script, rx.call_function, rx.run_script])
+def test_script_events_reject_a_timeout_that_is_not_positive_seconds(
+    script: Any, timeout: Any
+):
+    """A call's timeout follows the rule of browser_call_timeout, checked as the event is built.
+
+    Args:
+        script: The function building the script event.
+        timeout: The invalid timeout.
+    """
+    with pytest.raises(EventHandlerValueError) as err:
+        script("1", timeout=timeout)
+    assert str(err.value) == (
+        f"timeout is {timeout!r}, but awaited browser calls need a positive, "
+        "finite number of seconds to wait for a result. Set timeout to a number "
+        "of seconds such as 30, or to None to wait without a limit."
     )
 
 
@@ -318,7 +420,7 @@ def test_an_uncalled_handler_passed_as_an_argument_is_a_partial_event() -> None:
     assert [(str(name), str(value)) for name, value in relay(save).args] == [
         (
             "callback",
-            f'(ReflexEvent("{format_event_handler(save)}", ({{  }}), ({{  }})))',
+            f'(ReflexEvent("{format.format_event_handler(save)}", ({{  }}), ({{  }})))',
         )
     ]
 
