@@ -1,3 +1,18 @@
+## v0.12.0a5 (2026-12-09)
+
+### Bug Fixes
+
+- A request that reaches the backend over HTTPS, directly or through a proxy trusted through `trusted_proxy_hops`, no longer gets or reads the plain-HTTP session cookie when its `Origin` header says `http://`. So a client that forges that header no longer uses up the once-per-worker plain-HTTP warning before a real plain-HTTP page can trigger it. ([#8197](https://github.com/reflex-dev/reflex/issues/8197))
+- `rx.run_in_thread` runs the function in a copy of the caller's context again, so a helper it runs can write the state that the calling event holds the lock on, as in 0.11. A function started with `loop.run_in_executor`, a `ThreadPoolExecutor` or `threading.Thread` does not get that context and can only read the state; run it with `rx.run_in_thread` or `asyncio.to_thread` to write. ([#8209](https://github.com/reflex-dev/reflex/issues/8209))
+- Each asynchronous Redis client now uses a blocking pool of 50 connections by default (`REFLEX_REDIS_MAX_CONNECTIONS`) with every redis-py version, so a burst of events waits briefly for a free connection. Before, redis-py 8's default pool raised `MaxConnectionsError: Too many connections` past 100 concurrent commands, failing events and shared-state updates. An app that holds a connection per client in its own code, such as a pub/sub listener or a blocking command on `get_redis()`, can lift the cap with a large `REFLEX_REDIS_MAX_CONNECTIONS`. Left unset, `REFLEX_REDIS_POOL_TIMEOUT` is at most half of `redis_lock_expiration`. A `REFLEX_REDIS_POOL_TIMEOUT` that is not shorter than `redis_lock_expiration` now fails at startup even when `REFLEX_REDIS_MAX_CONNECTIONS` is unset; before, it was ignored then. ([#8212](https://github.com/reflex-dev/reflex/issues/8212))
+- In a background task, `await self.get_state(...)` of an `rx.SharedState` linked to a shared token, or of a substate of one, now raises `ImmutableStateError` outside of `async with self` with every state manager, instead of returning the client's private copy (memory and disk) or raising `ReflexRuntimeError` (Redis). Entering `async with self` no longer overwrites the private copy with the shared values, which left the state read-only after `_unlink()`. With Redis, an event's `get_state(...)` of a substate of a linked state now returns the linked substate, not the client's private copy. ([#8213](https://github.com/reflex-dev/reflex/issues/8213))
+- In GitHub Codespaces, `reflex run` now defaults to `--env preview` for full-stack apps, serving the whole app on the frontend port so state survives page reloads. The `/auth-codespace` redirect page is removed. ([#8214](https://github.com/reflex-dev/reflex/issues/8214))
+
+### Miscellaneous
+
+- The backend warning for a refused browser session now says that the page loses its state on every reconnect as well as on every reload. ([#8211](https://github.com/reflex-dev/reflex/issues/8211))
+
+
 ## v0.12.0a4 (2026-12-08)
 
 ### Breaking Changes

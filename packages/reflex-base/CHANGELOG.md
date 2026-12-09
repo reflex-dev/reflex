@@ -1,3 +1,19 @@
+## v0.12.0a5 (2026-12-09)
+
+### Breaking Changes
+
+- Scripts passed to `rx.call_script` and `rx.call_function` no longer see the imports of `utils/state.js`, so names such as `env`, `Cookies`, `io` and `useEffect` raise `ReferenceError`, and `event` is the browser's `window.event` instead of the Reflex event. They still see every export of `utils/state.js` (such as `ReflexEvent`, `refs` and `queueEvents`), plus `addEvents`, `socket`, `navigate`, `params`, `token` and the browser globals. ([#8194](https://github.com/reflex-dev/reflex/issues/8194))
+- Remove `Endpoint.AUTH_CODESPACE` and the `AUTH_CODESPACE` entry in the compiled `env.json`. In GitHub Codespaces, `api_url` is no longer rewritten to the backend port's forwarded URL. ([#8214](https://github.com/reflex-dev/reflex/issues/8214))
+
+### Bug Fixes
+
+- A page the browser denies site storage, such as an app embedded in a cross-site iframe while third-party cookies are blocked, now renders and connects instead of showing "Application Error" or never connecting. The color mode, the client token (`router.session.client_token`), the session refresh time and `rx.LocalStorage` and `rx.SessionStorage` values are kept in memory for the life of the page, so a reload there starts a new session. ([#8195](https://github.com/reflex-dev/reflex/issues/8195))
+- Writing a state with no event context, as from a worker thread that did not copy the event's context, now raises an `ImmutableStateError` that names `rx.run_in_thread` and `asyncio.to_thread`, instead of suggesting `async with self`, which sync code in a thread cannot use. ([#8209](https://github.com/reflex-dev/reflex/issues/8209))
+- Backends now accept a browser session credential issued up to a minute ahead of their own clock, so replicas whose clocks differ slightly no longer lose state on reload or reject uploads with 403. A difference of about a minute or more is logged as a backend warning, and the development console names clock skew next to mismatched `REFLEX_SECRET_KEY` values. ([#8210](https://github.com/reflex-dev/reflex/issues/8210))
+- `REFLEX_REDIS_MAX_CONNECTIONS` now defaults to 50 instead of an unbounded pool, which redis-py 8 caps at 100 and then raises. ([#8212](https://github.com/reflex-dev/reflex/issues/8212))
+- A background task that got an `rx.SharedState` before the client linked it no longer overwrites the client's private copy with the shared values when it enters `async with self`; entering that stale instance directly with `async with` now raises `ImmutableStateError`, asking to get it again inside `async with self`. ([#8213](https://github.com/reflex-dev/reflex/issues/8213))
+
+
 ## v0.12.0a4 (2026-12-08)
 
 ### Breaking Changes
