@@ -1,7 +1,6 @@
-"""Tests for the feedback metadata: validated as it is built, unforgeable over the socket."""
+"""Tests for the feedback metadata: validated as it is built, wherever it is built."""
 
 import copy
-import dataclasses
 from typing import Any
 
 import pytest
@@ -15,14 +14,19 @@ from reflex_feedback import (
     FeedbackSize,
 )
 
-from tests.units.reflex_feedback.test_plugin import METADATA, FeedbackTestState
+from tests.units.reflex_feedback.test_plugin import (
+    METADATA,
+    SUBMISSION_ID,
+    FeedbackTestState,
+)
 
 # The feedback handler, as the event processor looks it up.
 RECEIVE = FeedbackTestState.event_handlers["receive"]
+RECEIVED_AT = "2026-12-08T12:30:15+00:00"
 
 
 def _metadata(**changes: Any) -> dict[str, Any]:
-    """Copy the browser's metadata, changing some of its top-level fields.
+    """Copy the browser's metadata with the backend's fields, changing some top-level fields.
 
     Args:
         changes: The fields to replace.
@@ -30,7 +34,12 @@ def _metadata(**changes: Any) -> dict[str, Any]:
     Returns:
         The metadata as decoded JSON.
     """
-    return {**copy.deepcopy(METADATA), **changes}
+    return {
+        **copy.deepcopy(METADATA),
+        "id": SUBMISSION_ID,
+        "received_at": RECEIVED_AT,
+        **changes,
+    }
 
 
 def _comment(**changes: Any) -> dict[str, Any]:
@@ -72,36 +81,47 @@ def test_built_from_browser_json():
         "video/webm;codecs=vp8,opus",
         False,
     )
-
-
-def test_backend_fields_unset_until_received():
-    """Only the backend sets the id, the time and the artifacts' file names."""
-    metadata = FeedbackMetadata(**_metadata())
-    for record, name in [
-        (metadata, "id"),
-        (metadata, "received_at"),
-        (metadata.recording, "filename"),
-        (metadata.comments[0].frame, "filename"),
-    ]:
-        with pytest.raises(AttributeError) as error:
-            getattr(record, name)
-        assert str(error.value) == (
-            f"'{type(record).__name__}' object has no attribute '{name}'"
-        )
+    assert (
+        metadata.id,
+        metadata.received_at,
+        metadata.recording.filename,
+        first.frame.filename,
+    ) == (SUBMISSION_ID, RECEIVED_AT, "video.webm", "comment-1.webp")
+    assert metadata == FeedbackMetadata(**_metadata())
 
 
 @pytest.mark.parametrize(
     ("metadata", "error", "message"),
     [
         (
-            _metadata(id="0" * 32),
-            TypeError,
-            "FeedbackMetadata.__init__() got an unexpected keyword argument 'id'",
+            _metadata(id="../../elsewhere"),
+            ValueError,
+            "FeedbackMetadata.id must be 32 hex digits, not '../../elsewhere'.",
         ),
         (
-            _metadata(recording={**METADATA["recording"], "filename": "../x"}),
-            TypeError,
-            "FeedbackRecording.__init__() got an unexpected keyword argument 'filename'",
+            _metadata(received_at="2026-12-08T12:30:15"),
+            ValueError,
+            "FeedbackMetadata.received_at must have a time zone, not '2026-12-08T12:30:15'.",
+        ),
+        (
+            _metadata(received_at="yesterday"),
+            ValueError,
+            "Invalid isoformat string: 'yesterday'",
+        ),
+        (
+            _metadata(recording={**METADATA["recording"], "filename": "../video.webm"}),
+            ValueError,
+            "FeedbackRecording.filename must be video with one of ['mp4', 'webm'], not '../video.webm'.",
+        ),
+        (
+            _metadata(recording={**METADATA["recording"], "filename": "video.gif"}),
+            ValueError,
+            "FeedbackRecording.filename must be video with one of ['mp4', 'webm'], not 'video.gif'.",
+        ),
+        (
+            _metadata(comments=[_comment(id=2)]),
+            ValueError,
+            "FeedbackComment.frame.filename must be comment-2 with one of ['jpg', 'webp'], not 'comment-1.webp'.",
         ),
         (
             _metadata(duration_ms="1"),
@@ -163,11 +183,11 @@ def test_float_field_takes_an_integer():
     assert str(error.value) == "FeedbackPage.device_pixel_ratio must be float, not '2'."
 
 
-def test_socket_event_cannot_name_a_submission():
-    """An event a tab sends over its socket never carries backend-set fields.
+def test_socket_event_metadata_is_checked():
+    """An event a tab sends over its socket gets the same checks.
 
-    Metadata with an id fails to build, so the handler gets the raw dict; one
-    without builds, but has no id for the handler to trust.
+    Metadata that fails them is left a dict, which has no attributes for the
+    handler to read; metadata that passes has a well-formed id and file names.
     """
     forged = {"metadata": _metadata(id="../../elsewhere"), "artifacts": []}
     assert _prepare_event_payload(RECEIVE, forged) == forged
@@ -175,9 +195,4 @@ def test_socket_event_cannot_name_a_submission():
     payload = _prepare_event_payload(
         RECEIVE, {"metadata": _metadata(), "artifacts": []}
     )
-    metadata = payload["metadata"]
-    assert type(metadata) is FeedbackMetadata
-    with pytest.raises(AttributeError):
-        _ = metadata.id
-    with pytest.raises(AttributeError):
-        dataclasses.asdict(metadata)
+    assert payload == {"metadata": FeedbackMetadata(**_metadata()), "artifacts": []}

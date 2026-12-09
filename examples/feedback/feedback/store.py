@@ -63,7 +63,8 @@ def save(
     Returns:
         The submission as the review page shows it.
     """
-    # The id and the file names are the backend's own, safe as paths.
+    # FeedbackMetadata checks the id and the file names, so they are safe as
+    # paths, and an existing folder is never overwritten.
     folder = submissions_dir() / metadata.id
     stored = dataclasses.asdict(metadata)
     folder.mkdir(parents=True)

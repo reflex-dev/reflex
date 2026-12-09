@@ -31,6 +31,8 @@ from reflex_base.utils.exceptions import ConfigError
 from reflex_base.utils.format import format_event_handler
 
 from .metadata import (
+    FRAME_TYPES,
+    VIDEO_TYPES,
     FeedbackArtifact,
     FeedbackFrame,
     FeedbackMetadata,
@@ -50,8 +52,6 @@ FEEDBACK_ENDPOINT = "/_reflex/feedback"
 # The environment variable naming the handler when the plugin is given none.
 HANDLER_ENV_VAR = "REFLEX_FEEDBACK_HANDLER"
 MAX_METADATA_SIZE = 1 << 20
-VIDEO_TYPES = {"video/webm": "webm", "video/mp4": "mp4"}
-FRAME_TYPES = {"image/webp": "webp", "image/jpeg": "jpg"}
 # The form fields: the metadata, the video, and each comment's frame.
 METADATA_FIELD = "metadata"
 VIDEO_FIELD = "video"
@@ -243,7 +243,7 @@ class FeedbackPlugin(Plugin):
 def _parse_metadata(
     text: Any, metadata_type: type[FeedbackMetadata]
 ) -> FeedbackMetadata | None:
-    """Build the metadata from the form's JSON field.
+    """Build the metadata from the form's JSON field, with a new id and time.
 
     Args:
         text: The form field.
@@ -256,7 +256,13 @@ def _parse_metadata(
         return None
     try:
         data = json.loads(text)
-        return metadata_type(**data) if isinstance(data, dict) else None
+        if not isinstance(data, dict):
+            return None
+        return metadata_type(**{
+            **data,
+            "id": uuid.uuid4().hex,
+            "received_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        })
     except (TypeError, ValueError, RecursionError):
         return None
 
@@ -321,15 +327,14 @@ def _endpoint(
             metadata = _parse_metadata(form.get(METADATA_FIELD), metadata_type)
             if metadata is None:
                 return error(400, "The feedback metadata is malformed.")
-            # Each file's form field: its file name, its types, and the record
-            # of it in the metadata.
+            # Each file's form field: its types, and the record of it in the
+            # metadata.
             expected: dict[
-                str, tuple[str, dict[str, str], FeedbackRecording | FeedbackFrame]
-            ] = {VIDEO_FIELD: ("video", VIDEO_TYPES, metadata.recording)}
+                str, tuple[dict[str, str], FeedbackRecording | FeedbackFrame]
+            ] = {VIDEO_FIELD: (VIDEO_TYPES, metadata.recording)}
             for comment in metadata.comments:
                 if comment.frame is not None:
                     expected[f"{FRAME_FIELD_PREFIX}{comment.id}"] = (
-                        f"comment-{comment.id}",
                         FRAME_TYPES,
                         comment.frame,
                     )
@@ -338,22 +343,21 @@ def _endpoint(
                 return error(400, f"Expected the files {sorted(expected)}.")
             artifacts = []
             for name, file in files:
-                stem, types, record = expected[name]
+                types, record = expected[name]
                 if (
                     not isinstance(file, UploadFile)
                     or (content_type := (file.content_type or "").partition(";")[0])
                     not in types
                 ):
                     return error(415, f"{name} must be one of {sorted(types)}.")
-                filename = f"{stem}.{types[content_type]}"
-                object.__setattr__(record, "filename", filename)
-                artifacts.append(FeedbackArtifact(filename, file.file, content_type))
-            object.__setattr__(metadata, "id", uuid.uuid4().hex)
-            object.__setattr__(
-                metadata,
-                "received_at",
-                datetime.now(UTC).isoformat(timespec="seconds"),
-            )
+                # The metadata checked the name, so only its extension can differ.
+                if record.filename.partition(".")[2] != types[content_type]:
+                    return error(
+                        415, f"{name} must have the type of {record.filename}."
+                    )
+                artifacts.append(
+                    FeedbackArtifact(record.filename, file.file, content_type)
+                )
             event = Event(
                 name=event_name,
                 payload={"metadata": metadata, "artifacts": artifacts},

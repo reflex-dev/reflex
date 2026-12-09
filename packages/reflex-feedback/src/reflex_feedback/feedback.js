@@ -15,7 +15,7 @@ import { createElement, Fragment, useSyncExternalStore } from "react";
 /**
  * @typedef {object} Frame
  * @property {Blob} blob The image.
- * @property {Record<string, unknown>} record What is reported about it.
+ * @property {Record<string, unknown> & {filename: string}} record What is reported about it.
  */
 
 /**
@@ -836,6 +836,7 @@ function captureFrame(s, comment) {
           height,
           mime_type: blob.type,
           size: blob.size,
+          filename: `comment-${comment.id}.${FRAME_EXTENSIONS[blob.type]}`,
         },
       };
     }
@@ -985,6 +986,7 @@ function describe(s, blob) {
       size: blob.size,
       microphone: s.micUsed,
       tab_audio: s.tabAudio,
+      filename: `video.${extension(blob)}`,
     },
     navigations: s.navigations,
     comments: s.comments.map((comment) => ({
@@ -1032,15 +1034,11 @@ async function send(s, blob, metadata) {
   await waitForSession();
   const form = new FormData();
   form.append("metadata", JSON.stringify(metadata));
-  form.append("video", blob, `video.${extension(blob)}`);
+  form.append("video", blob, metadata.recording.filename);
   for (const comment of s.comments) {
     if (!comment.frame) continue;
-    const { blob: image } = comment.frame;
-    form.append(
-      `frame-${comment.id}`,
-      image,
-      `comment-${comment.id}.${FRAME_EXTENSIONS[image.type]}`,
-    );
+    const { blob: image, record } = comment.frame;
+    form.append(`frame-${comment.id}`, image, record.filename);
   }
   const response = await fetch(getBackendURL(env.FEEDBACK.endpoint), {
     method: "POST",

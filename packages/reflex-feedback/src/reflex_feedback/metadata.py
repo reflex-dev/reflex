@@ -1,19 +1,27 @@
 """The feedback a browser sends: dataclasses that validate it as they are built.
 
 The plugin's endpoint builds a ``FeedbackMetadata`` from the JSON the browser
-sends, and each record checks its fields in ``__post_init__``, so a malformed
-submission is refused before it reaches the event handler. The backend sets
-``id``, ``received_at`` and the artifacts' ``filename`` after validating the
-files; they are not constructor arguments, so metadata built anywhere else, such
-as from the payload of an event a tab sends over its socket, never has them.
+sends, with the ``id`` and ``received_at`` it sets itself, and each record checks
+its fields in ``__post_init__``, so a malformed submission is refused before it
+reaches the event handler. The checks hold wherever the metadata is built, such
+as from the payload of an event a tab sends over its socket: an ``id`` is always
+a hex uuid and a ``filename`` always one the plugin names its artifacts with.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import functools
+import re
 import types
+from datetime import datetime
 from typing import IO, Any, NamedTuple, Union, get_args, get_origin, get_type_hints
+
+# The types of each artifact the browser sends, and their file extensions.
+VIDEO_TYPES = {"video/webm": "webm", "video/mp4": "mp4"}
+FRAME_TYPES = {"image/webp": "webp", "image/jpeg": "jpg"}
+
+_ID = re.compile(r"[0-9a-f]{32}")
 
 
 @functools.cache
@@ -27,7 +35,24 @@ def _field_hints(cls: type) -> tuple[tuple[str, Any], ...]:
         Each field's name and type.
     """
     hints = get_type_hints(cls)
-    return tuple((f.name, hints[f.name]) for f in dataclasses.fields(cls) if f.init)
+    return tuple((f.name, hints[f.name]) for f in dataclasses.fields(cls))
+
+
+def _check_filename(where: str, filename: str, stem: str, types: dict[str, str]):
+    """Check that an artifact's file name is its stem and one of its extensions.
+
+    Args:
+        where: The field, for the error.
+        filename: The file name.
+        stem: The name the artifact is stored under.
+        types: The artifact's types and their extensions.
+
+    Raises:
+        ValueError: When the file name is not one of the artifact's.
+    """
+    if filename.partition(".") not in [(stem, ".", ext) for ext in types.values()]:
+        msg = f"{where} must be {stem} with one of {sorted(types.values())}, not {filename!r}."
+        raise ValueError(msg)
 
 
 def _convert(value: Any, hint: Any, where: str) -> Any:
@@ -117,8 +142,8 @@ class FeedbackFrame(_Record):
     height: int
     mime_type: str
     size: int
-    # The artifact holding the image, set by the backend.
-    filename: str = dataclasses.field(init=False)
+    # The artifact holding the image: comment-<id>.<extension>.
+    filename: str
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -134,6 +159,17 @@ class FeedbackComment(_Record):
     viewport: FeedbackSize
     anchor: FeedbackAnchor
     frame: FeedbackFrame | None
+
+    def __post_init__(self):
+        """Check the fields, and that the frame is named for this comment."""
+        super().__post_init__()
+        if self.frame is not None:
+            _check_filename(
+                "FeedbackComment.frame.filename",
+                self.frame.filename,
+                f"comment-{self.id}",
+                FRAME_TYPES,
+            )
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -157,8 +193,15 @@ class FeedbackRecording(_Record):
     microphone: bool
     # Whether the tab's own sound was recorded.
     tab_audio: bool
-    # The artifact holding the video, set by the backend.
-    filename: str = dataclasses.field(init=False)
+    # The artifact holding the video: video.<extension>.
+    filename: str
+
+    def __post_init__(self):
+        """Check the fields, and that the file name is the video's."""
+        super().__post_init__()
+        _check_filename(
+            "FeedbackRecording.filename", self.filename, "video", VIDEO_TYPES
+        )
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -174,8 +217,7 @@ class FeedbackMetadata(_Record):
     """A feedback submission.
 
     Times are in milliseconds from the start of the recording. The browser
-    reports every field but ``id``, ``received_at`` and the artifacts'
-    ``filename``, which the backend sets once it has the files.
+    reports every field but ``id`` and ``received_at``, which the backend sets.
     """
 
     started_at: str
@@ -185,17 +227,24 @@ class FeedbackMetadata(_Record):
     navigations: tuple[FeedbackNavigation, ...]
     comments: tuple[FeedbackComment, ...]
     # A hex uuid4, set by the backend.
-    id: str = dataclasses.field(init=False)
+    id: str
     # When the backend received the submission, as an ISO 8601 UTC time.
-    received_at: str = dataclasses.field(init=False)
+    received_at: str
 
     def __post_init__(self):
-        """Check the fields, and that no two comments share an id.
+        """Check the fields: a hex id, an aware time and distinct comment ids.
 
         Raises:
-            ValueError: When two comments share an id.
+            ValueError: When a field is not in its format, or two comments
+                share an id.
         """
         super().__post_init__()
+        if not _ID.fullmatch(self.id):
+            msg = f"FeedbackMetadata.id must be 32 hex digits, not {self.id!r}."
+            raise ValueError(msg)
+        if datetime.fromisoformat(self.received_at).tzinfo is None:
+            msg = f"FeedbackMetadata.received_at must have a time zone, not {self.received_at!r}."
+            raise ValueError(msg)
         if len({comment.id for comment in self.comments}) != len(self.comments):
             msg = "FeedbackMetadata.comments must have distinct ids."
             raise ValueError(msg)

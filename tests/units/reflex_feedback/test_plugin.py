@@ -42,6 +42,7 @@ METADATA = {
         "size": 5,
         "microphone": True,
         "tab_audio": False,
+        "filename": "video.webm",
     },
     "navigations": [{"time_ms": 0, "url": "http://localhost:3000/"}],
     "comments": [
@@ -60,6 +61,7 @@ METADATA = {
                 "height": 800,
                 "mime_type": "image/webp",
                 "size": 4,
+                "filename": "comment-1.webp",
             },
         },
         {
@@ -303,16 +305,31 @@ def backend(mocker: MockerFixture) -> _Backend:
     )
 
 
-def test_submission_dispatched_to_handler(backend: _Backend):
-    """A session's submission is dispatched to the handler as an event of its tab."""
-    response = backend.send()
+@pytest.mark.parametrize(
+    "body",
+    [
+        BODY,
+        json.dumps({
+            **METADATA,
+            "id": "f" * 32,
+            "received_at": "2020-01-01T00:00:00+00:00",
+        }),
+    ],
+)
+def test_submission_dispatched_to_handler(backend: _Backend, body: str):
+    """A session's submission is dispatched to the handler as an event of its tab.
+
+    The backend gives it its id and time, replacing any the browser sent.
+    """
+    response = backend.send(metadata=body)
     assert response.status_code == 200
     assert response.json() == {"id": SUBMISSION_ID}
 
-    expected = json.loads(BODY)
-    expected["recording"]["filename"] = "video.webm"
-    expected["comments"][0]["frame"]["filename"] = "comment-1.webp"
-    expected.update(id=SUBMISSION_ID, received_at="2026-12-08T12:30:15+00:00")
+    expected = {
+        **METADATA,
+        "id": SUBMISSION_ID,
+        "received_at": "2026-12-08T12:30:15+00:00",
+    }
     assert backend.enqueued == [
         (
             backend.client_token,
@@ -357,6 +374,10 @@ def test_submission_requires_session_owning_token(
         json.dumps({**METADATA, "comments": [{"id": True, "frame": None}]}),
         json.dumps({**METADATA, "comments": [{"id": 1}, {"id": 1}]}),
         json.dumps({**METADATA, "comments": [{"id": 1, "frame": "x"}]}),
+        json.dumps({
+            **METADATA,
+            "recording": {**METADATA["recording"], "filename": "../video.webm"},
+        }),
     ],
 )
 def test_submission_rejects_malformed_metadata(backend: _Backend, body: str):
@@ -395,6 +416,10 @@ def test_submission_requires_declared_files(
         (
             [("video", VIDEO), ("frame-1", ("f.png", b"x", "image/png"))],
             "frame-1 must be one of ['image/jpeg', 'image/webp'].",
+        ),
+        (
+            [("video", ("video.mp4", b"x", "video/mp4")), ("frame-1", FRAME)],
+            "video must have the type of video.webm.",
         ),
     ],
 )
