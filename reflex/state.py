@@ -14,7 +14,7 @@ import logging
 import operator
 import re
 import sys
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import timedelta
 from hashlib import md5
 from types import FunctionType
@@ -71,6 +71,7 @@ from reflex_base.vars.base import (
     Var,
     _declared_value,
     _inherited_value,
+    _initial_dict_cache,
     _is_descriptor,
     _validate_state_name,
     computed_var,
@@ -1713,6 +1714,14 @@ class BaseState(StateNode, state_root=True):
         Returns:
             The object as a dictionary.
         """
+        if initial and include_computed and _initial_dict_cache.get() is None:
+            # Computed vars read by the getters of this state and its substates
+            # yield their initial value too, and the others run once per build.
+            token = _initial_dict_cache.set({})
+            try:
+                return self.dict(include_computed, initial, **kwargs)
+            finally:
+                _initial_dict_cache.reset(token)
         if include_computed:
             self._mark_dirty_computed_vars()
         # Read stored fields straight from the instance dict; defaults not
@@ -2262,18 +2271,22 @@ def _load_events_for_page(
     ]
 
 
-def dynamic(func: Callable[[T], Component]):
-    """Create a dynamically generated components from a state class.
+def _dynamic(func: Callable[[T], Component]) -> Callable[[], Component]:
+    """Create a dynamically generated component from a state class (deprecated).
 
     Args:
         func: The function to generate the component.
 
     Returns:
-        The dynamically generated component.
+        A callable that takes no arguments and builds the component.
 
     Raises:
         DynamicComponentInvalidSignatureError: If the function does not have exactly one parameter or a type hint for the state class.
     """
+    console.deprecate(
+        feature_name="@rx.dynamic",
+        removal_version="1.0",
+    )
     number_of_parameters = len(inspect.signature(func).parameters)
 
     func_signature = get_type_hints(func)
@@ -2299,6 +2312,27 @@ def dynamic(func: Callable[[T], Component]):
         return fragment(state_class._evaluate(lambda state: func(state)))
 
     return wrapper
+
+
+# A rebinding like `dynamic = deprecated(...)(_dynamic)` is not reported by
+# pyright, so the type checker sees a deprecated stub instead.
+if TYPE_CHECKING:
+    from typing_extensions import deprecated
+
+    @deprecated("@rx.dynamic is deprecated and will be removed in 1.0")
+    def dynamic(func: Callable[[T], Component]) -> Callable[[], Component]:
+        """Create a dynamically generated component from a state class (deprecated).
+
+        Args:
+            func: The function to generate the component.
+
+        Returns:
+            A callable that takes no arguments and builds the component.
+        """
+        ...
+
+else:
+    dynamic = _dynamic
 
 
 # sessionStorage key holding the ms timestamp of the last reload on error
@@ -2545,6 +2579,12 @@ class StateUpdate:
     # Deprecated: previously indicated whether the event processing is complete.
     final: bool | None = dataclasses.field(default=None, repr=False)
 
+    # Records answering frontend requests: a value a handler yielded or
+    # returned, its completion or its failure, each keyed by the request id.
+    # Applied after the delta and before the events. After `final`, so the
+    # positional signature is unchanged.
+    results: Sequence[Mapping[str, Any]] = dataclasses.field(default_factory=list)
+
     def __post_init__(self):
         """Warn if the deprecated `final` attribute is supplied."""
         if self.final is not None:
@@ -2554,9 +2594,6 @@ class StateUpdate:
                 deprecation_version="0.9.0",
                 removal_version="1.0",
             )
-
-
-_STATE_UPDATE_FIELDS = tuple(field.name for field in dataclasses.fields(StateUpdate))
 
 
 @serializer(to=dict)
@@ -2569,9 +2606,18 @@ def serialize_state_update(update: StateUpdate) -> dict:
     Returns:
         The serialized StateUpdate.
     """
-    return {
-        name: value for name in _STATE_UPDATE_FIELDS if (value := getattr(update, name))
-    }
+    # Every message goes through here: reading the fields directly is about
+    # twice as fast as looping over them with getattr.
+    serialized = {}
+    if update.delta:
+        serialized["delta"] = update.delta
+    if update.events:
+        serialized["events"] = update.events
+    if update.final:
+        serialized["final"] = update.final
+    if update.results:
+        serialized["results"] = update.results
+    return serialized
 
 
 def code_uses_state_contexts(javascript_code: str) -> bool:

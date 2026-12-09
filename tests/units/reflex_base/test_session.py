@@ -13,12 +13,17 @@ from reflex_base.config import Config
 from reflex_base.environment import environment
 from reflex_base.session import (
     _AUTH_CACHE_SIZE,
+    SHARED_TOKEN_PREFIX,
     SessionToken,
     SessionTokenManager,
     _load_secrets,
+    authorize,
     ensure_secret_key,
 )
-from reflex_base.utils.exceptions import EnvironmentVarValueError
+from reflex_base.utils.exceptions import (
+    EnvironmentVarValueError,
+    SessionAuthorizationError,
+)
 
 GENERATED_KEY = environment.REFLEX_GENERATED_SECRET_KEY.name
 SECRET = b"a" * 32
@@ -533,6 +538,28 @@ def test_client_token_for_replaces_unowned_tokens_only_when_enforced(
     kept = manager.client_token_for(session, foreign)
     assert (kept == foreign) is (mode != "enforce")
     assert session.authorizes(kept) is (mode == "enforce")
+    # No mode keeps a token in the namespace of shared states.
+    assert session.authorizes(
+        manager.client_token_for(session, f"{SHARED_TOKEN_PREFIX}lobby")
+    )
+
+
+@pytest.mark.parametrize("mode", ["off", "warn", "enforce"])
+def test_shared_state_tokens_are_never_client_tokens(manager, monkeypatch, mode):
+    """Every mode refuses a token in the namespace of shared states, except to SYSTEM.
+
+    Args:
+        manager: The session codec fixture.
+        monkeypatch: The environment override fixture.
+        mode: The session token mode.
+    """
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", mode)
+    shared = f"{SHARED_TOKEN_PREFIX}lobby"
+    for session in (None, manager.create()):
+        with pytest.raises(SessionAuthorizationError) as error:
+            authorize(session, shared)
+        assert str(error.value) == "A shared state token is not a client token."
+    authorize(SessionToken.SYSTEM, shared)
 
 
 def test_refresh_stops_at_the_maximum_session_age(monkeypatch):

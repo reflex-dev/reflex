@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import dataclasses
 import functools
 import logging
 import os
+import sys
+import threading
 import weakref
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
@@ -17,6 +20,7 @@ from reflex_base.context.base import BaseContext
 from reflex_base.session import SessionToken, authorize
 from reflex_base.state.proxy import _tree_lock_of
 from reflex_base.utils.compat import MISSING_TYPE
+from reflex_base.utils.exceptions import SessionAuthorizationError
 from reflex_base.utils.format import to_snake_case
 
 if TYPE_CHECKING:
@@ -117,6 +121,25 @@ class EmitDeltaProtocol(Protocol):
         ...
 
 
+class EmitResultProtocol(Protocol):
+    """Protocol for the emit_result function in the event context."""
+
+    async def __call__(
+        self,
+        token: str,
+        results: Sequence[Mapping[str, Any]],
+        delta: Mapping[str, Mapping[str, Any]] | None = None,
+    ) -> Any:
+        """Emit result records to the frontend, with the delta that precedes them.
+
+        Args:
+            token: The client token to emit the records to.
+            results: The result records, each keyed by the request id it answers.
+            delta: A delta to apply before the records, in the same message.
+        """
+        ...
+
+
 @dataclasses.dataclass(eq=False, slots=True)
 class StateLocks:
     """The state locks an event context holds, making those states writable in it."""
@@ -211,6 +234,35 @@ class StateLocks:
             self.held_roots[id(new)] = token
 
 
+def _authorize_server_access(session: SessionToken | None, client_token: str) -> None:
+    """Check that server code may access the state of a client token.
+
+    Like ``authorize``, but when no session is in scope the error says how to
+    pass one. An upload checks with ``authorize`` itself, so the rejection it
+    shows the browser stays plain.
+
+    Args:
+        session: The session in scope, or None if there is none.
+        client_token: The client token whose state is requested.
+
+    Raises:
+        SessionAuthorizationError: If enforcement rejects the client token.
+    """
+    try:
+        authorize(session, client_token)
+    except SessionAuthorizationError:
+        if session is not None:
+            raise
+        msg = (
+            "No session authorizes this client token: the code runs outside any "
+            "request or event, such as in a plain thread or an executor, or its "
+            "request has no valid session cookie. Pass the session that owns the "
+            "client token as session_token, or SessionToken.SYSTEM for trusted "
+            "server-side work."
+        )
+        raise SessionAuthorizationError(msg) from None
+
+
 @dataclasses.dataclass(frozen=True, kw_only=True, slots=True, eq=False)
 class EventContext(BaseContext):
     """The context for an event."""
@@ -240,6 +292,17 @@ class EventContext(BaseContext):
     emit_event_impl: EmitEventProtocol | None = dataclasses.field(
         default=None, repr=False
     )
+    emit_result_impl: EmitResultProtocol | None = dataclasses.field(
+        default=None, repr=False
+    )
+    # The id the frontend gave the event it dispatched, so the values its
+    # handler yields or returns can be routed back to the caller. Kept apart
+    # from txid, which keys processor bookkeeping and must not be chosen by a
+    # client. Never inherited by fork(): chained events report nothing.
+    request_id: str | None = None
+    # Whether the request's completion record was already sent with the
+    # handler's final delta, so the event processor does not send another.
+    result_sent: bool = dataclasses.field(default=False, init=False, repr=False)
     # None when no frontend is attached.
     call_frontend_impl: CallFrontendProtocol | None = dataclasses.field(
         default=None, repr=False
@@ -339,13 +402,14 @@ class EventContext(BaseContext):
         Raises:
             SessionAuthorizationError: If enforcement rejects the client token.
         """
-        authorize(self.session_token, self.token)
+        _authorize_server_access(self.session_token, self.token)
 
     def fork(
         self,
         token: str | None = None,
         router_data: dict[str, Any] | None = None,
         *,
+        request_id: str | None = None,
         session_token: SessionToken | MISSING_TYPE | None = dataclasses.MISSING,
     ) -> EventContext:
         """Return a new EventContext with the specified fields replaced.
@@ -353,10 +417,15 @@ class EventContext(BaseContext):
         Args:
             token: The client token for the new context.
             router_data: The routing data for the new context, inherited from this context if empty.
+            request_id: The frontend's id for the new context's event, if it has one.
             session_token: The session to use, or omitted to inherit this context's session.
 
         Returns:
             A new EventContext with the specified fields replaced.
+
+        Raises:
+            SessionAuthorizationError: If the new context's session does not
+                authorize its client token, under ``REFLEX_SESSION_TOKEN_MODE=enforce``.
         """
         return type(self)(
             token=self.token if token is None else token,
@@ -369,11 +438,17 @@ class EventContext(BaseContext):
             enqueue_impl=self.enqueue_impl,
             emit_delta_impl=self.emit_delta_impl,
             emit_event_impl=self.emit_event_impl,
+            emit_result_impl=self.emit_result_impl,
+            request_id=request_id,
             call_frontend_impl=self.call_frontend_impl,
             middleware=self.middleware,
             router_data=router_data or self.router_data,
             otel_context=otel.capture_context(),
         )
+
+    def mark_result_sent(self) -> None:
+        """Record that the request's completion record went out with the final delta."""
+        object.__setattr__(self, "result_sent", True)
 
     async def _finish_inline_tasks(self) -> None:
         """Wait for the inline handler runs started under the lock.
@@ -433,6 +508,25 @@ class EventContext(BaseContext):
         if self.emit_event_impl is not None:
             await self.emit_event_impl(self.token, *events)
 
+    async def emit_result(
+        self,
+        *records: Mapping[str, Any],
+        delta: Mapping[str, Mapping[str, Any]] | None = None,
+    ) -> None:
+        """Emit result records to the frontend, after the delta that precedes them.
+
+        Without a result channel (a context not connected to a frontend), the
+        records are dropped and the delta is emitted on its own.
+
+        Args:
+            records: The result records, each keyed by the request id it answers.
+            delta: A delta to apply before the records, in the same message.
+        """
+        if self.emit_result_impl is not None:
+            await self.emit_result_impl(self.token, records, delta)
+        elif delta:
+            await self.emit_delta(delta)
+
     async def enqueue(self, *event: Event) -> Sequence[EventFuture]:
         """Enqueue an event handler to be executed.
 
@@ -464,3 +558,45 @@ class EventContext(BaseContext):
             return await detached_ctx.enqueue_impl(self.token, *event)
         finally:
             type(self).reset(token)
+
+
+_start_thread = threading.Thread.start
+
+
+def _start_thread_without_event_context(self: threading.Thread) -> None:
+    """Start a thread that inherits every contextvar of its starter but the EventContext.
+
+    Where a new thread starts with a copy of the contextvars of the code that
+    starts it (``sys.flags.thread_inherit_context``, the default on
+    free-threaded builds), a thread or an executor's worker started during a
+    request or a lifespan task would keep that session for its whole life, and
+    authorize it for all the work it runs later. Without the EventContext, the
+    code in such a thread has no session, as on every other build. A thread
+    given a context runs in that context.
+
+    Args:
+        self: The thread to start.
+    """
+    if EventContext._context_var.get(None) is None:
+        _start_thread(self)
+    else:
+        contextvars.Context().run(_start_thread_in, self, contextvars.copy_context())
+
+
+def _start_thread_in(thread: threading.Thread, inherited: contextvars.Context) -> None:
+    """Set the inherited contextvars but the EventContext here, then start a thread.
+
+    Args:
+        thread: The thread to start.
+        inherited: The context of the code that starts the thread.
+    """
+    event_context = EventContext._context_var
+    for var, value in inherited.items():
+        if var is not event_context:
+            var.set(value)
+    _start_thread(thread)
+
+
+# The flag exists from Python 3.14; before it, threads start with an empty context.
+if getattr(sys.flags, "thread_inherit_context", False):
+    threading.Thread.start = _start_thread_without_event_context

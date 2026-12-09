@@ -21,7 +21,7 @@ def test_base_var_shadows_inherited_var_error_is_deprecated():
     deprecate.assert_called_once_with(
         feature_name="BaseVarShadowsInheritedVarError",
         reason="Nothing raises it: a substate may redeclare an inherited var.",
-        deprecation_version="0.11.0",
+        deprecation_version="0.12.0",
         removal_version="1.0",
     )
 

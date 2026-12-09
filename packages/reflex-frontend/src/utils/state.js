@@ -19,6 +19,16 @@ import {
   getClientStore,
   setClientState,
 } from "$/utils/client_state";
+import {
+  ResultStream,
+  applyResults,
+  debouncedResult,
+  failPendingRequests,
+  newRequestId,
+  recordThrottled,
+  registerRequest,
+  throttledResult,
+} from "$/utils/event_results";
 import debounce from "$/utils/helpers/debounce";
 import { parseJson } from "$/utils/helpers/json";
 import throttle from "$/utils/helpers/throttle";
@@ -66,6 +76,10 @@ const ERROR_TYPE_HYDRATION_PAYLOAD_TOO_LARGE = "hydration_payload_too_large";
 // They are compared with URL.hostname, which gives an IPv6 address in brackets
 // and in its shortest form: "[::]" is every spelling of the IPv6 wildcard.
 const SAME_DOMAIN_HOSTNAMES = ["localhost", "0.0.0.0", "[::]"];
+
+// The ResultStream an event dispatched through addEvents reports to, until
+// the event is sent (then the request id routes results to it instead).
+const RESULT_STREAM = Symbol("reflex.result_stream");
 
 // Global variable to hold the token.
 let token;
@@ -281,6 +295,21 @@ const ensureSession = async (sessionCredential, controller) => {
     return session;
   } finally {
     window.clearTimeout(timeout);
+  }
+};
+
+/**
+ * Log a session problem. The hint names backend settings that only the app's
+ * developer can change, so only a development page shows it; a production
+ * page logs the failure alone, and the backend log names the cause.
+ * @param {string} failure What failed, or an empty string when nothing did.
+ * @param {string} hint What the developer should check.
+ */
+const logSessionProblem = (failure, hint) => {
+  if (app.isDevMode) {
+    console.error(failure ? `${failure}. ${hint}` : hint);
+  } else if (failure) {
+    console.error(`${failure}.`);
   }
 };
 
@@ -601,6 +630,113 @@ function urlFrom(string) {
   } catch {
     return undefined;
   }
+}
+
+// Schemes that run code in the page when navigated to.
+const SCRIPT_SCHEMES = ["javascript:", "vbscript:"];
+// A redirect also refuses data: urls, which render attacker content; a
+// download needs them for inline data.
+const BLOCKED_SCHEMES = {
+  _redirect: new Set([...SCRIPT_SCHEMES, "data:"]),
+  _download: new Set(SCRIPT_SCHEMES),
+};
+
+// A relative url takes the scheme of the http(s) page it resolves against,
+// which no event refuses, and http and https bases parse a url alike, so this
+// base gives the verdict the page's own would without reading the document.
+const RELATIVE_URL_BASE = "http://relative.invalid/";
+
+/**
+ * Check whether an event may navigate to a url, logging when it may not.
+ *
+ * Resolves the url as the browser will, so a relative path keeps the page's
+ * scheme and a url that still fails to parse is refused: the browser cannot
+ * navigate to it either, and its scheme cannot be read.
+ * @param {string} eventName The event navigating, a key of BLOCKED_SCHEMES.
+ * @param {string} string The url the event navigates to.
+ *
+ * @returns {boolean} True when the url is invalid or has a scheme the event refuses.
+ */
+function isBlockedUrl(eventName, string) {
+  let protocol;
+  try {
+    ({ protocol } = new URL(string, RELATIVE_URL_BASE));
+  } catch {
+    console.error(`Blocked ${eventName} with an invalid url.`);
+    return true;
+  }
+  if (BLOCKED_SCHEMES[eventName].has(protocol)) {
+    console.error(`Blocked ${eventName} with a ${protocol} url.`);
+    return true;
+  }
+  return false;
+}
+
+// The source text a backend handler sends for an url built on
+// `rx.get_upload_url`: the upload endpoint concatenated with JSON string
+// literals, such as `((getBackendURL(env.UPLOAD)+"/a.txt")+"?v=2")`.
+const UPLOAD_URL_ENDPOINT = "getBackendURL(env.UPLOAD)";
+const UPLOAD_URL_TOKEN =
+  /(getBackendURL\(env\.UPLOAD\))|("(?:[^"\\]|\\.)*")|([()+])/y;
+
+/**
+ * Build the url of an uploaded file from the source text a backend handler sent.
+ *
+ * Parses the concatenation instead of evaluating it, so no payload runs as
+ * code. Concatenation is associative, so the parentheses only need to balance.
+ * The endpoint must be the first operand and appear once, which keeps the url
+ * on the upload origin.
+ * @param {string} source The source text, which contains UPLOAD_URL_ENDPOINT.
+ *
+ * @returns {string | undefined} The upload url, undefined when the source is
+ * anything but such a concatenation.
+ */
+function uploadUrlFrom(source) {
+  let depth = 0;
+  let afterOperand = false;
+  let hasEndpoint = false;
+  let suffix = "";
+  UPLOAD_URL_TOKEN.lastIndex = 0;
+  while (UPLOAD_URL_TOKEN.lastIndex < source.length) {
+    const token = UPLOAD_URL_TOKEN.exec(source);
+    if (!token) {
+      return undefined;
+    }
+    const [, endpoint, literal, punctuation] = token;
+    if (punctuation === ")") {
+      if (!afterOperand || --depth < 0) {
+        return undefined;
+      }
+    } else if (punctuation === "+") {
+      if (!afterOperand) {
+        return undefined;
+      }
+      afterOperand = false;
+    } else if (afterOperand) {
+      return undefined;
+    } else if (punctuation === "(") {
+      depth++;
+    } else if (endpoint) {
+      if (hasEndpoint) {
+        return undefined;
+      }
+      hasEndpoint = afterOperand = true;
+    } else {
+      if (!hasEndpoint) {
+        return undefined;
+      }
+      try {
+        suffix += JSON.parse(literal);
+      } catch {
+        return undefined;
+      }
+      afterOperand = true;
+    }
+  }
+  if (!afterOperand || depth !== 0) {
+    return undefined;
+  }
+  return `${getBackendURL(env.UPLOAD)}${suffix}`;
 }
 
 /**
@@ -953,6 +1089,9 @@ export const applyEvent = async (event, socket, navigate, params) => {
     if ((event.payload.path ?? undefined) === undefined) {
       return;
     }
+    if (isBlockedUrl(event.name, event.payload.path)) {
+      return;
+    }
     if (event.payload.external) {
       window.open(
         event.payload.path,
@@ -1038,15 +1177,19 @@ export const applyEvent = async (event, socket, navigate, params) => {
   if (event.name === "_download") {
     const a = document.createElement("a");
     a.hidden = true;
-    a.href = event.payload.url;
-    // Special case when linking to uploaded files
-    if (a.href.includes("getBackendURL(env.UPLOAD)")) {
-      a.href = eval?.(
-        event.payload.url.replace(
-          "getBackendURL(env.UPLOAD)",
-          `"${getBackendURL(env.UPLOAD)}"`,
-        ),
-      );
+    let href = event.payload.url;
+    if (typeof href === "string" && href.includes(UPLOAD_URL_ENDPOINT)) {
+      href = uploadUrlFrom(href);
+      if (href === undefined) {
+        console.error(
+          "Blocked _download of an upload url that is not a string concatenation.",
+        );
+        return;
+      }
+    }
+    a.href = href;
+    if (isBlockedUrl(event.name, a.href)) {
+      return;
     }
     a.download = event.payload.filename;
     // iOS WebKit ignores the download attribute of data: urls and only shows
@@ -1172,9 +1315,20 @@ export const applyEvent = async (event, socket, navigate, params) => {
       params,
     );
     recordSentStorageValues(routed_event);
+    const stream = event[RESULT_STREAM];
+    if (stream !== undefined) {
+      routed_event.id = newRequestId();
+    }
     // Instrumentation hook (installed by reflex-otel): may add a traceparent.
     window.__reflex_otel?.onEventSend?.(routed_event);
     socket.emit("event", encodeFormDataArgs(routed_event));
+    if (stream !== undefined) {
+      // Sent: from here the backend's result records reach the stream by its
+      // id. Registered only now (no record can arrive before), so a send that
+      // throws leaves the stream on the event for processEvent to fail.
+      delete event[RESULT_STREAM];
+      registerRequest(routed_event.id, stream);
+    }
   }
 };
 
@@ -1266,6 +1420,26 @@ const resolveSocket = (socket) => {
 };
 
 /**
+ * Apply an event, then settle the result stream it still carries.
+ *
+ * An event handled without reaching the backend (frontend-only events,
+ * uploads) has no results to wait for, so its stream completes once applied,
+ * or fails if applying it throws. A sent event no longer carries its stream.
+ * @param event The event being applied.
+ * @param apply Applies the event.
+ */
+const applySettlingStream = async (event, apply) => {
+  try {
+    await apply();
+  } catch (error) {
+    event[RESULT_STREAM]?.fail(error);
+    throw error;
+  } finally {
+    event[RESULT_STREAM]?.close();
+  }
+};
+
+/**
  * Queue events to be processed and trigger processing of queue.
  * @param events Array of events to queue.
  * @param socket The socket object to send the event on.
@@ -1291,7 +1465,9 @@ export const queueEvents = async (
       ) {
         // A speculative update is shown right away, even before the socket
         // connects, unless frontend events queued before it must run first.
-        await applyEvent(event, socket, navigate, params);
+        await applySettlingStream(event, () =>
+          applyEvent(event, socket, navigate, params),
+        );
       } else {
         event_queue.push(event);
       }
@@ -1322,11 +1498,11 @@ export const processEvent = async (socket, navigate, params) => {
 
   try {
     // Process events with handlers via REST and all others via websockets.
-    if (event.handler) {
-      await applyRestEvent(event, socket, navigate, params);
-    } else {
-      await applyEvent(event, socket, navigate, params);
-    }
+    await applySettlingStream(event, () =>
+      event.handler
+        ? applyRestEvent(event, socket, navigate, params)
+        : applyEvent(event, socket, navigate, params),
+    );
   } finally {
     // Continue draining queued events even if this dispatch fails.
     if (event_queue.length > 0) {
@@ -1495,6 +1671,9 @@ export const connect = async (
   let sessionFailures = 0;
   // Whether the backend denied the exchange for this page's origin.
   let sessionRejected = false;
+  // Whether the backend of this connection did not accept the session cookie,
+  // so a reconnect to adopt the cookie's session would reach it again.
+  let cookieNotAccepted = false;
   const currentSocket = socket.current;
   const requestSessionRefresh = () => {
     window.clearTimeout(sessionTimer);
@@ -1707,7 +1886,7 @@ export const connect = async (
       if (keepOnLoad) {
         keepOnLoad = false;
       } else {
-        event_queue.splice(i, 1);
+        event_queue.splice(i, 1)[0][RESULT_STREAM]?.close();
       }
     }
     // Drain any initial events from the queue. One call is the whole drain:
@@ -1735,9 +1914,17 @@ export const connect = async (
   socket.current.on("connect_error", retryConnect);
 
   socket.current.on("disconnect", (reason, details) => {
+    // Results emitted while disconnected are never delivered.
+    failPendingRequests(
+      new Error(
+        `Disconnected from the backend (${reason}) before the event finished.`,
+      ),
+    );
     stopSessionExchange(
       reconnectingSession && reason === "io client disconnect",
     );
+    // The next connection may reach a backend that accepts the cookie.
+    cookieNotAccepted = false;
     releaseBootstrap();
     firstConnect = false;
     // A transport closed before the namespace connected is a failed attempt,
@@ -1828,6 +2015,9 @@ export const connect = async (
         }
         applyClientStorageDelta(client_storage, delta);
       }
+      if (update.results) {
+        applyResults(update.results);
+      }
       if (update.events && update.events.length > 0) {
         queueEvents(update.events, socket, false, navigate, params).catch(
           reportStateUpdateError,
@@ -1843,6 +2033,18 @@ export const connect = async (
   socket.current.on(SESSION_REFRESH_EVENT, requestSessionRefresh);
   socket.current.on("session_token", async (sessionCredential) => {
     if (sessionController) return;
+    // The connection opened to adopt the cookie's session got a credential
+    // for a new session, so its backend did not accept the cookie, for
+    // example a replica with another key. Reconnecting again would loop.
+    if (reconnectingSession && sessionCredential) {
+      cookieNotAccepted = true;
+      logSessionProblem(
+        "",
+        "The backend of this connection did not accept the session cookie, " +
+          "so this page keeps the session of its connection. Backends may be " +
+          "using different REFLEX_SECRET_KEY values.",
+      );
+    }
     const controller = new AbortController();
     sessionController = controller;
     window.clearTimeout(sessionTimer);
@@ -1861,7 +2063,10 @@ export const connect = async (
       const previousToken = getToken();
       const session = await ensureSession(sessionCredential, controller);
       if (sessionController !== controller) return;
-      setToken(session.client_token);
+      // Whether the cookie holds another session than this connection's.
+      const moved = session.client_token !== previousToken;
+      // Without a reconnect, the tab keeps the token its connection uses.
+      if (!cookieNotAccepted) setToken(session.client_token);
       const refreshDelay =
         (session.refresh_in ?? session.expires_in / 2) * 1000;
       sessionRejected = false;
@@ -1874,9 +2079,8 @@ export const connect = async (
         // The cookie is set; the refresh time is only a hint for later loads.
       }
       sessionFailures = 0;
-      setConnectErrors([]);
       scheduleSessionRefresh(refreshDelay);
-      if (currentSocket.connected && getToken() !== previousToken) {
+      if (currentSocket.connected && moved && !cookieNotAccepted) {
         // Keep waiting HTTP calls queued until this cookie's socket is accepted.
         reconnectingSession = true;
         currentSocket.disconnect();
@@ -1890,15 +2094,29 @@ export const connect = async (
       if (error.status === 403) {
         // The backend does not trust this page's origin, so a retry gets the
         // same answer. The socket works without the cookie: release HTTP calls.
-        console.error(
-          `${error.message}. The backend does not trust the origin ${window.location.origin}; ` +
+        logSessionProblem(
+          error.message,
+          `The backend does not trust the origin ${window.location.origin}; ` +
             "add it to deploy_url or cors_allowed_origins to persist the browser session.",
         );
         sessionRejected = true;
         finishSessionExchange();
         return;
       }
-      setConnectErrors((errors) => [...errors.slice(-9), error]);
+      // The socket works, so this is not a connection error. Log the first
+      // failure of a streak only.
+      if (sessionFailures === 0) {
+        logSessionProblem(
+          error.message,
+          "The browser has no session cookie until the exchange succeeds; " +
+            "it is retried in the background. " +
+            // A backend that cannot verify the credential answers 401.
+            (error.status === 401
+              ? "Backends may be using different REFLEX_SECRET_KEY values."
+              : "Check that requests to /_reflex/session reach the backend, " +
+                "for example through your reverse proxy."),
+        );
+      }
       // Retry on the live socket after one second, backing off to thirty seconds.
       // Each attempt requests a fresh credential, including after cookie expiry.
       const delay = Math.min(30000, 1000 * 2 ** Math.min(sessionFailures++, 5));
@@ -1958,7 +2176,9 @@ export const ReflexEvent = (
  * @param {Array<any>|any} args The event args.
  * @param {string|null} action_key A stable key for debounce/throttle tracking.
  * @param {Function|null} temporal_handler Returns whether temporal actions may run.
- * @returns The target result, if it runs immediately.
+ * @returns The target result. A debounced call gets the stream of the dispatch
+ *   its window ends with, a throttled-out one the stream of the last dispatch
+ *   while it is open, and a skipped one a stream already completed.
  */
 export const applyEventActions = (
   target,
@@ -1980,22 +2200,29 @@ export const applyEventActions = (
     _e.stopPropagation();
   }
   if (event_actions?.temporal && temporal_handler && !temporal_handler()) {
-    return;
+    return ResultStream.completed();
   }
 
   const invokeTarget = () => target(...args);
   const resolved_action_key = action_key ?? target.toString();
 
+  let throttle_key;
   if (event_actions?.throttle) {
+    throttle_key = `${resolved_action_key}__${event_actions.throttle}`;
     if (!throttle(resolved_action_key, event_actions.throttle)) {
-      return;
+      return throttledResult(throttle_key);
     }
   }
-  if (event_actions?.debounce) {
-    debounce(resolved_action_key, invokeTarget, event_actions.debounce);
-    return;
-  }
-  return invokeTarget();
+  const result = event_actions?.debounce
+    ? debouncedResult(
+        `${resolved_action_key}__${event_actions.debounce}`,
+        (run) => debounce(resolved_action_key, run, event_actions.debounce),
+        invokeTarget,
+      )
+    : invokeTarget();
+  return throttle_key === undefined
+    ? result
+    : recordThrottled(throttle_key, result);
 };
 
 /**
@@ -2254,7 +2481,22 @@ export const useEventLoop = (
     }
 
     return applyEventActions(
-      () => queueEvents(_events, socket, false, navigate, params),
+      () => {
+        // Each dispatch sends its own copies, so an event object passed twice,
+        // or again before it was sent, gets a stream (and request id) of its own.
+        const streams = [];
+        const sent = _events.map((event) => {
+          const stream = new ResultStream();
+          streams.push(stream);
+          return { ...event, [RESULT_STREAM]: stream };
+        });
+        // A failed dispatch fails the event's stream; log it too, so it
+        // stays visible when nobody awaits the stream.
+        queueEvents(sent, socket, false, navigate, params).catch((error) =>
+          console.error("Error dispatching events:", error),
+        );
+        return ResultStream.merge(streams);
+      },
       event_actions,
       args,
       _events.map((e) => e.name).join("+++"),
