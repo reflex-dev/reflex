@@ -711,7 +711,14 @@ def _run(
 
     if running_mode.has_backend():
         # Backend workers and reloads inherit the environment, so they share one key.
-        ensure_secret_key()
+        try:
+            ensure_secret_key()
+        except ValueError as err:
+            logger.error(
+                f"{err}. Generate one with:\n"
+                'python -c "import secrets; print(secrets.token_hex(32))"'
+            )
+            raise SystemExit(1) from err
 
     # Preview serves a real (but readable) frontend bundle: disable JS/CSS
     # minification by default for readable output and to speed up rebuilds.
