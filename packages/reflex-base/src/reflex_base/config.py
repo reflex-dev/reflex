@@ -12,7 +12,7 @@ import urllib.parse
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from importlib.machinery import PathFinder
+from importlib.machinery import FileFinder, PathFinder
 from pathlib import Path, PureWindowsPath
 from types import ModuleType
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal
@@ -1302,6 +1302,10 @@ def _get_config(project_root: Path | None = None) -> Config:
             # Never cache rxconfig itself — each load goes to disk so different
             # RegistrationContexts hold independent Config instances.
             sys.modules.pop(constants.Config.MODULE, None)
+            # A newly created rxconfig.py takes precedence over a TOML config
+            # even when the directory's mtime has not advanced since the last load.
+            if isinstance(finder := sys.path_importer_cache.get(cwd), FileFinder):
+                finder.invalidate_caches()
             if _config_module_deps_root != project_root:
                 # Evict the previous project's dependencies so this project's
                 # rxconfig.py imports its own, not same-named modules another

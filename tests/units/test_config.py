@@ -1279,7 +1279,9 @@ def test_pyproject_config_discovery(
     assert reflex_base.config._get_config().app_name == ""
     (tmp_path / "pyproject.toml").write_text('[tool.reflex]\napp_name="toml"')
     assert reflex_base.config.has_app_config()
+    directory_stat = tmp_path.stat()
     (tmp_path / "rxconfig.py").write_text(_config_source("python"))
+    os.utime(tmp_path, ns=(directory_stat.st_atime_ns, directory_stat.st_mtime_ns))
     assert reflex_base.config._get_config().app_name == "python"
 
 

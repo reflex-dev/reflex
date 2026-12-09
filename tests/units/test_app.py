@@ -8077,12 +8077,13 @@ def test_write_stateful_pages_marker_closes_descriptor_on_open_failure(
     tmp_path, mocker
 ):
     """Failure to open the temporary marker must not leak its raw descriptor."""
+    app = App(enable_state=False)
     mocker.patch("reflex.utils.prerequisites.get_backend_dir", return_value=tmp_path)
     created = mocker.spy(tempfile, "mkstemp")
     mocker.patch("os.fdopen", side_effect=OSError("open failed"))
     mocker.patch.object(Path, "open", side_effect=OSError("open failed"))
     with pytest.raises(OSError, match="open failed"):
-        App(enable_state=False)._write_stateful_pages_marker()
+        app._write_stateful_pages_marker()
     descriptor, _ = created.spy_return
     try:
         with pytest.raises(OSError):
