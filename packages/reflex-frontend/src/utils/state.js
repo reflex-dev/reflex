@@ -242,6 +242,32 @@ const LEGACY_TOKEN_STORAGE_KEY = "token";
 const clientTokenStorageKey = () => `${sessionStorageKey()}:token`;
 const sessionRefreshStorageKey = () => `${sessionStorageKey()}:expires_at`;
 
+// What the page keeps instead of localStorage when the browser denies it. It
+// lasts as long as the page, so values that would persist act like state.
+const memory = new Map();
+const memoryStorage = {
+  getItem: (key) => memory.get(key) ?? null,
+  setItem: (key, value) => void memory.set(key, String(value)),
+  removeItem: (key) => void memory.delete(key),
+  clear: () => memory.clear(),
+};
+
+/**
+ * The page's localStorage, or an in-memory stand-in when the browser denies it.
+ *
+ * Reading `localStorage` throws a SecurityError when the browser blocks site
+ * storage, as Chromium does for a cross-site iframe when third-party cookies
+ * are blocked. The page then runs without persistence instead of failing.
+ * @returns {Pick<Storage, "getItem" | "setItem" | "removeItem" | "clear">}
+ */
+const localStore = () => {
+  try {
+    return localStorage;
+  } catch {
+    return memoryStorage;
+  }
+};
+
 /** Store only the non-secret tab routing token in JavaScript-accessible storage. */
 const setToken = (value) => {
   token = value;
@@ -388,10 +414,7 @@ if (typeof window !== "undefined") {
     try {
       // A cold transport would capture cookies before the shared session lock.
       if (
-        !(
-          Number(window.localStorage.getItem(sessionRefreshStorageKey())) >
-          Date.now()
-        )
+        !(Number(localStore().getItem(sessionRefreshStorageKey())) > Date.now())
       ) {
         return;
       }
@@ -1024,7 +1047,7 @@ const sendScriptResult = async (socket, rid, run) => {
  * @returns The update_vars_internal event.
  */
 const syncLocalStorageEvent = ({ key, state_keys }) => {
-  const value = localStorage.getItem(key);
+  const value = localStore().getItem(key);
   return ReflexEvent(`${app.state_name}.${UPDATE_VARS_INTERNAL}`, {
     vars: Object.fromEntries(
       state_keys.map((state_key) => [
@@ -1131,7 +1154,7 @@ export const applyEvent = async (event, socket, navigate, params) => {
   }
 
   if (event.name === "_clear_local_storage") {
-    localStorage.clear();
+    localStore().clear();
     void queueEventIfSocketExists(
       app.initialEvents(),
       socket,
@@ -1142,7 +1165,7 @@ export const applyEvent = async (event, socket, navigate, params) => {
   }
 
   if (event.name === "_remove_local_storage") {
-    localStorage.removeItem(event.payload.key);
+    localStore().removeItem(event.payload.key);
     void queueEventIfSocketExists(
       app.initialEvents(),
       socket,
@@ -1686,7 +1709,7 @@ export const connect = async (
   // Ask for a new credential once the wait has passed. A browser runs a timer
   // over 2**31 - 1 ms with no delay, so the wait is capped.
   const scheduleSessionRefresh = (
-    wait = Number(window.localStorage.getItem(sessionRefreshStorageKey())) -
+    wait = Number(localStore().getItem(sessionRefreshStorageKey())) -
       Date.now(),
   ) => {
     window.clearTimeout(sessionTimer);
@@ -1785,10 +1808,7 @@ export const connect = async (
       const key = sessionStorageKey();
       if (
         window.navigator?.locks &&
-        !(
-          Number(window.localStorage.getItem(sessionRefreshStorageKey())) >
-          Date.now()
-        )
+        !(Number(localStore().getItem(sessionRefreshStorageKey())) > Date.now())
       ) {
         // Only cold tabs wait. The first socket hydrates while its in-band
         // credential becomes a cookie; the next tab then shares that cookie.
@@ -2071,7 +2091,7 @@ export const connect = async (
         (session.refresh_in ?? session.expires_in / 2) * 1000;
       sessionRejected = false;
       try {
-        window.localStorage.setItem(
+        localStore().setItem(
           sessionRefreshStorageKey(),
           String(Date.now() + refreshDelay),
         );
@@ -2090,7 +2110,7 @@ export const connect = async (
       }
     } catch (error) {
       if (sessionController !== controller) return;
-      window.localStorage.removeItem(sessionRefreshStorageKey());
+      localStore().removeItem(sessionRefreshStorageKey());
       if (error.status === 403) {
         // The backend does not trust this page's origin, so a retry gets the
         // same answer. The socket works without the cookie: release HTTP calls.
@@ -2246,7 +2266,7 @@ export const hydrateClientStorage = (client_storage) => {
   if (client_storage.local_storage && typeof window !== "undefined") {
     for (const state_key in client_storage.local_storage) {
       const options = client_storage.local_storage[state_key];
-      const local_storage_value = localStorage.getItem(
+      const local_storage_value = localStore().getItem(
         options.name || state_key,
       );
       if (local_storage_value !== null) {
@@ -2362,9 +2382,9 @@ const applyClientStorageDelta = (client_storage, delta) => {
         if (
           !echo ||
           (last?.writes > echo.writes &&
-            localStorage.getItem(name) === last.value)
+            localStore().getItem(name) === last.value)
         ) {
-          localStorage.setItem(name, value);
+          localStore().setItem(name, value);
           lastLocalStorageWrites[name] = {
             value,
             writes: ++localStorageWrites,
@@ -2601,7 +2621,7 @@ export const useEventLoop = (
     // e is StorageEvent
     const handleStorage = (e) => {
       // Session storage changes in same-origin frames raise storage events too.
-      if (e.storageArea !== localStorage) {
+      if (e.storageArea !== localStore()) {
         return;
       }
       // A clear() event has no key and affects every synced storage name.

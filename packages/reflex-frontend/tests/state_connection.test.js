@@ -313,6 +313,62 @@ test("a connection that cannot be attempted is a connection error, not a rejecti
   await loop.unmount();
 });
 
+test("a page the browser denies localStorage still connects and exchanges its session", async () => {
+  // What Chromium does for a cross-site iframe with third-party cookies
+  // blocked: reading the property throws, so nothing can be stored.
+  const denied = vi
+    .spyOn(window, "localStorage", "get")
+    .mockImplementation(() => {
+      throw new DOMException(
+        "Access is denied for this document.",
+        "SecurityError",
+      );
+    });
+  // A browser with the Web Locks API, where a cold tab reads the stored
+  // session refresh time before it connects.
+  Object.defineProperty(navigator, "locks", {
+    configurable: true,
+    value: { request: (_name, callback) => Promise.resolve(callback()) },
+  });
+  const fetch = vi
+    .spyOn(window, "fetch")
+    .mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            expires_in: 60,
+            refresh_in: 30,
+            client_token: "tab",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    );
+  const rejections = [];
+  const record = (reason) => rejections.push(reason);
+  process.on("unhandledRejection", record);
+  sessionStorage.setItem("token", "tab");
+  try {
+    const loop = await mountEventLoop();
+    const { socket } = loop;
+    await act(() => new Promise((done) => setTimeout(done, 0)));
+    expect(socket.connect).toHaveBeenCalled();
+
+    socket.connected = true;
+    await act(async () => socket.trigger("connect"));
+    await act(async () => socket.trigger("session_token", "credential"));
+    await act(() => new Promise((done) => setTimeout(done, 0)));
+
+    expect(denied).toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(rejections).toEqual([]);
+    expect(loop.connectErrors()).toEqual([]);
+    await loop.unmount();
+  } finally {
+    process.off("unhandledRejection", record);
+    delete navigator.locks;
+  }
+});
+
 test("a failed session exchange is logged once per streak, not reported as a connection error", async () => {
   // What a reverse proxy that does not forward /_reflex/session answers.
   const failed = () => new Response("", { status: 405 });

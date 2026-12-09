@@ -1,0 +1,1 @@
+A page the browser denies `localStorage`, such as an app embedded in a cross-site iframe while third-party cookies are blocked, now renders and connects instead of showing "Application Error" or never connecting. The color mode, the session refresh time and `rx.LocalStorage` values are kept in memory for the life of the page.
