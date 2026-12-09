@@ -195,8 +195,8 @@ export const getToken = () => {
   }
   if (typeof window !== "undefined") {
     token =
-      window.sessionStorage.getItem(clientTokenStorageKey()) ||
-      window.sessionStorage.getItem(LEGACY_TOKEN_STORAGE_KEY) ||
+      sessionStore().getItem(clientTokenStorageKey()) ||
+      sessionStore().getItem(LEGACY_TOKEN_STORAGE_KEY) ||
       "";
   }
   return token || "";
@@ -242,36 +242,50 @@ const LEGACY_TOKEN_STORAGE_KEY = "token";
 const clientTokenStorageKey = () => `${sessionStorageKey()}:token`;
 const sessionRefreshStorageKey = () => `${sessionStorageKey()}:expires_at`;
 
-// What the page keeps instead of localStorage when the browser denies it. It
-// lasts as long as the page, so values that would persist act like state.
-const memory = new Map();
-const memoryStorage = {
-  getItem: (key) => memory.get(key) ?? null,
-  setItem: (key, value) => void memory.set(key, String(value)),
-  removeItem: (key) => void memory.delete(key),
-  clear: () => memory.clear(),
+// What the page keeps instead of each web storage the browser denies it, by
+// name. It lasts as long as the page, so values that would persist act like state.
+const memoryStores = {};
+
+/**
+ * Create an in-memory stand-in for a web storage.
+ * @returns {Pick<Storage, "getItem" | "setItem" | "removeItem" | "clear">}
+ */
+const memoryStorage = () => {
+  const items = new Map();
+  return {
+    getItem: (key) => items.get(key) ?? null,
+    setItem: (key, value) => void items.set(key, String(value)),
+    removeItem: (key) => void items.delete(key),
+    clear: () => items.clear(),
+  };
 };
 
 /**
- * The page's localStorage, or an in-memory stand-in when the browser denies it.
+ * The page's web storage of the given name, or an in-memory stand-in when the browser denies it.
  *
- * Reading `localStorage` throws a SecurityError when the browser blocks site
- * storage, as Chromium does for a cross-site iframe when third-party cookies
- * are blocked. The page then runs without persistence instead of failing.
+ * Reading `localStorage` or `sessionStorage` throws a SecurityError when the
+ * browser blocks site storage: in a cross-site iframe while third-party
+ * cookies are blocked, in an iframe sandboxed without allow-same-origin, or
+ * when site data is blocked. The page then runs without persistence instead of
+ * failing.
+ * @param {"localStorage" | "sessionStorage"} name The storage to use.
  * @returns {Pick<Storage, "getItem" | "setItem" | "removeItem" | "clear">}
  */
-const localStore = () => {
+const webStorage = (name) => {
   try {
-    return localStorage;
+    return window[name];
   } catch {
-    return memoryStorage;
+    memoryStores[name] ??= memoryStorage();
+    return memoryStores[name];
   }
 };
+const localStore = () => webStorage("localStorage");
+const sessionStore = () => webStorage("sessionStorage");
 
 /** Store only the non-secret tab routing token in JavaScript-accessible storage. */
 const setToken = (value) => {
   token = value;
-  window.sessionStorage.setItem(clientTokenStorageKey(), value);
+  sessionStore().setItem(clientTokenStorageKey(), value);
 };
 
 /** Wait until credentialed HTTP calls can use the initial session cookie. */
@@ -1176,7 +1190,7 @@ export const applyEvent = async (event, socket, navigate, params) => {
   }
 
   if (event.name === "_clear_session_storage") {
-    sessionStorage.clear();
+    sessionStore().clear();
     void queueEventIfSocketExists(
       app.initialEvents(),
       socket,
@@ -1187,7 +1201,7 @@ export const applyEvent = async (event, socket, navigate, params) => {
   }
 
   if (event.name === "_remove_session_storage") {
-    sessionStorage.removeItem(event.payload.key);
+    sessionStore().removeItem(event.payload.key);
     void queueEventIfSocketExists(
       app.initialEvents(),
       socket,
@@ -1538,7 +1552,7 @@ export const processEvent = async (socket, navigate, params) => {
  * Reload the page for a new version of the app, restarting the reload cooldown.
  */
 const reloadForNewVersion = () => {
-  window.sessionStorage.setItem(LAST_RELOADED_KEY, Date.now().toString());
+  sessionStore().setItem(LAST_RELOADED_KEY, Date.now().toString());
   window.location.reload();
 };
 
@@ -1603,7 +1617,7 @@ const handleStateMismatch = (info) => {
     return;
   }
   const last_reload =
-    parseInt(window.sessionStorage.getItem(LAST_RELOADED_KEY), 10) || 0;
+    parseInt(sessionStore().getItem(LAST_RELOADED_KEY), 10) || 0;
   if (Date.now() - last_reload > info.reload_cooldown_ms) {
     reloadForNewVersion();
     return;
@@ -1812,17 +1826,23 @@ export const connect = async (
       ) {
         // Only cold tabs wait. The first socket hydrates while its in-band
         // credential becomes a cookie; the next tab then shares that cookie.
+        let granted = false;
         window.navigator.locks
           .request(
             `${key}:session`,
             () =>
               new Promise((resolve) => {
+                granted = true;
                 finishBootstrap = resolve;
                 start();
               }),
           )
           .catch((error) => {
-            if (socket.current === current) retryConnect(error);
+            if (socket.current !== current) return;
+            // A browser that denies the page storage denies it the lock too,
+            // before the callback runs: connect without waiting for other tabs.
+            if (granted) retryConnect(error);
+            else start();
           });
       } else {
         start();
@@ -2277,7 +2297,7 @@ export const hydrateClientStorage = (client_storage) => {
   if (client_storage.session_storage && typeof window !== "undefined") {
     for (const state_key in client_storage.session_storage) {
       const session_options = client_storage.session_storage[state_key];
-      const session_storage_value = sessionStorage.getItem(
+      const session_storage_value = sessionStore().getItem(
         session_options.name || state_key,
       );
       if (session_storage_value != null) {
@@ -2396,7 +2416,7 @@ const applyClientStorageDelta = (client_storage, delta) => {
         typeof window !== "undefined"
       ) {
         const session_options = client_storage.session_storage[state_key];
-        sessionStorage.setItem(session_options.name || state_key, value);
+        sessionStore().setItem(session_options.name || state_key, value);
       }
     }
   }
