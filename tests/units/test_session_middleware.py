@@ -227,8 +227,8 @@ def test_exchange_rejects_untrusted_origin(
     warning = (
         f"Refused a browser session to the page at {origin!r}, whose origin "
         "the backend does not trust, so the page loses its state on every "
-        "reload. Add the origin to deploy_url or cors_allowed_origins. This "
-        "warning is logged once per worker."
+        "reload and every reconnect. Add the origin to deploy_url or "
+        "cors_allowed_origins. This warning is logged once per worker."
     )
     assert caplog.messages == ([] if origin is None else [warning])
 

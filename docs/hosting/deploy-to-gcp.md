@@ -88,6 +88,20 @@ It then creates (idempotently) and uses:
 
 Re-running the command pushes a new image tag and rolls the Cloud Run service forward.
 
+## Set the session signing key
+
+Set `REFLEX_SECRET_KEY` on the service after the first deploy. It signs the browser session cookies. Without it, each Cloud Run instance generates its own key when it starts, so every new revision or restart resets the state of open tabs, and instances reject each other's sessions. Store a random value of at least 32 bytes in [Secret Manager](https://cloud.google.com/run/docs/configuring/services/secrets) and expose it to the service:
+
+```bash
+python -c "import secrets; print(secrets.token_hex(32), end='')" | \
+    gcloud secrets create reflex-secret-key --project my-gcp-project-id --data-file=-
+gcloud run services update my-reflex-app \
+    --project my-gcp-project-id --region us-central1 \
+    --update-secrets=REFLEX_SECRET_KEY=reflex-secret-key:1
+```
+
+The service's runtime service account needs the Secret Manager Secret Accessor role on the secret. Later revisions keep the setting. To change the key without resetting every session, follow [Changing the key](/docs/api-routes/sessions/#changing-the-key).
+
 ## How the build runs
 
 The generated `cloudbuild.yaml` is a single Cloud Build step that:

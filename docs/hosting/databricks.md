@@ -41,6 +41,8 @@ env:
     value: "/tmp/reflex"
   - name: "REFLEX_ACCESS_TOKEN"
     value: "your-token-here"
+  - name: "REFLEX_SECRET_KEY"
+    valueFrom: "reflex-secret-key"
   - name: "DATABRICKS_WAREHOUSE_ID"
     value: "your-sql-warehouse-id"
   - name: "DATABRICKS_CATALOG"
@@ -58,7 +60,15 @@ env:
    - Navigate to Account Settings → Tokens
    - Create a new token and copy the value
    - Replace `your-token-here` in the configuration
-2. **Databricks Resources**
+2. **Session Signing Key**
+   - Generate a random value of at least 32 bytes, for example with
+     `python -c "import secrets; print(secrets.token_hex(32))"`
+   - Store it in a Databricks secret scope, and add that secret to the app as a
+     resource with the key `reflex-secret-key`
+   - `REFLEX_SECRET_KEY` signs the browser session cookies. Without it, every
+     restart or redeploy of the app resets the state of open tabs. See
+     [browser sessions](/docs/api-routes/sessions/#signing-keys)
+3. **Databricks Resources**
    - Update `DATABRICKS_WAREHOUSE_ID` with your SQL warehouse ID
    - Update `DATABRICKS_CATALOG` with your target catalog name
    - Update `DATABRICKS_SCHEMA` with your target schema name
@@ -165,6 +175,11 @@ rx.table.root(
             rx.table.cell(rx.code("REFLEX_ACCESS_TOKEN")),
             rx.table.cell("Authentication for Reflex Cloud"),
             rx.table.cell(rx.code("rx_token_...")),
+        ),
+        rx.table.row(
+            rx.table.cell(rx.code("REFLEX_SECRET_KEY")),
+            rx.table.cell("Signs browser session cookies; read from a secret resource"),
+            rx.table.cell(rx.code("valueFrom: reflex-secret-key")),
         ),
         rx.table.row(
             rx.table.cell(rx.code("DATABRICKS_WAREHOUSE_ID")),

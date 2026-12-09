@@ -60,10 +60,18 @@ Before you deploy the upgrade:
   each other's sessions.
 - Route every path under `/_reflex/` to the backend in your reverse proxy, as
   you route `/_event` and `/_upload`. Without `/_reflex/session`, the browser
-  never stores the session cookie, so each reload starts with fresh state. The
+  never stores the session cookie, so the tab starts with fresh state on every
+  reload and every time its connection to the backend reconnects. The
   prefix also covers the routes reflex-enterprise serves there, such as
   `/_reflex/cookies/sync` and `/_reflex/mcp`, and the backend routes that later
   releases add under it.
+- In development behind a forwarder that serves each port on its own hostname,
+  such as Gitpod, VS Code dev tunnels, Coder, or one ngrok tunnel per port, set
+  `deploy_url` to the frontend's forwarded URL, the one in the browser's
+  address bar. The development backend trusts a page on any port of its own
+  host, but not on another hostname. Without `deploy_url`, the session exchange
+  returns 403, so the tab loses its state on every reload and reconnect, and
+  uploads return 403.
 
 After the upgrade:
 
@@ -154,6 +162,12 @@ instead of one at a time.
   HTTP needs `deploy_url` set to its origin. When the frontend is served from
   another origin, set `api_url` to the public backend URL and `deploy_url` to
   the frontend's URL.
+- Redirect plain HTTP to HTTPS in your proxy when `api_url` is an `https://`
+  URL. A page loaded over `http://` sends its session requests to that
+  `https://` backend, which is another origin, so its session exchange fails
+  and the page loses its state on every reload. To serve the app over both,
+  list both origins in `cors_allowed_origins`, such as
+  `["http://app.example.com", "https://app.example.com"]`.
 - Apps on the same host must have different `app_name` values, because
   cookies are not scoped by port.
 - The frontend gets its session cookie only from an origin that the backend
@@ -255,8 +269,10 @@ await sio.connect(
 
 ## Troubleshooting
 
-**Every reload starts with fresh state.** The browser has no session cookie.
-When the cookie exchange fails, the browser console logs the failure, such as
+**Every reload or reconnect starts with fresh state.** The browser has no
+session cookie. Without it, a tab also loses its state, without a notice, each
+time its connection to the backend drops and reconnects, for example after a
+network interruption or a proxy reload. When the cookie exchange fails, the browser console logs the failure, such as
 `Session request failed: 405`. In development, it also says what to check. In
 production, the backend log names the setup problems that the next items
 describe. A 404 or 405 means that the request did not reach the session route:
