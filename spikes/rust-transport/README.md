@@ -10,7 +10,59 @@ that never touches a user's Python object: the socket between the browser and
 
 ## Result
 
-The three-round benchmark is still running; the table follows in the next commit.
+The same Reflex app and the same load generator, with only the transport
+changed. Each number is the median of three rounds. A round restarts the backend
+for each transport, and the order alternates between rounds. "Server CPU" counts
+every thread of the backend, the Rust ones included.
+
+`increment` adds one to a counter (a 110-byte delta). `fill` replaces a table of
+200 rows (8 KB) or 2,000 rows (87 KB). `c` is the number of sockets, each
+sending its next event when the reply to the last one arrives.
+
+| Scenario | Transport | Events/s | vs. granian | p50 ms | p99 ms | Server CPU us/event | Rounds (events/s) |
+|---|---|--:|--:|--:|--:|--:|---|
+| increment c=1 | python-socketio, granian | 2,498 | 1.00x | 0.34 | 1.72 | 390 | 2498, 2486, 3226 |
+| increment c=1 | python-socketio, uvicorn | 4,049 | 1.62x | 0.22 | 0.80 | 233 | 3674, 4102, 4049 |
+| increment c=1 | Rust transport | 5,540 | 2.22x | 0.17 | 0.28 | 182 | 6328, 5414, 5540 |
+| increment c=64 | python-socketio, granian | 3,870 | 1.00x | 16.00 | 29.54 | 291 | 3870, 3888, 3848 |
+| increment c=64 | python-socketio, uvicorn | 4,992 | 1.29x | 12.35 | 20.49 | 191 | 4549, 4992, 5032 |
+| increment c=64 | Rust transport | 8,496 | 2.20x | 7.55 | 11.18 | 150 | 10024, 8174, 8496 |
+| increment c=512 | python-socketio, granian | 3,411 | 1.00x | 148.49 | 198.50 | 361 | 3416, 2855, 3411 |
+| increment c=512 | python-socketio, uvicorn | 3,004 | 0.88x | 163.64 | 255.85 | 334 | 2942, 3084, 3004 |
+| increment c=512 | Rust transport | 7,215 | 2.12x | 71.07 | 95.65 | 177 | 8326, 7215, 7065 |
+| fill 200 rows c=64 | python-socketio, granian | 2,143 | 1.00x | 29.03 | 53.72 | 522 | 2143, 1709, 2258 |
+| fill 200 rows c=64 | python-socketio, uvicorn | 1,819 | 0.85x | 33.69 | 53.86 | 531 | 1792, 2393, 1819 |
+| fill 200 rows c=64 | Rust transport | 3,508 | 1.64x | 17.60 | 26.21 | 329 | 3508, 3730, 2537 |
+| fill 2000 rows c=16 | python-socketio, granian | 376 | 1.00x | 41.05 | 81.91 | 2,562 | 330, 405, 376 |
+| fill 2000 rows c=16 | python-socketio, uvicorn | 342 | 0.91x | 44.77 | 87.47 | 2,914 | 342, 398, 327 |
+| fill 2000 rows c=16 | Rust transport | 514 | 1.37x | 29.94 | 49.89 | 1,976 | 557, 514, 412 |
+
+3,000 sockets connect, then stay idle for 35 seconds:
+
+| Scenario | Transport | Server CPU s | Slowest connect ms | Memory growth MB | Errors |
+|---|---|--:|--:|--:|--:|
+| idle c=3000 | python-socketio, granian | 6.8 | 354 | 545 | 0 |
+| idle c=3000 | python-socketio, uvicorn | 4.8 | 326 | 158 | 0 |
+| idle c=3000 | Rust transport | 2.8 | 85 | 64 | 0 |
+
+What the numbers say:
+
+- Against Reflex's default (python-socketio under granian), the Rust transport
+  handles about 2.1x to 2.2x the events per second when deltas are small, with
+  about half the CPU per event and a third of the p99 latency.
+- The gain shrinks as the delta grows: 1.6x at 8 KB and 1.4x at 87 KB. There
+  the time goes to state, the delta and its JSON, which are still Python.
+- uvicorn is a control for granian's share. It is faster than granian with few
+  sockets and no faster with many. The Rust transport is ahead of both in every
+  scenario.
+- 3,000 sockets connect in a quarter of the time and grow the server by 64 MB,
+  against 545 MB (granian) and 158 MB (uvicorn).
+- The rounds differ from each other by up to 30%, as the last column shows. An
+  earlier full run, before the read buffer of a socket was reduced, gave ratios
+  from 1.6x to 3.1x. Read the result as "about twice the events on small
+  deltas", not as a precise factor.
+
+The raw results of each round are in `results/raw`.
 
 ## What moved to Rust, and what did not
 
@@ -129,10 +181,12 @@ cd spikes/rust-transport
 cargo build --release
 cp target/release/lib_native.so python/reflex_rs_transport/_native.abi3.so
 
-uv run pytest tests                                  # from the repository root: spikes/rust-transport/tests
+uv run pytest tests
 uv run python bench.py --rounds 3                    # writes results/raw
 uv run python summarize.py results/raw
 
 ./run_backend.sh rust                                # or: python, uvicorn
 ./target/release/loadgen --mode increment --conns 64 --duration 8
 ```
+
+`uvx maturin build --release` builds the same extension as an abi3 wheel.
