@@ -299,6 +299,21 @@ const ensureSession = async (sessionCredential, controller) => {
 };
 
 /**
+ * Log a session problem. The hint names backend settings that only the app's
+ * developer can change, so only a development page shows it; a production
+ * page logs the failure alone, and the backend log names the cause.
+ * @param {string} failure What failed, or an empty string when nothing did.
+ * @param {string} hint What the developer should check.
+ */
+const logSessionProblem = (failure, hint) => {
+  if (app.isDevMode) {
+    console.error(failure ? `${failure}. ${hint}` : hint);
+  } else if (failure) {
+    console.error(`${failure}.`);
+  }
+};
+
+/**
  * Check if the backend is disabled.
  *
  * @returns True if the backend is disabled, false otherwise.
@@ -615,6 +630,113 @@ function urlFrom(string) {
   } catch {
     return undefined;
   }
+}
+
+// Schemes that run code in the page when navigated to.
+const SCRIPT_SCHEMES = ["javascript:", "vbscript:"];
+// A redirect also refuses data: urls, which render attacker content; a
+// download needs them for inline data.
+const BLOCKED_SCHEMES = {
+  _redirect: new Set([...SCRIPT_SCHEMES, "data:"]),
+  _download: new Set(SCRIPT_SCHEMES),
+};
+
+// A relative url takes the scheme of the http(s) page it resolves against,
+// which no event refuses, and http and https bases parse a url alike, so this
+// base gives the verdict the page's own would without reading the document.
+const RELATIVE_URL_BASE = "http://relative.invalid/";
+
+/**
+ * Check whether an event may navigate to a url, logging when it may not.
+ *
+ * Resolves the url as the browser will, so a relative path keeps the page's
+ * scheme and a url that still fails to parse is refused: the browser cannot
+ * navigate to it either, and its scheme cannot be read.
+ * @param {string} eventName The event navigating, a key of BLOCKED_SCHEMES.
+ * @param {string} string The url the event navigates to.
+ *
+ * @returns {boolean} True when the url is invalid or has a scheme the event refuses.
+ */
+function isBlockedUrl(eventName, string) {
+  let protocol;
+  try {
+    ({ protocol } = new URL(string, RELATIVE_URL_BASE));
+  } catch {
+    console.error(`Blocked ${eventName} with an invalid url.`);
+    return true;
+  }
+  if (BLOCKED_SCHEMES[eventName].has(protocol)) {
+    console.error(`Blocked ${eventName} with a ${protocol} url.`);
+    return true;
+  }
+  return false;
+}
+
+// The source text a backend handler sends for an url built on
+// `rx.get_upload_url`: the upload endpoint concatenated with JSON string
+// literals, such as `((getBackendURL(env.UPLOAD)+"/a.txt")+"?v=2")`.
+const UPLOAD_URL_ENDPOINT = "getBackendURL(env.UPLOAD)";
+const UPLOAD_URL_TOKEN =
+  /(getBackendURL\(env\.UPLOAD\))|("(?:[^"\\]|\\.)*")|([()+])/y;
+
+/**
+ * Build the url of an uploaded file from the source text a backend handler sent.
+ *
+ * Parses the concatenation instead of evaluating it, so no payload runs as
+ * code. Concatenation is associative, so the parentheses only need to balance.
+ * The endpoint must be the first operand and appear once, which keeps the url
+ * on the upload origin.
+ * @param {string} source The source text, which contains UPLOAD_URL_ENDPOINT.
+ *
+ * @returns {string | undefined} The upload url, undefined when the source is
+ * anything but such a concatenation.
+ */
+function uploadUrlFrom(source) {
+  let depth = 0;
+  let afterOperand = false;
+  let hasEndpoint = false;
+  let suffix = "";
+  UPLOAD_URL_TOKEN.lastIndex = 0;
+  while (UPLOAD_URL_TOKEN.lastIndex < source.length) {
+    const token = UPLOAD_URL_TOKEN.exec(source);
+    if (!token) {
+      return undefined;
+    }
+    const [, endpoint, literal, punctuation] = token;
+    if (punctuation === ")") {
+      if (!afterOperand || --depth < 0) {
+        return undefined;
+      }
+    } else if (punctuation === "+") {
+      if (!afterOperand) {
+        return undefined;
+      }
+      afterOperand = false;
+    } else if (afterOperand) {
+      return undefined;
+    } else if (punctuation === "(") {
+      depth++;
+    } else if (endpoint) {
+      if (hasEndpoint) {
+        return undefined;
+      }
+      hasEndpoint = afterOperand = true;
+    } else {
+      if (!hasEndpoint) {
+        return undefined;
+      }
+      try {
+        suffix += JSON.parse(literal);
+      } catch {
+        return undefined;
+      }
+      afterOperand = true;
+    }
+  }
+  if (!afterOperand || depth !== 0) {
+    return undefined;
+  }
+  return `${getBackendURL(env.UPLOAD)}${suffix}`;
 }
 
 /**
@@ -967,6 +1089,9 @@ export const applyEvent = async (event, socket, navigate, params) => {
     if ((event.payload.path ?? undefined) === undefined) {
       return;
     }
+    if (isBlockedUrl(event.name, event.payload.path)) {
+      return;
+    }
     if (event.payload.external) {
       window.open(
         event.payload.path,
@@ -1052,15 +1177,19 @@ export const applyEvent = async (event, socket, navigate, params) => {
   if (event.name === "_download") {
     const a = document.createElement("a");
     a.hidden = true;
-    a.href = event.payload.url;
-    // Special case when linking to uploaded files
-    if (a.href.includes("getBackendURL(env.UPLOAD)")) {
-      a.href = eval?.(
-        event.payload.url.replace(
-          "getBackendURL(env.UPLOAD)",
-          `"${getBackendURL(env.UPLOAD)}"`,
-        ),
-      );
+    let href = event.payload.url;
+    if (typeof href === "string" && href.includes(UPLOAD_URL_ENDPOINT)) {
+      href = uploadUrlFrom(href);
+      if (href === undefined) {
+        console.error(
+          "Blocked _download of an upload url that is not a string concatenation.",
+        );
+        return;
+      }
+    }
+    a.href = href;
+    if (isBlockedUrl(event.name, a.href)) {
+      return;
     }
     a.download = event.payload.filename;
     // iOS WebKit ignores the download attribute of data: urls and only shows
@@ -1542,6 +1671,9 @@ export const connect = async (
   let sessionFailures = 0;
   // Whether the backend denied the exchange for this page's origin.
   let sessionRejected = false;
+  // Whether the backend of this connection did not accept the session cookie,
+  // so a reconnect to adopt the cookie's session would reach it again.
+  let cookieNotAccepted = false;
   const currentSocket = socket.current;
   const requestSessionRefresh = () => {
     window.clearTimeout(sessionTimer);
@@ -1791,6 +1923,8 @@ export const connect = async (
     stopSessionExchange(
       reconnectingSession && reason === "io client disconnect",
     );
+    // The next connection may reach a backend that accepts the cookie.
+    cookieNotAccepted = false;
     releaseBootstrap();
     firstConnect = false;
     // A transport closed before the namespace connected is a failed attempt,
@@ -1899,6 +2033,18 @@ export const connect = async (
   socket.current.on(SESSION_REFRESH_EVENT, requestSessionRefresh);
   socket.current.on("session_token", async (sessionCredential) => {
     if (sessionController) return;
+    // The connection opened to adopt the cookie's session got a credential
+    // for a new session, so its backend did not accept the cookie, for
+    // example a replica with another key. Reconnecting again would loop.
+    if (reconnectingSession && sessionCredential) {
+      cookieNotAccepted = true;
+      logSessionProblem(
+        "",
+        "The backend of this connection did not accept the session cookie, " +
+          "so this page keeps the session of its connection. Backends may be " +
+          "using different REFLEX_SECRET_KEY values.",
+      );
+    }
     const controller = new AbortController();
     sessionController = controller;
     window.clearTimeout(sessionTimer);
@@ -1917,7 +2063,10 @@ export const connect = async (
       const previousToken = getToken();
       const session = await ensureSession(sessionCredential, controller);
       if (sessionController !== controller) return;
-      setToken(session.client_token);
+      // Whether the cookie holds another session than this connection's.
+      const moved = session.client_token !== previousToken;
+      // Without a reconnect, the tab keeps the token its connection uses.
+      if (!cookieNotAccepted) setToken(session.client_token);
       const refreshDelay =
         (session.refresh_in ?? session.expires_in / 2) * 1000;
       sessionRejected = false;
@@ -1931,7 +2080,7 @@ export const connect = async (
       }
       sessionFailures = 0;
       scheduleSessionRefresh(refreshDelay);
-      if (currentSocket.connected && getToken() !== previousToken) {
+      if (currentSocket.connected && moved && !cookieNotAccepted) {
         // Keep waiting HTTP calls queued until this cookie's socket is accepted.
         reconnectingSession = true;
         currentSocket.disconnect();
@@ -1945,8 +2094,9 @@ export const connect = async (
       if (error.status === 403) {
         // The backend does not trust this page's origin, so a retry gets the
         // same answer. The socket works without the cookie: release HTTP calls.
-        console.error(
-          `${error.message}. The backend does not trust the origin ${window.location.origin}; ` +
+        logSessionProblem(
+          error.message,
+          `The backend does not trust the origin ${window.location.origin}; ` +
             "add it to deploy_url or cors_allowed_origins to persist the browser session.",
         );
         sessionRejected = true;
@@ -1956,10 +2106,15 @@ export const connect = async (
       // The socket works, so this is not a connection error. Log the first
       // failure of a streak only.
       if (sessionFailures === 0) {
-        console.error(
-          `${error.message}. The browser has no session cookie until the exchange ` +
-            "succeeds; it is retried in the background. Check that requests to " +
-            "/_reflex/session reach the backend, for example through your reverse proxy.",
+        logSessionProblem(
+          error.message,
+          "The browser has no session cookie until the exchange succeeds; " +
+            "it is retried in the background. " +
+            // A backend that cannot verify the credential answers 401.
+            (error.status === 401
+              ? "Backends may be using different REFLEX_SECRET_KEY values."
+              : "Check that requests to /_reflex/session reach the backend, " +
+                "for example through your reverse proxy."),
         );
       }
       // Retry on the live socket after one second, backing off to thirty seconds.
