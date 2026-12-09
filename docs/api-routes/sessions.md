@@ -164,10 +164,10 @@ instead of one at a time.
   the frontend's URL.
 - Redirect plain HTTP to HTTPS in your proxy when `api_url` is an `https://`
   URL. A page loaded over `http://` sends its session requests to that
-  `https://` backend, which is another origin, so its session exchange fails
-  and the page loses its state on every reload. To serve the app over both,
-  list both origins in `cors_allowed_origins`, such as
-  `["http://app.example.com", "https://app.example.com"]`.
+  `https://` backend, which is another origin. Unless `cors_allowed_origins`
+  lists the `http://` origin, its session exchange fails and the page loses
+  its state on every reload. To serve the app over both, list both origins,
+  such as `["http://app.example.com", "https://app.example.com"]`.
 - Apps on the same host must have different `app_name` values, because
   cookies are not scoped by port.
 - The frontend gets its session cookie only from an origin that the backend
