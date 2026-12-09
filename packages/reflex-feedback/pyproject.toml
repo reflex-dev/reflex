@@ -4,8 +4,8 @@ dynamic = ["version"]
 description = "Let users of a Reflex app record the tab, with comments pinned to the page, as feedback."
 license.text = "Apache-2.0"
 readme = "README.md"
-authors = [{ name = "Khaleel Al-Adhami", email = "khaleel@reflex.dev" }]
-maintainers = [{ name = "Khaleel Al-Adhami", email = "khaleel@reflex.dev" }]
+authors = [{ name = "Masen Furer" }]
+maintainers = [{ name = "Masen Furer" }]
 requires-python = ">=3.11"
 classifiers = [
   "Programming Language :: Python :: 3",
