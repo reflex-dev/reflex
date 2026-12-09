@@ -371,7 +371,11 @@ def rendered_predicate(index: Index) -> str:
         The compiled predicate.
     """
     where = index.dialect_options["postgresql"]["where"]
-    return str(where.compile(dialect=postgresql.dialect()))
+    return str(
+        where.compile(
+            dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
+        )
+    )
 
 
 def test_a_workflow_is_indexed_by_the_events_it_holds_and_the_leases_on_it():
@@ -388,6 +392,18 @@ def test_a_workflow_is_indexed_by_the_events_it_holds_and_the_leases_on_it():
     # over all of them it would be the scan it is there to replace.
     assert [column.name for column in held.columns] == ["waiting_for"]
     assert rendered_predicate(held) == "wf_model_parked.pending_event IS NOT NULL"
+
+    # The runs holding the event they wait for, in the order a claim takes
+    # them, so it reads the few it takes however many there are.
+    due = engine_index(Parked, "held_due")
+    assert due is not None
+    assert [str(expression) for expression in due.expressions] == [
+        "wf_model_parked.wake_at NULLS FIRST"
+    ]
+    assert rendered_predicate(due) == (
+        "wf_model_parked.waiting_for IS NOT NULL AND "
+        "(wf_model_parked.pending_event ->> 'step') = wf_model_parked.waiting_for"
+    )
 
     # The idle path asks when the soonest lease runs out, and a lease is held
     # by a handful of rows in a table that is mostly runs already over.

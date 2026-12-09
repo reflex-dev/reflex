@@ -285,7 +285,6 @@ def lease(
     runtime: Runtime,
     cls: type[Workflow],
     picked: Any,
-    steps: Collection[str] | None,
 ) -> Update:
     """Build the update that leases the picked rows.
 
@@ -293,7 +292,6 @@ def lease(
         runtime: The running engine; its lease is how long the claim lasts.
         cls: The workflow class.
         picked: The rows to claim, as ``due`` selects them.
-        steps: The steps this worker may run, or None for all of them.
 
     Returns:
         The update, returning each claimed key, its new version, its lease,
@@ -308,14 +306,14 @@ def lease(
     # sees only the values the update wrote. Read under the pick's row lock, so
     # it is the lease this claim replaces.
     chosen = picked.cte("chosen").prefix_with("MATERIALIZED")
-    # The lock and the predicate are on the same row, so a row another worker
-    # claimed or advanced meanwhile is re-checked against its latest version.
+    # Joined by key alone. The pick locked each row and judged the version it
+    # locked, so nothing can have claimed or advanced one since, and asking
+    # again here whether the row is due gives the planner a second way to find
+    # the rows: by reading everything that is due, which it prefers whenever it
+    # guesses that is little.
     return (
         update(cls)
-        .where(
-            *(column == chosen.c[column.key] for column in pk_cols),
-            *claimable(cls, steps),
-        )
+        .where(*(column == chosen.c[column.key] for column in pk_cols))
         .values(taking(cls, runtime.lease))
         # When the claim ran: now() is when its transaction began, which for a
         # group claim is before it waited on the group's lock.
@@ -551,7 +549,7 @@ async def claim_group(
         if free <= 0:
             return []
         picked = due(cls, free, steps, group == value)
-        claimed = (await tx.execute(lease(runtime, cls, picked, steps))).all()
+        claimed = (await tx.execute(lease(runtime, cls, picked))).all()
         # Tokens were taken before the claim knew how many rows it would find;
         # the ones it could not use go back rather than throttling later work.
         if spec.rate is not None and len(claimed) < free:
@@ -619,7 +617,7 @@ async def _claim(
     if spec is None:
         async with runtime.store.writing() as tx:
             claimed = (
-                await tx.execute(lease(runtime, cls, due(cls, limit, steps), steps))
+                await tx.execute(lease(runtime, cls, due(cls, limit, steps)))
             ).all()
         return [Claimed.from_row(row) for row in claimed]
 

@@ -456,7 +456,23 @@ def most_rows(plan: dict) -> int:
     return max([handled, *(most_rows(node) for node in plan.get("Plans", ()))])
 
 
-async def test_a_claim_reads_no_more_of_a_backlog_than_it_takes(runtime):
+HELD = {"step": "work", "args": {"args": [], "kwargs": {}}}
+
+
+@pytest.mark.parametrize(
+    "due",
+    [
+        pytest.param(
+            {"next_step": "work", "waiting_for": None, "pending_event": None},
+            id="on-time",
+        ),
+        pytest.param(
+            {"next_step": None, "waiting_for": "work", "pending_event": HELD},
+            id="holding-an-event",
+        ),
+    ],
+)
+async def test_a_claim_reads_no_more_of_a_backlog_than_it_takes(runtime, due):
     backlog, leased, limit = 2000, 4, 8
     now = datetime.datetime.now(datetime.UTC)
     async with runtime.session_factory() as session, session.begin():
@@ -464,8 +480,8 @@ async def test_a_claim_reads_no_more_of_a_backlog_than_it_takes(runtime):
         await session.execute(
             insert(Backlog),
             [
-                {
-                    "next_step": "work",
+                due
+                | {
                     "wake_at": now - datetime.timedelta(seconds=index + 1),
                     # The longest due are the ones other workers are running.
                     "claimed_until": now + datetime.timedelta(minutes=5)
@@ -477,9 +493,7 @@ async def test_a_claim_reads_no_more_of_a_backlog_than_it_takes(runtime):
                 for index in range(backlog)
             ],
         )
-    stmt = claim_module.lease(
-        runtime, Backlog, claim_module.due(Backlog, limit, None), None
-    )
+    stmt = claim_module.lease(runtime, Backlog, claim_module.due(Backlog, limit, None))
     async with runtime.session_factory() as session:
         conn = await session.connection()
         await conn.exec_driver_sql(f"ANALYZE {Backlog.__tablename__}")
@@ -490,7 +504,7 @@ async def test_a_claim_reads_no_more_of_a_backlog_than_it_takes(runtime):
             )
         ).all()
         await session.rollback()
-    # The pick walks the wake_at index past the leased rows and stops: what a
+    # The pick walks its index past the leased rows and stops: what a
     # claim costs must not grow with how much is waiting behind it.
     assert most_rows(plan[0]["Plan"]) == limit + leased
 
@@ -509,7 +523,6 @@ class Mixed(Base, Workflow):
 
 
 async def test_a_claim_takes_the_longest_due_however_they_came_due(runtime):
-    held = {"step": "work", "args": {"args": [], "kwargs": {}}}
     now = datetime.datetime.now(datetime.UTC)
     ahead = now + datetime.timedelta(hours=1)
 
@@ -533,18 +546,18 @@ async def test_a_claim_takes_the_longest_due_however_they_came_due(runtime):
                     {"name": "timed-1m", "next_step": "work", "wake_at": ago(1)},
                     # Holding its answer: due whatever its wake_at reads, and
                     # first where it has none.
-                    {"name": "held", "waiting_for": "work", "pending_event": held},
+                    {"name": "held", "waiting_for": "work", "pending_event": HELD},
                     {
                         "name": "held-3m",
                         "waiting_for": "work",
-                        "pending_event": held,
+                        "pending_event": HELD,
                         "wake_at": ago(3),
                     },
                     {
                         "name": "held-2m",
                         "next_step": "work",
                         "waiting_for": "work",
-                        "pending_event": held,
+                        "pending_event": HELD,
                         "wake_at": ago(2),
                     },
                     {"name": "later", "next_step": "work", "wake_at": ahead},
@@ -560,7 +573,7 @@ async def test_a_claim_takes_the_longest_due_however_they_came_due(runtime):
             found = await session.execute(
                 select(Mixed.name)
                 .where(Mixed.id.in_([taken.pk[0] for taken in claimed]))
-                .order_by(Mixed.wake_at)
+                .order_by(Mixed.wake_at, Mixed.id)
             )
             return list(found.scalars())
 
