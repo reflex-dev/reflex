@@ -3168,13 +3168,17 @@ def test_get_redis_default_pool_wait_fits_a_short_state_lock(
         redis_url: The redis url fixture.
         monkeypatch: Pytest monkeypatch fixture.
     """
+    from redis.asyncio import BlockingConnectionPool
+
     config = Config(app_name="test", redis_lock_expiration=1000)
     monkeypatch.setattr(prerequisites, "get_config", lambda: config)
 
     redis = prerequisites.get_redis()
 
     assert redis is not None
-    assert redis.connection_pool.timeout == 0.5
+    pool = redis.connection_pool
+    assert isinstance(pool, BlockingConnectionPool)
+    assert pool.timeout == pytest.approx(0.5)
 
 
 def test_get_redis_max_connections(redis_url: str, monkeypatch: pytest.MonkeyPatch):
