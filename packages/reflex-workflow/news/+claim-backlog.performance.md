@@ -1,0 +1,1 @@
+Claiming work no longer slows down as a backlog builds: a claim reads only the rows it takes instead of sorting everything that is due, and a worker running all the steps it may no longer queries the database each time it is woken. With tens of thousands of runs waiting, workers put a small fraction of the previous load on the database.

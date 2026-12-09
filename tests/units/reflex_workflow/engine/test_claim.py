@@ -426,3 +426,149 @@ async def test_a_claim_after_an_expired_lease_counts_its_delay_from_the_lease(
     # Unheld since the lease ran out, not due since wake_at: the dead worker's
     # run is not delay.
     assert before - expired <= taken.late <= after - expired
+
+
+class Backlog(Base, Workflow):
+    """A workflow with far more due than one claim takes."""
+
+    __tablename__ = "wf_claim_backlog"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+def most_rows(plan: dict) -> int:
+    """Return the most rows any node of an executed plan handled.
+
+    Args:
+        plan: One node of an EXPLAIN (ANALYZE, FORMAT JSON) plan.
+
+    Returns:
+        The largest count of rows a node produced or filtered out, over all
+        of its loops.
+    """
+    handled = (plan["Actual Rows"] + plan.get("Rows Removed by Filter", 0)) * plan[
+        "Actual Loops"
+    ]
+    return max([handled, *(most_rows(node) for node in plan.get("Plans", ()))])
+
+
+async def test_a_claim_reads_no_more_of_a_backlog_than_it_takes(runtime):
+    backlog, leased, limit = 2000, 4, 8
+    now = datetime.datetime.now(datetime.UTC)
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(delete(Backlog))
+        await session.execute(
+            insert(Backlog),
+            [
+                {
+                    "next_step": "work",
+                    "wake_at": now - datetime.timedelta(seconds=index + 1),
+                    # The longest due are the ones other workers are running.
+                    "claimed_until": now + datetime.timedelta(minutes=5)
+                    if index >= backlog - leased
+                    else None,
+                    "attempts": 0,
+                    "wf_version": 0,
+                }
+                for index in range(backlog)
+            ],
+        )
+    stmt = claim_module.lease(
+        runtime, Backlog, claim_module.due(Backlog, limit, None), None
+    )
+    async with runtime.session_factory() as session:
+        conn = await session.connection()
+        await conn.exec_driver_sql(f"ANALYZE {Backlog.__tablename__}")
+        compiled = stmt.compile(dialect=conn.dialect)
+        ((plan,),) = (
+            await conn.exec_driver_sql(
+                f"EXPLAIN (ANALYZE, FORMAT JSON) {compiled}", compiled.params
+            )
+        ).all()
+        await session.rollback()
+    # The pick walks the wake_at index past the leased rows and stops: what a
+    # claim costs must not grow with how much is waiting behind it.
+    assert most_rows(plan[0]["Plan"]) == limit + leased
+
+
+class Mixed(Base, Workflow):
+    """A workflow with runs due on time and runs holding the event they wait for."""
+
+    __tablename__ = "wf_claim_mixed"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String)
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+async def test_a_claim_takes_the_longest_due_however_they_came_due(runtime):
+    held = {"step": "work", "args": {"args": [], "kwargs": {}}}
+    now = datetime.datetime.now(datetime.UTC)
+    ahead = now + datetime.timedelta(hours=1)
+
+    def ago(minutes: int) -> datetime.datetime:
+        return now - datetime.timedelta(minutes=minutes)
+
+    quiet = {
+        "next_step": None,
+        "wake_at": None,
+        "waiting_for": None,
+        "pending_event": None,
+    }
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(delete(Mixed))
+        await session.execute(
+            insert(Mixed),
+            [
+                quiet | row | {"attempts": 0, "wf_version": 0}
+                for row in (
+                    {"name": "timed-4m", "next_step": "work", "wake_at": ago(4)},
+                    {"name": "timed-1m", "next_step": "work", "wake_at": ago(1)},
+                    # Holding its answer: due whatever its wake_at reads, and
+                    # first where it has none.
+                    {"name": "held", "waiting_for": "work", "pending_event": held},
+                    {
+                        "name": "held-3m",
+                        "waiting_for": "work",
+                        "pending_event": held,
+                        "wake_at": ago(3),
+                    },
+                    {
+                        "name": "held-2m",
+                        "next_step": "work",
+                        "waiting_for": "work",
+                        "pending_event": held,
+                        "wake_at": ago(2),
+                    },
+                    {"name": "later", "next_step": "work", "wake_at": ahead},
+                    {"name": "waiting", "waiting_for": "work", "wake_at": ahead},
+                    {"name": "parked", "next_step": "work"},
+                    {"name": "finished"},
+                )
+            ],
+        )
+
+    async def names(claimed: list[claim_module.Claimed]) -> list[str]:
+        async with runtime.session_factory() as session:
+            found = await session.execute(
+                select(Mixed.name)
+                .where(Mixed.id.in_([taken.pk[0] for taken in claimed]))
+                .order_by(Mixed.wake_at)
+            )
+            return list(found.scalars())
+
+    # A held event's claim makes the row due as it takes it, so those sort last.
+    assert await names(await claim(runtime, Mixed, 3)) == [
+        "timed-4m",
+        "held",
+        "held-3m",
+    ]
+    assert await names(await claim(runtime, Mixed, 8)) == ["timed-1m", "held-2m"]
+    assert await claim(runtime, Mixed, 8) == []

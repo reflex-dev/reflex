@@ -4770,6 +4770,89 @@ async def test_wake_settles_once_the_worker_has_nothing_left_to_take(
     assert left is None
 
 
+async def test_a_full_worker_does_not_ask_when_work_is_next_due(
+    session_factory, monkeypatch
+):
+    await Resting.by().cancel()
+    keys = [uuid.uuid4().hex, uuid.uuid4().hex]
+    async with session_factory() as session, session.begin():
+        await session.execute(
+            insert(Resting),
+            [
+                {"key": key, "next_step": "rest", "attempts": 0, "wf_version": 0}
+                | {"wake_at": datetime.datetime.now(datetime.UTC) - MINUTE}
+                for key in keys
+            ],
+        )
+    running = asyncio.Event()
+    release = asyncio.Event()
+    real = runner.execute
+
+    async def held(*args, **kwargs):
+        """Run the step only once the test lets it, the way a slow one would.
+
+        Args:
+            *args: Passed on to execute.
+            **kwargs: Passed on to execute.
+
+        Returns:
+            What execute returns.
+        """
+        running.set()
+        await release.wait()
+        return await real(*args, **kwargs)
+
+    asked = 0
+    ask = runner.next_due
+
+    async def next_due(*args) -> claim.Due | None:
+        """Count the question when this test's worker asks it, then ask it.
+
+        Args:
+            *args: Passed on to next_due; the runtime of whoever asks is first.
+
+        Returns:
+            What next_due returns.
+        """
+        nonlocal asked
+        # The module's own worker asks through this too.
+        asked += args[0] is mine
+        return await ask(*args)
+
+    monkeypatch.setattr(runner, "execute", held)
+    monkeypatch.setattr(runner, "next_due", next_due)
+    mine = runtime.Runtime(session_factory, asyncio.Event(), LEASE)
+    worker = runner.Runner(mine, [Resting], 1, datetime.timedelta(milliseconds=10))
+    loop = asyncio.create_task(worker.loop())
+    try:
+        await asyncio.wait_for(running.wait(), 10)
+        # One run is held and the other is due behind it. Every wake is a pass,
+        # as every run started anywhere would be, and none of them can take it.
+        for _ in range(5):
+            mine.wake.set()
+            await asyncio.sleep(0.05)
+        assert asked == 0
+        release.set()
+
+        async def finished() -> bool:
+            async with session_factory() as session:
+                left = await session.execute(
+                    select(func.count())
+                    .select_from(Resting)
+                    .where(Resting.key.in_(keys), Resting.next_step.is_not(None))
+                )
+                return left.scalar_one() == 0
+
+        await wait_until(finished)
+        # With room again it asks, as a worker with nothing to take does.
+        await wait_until(lambda: asked > 0)
+    finally:
+        worker.stop()
+        release.set()
+        await asyncio.wait_for(loop, 10)
+        await worker.drain(datetime.timedelta(seconds=10))
+
+
 async def test_wake_waits_for_the_steps_it_took_to_finish(session_factory, monkeypatch):
     await Resting.by().cancel()
     key = uuid.uuid4().hex
