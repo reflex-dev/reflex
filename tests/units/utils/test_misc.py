@@ -44,7 +44,8 @@ async def test_run_in_thread_writes_state_under_the_event_lock(
 
         assert await run_in_thread(write) == 1
         assert state.count == 1
-        assert state.thread_name != threading.current_thread().name
+        # The loop's default executor names its threads asyncio_<n>.
+        assert state.thread_name.split("_")[0] == "asyncio"
 
     async with ctx.modify_state(
         BaseStateToken(ident=token, cls=ThreadWriteState)

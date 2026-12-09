@@ -73,7 +73,7 @@ def get_module_path(module_name: str) -> Path | None:
 async def run_in_thread(func: Callable) -> Any:
     """Run a function in a separate thread.
 
-    To not block the UI event queue, run_in_thread must be inside inside a rx.event(background=True) decorated method.
+    Use it in a background event to keep the event queue free.
     The function runs in a copy of the caller's context, so it can write the
     state that the calling event holds the lock on, as the event itself can.
 

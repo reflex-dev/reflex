@@ -599,9 +599,9 @@ async def test_thread_without_the_event_context_cannot_write(
         with pytest.raises(ImmutableStateError) as err:
             await asyncio.get_running_loop().run_in_executor(None, write)
         assert str(err.value) == (
-            "ProxyTestState is read-only in a thread that does not run in the "
-            "event's context. Run the function with `rx.run_in_thread` or "
-            "`asyncio.to_thread`, which pass the context to the thread."
+            "ProxyTestState is read-only outside the event that holds its lock. "
+            "If this runs in a worker thread, start it with `rx.run_in_thread` "
+            "or `asyncio.to_thread`, which pass the event's context to the thread."
         )
         assert state.items == [Item(1)]
 
