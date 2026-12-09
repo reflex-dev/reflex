@@ -110,6 +110,22 @@ rx.html(State.report_html, sanitize=False)  # Rendered as is.
 rx.markdown(State.chat_message)  # Raw HTML sanitized.
 ```
 
+Two situations need an explicit `sanitize`:
+
+- **Pass `sanitize=True` when the backend builds an `rx.html` component from user-supplied values.** Inside an event handler or a computed var, a state var is a plain Python string, which `rx.html` treats as a trusted literal:
+
+  ```python
+  class CommentState(rx.State):
+      comment: str = ""  # Set from user input.
+
+      @rx.var
+      def preview(self) -> rx.Component:
+          # self.comment is a plain str here, so sanitize it explicitly.
+          return rx.html(self.comment, sanitize=True)
+  ```
+
+- **Pass `sanitize=False` when rendering HTML from a library that needs its embedded scripts, styles or frames.** Sanitizing removes them without an error, so a Matplotlib SVG or a pandas `Styler.to_html()` table loses its styling, a Plotly `fig.to_html()` chart renders empty, and a Folium map or video embed (an iframe) disappears.
+
 See [Sanitizing HTML](/docs/library/other/html-embed/#sanitizing-html) and [Sanitizing Raw HTML](/docs/library/typography/markdown/#sanitizing-raw-html).
 
 ## Shared states
