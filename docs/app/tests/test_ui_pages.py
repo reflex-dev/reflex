@@ -545,3 +545,59 @@ def test_rx_ui_only_component_is_its_own_library_page():
     assert {doc for doc in all_docs if "/collapsible" in doc} == {
         "docs/library/disclosure/collapsible.md"
     }
+
+
+@pytest.mark.parametrize(
+    ("actual_path", "current", "expected"),
+    [
+        # A standalone rx.ui page is a main page: its route has no segment.
+        ("docs/library/disclosure/collapsible-ui.md", "", "rx.ui"),
+        ("docs/library/forms/button-ui.md", "ui", "rx.ui"),
+        ("docs/library/forms/button.md", "", "rx"),
+        ("docs/library/forms/button-ll.md", "low", "rx"),
+    ],
+)
+def test_library_page_documents_an_rx_ui_page_as_rx_ui(
+    monkeypatch, actual_path, current, expected
+):
+    """Every rx.ui page lists its events and differences and the rx.ui reference.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+        actual_path: The page's markdown file.
+        current: The page's route segment.
+        expected: Which reference the page renders.
+    """
+    from reflex_docs.pages.docs import component
+
+    calls = []
+
+    def record(name, result):
+        def call(*args):
+            calls.append((name, args))
+            return result
+
+        return call
+
+    monkeypatch.setattr(component, "ui_events_section", record("events", ([], [])))
+    monkeypatch.setattr(
+        component, "ui_differences_section", record("differences", ([], []))
+    )
+    monkeypatch.setattr(component, "ui_api_reference", record("rx.ui", ([], [])))
+    monkeypatch.setattr(component, "api_reference", record("rx", ([], [])))
+    components = [(object, "rx.ui.collapsible.root")]
+
+    component.library_page(
+        "/library/x/", "x.md", actual_path, {}, ["x", *components], current, []
+    )
+
+    names = ["rx.ui.collapsible.root"]
+    assert calls == (
+        [
+            ("events", (names,)),
+            ("differences", (names,)),
+            ("rx.ui", (components,)),
+        ]
+        if expected == "rx.ui"
+        else [("rx", (components, {}))]
+    )

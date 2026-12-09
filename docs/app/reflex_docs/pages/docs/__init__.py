@@ -29,6 +29,7 @@ from reflex_docs.docgen_pipeline import (
 )
 from reflex_docs.pages.docs.component import (
     LIBRARY_VARIANTS,
+    UI_VARIANT,
     library_variant_path,
     multi_docs,
 )
@@ -185,9 +186,6 @@ docs_ns = SimpleNamespace()
 # (e.g. "Area Chart"). The sidebar uses this for labels while still deriving the
 # URL from the filename key, so titles read correctly without breaking links.
 library_display_titles: dict[str, str] = {}
-
-# The file suffix of the page that documents a library doc's rx.ui components.
-UI_VARIANT = "-ui"
 
 # The rx.ui page of each library doc that has one, by the doc's filename-based
 # key: its route, the doc's display title and the components it documents.

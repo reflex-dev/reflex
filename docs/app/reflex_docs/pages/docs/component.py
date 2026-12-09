@@ -1396,9 +1396,13 @@ def ui_api_reference(
 # suffix, and what tells its meta description apart from the main page's. A
 # Low Level page lists the parts the main page composes; an rx.ui page
 # documents the components of rx.ui that replace the main page's.
+# The file suffix of an rx.ui page: the /ui/ variant of a library doc, or the
+# page of a component of rx.ui alone.
+UI_VARIANT = "-ui"
+
 LIBRARY_VARIANTS = (
     ("-ll", "low", "Low Level", " (Low Level)", " (low-level API reference)"),
-    ("-ui", "ui", "rx.ui", " (rx.ui)", " (rx.ui API reference)"),
+    (UI_VARIANT, "ui", "rx.ui", " (rx.ui)", " (rx.ui API reference)"),
 )
 
 
@@ -1546,7 +1550,9 @@ def library_page(
     Returns:
         A function that renders the page, for ``docpage``.
     """
-    if current == "ui":
+    # A page of a component of rx.ui alone is a main page: only its file says
+    # it documents rx.ui.
+    if actual_path.endswith(f"{UI_VARIANT}.md"):
         names = [name for _, name in component_list[1:]]
         events, events_toc = ui_events_section(names)
         differences, differences_toc = ui_differences_section(names)
