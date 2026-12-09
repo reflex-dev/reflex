@@ -300,8 +300,8 @@ const ensureSession = async (sessionCredential, controller) => {
 
 /** The hint for a session credential that a backend did not accept. */
 const SESSION_NOT_ACCEPTED_HINT =
-  "Backends may be using different REFLEX_SECRET_KEY values or clocks more " +
-  "than a minute apart; see the backend log.";
+  "Backends may be using different REFLEX_SECRET_KEY values or clocks about " +
+  "a minute or more apart; see the backend log.";
 
 /**
  * Log a session problem. The hint names backend settings that only the app's
@@ -2040,7 +2040,7 @@ export const connect = async (
     if (sessionController) return;
     // The connection opened to adopt the cookie's session got a credential
     // for a new session, so its backend did not accept the cookie, for
-    // example a replica with another key or a clock more than a minute
+    // example a replica with another key or a clock about a minute or more
     // behind. Reconnecting again would loop.
     if (reconnectingSession && sessionCredential) {
       cookieNotAccepted = true;

@@ -371,7 +371,8 @@ class SessionTokenManager:
         """Verify the signature, schema, version, and lifetime of a session JWT.
 
         A credential issued up to a minute ahead of this backend's clock, by a
-        backend whose clock runs ahead, is accepted.
+        backend whose clock runs ahead, is accepted. Rejecting one further
+        ahead, or an expired exchange credential, logs a likely clock skew.
 
         Args:
             token: An untrusted cookie value or exchange credential.
@@ -422,25 +423,49 @@ class SessionTokenManager:
                 or type(created_at) is not int
                 or not created_at <= issued_at < expires_at
                 or expires_at > created_at + self.max_age
+                or not self._current(issued_at, expires_at, exchange=exchange)
             ):
-                return None
-            now = int(time.time())
-            if issued_at > now + _CLOCK_LEEWAY:
-                if not self._clock_skew_warned:
-                    logger.warning(
-                        "Rejected a session credential issued "
-                        f"{issued_at - now} seconds ahead of this backend's "
-                        "clock, so browser sessions are lost. Backend clocks "
-                        "may be out of sync: synchronize them, for example "
-                        "with NTP. This warning is logged once per worker."
-                    )
-                    self._clock_skew_warned = True
-                return None
-            if now >= expires_at:
                 return None
             return SessionToken(issued_at, expires_at, created_at, sid)
         except (ValueError, UnicodeError, binascii.Error, RecursionError):
             return None
+
+    def _current(self, issued_at: int, expires_at: int, *, exchange: bool) -> bool:
+        """Check a verified credential's lifetime against this backend's clock.
+
+        A browser exchanges a credential within seconds of its issue, so one
+        that expired, or one issued over a minute ahead, points to a backend
+        whose clock differs, which is logged once per worker. An expired
+        cookie is not logged: it is only old.
+
+        Args:
+            issued_at: The credential's time of issue.
+            expires_at: The credential's time of expiry.
+            exchange: Whether the credential is an exchange credential.
+
+        Returns:
+            Whether the credential is valid now.
+        """
+        now = int(time.time())
+        if issued_at > now + _CLOCK_LEEWAY:
+            rejected = f"issued {issued_at - now} seconds ahead of this backend's clock"
+        elif now < expires_at:
+            return True
+        elif exchange:
+            rejected = (
+                f"for exchange issued {now - issued_at} seconds before this "
+                f"backend's clock time, past its {_EXCHANGE_TTL}-second lifetime"
+            )
+        else:
+            return False
+        if not self._clock_skew_warned:
+            self._clock_skew_warned = True
+            logger.warning(
+                f"Rejected a session credential {rejected}, so browser sessions "
+                "are lost. Backend clocks may be out of sync: synchronize them, "
+                "for example with NTP. This warning is logged once per worker."
+            )
+        return False
 
     def refresh(self, session: SessionToken) -> SessionToken:
         """Renew a session while preserving its client-token bindings.
