@@ -596,22 +596,10 @@ class SharedState(SharedStateBaseInternal, mixin=True):
 
         Returns:
             Whether live is linked to no token, or to the one this instance
-            is, through itself or the shared state it is a substate of.
+            is. A substate reads `_linked_to` of the shared state it inherits
+            it from.
         """
-        return not (token := live._linked_token()) or token == self._linked_token()
-
-    def _linked_token(self) -> str:
-        """Get the token this state, or the nearest shared state it is a substate of, is linked to.
-
-        Returns:
-            The token, or an empty string if none is linked.
-        """
-        state = self
-        while not state._linked_to and isinstance(
-            parent := state.parent_state, SharedState
-        ):
-            state = parent
-        return state._linked_to
+        return not live._linked_to or live._linked_to == self._linked_to
 
     @_override_base_method
     def _init_bookkeeping(self, parent_state: BaseState | None = None) -> None:
