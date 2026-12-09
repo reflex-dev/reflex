@@ -25,7 +25,7 @@ With Hugging Face, your app can:
    * **Example:** `hf_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
 
 
-## Connect the integration to your project
+## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Hugging Face** card.
 2. Paste your access token into **HUGGINGFACE_API_KEY** (required).

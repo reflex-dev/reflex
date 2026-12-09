@@ -34,7 +34,7 @@ With Descope Integration, your app can:
 4. Copy the `Project ID`.
 
 
-## Connect the integration to your project
+## Step 2: Connect the integration to your project
 
 1. Open **Data & integrations → Connections** and select your existing **Descope** connection.
 2. Enter your **DESCOPE_PROJECT_ID**.  

@@ -33,7 +33,7 @@ ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 
 > 💡 GitHub recommends fine-grained tokens. They don't yet support every API, so use a classic token only if you need one of those.
 
-## Connect the integration to your project
+## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **GitHub** card.
 2. Paste your personal access token into **GITHUB_TOKEN**.

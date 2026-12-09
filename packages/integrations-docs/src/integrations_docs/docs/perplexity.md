@@ -24,7 +24,7 @@ With Perplexity, your app can:
 
    * **Example:** `pplx-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
 
-## Connect the integration to your project
+## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Perplexity** card.
 2. Paste your API key into **PERPLEXITY_API_KEY**.

@@ -17,7 +17,7 @@ The **Cartesia Integration** allows your app to generate **high-quality, realist
 
 
 
-## Connect the integration to your project
+## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Cartesia** card.
 2. Paste your API key into **CARTESIA_API_KEY**.

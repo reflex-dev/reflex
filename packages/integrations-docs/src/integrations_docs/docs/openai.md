@@ -15,7 +15,7 @@ The **OpenAI Integration** allows your app to use OpenAI APIs for features such 
    - Example: `sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
 
 
-## Connect the integration to your project
+## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **OpenAI** card.
 2. Paste your API key into **OPENAI_API_KEY**.

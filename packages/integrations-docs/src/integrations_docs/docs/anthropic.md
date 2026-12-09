@@ -17,7 +17,7 @@ The **Anthropic Integration** allows your app to use [Anthropic’s Claude model
    * **Example:** `sk-ant-api03-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
 
 
-## Connect the integration to your project
+## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Anthropic** card.
 2. Paste your API key into **ANTHROPIC_API_KEY**.

@@ -24,7 +24,7 @@ With Box, your app can:
 
 > 💡 The app acts as its own service account, which starts with an empty Box. Invite that account as a collaborator on each folder the app should see. Its email is on the app's **General Settings** tab.
 
-## Connect the integration to your project
+## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Box** card.
 2. Paste the values from Step 1 into **BOX_CLIENT_ID**, **BOX_CLIENT_SECRET**, and **BOX_ENTERPRISE_ID**.

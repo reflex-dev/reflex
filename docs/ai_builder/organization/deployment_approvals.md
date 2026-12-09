@@ -13,7 +13,7 @@ Configure these policies from **Approvals** in the project sidebar.
 
 Open **Policies** to see the gates your project offers. A deployment and a promotion can each require review. Project access policies can hold additions, role changes, team grants, or removals for review. Two other policies allow organization members to request access to a project, and allow existing members to request a higher role for a limited time.
 
-Organization defaults apply when a project is created. A member with permission to manage approval policies can configure them for that project. See [Policies and Limits](/docs/ai/organization/policies-and-limits/).
+Organization defaults apply when a project is created. Project admins and custom roles with the manage approvals permission can configure the project policies. In custom role settings, this permission is in the **Approvals** group. See [Policies and Limits](/docs/ai/organization/policies-and-limits/).
 
 ## Review a request
 

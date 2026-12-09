@@ -23,7 +23,7 @@ With Twilio, your app can:
    * **Example Account SID:** `ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`  
    * **Example Auth Token:** `xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
 
-## Connect the integration to your project
+## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Twilio** card.
 2. Paste your Account SID into **TWILIO_ACCOUNT_SID** and your Auth Token into **TWILIO_AUTH_TOKEN**.

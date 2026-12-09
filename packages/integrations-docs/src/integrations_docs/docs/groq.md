@@ -14,7 +14,7 @@ The **Groq Integration** allows your app to use [Groq’s API](https://groq.com/
 4. Copy the generated key.
    * **Example:** `gsk_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
 
-## Connect the integration to your project
+## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Groq** card.
 2. Paste your API key into **GROQ_API_KEY**.

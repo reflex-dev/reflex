@@ -25,7 +25,7 @@ With Circleback, your app can:
 
    * **Example:** `cb_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
 
-## Connect the integration to your project
+## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Circleback** card.
 2. Paste your API key into **CIRCLEBACK_API_KEY**.

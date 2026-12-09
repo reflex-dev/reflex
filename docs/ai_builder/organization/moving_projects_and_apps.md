@@ -59,7 +59,7 @@ Notes:
 
 - You can only move an app within the same organization. To move it across organizations, move the whole project instead.
 - You need permission to **create apps** in the destination project.
-- Integrations are connected per project, so you may need to reconnect them in the destination project after the move.
+- Check which connections the app uses. Reconnect project-specific integrations in the destination project as needed. For an [organization connection](/docs/ai/features/integration-shortcut/#share-one-connection-across-projects), check access in the destination project and test the app with the shared credential.
 
 ## Related
 

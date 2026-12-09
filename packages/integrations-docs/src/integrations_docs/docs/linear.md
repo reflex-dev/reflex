@@ -26,7 +26,7 @@ With Linear, your app can:
 
    * **Example:** `lin_api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
 
-## Connect the integration to your project
+## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Linear** card.
 2. Paste your API key into **LINEAR_API_KEY**.

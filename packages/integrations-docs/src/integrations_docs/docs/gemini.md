@@ -13,7 +13,7 @@ The **Gemini Integration** allows your app to use [Google’s Gemini models](htt
 3. Copy the generated key.
 
 
-## Connect the integration to your project
+## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Gemini** card.
 2. Paste your Gemini API key into **GOOGLE_API_KEY**.

@@ -28,7 +28,7 @@ With Supabase, your app can:
    * **Example URL:** `https://your-project.supabase.co`  
    * **Example Key:** `sb_publishable_xxxxxxxxxxxxxxxxxxxxxxxx`
 
-## Connect the integration to your project
+## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Supabase** card.
 2. Paste your project URL into **SUPABASE_URL** and your key into **SUPABASE_KEY**.

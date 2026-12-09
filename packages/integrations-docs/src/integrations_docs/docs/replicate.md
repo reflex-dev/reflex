@@ -24,7 +24,7 @@ With Replicate, your app can:
 
    * **Example:** `r8_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
 
-## Connect the integration to your project
+## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Replicate** card.
 2. Paste your API token into **REPLICATE_API_TOKEN**.

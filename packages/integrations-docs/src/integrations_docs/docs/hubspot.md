@@ -19,7 +19,7 @@ The **HubSpot Integration** allows your app to use [HubSpot](https://www.hubspot
 
 > 💡 HubSpot no longer allows creating new legacy private apps, but you can still use the access token of an existing one.
 
-## Connect the integration to your project
+## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **HubSpot** card.
 2. Paste your access token into **HUBSPOT_ACCESS_TOKEN**.

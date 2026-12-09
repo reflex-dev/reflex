@@ -25,7 +25,7 @@ You also need the address you open Atlan at, such as `https://your-tenant.atlan.
 
 > 💡 A token reads and writes only what the personas attached to it allow. An empty search result can mean the token has no access, not that there are no assets.
 
-## Connect the integration to your project
+## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Atlan** card.
 2. Paste your Atlan address into **ATLAN_BASE_URL** and the token into **ATLAN_API_KEY**.

@@ -22,7 +22,7 @@ With Lucid, your app can:
 
 > 💡 A key acts as the person who created it, and only with the grants it was given. Create it from the account whose documents your app should see.
 
-## Connect the integration to your project
+## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Lucid** card.
 2. Paste your API key into **LUCID_API_KEY**.

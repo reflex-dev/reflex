@@ -15,7 +15,7 @@ The **Cohere Integration** allows your app to use [Cohere’s](https://cohere.co
 4. Create a trial key (free, limited to 1,000 API calls a month) or a production key (paid), give it a descriptive name (e.g., “AI Builder”), and copy the key.  
 
 
-## Connect the integration to your project
+## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Cohere** card.
 2. Paste your API key into **COHERE_API_KEY**.

@@ -21,7 +21,7 @@ With Jira, your app can:
 
 > 💡 The token's owner must be able to browse the Jira projects the app reads.
 
-## Connect the integration to your project
+## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Jira** card.
 2. Paste the values from Step 1 into **Cloud ID**, **Email**, and **API token**.

@@ -29,7 +29,7 @@ Your Zoom role needs **View** and **Edit** for Server-to-Server OAuth apps, plus
    - To also schedule, change, or cancel meetings: `meeting:write:meeting:admin`, `meeting:update:meeting:admin`, `meeting:delete:meeting:admin`.
 7. On **Activation**, activate the app. Zoom does not issue tokens until it is active.
 
-## Connect the integration to your project
+## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Zoom** card.
 2. Paste the values from Step 1 into **Account ID**, **Client ID**, and **Client secret**.

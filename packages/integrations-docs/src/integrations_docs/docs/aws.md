@@ -67,7 +67,7 @@ With AWS integration, your app can:
    * **Access Key ID:** `AKIAIOSFODNN7EXAMPLE`
    * **Secret Access Key:** `wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY`
 
-## Connect the integration to your project
+## Step 2: Connect the integration to your project
 
 1. Open **Data & integrations → Explore** and select **AWS**.
 2. Enter your **AWS_ACCESS_KEY_ID** and **AWS_SECRET_ACCESS_KEY**.
