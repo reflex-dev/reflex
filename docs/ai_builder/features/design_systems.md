@@ -28,7 +28,7 @@ and reserve the accent color for the final purchase action.
 
 ## Edit or delete a design system
 
-From **Design Systems** in the project sidebar, open the menu next to a saved design system.
+From **Design systems** in project settings, open the menu next to a saved design system.
 
 - Select **Edit** to change its name or update the Markdown instructions that the agent follows.
 - Select **Delete** to remove it from the project.

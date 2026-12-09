@@ -2,9 +2,9 @@
 
 Use **Suggest edits** to point out visual changes in the running app. Use **Files** to inspect or edit the generated source. After either workflow, return to **Preview** and test the affected behavior.
 
-## Annotate the app in Review mode
+## Annotate the app with Suggest edits
 
-Review mode turns comments drawn on the preview into a prompt for the agent:
+**Suggest edits** turns comments drawn on the preview into a prompt for the agent:
 
 1. At desktop width, let the current generation finish, then open the affected route in **Preview**.
 2. Select **Suggest edits** and wait for the captured page to load.
@@ -16,7 +16,7 @@ Each comment should say what is wrong and what the result should be. Use a norma
 
 You need edit access to send a review. If another session is generating or holds the app's edit lock, wait until it finishes.
 
-## Inspect or edit the source in Code
+## Inspect or edit the source in Files
 
 Open **+** and choose **Files** to browse and search the app's files, inspect generated diffs, or make a precise manual edit. Open **Terminal** for sandbox output and switch to **Debug** for the debug stream.
 

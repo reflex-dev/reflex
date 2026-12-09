@@ -36,7 +36,7 @@ LangChain is an orchestration library, not a model provider. Provider credential
 
 ## Inspect a connection before building
 
-Use **Data & integrations → Connections** to open a configured account, inspect sample records, or check which apps use it. **Explore** shows connectors available on your deployment, including sources that need an administrator or a Reflex expert to complete setup. See [Data Explorer](/docs/ai/features/data-explorer/).
+Use **Data & integrations → Connections** to open a configured account or check which apps use it. When the data playground is enabled and the connector supports browsing, you can also inspect sample records. **Explore** shows connectors available on your deployment, including sources that need an administrator or a Reflex expert to complete setup. See [Data Explorer](/docs/ai/features/data-explorer/).
 
 ## Browse integrations
 

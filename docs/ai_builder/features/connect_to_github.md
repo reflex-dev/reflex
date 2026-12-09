@@ -13,7 +13,7 @@ import reflex as rx
 
 On the app page under **Apps**, open **Git**. Choose a repository and the **Branch main follows**, then select **Connect**. You need permission to manage the app. If the repository picker is unavailable, use the HTTPS token form. Connecting can push the app's main version. Check the destination repository and branch before confirming.
 
-For a token connection, supply the repository's HTTPS URL, a token with repository write access, and the branch. Enter a username if the server requires it. A branch that does not exist is created from the app's main version. For GitHub, grant **Contents** and **Pull requests** read/write access to the selected repository.
+For a token connection, supply the repository's HTTPS URL, a token with repository write access, and the branch. Enter a username if the server requires it. A branch that does not exist is created from the app's main version. For GitHub, grant **Contents** read/write access to the selected repository. To save threads through pull requests, also grant **Pull requests** read/write access.
 
 Check **Saving a thread** on the connection after setup. GitHub, GitLab, Forgejo, and Gitea can open pull or merge requests when the credential allows it and the repository accepts merge commits. Other configurations, including Bitbucket, Azure DevOps, and plain Git, push directly to the selected branch. If a pull request is opened, follow it from the thread and finish the review in the repository. Use **Replace token** to rotate a credential for the same repository while retaining the thread's save history.
 

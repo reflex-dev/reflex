@@ -95,4 +95,6 @@ Collaborating with teammates on projects is part of the Enterprise plan. If you 
 
 ## Request temporary access
 
-Where enabled, open the project's **Members** page and choose **Request access**. Pick the role and duration, optionally explain the task, and select **Send request**. A member with permission to approve project changes reviews it. The elevated role expires automatically at the end of the approved window.
+For initial access, find the project under **Other projects** in the project list. Request access where offered, or ask an admin to add you.
+
+If you already have access and need a temporary role change, open the project's **Members** page and choose **Request access**. Pick the role and duration, optionally explain the task, and select **Send request**. A member with permission to approve project changes reviews it. The elevated role expires automatically at the end of the approved window.

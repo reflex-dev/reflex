@@ -11,9 +11,9 @@ If the app already has a database integration or a database URL in its secrets, 
 
 ## Inspect a table
 
-Open **Database**, check the selected environment, and choose **Tables**. Open a table to see its rows. **Search this page** filters the rows on the current page. Use the page controls to inspect more records. Use **Export CSV** to download data, or **Import CSV** to load it where your role permits. Adding, editing, or deleting a row writes directly to the selected database.
+Open **Database**, check the selected database branch, and choose **Tables**. Open a table to see its rows. **Search this page** filters the rows on the current page. Use the page controls to inspect more records. Use **Export CSV** to download data, or **Import CSV** to load it where your role permits. Adding, editing, or deleting a row writes directly to the selected database.
 
-Where a development branch exists, **Development** is the database the preview builds against. **Production** holds the app's live data. The connection string for either environment grants access to that database. Store it as a secret if you use it outside the builder.
+Where a development branch exists, **Development** is the database the preview builds against. **Production** holds the app's live data. These are database branches. Adding a publishing stage does not create another managed database. Published environments use the app's managed database connection and pick up a changed connection secret on their next deployment. The connection string grants access to its database branch. Store it as a secret if you use it outside the builder.
 
 ## Share a database with another app
 

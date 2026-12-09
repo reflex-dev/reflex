@@ -9,7 +9,14 @@ Open **Data & integrations → Explore → Snowflake** and enter the account hos
 
 ## OAuth
 
-Enter the Snowflake host and follow the connection form. If the account needs a connected app, a Snowflake admin can copy the registration SQL shown in the form into a worksheet and enter the resulting client ID. Use the callback URLs shown for your deployment. Sign in with an allowed Snowflake role, then confirm the connection.
+1. Enter the Snowflake host in the connection form. If the account needs a connected app, have a Snowflake admin run the registration SQL in a worksheet using the callback URLs shown for your deployment.
+2. In the worksheet, retrieve the client ID. Replace the example name with the registered integration's name.
+
+   ```sql
+   SELECT PARSE_JSON(SYSTEM$SHOW_OAUTH_CLIENT_SECRETS('OAUTH_REFLEX_BUILD_INT')):OAUTH_CLIENT_ID::STRING;
+   ```
+
+3. Paste the client ID into the connection form and sign in with a role that has access to the data. Snowflake blocks `ACCOUNTADMIN`, `SECURITYADMIN`, `ORGADMIN`, and `GLOBALORGADMIN` for OAuth by default. [Snowflake OAuth role restrictions](https://docs.snowflake.com/en/user-guide/oauth-custom#blocking-specific-roles-from-using-the-integration)
 
 ## Key Pair
 

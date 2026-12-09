@@ -9,7 +9,7 @@ Reflex Build lets you refine a request while the agent works and avoid overlappi
 
 ## Set effort and task length
 
-Open **Effort** beside the prompt. **Auto** lets the agent choose for each task. **Low** costs less for a straightforward edit, **Medium** balances effort and cost, and **High** devotes more reasoning to complex work. **Plan first** controls when you review a plan. See [Planning](/docs/ai/features/planning/).
+Open **Effort** beside the prompt. **Auto** lets the agent choose for each task. **Low** costs less for a straightforward edit, **Medium** balances effort and cost, and **High** devotes more reasoning to complex work. Under **Plan first**, choose **Always** to require a plan before implementation, **Never** to start work immediately, or **Auto** to let the agent decide. See [Planning](/docs/ai/features/planning/).
 
 Where task length is available, **Short** completes the request and waits for you. Use **Long** for a larger project that the agent should continue working on independently. Give it a concrete goal and a way to check completion before starting.
 

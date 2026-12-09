@@ -4,7 +4,7 @@ Copying creates an independent app from an existing Reflex Build app. Use it to 
 
 ## Copy an App
 
-1. In **App settings**, find **Fork app** and open the copy action.
+1. In **App settings**, open **Copies & Exports** and select **Copy** in the **Fork app** row.
 2. Enter the copy name and choose its visibility.
 3. Select **Create copy** and wait for the new app to open.
 

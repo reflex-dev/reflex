@@ -12,4 +12,4 @@ If the app has no live link yet, save the thread to main and publish it. During 
 
 Where collaboration is available, **Project access** in the Share dialog shows members and pending invitations. Choose a person and project role, then select **Add member**. Check the project name before adding them because the role applies across the project. Adding someone new to the organization requires an organization admin.
 
-Use the roster to remove a member's project access or revoke pending project access. Revoking pending access leaves the organization's invitation in place. See [Managing Project Access](/docs/ai/organization/project-access/).
+Use the roster to remove a direct project assignment or revoke pending project access. Check **View effective permissions** on the project's **Members** page before removing an assignment. Access inherited from a team or organization role continues until that assignment changes. Revoking pending access leaves the organization's invitation in place. See [Managing Project Access](/docs/ai/organization/project-access/).

@@ -18,4 +18,4 @@ When approval is required, submit the request and follow it under **Approvals**.
 
 ## Operate the live app
 
-Use the app's **Domains** to configure a custom hostname, **History** to inspect or roll back a deployment, and **Observability** to investigate runtime behavior. For deployment from a local checkout, follow the [Cloud quick start](/docs/hosting/deploy-quick-start/).
+From **Apps**, open the app and choose **Domains** to configure a hostname, **Publishing → History** to inspect deployments, or **Observability** to investigate runtime behavior. If you opened the hosted app from **Deployments**, its hostname settings are under **Custom Domain**. For deployment from a local checkout, follow the [Cloud quick start](/docs/hosting/deploy-quick-start/).
