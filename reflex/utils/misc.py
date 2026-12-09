@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import inspect
 import sys
 import threading
@@ -73,6 +74,8 @@ async def run_in_thread(func: Callable) -> Any:
     """Run a function in a separate thread.
 
     To not block the UI event queue, run_in_thread must be inside inside a rx.event(background=True) decorated method.
+    The function runs in a copy of the caller's context, so it can write the
+    state that the calling event holds the lock on, as the event itself can.
 
     Args:
         func: The non-async function to run.
@@ -86,7 +89,9 @@ async def run_in_thread(func: Callable) -> Any:
     if inspect.iscoroutinefunction(func):
         msg = "func must be a non-async function"
         raise ValueError(msg)
-    return await asyncio.get_event_loop().run_in_executor(None, func)
+    return await asyncio.get_running_loop().run_in_executor(
+        None, contextvars.copy_context().run, func
+    )
 
 
 # Global lock for thread-safe sys.path manipulation

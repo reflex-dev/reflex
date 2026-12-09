@@ -1,0 +1,1 @@
+Writing a state from a worker thread that did not copy the event's context now raises `ImmutableStateError` naming `rx.run_in_thread` and `asyncio.to_thread`, instead of suggesting `async with self`, which sync code in a thread cannot use.

@@ -569,6 +569,46 @@ async def test_instance_that_left_its_tree_is_read_only(
             taking.items = [Item(5)]
 
 
+@pytest.mark.asyncio
+async def test_thread_without_the_event_context_cannot_write(
+    token: str,
+    state_manager: StateManager,
+    attached_mock_event_context: EventContext,
+):
+    """A thread that did not copy the event's context reads but cannot write.
+
+    The message names the helpers that carry the context to the thread, since
+    `async with self` cannot help sync code in another thread.
+
+    Args:
+        token: The client token.
+        state_manager: The state manager to exercise.
+        attached_mock_event_context: The attached event context.
+    """
+    ctx = attached_mock_event_context
+    async with ctx.modify_state(
+        BaseStateToken(ident=token, cls=ProxyTestState)
+    ) as root:
+        state = await root.get_state(ProxyTestState)
+        state.items = [Item(1)]
+
+        def write() -> None:
+            assert state.items == [Item(1)]
+            state.items = [Item(2)]
+
+        with pytest.raises(ImmutableStateError) as err:
+            await asyncio.get_running_loop().run_in_executor(None, write)
+        assert str(err.value) == (
+            "ProxyTestState is read-only in a thread that does not run in the "
+            "event's context. Run the function with `rx.run_in_thread` or "
+            "`asyncio.to_thread`, which pass the context to the thread."
+        )
+        assert state.items == [Item(1)]
+
+        await asyncio.to_thread(write)
+        assert state.items == [Item(2)]
+
+
 @dataclasses.dataclass
 class TaggedModel:
     """A dataclass with a mutable attribute for attr-path refresh tests."""
