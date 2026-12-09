@@ -265,9 +265,8 @@ const memoryStorage = () => {
  *
  * Reading `localStorage` or `sessionStorage` throws a SecurityError when the
  * browser blocks site storage: in a cross-site iframe while third-party
- * cookies are blocked, in an iframe sandboxed without allow-same-origin, or
- * when site data is blocked. The page then runs without persistence instead of
- * failing.
+ * cookies are blocked, or when site data is blocked. The page then runs
+ * without persistence instead of failing.
  * @param {"localStorage" | "sessionStorage"} name The storage to use.
  * @returns {Pick<Storage, "getItem" | "setItem" | "removeItem" | "clear">}
  */
