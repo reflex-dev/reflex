@@ -259,6 +259,14 @@ def _backend_handler_downloads() -> list[Event]:
 
 
 def _payload_urls(events: list[Event]) -> list[str]:
+    """Get the url each download or redirect event carries.
+
+    Args:
+        events: The events a handler returned.
+
+    Returns:
+        The ``url`` of each download and the ``path`` of each redirect.
+    """
     return [
         event.payload["url" if "url" in event.payload else "path"] for event in events
     ]

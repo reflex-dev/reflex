@@ -6284,7 +6284,7 @@ def _connect_environ() -> dict[str, Any]:
     }
 
 
-_LONGEST_BACKEND_URL = "https://app.example.com/" + "a" * 2024
+_LONGEST_BACKEND_URL = "https://app.example.com/" + "a" * 2023 + "/"
 
 
 @pytest.mark.asyncio
@@ -6295,7 +6295,12 @@ _LONGEST_BACKEND_URL = "https://app.example.com/" + "a" * 2024
         ("http://10.0.0.5:8000/api/", "http://10.0.0.5:8000/api/"),
         ("http://[::1]:8000/", "http://[::1]:8000/"),
         (_LONGEST_BACKEND_URL, _LONGEST_BACKEND_URL),
-        (_LONGEST_BACKEND_URL + "a", ""),
+        (_LONGEST_BACKEND_URL + "a/", ""),
+        ("https://app.example.com", ""),
+        ("https://app.example.com/api", ""),
+        ("https://app.example.com/?next=1", ""),
+        ("https://app.example.com/#top", ""),
+        ("https://app.example.com/?", ""),
         (None, ""),
         (8000, ""),
         ("", ""),

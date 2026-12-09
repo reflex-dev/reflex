@@ -1108,9 +1108,18 @@ export const applyEvent = async (event, socket, navigate, params) => {
   }
 
   if (event.name === "_download") {
+    const url = event.payload.url;
+    // The backend resolves the upload urls it can; one it sends as source
+    // text depends on a frontend value, and that text is no url to click.
+    if (typeof url === "string" && url.includes("getBackendURL(env.")) {
+      console.error(
+        "Blocked _download of an upload url the backend could not resolve.",
+      );
+      return;
+    }
     const a = document.createElement("a");
     a.hidden = true;
-    a.href = event.payload.url;
+    a.href = url;
     if (isBlockedUrl(event.name, a.href)) {
       return;
     }

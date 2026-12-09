@@ -912,23 +912,22 @@ describe("_download urls", () => {
     );
 
   test("downloads the url a backend handler sent, evaluating none", async () => {
-    // The backend resolves `rx.get_upload_url` before sending, so the url is
-    // only ever a url: source text is a relative path, never code.
+    // The backend resolves `rx.get_upload_url` before sending; source text it
+    // could not resolve is refused, never run as code nor clicked.
     for (const url of [
       "https://app.example.com/api/_upload/a.txt?v=2",
       '(getBackendURL(env.UPLOAD)+"/a")+(globalThis.pwned=1)+("")',
+      '(getBackendURL(env.UPLOAD)+"/"+reflex___state____state.file_name)',
     ]) {
       await download(url);
     }
     expect(globalThis.pwned).toBeUndefined();
-    expect(clicked).toEqual([
-      "https://app.example.com/api/_upload/a.txt?v=2",
-      new URL(
-        '(getBackendURL(env.UPLOAD)+"/a")+(globalThis.pwned=1)+("")',
-        document.baseURI,
-      ).href,
-    ]);
-    expect(errors).not.toHaveBeenCalled();
+    expect(clicked).toEqual(["https://app.example.com/api/_upload/a.txt?v=2"]);
+    expect(errors.mock.calls).toEqual(
+      Array(2).fill([
+        "Blocked _download of an upload url the backend could not resolve.",
+      ]),
+    );
   });
 
   test("refuses a url that does not parse, so none is clicked", async () => {

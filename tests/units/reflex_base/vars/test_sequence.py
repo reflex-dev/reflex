@@ -247,6 +247,14 @@ def test_title_compiles_to_python_title_semantics():
 
 
 def _event_context(router_data: dict[str, str]) -> EventContext:
+    """Create an event context carrying the given router data.
+
+    Args:
+        router_data: The router data of the event.
+
+    Returns:
+        The event context.
+    """
     return EventContext(
         token="",
         session_token=SessionToken.SYSTEM,

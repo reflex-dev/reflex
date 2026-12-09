@@ -632,23 +632,25 @@ MAX_BACKEND_URL_LENGTH = 2048
 def reported_backend_url(value: object) -> str:
     """Keep a backend url the browser reported only if it is shaped like one.
 
-    The browser reports ``URL.href``: absolute, ASCII and free of whitespace. A
-    raw client can report anything, but only for its own connection or upload,
-    so the shape is all there is to check.
+    The browser reports the ``URL.href`` of a directory: absolute, ASCII, free
+    of whitespace, and with a path ending in ``/``, so an endpoint appends to
+    it. A raw client can report anything, but only for its own connection or
+    upload, so the shape is all there is to check.
 
     Args:
         value: The backend url the browser reported.
 
     Returns:
-        The url, or "" when it is not an absolute http(s) url without
-        credentials of at most ``MAX_BACKEND_URL_LENGTH`` characters.
+        The url, or "" when it is not an absolute http(s) directory url without
+        credentials, query or fragment, of at most ``MAX_BACKEND_URL_LENGTH``
+        characters.
     """
     if (
         not isinstance(value, str)
         or len(value) > MAX_BACKEND_URL_LENGTH
         or not value.isascii()
         or not value.isprintable()
-        or " " in value
+        or any(char in value for char in " ?#")
     ):
         return ""
     try:
@@ -660,6 +662,7 @@ def reported_backend_url(value: object) -> str:
         parts.scheme not in ("http", "https")
         or not parts.hostname
         or "@" in parts.netloc
+        or not parts.path.endswith("/")
     ):
         return ""
     return value
