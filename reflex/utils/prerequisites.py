@@ -22,7 +22,7 @@ from typing import Any, NamedTuple
 
 from packaging import version
 from reflex_base import constants
-from reflex_base.config import Config, get_config
+from reflex_base.config import Config, get_config, has_app_config
 from reflex_base.constants.base import RunningMode
 from reflex_base.environment import environment
 from reflex_base.registry import RegistrationContext
@@ -719,9 +719,9 @@ def assert_in_reflex_dir():
     Raises:
         SystemExit: If the current working directory is not the reflex directory.
     """
-    if not constants.Config.FILE.exists():
+    if not has_app_config():
         logger.error(
-            f"[cyan]{constants.Config.FILE}[/cyan] not found. Move to the root folder of your project, or run [bold]{constants.Reflex.MODULE_NAME} init[/bold] to start a new project.",
+            f"No [cyan]{constants.Config.FILE}[/cyan] or Reflex configuration in pyproject.toml. Move to the root folder of your project, or run [bold]{constants.Reflex.MODULE_NAME} init[/bold] to start a new project.",
             extra={"rich": True},
         )
         raise SystemExit(1)

@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from reflex_base import constants
-from reflex_base.config import reload_config
+from reflex_base.config import has_app_config, reload_config
 
 from reflex.utils import console, net, path_ops, redir
 from reflex.utils.rename import rename_imports_and_app_name
@@ -322,7 +322,7 @@ def initialize_app(app_name: str, template: str | None = None) -> str | None:
     init_environment = telemetry.get_init_environment()
 
     # Check if the app is already initialized.
-    if constants.Config.FILE.exists():
+    if has_app_config():
         telemetry.send("reinit", properties=init_environment)
         return None
 

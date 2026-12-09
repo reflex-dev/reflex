@@ -1481,6 +1481,24 @@ def test_backend_worker_freezes_the_built_app_in_prod(
     assert result.stdout.splitlines()[-1] == expected
 
 
+def test_get_reload_paths_pyproject_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A TOML-configured project has the same package root rules as a Python config."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "pyproject.toml").write_text('[tool.reflex]\napp_name="shop"')
+    (tmp_path / "__init__.py").write_text("value = 1")
+    monkeypatch.setattr(
+        exec_utils, "get_module_path", lambda module: tmp_path / "shop.py"
+    )
+    with pytest.raises(RuntimeError) as exc:
+        exec_utils.get_reload_paths()
+    assert (
+        str(exc.value)
+        == "There should not be an `__init__.py` file in your app root directory"
+    )
+
+
 def test_get_reload_paths_ignores_missing_exclude_path(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

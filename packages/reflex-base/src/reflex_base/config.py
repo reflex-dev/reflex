@@ -7,6 +7,7 @@ import math
 import os
 import sys
 import threading
+import tomllib
 import urllib.parse
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
@@ -27,6 +28,7 @@ from reflex_base.environment import (
     _load_dotenv_from_files,
     _paths_from_env_files,
     interpret_env_var_value,
+    interpret_plugin_class_env,
 )
 from reflex_base.environment import env_var as env_var
 from reflex_base.environment import environment as environment
@@ -35,6 +37,7 @@ from reflex_base.plugins.sitemap import SitemapPlugin
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils import console, log
 from reflex_base.utils.exceptions import ConfigError, InvalidPluginConfigError
+from reflex_base.utils.types import _isinstance
 
 logger = logging.getLogger(__name__)
 
@@ -1169,8 +1172,107 @@ def _imported_config(project_root: Path) -> Config | None:
     return module.config
 
 
+def _pyproject_settings(project_root: Path) -> dict[str, Any] | None:
+    """Read the project's [tool.reflex] table, if present.
+
+    Args:
+        project_root: Directory containing the project.
+
+    Returns:
+        The Reflex table, or None for a project without one.
+
+    Raises:
+        ConfigError: If the TOML or the Reflex table is malformed.
+    """
+    path = project_root / constants.PyprojectToml.FILE
+    try:
+        with path.open("rb") as file:
+            tool = tomllib.load(file).get("tool", {})
+    except FileNotFoundError:
+        return None
+    except tomllib.TOMLDecodeError as err:
+        msg = f"Invalid {path}: {err}"
+        raise ConfigError(msg) from err
+    if not isinstance(tool, dict) or "reflex" not in tool:
+        return None
+    if not isinstance(settings := tool["reflex"], dict):
+        msg = "[tool.reflex] must be a table in pyproject.toml."
+        raise ConfigError(msg)
+    return settings
+
+
+def has_app_config() -> bool:
+    """Check whether the current directory contains a Reflex project config.
+
+    Returns:
+        Whether this directory supplies a Python config or a [tool.reflex] table.
+    """
+    return (
+        constants.Config.FILE.is_file()
+        or (Path(constants.Config.MODULE) / "__init__.py").is_file()
+        or _pyproject_settings(Path.cwd()) is not None
+    )
+
+
+def _config_from_pyproject(project_root: Path) -> Config:
+    """Build a config from TOML, applying the selected profile before env overrides.
+
+    Args:
+        project_root: Directory containing the project.
+
+    Returns:
+        The configured app, or the default config if no Reflex table exists.
+
+    Raises:
+        ConfigError: If the requested profile or settings are invalid.
+    """
+    settings = _pyproject_settings(project_root)
+    if settings is None:
+        return Config(app_name="", _skip_plugins_checks=True)
+    profiles = settings.pop("profiles", {})
+    if not isinstance(profiles, dict):
+        msg = "[tool.reflex.profiles] must be a table in pyproject.toml."
+        raise ConfigError(msg)
+    if profile := environment.REFLEX_PROFILE.get():
+        if profile not in profiles:
+            msg = f"No Reflex profile {profile!r} in pyproject.toml."
+            raise ConfigError(msg)
+        if not isinstance(overrides := profiles[profile], dict):
+            msg = f"Reflex profile {profile!r} must be a table in pyproject.toml."
+            raise ConfigError(msg)
+        settings.update(overrides)
+    if not isinstance(settings.get("app_name"), str) or not settings["app_name"]:
+        msg = "[tool.reflex] requires a nonempty app_name in pyproject.toml."
+        raise ConfigError(msg)
+    fields = {
+        f.name: f for f in dataclasses.fields(Config) if not f.name.startswith("_")
+    }
+    for name, value in settings.items():
+        if name not in fields:
+            msg = f"Unknown Reflex setting {name!r} in pyproject.toml."
+            raise ConfigError(msg)
+        if name in ("plugins", "disable_plugins"):
+            if not isinstance(value, list) or not all(
+                isinstance(v, str) for v in value
+            ):
+                msg = f"[tool.reflex].{name} must be an array of plugin import paths."
+                raise ConfigError(msg)
+            settings[name] = [interpret_plugin_class_env(v, name) for v in value]
+        elif name in ("loglevel", "state_manager_mode", "bun_path"):
+            if not isinstance(value, str):
+                msg = f"[tool.reflex].{name} must be a string."
+                raise ConfigError(msg)
+            settings[name] = interpret_env_var_value(value, fields[name].type, name)
+        elif not _isinstance(value, fields[name].type, nested=1):
+            msg = (
+                f"Invalid value type for [tool.reflex].{name}: {type(value).__name__}."
+            )
+            raise ConfigError(msg)
+    return Config(**settings)
+
+
 def _get_config(project_root: Path | None = None) -> Config:
-    """Import rxconfig.py fresh from the project root and return its config.
+    """Load the project config from rxconfig or the [tool.reflex] table.
 
     The project root is prepended to sys.path for the duration of the import so
     rxconfig.py and its project-local imports resolve ahead of installed
@@ -1212,10 +1314,10 @@ def _get_config(project_root: Path | None = None) -> Config:
             # Only the requested project may supply rxconfig; searching all of
             # sys.path can pick up an unrelated editable app during reflex init.
             # PathFinder also supports a project-local rxconfig package.
-            if PathFinder.find_spec(constants.Config.MODULE, [cwd]) is None:
-                return Config(app_name="", _skip_plugins_checks=True)
             with _record_imports() as recorder:
                 try:
+                    if PathFinder.find_spec(constants.Config.MODULE, [cwd]) is None:
+                        return _config_from_pyproject(project_root)
                     rxconfig = importlib.import_module(constants.Config.MODULE)
                     _loaded_config_module = rxconfig
                 finally:
@@ -1262,7 +1364,7 @@ else:
 def get_config(reload: bool = False) -> Config:
     """Get the app config from the current RegistrationContext.
 
-    The config is loaded from rxconfig.py once per RegistrationContext and
+    The project config is loaded once per RegistrationContext and
     cached on the context thereafter. If no context is currently attached,
     one is created and attached automatically.
 
@@ -1294,7 +1396,7 @@ def get_config(reload: bool = False) -> Config:
 def reload_config() -> Config:
     """Force a fresh load of the config into the current RegistrationContext.
 
-    Reloads rxconfig.py from disk and replaces any cached config on the current
+    Reloads the project config from disk and replaces any cached config on the current
     context. If the load fails, the context keeps its previous config.
 
     Returns:

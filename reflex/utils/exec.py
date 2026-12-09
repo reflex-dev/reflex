@@ -22,7 +22,7 @@ from typing import Any, NamedTuple, TypedDict
 
 import click
 from reflex_base import constants
-from reflex_base.config import get_config
+from reflex_base.config import get_config, has_app_config
 from reflex_base.constants.base import LogLevel
 from reflex_base.environment import environment
 from reflex_base.telemetry_context import CompileTrigger
@@ -676,10 +676,7 @@ def get_reload_paths() -> Sequence[Path]:
         module_path = module_path.parent
 
         while module_path.parent.name and _has_child_file(module_path, "__init__.py"):
-            if (
-                _has_child_file(module_path, "rxconfig.py")
-                and module_path == Path.cwd()
-            ):
+            if module_path == Path.cwd() and has_app_config():
                 init_file = module_path / "__init__.py"
                 init_file_content = init_file.read_text()
                 if init_file_content.strip():
