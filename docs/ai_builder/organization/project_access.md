@@ -92,3 +92,7 @@ Collaborating with teammates on projects is part of the Enterprise plan. If you 
 - [Roles & permissions](/docs/ai/organization/roles-and-permissions/) — what each project role can do.
 - [Teams](/docs/ai/organization/teams/) — grant project access to a group.
 - [Custom roles](/docs/ai/organization/custom-roles/) — define a role with specific permissions.
+
+## Request temporary access
+
+Where enabled, open the project's **Members** page and choose **Request access**. Pick the role and duration, optionally explain the task, and select **Send request**. A member with permission to approve project changes reviews it. The elevated role expires automatically at the end of the approved window.

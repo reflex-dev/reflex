@@ -17,10 +17,10 @@ Send an API token in the `X-API-Token` header. `Authorization: Bearer <token>` i
 
 ```bash
 export REFLEX_URL=https://build.reflex.dev
-export REFLEX_TOKEN=<your token>
+export REFLEX_TOKEN="<your token>"
 ```
 
-- **Personal token.** Create one in account settings, or use the one `reflex login` stores. It acts as you.
+- **Personal token.** Create one under **Tokens** in organization settings (see [Tokens](/docs/hosting/tokens/)), or use the one `reflex login` stores. It acts as you.
 - **Service account token.** For automation, use a [service account](/docs/ai/organization/service-accounts/) and mint its token as shown in [Automated Provisioning](/docs/ai/organization/automated-provisioning/). It acts as the service account, so the account needs a role on each project it builds in.
 
 A token restricted with `access` needs write access to both projects and threads to create a generation, for example `{"permissions": {"project": "write", "thread": "write"}}`. The token's organization is the one that is billed, and a project in another organization is refused with 403.
@@ -373,7 +373,7 @@ A generation or thread that does not exist and one you are not allowed to read g
 {"detail": "No generation with that id was found."}
 ```
 
-### 409: conflicts
+### 409 conflicts
 
 The thread already has a live generation. `detail` is an object, and `generation_id` names the run holding the thread, so you can follow it or stop it. It is null in the rare case the run could not be identified.
 

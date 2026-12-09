@@ -6,7 +6,7 @@ import reflex as rx
 
 A Reflex token authenticates CLI and API requests. Tokens created from the Builder are scoped to the selected organization, and their project scope and resource permissions limit what they can access.
 
-The token is still owned by the person who creates it. For long-running automation that should not depend on a person's membership, use an organization-owned [service account](/docs/ai/organization/service-accounts/).
+A personal token belongs to its owner. For long-running automation that should not depend on a person's membership, use an organization-owned [service account](/docs/ai/organization/service-accounts/).
 
 ```python eval
 rx.image(
@@ -75,6 +75,12 @@ export REFLEX_ACCESS_TOKEN="<token>"
 reflex cloud scan --no-interactive
 ```
 
+## Refresh or transfer a token
+
+On **Tokens**, **Refresh** issues a new value with the same name and access. The old value stops working immediately. Copy the new value when shown and update the clients that use it. Use **Renew** for an expired token where offered.
+
+To keep an existing CI credential working when its owner leaves, choose **Transfer to a service account** where offered. The token value stays the same, but its effective access changes to that of the service account. Check the account's project roles first. After transfer, manage it under **Service accounts**.
+
 ## Security
 
 - Create each token for one purpose and grant only the required resources and projects.
@@ -83,4 +89,4 @@ reflex cloud scan --no-interactive
 - Never commit a token or include it in a prompt, screenshot, or log.
 - Revoke a token when it is no longer needed or may have been exposed.
 
-Because a token is owned by its creator, it may stop being suitable when that person changes roles or leaves the organization. Use a [service account](/docs/ai/organization/service-accounts/) for organization-owned automation.
+Personal tokens follow the owner’s access and are revoked when the owner leaves the organization. Use a [service account](/docs/ai/organization/service-accounts/) for organization-owned automation.

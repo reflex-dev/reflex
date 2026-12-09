@@ -11,32 +11,18 @@ Configure these policies from **Approvals** in the project sidebar.
 
 ## Approval policies
 
-The page provides three independent policies:
+Open **Policies** to see the gates your project offers. A deployment and a promotion can each require review. Project access policies can hold additions, role changes, team grants, or removals for review. Two other policies allow organization members to request access to a project, and allow existing members to request a higher role for a limited time.
 
-- **Require approval to deploy**: holds deployments until someone with **Approve deployments** approves them.
-- **Require approval to add members or change roles**: holds member additions, team access grants, and role changes until someone with **Approve project changes** approves them.
-- **Require approval to remove members**: holds member removals until someone with **Approve project changes** approves them.
+Organization defaults apply when a project is created. A member with permission to manage approval policies can configure them for that project. See [Policies and Limits](/docs/ai/organization/policies-and-limits/).
 
-Only project admins can change these policies. Turn on only the checkpoints your project needs.
+## Review a request
 
-## Approval permissions
+1. Open **Approvals → Requests**. Select the request and check the requester, target, and proposed change.
+2. For a deployment or promotion, check the app, version, environment, and any review notice. If a deployment has already applied a production database change, rejecting the remaining deployment leaves that database change in place.
+3. For access requests, check the person or team, proposed role, and duration if the access is temporary.
+4. Approve to allow the requested operation to proceed, or reject it. Check the outcome under **History** where your role permits.
 
-Project admins have both approval permissions by default. A [custom project role](/docs/ai/organization/custom-roles/) can grant either permission without granting full Admin access:
-
-- **Approve deployments** covers deployment requests.
-- **Approve project changes** covers member additions, removals, team access grants, and role changes.
-
-This lets a release manager approve deployments while another trusted reviewer handles access changes.
-
-## Pending requests
-
-When an enabled policy applies, the action waits in its matching section:
-
-- **Pending deployments**
-- **Pending member additions and role changes**
-- **Pending member removals**
-
-An authorized reviewer can approve the request so it continues, or reject it so the requested change does not take effect.
+**Approve deployments** covers deployment and promotion requests. **Approve project changes** covers membership and access requests. A custom project role can grant either permission. See [Deployment Environments](/docs/ai/app-lifecycle/deployment-environments/) and [Managing Project Access](/docs/ai/organization/project-access/).
 
 ## Related
 

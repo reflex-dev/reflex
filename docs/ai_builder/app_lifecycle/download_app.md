@@ -1,25 +1,12 @@
 # Download App
 
-```python exec
-import reflex as rx
-```
-
 Download creates a one-time source export for local development or self-hosting.
 
 ## Download the Source
 
-1. Open the menu next to **Deploy**.
-2. Select **Download**. The action is also available from app **Settings**.
-3. Save and extract the generated archive.
-
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/ai-builder/platform/app_download_action.webp",
-    alt="The Download action in the menu next to Deploy",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
+1. Open **App settings** for the app in the workspace.
+2. Under **Copies & Exports**, choose **Download source code**.
+3. Enter an app name, choose **Download ZIP**, and extract the archive.
 
 The archive contains the app source, assets, dependency manifests, and Reflex configuration needed to continue development.
 

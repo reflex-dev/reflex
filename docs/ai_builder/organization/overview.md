@@ -123,3 +123,5 @@ Governing and organizing:
 - [Audit logs](/docs/ai/organization/audit-logs/) — review who did what.
 - [Moving projects & apps](/docs/ai/organization/moving-projects-and-apps/) — move work between projects and organizations.
 - [Bring your own cloud](/docs/ai/organization/cloud-providers/) — run apps on your own infrastructure.
+
+Use [Policies and Limits](/docs/ai/organization/policies-and-limits/) to set defaults for new projects, restrict deployment regions, and review organization security settings. Use [organization context](/docs/ai/features/knowledge/#organization-context) to share terminology across projects.

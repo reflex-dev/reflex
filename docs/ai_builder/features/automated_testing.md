@@ -8,8 +8,8 @@ import reflex as rx
 
 ## Create a Test
 
-1. Select **Testing** in the app workspace navigation.
-2. Select **Add Test**.
+1. Select **+** in the workspace and open **Tests** for the app.
+2. Select **Add test**.
 3. Choose a test type:
    - **Unit test** for isolated state, calculations, validation, and other logic.
    - **Browser test** for user workflows that interact with the rendered app.
@@ -35,7 +35,7 @@ rx.image(
 )
 ```
 
-The Testing panel lets you search existing tests, run an individual test, or use **Run All**. Review the status and output of a failed test before asking the agent to change the app.
+The Testing panel lets you search existing tests, run an individual test, or use **Run All**. Open **Details** for the result. Browser tests can include **Playback** and a **Report**. For a failing unit test, inspect **Errors** and its source file. Choose **Fix** when you want the agent to address a failure. Test generation and test runs may have to wait for an active build to finish.
 
 A failed test can indicate a problem in the app, an outdated expectation, or an ambiguous test description. Check the tested workflow in **Preview** before deciding which one to change.
 
