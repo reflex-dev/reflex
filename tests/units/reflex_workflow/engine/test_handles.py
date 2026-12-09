@@ -79,6 +79,8 @@ class Onboarding(Base, Workflow):
     ref: Mapped[str] = mapped_column(String, default=lambda: uuid.uuid4().hex)
     slot: Mapped[str] = mapped_column(String, default="")
     email: Mapped[str] = mapped_column(String, default=lambda: uuid.uuid4().hex)
+    rank: Mapped[int] = mapped_column(default=0)
+    score: Mapped[int] = mapped_column(default=0)
 
     @step
     async def welcome(self):
@@ -93,6 +95,11 @@ class Onboarding(Base, Workflow):
             text: The event's content.
         """
         return
+
+
+# Declared in the order they are read in, as a leaderboard's would be.
+Index("ix_handles_onboarding_rank", Onboarding.rank.desc())
+Index("ix_handles_onboarding_score", Onboarding.score.desc().nulls_last())
 
 
 class Deferred(Base, Workflow):
@@ -391,6 +398,9 @@ UNINDEXED = [
         ("seat", "email"),
     ),
     (Seat, (Seat.seat == 1,), ("seat",)),
+    # Whether an indexed column is null narrows little: most rows agree.
+    (Onboarding, (Onboarding.seat == 1, Onboarding.next_step.is_not(None)), ("seat",)),
+    (Onboarding, (Onboarding.seat == 1, Onboarding.waiting_for.is_(None)), ("seat",)),
     # Whatever leads an index, a constraint or the key answers for the lookup.
     (Onboarding, (Onboarding.id == 1,), ()),
     (Onboarding, (Onboarding.user_id == "u",), ()),
@@ -398,6 +408,9 @@ UNINDEXED = [
     (Onboarding, (Onboarding.ref == "r",), ()),
     (Onboarding, (Onboarding.slot == "s",), ()),
     (Onboarding, (Onboarding.team == "t",), ()),
+    # In whatever order the index keeps it.
+    (Onboarding, (Onboarding.rank == 1,), ()),
+    (Onboarding, (Onboarding.score == 1,), ()),
     (Seat, (Seat.team == "t",), ()),
     # As it does when it is only one of the conditions, or bounds a range.
     (Onboarding, (Onboarding.seat == 1, Onboarding.team == "t"), ()),
@@ -438,9 +451,17 @@ def test_an_unindexed_lookup_is_warned_about_once(monkeypatch, caplog):
             handles.advise_index(Onboarding, (Onboarding.seat == 1,))
         handles.advise_index(Onboarding, (Onboarding.user_id == "u",))
         handles.advise_index(Onboarding, (Onboarding.email == "a@b.c",))
+        # The same lookup, whichever way round it is written.
+        handles.advise_index(
+            Onboarding, (Onboarding.seat == 1, Onboarding.email == "a@b.c")
+        )
+        handles.advise_index(
+            Onboarding, (Onboarding.email == "a@b.c", Onboarding.seat == 1)
+        )
     assert [record.getMessage() for record in caplog.records] == [
         ADVICE.format("seat"),
         ADVICE.format("email"),
+        ADVICE.format("seat and email"),
     ]
 
 

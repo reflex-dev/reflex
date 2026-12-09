@@ -25,7 +25,7 @@ from sqlalchemy import true as sqlalchemy_true
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.sql import operators
-from sqlalchemy.sql.elements import BinaryExpression, BooleanClauseList
+from sqlalchemy.sql.elements import BinaryExpression, BooleanClauseList, UnaryExpression
 
 from reflex_workflow import otel
 from reflex_workflow.engine import execute, notify, rows
@@ -57,7 +57,10 @@ _UNIQUE_VIOLATION = "23505"
 # The comparisons that address particular runs, which is what a handle is for
 # and what an index on the column answers without reading the table.
 _ADDRESSING = frozenset((operators.eq, operators.in_op))
-# The comparisons an index on the column can answer at all.
+# The comparisons an index on the column narrows a lookup by. Not whether the
+# column is null: an index can answer that too, but it is asked of a column
+# most rows agree on, as in "the run still going for this user", and it is the
+# other column there that wants the index.
 _INDEXABLE = _ADDRESSING | {
     operators.lt,
     operators.le,
@@ -65,10 +68,18 @@ _INDEXABLE = _ADDRESSING | {
     operators.ge,
     operators.between_op,
 }
+# How an index may say to order a column, which changes nothing about what it
+# finds.
+_ORDERING = frozenset((
+    operators.asc_op,
+    operators.desc_op,
+    operators.nulls_first_op,
+    operators.nulls_last_op,
+))
 
 # The lookups already warned about, by class and the columns they named, so a
 # worker says each once however many times it is made.
-_advised: set[tuple[type[Workflow], tuple[str, ...]]] = set()
+_advised: set[tuple[type[Workflow], frozenset[str]]] = set()
 
 
 @functools.cache
@@ -97,6 +108,8 @@ def leading_columns(cls: type[Workflow]) -> frozenset[str]:
     for index in table.indexes:
         # An index on an expression leads with no column, and answers for none.
         first = next(iter(index.expressions), None)
+        while isinstance(first, UnaryExpression) and first.modifier in _ORDERING:
+            first = first.element
         if isinstance(first, Column):
             leading.add(first.name)
     return frozenset(leading)
@@ -157,9 +170,11 @@ def advise_index(cls: type[Workflow], where: Sequence[Any]) -> None:
         where: The handle's conditions.
     """
     columns = unindexed(cls, where)
-    if not columns or (cls, columns) in _advised:
+    # Whatever order the conditions were written in.
+    lookup = (cls, frozenset(columns))
+    if not columns or lookup in _advised:
         return
-    _advised.add((cls, columns))
+    _advised.add(lookup)
     logger.warning(
         "%s.by(...) looks up runs by %s, which no index on %s leads with, so "
         "every call reads the whole table. Give the column index=True (or "
