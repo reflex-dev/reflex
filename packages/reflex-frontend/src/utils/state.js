@@ -1591,7 +1591,8 @@ const showNewVersionBanner = () => {
  * In prod the page reloads once per cooldown window. A mismatch inside the
  * window means the reload landed on the same skew (a cached bundle, or several
  * backend versions behind one load balancer), so a banner with a reload button
- * shows instead and the page never loops. The app can take over first: a
+ * shows instead and the page never loops. A page the browser denies
+ * sessionStorage cannot remember a reload, so it always shows the banner. The app can take over first: a
  * listener on the window's STATE_MISMATCH_WINDOW_EVENT that calls
  * preventDefault() skips both. In dev a backend hot reload can reconnect
  * before Vite serves the rebuilt bundle, so it only warns.
@@ -1616,9 +1617,13 @@ const handleStateMismatch = (info) => {
   if (!window.dispatchEvent(event)) {
     return;
   }
-  const last_reload =
-    parseInt(sessionStore().getItem(LAST_RELOADED_KEY), 10) || 0;
-  if (Date.now() - last_reload > info.reload_cooldown_ms) {
+  const store = sessionStore();
+  const last_reload = parseInt(store.getItem(LAST_RELOADED_KEY), 10) || 0;
+  // A page without sessionStorage forgets the reload, so it would loop.
+  if (
+    store !== memoryStores.sessionStorage &&
+    Date.now() - last_reload > info.reload_cooldown_ms
+  ) {
     reloadForNewVersion();
     return;
   }
