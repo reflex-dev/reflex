@@ -130,6 +130,9 @@ class Runner:
         # itself rather than a count of them, so nothing has to raise two to
         # the power of how long a database has been down.
         self.unanswered: datetime.timedelta | None = None
+        # When this worker last asked when work is next due, on the monotonic
+        # clock; None until it has.
+        self.asked: float | None = None
         self.stopping = False
         # Where the next pass starts, so a busy table cannot always go first.
         self.turn = 0
@@ -247,10 +250,9 @@ class Runner:
             # anyway is a query per wake, and with work backed up every run
             # started and every step committed anywhere is a wake, so the
             # workers that are furthest behind would be the ones asking most.
+            unasked = self.until_asking_while_full()
             seconds = min(
-                self.max_idle_interval.total_seconds()
-                if len(self.inflight) >= self.max_concurrency
-                else await self.until_something_is_due(),
+                unasked if unasked > 0 else await self.until_something_is_due(),
                 self.until_resample(),
             )
             if not self.inflight and not wake.is_set():
@@ -272,6 +274,28 @@ class Runner:
                     await asyncio.wait_for(
                         wake.wait(), min(left, self.max_idle_interval.total_seconds())
                     )
+
+    def until_asking_while_full(self) -> float:
+        """Return how long this worker may go without asking when work is next due.
+
+        Only a worker running all it may can go without: asking tells it
+        nothing it could act on. What it would have learned is still what the
+        next-due gauge reports, though, and a full worker is the one whose
+        gauge matters most: work that arrives while its steps run is due now,
+        whatever the last answer said. So with telemetry on it still asks, once
+        per ``poll_interval`` rather than once per wake.
+
+        Returns:
+            Seconds, zero when it should ask now.
+        """
+        if len(self.inflight) < self.max_concurrency:
+            return 0.0
+        if not otel.enabled:
+            return self.max_idle_interval.total_seconds()
+        if self.asked is None:
+            return 0.0
+        waited = time.monotonic() - self.asked
+        return max(0.0, self.poll_interval.total_seconds() - waited)
 
     async def until_something_is_due(self) -> float:
         """Return how long to wait before looking again, when nothing was taken.
@@ -304,6 +328,7 @@ class Runner:
         """
         floor = self.poll_interval
         cap = self.max_idle_interval
+        self.asked = time.monotonic()
         try:
             due = await next_due(
                 self.runtime, self.workflows, self.runnable, self._mine()

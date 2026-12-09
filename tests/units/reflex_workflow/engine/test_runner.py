@@ -4770,9 +4770,12 @@ async def test_wake_settles_once_the_worker_has_nothing_left_to_take(
     assert left is None
 
 
-async def test_a_full_worker_does_not_ask_when_work_is_next_due(
-    session_factory, monkeypatch
+@pytest.mark.parametrize(("telemetry", "asks"), [(False, 0), (True, 1)])
+async def test_a_full_worker_asks_when_work_is_next_due_only_for_its_gauge(
+    session_factory, monkeypatch, request, telemetry: bool, asks: int
 ):
+    if telemetry:
+        request.getfixturevalue("workflow_metrics")
     await Resting.by().cancel()
     keys = [uuid.uuid4().hex, uuid.uuid4().hex]
     async with session_factory() as session, session.begin():
@@ -4822,7 +4825,7 @@ async def test_a_full_worker_does_not_ask_when_work_is_next_due(
     monkeypatch.setattr(runner, "execute", held)
     monkeypatch.setattr(runner, "next_due", next_due)
     mine = runtime.Runtime(session_factory, asyncio.Event(), LEASE)
-    worker = runner.Runner(mine, [Resting], 1, datetime.timedelta(milliseconds=10))
+    worker = runner.Runner(mine, [Resting], 1, MINUTE)
     loop = asyncio.create_task(worker.loop())
     try:
         await asyncio.wait_for(running.wait(), 10)
@@ -4831,7 +4834,9 @@ async def test_a_full_worker_does_not_ask_when_work_is_next_due(
         for _ in range(5):
             mine.wake.set()
             await asyncio.sleep(0.05)
-        assert asked == 0
+        # Never for itself, since no answer would let it take anything. Once
+        # per poll_interval for the gauge, which has a minute to go.
+        assert asked == asks
         release.set()
 
         async def finished() -> bool:
@@ -4845,7 +4850,7 @@ async def test_a_full_worker_does_not_ask_when_work_is_next_due(
 
         await wait_until(finished)
         # With room again it asks, as a worker with nothing to take does.
-        await wait_until(lambda: asked > 0)
+        await wait_until(lambda: asked > asks)
     finally:
         worker.stop()
         release.set()
