@@ -10,6 +10,7 @@ from /proc, per thread, around each scenario.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import subprocess
@@ -66,7 +67,11 @@ def cpu_by_thread(pids: list[int]) -> dict[str, float]:
     """
     seconds: dict[str, float] = {}
     for pid in pids:
-        for task in Path(f"/proc/{pid}/task").iterdir():
+        try:
+            tasks = list(Path(f"/proc/{pid}/task").iterdir())
+        except OSError:
+            continue
+        for task in tasks:
             try:
                 stat = (task / "stat").read_text()
             except OSError:
@@ -90,7 +95,8 @@ def rss(pids: list[int]) -> int:
     """
     total = 0
     for pid in pids:
-        total += int(Path(f"/proc/{pid}/statm").read_text().split()[1]) * PAGE
+        with contextlib.suppress(OSError):
+            total += int(Path(f"/proc/{pid}/statm").read_text().split()[1]) * PAGE
     return total
 
 
@@ -154,9 +160,10 @@ def main() -> None:
     parser.add_argument("--idle-duration", type=float, default=40)
     parser.add_argument("--out", type=Path, default=HERE / "results/raw")
     parser.add_argument("--only", default="")
+    parser.add_argument("--first-round", type=int, default=0)
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    for round_ in range(args.rounds):
+    for round_ in range(args.first_round, args.rounds):
         order = TRANSPORTS if round_ % 2 == 0 else TRANSPORTS[::-1]
         for transport in order:
             subprocess.run([str(HERE / "run_backend.sh"), transport], check=True)

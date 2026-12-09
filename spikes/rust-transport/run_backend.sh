@@ -10,9 +10,15 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 transport="$1"
 log="${BENCH_LOG:-/dev/null}"
-pkill -f "reflex run --backend-only" 2>/dev/null || true
-pkill -f "uvicorn --factory reflex" 2>/dev/null || true
-sleep 1
+# The previous backend must be gone, or its last CPU time and its exit would be
+# counted in the next measurement.
+running='reflex run --backend-only|uvicorn --factory reflex'
+pkill -f "$running" 2>/dev/null || true
+for _ in $(seq 1 20); do
+  pgrep -f "$running" >/dev/null || break
+  sleep 0.5
+done
+pkill -9 -f "$running" 2>/dev/null || true
 cd "$here/bench_app"
 export REFLEX_SECRET_KEY=spike-spike-spike-spike-spike-spike-spike
 export PYTHONPATH="$here/python"

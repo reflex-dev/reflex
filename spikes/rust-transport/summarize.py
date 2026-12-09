@@ -1,6 +1,6 @@
 """Print the median of the benchmark rounds as markdown tables.
 
-    uv run python spikes/rust-transport/summarize.py spikes/rust-transport/results/raw
+uv run python spikes/rust-transport/summarize.py spikes/rust-transport/results/raw
 """
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ def main() -> None:
     runs = load(Path(sys.argv[1]))
     print(
         "| Scenario | Transport | Events/s | vs. granian | p50 ms | p99 ms "
-        "| Server CPU µs/event | Rounds (events/s) |"
+        "| Server CPU us/event | Rounds (events/s) |"
     )
     print("|---|---|--:|--:|--:|--:|--:|---|")
     for scenario, by_transport in runs.items():
@@ -65,7 +65,7 @@ def main() -> None:
             rate = median(results, "events_per_s")
             rounds = ", ".join(f"{result['events_per_s']:.0f}" for result in results)
             print(
-                f"| {scenario} | {LABELS[transport]} | {rate:,.0f} | {rate / base:.2f}× "
+                f"| {scenario} | {LABELS[transport]} | {rate:,.0f} | {rate / base:.2f}x "
                 f"| {median(results, 'p50_us') / 1000:.2f} "
                 f"| {median(results, 'p99_us') / 1000:.2f} "
                 f"| {median(results, 'server_cpu_us_per_event'):,.0f} | {rounds} |"
