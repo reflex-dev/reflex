@@ -395,8 +395,9 @@ def test_invalid_secret_never_discloses_its_value(monkeypatch, value):
         (
             "dev",
             (
-                "REFLEX_SECRET_KEY is not set; browser sessions reset when "
-                "`reflex run` restarts."
+                "REFLEX_SECRET_KEY is not set, so Reflex generated a temporary key: "
+                "browser sessions reset when the backend restarts, and backend "
+                "processes that do not share the key reject each other's sessions."
             ),
         ),
         (
@@ -622,8 +623,9 @@ def test_blank_secret_key_generates_one_key_for_all_workers(monkeypatch, caplog,
     assert len(key.encode()) >= 32
     assert caplog.messages == [
         (
-            "REFLEX_SECRET_KEY is not set; browser sessions reset when "
-            "`reflex run` restarts."
+            "REFLEX_SECRET_KEY is not set, so Reflex generated a temporary key: "
+            "browser sessions reset when the backend restarts, and backend "
+            "processes that do not share the key reject each other's sessions."
         )
     ]
     # A worker inherits the environment, then its config load restores the blank.
