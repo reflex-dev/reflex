@@ -104,7 +104,14 @@ clear the store (or point the app at a fresh one) when rolling back.
 
 ```md alert warning
 # Reverse Proxy and Websockets
-Because the backend uses websockets, some reverse proxy servers, like [nginx](https://nginx.org/en/docs/http/websocket.html) or [apache](https://httpd.apache.org/docs/2.4/mod/mod_proxy.html#protoupgrade), must be configured to pass the `Upgrade` header to allow backend connectivity.
+Because the backend uses websockets, some reverse proxy servers, like
+[nginx](https://nginx.org/en/docs/http/websocket.html) or
+[apache](https://httpd.apache.org/docs/2.4/mod/mod_proxy.html#protoupgrade),
+must be configured to pass the `Upgrade` header to allow backend connectivity.
+The frontend also offers its Reflex version with the `Sec-WebSocket-Protocol`
+header. A custom proxy that terminates and reopens WebSocket connections must
+forward that header and return the selected subprotocol in its `101 Switching Protocols`
+response; otherwise, the browser rejects the handshake.
 
 In prod mode the backend accepts a websocket only from the origin named by the request's `Host` header, so the proxy must also pass the original `Host` (nginx rewrites it unless configured with `proxy_set_header Host $http_host;`). A proxy that sends the original host as `X-Forwarded-Host` instead works when the backend trusts it through [`trusted_proxy_hops`](/docs/advanced-onboarding/configuration/#client-ip-behind-proxies), and for browser sessions only when the app is served over HTTPS (see [Sessions](/docs/api-routes/sessions/#origins,-cookies,-and-embedding)). Otherwise set `REFLEX_DEPLOY_URL` on the backend to the public URL, e.g. `REFLEX_DEPLOY_URL=https://app.example.com`.
 ```
@@ -113,10 +120,12 @@ In prod mode the backend accepts a websocket only from the origin named by the r
 
 The frontend connects to the backend at `api_url`. When `api_url` points at
 `localhost` (the default), the frontend substitutes the hostname it was loaded
-from, and when the page is served over HTTPS it also drops the port and
-connects to its own origin. So a single-port production deployment behind a
-TLS-terminating proxy that keeps the `Host` header needs no `api_url`
-configuration at all.
+from. If that page is served over HTTPS, the frontend also clears the port, so
+the WebSocket uses the default HTTPS port, `443`. A single-port production
+deployment behind a TLS-terminating proxy on port `443` that keeps the `Host`
+header needs no `api_url` configuration. If the proxy listens on a non-default
+TLS port, set `api_url` explicitly to the public backend URL, including that
+port; an explicitly configured non-localhost URL retains its port.
 
 Set `api_url` explicitly when the backend is reachable at a different address
 than the frontend, for example when the frontend is exported to a static host
