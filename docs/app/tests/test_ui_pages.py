@@ -573,7 +573,25 @@ def test_library_page_documents_an_rx_ui_page_as_rx_ui(
     calls = []
 
     def record(name, result):
+        """Stand in for a section renderer, recording each call of it.
+
+        Args:
+            name: The name the calls are recorded under.
+            result: What the renderer returns.
+
+        Returns:
+            The stand-in renderer.
+        """
+
         def call(*args):
+            """Record the arguments of a call.
+
+            Args:
+                *args: The arguments the page passes the renderer.
+
+            Returns:
+                The renderer's result.
+            """
             calls.append((name, args))
             return result
 
