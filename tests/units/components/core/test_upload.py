@@ -6,10 +6,16 @@ from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from reflex_base.event import EventChain, EventHandler, EventSpec, parse_args_spec
+from reflex_base.event import (
+    Event,
+    EventChain,
+    EventHandler,
+    EventSpec,
+    parse_args_spec,
+)
 from reflex_base.event.context import EventContext
 from reflex_base.session import SessionToken, SessionTokenManager
-from reflex_base.utils.exceptions import BackendVarFormatError
+from reflex_base.utils.exceptions import BackendVarFormatError, ConfigError
 from reflex_base.vars import VarData
 from reflex_base.vars.base import LiteralVar, Var
 from reflex_components_core.core._upload import (
@@ -226,6 +232,31 @@ def test_get_upload_url():
     assert isinstance(url, Var)
 
 
+def test_download_upload_url_from_backend_handler_payload():
+    """A backend handler sends an upload url as the source text the frontend parses.
+
+    The `_download` handler in reflex-frontend's `utils/state.js` parses these
+    concatenations, and its tests use these payloads.
+    """
+    events = Event.from_event_type([
+        *(
+            rx.download(url=get_upload_url(name))
+            for name in ["a.txt", "dir/b c.txt", '"+alert(1)+"', "\u00fc\u2028x"]
+        ),
+        rx.download(url=get_upload_url("a.txt").to(str) + "?v=2"),
+        rx.download(url=Var.create(f"{get_upload_url('a.txt')}?v=2")),
+    ])
+    assert [event.payload["url"] for event in events] == [
+        '(getBackendURL(env.UPLOAD)+"/a.txt")',
+        '(getBackendURL(env.UPLOAD)+"/dir/b c.txt")',
+        '(getBackendURL(env.UPLOAD)+"/\\"+alert(1)+\\"")',
+        '(getBackendURL(env.UPLOAD)+"/\\u00fc\\u2028x")',
+        '((getBackendURL(env.UPLOAD)+"/a.txt")+"?v=2")',
+        '((getBackendURL(env.UPLOAD)+"/a.txt")+"?v=2")',
+    ]
+    assert {event.payload["filename"] for event in events} == {""}
+
+
 class BackendUploadUrlState(BaseState):
     """A state with a backend var, for get_upload_url misuse tests."""
 
@@ -282,6 +313,61 @@ def test_upload_files_chunk_requires_iterator_annotation():
         == f"`{StreamingUploadStateTest.get_full_name()}.chunk_drop_handler_missing_annotation` "
         "handler should have a parameter annotated as rx.UploadChunkIterator"
     )
+
+
+@pytest.mark.parametrize(
+    ("api", "call"),
+    [
+        ("rx.upload", lambda: rx.upload(id="upload")),
+        ("rx.upload", lambda: rx.upload.root(id="upload")),
+        ("rx.get_upload_url", lambda: rx.get_upload_url("file.png")),
+    ],
+    ids=["upload", "upload-root", "get_upload_url"],
+)
+@pytest.mark.usefixtures("clean_registration_context")
+def test_an_upload_api_needing_the_endpoint_refuses_a_disabled_upload_plugin(
+    mocker, monkeypatch: pytest.MonkeyPatch, api: str, call
+):
+    """With UploadPlugin disabled, building uploads into a page raises where it happens.
+
+    Args:
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+        api: The upload API the error names.
+        call: Calls that API.
+    """
+    conf = rx.Config(app_name="testing", disable_plugins=[rx.plugins.UploadPlugin])
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    monkeypatch.setattr(Upload, "is_used", False)
+
+    with pytest.raises(ConfigError) as error:
+        call()
+
+    assert str(error.value) == (
+        f"{api} needs the upload endpoint, /_upload, but UploadPlugin is in "
+        f"disable_plugins. Remove the {api} call, or remove UploadPlugin from "
+        "disable_plugins."
+    )
+    assert Upload.is_used is False
+
+
+@pytest.mark.usefixtures("clean_registration_context")
+def test_get_upload_dir_works_with_upload_plugin_disabled(
+    tmp_path: Path, mocker, monkeypatch: pytest.MonkeyPatch
+):
+    """``rx.get_upload_dir`` is a directory on the backend, needing no endpoint.
+
+    Args:
+        tmp_path: The uploaded files directory.
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+    """
+    conf = rx.Config(app_name="testing", disable_plugins=[rx.plugins.UploadPlugin])
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    monkeypatch.setenv("REFLEX_UPLOADED_FILES_DIR", str(tmp_path))
+    monkeypatch.setattr(Upload, "is_used", False)
+
+    assert rx.get_upload_dir() == tmp_path
 
 
 def test_upload_create():
@@ -533,6 +619,21 @@ def test_buffered_upload_args_file_rejected():
         ("nested/path/report.csv", "nested/path/report.csv"),
         (r"..\secret.txt", "secret.txt"),
         (r"C:\Users\name\report.csv", "report.csv"),
+        # A drive behind dot-only segments still roots the path on Win32.
+        ("./C:/target/file.txt", "file.txt"),
+        ("././C:/Windows/Temp/file.txt", "file.txt"),
+        (". /D:/folder/file.txt", "file.txt"),
+        ("../C:/folder/file.txt", "file.txt"),
+        (r".\C:\target\file.txt", "file.txt"),
+        ("C:relative_drive.txt", "relative_drive.txt"),
+        ("./C:relative_drive.txt", "relative_drive.txt"),
+        ("//server/share/file.txt", "file.txt"),
+        ("a/C:/b/file.txt", "a/C_/b/file.txt"),
+        # Only the leading segment can name a drive; a later colon is replaced.
+        ("/folder/a:report.txt", "a_report.txt"),
+        ("C:/folder/a:report.txt", "a_report.txt"),
+        ("C:/.", "upload"),
+        ("./C:", "upload"),
     ],
 )
 def test_upload_filename_sanitization_drops_path_segments(filename: str, expected: str):
@@ -574,6 +675,37 @@ def test_upload_filename_sanitization_traversal_only_falls_back(filename: str):
 def test_upload_filename_sanitization_keeps_dot_like_names(filename: str):
     """Dot-like names that are not traversal tokens are kept unchanged."""
     assert _sanitize_upload_filename(filename) == filename
+
+
+@pytest.mark.parametrize(
+    ("filename", "expected"),
+    [
+        ("notes.txt:hidden_stream", "notes.txt_hidden_stream"),
+        ("dir:x/file.txt", "dir_x/file.txt"),
+        ("bad\x00name.txt", "bad_name.txt"),
+        ("ctrl\x07\x1fname\x7f.txt", "ctrl__name_.txt"),
+        ("tab\tnew\nline.txt", "tab_new_line.txt"),
+        ("CON", "_CON"),
+        ("nul", "_nul"),
+        ("NUL.txt", "_NUL.txt"),
+        ("con .txt", "_con .txt"),
+        ("Aux.tar.gz", "_Aux.tar.gz"),
+        ("COM1.log", "_COM1.log"),
+        ("com\xb9", "_com\xb9"),
+        ("LPT0", "_LPT0"),
+        ("CONIN$", "_CONIN$"),
+        ("sub/LPT1.dat", "sub/_LPT1.dat"),
+        ("PRN/report.csv", "_PRN/report.csv"),
+        ("CONSOLE.txt", "CONSOLE.txt"),
+        ("COM10.log", "COM10.log"),
+        ("my CON.txt", "my CON.txt"),
+    ],
+)
+def test_upload_filename_sanitization_neutralizes_windows_names(
+    filename: str, expected: str
+):
+    """Colons, control characters and Win32 device names are made inert."""
+    assert _sanitize_upload_filename(filename) == expected
 
 
 def test_buffered_upload_traversal_only_filename_falls_back():
@@ -726,6 +858,15 @@ async def test_chunk_parser_preserves_relative_directory_filename():
         _multipart_body("BOUNDARY", filename="photos/2026/image.png"), "BOUNDARY"
     )
     assert filenames == ["photos/2026/image.png"]
+
+
+async def test_chunk_parser_drive_behind_dot_segment_keeps_basename():
+    """A drive hidden behind a dot segment cannot root a streamed upload."""
+    _, chunks, filenames = await _run_chunk_parser(
+        _multipart_body("BOUNDARY", filename="./C:/target/file.txt"), "BOUNDARY"
+    )
+    assert filenames == ["file.txt"]
+    assert b"".join(chunks) == b"hello"
 
 
 async def test_chunk_parser_traversal_only_filename_falls_back():
