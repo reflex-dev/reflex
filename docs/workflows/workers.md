@@ -1,10 +1,10 @@
 ---
-meta_description: Run reflex-workflow workers inside a Reflex app, scale them across processes, tune leases and concurrency, use connection poolers, and deploy to databases and hosts that suspend when idle.
+meta_description: Run reflex-workflow workers inside a Reflex app, scale them across processes, tune leases and concurrency, use connection poolers, keep database transactions short, and deploy to databases and hosts that suspend when idle.
 ---
 
 # Running Workers
 
-A worker is a process that runs workflow steps. Every process that enters `run_workflows` is a worker, and workers coordinate through the database, so you scale by running more processes. This page covers starting workers, tuning them, and deploying them on poolers and on databases and hosts that suspend when idle.
+A worker is a process that runs workflow steps. Every process that enters `run_workflows` is a worker, and workers coordinate through the database, so you scale by running more processes. This page covers starting workers, tuning them, keeping the database healthy under them, and deploying them on poolers and on databases and hosts that suspend when idle.
 
 ## Start workers with your app
 
@@ -216,6 +216,38 @@ app = rx.App(api_transformer=api)
 Holding the request open matters on hosts that only give an app CPU time while it answers a request. `wake` returns `True` once the worker has nothing left that it can take, every step it started has finished, and it has reported its next due time to `on_idle`, so the platform can safely suspend the app. It returns `False` if the timeout passes first, so the platform knows to call again.
 
 You can call `wake` as often as you like. At most eight callers wait at once; any more wake the worker and return `False` immediately.
+
+## Keep transactions short
+
+A workflow table is a queue: every step updates its run's row, and Postgres keeps the old version of the row until no open transaction could still read it. A transaction left open on the same database can stop that cleanup, even one that never touches a workflow table: one that has written anything does, and so does any that still holds a snapshot, such as a running query or a `REPEATABLE READ` transaction. Old row versions then pile up, and every worker has to step over them each time it claims work.
+
+The cost grows with the work finished since the transaction opened. In one measurement, a claim that took 2 ms took 17 ms once 250,000 runs had finished behind a single open transaction. Workers slow down gradually and by the same amount, with nothing in their logs to say why. Claims recover as soon as the transaction ends.
+
+The usual causes are:
+
+- **A session held open across slow work.** A step, event handler, or script that reads a row and then awaits an API call before closing its session keeps a transaction open for the length of the call. Close the session first, or do the slow work between two sessions. The engine itself holds no transaction while a step runs.
+- **A client that stopped mid-transaction.** A debugger paused inside a session, a crashed script whose connection never closed, or a database console left at an open `BEGIN`.
+- **Long reports and exports.** One query that runs for an hour holds its snapshot for the hour.
+
+Have Postgres end sessions that sit idle inside a transaction. Set it on the role your app connects as, so it also covers scripts and consoles using that role:
+
+```sql
+ALTER ROLE app SET idle_in_transaction_session_timeout = '60s';
+```
+
+That setting doesn't end a query that is still running. Run long reports against a replica, or give the role that runs them a `statement_timeout`.
+
+To see what is holding cleanup back now, list the oldest open transactions:
+
+```sql
+SELECT pid, state, now() - xact_start AS open_for, left(query, 80) AS query
+FROM pg_stat_activity
+WHERE xact_start IS NOT NULL
+ORDER BY xact_start
+LIMIT 5;
+```
+
+A session listed as `idle in transaction` for more than a few seconds is one to fix.
 
 ## Shut down and deploy
 
