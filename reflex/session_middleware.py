@@ -155,18 +155,25 @@ class SessionMiddleware:
     Browsers drop a Secure cookie over plain HTTP, and Safari even on localhost,
     so a page served over plain HTTP also gets a plain cookie. Only such a page
     may authenticate with it, and only without a __Host- cookie, so a cookie
-    tossed over plain HTTP cannot fixate the session of an HTTPS page.
+    tossed over plain HTTP cannot fixate the session of an HTTPS page. Any
+    client can send an http Origin, so a request that arrived over https is
+    never such a page's.
     """
 
-    def __init__(self, app: ASGIApp, manager: SessionTokenManager):
+    def __init__(
+        self, app: ASGIApp, manager: SessionTokenManager, trusted_proxy_hops: int = 0
+    ):
         """Wrap an ASGI app with browser session handling.
 
         Args:
             app: The next ASGI application.
             manager: The app's session manager.
+            trusted_proxy_hops: The number of trusted reverse proxies, whose
+                X-Forwarded-Proto says whether a request arrived over https.
         """
         self.app = app
         self.manager = manager
+        self._trusted_proxy_hops = trusted_proxy_hops
         # Each session cookie name, mapped to whether it is the Secure one.
         self._cookie_names = {
             _cookie_name(manager, secure=True): True,
@@ -209,6 +216,33 @@ class SessionMiddleware:
                 headers.append((name, ";".join(remaining).strip().encode("latin-1")))
         return headers, origin, found
 
+    def _arrived_over_https(
+        self, scope: Scope, headers: list[tuple[bytes, bytes]]
+    ) -> bool:
+        """Whether a request arrived over https at the backend or a trusted proxy.
+
+        Args:
+            scope: The incoming ASGI scope.
+            headers: The request's headers.
+
+        Returns:
+            Whether the request's scheme or its trusted X-Forwarded-Proto entry
+            is https.
+        """
+        if scope.get("scheme") in ("https", "wss"):
+            return True
+        # Join repeated header lines as engine.io does for the websocket.
+        forwarded_proto = _trusted_forwarded_value(
+            ",".join(
+                value.decode("latin-1")
+                for name, value in headers
+                if name.lower() == b"x-forwarded-proto"
+            ),
+            self._trusted_proxy_hops,
+            appended=False,
+        )
+        return (forwarded_proto or "").lower() in ("https", "wss")
+
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Validate credentials before invoking HTTP or WebSocket handlers.
 
@@ -225,7 +259,9 @@ class SessionMiddleware:
             return
 
         headers, origin, found = self._split_session_headers(scope)
-        http_page = origin.startswith("http://")
+        http_page = origin.startswith("http://") and not self._arrived_over_https(
+            scope, headers
+        )
         credentials = found[True]
         if not credentials and http_page:
             credentials = found[False]
