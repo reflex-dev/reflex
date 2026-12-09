@@ -8649,6 +8649,56 @@ def test_socketio_prod_default_accepts_own_host_behind_tls_proxy(
 
 
 @pytest.mark.parametrize(
+    ("hops", "origin", "fetch_site", "status"),
+    [
+        (1, "https://app.example.com", "same-origin", 200),
+        (0, "https://app.example.com", "same-origin", 403),
+        # Wildcard CORS lets a page on another origin set X-Forwarded-Host on
+        # its fetch, which the browser marks cross-site.
+        (1, "https://evil.example", "cross-site", 403),
+    ],
+)
+def test_session_exchange_reads_trusted_forwarded_host(
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    hops: int,
+    origin: str,
+    fetch_site: str,
+    status: int,
+):
+    """The app's session endpoint reads X-Forwarded-Host through trusted_proxy_hops.
+
+    A proxy that rewrites Host sends the page's host as X-Forwarded-Host, here
+    the host of the page's own Origin.
+
+    Args:
+        mocker: The pytest mocker fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        hops: The configured trusted_proxy_hops.
+        origin: The Origin header of the exchange.
+        fetch_site: The Sec-Fetch-Site header that the browser sends.
+        status: The expected response status.
+    """
+    monkeypatch.setenv("REFLEX_ENV_MODE", "prod")
+    app = _socket_app(
+        mocker, monkeypatch, trusted_proxy_hops=hops, cors_allowed_origins=["*"]
+    )
+    mocker.patch.object(app, "_compile")
+    manager = app._session_token_manager
+    with TestClient(app(), base_url="http://origin.internal:8000") as client:
+        response = client.post(
+            "/_reflex/session",
+            json={"session_token": manager.encode(manager.create(), exchange=True)},
+            headers={
+                "Origin": origin,
+                "X-Forwarded-Host": origin.partition("://")[2],
+                "Sec-Fetch-Site": fetch_site,
+            },
+        )
+    assert response.status_code == status
+
+
+@pytest.mark.parametrize(
     ("prod", "config_kwargs", "origin", "host", "accepted"),
     [
         # deploy_url adds the frontend origin on top of the backend's own one.
