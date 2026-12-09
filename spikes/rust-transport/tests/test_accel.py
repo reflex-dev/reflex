@@ -18,10 +18,13 @@ import pytest
 import reflex as rx
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from reflex.app import EventNamespace
 from reflex_base import constants
 from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.event import Event
+from reflex_base.event import context as context_module
 from reflex_base.state import delta as delta_module
+from reflex_base.state import node as node_module
 from reflex_base.utils import format as format_module
 from reflex_rs_transport import _native, accel
 
@@ -491,3 +494,46 @@ def test_event_preparer_needs_the_headers_of_the_socket():
     assert event_preparer()(fields, {}, "token", lambda _: "index") is None
     assert event_preparer()(fields, {"headers": None}, "token", lambda _: "i") is None
     assert fields == {"name": "a", "router_data": {}}
+
+
+def installed() -> tuple[Any, Any, Any, Any]:
+    """Get the functions that are in the places `accel.install` changes.
+
+    Returns:
+        The delta builder, the state cleaner, the event method and the
+        transaction id factory.
+    """
+    init = context_module.EventContext.__init__
+    cells = dict(zip(init.__code__.co_freevars, init.__closure__ or (), strict=True))
+    return (
+        node_module.__dict__["build_delta"],
+        node_module.__dict__["clean_state"],
+        EventNamespace.on_event,
+        cells["__dataclass_dflt_txid__"].cell_contents,
+    )
+
+
+def test_install_puts_parts_in_and_takes_them_out():
+    """Each call leaves exactly its parts native, the rest Python's own."""
+    python = (
+        delta_module.build_delta,
+        delta_module.clean_state,
+        accel._PYTHON_ON_EVENT,
+        context_module._new_txid,
+    )
+    native = (
+        accel._DELTA_BUILDER,
+        _native.clean_state,
+        accel._NATIVE_ON_EVENT,
+        _native.txid,
+    )
+    try:
+        accel.install(accel.PARTS)
+        assert installed() == native
+        accel.install(frozenset({"txid"}))
+        assert installed() == (*python[:3], native[3])
+        accel.install(frozenset({"state", "events"}))
+        assert installed() == (*native[:3], python[3])
+    finally:
+        accel.install(frozenset())
+    assert installed() == python

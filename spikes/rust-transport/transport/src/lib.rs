@@ -19,7 +19,6 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyList, PyTuple};
 use socket2::{Domain, Protocol, Socket, Type};
 use tokio::runtime::{Builder, Runtime};
-use tokio::sync::Notify;
 
 use json::{Encoder, Stop};
 
@@ -47,7 +46,7 @@ struct Server {
 #[pymethods]
 impl Server {
     #[new]
-    #[pyo3(signature = (host, port, path, namespace, ping_interval, ping_timeout, max_payload, threads=2, upstream_port=None, decode_events=false, batch_sends=false))]
+    #[pyo3(signature = (host, port, path, namespace, ping_interval, ping_timeout, max_payload, threads=2, upstream_port=None, decode_events=false))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         host: &str,
@@ -60,7 +59,6 @@ impl Server {
         threads: usize,
         upstream_port: Option<u16>,
         decode_events: bool,
-        batch_sends: bool,
     ) -> PyResult<Self> {
         let ip: IpAddr = host
             .parse()
@@ -81,10 +79,6 @@ impl Server {
             inbox: Mutex::new(VecDeque::new()),
             wake_pending: AtomicBool::new(false),
             wake_tx,
-            outbox: Mutex::new(Vec::new()),
-            outbox_pending: AtomicBool::new(false),
-            outbox_ready: Notify::new(),
-            batch_sends,
             stats: Stats::default(),
         });
         Ok(Self {
@@ -132,7 +126,6 @@ impl Server {
             let _guard = built.enter();
             tokio::net::TcpListener::from_std(listener)?
         };
-        built.spawn(server::dispatch_outbox(shared.clone()));
         built.spawn(server::serve(shared, listener));
         *runtime = Some(built);
         Ok(port)
@@ -313,7 +306,9 @@ impl Server {
     }
 }
 
-#[pymodule(gil_used = false)]
+// The encoder reads lists and dicts through borrowed references, which is
+// only safe while the GIL keeps other threads out.
+#[pymodule(gil_used = true)]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<Server>()?;
     module.add_class::<accel::DeltaBuilder>()?;

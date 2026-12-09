@@ -83,15 +83,14 @@ class Recorder(AsyncNamespace):
 
 
 @pytest_asyncio.fixture(
-    params=[frozenset(), frozenset({"json", "batch"})], ids=["python", "native"]
+    params=[frozenset(), frozenset({"json"})], ids=["python", "native"]
 )
 async def served(
     request: pytest.FixtureRequest,
 ) -> AsyncIterator[tuple[RustSocketServer, Recorder]]:
     """Serve a recorder namespace on a free port.
 
-    Every test runs twice: with Python's JSON and one wake for each frame, and
-    with the native JSON and batched frames.
+    Every test runs twice: with Python's JSON and with the native JSON.
 
     Args:
         request: The parts of the server to make native.

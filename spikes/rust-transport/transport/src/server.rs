@@ -17,7 +17,7 @@ use futures_util::{SinkExt, StreamExt};
 use parking_lot::Mutex;
 use tokio::io::copy_bidirectional;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{mpsc, Notify};
+use tokio::sync::mpsc;
 use tokio::time::{interval_at, sleep_until, timeout, Instant, MissedTickBehavior};
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::http::{HeaderValue, StatusCode};
@@ -98,12 +98,6 @@ pub struct Shared {
     pub inbox: Mutex<VecDeque<Inbound>>,
     pub wake_pending: AtomicBool,
     pub wake_tx: UnixStream,
-    /// Frames Python queued and the dispatcher has not handed out yet.
-    pub outbox: Mutex<Vec<(mpsc::UnboundedSender<Outbound>, Outbound)>>,
-    pub outbox_pending: AtomicBool,
-    pub outbox_ready: Notify,
-    /// Whether Python's frames go through the outbox.
-    pub batch_sends: bool,
     pub stats: Stats,
 }
 
@@ -122,23 +116,11 @@ impl Shared {
     }
 
     /// Send a message to the connection of a sid.
-    ///
-    /// Waking a connection task from the Python thread costs a system call
-    /// when its worker sleeps. With `batch_sends`, the message goes to the
-    /// outbox instead, and one wake of the dispatcher covers every message
-    /// queued until it runs.
     pub fn send(&self, sid: &str, message: Outbound) -> bool {
-        let Some(sender) = self.senders.lock().get(sid).cloned() else {
-            return false;
-        };
-        if !self.batch_sends {
-            return sender.send(message).is_ok();
+        match self.senders.lock().get(sid) {
+            Some(sender) => sender.send(message).is_ok(),
+            None => false,
         }
-        self.outbox.lock().push((sender, message));
-        if !self.outbox_pending.swap(true, Ordering::AcqRel) {
-            self.outbox_ready.notify_one();
-        }
-        true
     }
 }
 
@@ -151,19 +133,6 @@ fn new_sid() -> String {
         .iter()
         .map(|byte| ALPHABET[(byte & 63) as usize] as char)
         .collect()
-}
-
-/// Hand the frames Python queued to their connections.
-pub async fn dispatch_outbox(shared: Arc<Shared>) {
-    loop {
-        shared.outbox_ready.notified().await;
-        // Cleared before the outbox is taken: a later frame wakes this again.
-        shared.outbox_pending.store(false, Ordering::Release);
-        let batch = std::mem::take(&mut *shared.outbox.lock());
-        for (sender, message) in batch {
-            let _ = sender.send(message);
-        }
-    }
 }
 
 /// Accept connections until the runtime shuts down.

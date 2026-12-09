@@ -9,12 +9,14 @@ alternation, on objects of the bench app.
 `pipeline` runs the bench app with everything but the socket: the app's
 lifespan, the shim, the event namespace, the event processor, the state
 manager and the JSON of each frame. A stand-in for the Rust server gives each
-socket its next event when its delta is out. It reports the CPU time of the
-loop thread for each event, as the least of several segments of several
-processes, which run in alternation.
+socket its next event when its delta is out. One process measures one part: it
+turns the part off and on between segments of events, and reports the CPU time
+of the loop thread for each event of each segment. Two processes of the same
+code differ by a tenth here, two neighbouring segments of one process by much
+less.
 
     uv run python spikes/rust-transport/micro.py functions
-    uv run python spikes/rust-transport/micro.py pipeline --repeats 5
+    uv run python spikes/rust-transport/micro.py pipeline --processes 3
 """
 
 from __future__ import annotations
@@ -37,12 +39,17 @@ HERE = Path(__file__).parent
 
 # name, handler, payload, sockets, events in a segment
 SCENARIOS = {
-    "increment": ("increment", {}, 64, 8000),
-    "fill 200 rows": ("fill", {"n": 200}, 64, 2500),
-    "fill 2000 rows": ("fill", {"n": 2000}, 16, 400),
+    "increment": ("increment", {}, 64, 6000),
+    "fill 200 rows": ("fill", {"n": 200}, 64, 2000),
+    "fill 2000 rows": ("fill", {"n": 2000}, 16, 300),
 }
 
-SEGMENTS = 5
+# The parts a process can turn off and on.
+PARTS = ("txid", "events", "state", "json")
+
+# Segments with the part off and on, in alternation, off first and last: each
+# segment with the part on has one without it on either side.
+SEGMENTS = 13
 
 # Longer than the delay of the disk state manager's first writes.
 WARMUP_SECONDS = 3.0
@@ -110,8 +117,8 @@ class NullServer:
         loop: asyncio.AbstractEventLoop,
         wake: Any,
         frame: str,
-        decode: bool,
         segment: int,
+        toggle: Any,
     ):
         """Set up the stand-in.
 
@@ -119,9 +126,8 @@ class NullServer:
             loop: The loop of the app.
             wake: The shim's callback for queued messages.
             frame: The JSON of the event every socket sends.
-            decode: Whether to decode each frame natively, as `Server.drain`
-                does for the `json` part.
             segment: The number of events between two readings of the clock.
+            toggle: A function that turns the measured part on or off.
         """
         from reflex_rs_transport import _native
 
@@ -129,8 +135,11 @@ class NullServer:
         self._loop = loop
         self._wake = wake
         self._frame = frame
-        self._decode = decode
         self._segment = segment
+        self._toggle = toggle
+        # Whether to decode each frame natively, as `Server.drain` does for
+        # the `json` part.
+        self.decode = False
         self._inbox: list[tuple[int, str, Any, Any]] = []
         self._woken = False
         self._in_flight: set[str] = set()
@@ -139,7 +148,7 @@ class NullServer:
         self._stopped = False
         self.completed = 0
         self.size = 0
-        self.marks: list[tuple[float, float, float]] = []
+        self.marks: list[float] = []
         self.finished: asyncio.Future[None] = loop.create_future()
 
     def push(self, message: tuple[int, str, Any, Any]) -> None:
@@ -227,7 +236,7 @@ class NullServer:
         """
         self._in_flight.add(sid)
         frame = self._frame
-        decoded = self._native.loads(frame)[1] if self._decode else None
+        decoded = self._native.loads(frame)[1] if self.decode else None
         self.push((self._native.EVENT, sid, frame, decoded))
 
     def _sent(self, sid: str, size: int) -> None:
@@ -248,30 +257,30 @@ class NullServer:
                 return
             self._next_mark = self.completed
         if self.completed == self._next_mark:
-            self.marks.append((
-                time.thread_time(),
-                time.process_time(),
-                time.perf_counter(),
-            ))
+            self.marks.append(time.thread_time())
             self._next_mark += self._segment
             if len(self.marks) == SEGMENTS + 1:
                 self._stopped = True
                 self.finished.set_result(None)
                 return
+            # The events on their way end in the next segment: 64 of thousands.
+            self._toggle(len(self.marks) % 2 == 0)
         self._send_event(sid)
 
 
-async def drive(scenario: str) -> dict[str, Any]:
-    """Run one scenario in this process.
+async def drive(scenario: str, part: str) -> dict[str, list[float]]:
+    """Run one scenario in this process, with one part off and on in turns.
 
     Args:
         scenario: The name of the scenario.
+        part: The part to measure, or `all` for every part of `PARTS`.
 
     Returns:
-        The CPU and wall time of an event in each measured segment.
+        The CPU microseconds of the loop thread for an event, for each segment
+        with the part off and for each segment with it on.
     """
     from reflex.utils.exec import _backend_app
-    from reflex_rs_transport import _native
+    from reflex_rs_transport import _native, accel
 
     handler, payload, sockets, segment = SCENARIOS[scenario]
     asgi = _backend_app()
@@ -300,9 +309,15 @@ async def drive(scenario: str) -> dict[str, Any]:
         ],
         separators=(",", ":"),
     )
-    null = NullServer(
-        asyncio.get_running_loop(), sio._on_wake, frame, sio._native_json, segment
-    )
+    measured = frozenset(PARTS if part == "all" else [part])
+
+    def toggle(on: bool) -> None:
+        parts = measured if on else frozenset()
+        accel.install(parts)
+        sio._native_json = null.decode = "json" in parts
+
+    null = NullServer(asyncio.get_running_loop(), sio._on_wake, frame, segment, toggle)
+    toggle(False)
     # The real server listens on a free port and stays idle.
     sio._native = null
     for index in range(sockets):
@@ -321,23 +336,11 @@ async def drive(scenario: str) -> dict[str, Any]:
     await received.put({"type": "lifespan.shutdown"})
     await sent.get()
     await lifespan
-    marks = null.marks
-    return {
-        "parts": sorted(sio._parts),
-        "bytes_per_event": null.size,
-        "loop_cpu_us": [
-            (after[0] - before[0]) / segment * 1e6
-            for before, after in itertools.pairwise(marks)
-        ],
-        "process_cpu_us": [
-            (after[1] - before[1]) / segment * 1e6
-            for before, after in itertools.pairwise(marks)
-        ],
-        "wall_us": [
-            (after[2] - before[2]) / segment * 1e6
-            for before, after in itertools.pairwise(marks)
-        ],
-    }
+    costs = [
+        (after - before) / segment * 1e6
+        for before, after in itertools.pairwise(null.marks)
+    ]
+    return {"off": costs[0::2], "on": costs[1::2]}
 
 
 def time_pair(python: Any, native: Any, samples: int = 15) -> tuple[float, float]:
@@ -472,73 +475,77 @@ def report_functions() -> None:
 
 
 def report_pipeline(
-    repeats: int, variants: list[str], scenarios: list[str], out: Path | None
+    processes: int, parts: list[str], scenarios: list[str], out: Path | None
 ) -> None:
-    """Run the pipeline of each variant and print the CPU time of an event.
+    """Measure each part in the pipeline and print what it changes.
 
     Args:
-        repeats: The number of processes of each variant and scenario.
-        variants: The native parts of each variant: a comma separated list,
-            `none` or `all`.
+        processes: The number of processes for each part and scenario.
+        parts: The parts to measure, `all` for all of them together.
         scenarios: The names of the scenarios.
         out: A file for the raw results.
     """
-    raw: dict[str, dict[str, list[dict[str, Any]]]] = {
-        scenario: {variant: [] for variant in variants} for scenario in scenarios
+    raw: dict[str, dict[str, list[dict[str, list[float]]]]] = {
+        scenario: {part: [] for part in parts} for scenario in scenarios
     }
-    for repeat in range(repeats):
-        order = variants if repeat % 2 == 0 else variants[::-1]
+    for process in range(processes):
         for scenario in scenarios:
-            for variant in order:
-                parts = "" if variant == "none" else variant
-                result = run_child(["--child-pipeline", scenario], parts)
-                raw[scenario][variant].append(result)
+            for part in parts:
+                result = run_child(["--child-pipeline", scenario, "--part", part], "")
+                raw[scenario][part].append(result)
                 print(
-                    repeat,
+                    process,
                     scenario,
-                    variant,
-                    round(min(result["loop_cpu_us"]), 1),
+                    part,
+                    [round(cost) for cost in result["off"]],
+                    [round(cost) for cost in result["on"]],
                     file=sys.stderr,
                     flush=True,
                 )
     if out is not None:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(raw, indent=1))
-    print("Loop thread CPU for each event, in microseconds: least (median).")
+    print(
+        "Loop thread CPU for each event, in microseconds, with the part off and "
+        "on, and the change. In brackets, the least and the greatest change of "
+        "a process."
+    )
     print()
-    print("| Native parts | " + " | ".join(scenarios) + " |")
+    print("| Native part | " + " | ".join(scenarios) + " |")
     print("| --- | " + " | ".join("---:" for _ in scenarios) + " |")
-    for variant in variants:
+    for part in parts:
         cells = []
         for scenario in scenarios:
-            samples = [
-                sample
-                for result in raw[scenario][variant]
-                for sample in result["loop_cpu_us"]
+            results = raw[scenario][part]
+            off = statistics.median(
+                cost for result in results for cost in result["off"]
+            )
+            on = statistics.median(cost for result in results for cost in result["on"])
+            # A segment with the part on, against the mean of its neighbours:
+            # a cost that drifts during a run then cancels out.
+            changes = [
+                statistics.median(
+                    with_part / ((before + after) / 2) - 1
+                    for (before, after), with_part in zip(
+                        itertools.pairwise(result["off"]), result["on"], strict=True
+                    )
+                )
+                for result in results
             ]
-            base = min(
-                sample
-                for result in raw[scenario][variants[0]]
-                for sample in result["loop_cpu_us"]
-            )
-            least = min(samples)
             cells.append(
-                f"{least:,.0f} ({statistics.median(samples):,.0f}) "
-                f"{(least / base - 1) * 100:+.0f}%"
+                f"{off:,.0f} to {on:,.0f}, {statistics.median(changes):+.1%} "
+                f"({min(changes):+.1%} to {max(changes):+.1%})"
             )
-        print(f"| {variant} | " + " | ".join(cells) + " |")
+        print(f"| {part} | " + " | ".join(cells) + " |")
 
 
 def main() -> None:
     """Run the command of the command line."""
     parser = argparse.ArgumentParser()
     parser.add_argument("command", nargs="?", choices=["functions", "pipeline"])
-    parser.add_argument("--repeats", type=int, default=5)
-    parser.add_argument(
-        "--variants",
-        nargs="+",
-        default=["none", "txid", "events", "state", "json", "all"],
-    )
+    parser.add_argument("--processes", type=int, default=3)
+    parser.add_argument("--parts", nargs="+", default=[*PARTS, "all"])
+    parser.add_argument("--part", default="all")
     parser.add_argument("--scenarios", nargs="+", default=list(SCENARIOS))
     parser.add_argument("--out", type=Path)
     parser.add_argument("--child-functions", action="store_true")
@@ -547,11 +554,11 @@ def main() -> None:
     if args.child_functions:
         print(json.dumps(functions()))
     elif args.child_pipeline:
-        print(json.dumps(asyncio.run(drive(args.child_pipeline))))
+        print(json.dumps(asyncio.run(drive(args.child_pipeline, args.part))))
     elif args.command == "functions":
         report_functions()
     elif args.command == "pipeline":
-        report_pipeline(args.repeats, args.variants, args.scenarios, args.out)
+        report_pipeline(args.processes, args.parts, args.scenarios, args.out)
     else:
         parser.error("Give a command.")
 

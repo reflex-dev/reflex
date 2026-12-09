@@ -192,7 +192,6 @@ class RustSocketServer:
             self._threads,
             self._upstream_port,
             self._native_json,
-            "batch" in self._parts,
         )
         self._loop = loop = asyncio.get_running_loop()
         wake_fd = native.wake_fd()

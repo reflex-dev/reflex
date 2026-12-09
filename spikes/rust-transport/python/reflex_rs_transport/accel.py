@@ -11,7 +11,6 @@ The parts are separate, so each can be measured alone:
 - `events`: the part of `EventNamespace.on_event` that makes the `Event` and
   its router data.
 - `txid`: the transaction id of an event context.
-- `batch`: one wake of the Rust threads for the frames of a whole loop pass.
 """
 
 from __future__ import annotations
@@ -33,7 +32,7 @@ from reflex_base.utils import format as format_module
 
 from . import _native
 
-PARTS = frozenset({"json", "state", "events", "txid", "batch"})
+PARTS = frozenset({"json", "state", "events", "txid"})
 
 _TXID_CELL = "__dataclass_dflt_txid__"
 
@@ -92,31 +91,31 @@ def loads(text: str) -> Any:
 def install(parts: frozenset[str]) -> None:
     """Put the native functions of the given parts in place.
 
-    The `json` and `batch` parts live in the socket server, which reads them
-    from its own arguments: this installs the rest.
+    The functions of every other part are the Python originals afterwards, so
+    a later call can turn a part off again. The `json` part lives in the
+    socket server, which reads it from its own arguments.
 
     Args:
         parts: The parts to install.
     """
+    # `StateNode.get_delta` and `_clean` look these up in their module.
     namespace = node_module.__dict__
-    if "state" in parts and not isinstance(
-        namespace["build_delta"], _native.DeltaBuilder
-    ):
-        # `StateNode.get_delta` and `_clean` look these up in their module.
-        namespace["build_delta"] = _native.DeltaBuilder(
-            delta_module._replay_client_storage, delta_module.build_delta, FIELD_MARKER
-        )
+    if "state" in parts:
+        namespace["build_delta"] = _DELTA_BUILDER
         namespace["clean_state"] = _native.clean_state
-    if "txid" in parts:
-        # The default factory of `EventContext.txid` is a closure variable of
-        # the `__init__` that `dataclasses` generated.
-        init = context_module.EventContext.__init__
-        closure = init.__closure__ or ()
-        closure[
-            init.__code__.co_freevars.index(_TXID_CELL)
-        ].cell_contents = _native.txid
-    if "events" in parts and not hasattr(EventNamespace.on_event, "python_original"):
-        EventNamespace.on_event = _native_on_event(EventNamespace.on_event)
+    else:
+        namespace["build_delta"] = delta_module.build_delta
+        namespace["clean_state"] = delta_module.clean_state
+    # The default factory of `EventContext.txid` is a closure variable of the
+    # `__init__` that `dataclasses` generated.
+    init = context_module.EventContext.__init__
+    closure = init.__closure__ or ()
+    closure[init.__code__.co_freevars.index(_TXID_CELL)].cell_contents = (
+        _native.txid if "txid" in parts else context_module._new_txid
+    )
+    EventNamespace.on_event = (
+        _NATIVE_ON_EVENT if "events" in parts else _PYTHON_ON_EVENT
+    )
 
 
 def _native_on_event(original: Any) -> Any:
@@ -158,5 +157,11 @@ def _native_on_event(original: Any) -> Any:
                 functools.partial(self._warn_dropped_result, event.name)
             )
 
-    on_event.python_original = original  # pyright: ignore[reportFunctionMemberAccess]
     return on_event
+
+
+_DELTA_BUILDER = _native.DeltaBuilder(
+    delta_module._replay_client_storage, delta_module.build_delta, FIELD_MARKER
+)
+_PYTHON_ON_EVENT = EventNamespace.on_event
+_NATIVE_ON_EVENT = _native_on_event(_PYTHON_ON_EVENT)
