@@ -101,7 +101,10 @@ _STRING_OPERATIONS: list[tuple[Callable[[StringVar], Var], str]] = [
     (lambda string: string.split(_SEP), "pyStrSplit({}, state.sep)"),
     (lambda string: string.startswith("x"), '{}.startsWith("x")'),
     (lambda string: string.endswith("x"), '{}.endsWith("x")'),
-    (lambda string: string.replace("x", "y"), '{}.replaceAll("x", () => ("y"))'),
+    (
+        lambda string: string.replace("x", "y"),
+        '{}.replaceAll("x", ((value) => () => value)("y"))',
+    ),
     (lambda string: string * 2, "{}.repeat(Math.max(0, 2))"),
     (lambda string: 2 * string, "{}.repeat(Math.max(0, 2))"),
 ]
@@ -175,6 +178,26 @@ def test_string_replace_matches_python(new_value: str, as_var: bool):
         timeout=30,
     )
     assert result.stdout == text.replace("{p}", new_value)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+def test_string_replace_evaluates_new_value_once():
+    """The new value is evaluated once, however many matches there are."""
+    replaced = _string(str, "text").replace("{p}", _string(str, '(calls++, "y")'))
+    script = (
+        "let calls = 0;\n"
+        'const text = "a {p} b {p} c {p}";\n'
+        f"const result = {replaced!s};\n"
+        "process.stdout.write(JSON.stringify([result, calls]));\n"
+    )
+    result = subprocess.run(
+        ["node", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert json.loads(result.stdout) == ["a y b y c y", 1]
 
 
 _COMPARE_ARRAYS = ImportVar(tag="compareArrays", is_default=True, install=False)

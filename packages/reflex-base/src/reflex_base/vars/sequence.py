@@ -1548,9 +1548,10 @@ def string_replace_operation(
         The string replace operation.
     """
     # Given a string, replaceAll expands patterns such as `$&` and `$$` in it. The
-    # result of a replacer function is inserted as is.
+    # result of a replacer function is inserted as is; the new value is evaluated
+    # once and the replacer returns it for every match.
     return var_operation_return(
-        js_expression=f"{string!s}.replaceAll({search_value!s}, () => ({new_value!s}))",
+        js_expression=f"{string!s}.replaceAll({search_value!s}, ((value) => () => value)({new_value!s}))",
         var_type=str,
     )
 
