@@ -13,9 +13,19 @@ from collections.abc import AsyncIterator
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import String, delete, event, func, insert, select, update
+from sqlalchemy import (
+    ForeignKey,
+    String,
+    TypeDecorator,
+    delete,
+    event,
+    func,
+    insert,
+    select,
+    update,
+)
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 URL = os.environ.get("REFLEX_TEST_POSTGRES", "")
 ASYNC_URL = URL.replace("postgresql://", "postgresql+psycopg://", 1)
@@ -695,3 +705,150 @@ async def test_a_step_costs_one_statement_after_its_claim(runtime, monkeypatch):
             )
         ).all()
     assert left == [("kept, worked", "finish", None)]
+
+
+class Legible(TypeDecorator[str]):
+    """A string column that cannot be read back once it says ``illegible``."""
+
+    impl = String
+    cache_ok = True
+
+    def process_result_value(self, value, dialect):
+        """Refuse the one value no reader can make sense of.
+
+        Args:
+            value: What the database holds.
+            dialect: The dialect reading it.
+
+        Returns:
+            The value.
+
+        Raises:
+            ValueError: If the value is ``illegible``.
+        """
+        if value == "illegible":
+            msg = "cannot read this note"
+            raise ValueError(msg)
+        return value
+
+
+class Smudged(Base, Workflow):
+    """A workflow one of whose runs cannot be loaded."""
+
+    __tablename__ = "wf_claim_smudged"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    note: Mapped[str] = mapped_column(Legible)
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+async def test_a_run_that_cannot_be_read_does_not_stop_the_claim_it_is_in(
+    runtime, caplog
+):
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(delete(Smudged))
+        await session.execute(
+            insert(Smudged),
+            [
+                {
+                    "note": note,
+                    "next_step": "work",
+                    "wake_at": datetime.datetime.now(datetime.UTC),
+                    "attempts": 0,
+                    "wf_version": 0,
+                }
+                for note in ("illegible", "plain")
+            ],
+        )
+    claimed = await claim(runtime, Smudged, 2)
+    # Both are leased, and each step is left to read its own run: the one that
+    # cannot fails alone, where failing here would roll the whole claim back
+    # and every later claim would pick the same run and fail the same way.
+    assert [taken.run for taken in claimed] == [None, None]
+    async with runtime.session_factory() as session:
+        leased = await session.execute(
+            select(func.count()).where(Smudged.claimed_until.is_not(None))
+        )
+        assert leased.scalar_one() == 2
+    unread = (
+        "reflex_workflow could not read back the Smudged runs it claimed; "
+        "each step will read its own"
+    )
+    assert [record.getMessage() for record in caplog.records] == [unread]
+
+
+class Account(Base):
+    """What several runs belong to."""
+
+    __tablename__ = "wf_claim_account"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String)
+
+
+class Billed(Base, Workflow):
+    """A workflow that loads the account it belongs to along with each run."""
+
+    __tablename__ = "wf_claim_billed"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey(Account.id))
+    account: Mapped[Account] = relationship(lazy="joined")
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+class Owned(Base, Workflow):
+    """A workflow whose account is only loaded when asked for."""
+
+    __tablename__ = "wf_claim_owned"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey(Account.id))
+    account: Mapped[Account] = relationship()
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+@pytest.mark.parametrize(
+    ("cls", "handed_over"),
+    [
+        # Read together, both runs would hold the same Account, and steps that
+        # run side by side would see what each other did to it.
+        pytest.param(Billed, False, id="loaded-with-the-run"),
+        pytest.param(Owned, True, id="loaded-when-asked"),
+    ],
+)
+async def test_runs_that_would_share_what_they_load_are_read_by_their_own_steps(
+    runtime, cls, handed_over
+):
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(delete(cls))
+        await session.execute(delete(Account).where(Account.name == cls.__name__))
+        account = (
+            await session.execute(
+                insert(Account).values(name=cls.__name__).returning(Account.id)
+            )
+        ).scalar_one()
+        await session.execute(
+            insert(cls),
+            [
+                {
+                    "account_id": account,
+                    "next_step": "work",
+                    "wake_at": datetime.datetime.now(datetime.UTC),
+                    "attempts": 0,
+                    "wf_version": 0,
+                }
+            ]
+            * 2,
+        )
+    claimed = await claim(runtime, cls, 2)
+    assert [taken.run is not None for taken in claimed] == [handed_over] * 2

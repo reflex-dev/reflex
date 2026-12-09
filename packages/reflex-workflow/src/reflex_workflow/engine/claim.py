@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import functools
 import hashlib
 import logging
 from collections.abc import Collection, Iterator
@@ -334,6 +335,31 @@ def lease(
     )
 
 
+# The ways a relationship is loaded along with the row that has it.
+_EAGER = frozenset(("joined", "selectin", "subquery", "immediate", False))
+
+
+@functools.cache
+def read_together(cls: type[Workflow]) -> bool:
+    """Say whether the runs of one claim can be read back in one load.
+
+    Not when a run brings other rows with it. Loaded together, two runs that
+    belong to the same row, or to each other, are handed the one instance of
+    it, and steps that run side by side would each see what the other did to
+    it before either committed.
+
+    Args:
+        cls: The workflow class.
+
+    Returns:
+        Whether no relationship of the class is loaded along with its rows.
+    """
+    return all(
+        relationship.lazy not in _EAGER
+        for relationship in rows.mapper(cls).relationships
+    )
+
+
 async def take(tx: Transaction, cls: type[Workflow], leasing: Update) -> list[Claimed]:
     """Lease the picked rows and read them back, in the claim's own transaction.
 
@@ -349,22 +375,35 @@ async def take(tx: Transaction, cls: type[Workflow], leasing: Update) -> list[Cl
         leasing: The update that leases the rows, as ``lease`` builds it.
 
     Returns:
-        What was claimed, each with its run.
+        What was claimed, each with its run where the runs could be read
+        together; a step given none reads its own.
     """
     claimed = (await tx.execute(leasing)).all()
     if not claimed:
         return []
     keys = len(rows.mapper(cls).primary_key)
-    # Every column, deferred ones too: a step runs on a detached row, which
-    # cannot load one it reads later.
-    runs = {
-        tuple(rows.pk_of(run)): run
-        for run in await tx.load(
-            cls,
-            [rows.pk_among(cls, [row[:keys] for row in claimed])],
-            every_column=True,
-        )
-    }
+    runs: dict[tuple[Any, ...], Workflow] = {}
+    if read_together(cls):
+        try:
+            # Every column, deferred ones too: a step runs on a detached row,
+            # which cannot load one it reads later.
+            loaded = await tx.load(
+                cls,
+                [rows.pk_among(cls, [row[:keys] for row in claimed])],
+                every_column=True,
+            )
+        except Exception:
+            # One run that cannot be read must not undo the claim of the rest:
+            # the next claim would pick it again and fail the same way, and
+            # nothing behind it would ever start. Left to its own step, it
+            # fails alone.
+            logger.exception(
+                "reflex_workflow could not read back the %s runs it claimed; "
+                "each step will read its own",
+                cls.__qualname__,
+            )
+        else:
+            runs = {tuple(rows.pk_of(run)): run for run in loaded}
     return [Claimed.from_row(row, runs.get(tuple(row[:keys]))) for row in claimed]
 
 
