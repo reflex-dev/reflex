@@ -274,7 +274,10 @@ async fn connection(shared: Arc<Shared>, stream: TcpStream, peer: SocketAddr) {
         });
         Ok(response)
     };
+    // The default read buffer is 128 KiB for every socket, which is most of an
+    // idle socket's memory. The frontend's frames are a few hundred bytes.
     let ws_config = WebSocketConfig::default()
+        .read_buffer_size(4096)
         .max_message_size(Some(cfg.max_payload))
         .max_frame_size(Some(cfg.max_payload));
     let Ok(ws) =
