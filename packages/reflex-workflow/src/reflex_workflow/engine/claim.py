@@ -65,6 +65,9 @@ class Claimed(NamedTuple):
             running step then stops renewing it: a step that outlives it
             marks the next claim as reclaimed while it is still running, and
             is fenced when it commits.
+        run: The run as the claim left it, every column loaded and detached,
+            for the step to be called on. None when the claim could not read
+            it back, and the step then loads it itself.
     """
 
     pk: list[Any]
@@ -72,15 +75,17 @@ class Claimed(NamedTuple):
     until: datetime.datetime
     late: datetime.timedelta | None = None
     reclaimed: bool = False
+    run: Workflow | None = None
 
     @classmethod
-    def from_row(cls, row: Any) -> Claimed:
+    def from_row(cls, row: Any, run: Workflow | None = None) -> Claimed:
         """Read one row the lease update returned.
 
         Args:
             row: The primary key values, then the version, the lease, the
                 row's ``wake_at``, the time the claim ran at and the lease the
                 row had before the claim.
+            run: The run itself, as the claim's transaction read it back.
 
         Returns:
             The claim.
@@ -92,7 +97,7 @@ class Claimed(NamedTuple):
             late = claimed_at - due
         # Only an ended lease is claimable, and a step that finishes clears
         # its lease, so one still there is a step that did not.
-        return cls(list(pk), version, until, late, reclaimed=before is not None)
+        return cls(list(pk), version, until, late, before is not None, run)
 
 
 def claimable(
@@ -329,6 +334,40 @@ def lease(
     )
 
 
+async def take(tx: Transaction, cls: type[Workflow], leasing: Update) -> list[Claimed]:
+    """Lease the picked rows and read them back, in the claim's own transaction.
+
+    The runs are read here, once for the whole claim, rather than by each step
+    as it starts: a step would open a transaction of its own to do it, which is
+    three round trips to the database for every step, where this is one for
+    every claim. Read after the lease is written and before it commits, so each
+    is the row exactly as its claim left it, and nothing can have moved it on.
+
+    Args:
+        tx: The transaction the claim is happening in.
+        cls: The workflow class.
+        leasing: The update that leases the rows, as ``lease`` builds it.
+
+    Returns:
+        What was claimed, each with its run.
+    """
+    claimed = (await tx.execute(leasing)).all()
+    if not claimed:
+        return []
+    keys = len(rows.mapper(cls).primary_key)
+    # Every column, deferred ones too: a step runs on a detached row, which
+    # cannot load one it reads later.
+    runs = {
+        tuple(rows.pk_of(run)): run
+        for run in await tx.load(
+            cls,
+            [rows.pk_among(cls, [row[:keys] for row in claimed])],
+            every_column=True,
+        )
+    }
+    return [Claimed.from_row(row, runs.get(tuple(row[:keys]))) for row in claimed]
+
+
 async def waiting_groups(
     runtime: Runtime,
     cls: type[Workflow],
@@ -549,12 +588,12 @@ async def claim_group(
         if free <= 0:
             return []
         picked = due(cls, free, steps, group == value)
-        claimed = (await tx.execute(lease(runtime, cls, picked))).all()
+        claimed = await take(tx, cls, lease(runtime, cls, picked))
         # Tokens were taken before the claim knew how many rows it would find;
         # the ones it could not use go back rather than throttling later work.
         if spec.rate is not None and len(claimed) < free:
             await refund_tokens(tx, cls, value, free - len(claimed))
-    return [Claimed.from_row(row) for row in claimed]
+    return claimed
 
 
 async def claim(
@@ -616,10 +655,7 @@ async def _claim(
     spec = cls.__workflow_limit__
     if spec is None:
         async with runtime.store.writing() as tx:
-            claimed = (
-                await tx.execute(lease(runtime, cls, due(cls, limit, steps)))
-            ).all()
-        return [Claimed.from_row(row) for row in claimed]
+            return await take(tx, cls, lease(runtime, cls, due(cls, limit, steps)))
 
     group = getattr(cls, spec.by, None)
     if group is None:

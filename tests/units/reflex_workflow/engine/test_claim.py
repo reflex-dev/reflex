@@ -27,9 +27,10 @@ pytestmark = [
     pytest.mark.asyncio(loop_scope="module"),
 ]
 
-from reflex_workflow import Limit, Workflow, step  # noqa: E402
+from reflex_workflow import Limit, Workflow, model, step  # noqa: E402
 from reflex_workflow.engine import claim as claim_module  # noqa: E402
 from reflex_workflow.engine.claim import claim  # noqa: E402
+from reflex_workflow.engine.execute import Lease, execute  # noqa: E402
 from reflex_workflow.engine.runtime import Runtime  # noqa: E402
 
 from tests.units.conftest import metric_points  # noqa: E402
@@ -585,3 +586,112 @@ async def test_a_claim_takes_the_longest_due_however_they_came_due(runtime):
     ]
     assert await names(await claim(runtime, Mixed, 8)) == ["timed-1m", "held-2m"]
     assert await claim(runtime, Mixed, 8) == []
+
+
+class Carried(Base, Workflow):
+    """A workflow whose claim hands its run to the step."""
+
+    __tablename__ = "wf_claim_carried"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Deferred, so only a load that asks for every column reads it.
+    note: Mapped[str] = mapped_column(String, deferred=True)
+
+    @step
+    async def work(self):
+        """Take a note and go straight on.
+
+        Returns:
+            The next step.
+        """
+        self.note = f"{self.note}, worked"
+        return Carried.finish
+
+    @step
+    async def finish(self):
+        """Stop."""
+
+
+async def one_carried(runtime: Runtime) -> None:
+    """Leave one due Carried row.
+
+    Args:
+        runtime: The runtime whose database to write.
+    """
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(delete(Carried))
+        await session.execute(
+            insert(Carried).values(
+                note="kept",
+                next_step="work",
+                wake_at=func.now(),
+                attempts=0,
+                wf_version=0,
+            )
+        )
+
+
+async def test_a_claim_hands_over_the_run_it_took(runtime):
+    await one_carried(runtime)
+    # A factory left to expire what it commits, as one is unless told not to:
+    # the run has to be readable after the claim's own commit all the same.
+    expiring = Runtime(
+        async_sessionmaker(runtime.session_factory.kw["bind"]),
+        asyncio.Event(),
+        runtime.lease,
+    )
+    [taken] = await claim(expiring, Carried, 1)
+    run = taken.run
+    assert isinstance(run, Carried)
+    assert (run.id, run.note, run.next_step, run.wf_version, run.claimed_until) == (
+        taken.pk[0],
+        "kept",
+        "work",
+        taken.version,
+        taken.until,
+    )
+
+
+async def test_a_step_costs_one_statement_after_its_claim(runtime, monkeypatch):
+    await one_carried(runtime)
+    # No history table here, whatever another module's tests have mapped.
+    monkeypatch.setattr(model, "ATTEMPTS", None)
+    kinds: list[str] = []
+    sync_engine = runtime.session_factory.kw["bind"].sync_engine
+
+    def note_kind(_conn, _cursor, statement, *_rest) -> None:
+        """Record the word a statement starts with.
+
+        Args:
+            _conn: The connection it runs on.
+            _cursor: Its cursor.
+            statement: The statement.
+            *_rest: Its parameters and context.
+        """
+        kinds.append(statement.split(maxsplit=1)[0])
+
+    event.listen(sync_engine, "before_cursor_execute", note_kind)
+    try:
+        [taken] = await claim(runtime, Carried, 1)
+        # The lease, and the runs read back in the same transaction.
+        assert kinds == ["WITH", "SELECT"]
+        kinds.clear()
+        outcome = await execute(
+            runtime,
+            Carried,
+            taken.pk,
+            taken.version,
+            Lease(taken.until),
+            row=taken.run,
+        )
+        # The step's commit, which also announces the step it left due.
+        assert (outcome, kinds) == ("ok", ["UPDATE"])
+    finally:
+        event.remove(sync_engine, "before_cursor_execute", note_kind)
+    async with runtime.session_factory() as session:
+        left = (
+            await session.execute(
+                select(Carried.note, Carried.next_step, Carried.claimed_until)
+            )
+        ).all()
+    assert left == [("kept, worked", "finish", None)]

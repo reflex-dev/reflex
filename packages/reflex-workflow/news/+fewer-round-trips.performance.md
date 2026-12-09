@@ -1,0 +1,1 @@
+A step now costs the database three round trips instead of seven: the claim reads the runs it took, so a step no longer opens a transaction of its own to load its row, and a step that returns the next one announces it in the statement that commits it. A claim costs one more round trip than before, for all the runs it takes together.
