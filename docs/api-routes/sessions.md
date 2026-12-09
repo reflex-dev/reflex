@@ -165,9 +165,10 @@ instead of one at a time.
 - Redirect plain HTTP to HTTPS in your proxy when `api_url` is an `https://`
   URL. A page loaded over `http://` sends its session requests to that
   `https://` backend, which is another origin. Unless `cors_allowed_origins`
-  lists the `http://` origin, its session exchange fails and the page loses
-  its state on every reload. To serve the app over both, list both origins,
-  such as `["http://app.example.com", "https://app.example.com"]`.
+  lists the `http://` origin, its session exchange fails in the CORS
+  preflight, the backend logs nothing, and the page loses its state on every
+  reload and reconnect. To serve the app over both, list both origins, such as
+  `["http://app.example.com", "https://app.example.com"]`.
 - Apps on the same host must have different `app_name` values, because
   cookies are not scoped by port.
 - The frontend gets its session cookie only from an origin that the backend
@@ -272,13 +273,15 @@ await sio.connect(
 **Every reload or reconnect starts with fresh state.** The browser has no
 session cookie. Without it, a tab also loses its state, without a notice, each
 time its connection to the backend drops and reconnects, for example after a
-network interruption or a proxy reload. When the cookie exchange fails, the browser console logs the failure, such as
-`Session request failed: 405`. In development, it also says what to check. In
-production, the backend log names the setup problems that the next items
-describe. A 404 or 405 means that the request did not reach the session route:
-check that your proxy forwards every path under `/_reflex/` (under
-`backend_path`, if you set one), including `POST` requests for
-`/_reflex/session`, to the backend.
+network interruption or a proxy reload. When the cookie exchange fails, the
+browser console logs the failure, such as `Session request failed: 405`. In
+development, it also says what to check. In production, the backend log names
+the setup problems that the next items describe. A 404 or 405 means that the
+request did not reach the session route: check that your proxy forwards every
+path under `/_reflex/` (under `backend_path`, if you set one), including `POST`
+requests for `/_reflex/session`, to the backend. A page on `http://` whose
+`api_url` is `https://` fails in the CORS preflight, which the backend never
+logs (see [Origins, cookies, and embedding](#origins,-cookies,-and-embedding)).
 
 **All tabs lose their state after a restart or deploy.** `REFLEX_SECRET_KEY`
 is not set, or the backends do not share it.

@@ -528,8 +528,8 @@ async def session_endpoint(
                     f"Refused a browser session to the page at {_clip(origin)}, "
                     "whose origin the backend does not trust, so the page loses "
                     "its state on every reload and every reconnect. Add the "
-                    "origin to deploy_url or "
-                    "cors_allowed_origins. This warning is logged once per worker."
+                    "origin to deploy_url or cors_allowed_origins. This warning "
+                    "is logged once per worker."
                 )
             return JSONResponse(
                 {"detail": "Session exchange requires a trusted Origin."},
