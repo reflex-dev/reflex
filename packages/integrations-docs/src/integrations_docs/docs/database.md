@@ -15,8 +15,8 @@ The Database Integration connects Reflex Build apps to an existing SQL database.
 
 ## Add a Database Integration
 
-1. Open **Integrations** from the project sidebar.
-2. Select **Add integration**.
+1. Open **Data & integrations** from the project sidebar.
+2. Select **Explore**.
 3. Search for and select **Database**.
 4. Configure the connection using **Connection Details** or **Database URI**.
 5. Optionally enter an integration name to distinguish this connection from others in the project.
@@ -79,6 +79,8 @@ For PostgreSQL and MSSQL, turn on **Use TLS certificates** when the server needs
 
 If you don't have a database, select **Provision database** on the Database card to have Reflex Build create a managed Postgres database for the app. While an app uses a managed database, the Database card shows a notice instead of the connection form; manage the database, or delete it to connect your own, from the **Database** tab. Deleting it permanently erases its data and disconnects running deployments, so back up or move your data first.
 
+For branch selection, sharing, and table operations, see [Managed Database](/docs/ai/features/managed-database/).
+
 ## Enable the Integration for an App
 
 Open the app's **Integrations** panel and enable the saved database connection. Reflex Build then connects to the database and, when the app does not already have a model file, creates the app's data models from the schema.
@@ -94,5 +96,5 @@ If the connection fails, check that:
 ```md alert
 # NoSQL Databases
 
-Use the dedicated MongoDB integration when applicable. For another NoSQL database, add its Python SDK or configure a custom integration; the Database Integration supports SQL databases.
+Use the dedicated [MongoDB integration](/docs/ai/integrations/mongodb/) when applicable. For another NoSQL database, add its Python SDK or configure a custom integration; the Database Integration supports SQL databases.
 ```

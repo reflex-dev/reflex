@@ -24,11 +24,11 @@ With Replicate, your app can:
 
    * **Example:** `r8_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
 
-## Step 2: Configure the Integration in Your App
+## Connect the integration to your project
 
-1. In Reflex Build, open the **Integrations** tab and select the **Replicate** card.
-2. Click **Add connection** and paste your API token into **REPLICATE_API_TOKEN**.
-3. Click **Connect** to save the connection.
+1. In your project, open **Data & integrations → Explore** and select the **Replicate** card.
+2. Paste your API token into **REPLICATE_API_TOKEN**.
+3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 Once connected, your app can call Replicate models directly in workflows, UI actions, or automations.
 

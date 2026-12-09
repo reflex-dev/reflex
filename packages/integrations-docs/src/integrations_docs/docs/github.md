@@ -4,6 +4,8 @@ description: Connect your app to GitHub to automate workflows, manage repositori
 ---
 # GitHub Integration
 
+Use this connector when a running app needs the GitHub API. To save the app’s own source code in a repository, see [Connecting to GitHub](/docs/ai/features/connect-to-github/).
+
 The **GitHub Integration** lets your app connect directly to [GitHub](https://github.com) to automate actions, fetch data, and build powerful developer workflows. Once connected, your app can interact with repositories, issues, pull requests, and more.
 
 ## What You Can Do
@@ -31,11 +33,11 @@ ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 
 > 💡 GitHub recommends fine-grained tokens. They don't yet support every API, so use a classic token only if you need one of those.
 
-## Step 2: Configure the Integration in Your App
+## Connect the integration to your project
 
-1. In Reflex Build, open the **Integrations** tab and select the **GitHub** card.
-2. Click **Add connection** and paste your personal access token into **GITHUB_TOKEN**.
-3. Click **Connect** to save the connection.
+1. In your project, open **Data & integrations → Explore** and select the **GitHub** card.
+2. Paste your personal access token into **GITHUB_TOKEN**.
+3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 Once connected, your app can start interacting with GitHub through workflows and actions.
 

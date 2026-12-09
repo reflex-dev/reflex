@@ -34,9 +34,9 @@ With Descope Integration, your app can:
 4. Copy the `Project ID`.
 
 
-## Step 2: Configure the Integration in Your App
+## Connect the integration to your project
 
-1. In Reflex Build, open the **Integrations** tab and select your existing **Descope** connection.
+1. Open **Data & integrations → Connections** and select your existing **Descope** connection.
 2. Enter your **DESCOPE_PROJECT_ID**.  
 3. (Optional) Set **DESCOPE_FLOW_ID** (defaults to `sign-up-or-in`) and **SESSION_SECRET_KEY**, or use the fill button to generate a random secret.  
 4. Click **Save Changes**.

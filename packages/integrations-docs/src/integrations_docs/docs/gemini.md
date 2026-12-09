@@ -13,11 +13,11 @@ The **Gemini Integration** allows your app to use [Google’s Gemini models](htt
 3. Copy the generated key.
 
 
-## Step 2: Configure the Integration in Your App
+## Connect the integration to your project
 
-1. In Reflex Build, open the **Integrations** tab and select the **Gemini** card.
-2. Click **Add connection** and paste your Gemini API key into **GOOGLE_API_KEY**.
-3. Click **Connect** to save the connection.
+1. In your project, open **Data & integrations → Explore** and select the **Gemini** card.
+2. Paste your Gemini API key into **GOOGLE_API_KEY**.
+3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 Leave **GEMINI_BASE_URL** at its default (`https://generativelanguage.googleapis.com`) unless you send requests through a proxy or gateway.
 

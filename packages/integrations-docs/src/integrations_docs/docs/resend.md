@@ -24,8 +24,8 @@ With the Resend Integration, your app can:
    - Example: `re_xxxxxxxxxxxxxxxxxxxxxxxxxxxx`
 5. To email anyone other than yourself, [add and verify a domain](https://resend.com/docs/dashboard/domains/introduction) and send from an address on it. Without one, Resend only delivers test emails to your own account's address.
 
-## Step 2: Configure the Integration in Your App
+## Connect the integration to your project
 
-1. In Reflex Build, open the **Integrations** tab and select the **Resend** card.
-2. Click **Add connection** and paste your API key into **RESEND_API_KEY**.
-3. Click **Connect** to save the connection.
+1. In your project, open **Data & integrations → Explore** and select the **Resend** card.
+2. Paste your API key into **RESEND_API_KEY**.
+3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.

@@ -36,7 +36,7 @@ Before connecting, you need to register your app in the Microsoft Entra admin ce
 
 ## Step 2: Configure the Integration
 
-1. In Reflex Build, open the **Integrations** tab and select your existing **Azure Auth** connection.
+1. Open **Data & integrations → Connections** and select your existing **Azure Auth** connection.
 2. Fill in the credential fields:
    - **AZURE_CLIENT_ID**: your Application (client) ID
    - **AZURE_CLIENT_SECRET**: your client secret value

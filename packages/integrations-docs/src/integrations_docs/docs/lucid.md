@@ -22,11 +22,11 @@ With Lucid, your app can:
 
 > 💡 A key acts as the person who created it, and only with the grants it was given. Create it from the account whose documents your app should see.
 
-## Step 2: Configure the Integration in Your App
+## Connect the integration to your project
 
-1. In Reflex Build, open the **Integrations** tab and select the **Lucid** card.
-2. Click **Add connection** and paste your API key into **LUCID_API_KEY**.
-3. Click **Connect** to save the connection.
+1. In your project, open **Data & integrations → Explore** and select the **Lucid** card.
+2. Paste your API key into **LUCID_API_KEY**.
+3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 Once connected, your app can read and create the Lucid documents the key allows.
 

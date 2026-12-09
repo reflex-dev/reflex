@@ -15,11 +15,11 @@ The **Cohere Integration** allows your app to use [Cohere’s](https://cohere.co
 4. Create a trial key (free, limited to 1,000 API calls a month) or a production key (paid), give it a descriptive name (e.g., “AI Builder”), and copy the key.  
 
 
-## Step 2: Configure the Integration in Your App
+## Connect the integration to your project
 
-1. In Reflex Build, open the **Integrations** tab and select the **Cohere** card.
-2. Click **Add connection** and paste your API key into **COHERE_API_KEY**.
-3. Click **Connect** to save the connection.
+1. In your project, open **Data & integrations → Explore** and select the **Cohere** card.
+2. Paste your API key into **COHERE_API_KEY**.
+3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 Once connected, your app can access Cohere’s endpoints for language tasks like embeddings, classification, chat, and more.
 

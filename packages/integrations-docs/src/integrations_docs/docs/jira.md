@@ -21,12 +21,12 @@ With Jira, your app can:
 
 > 💡 The token's owner must be able to browse the Jira projects the app reads.
 
-## Step 2: Configure the Integration in Your App
+## Connect the integration to your project
 
-1. In Reflex Build, open the **Integrations** tab and select the **Jira** card.
-2. Click **Add connection** and paste the values from Step 1 into **Cloud ID**, **Email**, and **API token**.
+1. In your project, open **Data & integrations → Explore** and select the **Jira** card.
+2. Paste the values from Step 1 into **Cloud ID**, **Email**, and **API token**.
 3. For a private dashboard, check **Only me**.
-4. Click **Connect** to save the connection.
+4. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 Once connected, your app can read the issues the token's owner can see.
 

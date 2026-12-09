@@ -41,9 +41,9 @@ Video and streaming inputs are not yet supported.
 
 ## Step 3: Configure the Integration in Your App
 
-1. In Reflex Build, open the **Integrations** tab and select the **Roboflow** card.
-2. Click **Add connection** and fill in **ROBOFLOW_API_KEY**, **WORKSPACE_NAME**, and **WORKFLOW_ID**.
-3. Click **Connect** to save the connection.
+1. In your project, open **Data & integrations → Explore** and select the **Roboflow** card.
+2. Fill in **ROBOFLOW_API_KEY**, **WORKSPACE_NAME**, and **WORKFLOW_ID**.
+3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 Once connected, your app can call Roboflow models directly from workflows, UI actions, or automated triggers.
 
