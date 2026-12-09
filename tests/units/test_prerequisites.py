@@ -3142,14 +3142,39 @@ async def test_redis_client_cancel_mid_send_always_ends_task():
         await redis.aclose(close_connection_pool=True)
 
 
-def test_get_redis_pool_unbounded_by_default(redis_url: str):
-    """Without a cap, get_redis keeps redis-py's default pool."""
+def test_get_redis_pool_bounded_and_blocking_by_default(redis_url: str):
+    """Without settings, get_redis waits on a bounded pool instead of raising.
+
+    redis-py 8 caps its default pool at 100 connections and raises
+    MaxConnectionsError past that, so a burst of events failed.
+    """
     from redis.asyncio import BlockingConnectionPool
 
     redis = prerequisites.get_redis()
 
     assert redis is not None
-    assert not isinstance(redis.connection_pool, BlockingConnectionPool)
+    pool = redis.connection_pool
+    assert isinstance(pool, BlockingConnectionPool)
+    assert pool.max_connections == 50
+    assert pool.timeout == 2
+
+
+def test_get_redis_default_pool_wait_fits_a_short_state_lock(
+    redis_url: str, monkeypatch: pytest.MonkeyPatch
+):
+    """The default pool wait shrinks under a state lock shorter than it.
+
+    Args:
+        redis_url: The redis url fixture.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    config = Config(app_name="test", redis_lock_expiration=1000)
+    monkeypatch.setattr(prerequisites, "get_config", lambda: config)
+
+    redis = prerequisites.get_redis()
+
+    assert redis is not None
+    assert redis.connection_pool.timeout == 0.5
 
 
 def test_get_redis_max_connections(redis_url: str, monkeypatch: pytest.MonkeyPatch):
