@@ -1,6 +1,6 @@
 ---
 title: "Upgrading to Reflex 0.12"
-meta_description: "Changes to review when upgrading an app from Reflex 0.11 to 0.12, with the fix for each: browser sessions, state locks in background tasks, HTTPX2, form data by name, mixin vars, computed var initial values, event results, Plotly.js 4, reflex-enterprise 0.9.15 and xy 0.0.10."
+meta_description: "Changes to review when upgrading an app from Reflex 0.11 to 0.12, with the fix for each: browser sessions, state locks in background tasks, sanitized HTML in rx.html and rx.markdown, shared states, HTTPX2, form data by name, mixin vars, computed var initial values, event results, Plotly.js 4, reflex-enterprise 0.9.15 and xy 0.0.10."
 ---
 
 # Upgrading to Reflex 0.12
@@ -94,6 +94,45 @@ MyState is read-only outside of the event that holds its lock. Use `async with s
 ```
 
 See [Background Events](/docs/events/background-events/).
+
+## HTML from state is sanitized
+
+`rx.html` and `rx.markdown` now sanitize HTML that depends on state, since state may hold user input ([#8185](https://github.com/reflex-dev/reflex/pull/8185)). That covers a state var, an f-string or `rx.cond` that uses one, and an `rx.foreach` item. HTML and markdown written as a literal string in the app are trusted and render as before.
+
+- `rx.html` passes the HTML through [DOMPurify](https://github.com/cure53/DOMPurify) in the browser, which removes scripts, event handler attributes such as `onclick`, iframes, `<style>` elements, `style` attributes and the `target` of links. In a production build, the prerendered page has an empty element in its place until the page loads, so a crawler that does not run JavaScript no longer sees HTML that a state default holds.
+- `rx.markdown` sanitizes the raw HTML in the markdown with `rehype-sanitize` and GitHub's schema. It removes scripts and event handler attributes, replaces elements outside the schema, such as `<iframe>`, `<video>` and `<u>`, with their content, drops `style` attributes and most `class` attributes, and prefixes every element `id` with `user-content-`, so a link to `#intro` no longer reaches `<h2 id="intro">`. Markdown syntax, code blocks and math render as before.
+
+Pass `sanitize=False` for HTML that you trust, such as HTML your own code builds without user input, to render it as 0.11 did. Keep sanitizing HTML that holds user input, and style it with classes from your stylesheet in `rx.html`, or with `component_map` in `rx.markdown`, instead of `style` attributes. `sanitize=True` sanitizes literal HTML too.
+
+```python
+rx.html(State.comment)  # Sanitized.
+rx.html(State.report_html, sanitize=False)  # Rendered as is.
+rx.markdown(State.chat_message)  # Raw HTML sanitized.
+```
+
+See [Sanitizing HTML](/docs/library/other/html-embed/#sanitizing-html) and [Sanitizing Raw HTML](/docs/library/typography/markdown/#sanitizing-raw-html).
+
+## Shared states
+
+`rx.SharedState` stores the state of each link token apart from the states of clients, so a link token never names a client's own state ([#8180](https://github.com/reflex-dev/reflex/pull/8180)):
+
+- Shared states saved before the upgrade are not carried over. Each link token starts from the state's defaults the first time a client links to it, like the states of tabs that were open during the upgrade.
+- Server code that changes a shared state, such as an API route or a webhook, gets its token from `shared_state_token` and passes `SessionToken.SYSTEM`, since a shared state belongs to no browser session; without it, `app.modify_state` raises `SessionAuthorizationError`. The token 0.11 used, `rx.BaseStateToken(ident=room, cls=MySharedState)`, now names a state that no linked tab reads, so the code runs without an error and the linked tabs never update. See the example below.
+- `_link_to` with a client token, which on 0.11 linked to that client's own state, now links to a shared state stored under that token, like any other link token.
+- Link tokens may contain underscores, so the `.replace("_", "-")` that the 0.11 docs applied to tokens from user input is no longer needed.
+
+```python
+from reflex_base.session import SessionToken
+
+async with app.modify_state(
+    MySharedState.shared_state_token(room),
+    session_token=SessionToken.SYSTEM,
+) as root_state:
+    shared = await root_state.get_state(MySharedState)
+    shared.count += 1
+```
+
+See [Modifying Shared State from the Server](/docs/state-structure/shared-state/#modifying-shared-state-from-the-server).
 
 ## HTTPX2 replaces httpx
 
@@ -220,6 +259,8 @@ xy 0.0.10 also gives `line_chart` and `area_chart` a shared-x tooltip by default
 ## Other changes
 
 - The upload endpoint, `/_upload`, is served by `rx.plugins.UploadPlugin` ([#8090](https://github.com/reflex-dev/reflex/pull/8090)). An app that uses `rx.upload`, `rx.get_upload_dir` or `rx.get_upload_url`, in a page or an app wrap, serves it as before: a frontend compile records the use, and a backend-only start goes by that record. Once an app stops using all three, the next frontend compile stops serving `/_upload`, which 0.11 kept serving, so an upload sent there gets 404. An app that only sends `rx.upload_files` from a component of its own adds the plugin to `plugins`; one that adds it to `disable_plugins` never serves the endpoint, and `rx.upload` and `rx.get_upload_url` raise `ConfigError`.
+- Reflex no longer serves `/_all_routes`, which listed every page without authentication, and removes the `REFLEX_ADD_ALL_ROUTES_ENDPOINT` variable that turned it on, `App.add_all_routes_endpoint()` and `constants.Endpoint.ALL_ROUTES` ([#8182](https://github.com/reflex-dev/reflex/pull/8182)). An app that needs a list of its pages serves one from an [API route](/docs/api-routes/overview/) of its own. The private `rx.plugins._ScreenshotPlugin`, which served `/_active_connections` and `/_clone_state`, is removed too: an `rxconfig.py` that lists it fails at startup with `AttributeError` until you take it out of `plugins`.
+- `rx.redirect` refuses `javascript:`, `vbscript:` and `data:` URLs, and `rx.download` refuses `javascript:` and `vbscript:` URLs; each logs an error in the browser console instead ([#8183](https://github.com/reflex-dev/reflex/pull/8183)). Run script with `rx.call_script`. `rx.download` also no longer evaluates its URL as JavaScript, so an upload URL that a backend event handler returns downloads only when it is `rx.get_upload_url(...)`, or that joined with other strings by `+` or an f-string. One built with another operation, such as `rx.get_upload_url(name).to(str).lower()`, is refused: apply the operation to the file name in Python, as in `rx.download(url=rx.get_upload_url(name.lower()))`.
 - A callable passed to an event trigger gets the trigger's arguments only through its positional parameters ([#7961](https://github.com/reflex-dev/reflex/pull/7961)). `lambda *args: ...` gets all of them, `lambda key, **kwargs: ...` no longer raises `TypeError`, and a keyword-only parameter without a default fails when the page is built, with an error that says how to fix it.
 - An event handler argument annotated `set[...]`, `frozenset[...]` or `tuple[...]` arrives as that type instead of a `list` ([#7890](https://github.com/reflex-dev/reflex/pull/7890)), and `rx.match` compares set cases by their elements.
 - Scripts passed to `rx.call_script` and `rx.call_function`, and their callbacks, see every export of `utils/state.js`, such as `ReflexEvent`, `refs`, `queueEvents` and `getBackendURL`, plus `addEvents`, `socket`, `navigate`, `params`, `token` and the globals ([#7870](https://github.com/reflex-dev/reflex/pull/7870)). On 0.11 they also saw the module's imports and internal names, which now throw `ReferenceError`: among them `env` (as in `getBackendURL(env.EVENT)`), `Cookies`, `io`, `uploadFiles`, `eventLoop`, `event_queue` and React hooks such as `useEffect`. `event` now names the browser's `window.event`, which is usually `undefined` while a script runs, instead of the Reflex event being applied, so a script can no longer read the Reflex event through it. Read such values from `window`, or pass them into the script from Python.
