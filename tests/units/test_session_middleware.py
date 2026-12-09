@@ -812,7 +812,7 @@ _PLAIN_HTTP_WARNING = (
     ("base_url", "headers", "cookies"),
     [
         # A plain HTTP page gets both cookies and the browser keeps what it can,
-        # also behind a proxy whose X-Forwarded-Proto is not trusted.
+        # also behind a proxy whose X-Forwarded-Proto Reflex does not trust.
         ("http://192.0.2.2:3000", {"Origin": "http://192.0.2.2:3000"}, "both"),
         (
             "http://internal-proxy",
@@ -1016,12 +1016,56 @@ def test_https_request_ignores_plain_http_origin(
     assert caplog.messages == [_PLAIN_HTTP_WARNING]
 
 
+@pytest.mark.parametrize("forwarded_proto", [("http",), ("https", "http")])
+def test_trusted_plain_http_proxy_keeps_plain_cookie(
+    manager: SessionTokenManager,
+    caplog: pytest.LogCaptureFixture,
+    forwarded_proto: tuple[str, ...],
+):
+    """A plain HTTP page behind a trusted proxy that reports http keeps its session.
+
+    The trusted proxy's entry is the last one, so an https entry that a client
+    sent left of it changes nothing.
+
+    Args:
+        manager: The session manager.
+        caplog: Captured log fixture.
+        forwarded_proto: The X-Forwarded-Proto header lines.
+    """
+    headers = [
+        ("Origin", "http://192.0.2.2:3000"),
+        *(("X-Forwarded-Proto", value) for value in forwarded_proto),
+    ]
+    app = _app(manager, trusted_proxy_hops=1)
+    with TestClient(app, base_url="http://internal-proxy") as client:
+        response = client.post("/_reflex/session", json={}, headers=headers)
+        set_cookies = response.headers.get_list("set-cookie")
+        cookie = set_cookies[-1].partition(";")[0]
+        client.cookies.clear()
+        reload = client.get("/", headers=[*headers, ("cookie", cookie)])
+    credential = cookie.partition("=")[2]
+    session = manager.decode(credential)
+    assert session is not None
+    assert set_cookies == [
+        (
+            f"__Host-{manager.cookie_name}={credential}; Path=/; Max-Age=100; "
+            "HttpOnly; SameSite=None; Secure; Partitioned"
+        ),
+        f"{manager.cookie_name}={credential}; Path=/; Max-Age=100; HttpOnly; SameSite=Lax",
+    ]
+    assert reload.json() == {"cookies": [], "session": session.id}
+    assert caplog.messages == [_PLAIN_HTTP_WARNING]
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("scheme", "plain_http"), [("ws", True), ("wss", False)])
-async def test_plain_http_websocket_reads_plain_cookie(
+async def test_websocket_plain_cookie_follows_scheme(
     manager: SessionTokenManager, scheme: str, plain_http: bool
 ):
-    """The event WebSocket of a plain HTTP page authenticates with its cookie.
+    """The event WebSocket of a plain HTTP page authenticates with its plain cookie.
+
+    A handshake that arrived over wss is not a plain HTTP page's, whatever its
+    Origin says, so the plain cookie authenticates nothing there.
 
     Args:
         manager: The session manager.

@@ -28,7 +28,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # The scope key where SessionMiddleware tells the session endpoint whether the
-# page that sent the request is served over plain HTTP.
+# page that sent the request is served over plain HTTP: its Origin is http, and
+# the request did not arrive over https.
 _HTTP_PAGE_SCOPE_KEY = "reflex.session_http_page"
 
 # The session managers whose worker already logged an exchange refused to a
@@ -216,33 +217,6 @@ class SessionMiddleware:
                 headers.append((name, ";".join(remaining).strip().encode("latin-1")))
         return headers, origin, found
 
-    def _arrived_over_https(
-        self, scope: Scope, headers: list[tuple[bytes, bytes]]
-    ) -> bool:
-        """Whether a request arrived over https at the backend or a trusted proxy.
-
-        Args:
-            scope: The incoming ASGI scope.
-            headers: The request's headers.
-
-        Returns:
-            Whether the request's scheme or its trusted X-Forwarded-Proto entry
-            is https.
-        """
-        if scope.get("scheme") in ("https", "wss"):
-            return True
-        # Join repeated header lines as engine.io does for the websocket.
-        forwarded_proto = _trusted_forwarded_value(
-            ",".join(
-                value.decode("latin-1")
-                for name, value in headers
-                if name.lower() == b"x-forwarded-proto"
-            ),
-            self._trusted_proxy_hops,
-            appended=False,
-        )
-        return (forwarded_proto or "").lower() in ("https", "wss")
-
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Validate credentials before invoking HTTP or WebSocket handlers.
 
@@ -259,8 +233,8 @@ class SessionMiddleware:
             return
 
         headers, origin, found = self._split_session_headers(scope)
-        http_page = origin.startswith("http://") and not self._arrived_over_https(
-            scope, headers
+        http_page = origin.startswith("http://") and not _is_https(
+            _request_scheme(scope, self._trusted_proxy_hops)
         )
         credentials = found[True]
         if not credentials and http_page:
@@ -382,6 +356,46 @@ def _trusted_forwarded_value(
     return None if appended or not entries else entries[0]
 
 
+def _is_https(scheme: str | None) -> bool:
+    """Whether a request scheme, or an ``X-Forwarded-Proto`` entry, is a TLS one.
+
+    Args:
+        scheme: The scheme, if known.
+
+    Returns:
+        Whether it is https or wss, in any case.
+    """
+    return (scheme or "").lower() in ("https", "wss")
+
+
+def _request_scheme(scope: Scope, trusted_proxy_hops: int) -> str | None:
+    """Get the scheme that a request arrived over, at the backend or a trusted proxy.
+
+    The session exchange's origin check and the session cookies both go by it,
+    so that they agree on which requests arrived over https.
+
+    Args:
+        scope: The request's ASGI scope.
+        trusted_proxy_hops: The number of trusted reverse proxies; 0 trusts none.
+
+    Returns:
+        ``https`` when the ASGI scheme is https or wss, otherwise the trusted
+        ``X-Forwarded-Proto`` entry, if any.
+    """
+    if _is_https(scope.get("scheme")):
+        return "https"
+    # Join repeated header lines as engine.io does for the websocket.
+    return _trusted_forwarded_value(
+        ",".join(
+            value.decode("latin-1")
+            for name, value in scope.get("headers", [])
+            if name.lower() == b"x-forwarded-proto"
+        ),
+        trusted_proxy_hops,
+        appended=False,
+    )
+
+
 def _request_hosts(
     host: str | None,
     forwarded_host: str | None,
@@ -390,8 +404,9 @@ def _request_hosts(
 ) -> tuple[tuple[str | None, str | None], str | None]:
     """Get the hosts that a request was sent to, as trusted proxies report them.
 
-    The event websocket and the session exchange both read the forwarding
-    headers here, so that they trust the same page origins.
+    The event websocket and the session exchange both read the forwarded host
+    here, so that they trust the same page origins. The session exchange reads
+    the scheme with ``_request_scheme``, which also counts the ASGI scheme.
 
     Args:
         host: The request's ``Host`` header.
@@ -449,7 +464,7 @@ def _origin_matches_request(
         or origin != f"{parts.scheme}://{parts.netloc}"
     ):
         return False
-    if parts.scheme == "http" and (forwarded_proto or "").lower() in ("https", "wss"):
+    if parts.scheme == "http" and _is_https(forwarded_proto):
         return False
     hostname, port = parts.hostname, port or default_port
     return any(
@@ -491,13 +506,13 @@ def _trusted_origin(
     if origin in allowed_origins:
         return True
     # Join repeated header lines as engine.io does for the websocket.
-    (host, forwarded_host), forwarded_proto = _request_hosts(
+    (host, forwarded_host), _ = _request_hosts(
         headers.get("host"),
         ",".join(headers.getlist("x-forwarded-host")),
-        ",".join(headers.getlist("x-forwarded-proto")),
+        None,
         trusted_proxy_hops,
     )
-    scheme = "https" if request.scope.get("scheme") == "https" else forwarded_proto
+    scheme = _request_scheme(request.scope, trusted_proxy_hops)
     any_port = environment.REFLEX_ENV_MODE.get() == constants.Env.DEV
     if _origin_matches_request(origin, (host,), scheme, any_port=any_port):
         return True
