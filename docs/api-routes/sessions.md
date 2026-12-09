@@ -272,6 +272,12 @@ verify a session that another backend signed, so reloads lose their state.
 Set the same key on every backend, and change it as
 [Changing the key](#changing-the-key) describes.
 
+**The backend logs that it rejected a session credential, and that backend
+clocks may be out of sync.** The clocks of your backends differ by about a
+minute or more, so a backend rejects the sessions that a backend with another
+clock issued, and reloads and uploads fail. Synchronize the clocks of every backend host, for example with
+NTP.
+
 **The backend logs that it refused a browser session to a page whose origin it
 does not trust.** Add that origin to `deploy_url` or `cors_allowed_origins`.
 If the origin is the public host of a reverse proxy that rewrites `Host` and

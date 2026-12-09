@@ -799,6 +799,46 @@ def test_only_the_session_endpoint_refreshes_the_cookie(
         assert refreshed.authorizes(token)
 
 
+def test_session_endpoint_renews_a_cookie_from_a_faster_clock(
+    manager: SessionTokenManager, mocker: MockerFixture
+):
+    """A replica whose clock is behind keeps the session that a peer issued.
+
+    Args:
+        manager: The session manager.
+        mocker: Mock fixture.
+    """
+    now = mocker.patch("reflex_base.session.time.time", return_value=1030)
+    session = manager.create()
+    token = manager.create_client_token(session)
+    cookie_name = f"__Host-{manager.cookie_name}"
+    cookie = manager.encode(session)
+    now.return_value = 1000
+    with TestClient(_app(manager), base_url="https://api.test") as client:
+        response = client.post(
+            "/_reflex/session",
+            json={},
+            headers={"cookie": f"{cookie_name}={cookie}", "reflex-client-token": token},
+        )
+        assert response.json() == {
+            "token_type": "cookie",
+            "expires_in": 100,
+            "refresh_in": 50,
+            "client_token": token,
+        }
+        assert response.headers["set-cookie"] == (
+            f"{cookie_name}={response.cookies[cookie_name]}; Path=/; Max-Age=100; "
+            "HttpOnly; SameSite=None; Secure; Partitioned"
+        )
+        refreshed = manager.decode(response.cookies[cookie_name])
+        assert refreshed is not None
+        assert (refreshed.id, refreshed.issued_at, refreshed.expires_at) == (
+            session.id,
+            1030,
+            1130,
+        )
+
+
 _PLAIN_HTTP_WARNING = (
     "Session cookies for the page at 'http://192.0.2.2:3000' are not Secure, "
     "because the page is served over plain HTTP, where browsers drop Secure "
