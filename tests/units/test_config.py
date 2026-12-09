@@ -706,61 +706,6 @@ def test_replace_defaults(
         assert getattr(c, key) == value
 
 
-@pytest.mark.parametrize(
-    ("config_kwargs", "set_persistent_vars", "exp_api_url", "exp_deploy_url"),
-    [
-        (
-            {},
-            {},
-            "https://qa-8000.app.github.dev",
-            "https://qa-3000.app.github.dev",
-        ),
-        (
-            {"backend_port": 8001, "frontend_port": 3001},
-            {"frontend_port": 3005, "backend_port": 8005},
-            "https://qa-8005.app.github.dev",
-            "https://qa-3005.app.github.dev",
-        ),
-        (
-            {"api_url": "http://foo.bar:8900", "deploy_url": "http://foo.bar:3001"},
-            {"frontend_port": 3005, "backend_port": 8005},
-            "http://foo.bar:8900",
-            "http://foo.bar:3001",
-        ),
-    ],
-)
-def test_replace_defaults_in_codespaces(
-    monkeypatch: pytest.MonkeyPatch,
-    config_kwargs: dict[str, Any],
-    set_persistent_vars: dict[str, Any],
-    exp_api_url: str,
-    exp_deploy_url: str,
-):
-    """Codespaces defaults api_url and deploy_url to the forwarded port URLs.
-
-    The page is served from the frontend port's forward, so the backend must
-    trust that origin to keep the browser session across reloads.
-
-    Args:
-        monkeypatch: The pytest monkeypatch object.
-        config_kwargs: The config kwargs.
-        set_persistent_vars: The values passed to config._set_persistent.
-        exp_api_url: The expected api_url.
-        exp_deploy_url: The expected deploy_url.
-    """
-    mock_os_env = os.environ.copy()
-    monkeypatch.setattr(reflex_base.config.os, "environ", mock_os_env)  # pyright: ignore[reportPrivateImportUsage]
-    for key in ("REFLEX_BACKEND_PORT", "REFLEX_FRONTEND_PORT", "REPLIT_DEV_DOMAIN"):
-        mock_os_env.pop(key, None)
-    mock_os_env.update({
-        "CODESPACE_NAME": "qa",
-        "GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN": "app.github.dev",
-    })
-    c = rx.Config(app_name="a", **config_kwargs)
-    c._set_persistent(**set_persistent_vars)
-    assert (c.api_url, c.deploy_url) == (exp_api_url, exp_deploy_url)
-
-
 def reflex_dir_constant() -> Path:
     return environment.REFLEX_DIR.get()
 

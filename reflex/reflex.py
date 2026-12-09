@@ -812,10 +812,11 @@ def _run(
 @click.option(
     "--env",
     type=click.Choice([e.value for e in constants.Env], case_sensitive=False),
-    default=constants.Env.DEV.value,
+    default=None,
     help=(
         "The environment to run the app in. 'preview' hot reloads like 'dev' but "
-        "serves a freshly built, un-minified frontend bundle instead of the Vite dev server."
+        "serves a freshly built, un-minified frontend bundle instead of the Vite dev server. "
+        "Defaults to 'dev', or 'preview' in GitHub Codespaces."
     ),
 )
 @click.option(
@@ -855,7 +856,7 @@ def _run(
     default=False,
 )
 def run(
-    env: LITERAL_ENV,
+    env: LITERAL_ENV | None,
     frontend_only: bool,
     backend_only: bool,
     frontend_port: int | None,
@@ -908,6 +909,23 @@ def run(
         frontend_port = frontend_port or config.frontend_port
     if running_mode.has_backend():
         backend_port = backend_port or config.backend_port
+
+    if env is None:
+        env = constants.Env.DEV.value
+        if (
+            running_mode == constants.RunningMode.FULLSTACK
+            and os.environ.get("CODESPACES") == "true"
+        ):
+            # Codespaces forwards each port on its own origin behind GitHub
+            # sign-in, which the browser cannot pass for the backend's port on
+            # a cross-origin request, so serve the app on one port.
+            logger.info(
+                "Running in preview mode on one port: in GitHub Codespaces "
+                "the page cannot reach a separately forwarded backend port. "
+                "Pass --env dev to use the Vite dev server instead."
+            )
+            env = constants.Env.PREVIEW.value
+            backend_port = None
 
     _run(
         env=constants.Env(env),

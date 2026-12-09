@@ -1,0 +1,1 @@
+In GitHub Codespaces, `reflex run` now defaults to `--env preview`, serving the whole app on the frontend port so state survives page reloads. Pass `--env dev` to use the Vite dev server instead. The `/auth-codespace` redirect page is removed.
