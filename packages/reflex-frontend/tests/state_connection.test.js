@@ -347,8 +347,9 @@ test("a page the browser denies localStorage still connects and exchanges its se
   const record = (reason) => rejections.push(reason);
   process.on("unhandledRejection", record);
   sessionStorage.setItem("token", "tab");
+  let loop;
   try {
-    const loop = await mountEventLoop();
+    loop = await mountEventLoop();
     const { socket } = loop;
     await act(() => new Promise((done) => setTimeout(done, 0)));
     expect(socket.connect).toHaveBeenCalled();
@@ -362,8 +363,8 @@ test("a page the browser denies localStorage still connects and exchanges its se
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(rejections).toEqual([]);
     expect(loop.connectErrors()).toEqual([]);
-    await loop.unmount();
   } finally {
+    await loop?.unmount();
     process.off("unhandledRejection", record);
     delete navigator.locks;
   }
