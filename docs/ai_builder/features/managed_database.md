@@ -1,0 +1,26 @@
+---
+tags: AI Builder
+description: Provision a managed PostgreSQL database, browse and edit its tables, and share it with another app in the project.
+---
+
+# Managed Database
+
+When managed databases are available on your deployment, ask the agent to build an app that stores data, or open **Database** in the workspace and select **Provision database**. After a build defines models and applies its migrations, the tables appear in the database view.
+
+If the app already has a database integration or a database URL in its secrets, manage that connection in **Data & integrations** or **Secrets**. To inspect an external data source, see [Data Explorer](/docs/ai/features/data-explorer/).
+
+## Inspect a table
+
+Open **Database**, check the selected database branch, and choose **Tables**. Open a table to see its rows. **Search this page** filters the rows on the current page. Use the page controls to inspect more records. Use **Export CSV** to download data, or **Import CSV** to load it where your role permits. Adding, editing, or deleting a row writes directly to the selected database.
+
+Where a development branch exists, **Development** is the database the preview builds against. **Production** holds the app's live data. These are database branches. Adding a publishing stage does not create another managed database. Published environments use the app's managed database connection and pick up a changed connection secret on their next deployment. The connection string grants access to its database branch. Store it as a secret if you use it outside the builder.
+
+## Share a database with another app
+
+On an app without a database, choose **Or use the database of another app in this project**, select the owner app, and confirm **Use database**. Both apps can read and write the shared tables. Make schema changes in the owner app. Its database view lists the other apps using it. To stop using the shared database from a borrowing app, select **Disconnect** there.
+
+## Reset or remove data
+
+Read the confirmation to check which database the action targets. A development reset discards development rows and recreates the schema from migrations. On an app without a development branch, a reset can discard every row in the database. Export data you intend to keep first.
+
+**Delete database** removes the database, its tables, and its connection secrets. Check the apps listed under **Also used by** before confirming.

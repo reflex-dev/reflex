@@ -21,7 +21,7 @@ If you don't see **Workflows** in the project sidebar, [contact Reflex](https://
 - A **workflow** is code in one of your apps. It has steps, and each step's result is saved, so a run picks up where it left off after a restart or a failure.
 - An **entry point** is the door into a workflow. It reads an incoming event and starts a run. A workflow needs at least one entry point before a trigger can start it.
 - A **trigger** belongs to the project, not to one app. One trigger can start several workflows, in different apps.
-- An **event** is one request a trigger receives, or one time a schedule fires. Each event is delivered to every workflow attached to the trigger.
+- An **event** is one request a trigger receives, or one time a schedule fires. Each event is evaluated against the enabled destinations and their filters.
 - A **link** is what attaching a workflow to a trigger creates. Each link has its own switch and its own filter.
 - A **run** is one execution of a workflow, started by one event.
 - A **run key** identifies one event at one entry point. The app stores it with the run, so the same event never starts a second run.
@@ -75,6 +75,14 @@ Open a workflow to see its tabs:
 Renaming or deleting a workflow changes its code, so it opens the builder to make the change. Deleting a workflow stops its triggers from reaching it. Its past runs are kept.
 
 In the builder, a workflow also opens as its own tab next to the app preview, with the same canvas, **Runs**, and **Triggers**.
+
+## Add a step from the canvas
+
+Open a workflow's **Preview** and select **Add block**. Search for a trigger, an integration action, or a logic block. Selecting a block prepares a request in the chat composer. Describe where it belongs and send the request. After the agent finishes, select the block on the canvas to inspect its inputs, paths, and downstream steps. Run a test to check which path the workflow takes.
+
+## Schedule an agent thread
+
+To have the agent repeat a prompt, ask it to start a thread on a schedule. When the **Start a thread on a schedule** card appears, review the interval and prompt, then select **Create schedule**. Each occurrence starts a full agent run in a new thread on this app using your access. Pause or delete it from **Workflows**. For a deployed background function, use a schedule trigger instead.
 
 ## Triggers
 
@@ -157,6 +165,12 @@ You can add up to five conditions on the payload. All conditions must hold. Each
 An event the filter turns away is recorded as **Filtered** and never wakes the app.
 
 After you change a filter, use **Rerun filtered** to check the last 24 hours of filtered events against the new filter.
+
+### Send an event to a URL or start a thread
+
+Open the trigger's destinations menu. **Send to URL** sends an HTTP POST with the event to the receiver you configure. Enter the destination, choose its authentication, and supply any required headers. If Reflex generates a signing secret, copy it into the receiver when shown. Inspect deliveries after sending a test event. Timeouts and server errors can result in another delivery, so the receiver should handle repeated events.
+
+Where available, **Start a thread** lets you choose an app and the prompt to run for each accepted event. The agent receives the event as data and works on its own app branch with your access. Use this for a task that needs the builder agent. Use **Attach workflow** to invoke deployed workflow code.
 
 ### Pause or delete a trigger
 

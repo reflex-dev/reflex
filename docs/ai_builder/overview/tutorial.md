@@ -8,7 +8,7 @@ import reflex as rx
 
 ## 1. Create the App
 
-Open a project, select **Builder**, and start from the **Your Apps** tab. Enter this prompt:
+Select your project and open **Build**. Enter this prompt:
 
 ```text
 Create a responsive employee dashboard. Add a table with sample employees and
@@ -17,15 +17,6 @@ salary by employee. Use five sample employees from different departments.
 ```
 
 Before sending the prompt, you can attach a visual reference, choose a design system, set the app visibility, or add an integration. Keep **Agent Effort** on **Auto** unless you know the task needs more or less reasoning.
-
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/ai-builder/platform/builder_dashboard.webp",
-    alt="Reflex Build dashboard with the app creation prompt",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
 
 ## 2. Check the First Result
 
@@ -101,20 +92,20 @@ rx.image(
 
 ## 6. Review the Result
 
-Open **Preview** and test the result. Switch Preview to a desktop width so **Review mode** is available. For feedback tied to a specific visual area, select **Review mode**, draw around the chart spacing and title, and add a comment such as:
+Open **Preview** and test the result. Switch Preview to a desktop width so **Suggest edits** is available. For feedback tied to a specific visual area, select **Suggest edits**, draw around the chart spacing and title, and add a comment such as:
 
 ```text
 Keep the table behavior unchanged. Reduce the empty space above the chart and
 align the chart title with the left edge of the table.
 ```
 
-Select **Send review** to send the annotation and marked screenshot to the agent. Wait for the follow-up generation to finish, then check the same area again. Use a normal chat prompt for feedback that does not point to a specific UI region.
+Select **Add to prompt**, review the draft, and send it to the agent. Wait for the follow-up generation to finish, then check the same area again. Use a normal chat prompt for feedback that does not point to a specific UI region.
 
 See [Code and Review](/docs/ai/features/editor-modes/) for the complete workflow.
 
 ## 7. Test the Main Workflow
 
-Select **Testing** in the app workspace and create a browser test in plain language:
+Open **+** and select **Tests** in the app workspace and create a browser test in plain language:
 
 ```text
 Open the dashboard, search for an employee, clear the filters, add a valid
@@ -135,6 +126,6 @@ rx.image(
 
 ## 8. Share or Deploy
 
-Use the menu next to **Deploy** to copy or download the app. Public apps can also be shared with a read-only link. When the app is ready for production, select **Deploy** and follow the deployment steps.
+Use **Save** to review the changes and save the dashboard to main. Open **Publishing**, select **Publish**, and test the employee workflow at the published URL. Use **Share** to copy the live link. See [Deploy App](/docs/ai/app-lifecycle/deploy-app/) and [Share App](/docs/ai/app-lifecycle/share-app/).
 
 You now have a useful first version and a repeatable workflow: create, preview, refine, test, and ship.

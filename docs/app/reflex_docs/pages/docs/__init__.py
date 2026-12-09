@@ -154,8 +154,7 @@ from integrations_docs import DOCS_DIR
 
 if DOCS_DIR.exists():
     for integration_doc in DOCS_DIR.glob("*.md"):
-        # TODO: Fix the snowflake integration docs and remove this.
-        if integration_doc.name in ("snowflake.md", "overview.md"):
+        if integration_doc.name == "overview.md":
             continue
         virtual_path = f"docs/ai_builder/integrations/{integration_doc.name}"
         vp = virtual_path.replace("\\", "/")

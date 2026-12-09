@@ -28,11 +28,11 @@ With Supabase, your app can:
    * **Example URL:** `https://your-project.supabase.co`  
    * **Example Key:** `sb_publishable_xxxxxxxxxxxxxxxxxxxxxxxx`
 
-## Step 2: Configure the Integration in Your App
+## Step 2: Connect the integration to your project
 
-1. In Reflex Build, open the **Integrations** tab and select the **Supabase** card.
-2. Click **Add connection** and paste your project URL into **SUPABASE_URL** and your key into **SUPABASE_KEY**.
-3. Click **Connect** to save the connection.
+1. In your project, open **Data & integrations → Explore** and select the **Supabase** card.
+2. Paste your project URL into **SUPABASE_URL** and your key into **SUPABASE_KEY**.
+3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 Once connected, your app can query and update your Supabase database directly from workflows and UI actions.
 

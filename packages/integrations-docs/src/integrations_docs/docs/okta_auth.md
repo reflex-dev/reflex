@@ -67,7 +67,7 @@ Example: `https://{yourOktaDomain}.okta.com/oauth2/default`
 
 ## Step 3: Configure the Integration
 
-1. In Reflex Build, open the **Integrations** tab and select your existing **Okta Auth** connection.
+1. Open **Data & integrations → Connections** and select your existing **Okta Auth** connection.
 2. Fill in the credential fields:
    - **OKTA_CLIENT_ID**: your Client ID
    - **OKTA_CLIENT_SECRET**: your Client Secret

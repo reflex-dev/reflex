@@ -67,9 +67,9 @@ With AWS integration, your app can:
    * **Access Key ID:** `AKIAIOSFODNN7EXAMPLE`
    * **Secret Access Key:** `wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY`
 
-## Step 2: Configure the Integration in Your App
+## Step 2: Connect the integration to your project
 
-1. In Reflex Build, open the **Integrations** tab, select the **AWS** card, and click **Add connection**.
+1. Open **Data & integrations → Explore** and select **AWS**.
 2. Enter your **AWS_ACCESS_KEY_ID** and **AWS_SECRET_ACCESS_KEY**.
 3. **(Optional)** Enter your **AWS_REGION** (e.g., `us-east-1`, `eu-west-1`). Defaults to `us-east-1`.
 4. **(Optional)** Enter an **AWS_ENDPOINT_URL** if using S3-compatible services. The app runs in Reflex's cloud, so the endpoint must be reachable from the internet:
@@ -77,7 +77,7 @@ With AWS integration, your app can:
    - **Cloudflare R2:** `https://<account-id>.r2.cloudflarestorage.com`
    - **DigitalOcean Spaces:** `https://<region>.digitaloceanspaces.com`
    - Leave blank for standard AWS services.
-5. Click **Connect** to save the connection.
+5. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 Once connected, your app can access AWS services using boto3.
 

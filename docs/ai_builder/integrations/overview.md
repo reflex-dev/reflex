@@ -34,6 +34,10 @@ LangChain is an orchestration library, not a model provider. Provider credential
 - **Communication and business tools:** Twilio, Resend, Stripe, and HubSpot for messaging, email, payments, and CRM data.
 - **Authentication:** Google, Okta, Microsoft Entra ID, Auth0, Clerk, Keycloak, or any other OpenID Connect provider for sign-in and single sign-on.
 
+## Inspect a connection before building
+
+Use **Data & integrations → Connections** to open a configured account or check which apps use it. When the data playground is enabled and the connector supports browsing, you can also inspect sample records. **Explore** shows connectors available on your deployment, including sources that need an administrator or a Reflex expert to complete setup. See [Data Explorer](/docs/ai/features/data-explorer/).
+
 ## Browse integrations
 
 ```python exec

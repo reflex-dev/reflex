@@ -1,6 +1,6 @@
 # General App Settings
 
-Open the app's more menu and select **Settings** to manage the app itself.
+Open **+** in the thread workspace and choose **App settings** for the app. Open the app under **Apps** to manage its main version and deployment.
 
 ## General Information
 
@@ -10,8 +10,9 @@ The Settings page shows the app name and ID. Rename an app when its purpose chan
 
 Set **App Visibility** to:
 
-- **Private** — only people with project access can open it.
-- **Public** — the app can be shared with a read-only link.
+- **Only me** limits visibility to the creator where this option is available.
+- **Project** makes it available within the project.
+- **Public** allows people outside the project to view the builder app.
 
 Review the app for credentials, private data, and unfinished content before making it public.
 
@@ -23,7 +24,7 @@ Settings links to the app's reuse and export workflows:
 - [Copy the app](/docs/ai/app-lifecycle/copy-app/)
 - [Download the source](/docs/ai/app-lifecycle/download-app/)
 
-All three actions are available in **Settings**. The menu next to **Deploy** also provides shortcuts for **Copy** and **Download**.
+Look under **Copies & Exports** for the actions your role can use.
 
 ## Delete the App
 

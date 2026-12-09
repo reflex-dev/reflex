@@ -17,8 +17,8 @@ rx.image(
 )
 ```
 
-1. Open **Builder** and select the **Templates** tab.
-2. Review the available templates and select **Use Template**.
+1. Open **Templates** from the sidebar.
+2. Review the available templates and select **Use template**.
 3. Open the copied app and prompt the agent to replace the template's sample content and data.
 
 Choose a template whose structure is close to your intended app. It is usually faster to change content, styling, and one or two workflows than to reshape an unrelated template.
@@ -55,6 +55,6 @@ Templates can be shared at the project or organization level:
 
 - Use **Templates** in the project sidebar to manage templates available to that project.
 - Use **Templates** in organization settings to manage templates shared across the organization.
-- Start new apps from team templates in the Builder's **Templates** tab.
+- Start new apps from team templates in **Templates**.
 
 Access to create or manage shared templates depends on your organization and project role.

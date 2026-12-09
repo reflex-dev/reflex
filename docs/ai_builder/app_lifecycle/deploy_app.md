@@ -1,41 +1,21 @@
 # Deploy App
 
-Deploying publishes the current app to Reflex Cloud or to a connected cloud provider.
+Publishing makes a saved version of your app available at a hosted URL. Test your change in the thread preview first.
 
-```python exec
-import reflex as rx
-```
+## Publish the first version
 
-## Deploy from the Builder
+1. Open the thread's **Save** control, review the changes, and save them to main. If another thread has changed main, choose **Update** and test the combined result. See [Apps and Threads](/docs/ai/features/apps-and-threads/).
+2. Open the app in **Apps**, then open **Publishing** and choose **Publish**. You can also publish from the confirmation after a successful save when that action is available.
+3. Review the hostname, hosting provider, region, machine size, and any database migration or approval prompt the deployment presents. Make sure the target has the [environment variables](/docs/hosting/secrets-environment-vars/) the app needs.
+4. Confirm and follow the build status. Publishing continues if you leave the page. If the build fails, open its logs, fix the cause in a thread, save, and publish again.
+5. Open **Visit** on the app page to test the published app. To send the URL or invite a collaborator, see [Share App](/docs/ai/app-lifecycle/share-app/).
 
-1. Open the app and wait for the current generation to finish.
-2. Select **Deploy** in the upper-right corner.
-3. Review the workspace resource check and deployment configuration.
-4. Confirm the deployment.
+## Release an update
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/hosting/builder_deploy_dialog.webp",
-    alt="Deploy dialog with hosting provider choices in Reflex Build",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
+After saving another thread to main, choose **Republish** in **Publishing**. If the project uses a deployment pipeline, a new build lands in the first environment. Promote that version through the stages to reach production. See [Deployment Environments](/docs/ai/app-lifecycle/deployment-environments/).
 
-If the app needs more memory than the active workspace provides, the dialog recommends a larger workspace before deployment. Upgrading the workspace can prevent build failures; deploy anyway only when you understand the resource requirement.
+When approval is required, submit the request and follow it under **Approvals**. The request needs a member with the appropriate approval permission. See [Project Approvals](/docs/ai/organization/deployment-approvals/).
 
-Depending on your plan and organization configuration, the deployment flow can include:
+## Operate the live app
 
-- App name and generated hostname.
-- Hosting provider.
-- Region and machine size.
-- App secrets and environment variables.
-- A deployment approval request.
-
-## Project Approvals
-
-When **Require approval to deploy** is enabled for the project, the deployment waits in the **Approvals** queue. It runs automatically after a member with **Approve deployments** permission approves it. See [Project Approvals](/docs/ai/organization/deployment-approvals/).
-
-## After Deployment
-
-Open **Deployments** in the project sidebar to view status, resource allocation, logs, history, domains, and settings. See the [Reflex Cloud quick start](/docs/hosting/deploy-quick-start/) for the current dashboard and CLI workflows.
+From **Apps**, open the app and choose **Domains** to configure a hostname, **Publishing → History** to inspect deployments, or **Observability** to investigate runtime behavior. If you opened the hosted app from **Deployments**, its hostname settings are under **Custom Domain**. For deployment from a local checkout, follow the [Cloud quick start](/docs/hosting/deploy-quick-start/).

@@ -17,11 +17,11 @@ The **Anthropic Integration** allows your app to use [Anthropic’s Claude model
    * **Example:** `sk-ant-api03-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
 
 
-## Step 2: Configure the Integration in Your App
+## Step 2: Connect the integration to your project
 
-1. In Reflex Build, open the **Integrations** tab and select the **Anthropic** card.
-2. Click **Add connection** and paste your API key into **ANTHROPIC_API_KEY**.
-3. Click **Connect** to save the connection.
+1. In your project, open **Data & integrations → Explore** and select the **Anthropic** card.
+2. Paste your API key into **ANTHROPIC_API_KEY**.
+3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 Leave **ANTHROPIC_BASE_URL** at its default (`https://api.anthropic.com`) unless you send requests through a proxy or gateway.
 

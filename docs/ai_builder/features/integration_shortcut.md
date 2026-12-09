@@ -11,21 +11,12 @@ import reflex as rx
 
 Integrations give Reflex Build the context and credentials it needs to work with databases, AI models, authentication providers, APIs, and other services.
 
-Manage the project's integrations from **Integrations** in the project settings. Inside an app, open **Integrations** to review what is available to that app.
+Open **Data & integrations** in the project sidebar. In an app's integration controls, you can review and attach the connections available to that app.
 
 ## Adding an integration
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/ai-builder/platform/integrations_gallery.webp",
-    alt="The searchable integrations gallery in Reflex Build",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
-
-1. Open the project's **Integrations** page.
-2. Select **Add Integration**.
+1. Open the project's **Data & integrations** page.
+2. Select **Explore**.
 3. Browse or search the gallery, then open the integration you need.
 4. Complete its configuration and secret fields.
 5. Return to the app and enable the integration when it is not already available there.
@@ -41,7 +32,7 @@ Enter secrets only in the integration's secret fields. Do not paste API keys, to
 
 Use **Custom Integration** when the service or internal tool you need is not represented by a built-in integration.
 
-From **Add Integration**, find **Custom Integration** and select **Create Custom Integration**. The form asks for:
+In **Explore**, choose **Custom integration**. The form asks for:
 
 - **Name**: the service or tool name.
 - **Description**: what it is for and when Builder should use it.
@@ -128,3 +119,13 @@ Before using a custom integration with a sensitive system:
 - Use separate development and production credentials.
 - Confirm the project's members and [effective permissions](/docs/ai/organization/project-access/#viewing-effective-permissions).
 - Review generated calls and run them against safe data before production.
+
+## Share one connection across projects
+
+Where **Move to organization** is available in a connection's actions, it makes that connection available across the organization with one shared set of credentials. Check which apps rely on it before changing its scope. Organization settings lists the integrations you can access, their usage, and who has access. Manage access and rotate the shared credentials from a project where the connection appears.
+
+To inspect records, test an API, or manage uploaded file versions, see [Data Explorer](/docs/ai/features/data-explorer/). For an app's own PostgreSQL database, see [Managed Database](/docs/ai/features/managed-database/).
+
+## Set a rotation reminder
+
+For a connection with **Rotation reminder**, choose the number of days a credential may go between rotations. Overdue status is a reminder for the owner to rotate the credential at its provider and update the connection. Check **Used by** and test dependent apps after changing the credential.

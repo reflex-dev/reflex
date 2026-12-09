@@ -14,7 +14,7 @@ Add a Python package when the app needs a library that is not already in its env
 You can install one in either of these ways:
 
 1. Ask the agent to add the package while implementing a feature.
-2. Add the package to `requirements.txt` in **Code**, then save the file.
+2. Add the package to `requirements.txt` in **Files**, then save the file.
 
 ## Ask the agent
 
@@ -39,7 +39,7 @@ rx.el.div(
 
 ## Edit `requirements.txt`
 
-Open `requirements.txt` in **Code**, add the package on its own line, and save. Reflex installs the dependency and recompiles the app.
+Open `requirements.txt` in **Files**, add the package on its own line, and save. Reflex installs the dependency and recompiles the app.
 
 ```python eval
 rx.el.div(

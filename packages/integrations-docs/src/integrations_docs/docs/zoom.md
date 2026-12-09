@@ -29,11 +29,11 @@ Your Zoom role needs **View** and **Edit** for Server-to-Server OAuth apps, plus
    - To also schedule, change, or cancel meetings: `meeting:write:meeting:admin`, `meeting:update:meeting:admin`, `meeting:delete:meeting:admin`.
 7. On **Activation**, activate the app. Zoom does not issue tokens until it is active.
 
-## Step 2: Configure the Integration in Your App
+## Step 2: Connect the integration to your project
 
-1. In Reflex Build, open the **Integrations** tab and select the **Zoom** card.
-2. Click **Add connection** and paste the values from Step 1 into **Account ID**, **Client ID**, and **Client secret**.
-3. Click **Connect** to save the connection.
+1. In your project, open **Data & integrations → Explore** and select the **Zoom** card.
+2. Paste the values from Step 1 into **Account ID**, **Client ID**, and **Client secret**.
+3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 Once connected, your app can read the meetings and materials the Zoom app's scopes allow.
 

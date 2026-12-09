@@ -43,13 +43,13 @@ A typical workflow is:
 5. Add or run tests for the workflows that matter.
 6. Deploy, share, download, or continue developing the app locally.
 
-For a guided example, follow [Your First Reflex Build App](/docs/ai/overview/tutorial/). For prompting and review guidance, see [Reflex Build Best Practices](/docs/ai/overview/best-practices/).
+For workspace tabs, branches, and how changes reach production, see [Apps and Threads](/docs/ai/features/apps-and-threads/). For a guided example, follow [Your First Reflex Build App](/docs/ai/overview/tutorial/). For prompting and review guidance, see [Reflex Build Best Practices](/docs/ai/overview/best-practices/).
 
 ## Production Python Code You Own
 
 Builder generates a regular Reflex project rather than an opaque hosted artifact. The project contains the Python application code, assets, dependency definitions, and Reflex configuration needed to run it.
 
-Use **Code** to browse, search, and edit the source. You can also:
+Use **Files** to browse, search, and edit the source. You can also:
 
 - Connect the app to GitHub or connect its project to another Git provider.
 - Download the source and continue development with your own tools.
@@ -88,7 +88,7 @@ Start with [Organizations](/docs/ai/organization/overview/) for the hierarchy, [
 
 ## Review Every Change
 
-Use **Preview** after every meaningful step. When feedback applies to a specific part of the interface, use **Review mode** to draw on the page, add comments, and send the annotations to the agent.
+Use **Preview** after every meaningful step. When feedback applies to a specific part of the interface, use **Suggest edits** to draw on the page, add comments, and send the annotations to the agent.
 
 For larger changes, review the plan before implementation. If a result moves in the wrong direction, inspect the changed files or restore an earlier checkpoint instead of asking the agent to rebuild the entire app.
 

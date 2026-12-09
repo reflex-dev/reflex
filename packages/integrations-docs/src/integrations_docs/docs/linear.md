@@ -26,11 +26,11 @@ With Linear, your app can:
 
    * **Example:** `lin_api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
 
-## Step 2: Configure the Integration in Your App
+## Step 2: Connect the integration to your project
 
-1. In Reflex Build, open the **Integrations** tab and select the **Linear** card.
-2. Click **Add connection** and paste your API key into **LINEAR_API_KEY**.
-3. Click **Connect** to save the connection.
+1. In your project, open **Data & integrations → Explore** and select the **Linear** card.
+2. Paste your API key into **LINEAR_API_KEY**.
+3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 If the card offers a **Connect account** tab, you can sign in with Linear there instead of pasting a key.
 

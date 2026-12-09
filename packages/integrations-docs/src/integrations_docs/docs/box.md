@@ -24,11 +24,11 @@ With Box, your app can:
 
 > 💡 The app acts as its own service account, which starts with an empty Box. Invite that account as a collaborator on each folder the app should see. Its email is on the app's **General Settings** tab.
 
-## Step 2: Configure the Integration in Your App
+## Step 2: Connect the integration to your project
 
-1. In Reflex Build, open the **Integrations** tab and select the **Box** card.
-2. Click **Add connection** and paste the values from Step 1 into **BOX_CLIENT_ID**, **BOX_CLIENT_SECRET**, and **BOX_ENTERPRISE_ID**.
-3. Click **Connect** to save the connection.
+1. In your project, open **Data & integrations → Explore** and select the **Box** card.
+2. Paste the values from Step 1 into **BOX_CLIENT_ID**, **BOX_CLIENT_SECRET**, and **BOX_ENTERPRISE_ID**.
+3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 Once connected, your app can read and write the Box content its service account can reach.
 

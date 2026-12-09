@@ -44,7 +44,7 @@ A useful sequence is:
 5. Add validation, empty states, loading states, and error handling.
 6. Test the critical workflow and polish the interface.
 
-Review **Preview** after every meaningful step. Use **Review mode** to draw on a specific UI area, add a comment, and send the annotated screenshot to the agent. When something is unclear, ask the agent to summarize what changed, then verify the affected workflow in the preview.
+Review **Preview** after every meaningful step. Use **Suggest edits** to draw on a specific UI area, add a comment, and select **Add to prompt**. Review the staged screenshot and instructions in the composer, then send them to the agent. When something is unclear, ask the agent to summarize what changed, then verify the affected workflow in the preview.
 
 If the agent is already working, queue a short follow-up only when it adds a clear constraint. For a change in direction, wait for the current step, review it, and send one consolidated request. See [Generation Controls & Collaboration](/docs/ai/features/generation-controls/).
 

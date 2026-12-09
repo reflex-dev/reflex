@@ -24,11 +24,11 @@ With Stripe, your app can:
 
 > 💡 Use sandbox keys (`rk_test_`/`sk_test_`) in development and live keys (`rk_live_`/`sk_live_`) in production.
 
-## Step 2: Configure the Integration in Your App
+## Step 2: Connect the integration to your project
 
-1. In Reflex Build, open the **Integrations** tab and select the **Stripe** card.
-2. Click **Add connection** and paste your restricted or secret key into **STRIPE_API_KEY**.
-3. Click **Connect** to save the connection.
+1. In your project, open **Data & integrations → Explore** and select the **Stripe** card.
+2. Paste your restricted or secret key into **STRIPE_API_KEY**.
+3. Select **Connect** to save the connection. Find the saved connection under **Data & integrations → Connections**, then enable it in the app that will use it.
 
 Once connected, your app can process payments and manage billing directly from workflows and UI actions.
 
