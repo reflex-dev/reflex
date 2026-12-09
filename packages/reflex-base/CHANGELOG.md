@@ -3,7 +3,7 @@
 ### Breaking Changes
 
 - Scripts passed to `rx.call_script` and `rx.call_function` no longer see the imports of `utils/state.js`, so names such as `env`, `Cookies`, `io` and `useEffect` raise `ReferenceError`, and `event` is the browser's `window.event` instead of the Reflex event. They still see every export of `utils/state.js` (such as `ReflexEvent`, `refs` and `queueEvents`), plus `addEvents`, `socket`, `navigate`, `params`, `token` and the browser globals. ([#8194](https://github.com/reflex-dev/reflex/issues/8194))
-- Remove `Endpoint.AUTH_CODESPACE` and the `AUTH_CODESPACE` entry in the compiled `env.json`. In GitHub Codespaces, `api_url` is no longer rewritten to the backend port's forwarded URL. ([#8214](https://github.com/reflex-dev/reflex/issues/8214))
+- Remove `Endpoint.AUTH_CODESPACE` and the `AUTH_CODESPACE` entry in the compiled `env.json`. In GitHub Codespaces, `api_url` is no longer rewritten to the backend port's forwarded URL. A plain `reflex run` there runs in preview mode on one port and doesn't need it. `reflex run --env dev` connects only with `REFLEX_API_URL` set to the backend port's forwarded URL, such as `https://$CODESPACE_NAME-8000.$GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN`, and the page loses its state on every reload. ([#8214](https://github.com/reflex-dev/reflex/issues/8214))
 
 ### Bug Fixes
 
