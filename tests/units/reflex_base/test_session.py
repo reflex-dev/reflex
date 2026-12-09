@@ -423,6 +423,15 @@ def test_exchange_credentials_from_a_backend_with_a_slower_clock(manager, caplog
     assert manager.decode(accepted, exchange=True) is not None
     with patch("reflex_base.session.time.time", lambda: 1040):
         assert manager.decode(cookie) is None
+    # A session that ends sooner than the exchange lifetime shortens the
+    # credential, so its expiry is not a sign of clock skew.
+    ending = SessionTokenManager("test", ttl=100, max_age=130, secrets=(SECRET,))
+    with patch("reflex_base.session.time.time", lambda: 900):
+        late = ending.create()
+    with patch("reflex_base.session.time.time", lambda: 999):
+        cut_short = ending.encode(ending.refresh(late), exchange=True)
+    with patch("reflex_base.session.time.time", lambda: 1030):
+        assert ending.decode(cut_short, exchange=True) is None
     assert caplog.messages == []
     for _ in range(2):
         assert manager.decode(expired, exchange=True) is None

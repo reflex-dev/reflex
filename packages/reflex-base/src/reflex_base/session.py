@@ -434,9 +434,10 @@ class SessionTokenManager:
         """Check a verified credential's lifetime against this backend's clock.
 
         A browser exchanges a credential within seconds of its issue, so one
-        that expired, or one issued over a minute ahead, points to a backend
-        whose clock differs, which is logged once per worker. An expired
-        cookie is not logged: it is only old.
+        that expired after its full exchange lifetime, or one issued over a
+        minute ahead, points to a backend whose clock differs, which is logged
+        once per worker. An expired cookie is not logged: it is only old. Nor
+        is an exchange credential that the end of its session cut short.
 
         Args:
             issued_at: The credential's time of issue.
@@ -451,7 +452,7 @@ class SessionTokenManager:
             rejected = f"issued {issued_at - now} seconds ahead of this backend's clock"
         elif now < expires_at:
             return True
-        elif exchange:
+        elif exchange and expires_at - issued_at >= _EXCHANGE_TTL:
             rejected = (
                 f"for exchange issued {now - issued_at} seconds before this "
                 f"backend's clock time, past its {_EXCHANGE_TTL}-second lifetime"
