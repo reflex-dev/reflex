@@ -1609,15 +1609,15 @@ class BaseState(StateNode, state_root=True):
 
         Returns:
             The instance of state_cls associated with this state's client_token.
+
+        Raises:
+            ImmutableStateError: If state_cls is linked to a shared state and
+                the running event of this state's client does not hold the
+                lock on its tree.
         """
-        # Fast case - if this state instance is already cached, get_substate from root state.
         root = self._get_root_state()
-        try:
-            state = self._get_state_from_cache(state_cls, root)
-        except ValueError:
-            # Slow case - fetch missing parent states from redis.
-            state = await self._get_state_from_redis(state_cls)
         running = EventContext._context_var.get(None)
+        fetched = None
         if (
             (running is None or id(root) not in running.state_locks.held_roots)
             and (ctx := _entering_context(root)) is not None
@@ -1629,9 +1629,26 @@ class BaseState(StateNode, state_root=True):
             and _tree_lock_of(root).token == ctx.token
         ):
             # Not locked by the running event: read-only until a state of this
-            # tree is entered, which may reload it. The latest instance stands
-            # for its state: one fetched before a reload is a stale copy.
-            ctx.state_locks.fetched[type(state)] = state
+            # tree is entered, which may reload it.
+            if running is ctx and root._is_linked(state_cls):
+                # Only the lock patches the linked state into the tree, which
+                # holds the client's private copy otherwise.
+                msg = (
+                    f"{state_cls.__name__} is linked to a shared state, which a "
+                    "background task can only get inside `async with self`."
+                )
+                raise ImmutableStateError(msg)
+            fetched = ctx.state_locks.fetched
+        # Fast case - if this state instance is already cached, get_substate from root state.
+        try:
+            state = self._get_state_from_cache(state_cls, root)
+        except ValueError:
+            # Slow case - fetch missing parent states from redis.
+            state = await self._get_state_from_redis(state_cls)
+        if fetched is not None:
+            # The latest instance stands for its state: one fetched before a
+            # reload is a stale copy.
+            fetched[type(state)] = state
         return state
 
     async def _get_resolved_delta(self) -> Delta:
@@ -1923,6 +1940,20 @@ class State(BaseState):
     is_hydrated: bool = False
     # Maps the state full_name to an arbitrary token it is linked to for shared state.
     _reflex_internal_links: dict[str, str] | None = None
+
+    @_override_base_method
+    def _is_linked(self, state_cls: type[StateNode]) -> bool:
+        """Whether this root state links a state class to a shared state.
+
+        Args:
+            state_cls: The state class.
+
+        Returns:
+            Whether the client is linked to a shared state of state_cls.
+        """
+        return (
+            links := self._reflex_internal_links
+        ) is not None and state_cls.get_full_name() in links
 
     @_override_base_method
     async def _get_state_from_redis(self, state_cls: type[T_STATE]) -> T_STATE:

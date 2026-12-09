@@ -862,10 +862,26 @@ class StateNode(EvenMoreBasicBaseState):
         twins.extend([
             (kept, await live_root.get_state(type(kept)))
             for kept in list(ctx.state_locks.fetched.values())
-            # This state stands for its own class in the locked tree.
-            if type(kept) is not type(self)
+            # This state stands for its own class in the locked tree. A state
+            # linked since it was fetched is the client's private copy: the
+            # locked tree holds the linked state, which it must not overwrite.
+            if type(kept) is not type(self) and not live_root._is_linked(type(kept))
         ])
         return twins
+
+    def _is_linked(self, state_cls: type[StateNode]) -> bool:
+        """Whether this root state links a state class to a shared state.
+
+        The tree holds the linked state only while its lock is held, and the
+        client's private copy of it otherwise.
+
+        Args:
+            state_cls: The state class.
+
+        Returns:
+            False: only the app's root state links states.
+        """
+        return False
 
     async def __aexit__(self, *exc_info: Any) -> None:
         """Release the lock taken by entering the state, emitting the changes made.
