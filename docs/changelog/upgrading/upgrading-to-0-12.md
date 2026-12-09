@@ -124,7 +124,7 @@ Two situations need an explicit `sanitize`:
           return rx.html(self.comment, sanitize=True)
   ```
 
-- **Pass `sanitize=False` when rendering HTML from a library that needs its embedded scripts, styles or frames.** Sanitizing removes them without an error, so a Matplotlib SVG or a pandas `Styler.to_html()` table loses its styling, a Plotly `fig.to_html()` chart renders empty, and a Folium map or video embed (an iframe) disappears. Do this only when no user-supplied text reaches that output unescaped.
+- **Pass `sanitize=False` when rendering HTML from a library that needs its embedded styles, frames or scripts.** Sanitizing removes them without an error, so a Matplotlib SVG or a pandas `Styler.to_html()` table loses its styling, and a Folium map or video embed (an iframe) disappears. `<script>` elements are kept too, but as in 0.11 the browser does not run scripts inserted this way. Do this only when no user-supplied text reaches that output unescaped.
 
 See [Sanitizing HTML](/docs/library/other/html-embed/#sanitizing-html) and [Sanitizing Raw HTML](/docs/library/typography/markdown/#sanitizing-raw-html).
 

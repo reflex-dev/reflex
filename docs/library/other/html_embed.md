@@ -65,7 +65,7 @@ class CommentState(rx.State):
         return rx.html(self.comment, sanitize=True)
 ```
 
-**Use `sanitize=False` when rendering HTML from a library that needs its embedded scripts, styles or frames.** Sanitizing removes them without an error, so the output renders unstyled, incomplete or empty. Examples are a Matplotlib SVG, which styles its shapes with `style` attributes, a pandas `Styler.to_html()` table, which carries a `<style>` element, a Plotly `fig.to_html()` chart, which is drawn by a script, and a Folium map or video embed, which is an iframe. Do this only when no user-supplied text reaches that output unescaped.
+**Use `sanitize=False` when rendering HTML from a library that needs its embedded styles, frames or scripts.** Sanitizing removes them without an error, so the output renders unstyled, incomplete or empty. Examples are a Matplotlib SVG, which styles its shapes with `style` attributes, a pandas `Styler.to_html()` table, which carries a `<style>` element, and a Folium map or video embed, which is an iframe. A `<script>` element is kept too, but the browser does not run scripts inserted this way in either mode, so script-drawn output such as Plotly's `fig.to_html()` belongs in an iframe, or in `rx.plotly`. Do this only when no user-supplied text reaches that output unescaped.
 
 ```python
 rx.html(State.chart_svg, sanitize=False)  # HTML your own code generated.
