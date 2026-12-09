@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
+import logging
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
 from sqlalchemy import (
+    Column,
     PrimaryKeyConstraint,
     Table,
     UniqueConstraint,
@@ -20,6 +24,8 @@ from sqlalchemy import (
 from sqlalchemy import true as sqlalchemy_true
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.sql import operators
+from sqlalchemy.sql.elements import BinaryExpression, BooleanClauseList
 
 from reflex_workflow import otel
 from reflex_workflow.engine import execute, notify, rows
@@ -39,12 +45,129 @@ from reflex_workflow.model import (
 )
 
 if TYPE_CHECKING:
-    from sqlalchemy import Column, ColumnElement
+    from sqlalchemy import ColumnElement
     from sqlalchemy.orm import QueryableAttribute
 
 W = TypeVar("W", bound=Workflow)
 
+logger = logging.getLogger(__name__)
+
 _UNIQUE_VIOLATION = "23505"
+
+# The comparisons that address particular runs, which is what a handle is for
+# and what an index on the column answers without reading the table.
+_ADDRESSING = frozenset((operators.eq, operators.in_op))
+# The comparisons an index on the column can answer at all.
+_INDEXABLE = _ADDRESSING | {
+    operators.lt,
+    operators.le,
+    operators.gt,
+    operators.ge,
+    operators.between_op,
+}
+
+# The lookups already warned about, by class and the columns they named, so a
+# worker says each once however many times it is made.
+_advised: set[tuple[type[Workflow], tuple[str, ...]]] = set()
+
+
+@functools.cache
+def leading_columns(cls: type[Workflow]) -> frozenset[str]:
+    """Name the columns a lookup can be answered by, from the indexes a model declares.
+
+    An index answers for its first column only: one on ``(team, seat)`` finds
+    a team without reading the table, and not a seat.
+
+    Args:
+        cls: The workflow class.
+
+    Returns:
+        The name of the first column of each index, unique constraint and
+        primary key the table declares.
+    """
+    table = rows.mapper(cls).local_table
+    if not isinstance(table, Table):
+        return frozenset()
+    leading = {
+        next(iter(constraint.columns)).name
+        for constraint in table.constraints
+        if isinstance(constraint, PrimaryKeyConstraint | UniqueConstraint)
+        and len(constraint.columns)
+    }
+    for index in table.indexes:
+        # An index on an expression leads with no column, and answers for none.
+        first = next(iter(index.expressions), None)
+        if isinstance(first, Column):
+            leading.add(first.name)
+    return frozenset(leading)
+
+
+def unindexed(cls: type[Workflow], where: Sequence[Any]) -> tuple[str, ...]:
+    """Name the columns a handle looks runs up by, when no index answers for any.
+
+    Judged from the model alone, so it costs no query, and only where the
+    answer is plain: every condition compares one column of the table with a
+    value, and all of them have to hold. Given anything else -- an OR, a
+    function of a column, a condition on another table -- this names nothing
+    rather than guess.
+
+    Args:
+        cls: The workflow class.
+        where: The handle's conditions.
+
+    Returns:
+        The columns compared for equality, in the order given, when none of
+        the handle's conditions can use an index; otherwise nothing.
+    """
+    table = rows.mapper(cls).local_table
+    leading = leading_columns(cls)
+    named: list[str] = []
+    pending = list(where)
+    while pending:
+        condition = pending.pop()
+        if (
+            isinstance(condition, BooleanClauseList)
+            and condition.operator is operators.and_
+        ):
+            pending.extend(condition.clauses)
+            continue
+        if not isinstance(condition, BinaryExpression):
+            return ()
+        column, value = condition.left, condition.right
+        if getattr(column, "table", None) is not table or hasattr(value, "table"):
+            return ()
+        if condition.operator in _INDEXABLE and column.name in leading:
+            return ()
+        if condition.operator in _ADDRESSING:
+            named.append(column.name)
+    # Popped from the end, so back to the order the caller wrote them in.
+    return tuple(reversed(named))
+
+
+def advise_index(cls: type[Workflow], where: Sequence[Any]) -> None:
+    """Warn, once per process, about a handle that reads the whole table each call.
+
+    ``Order.by(Order.reference == ref)`` on a column with no index is a scan
+    of every run the table has ever held, made again by each statement of each
+    call: ``deliver`` makes two. Nothing fails, so nothing says so, and it
+    costs more every day the table grows.
+
+    Args:
+        cls: The workflow class.
+        where: The handle's conditions.
+    """
+    columns = unindexed(cls, where)
+    if not columns or (cls, columns) in _advised:
+        return
+    _advised.add((cls, columns))
+    logger.warning(
+        "%s.by(...) looks up runs by %s, which no index on %s leads with, so "
+        "every call reads the whole table. Give the column index=True (or "
+        "unique=True) and migrate.",
+        cls.__qualname__,
+        " and ".join(columns),
+        cls.__tablename__,
+    )
 
 
 def key_column(cls: type[Workflow], key: QueryableAttribute[Any]) -> Column[Any]:
@@ -290,6 +413,7 @@ class RunHandle(Generic[W]):
         Returns:
             The row, or None when nothing matches.
         """
+        advise_index(self.cls, self.where)
         async with current().store.reading() as tx:
             found = await tx.load(self.cls, self.where, limit=1)
         return found[0] if found else None
@@ -300,6 +424,7 @@ class RunHandle(Generic[W]):
         Returns:
             The rows, in no particular order.
         """
+        advise_index(self.cls, self.where)
         async with current().store.reading() as tx:
             return await tx.load(self.cls, self.where)
 
@@ -338,6 +463,7 @@ class RunHandle(Generic[W]):
         Returns:
             How many runs were scheduled.
         """
+        advise_index(self.cls, self.where)
         runtime = current()
         cls = self.cls
         call = as_call(call)
@@ -416,6 +542,7 @@ class RunHandle(Generic[W]):
         Returns:
             How many runs accepted the event.
         """
+        advise_index(self.cls, self.where)
         runtime = current()
         cls = self.cls
         check_call(cls, call)
@@ -586,6 +713,7 @@ class RunHandle(Generic[W]):
         Returns:
             How many runs were cancelled.
         """
+        advise_index(self.cls, self.where)
         runtime = current()
         cls = self.cls
         pk_cols = rows.mapper(cls).primary_key
