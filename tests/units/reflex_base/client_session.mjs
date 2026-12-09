@@ -13,8 +13,10 @@ const exchangeFailure = (
 ) =>
   `${reason}. The browser has no session cookie until the exchange succeeds; ` +
   `it is retried in the background. ${hint}`;
-/** The hint for a session that another backend's key signed. */
-const KEY_HINT = "Backends may be using different REFLEX_SECRET_KEY values.";
+/** The hint for a session credential that a backend did not accept. */
+const KEY_HINT =
+  "Backends may be using different REFLEX_SECRET_KEY values or clocks about " +
+  "a minute or more apart; see the backend log.";
 
 /** Create browser storage with Web Storage's missing-value behavior. */
 function storage() {

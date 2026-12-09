@@ -2,6 +2,13 @@
 
 <!-- towncrier release notes start -->
 
+## v0.1.7 (2026-12-08)
+
+### Features
+
+- `apps.connections` `status`, `credential`, `connect_link` and `disconnect` take `end_user_token`, the signed-in person's access token: the client trades it at Reflex Build for a short-lived token scoped to connections, caches it until 30 seconds before it expires, and sends that as `X-End-User-Token`. ([#8184](https://github.com/reflex-dev/reflex/issues/8184))
+
+
 ## v0.1.6 (2026-12-07)
 
 ### Features
