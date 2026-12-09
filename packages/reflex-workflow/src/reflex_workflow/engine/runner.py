@@ -245,16 +245,7 @@ class Runner:
             # meanwhile may have left its next one due, and the wake that says
             # so sends the loop round for another pass instead.
             #
-            # A worker running all it may has nothing to ask: it can take
-            # nothing until a step ends, and a step ending wakes it. Asking
-            # anyway is a query per wake, and with work backed up every run
-            # started and every step committed anywhere is a wake, so the
-            # workers that are furthest behind would be the ones asking most.
-            unasked = self.until_asking_while_full()
-            seconds = min(
-                unasked if unasked > 0 else await self.until_something_is_due(),
-                self.until_resample(),
-            )
+            seconds = min(await self.until_next_look(), self.until_resample())
             if not self.inflight and not wake.is_set():
                 await self.runtime.settled.record()
             # Against the wall clock rather than one timeout of that length: a
@@ -274,6 +265,29 @@ class Runner:
                     await asyncio.wait_for(
                         wake.wait(), min(left, self.max_idle_interval.total_seconds())
                     )
+
+    async def until_next_look(self) -> float:
+        """Return how long to wait after a pass that took nothing.
+
+        A worker running all it may has nothing to ask for itself: it can take
+        nothing until a step ends, and a step ending wakes it. Asking anyway is
+        a query per wake, and with work backed up every run started and every
+        step committed anywhere is a wake, so the workers that are furthest
+        behind would be the ones asking most. It asks for its gauge alone, and
+        then no less often than the gauge is owed an answer: what it is told
+        may be hours off, and work that arrives unannounced meanwhile is due
+        now.
+
+        Returns:
+            Seconds.
+        """
+        seconds = self.until_asking_while_full()
+        if seconds > 0:
+            return seconds
+        seconds = await self.until_something_is_due()
+        if len(self.inflight) >= self.max_concurrency:
+            return min(seconds, self.poll_interval.total_seconds())
+        return seconds
 
     def until_asking_while_full(self) -> float:
         """Return how long this worker may go without asking when work is next due.

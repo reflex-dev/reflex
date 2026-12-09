@@ -22,7 +22,7 @@ import uuid
 import zoneinfo
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from typing import Any
-from unittest.mock import ANY
+from unittest.mock import ANY, AsyncMock
 
 import pytest
 import pytest_asyncio
@@ -7071,3 +7071,40 @@ async def test_a_retried_event_step_keeps_naming_its_event(session_factory, capl
         row = await Fumbled.by(Fumbled.key == key).get()
         assert row is not None
         assert row.status == "decided:approve"
+
+
+@pytest.mark.parametrize(
+    ("running", "telemetry", "asked", "seconds"),
+    [
+        # With room to run more, the answer is how long it sleeps.
+        pytest.param(0, True, 1, 3600.0, id="room-to-run-more"),
+        # Full, it asks for its gauge, which is owed another answer in a
+        # poll_interval however far off this one says work is.
+        pytest.param(1, True, 1, 60.0, id="full-with-a-gauge"),
+        pytest.param(1, False, 0, 7200.0, id="full-without-one"),
+    ],
+)
+async def test_a_full_worker_looks_again_in_time_for_its_gauge(
+    session_factory, monkeypatch, running: int, telemetry: bool, asked: int, seconds
+):
+    worker = runner.Runner(
+        runtime.Runtime(session_factory, asyncio.Event(), LEASE),
+        [Resting],
+        1,
+        MINUTE,
+        max_idle_interval=2 * 60 * MINUTE,
+    )
+    # Told that work is an hour away, whenever it asks.
+    far_off = AsyncMock(return_value=3600.0)
+    monkeypatch.setattr(worker, "until_something_is_due", far_off)
+    monkeypatch.setattr(runner.otel, "enabled", telemetry)
+    held = [asyncio.create_task(asyncio.sleep(60, "ok")) for _ in range(running)]
+    worker.inflight.update(held)
+    try:
+        assert (await worker.until_next_look(), far_off.await_count) == (
+            seconds,
+            asked,
+        )
+    finally:
+        for task in held:
+            task.cancel()
