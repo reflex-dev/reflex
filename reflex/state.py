@@ -1934,19 +1934,19 @@ class State(BaseState):
         Returns:
             The instance of state_cls associated with this state's client_token.
         """
-        if (
-            self._reflex_internal_links
-            and (
-                linked_token := self._reflex_internal_links.get(
-                    state_cls.get_full_name()
-                )
-            )
-            is not None
-        ):
-            from reflex.istate.shared import SharedStateBaseInternal
+        if links := self._reflex_internal_links:
+            # A substate of a linked state is linked with it.
+            linked_cls: type[BaseState] | None = state_cls
+            while linked_cls is not None:
+                if (linked_token := links.get(linked_cls.get_full_name())) is not None:
+                    from reflex.istate.shared import SharedStateBaseInternal
 
-            shared_base = await self.get_state(SharedStateBaseInternal)
-            return await shared_base._resolve_linked_state(state_cls, linked_token)  # type: ignore[return-value]
+                    shared_base = await self.get_state(SharedStateBaseInternal)
+                    linked_state = await shared_base._resolve_linked_state(
+                        linked_cls, linked_token
+                    )
+                    return await linked_state.get_state(state_cls)
+                linked_cls = linked_cls.get_parent_state()
         return await super()._get_state_from_redis(state_cls)
 
     @event

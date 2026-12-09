@@ -68,6 +68,30 @@ def redis_manager(mock_redis):
         return RedisTokenManager(mock_redis)
 
 
+@pytest.fixture
+def shared_state_classes(
+    monkeypatch: pytest.MonkeyPatch, clean_registration_context: RegistrationContext
+) -> RegistrationContext:
+    """Let a test define shared state classes of its own.
+
+    Defining one changes metadata of the root state, which is restored.
+
+    Args:
+        monkeypatch: Restores the root metadata.
+        clean_registration_context: Isolates the classes the test defines.
+
+    Returns:
+        The registration context of the test.
+    """
+    links = State.get_fields()["_reflex_internal_links"]
+    monkeypatch.setattr(links, "default", links.default)
+    monkeypatch.setattr(links, "default_factory", links.default_factory)
+    monkeypatch.setattr(
+        State, "_always_dirty_substates", State._always_dirty_substates.copy()
+    )
+    return clean_registration_context
+
+
 def _mock_app(token_manager) -> tuple[Mock, list[str]]:
     """Create a mock app recording the tokens passed to modify_state.
 
@@ -157,8 +181,7 @@ async def test_no_fan_out_without_linked_clients():
 
 
 async def test_modify_linked_states_releases_locks_when_cancelled(
-    monkeypatch: pytest.MonkeyPatch,
-    clean_registration_context: RegistrationContext,
+    shared_state_classes: RegistrationContext,
     mock_root_event_context: EventContext,
 ):
     """Cancelling an event waiting on a linked lock frees the ones it took.
@@ -168,16 +191,9 @@ async def test_modify_linked_states_releases_locks_when_cancelled(
     or every client linked to that token hangs on it.
 
     Args:
-        monkeypatch: Restore root metadata changed by defining shared states.
-        clean_registration_context: Isolate the temporary shared state classes.
+        shared_state_classes: Isolate the temporary shared state classes.
         mock_root_event_context: Provides the memory state manager.
     """
-    links = State.get_fields()["_reflex_internal_links"]
-    monkeypatch.setattr(links, "default", links.default)
-    monkeypatch.setattr(links, "default_factory", links.default_factory)
-    monkeypatch.setattr(
-        State, "_always_dirty_substates", State._always_dirty_substates.copy()
-    )
 
     class HeldState(rx.SharedState):
         value: int = 0
@@ -419,8 +435,7 @@ async def test_linked_state_event_delta_keeps_synced_storage(
 
 @pytest.mark.asyncio
 async def test_state_fetched_from_a_linked_tree_stays_out_of_the_entered_tree(
-    monkeypatch: pytest.MonkeyPatch,
-    clean_registration_context: RegistrationContext,
+    shared_state_classes: RegistrationContext,
     mock_root_event_context: EventContext,
 ):
     """Entering a client's state leaves a state fetched from a linked tree alone.
@@ -431,16 +446,9 @@ async def test_state_fetched_from_a_linked_tree_stays_out_of_the_entered_tree(
     linked token's.
 
     Args:
-        monkeypatch: Restore root metadata changed by defining shared states.
-        clean_registration_context: Isolate the temporary shared state classes.
+        shared_state_classes: Isolate the temporary shared state classes.
         mock_root_event_context: Provides the memory state manager.
     """
-    links = State.get_fields()["_reflex_internal_links"]
-    monkeypatch.setattr(links, "default", links.default)
-    monkeypatch.setattr(links, "default_factory", links.default_factory)
-    monkeypatch.setattr(
-        State, "_always_dirty_substates", State._always_dirty_substates.copy()
-    )
 
     class Plain(State):
         value: int = 0
@@ -480,8 +488,7 @@ async def test_state_fetched_from_a_linked_tree_stays_out_of_the_entered_tree(
 
 @pytest.mark.asyncio
 async def test_taking_a_lock_records_no_fetched_state(
-    monkeypatch: pytest.MonkeyPatch,
-    clean_registration_context: RegistrationContext,
+    shared_state_classes: RegistrationContext,
     mock_root_event_context: EventContext,
 ):
     """The states the framework gets while it takes or releases a lock are not fetched ones.
@@ -491,16 +498,9 @@ async def test_taking_a_lock_records_no_fetched_state(
     the tree a later entry locks.
 
     Args:
-        monkeypatch: Restore root metadata changed by defining shared states.
-        clean_registration_context: Isolate the temporary shared state classes.
+        shared_state_classes: Isolate the temporary shared state classes.
         mock_root_event_context: Provides the memory state manager.
     """
-    links = State.get_fields()["_reflex_internal_links"]
-    monkeypatch.setattr(links, "default", links.default)
-    monkeypatch.setattr(links, "default_factory", links.default_factory)
-    monkeypatch.setattr(
-        State, "_always_dirty_substates", State._always_dirty_substates.copy()
-    )
 
     class LinkedTotal(rx.SharedState):
         total: int = 0
@@ -647,26 +647,18 @@ class LinkedClients:
 
 @pytest_asyncio.fixture
 async def linked_clients(
-    monkeypatch: pytest.MonkeyPatch,
-    clean_registration_context: RegistrationContext,
+    shared_state_classes: RegistrationContext,
     state_manager: StateManager,
 ) -> LinkedClients:
     """Create an app with the connected clients a and b, on each state manager.
 
     Args:
-        monkeypatch: Restore root metadata changed by defining shared states.
-        clean_registration_context: Isolate the temporary state classes.
+        shared_state_classes: Isolate the temporary state classes.
         state_manager: The state manager of the app.
 
     Returns:
         The app and what its clients show.
     """
-    links = State.get_fields()["_reflex_internal_links"]
-    monkeypatch.setattr(links, "default", links.default)
-    monkeypatch.setattr(links, "default_factory", links.default_factory)
-    monkeypatch.setattr(
-        State, "_always_dirty_substates", State._always_dirty_substates.copy()
-    )
 
     class Room(rx.SharedState):
         x: int = 0
@@ -864,6 +856,72 @@ async def test_unlink_shows_the_private_state(linked_clients: LinkedClients):
     assert clients.view("b") == {"x": 15, "z": 16, "room_x": 15, "child_z": 16}
     await clients.event("b", clients.room, unlink)
     assert clients.view("b") == {"x": 13, "z": 14, "room_x": 13, "child_z": 14}
+
+
+async def test_changes_of_the_event_that_unlinks_reach_the_other_linked_clients(
+    linked_clients: LinkedClients,
+):
+    """What a handler writes to the linked state around its unlink is still shared.
+
+    Before the unlink, like a client taking itself off a list as it leaves,
+    and after it, through the linked instance the handler still holds.
+
+    Args:
+        linked_clients: The app and what its clients show.
+    """
+    clients = linked_clients
+    await clients.set_values("a", x=1, z=2)
+    await clients.set_values("b", x=3, z=4)
+    await clients.link("a")
+    await clients.link("b")
+
+    async def change_unlink_change(room: Any) -> None:
+        room.x = 5
+        (await room.get_state(clients.child)).z = 6
+        await room._unlink()
+        room.y = 7
+
+    await clients.event("a", clients.room, change_unlink_change)
+    assert clients.view("a") == {"x": 1, "z": 2, "room_x": 1, "child_z": 2}
+    assert clients.view("b") == {"x": 5, "z": 6, "room_x": 5, "child_z": 6}
+    y = "y" + FIELD_MARKER
+    assert clients.shown["a"][clients.room.get_full_name()][y] == 0
+    assert clients.shown["b"][clients.room.get_full_name()][y] == 7
+
+    await clients.set_values("b", x=8, z=9)
+    assert clients.view("b") == {"x": 8, "z": 9, "room_x": 8, "child_z": 9}
+    assert clients.view("a") == {"x": 1, "z": 2, "room_x": 1, "child_z": 2}
+
+
+async def test_unlink_needs_the_state_patched_in_for_an_event(
+    shared_state_classes: RegistrationContext,
+):
+    """Unlinking outside of an event raises, and leaves the state linked.
+
+    The client's own state is only known while the linked state has its place.
+
+    Args:
+        shared_state_classes: Isolate the temporary shared state class.
+    """
+
+    class Lobby(rx.SharedState):
+        value: int = 0
+
+    root_state = cast(State, State.get_root_state()(_reflex_internal_init=True))
+    lobby = cast(Lobby, root_state.get_substate(Lobby.get_full_name().split(".")))
+
+    with pytest.raises(ReflexRuntimeError) as error:
+        await lobby._unlink()
+    assert str(error.value) == (
+        f"State {Lobby.get_full_name()} is not linked and cannot be unlinked."
+    )
+    root_state._reflex_internal_links = {Lobby.get_full_name(): "lobby"}
+    with pytest.raises(ReflexRuntimeError) as error:
+        await lobby._unlink()
+    assert str(error.value) == (
+        "Cannot unlink shared state outside of _modify_linked_states context."
+    )
+    assert root_state._reflex_internal_links == {Lobby.get_full_name(): "lobby"}
 
 
 @pytest.mark.parametrize(
