@@ -254,6 +254,7 @@ def _backend_handler_downloads() -> list[Event]:
         rx.download(url=get_upload_url("a.txt").to(str) + "?v=2"),
         rx.download(url=Var.create(f"{get_upload_url('a.txt')}?v=2")),
         rx.redirect(get_upload_url("a.txt")),
+        rx.redirect(f"{get_upload_url('a.txt')}?v=2"),
         rx.download(url=get_upload_url("a.txt").to(str)),
     ])
 
@@ -295,6 +296,7 @@ def test_upload_url_from_backend_handler_resolves_to_backend_url(backend_url: st
         f"{upload_url}/a.txt?v=2",
         f"{upload_url}/a.txt?v=2",
         f"{upload_url}/a.txt",
+        f"{upload_url}/a.txt?v=2",
         f"{upload_url}/a.txt",
     ]
 
@@ -329,6 +331,7 @@ def test_upload_url_from_backend_handler_without_backend_url(
         f"{upload_url}/a.txt?v=2",
         f"{upload_url}/a.txt?v=2",
         f"{upload_url}/a.txt",
+        f"{upload_url}/a.txt?v=2",
         f"{upload_url}/a.txt",
     ]
 

@@ -1861,8 +1861,9 @@ def redirect(
     return server_side(
         "_redirect",
         inspect.signature(redirect),
-        # A handler's path built on rx.get_upload_url resolves on the backend.
-        path=BackendUrlVar.create(path) if isinstance(path, Var) else path,
+        # A handler's path built on rx.get_upload_url, an f-string included,
+        # resolves on the backend.
+        path=BackendUrlVar.create(Var.create(path)),
         external=is_external,
         popup=popup,
         replace=replace,
