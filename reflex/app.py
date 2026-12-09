@@ -664,41 +664,6 @@ def _forwarded_client_ip(entry: str) -> str | None:
     return str(ip)
 
 
-_MAX_BACKEND_URL_LENGTH = 2048
-
-
-def _reported_backend_url(value: object) -> str:
-    """Keep a backend url the browser reported only if it is shaped like one.
-
-    The browser reports ``URL.href``: absolute, ASCII and free of whitespace. A
-    raw client can report anything, but only into its own connection, so the
-    shape is all there is to check.
-
-    Args:
-        value: The CONNECT auth packet's backend url.
-
-    Returns:
-        The url, or "" when it is not an absolute http(s) url without
-        credentials of at most ``_MAX_BACKEND_URL_LENGTH`` characters.
-    """
-    if (
-        not isinstance(value, str)
-        or len(value) > _MAX_BACKEND_URL_LENGTH
-        or not value.isascii()
-        or not value.isprintable()
-        or " " in value
-    ):
-        return ""
-    try:
-        parts = urllib.parse.urlsplit(value)
-        parts.port  # noqa: B018 - raises for a port out of range.
-    except ValueError:
-        return ""
-    if parts.scheme not in _DEFAULT_PORTS or not parts.hostname or "@" in parts.netloc:
-        return ""
-    return value
-
-
 class _SocketOriginCheck:
     """Decide which browser origins may open the event websocket.
 
@@ -2793,7 +2758,7 @@ class EventNamespace(AsyncNamespace):
             ):
                 token = client_token
             page = PageId(auth.get(constants.CompileVars.CONNECT_AUTH_PAGE, ""))
-            backend_url = _reported_backend_url(
+            backend_url = format.reported_backend_url(
                 auth.get(constants.CompileVars.CONNECT_AUTH_BACKEND_URL)
             )
         # A frontend compiled for another state tree is told so before it

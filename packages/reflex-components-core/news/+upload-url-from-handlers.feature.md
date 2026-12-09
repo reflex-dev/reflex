@@ -1,1 +1,1 @@
-A frontend event that an event handler returns, such as `rx.download(url=rx.get_upload_url("report.pdf"))`, now carries the absolute upload URL under `router.session.backend_url`, the backend URL the browser connected to, resolved on the backend instead of parsed by the browser.
+When an event handler, an upload handler included, returns `rx.download(url=rx.get_upload_url("report.pdf"))` or an `rx.redirect` to such a URL, the URL is now resolved on the backend against `router.session.backend_url`, the backend URL the browser connected to, instead of parsed by the browser.

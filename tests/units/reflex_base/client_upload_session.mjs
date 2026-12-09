@@ -15,6 +15,7 @@ async function pendingUpload() {
   const context = createContext({
     AbortController,
     FormData,
+    URL,
     console,
     window: {},
     XMLHttpRequest: class {
@@ -33,7 +34,7 @@ async function pendingUpload() {
   await module.link((specifier) => {
     const exports =
       specifier === "$/env.json"
-        ? { default: { UPLOAD: "/upload" } }
+        ? { default: { UPLOAD: "http://backend/_upload" } }
         : { parseJson: JSON.parse };
     return new SyntheticModule(
       Object.keys(exports),

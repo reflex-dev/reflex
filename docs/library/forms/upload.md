@@ -81,7 +81,7 @@ Reflex provides two key functions for handling uploaded files:
 - **URL Format**: `/_upload/filename`
 - **Type**: Returns a frontend `Var` (a JavaScript expression), not a Python `str`
 
-Use it in component code and event triggers. An event handler may also return a frontend event built on it, such as `rx.download(url=rx.get_upload_url(filename))`: the backend resolves the URL against [`router.session.backend_url`](/docs/utility-methods/router-attributes/), the backend URL the browser connected to, or against the configured `api_url` when the browser reported none. Only file paths that are plain strings resolve this way; a path from a state var does not.
+Use it in component code and event triggers. An event handler, an upload handler included, may also return `rx.download` or `rx.redirect` with a URL built on it, such as `rx.download(url=rx.get_upload_url(filename))`: the backend resolves the URL against [`router.session.backend_url`](/docs/utility-methods/router-attributes/), the backend URL the browser connected to, or against the configured `api_url` when the browser reported none. Only file paths that are plain strings resolve this way; a path from a state var does not.
 
 `rx.get_upload_url` is not a Python `str`, so it does not belong in state vars or computed vars. If you need the upload URL as a plain string on the backend, join `self.router.session.backend_url`, `"_upload/"` and the filename; `backend_url` is empty when the browser reported none, so fall back to `Endpoint.UPLOAD.get_url()` (from `reflex.constants`).
 

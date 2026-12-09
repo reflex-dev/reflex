@@ -6,6 +6,7 @@ import inspect
 import json
 import os
 import re
+import urllib.parse
 from collections.abc import Callable
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
@@ -622,6 +623,46 @@ def sanitize_client_log_value(value: Any, max_length: int = 500) -> str:
         suffix = "... (truncated)"
         text = text[: max_length - len(suffix)] + suffix
     return text
+
+
+# Longest backend url a browser may report.
+MAX_BACKEND_URL_LENGTH = 2048
+
+
+def reported_backend_url(value: object) -> str:
+    """Keep a backend url the browser reported only if it is shaped like one.
+
+    The browser reports ``URL.href``: absolute, ASCII and free of whitespace. A
+    raw client can report anything, but only for its own connection or upload,
+    so the shape is all there is to check.
+
+    Args:
+        value: The backend url the browser reported.
+
+    Returns:
+        The url, or "" when it is not an absolute http(s) url without
+        credentials of at most ``MAX_BACKEND_URL_LENGTH`` characters.
+    """
+    if (
+        not isinstance(value, str)
+        or len(value) > MAX_BACKEND_URL_LENGTH
+        or not value.isascii()
+        or not value.isprintable()
+        or " " in value
+    ):
+        return ""
+    try:
+        parts = urllib.parse.urlsplit(value)
+        parts.port  # noqa: B018 - raises for a port out of range.
+    except ValueError:
+        return ""
+    if (
+        parts.scheme not in ("http", "https")
+        or not parts.hostname
+        or "@" in parts.netloc
+    ):
+        return ""
+    return value
 
 
 def format_state_name(state_name: str) -> str:

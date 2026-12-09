@@ -17,6 +17,7 @@ from reflex_base.vars.base import Var, VarData
 from reflex_base.vars.sequence import (
     ArrayVar,
     BackendEndpointVar,
+    BackendUrlVar,
     LiteralStringVar,
     StringVar,
 )
@@ -289,17 +290,23 @@ def test_backend_endpoint_var_resolves_against_reported_backend_url(
     assert var._decode() == endpoint.get_url()
 
 
-def test_concat_decodes_backend_strings_and_keeps_frontend_source():
-    """A concatenation decodes to its string only if every part is known."""
+def test_backend_url_var_resolves_only_backend_strings():
+    """A url argument resolves only if every part of it is known on the backend."""
     upload = BackendEndpointVar.create(Endpoint.UPLOAD)
     name = Var(_js_expr="name").to(str)
+    url = BackendUrlVar.create((upload + "/a").to(str) + ("/b" + upload))
+    with_name = BackendUrlVar.create(upload + "/" + name)
+    # It compiles to the var it wraps.
+    assert (
+        str(url)
+        == '((getBackendURL(env.UPLOAD)+"/a")+("/b"+getBackendURL(env.UPLOAD)))'
+    )
+    assert url._get_all_var_data() == upload._get_all_var_data()
     with _event_context({RouteVar.BACKEND_URL: "https://app.example.com/"}):
-        assert (upload + "/a" + ("/b" + upload))._decode() == (
+        assert url._decode() == (
             "https://app.example.com/_upload/a/bhttps://app.example.com/_upload"
         )
-        assert (upload + "/" + name)._decode() == (
-            '((getBackendURL(env.UPLOAD)+"/")+name)'
-        )
-        assert ((upload + "/" + name) + "?v=2")._decode() == (
-            '(((getBackendURL(env.UPLOAD)+"/")+name)+"?v=2")'
-        )
+        assert with_name._decode() == '((getBackendURL(env.UPLOAD)+"/")+name)'
+        # Outside a url argument, a var keeps decoding to its frontend source.
+        assert (upload + "/a")._decode() == '(getBackendURL(env.UPLOAD)+"/a")'
+    assert BackendUrlVar.create(Var.create("/a.txt"))._decode() == "/a.txt"

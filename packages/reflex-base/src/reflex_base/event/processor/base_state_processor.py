@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, get_args
 from reflex.utils import types
 from reflex_base import otel
 from reflex_base.config import get_config
-from reflex_base.constants import CompileVars
+from reflex_base.constants import CompileVars, RouteVar
 from reflex_base.event import (
     _UNDECORATED_STATE_METHOD_HINT,
     _UNDECORATED_STATE_METHOD_MARKER,
@@ -942,7 +942,7 @@ class BaseStateEventProcessor(EventProcessor):
         """
         from reflex.state import State
 
-        routeless = not root_state.router_data
+        routeless = RouteVar.PATH not in root_state.router_data
         if routeless and root_state.is_hydrated:
             return
         await process_event(
@@ -980,9 +980,10 @@ class BaseStateEventProcessor(EventProcessor):
         if type(root_state) is not State:
             return
 
-        # A backend-initiated event carries no route, so nothing sets
-        # router_data and every one of them would rehydrate again.
-        if not root_state.router_data:
+        # A backend-initiated event carries no route, nor does an upload's,
+        # which only reports the backend url: without a page to load, every
+        # one of them would rehydrate again.
+        if RouteVar.PATH not in root_state.router_data:
             await self._rehydrate_snapshot(root_state)
             return
 
@@ -1103,8 +1104,9 @@ class BaseStateEventProcessor(EventProcessor):
                 otel.record_state_acquired(acquire_start, event)
             previous_router_data = state.router_data
             # Compatibility hack rehydrate the state before processing this event.
-            needs_to_rehydrate = bool(
-                not previous_router_data and event.name not in _hydrate_event_names()
+            needs_to_rehydrate = (
+                RouteVar.PATH not in previous_router_data
+                and event.name not in _hydrate_event_names()
             )
 
             # re-assign only when the value is set and different

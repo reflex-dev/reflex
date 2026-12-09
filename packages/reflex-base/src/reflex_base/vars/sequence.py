@@ -11,7 +11,16 @@ import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast, get_args, overload
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    ClassVar,
+    Literal,
+    TypeVar,
+    cast,
+    get_args,
+    overload,
+)
 
 from typing_extensions import TypeVar as TypingExtensionsTypeVar
 
@@ -1803,17 +1812,6 @@ class ConcatVarOperation(CachedVarOperation, StringVar[str]):
             _var_value=tuple(map(LiteralVar.create, value)),
         )
 
-    def _decode(self) -> Any:
-        """Decode the concatenation to the string it builds on the backend.
-
-        Returns:
-            The string, when every part is a literal or a backend endpoint
-            url; otherwise the frontend source, as for any other var.
-        """
-        if (value := _backend_string(self)) is not None:
-            return value
-        return Var._decode(self)
-
 
 @dataclasses.dataclass(
     eq=False,
@@ -1825,8 +1823,9 @@ class BackendEndpointVar(StringVar[str]):
 
     The frontend computes it with ``getBackendURL``, which swaps a loopback
     ``api_url`` host for the page's own. The backend resolves it against the
-    backend url the page reported at connect, so a frontend event a handler
-    returns carries the url the browser would have computed.
+    backend url the page reported, so a url argument of a frontend event a
+    handler returns (see ``BackendUrlVar``) carries the url the browser would
+    have computed.
     """
 
     _endpoint: constants.Endpoint = dataclasses.field(default=constants.Endpoint.PING)
@@ -1876,6 +1875,34 @@ class BackendEndpointVar(StringVar[str]):
             # The reported url is http(s); the event endpoint is a websocket.
             return "ws" + url.removeprefix("http")
         return url
+
+
+@dataclasses.dataclass(
+    eq=False,
+    frozen=True,
+    slots=True,
+)
+class BackendUrlVar(ToOperation, StringVar[str]):
+    """A url argument of a frontend event, resolved by the backend when it can be.
+
+    It compiles to the url it wraps. Decoded for an event a handler returns,
+    a url built from string literals and ``BackendEndpointVar`` becomes the
+    absolute url; any other url decodes as the var it wraps.
+    """
+
+    _original: Var = dataclasses.field(default=Var(_js_expr="null", _var_type=None))
+
+    _default_var_type: ClassVar[GenericType] = str
+
+    def _decode(self) -> Any:
+        """Decode the url for an event a backend handler returns.
+
+        Returns:
+            The resolved url, or the wrapped var's decoded value.
+        """
+        if (value := _backend_string(self._original)) is not None:
+            return value
+        return self._original._decode()
 
 
 def _backend_string(var: Var) -> str | None:

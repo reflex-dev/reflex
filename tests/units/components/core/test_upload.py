@@ -325,6 +325,25 @@ def test_upload_url_from_backend_handler_without_backend_url(
     ]
 
 
+def test_upload_url_in_a_script_stays_frontend_source():
+    """A script argument is code, so its upload url is left for the browser."""
+    with EventContext(
+        token="",
+        session_token=SessionToken.SYSTEM,
+        state_manager=Mock(),
+        enqueue_impl=AsyncMock(),
+        router_data={constants.RouteVar.BACKEND_URL: "https://app.example.com/"},
+    ):
+        events = Event.from_event_type([
+            rx.call_script(get_upload_url("a.txt")),
+            rx.call_function(get_upload_url("a.txt")),
+        ])
+    assert [event.payload for event in events] == [
+        {"javascript_code": '(getBackendURL(env.UPLOAD)+"/a.txt")', "callback": None},
+        {"function": '(getBackendURL(env.UPLOAD)+"/a.txt")', "callback": None},
+    ]
+
+
 def test_upload_url_of_a_frontend_var_stays_frontend_source():
     """An upload url built on a frontend-only var cannot resolve on the backend."""
     events = Event.from_event_type(

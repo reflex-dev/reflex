@@ -81,6 +81,7 @@ from reflex_base.vars.function import (
 )
 from reflex_base.vars.number import ternary_operation
 from reflex_base.vars.object import ObjectVar
+from reflex_base.vars.sequence import BackendUrlVar
 
 logger = logging.getLogger(__name__)
 
@@ -1860,7 +1861,8 @@ def redirect(
     return server_side(
         "_redirect",
         inspect.signature(redirect),
-        path=path,
+        # A handler's path built on rx.get_upload_url resolves on the backend.
+        path=BackendUrlVar.create(path) if isinstance(path, Var) else path,
         external=is_external,
         popup=popup,
         replace=replace,
@@ -2191,6 +2193,9 @@ def download(
             msg = f"Invalid data type {type(data)} for download. Use `str` or `bytes`."
             raise ValueError(msg)
 
+    if data is None and isinstance(url, Var):
+        # A handler's url built on rx.get_upload_url resolves on the backend.
+        url = BackendUrlVar.create(url)
     return server_side(
         "_download",
         inspect.signature(download),

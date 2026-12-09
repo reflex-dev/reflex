@@ -1863,14 +1863,6 @@ class ToOperation:
             self._var_data,
         )
 
-    def _decode(self) -> Any:
-        """Decode the original var: a conversion keeps its expression.
-
-        Returns:
-            The original var's decoded value.
-        """
-        return self._original._decode()
-
     @classmethod
     def create(
         cls,

@@ -2276,6 +2276,83 @@ async def test_upload_empty_chunk_request_dispatches_alias_handler(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "handler",
+    [
+        f"{FileUploadState.get_full_name()}.upload_alias_handler",
+        f"{ChunkUploadState.get_full_name()}.chunk_handle_upload_alias",
+    ],
+)
+@pytest.mark.parametrize(
+    ("reported", "router_data"),
+    [
+        (
+            "https://app.example.com/api/",
+            {constants.RouteVar.BACKEND_URL: "https://app.example.com/api/"},
+        ),
+        (None, {}),
+        ("javascript:alert(1)//", {}),
+        ("https://user:pw@app.example.com/", {}),
+    ],
+)
+async def test_upload_records_reported_backend_url(
+    token: str,
+    mocker: MockerFixture,
+    attached_mock_base_state_event_processor: BaseStateEventProcessor,
+    mock_root_event_context: EventContext,
+    handler: str,
+    reported: str | None,
+    router_data: dict[str, str],
+):
+    """An upload handler sees the backend url its request was sent to.
+
+    Uploads bypass the websocket, so the browser reports the url in a header,
+    kept only when it is shaped like the one a connect reports.
+
+    Args:
+        token: A token.
+        mocker: pytest mocker object.
+        attached_mock_base_state_event_processor: The event processor.
+        mock_root_event_context: The root event context, for the state manager.
+        handler: The buffered or streaming upload handler.
+        reported: The reflex-backend-url header, None for none.
+        router_data: The router data the upload event carries.
+    """
+    app = Mock(event_processor=attached_mock_base_state_event_processor)
+    enqueue = mocker.spy(attached_mock_base_state_event_processor, "enqueue")
+    boundary = "upload-backend-url-boundary"
+    request = _make_chunk_upload_request(
+        token,
+        handler,
+        _build_chunk_upload_multipart_body(boundary, []),
+        content_type=f"multipart/form-data; boundary={boundary}",
+    )
+    if reported is not None:
+        request.headers = Headers({**request.headers, "reflex-backend-url": reported})
+
+    async def form():  # noqa: RUF029
+        return FormData()
+
+    request.form = form
+
+    response = await upload(app)(request)
+    assert isinstance(response, StreamingResponse)
+    async for _ in response.body_iterator:
+        pass
+    await attached_mock_base_state_event_processor.join()
+
+    _, event = enqueue.call_args[0]
+    assert event.router_data == router_data
+
+    if environment.REFLEX_OPLOCK_ENABLED.get():
+        await mock_root_event_context.state_manager.close()
+    state = await mock_root_event_context.state_manager.get_state(
+        BaseStateToken(ident=token, cls=State)
+    )
+    assert state.router.session.backend_url == (reported if router_data else "")
+
+
+@pytest.mark.asyncio
 async def test_upload_chunk_invalid_offset_returns_400(
     token: str,
     mocker: MockerFixture,

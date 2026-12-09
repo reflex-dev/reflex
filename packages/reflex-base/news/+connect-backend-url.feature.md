@@ -1,1 +1,1 @@
-The frontend reports the backend root URL it resolved in the websocket connect packet, under the new `CompileVars.CONNECT_AUTH_BACKEND_URL` key, so the backend can expose it as `router.session.backend_url`.
+The frontend reports the backend root URL it resolved in the websocket connect packet, under the new `CompileVars.CONNECT_AUTH_BACKEND_URL` key, and in a `Reflex-Backend-Url` header on uploads, so the backend can expose it as `router.session.backend_url`.

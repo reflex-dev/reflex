@@ -1902,11 +1902,17 @@ async def test_rehydrate_resolves_dynamic_route_args_of_the_incoming_event(
         assert (await root.get_state(DynamicLoadState)).seen == ["/item/abc|abc"]
 
 
+@pytest.mark.parametrize(
+    "router_data",
+    [{}, {RouteVar.BACKEND_URL: "https://app.example.com/"}],
+    ids=["backend-initiated", "upload"],
+)
 async def test_event_without_router_data_hydrates_once_without_loaders(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
     emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
     token: str,
+    router_data: dict[str, str],
 ):
     """A backend-initiated event hydrates an expired state, but only once.
 
@@ -1914,13 +1920,15 @@ async def test_event_without_router_data_hydrates_once_without_loaders(
     route, whose loaders (the 404 ones) chained events that carried no
     ``router_data`` either and rehydrated again, fanning out until the queue
     was shut down. Nothing sets ``router_data`` on this path, so the rehydrate
-    also has to stop repeating itself.
+    also has to stop repeating itself. An upload's event carries the backend
+    url but no page either, so it is just as routeless.
 
     Args:
         wired_app: The App wired to the processor's state manager.
         real_base_state_processor: The unmocked BaseStateEventProcessor.
         emitted_deltas: List to capture emitted deltas.
         token: The client token.
+        router_data: The event's router data, without a page.
     """
 
     class BackendPushState(State):
@@ -1949,7 +1957,10 @@ async def test_event_without_router_data_hydrates_once_without_loaders(
         # join, not the event's future: pre-fix the fan-out outruns wait_all.
         for _ in range(2):
             await processor.enqueue(
-                token, Event.from_event_type(BackendPushState.ping())[0]
+                token,
+                Event.from_event_type(BackendPushState.ping(), router_data=router_data)[
+                    0
+                ],
             )
             await processor.join(1)
 
@@ -1967,20 +1978,28 @@ async def test_event_without_router_data_hydrates_once_without_loaders(
     assert len(hydrate_deltas) == 1, "the second event hydrated the state again"
 
 
+@pytest.mark.parametrize(
+    "router_data",
+    [{}, {RouteVar.BACKEND_URL: "https://app.example.com/"}],
+    ids=["backend-initiated", "upload"],
+)
 async def test_routed_event_after_a_routeless_rehydrate_loads_its_page(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
     token: str,
+    router_data: dict[str, str],
 ):
     """Hydrating without a route does not consume the page's on_load.
 
-    A backend-initiated event leaves the state hydrated but still routeless,
-    so the first event that does carry a route still owes it its loaders.
+    A backend-initiated event, or an upload's, leaves the state hydrated but
+    still routeless, so the first event that does carry a route still owes it
+    its loaders.
 
     Args:
         wired_app: The App wired to the processor's state manager.
         real_base_state_processor: The unmocked BaseStateEventProcessor.
         token: The client token.
+        router_data: The first event's router data, without a page.
     """
 
     class MixedOriginState(State):
@@ -2006,7 +2025,11 @@ async def test_routed_event_after_a_routeless_rehydrate_loads_its_page(
     )
 
     async with real_base_state_processor as processor:
-        await _send(processor, token, Event.from_event_type(MixedOriginState.ping())[0])
+        await _send(
+            processor,
+            token,
+            Event.from_event_type(MixedOriginState.ping(), router_data=router_data)[0],
+        )
         await _send(
             processor, token, _client_event(MixedOriginState.ping(), _view("/page-b"))
         )
