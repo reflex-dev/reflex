@@ -2156,10 +2156,11 @@ async def test_event_without_a_client_to_ask_rehydrates_a_new_state_at_once(
 
     wired_app.add_page(lambda: rx.text("index"), route="/")
     if from_client:
+        real_base_state_processor._connected_clients.add(token)
         root_ctx = real_base_state_processor._root_context
         assert root_ctx is not None
-        real_base_state_processor._root_context = dataclasses.replace(
-            root_ctx, emit_event_impl=None
+        real_base_state_processor._set_root_context(
+            dataclasses.replace(root_ctx, emit_event_impl=None)
         )
 
     async with real_base_state_processor as processor:
@@ -2419,8 +2420,8 @@ async def test_disconnect_while_asking_for_the_hydrate_runs_the_event_once(
         await emit_event_impl(client_token, *events)
         processor._on_disconnect(client_token)
 
-    processor._root_context = dataclasses.replace(
-        root_ctx, emit_event_impl=disconnecting_emit_event
+    processor._set_root_context(
+        dataclasses.replace(root_ctx, emit_event_impl=disconnecting_emit_event)
     )
     handler = GatedState.bump_in_background if background else GatedState.bump
 
