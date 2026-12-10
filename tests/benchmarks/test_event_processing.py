@@ -72,7 +72,7 @@ def event_processing_harness():
             emit_delta_impl=emit_delta_impl,
             emit_event_impl=emit_event_impl,
         )
-        processor._root_context = root_context
+        processor._set_root_context(root_context)
 
         handler_name = format_event_handler(BenchmarkState.event_handlers["increment"])
         event = Event(
@@ -315,12 +315,14 @@ async def _processing_pipeline(emit_delta_impl: EmitDeltaProtocol):
     # There is no frontend to receive the initial full-state push.
     with mock.patch.object(processor, "_rehydrate", new=mock.AsyncMock()):
         state_manager = StateManagerMemory()
-        processor._root_context = EventContext(
-            token="",
-            state_manager=state_manager,
-            enqueue_impl=processor.enqueue_many,
-            emit_delta_impl=emit_delta_impl,
-            emit_event_impl=emit_event_impl,
+        processor._set_root_context(
+            EventContext(
+                token="",
+                state_manager=state_manager,
+                enqueue_impl=processor.enqueue_many,
+                emit_delta_impl=emit_delta_impl,
+                emit_event_impl=emit_event_impl,
+            )
         )
         try:
             yield processor
@@ -599,12 +601,16 @@ def on_event_harness():
     done = loop.create_future()
     done.set_result(None)
     app = App()
-    app._event_processor = mock.Mock(enqueue=mock.AsyncMock(return_value=done))
+    app._event_processor = mock.Mock(
+        enqueue=mock.AsyncMock(return_value=done),
+        _root_context=EventContext(
+            token="", state_manager=app.state_manager, enqueue_impl=mock.AsyncMock()
+        ),
+    )
     namespace = EventNamespace("/event", app)
 
     sid = "benchmark-sid"
     environ = {
-        "QUERY_STRING": "token=benchmark-token",
         "asgi.scope": {
             "headers": [
                 (b"host", b"localhost:3000"),
@@ -639,7 +645,9 @@ def on_event_harness():
                 },
             )
 
-    loop.run_until_complete(namespace.on_connect(sid, environ))
+    loop.run_until_complete(
+        namespace.on_connect(sid, environ, {"token": "benchmark-token"})
+    )
     yield run_events, loop
     loop.close()
 

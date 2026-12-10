@@ -57,6 +57,10 @@ _OPTIONAL_SERIALIZER_MODULES: dict[str, tuple[str, ...]] = {}
 SERIALIZED_FUNCTION = TypeVar("SERIALIZED_FUNCTION", bound=Serializer)
 _REGISTRY_VALUE = TypeVar("_REGISTRY_VALUE")
 
+# Lookups are cached per type. The bound is far above the types an app serializes,
+# and stops classes made at runtime from accumulating.
+_TYPE_CACHE_SIZE = 4096
+
 
 deserializers = {
     int: int,
@@ -236,7 +240,7 @@ def serializer(
     return wrapper
 
 
-@functools.lru_cache
+@functools.lru_cache(maxsize=_TYPE_CACHE_SIZE)
 def _dataclass_serializer(type_: type) -> Serializer | None:
     """Get the fallback serializer of a dataclass type.
 
@@ -293,7 +297,8 @@ def serialize(
     # If there is no serializer, dataclasses serialize to their fields.
     if serializer is None:
         if (serializer := _dataclass_serializer(type_)) is not None:
-            return serializer(value)
+            serialized = serializer(value)
+            return (serialized, dict) if get_type else serialized
 
         if get_type:
             return None, None
@@ -384,7 +389,7 @@ def _find_serializer(
     return best
 
 
-@functools.lru_cache
+@functools.lru_cache(maxsize=_TYPE_CACHE_SIZE)
 def get_serializer(type_: type) -> Serializer | None:
     """Get the serializer for the type.
 
@@ -407,7 +412,7 @@ def get_serializer(type_: type) -> Serializer | None:
     return serializer_fn
 
 
-@functools.lru_cache
+@functools.lru_cache(maxsize=_TYPE_CACHE_SIZE)
 def get_serializer_type(type_: type) -> type | None:
     """Get the converted type for the type after serializing.
 

@@ -1,0 +1,1 @@
+A computed var, sync or async, that reads another computed var declared with `initial_value` now sees that initial value while the initial state is compiled, instead of running the other var's getter, so `reflex export` and `reflex run` no longer fail when that getter needs a database or a request.
