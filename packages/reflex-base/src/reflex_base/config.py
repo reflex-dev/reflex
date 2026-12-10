@@ -40,6 +40,8 @@ from reflex_base.utils.types import _isinstance
 
 logger = logging.getLogger(__name__)
 
+_REFLEX_TOML_KEY = "reflex"
+
 # The config is built several times in one run; warn about each setting once.
 _warned_react_compiler = False
 _warned_auto_memoize = False
@@ -1189,9 +1191,9 @@ def _pyproject_settings(project_root: Path) -> dict[str, Any] | None:
     except tomllib.TOMLDecodeError as err:
         msg = f"Invalid {path}: {err}"
         raise ConfigError(msg) from err
-    if not isinstance(tool, dict) or "reflex" not in tool:
+    if not isinstance(tool, dict) or _REFLEX_TOML_KEY not in tool:
         return None
-    if not isinstance(settings := tool["reflex"], dict):
+    if not isinstance(settings := tool[_REFLEX_TOML_KEY], dict):
         msg = "[tool.reflex] must be a table in pyproject.toml."
         raise ConfigError(msg)
     return settings
