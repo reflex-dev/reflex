@@ -3,6 +3,7 @@
 import asyncio
 import dataclasses
 import hashlib
+import operator
 import pickle
 import uuid
 from collections.abc import Awaitable, Callable
@@ -66,8 +67,14 @@ def redis_manager(mock_redis):
         return RedisTokenManager(mock_redis)
 
 
-def _mock_app(token_manager) -> tuple[Mock, list[str]]:
+def _mock_app(
+    token_manager, links: dict[str, dict[str, str]] | None = None
+) -> tuple[Mock, list[str]]:
     """Create a mock app recording the tokens passed to modify_state.
+
+    Args:
+        token_manager: The token manager of the app's event namespace.
+        links: The links of each client's root state, by client token.
 
     Returns:
         The mock app and the list collecting modified token idents.
@@ -78,7 +85,7 @@ def _mock_app(token_manager) -> tuple[Mock, list[str]]:
     async def modify_state(token, previous_dirty_vars=None, *, session_token):
         assert session_token is SessionToken.SYSTEM
         modified_tokens.append(token.ident)
-        yield Mock()
+        yield Mock(_reflex_internal_links=(links or {}).get(token.ident, {}))
 
     app = Mock()
     app.modify_state = modify_state
@@ -90,7 +97,7 @@ def _mock_app(token_manager) -> tuple[Mock, list[str]]:
 async def _run_update_other_tokens(
     app,
     affected_tokens: set[str],
-    events_by_token: dict[str, list[Event]] | None = None,
+    events_by_token: dict[str, list[tuple[str, list[Event]]]] | None = None,
 ) -> None:
     """Run _do_update_other_tokens against a mock app and await its tasks."""
     with patch("reflex_base.registry.RegistrationContext.get") as mock_get:
@@ -140,27 +147,44 @@ async def test_update_other_tokens_redis_cross_instance(redis_manager, mock_redi
 
 
 async def test_update_other_tokens_sends_events_after_the_update():
-    """A connected client gets its events after the update of its state."""
+    """A connected client gets the events of the link tokens it still links to.
+
+    They go out after the update of its state. A client that linked its state
+    to another token since gets none of the old token's events, and a
+    disconnected client none at all.
+    """
     manager = LocalTokenManager()
-    manager.token_to_socket["connected"] = SocketRecord(
-        instance_id=manager.instance_id, sid="sid1"
+    for sid, token in enumerate(("stays", "left")):
+        manager.token_to_socket[token] = SocketRecord(
+            instance_id=manager.instance_id, sid=f"sid{sid}"
+        )
+    app, modified_tokens = _mock_app(
+        manager,
+        links={"stays": {"room_state": "room"}, "left": {"room_state": "lobby"}},
     )
-    app, modified_tokens = _mock_app(manager)
-    sent: list[tuple[str, list[str], StateUpdate]] = []
+    sent: list[tuple[str, bool, StateUpdate]] = []
 
     async def emit_update(update: StateUpdate, token: str) -> None:  # noqa: RUF029
-        sent.append((token, list(modified_tokens), update))
+        sent.append((token, token in modified_tokens, update))
 
     app.event_namespace.emit_update = emit_update
-    events = [Event(name="_call_function", payload={"function": "f"})]
+    room_events = [Event(name="_call_function", payload={"function": "room"})]
+    lobby_events = [Event(name="_call_function", payload={"function": "lobby"})]
 
     await _run_update_other_tokens(
         app,
-        {"connected", "disconnected"},
-        events_by_token={"connected": events, "disconnected": events},
+        {"stays", "left", "gone"},
+        events_by_token={
+            "stays": [("room", room_events)],
+            "left": [("room", room_events), ("lobby", lobby_events)],
+            "gone": [("room", room_events)],
+        },
     )
 
-    assert sent == [("connected", ["connected"], StateUpdate(events=events))]
+    assert sorted(sent, key=operator.itemgetter(0)) == [
+        ("left", True, StateUpdate(events=lobby_events)),
+        ("stays", True, StateUpdate(events=room_events)),
+    ]
 
 
 async def test_no_fan_out_without_linked_clients():
@@ -538,14 +562,17 @@ async def test_taking_a_lock_records_no_fetched_state(
         EventContext.reset(context_token)
 
 
-def _fan_out_events(fan_out: Mock) -> tuple[set[str], dict[str, list[Event]]]:
+def _fan_out_events(
+    fan_out: Mock,
+) -> tuple[set[str], dict[str, list[tuple[str, list[Event]]]]]:
     """Get the tokens and the events of the last fan-out.
 
     Args:
         fan_out: The mock standing in for _do_update_other_tokens.
 
     Returns:
-        The tokens to update, and the events to send to each of them.
+        The tokens to update, and the events to send to each of them with
+        the link token whose state sent them.
     """
     kwargs = fan_out.call_args.kwargs
     return kwargs["affected_tokens"], kwargs["events_by_token"]
@@ -622,7 +649,7 @@ async def test_send_to_linked_clients(
         assert fan_out.call_count == 1
         assert _fan_out_events(fan_out) == (
             {bob},
-            {bob: Event.from_event_type(rx.console_log("hi"))},
+            {bob: [(room, Event.from_event_type(rx.console_log("hi")))]},
         )
 
         fan_out.reset_mock()
@@ -632,9 +659,9 @@ async def test_send_to_linked_clients(
             (await shared_root.get_state(Room))._send_to_linked_clients(
                 rx.console_log("all")
             )
-        events = Event.from_event_type(rx.console_log("all"))
+        sent = [(room, Event.from_event_type(rx.console_log("all")))]
         assert fan_out.call_count == 1
-        assert _fan_out_events(fan_out) == ({alice, bob}, {alice: events, bob: events})
+        assert _fan_out_events(fan_out) == ({alice, bob}, {alice: sent, bob: sent})
 
     async with state_manager.modify_state(
         BaseStateToken(ident=alice, cls=Room)

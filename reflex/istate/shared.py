@@ -76,7 +76,7 @@ def _do_update_other_tokens(
     affected_tokens: set[str],
     previous_dirty_vars: dict[str, set[str]],
     state_type: type[BaseState],
-    events_by_token: Mapping[str, list[Event]] | None = None,
+    events_by_token: Mapping[str, list[tuple[str, list[Event]]]] | None = None,
 ) -> list[asyncio.Task]:
     """Update other clients after a shared state update.
 
@@ -86,7 +86,8 @@ def _do_update_other_tokens(
         affected_tokens: The tokens to update.
         previous_dirty_vars: The dirty vars to apply to other clients.
         state_type: The type of the shared state.
-        events_by_token: The frontend events to send to a token after its update.
+        events_by_token: The frontend events to send to a token after its update,
+            each with the link token whose state sent them.
 
     Returns:
         The list of asyncio tasks created to perform the updates.
@@ -103,14 +104,24 @@ def _do_update_other_tokens(
         # delta to the owning instance if the socket lives elsewhere.
         if not await token_manager.is_token_connected(token):
             return
+        events: list[Event] = []
         async with app.modify_state(
             BaseStateToken(ident=token, cls=state_type),
             previous_dirty_vars=previous_dirty_vars,
             session_token=SessionToken.SYSTEM,
-        ):
-            pass
+        ) as root_state:
+            if events_by_token and (sent := events_by_token.get(token)):
+                # Checked under the client's lock: a client that left a link
+                # token since the sending event gets none of its events.
+                links = getattr(root_state, "_reflex_internal_links", None) or {}
+                events = [
+                    event
+                    for link_token, link_events in sent
+                    if link_token in links.values()
+                    for event in link_events
+                ]
         # After the delta, so the events see the changes made before them.
-        if events_by_token and (events := events_by_token.get(token)):
+        if events:
             await event_namespace.emit_update(StateUpdate(events=events), token=token)
 
     for affected_token in affected_tokens:
@@ -465,7 +476,7 @@ class SharedStateBaseInternal(State):
         holder._linked_client_events = linked_client_events = []
         current_dirty_vars: dict[str, set[str]] = {}
         affected_tokens: set[str] = set()
-        events_by_token: dict[str, list[Event]] = {}
+        events_by_token: dict[str, list[tuple[str, list[Event]]]] = {}
         try:
             # Entered before any lock is taken, so a failure (or a cancellation
             # while waiting on a later linked token's lock) releases the locks
@@ -530,9 +541,10 @@ class SharedStateBaseInternal(State):
                         affected_tokens, current_dirty_vars
                     )
                 for linked_state, events in linked_client_events:
+                    sent = (linked_state._linked_to, events)
                     for token in linked_state._linked_from:
                         if token != own_token:
-                            events_by_token.setdefault(token, []).extend(events)
+                            events_by_token.setdefault(token, []).append(sent)
                 affected_tokens.update(events_by_token)
         finally:
             # Reset together: none is set without the others, and the held
