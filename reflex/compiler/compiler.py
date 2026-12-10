@@ -1483,7 +1483,6 @@ def compile_app(
             app._compile_page(route, save_page=False)
         if compile_initial_state and app._state is not None:
             utils._compile_initial_state(app._state)
-        app._add_optional_endpoints()
         return False
 
     if constants.Page404.SLUG not in app._unevaluated_pages:
@@ -1521,7 +1520,6 @@ def compile_app(
             utils._compile_initial_state(app._state)
             if derive_libraries and not dry_run:
                 utils._save_bundled_libraries()
-        app._add_optional_endpoints()
         return False
 
     progress = console.progress() if use_rich else console.PoorProgress()
@@ -1578,7 +1576,6 @@ def compile_app(
     app._stateful_pages.update(compile_ctx.stateful_routes)
     if not dry_run:
         app._write_stateful_pages_marker()
-    app._add_optional_endpoints()
     app._validate_var_dependencies()
 
     if config.show_built_with_reflex is None:
