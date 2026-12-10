@@ -298,9 +298,10 @@ async def test_reap_unsubscribes_links_read_before_or_after_grace(
     shared._on_subscriber_disconnected.assert_awaited_once_with("gone")
 
 
-def test_schedule_disconnect_reap_disabled(monkeypatch):
-    """Grace 0 disables scheduling entirely."""
-    monkeypatch.setenv("REFLEX_SHARED_STATE_DISCONNECT_GRACE", "0")
+@pytest.mark.parametrize("grace", ["0", "-1"])
+def test_schedule_disconnect_reap_disabled(monkeypatch, grace: str):
+    """A grace of 0 or less disables scheduling entirely."""
+    monkeypatch.setenv("REFLEX_SHARED_STATE_DISCONNECT_GRACE", grace)
     app, _, _ = _mock_reap_app(LocalTokenManager())
 
     assert schedule_disconnect_reap(app, "gone") is None

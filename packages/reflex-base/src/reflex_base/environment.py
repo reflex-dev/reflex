@@ -875,7 +875,8 @@ class EnvironmentVariables:
     REFLEX_HTTP_CLIENT_BIND_ADDRESS: EnvVar[str | None] = env_var(None)
 
     # Seconds a disconnected client may reconnect before it is unsubscribed
-    # from the shared states it was linked to. 0 disables the unsubscription.
+    # from the shared states it was linked to. 0 or less disables the
+    # unsubscription.
     REFLEX_SHARED_STATE_DISCONNECT_GRACE: EnvVar[int] = env_var(30)
 
     # Maximum size of the message in the websocket server in bytes.
