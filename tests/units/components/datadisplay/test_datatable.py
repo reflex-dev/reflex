@@ -255,4 +255,6 @@ def test_columns_are_mapped_once():
     """
     table = DataTable.create(data=[{"Route": "1"}], columns=["Route"])
     table._render()
-    assert table.render()["props"][0].count(".map(") == 1
+    assert _name_map_arg(table.render()["props"][0]) == "columns:" + _with_column_ids(
+        '["Route"]'
+    )
