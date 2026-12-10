@@ -314,6 +314,18 @@ whose pin is somebody's deliberate choice. A `*.dev` floor on an outside
 dependency still holds the package back — that pin is unpublishable whoever
 owns it.
 
+### Internal packages' floors
+
+An [internal package](#internal-packages) is never materialized, so it has no
+release commit to carry a lifted floor. Its publish lifts the same floors in
+the checkout being built instead (`lift-internal-pins`, right after
+`pin-lockstep`), to the earliest published *final*: the published metadata gets
+the lifted floor, and the repository keeps the `.dev0` one. A floor nothing
+published satisfies holds the package back from its auto-release, with a notice
+in the run, and the first push that touches it once the depended-on package is
+out releases it; dispatching it by hand fails instead. A custom-built internal
+package builds from a checkout of its own, which the lift does not reach.
+
 ## Adding towncrier
 
 `init` writes this for you if `[tool.towncrier]` is absent. If you configure it
@@ -722,7 +734,8 @@ Packages listed in `internal-packages` skip the changelog entirely: every push
 to `main` that touches them patch-bumps the newest tag and publishes (still
 behind the `pypi` approval) — merge access to those paths is release access, so
 weigh it against [Ways to weaken it](#ways-to-weaken-it). They need no `news/` directory and are excluded
-from the fragment check. Adding or removing one changes
+from the fragment check. A `*.dev` floor in one waits for the depended-on
+release, see [Internal packages' floors](#internal-packages-floors). Adding or removing one changes
 `auto_release_internal.yml`, so re-run `reflex-release sync`.
 
 ## Custom builds
@@ -976,6 +989,7 @@ a flag for running the same command by hand.
 | `detect` | List packages whose newest changelog version has no tag. |
 | `prepare-publish` | Validate a package/version and emit build metadata. |
 | `pin-lockstep` | Pin lockstep siblings exactly before building. |
+| `lift-internal-pins` | Lift an internal package's unpublished dependency floors before building. |
 | `verify-dist` | Check the built artifacts are this package at the target version. |
 | `check-dev-pins` | Reject `*.dev` dependency pins in published metadata. |
 | `extract-notes` | Write a version's changelog section for the release body. |
@@ -983,7 +997,7 @@ a flag for running the same command by hand.
 | `post-release` | Dispatch the configured post-release workflow for a tag. |
 | `check-headings` | Reject hand-written changelog version headings (PR CI). |
 | `changelog-check` | Require news fragments for changed packages (PR CI). |
-| `detect-internal` | List internal packages touched by a push. |
+| `detect-internal` | List internal packages touched by a push, holding back those whose floors nothing published satisfies. |
 
 ## Adopting it in a repository that already has releases
 

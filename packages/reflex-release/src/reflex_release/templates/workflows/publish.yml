@@ -140,11 +140,21 @@ jobs:
         shell: bash
         run: @@CLI@@ pin-lockstep
 
+      # An internal package has no release commit to carry the floors a
+      # materialized release lifts, so they are lifted here, in the checkout
+      # being built. A no-op for every other package.
+      - name: Lift an internal package's unpublished dependency floors
+        env:
+          PACKAGE: ${{ inputs.package }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        shell: bash
+        run: @@CLI@@ lift-internal-pins
+
       # A *.dev dependency pin references an unpublished version, so it must
       # never reach released package metadata. Scoped to the package being
       # published so a dependency can still be released while dependents
-      # temporarily dev-pin it. It runs after the lockstep pin, which is what
-      # turns a sibling's dev pin into the exact version being released.
+      # temporarily dev-pin it. It runs after the lockstep pin and the internal
+      # lift, which turn a sibling's dev pin into a published version.
       - name: Reject development-release dependency pins
         env:
           PACKAGE: ${{ inputs.package }}

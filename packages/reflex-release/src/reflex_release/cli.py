@@ -130,6 +130,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--version", default=_env("VERSION"), help="Version being released."
     )
 
+    lift = sub.add_parser(
+        "lift-internal-pins",
+        help="Lift an internal package's unshippable dependency floors before its build.",
+    )
+    lift.add_argument("--package", default=_env("PACKAGE"), help="Package being built.")
+    lift.add_argument(
+        "--version", default=_env("VERSION"), help="Version being released."
+    )
+
     verify = sub.add_parser(
         "verify-dist",
         help="Check every built artifact is this package at the target version.",
@@ -331,6 +340,8 @@ def dispatch(args: argparse.Namespace, config: Config) -> None:
             )
         case "pin-lockstep":
             commands.cmd_pin_lockstep(config, args.package, args.version)
+        case "lift-internal-pins":
+            commands.cmd_lift_internal_pins(config, args.package, args.version)
         case "verify-dist":
             commands.cmd_verify_dist(config, args.package, args.version, args.dist_dir)
         case "extract-notes":

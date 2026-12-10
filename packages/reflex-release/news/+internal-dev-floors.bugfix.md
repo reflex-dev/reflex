@@ -1,0 +1,1 @@
+An internal package no longer fails to publish over a `*.dev` dependency floor: its publish lifts the floor to the earliest published final, and an auto-release whose floor nothing published satisfies yet is held back with a notice until it does. Re-run `reflex-release sync` to add the new `publish.yml` step.

@@ -966,6 +966,113 @@ def test_detect_internal_rejects_a_non_internal_package(
         commands.cmd_detect_internal(config, "HEAD~1", "HEAD", "widget-core")
 
 
+UNSATISFIED_FLOOR = (
+    "mypkg: 'widget-core >= 0.2.0.dev1' — no final release of widget-core "
+    "satisfies it (widget-core has no final releases yet)"
+)
+WAIT_FOR_RELEASE = (
+    "Release the depended-on package(s) first; the next release lifts those pins "
+    "automatically."
+)
+
+
+def internal_dev_floor(repo: Path) -> Config:
+    """Make the root package internal with a floor only an alpha has reached.
+
+    Args:
+        repo: The repository root.
+
+    Returns:
+        The reloaded configuration.
+    """
+    make_internal(repo, "mypkg")
+    git(repo, "tag", "widget-core-v0.2.0a1")
+    return dev_pin(repo, "widget-core >= 0.2.0.dev1")
+
+
+def test_detect_internal_holds_back_a_floor_nothing_published_satisfies(
+    repo: Path,
+    outputs: Outputs,
+    summary: Callable[[], str],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An auto-release waits for the depended-on release instead of failing its build."""
+    reloaded = internal_dev_floor(repo)
+    commit_all(repo)
+    (repo / "src" / "mypkg" / "app.py").write_text("x = 1\n", encoding="utf-8")
+    commit_all(repo)
+
+    commands.cmd_detect_internal(reloaded, "HEAD~1", "HEAD", "")
+
+    assert json.loads(outputs()["packages"]) == []
+    assert capsys.readouterr().out == (
+        f"::notice::held back from this release — {UNSATISFIED_FLOOR}\n"
+    )
+    assert summary() == f"## Held back\n\n- {UNSATISFIED_FLOOR}\n\n{WAIT_FOR_RELEASE}\n"
+
+
+def test_detect_internal_rejects_a_dispatched_floor_nothing_published_satisfies(
+    repo: Path, outputs: Outputs
+) -> None:
+    reloaded = internal_dev_floor(repo)
+    with pytest.raises(ReleaseError) as excinfo:
+        commands.cmd_detect_internal(reloaded, "HEAD~1", "HEAD", "mypkg")
+    assert str(excinfo.value) == (
+        "the selected package(s) declare dependency pins that no published version "
+        f"satisfies:\n  {UNSATISFIED_FLOOR}\n\n{WAIT_FOR_RELEASE}"
+    )
+    assert "packages" not in outputs()
+
+
+def test_internal_release_lifts_a_dev_floor_to_the_earliest_published_final(
+    repo: Path, outputs: Outputs
+) -> None:
+    """The build carries the lifted floor; the alpha and the later final are passed over."""
+    reloaded = internal_dev_floor(repo)
+    git(repo, "tag", "widget-core-v0.2.0")
+    git(repo, "tag", "widget-core-v0.2.1")
+    pyproject = repo / "pyproject.toml"
+    declared = pyproject.read_text(encoding="utf-8")
+
+    commands.cmd_detect_internal(reloaded, "HEAD~1", "HEAD", "mypkg")
+    assert json.loads(outputs()["packages"]) == ["mypkg"]
+    commands.cmd_lift_internal_pins(reloaded, "mypkg", "0.0.1")
+
+    assert pyproject.read_text(encoding="utf-8") == declared.replace(
+        '"widget-core >= 0.2.0.dev1"', '"widget-core >= 0.2.0"'
+    )
+
+
+def test_lift_internal_pins_rejects_a_floor_nothing_published_satisfies(
+    repo: Path,
+) -> None:
+    """A publish dispatched by hand bypasses detect-internal's hold-back."""
+    reloaded = internal_dev_floor(repo)
+    with pytest.raises(ReleaseError) as excinfo:
+        commands.cmd_lift_internal_pins(reloaded, "mypkg", "0.0.1")
+    assert str(excinfo.value) == (
+        "the selected package(s) declare dependency pins that no published version "
+        f"satisfies:\n  {UNSATISFIED_FLOOR}\n\n{WAIT_FOR_RELEASE}"
+    )
+
+
+def test_lift_internal_pins_leaves_a_changelog_package_to_its_release_commit(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Its floors are lifted in review; check-dev-pins catches one that was not."""
+    reloaded = dev_pin(repo, "widget-core >= 0.2.0.dev1")
+    git(repo, "tag", "widget-core-v0.2.0")
+    pyproject = repo / "pyproject.toml"
+    declared = pyproject.read_text(encoding="utf-8")
+
+    commands.cmd_lift_internal_pins(reloaded, "mypkg", "0.1.0")
+
+    assert pyproject.read_text(encoding="utf-8") == declared
+    assert capsys.readouterr().out == (
+        "mypkg has its dependency floors lifted when its release is materialized.\n"
+    )
+
+
 def test_packages_lists_releasable_packages(
     config: Config, capsys: pytest.CaptureFixture
 ) -> None:

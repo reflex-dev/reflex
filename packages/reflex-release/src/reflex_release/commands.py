@@ -12,7 +12,7 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 from urllib.parse import quote
 
 from packaging.version import InvalidVersion, Version
@@ -37,9 +37,11 @@ from .config import POST_RELEASE_INPUTS, POST_RELEASE_WORKFLOW_KEY, Config, is_f
 from .devpins import (
     LOCK_FILE,
     PinUpgrade,
+    apply_pin_upgrades,
     blocker_advice,
     blocking_pins,
     describe_blockers,
+    pin_upgrades,
     upgrade_dev_pins,
 )
 from .discovery import (
@@ -256,20 +258,30 @@ def cmd_detect(config: Config, ref_name: str) -> None:
         fail("lockstep invariant violated; no package was published")
 
 
-def _held_back(
-    blocked: dict[str, list[PinUpgrade]], planned: dict[str, str], explicit: bool
-) -> list[str]:
-    """Report the packages a plan held back over unsatisfiable dependency pins.
-
-    Materialization lifts a ``*.dev`` (and, for a final version, a prerelease)
-    dependency floor to the earliest published version that satisfies it. A
-    floor nothing published satisfies has nowhere to go, so the package is not
-    releasable yet — releasing it would either publish an uninstallable pin or
-    stop at the publish-time gate with the changelog already bumped.
+def _reject_unsatisfiable(blocked: dict[str, list[PinUpgrade]]) -> NoReturn:
+    """Fail over dependency pins that no published version satisfies.
 
     Args:
         blocked: The unsatisfiable pins, by package.
-        planned: What is left of the plan.
+    """
+    listing = "\n".join(f"  {line}" for line in describe_blockers(blocked))
+    fail(
+        "the selected package(s) declare dependency pins that no published "
+        f"version satisfies:\n{listing}\n\n{blocker_advice(blocked)}"
+    )
+
+
+def _held_back(blocked: dict[str, list[PinUpgrade]], explicit: bool) -> list[str]:
+    """Report the packages a selection held back over unsatisfiable dependency pins.
+
+    A release lifts a ``*.dev`` (and, for a final version, a prerelease)
+    dependency floor to the earliest published version that satisfies it. A
+    floor nothing published satisfies has nowhere to go, so the package is not
+    releasable yet — releasing it would either publish an uninstallable pin or
+    stop at the publish-time gate.
+
+    Args:
+        blocked: The unsatisfiable pins, by package.
         explicit: Whether the selection was made by hand. An explicit selection
             that cannot be released is an error; an auto-selected package is
             simply left out of the batch.
@@ -277,20 +289,11 @@ def _held_back(
     Returns:
         The human-readable reasons, for the run summary.
     """
-    reasons = describe_blockers(blocked)
-    listing = "\n".join(f"  {line}" for line in reasons)
     if explicit:
-        fail(
-            "the selected package(s) declare dependency pins that no published "
-            f"version satisfies:\n{listing}\n\n{blocker_advice(blocked)}"
-        )
+        _reject_unsatisfiable(blocked)
+    reasons = describe_blockers(blocked)
     for line in reasons:
         notice(f"held back from this release — {line}")
-    if not planned:
-        fail(
-            "every auto-selected package is held back by a dependency pin that "
-            f"no published version satisfies:\n{listing}"
-        )
     return reasons
 
 
@@ -418,7 +421,13 @@ def cmd_plan(config: Config, action: str, selection: str) -> None:
         config, candidates, allow_prereleases=action not in FINAL_ACTIONS
     )
     planned, held = _plan_versions(config, packages, action, blocked)
-    disqualified = _held_back(blocked, planned, how == "explicit") if held else []
+    disqualified = _held_back(blocked, how == "explicit") if held else []
+    if held and not planned:
+        listing = "\n".join(f"  {line}" for line in disqualified)
+        fail(
+            "every auto-selected package is held back by a dependency pin that "
+            f"no published version satisfies:\n{listing}"
+        )
     if errors := _lockstep_errors(config, planned):
         fail("\n".join(errors))
 
@@ -691,6 +700,32 @@ def cmd_pin_lockstep(config: Config, package: str, version: str) -> None:
         pin_exact(pyproject, config.distribution_name(target), Version(version))
 
 
+def cmd_lift_internal_pins(config: Config, package: str, version: str) -> None:
+    """Lift an internal package's unshippable dependency floors before its build.
+
+    A changelog package's floors are lifted when its release is materialized,
+    in the release commit. An internal package has no release commit, so its
+    floors are lifted in the build checkout instead, to the earliest published
+    version that satisfies them.
+
+    Args:
+        config: The repository configuration.
+        package: The package being built.
+        version: The version being released.
+    """
+    config.require_known(package)
+    if not config.is_internal(package):
+        echo(
+            f"{package} has its dependency floors lifted when its release is materialized."
+        )
+        return
+    upgrades = pin_upgrades(config, package, Version(version).is_prerelease)
+    if blocked := [upgrade for upgrade in upgrades if upgrade.resolved is None]:
+        _reject_unsatisfiable({package: blocked})
+    if not apply_pin_upgrades(config, upgrades):
+        echo(f"{package} has no dependency floor to lift.")
+
+
 def cmd_verify_dist(config: Config, package: str, version: str, dist_dir: str) -> None:
     """Verify every built artifact is this package at exactly the target version.
 
@@ -839,7 +874,9 @@ def cmd_changelog_check(config: Config, base_ref: str) -> None:
 def cmd_detect_internal(config: Config, base: str, head: str, package: str) -> None:
     """Detect internal packages to auto-release, or echo an explicit selection.
 
-    Writes ``packages`` (a JSON array) to ``$GITHUB_OUTPUT``.
+    Writes ``packages`` (a JSON array) to ``$GITHUB_OUTPUT``. A package whose
+    dependency floors no published version satisfies is held back from an
+    auto-release, and rejected when dispatched by hand.
 
     Args:
         config: The repository configuration.
@@ -854,9 +891,35 @@ def cmd_detect_internal(config: Config, base: str, head: str, package: str) -> N
         config.require_known(package)
         if not config.is_internal(package):
             fail(f"{package} is not listed in internal-packages")
-        write_outputs(packages=json.dumps([package]))
-        return
+        selected = [package]
+    else:
+        selected = _touched_internal_packages(config, base, head)
+    # Internal releases are final patch bumps, so only a published final can
+    # carry a lifted floor.
+    if blocked := blocking_pins(config, selected, allow_prereleases=False):
+        reasons = _held_back(blocked, explicit=bool(package))
+        write_summary([
+            "## Held back",
+            "",
+            *(f"- {line}" for line in reasons),
+            "",
+            blocker_advice(blocked),
+        ])
+        selected = [name for name in selected if name not in blocked]
+    write_outputs(packages=json.dumps(selected))
 
+
+def _touched_internal_packages(config: Config, base: str, head: str) -> list[str]:
+    """List the internal packages whose source a push changed.
+
+    Args:
+        config: The repository configuration.
+        base: The commit to diff from, as for :func:`cmd_detect_internal`.
+        head: The commit to diff to.
+
+    Returns:
+        The touched internal packages, in configuration order.
+    """
     if _is_null_sha(base):
         # A branch's first push reports an all-zero base: every file in it is
         # new, and the paths filter matched against exactly that.
@@ -873,12 +936,11 @@ def cmd_detect_internal(config: Config, base: str, head: str, package: str) -> N
     # Source paths, not the package directory: the root package's prefix is
     # empty, so a bare startswith would match a push that only touched a
     # sibling. This is the same rule the generated paths filter triggers on.
-    selected = [
+    return [
         name
         for name in config.internal_packages
         if any(config.is_package_source(name, path) for path in changed)
     ]
-    write_outputs(packages=json.dumps(selected))
 
 
 def cmd_create(config: Config, package: str, name: str) -> None:
