@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import dataclasses
 import datetime
+import functools
 import logging
 import time
 from collections.abc import Callable
@@ -459,7 +460,12 @@ class Lease:
 
 
 async def release(
-    runtime: Runtime, cls: type[Workflow], pk: list[Any], lease: Lease
+    runtime: Runtime,
+    cls: type[Workflow],
+    pk: list[Any],
+    lease: Lease,
+    *,
+    interrupted: int | None = None,
 ) -> None:
     """Give back the lease of a step whose commit was fenced.
 
@@ -473,13 +479,24 @@ async def release(
         cls: The workflow class.
         pk: The row's primary key values.
         lease: The lease the step held.
+        interrupted: The version the claim wrote, when the step was cancelled
+            before it finished. If the row is still at it, its lease is ended
+            now rather than cleared: the row is claimable either way, and the
+            next claim reads the step as taken over and counts its delay from
+            here. A row ``run``, ``deliver`` or ``cancel`` moved on meanwhile
+            is not that step's to repeat, so its lease is cleared as usual.
     """
+    ended = (
+        null()
+        if interrupted is None
+        else case((cls.wf_version == interrupted, func.now()), else_=null())
+    )
     async with runtime.store.writing() as tx:
         released = (
             await tx.execute(
                 update(cls)
                 .where(*rows.pk_filter(cls, pk), cls.claimed_until == lease.until)
-                .values(claimed_until=None)
+                .values(claimed_until=ended)
                 .returning(cls.wf_version)
                 .execution_options(synchronize_session=False)
             )
@@ -544,7 +561,7 @@ async def wake_on_schedule(
     tx: Transaction,
     repeat: Callable[[datetime.datetime], datetime.datetime],
     values: dict[str, Any],
-) -> str | None:
+) -> Exception | None:
     """Fill in a wake time only Python can work out, against the database clock.
 
     A schedule the database cannot express -- a cron, or anything else that
@@ -558,7 +575,8 @@ async def wake_on_schedule(
             schedule that raises stops the run instead.
 
     Returns:
-        What the schedule raised, or None if it answered.
+        What the schedule raised, recorded in ``values["last_error"]``, or None
+        if it answered.
     """
     now = (await tx.execute(select(func.now()))).scalar_one()
     try:
@@ -567,7 +585,7 @@ async def wake_on_schedule(
         otel.record_failure(err)
         error = f"{type(err).__name__}: {err}"[:2000]
         values |= stop() | {"last_error": error, "pending_event": null()}
-        return error
+        return err
     return None
 
 
@@ -634,6 +652,7 @@ async def abandon(
     taken: str | None,
     began: float,
     err: Exception,
+    identity: otel.Attempt,
 ) -> str:
     """Record an attempt whose step ran but whose commit could not land.
 
@@ -659,6 +678,7 @@ async def abandon(
         taken: The key of the event this attempt ran, if it ran one with a key.
         began: When the attempt started, on the monotonic clock.
         err: What stopped the commit.
+        identity: The attempt, as its span and its record identify it.
 
     Returns:
         The outcome: retry, failed, or fenced.
@@ -690,8 +710,15 @@ async def abandon(
         )
         if holding is None:
             return "fenced"
-    otel.record_transition(outcome, None, values, None, False, spec)
     runtime.wake.set()
+    otel.record_landed(
+        identity,
+        outcome,
+        type(err).__qualname__,
+        transition=functools.partial(
+            otel.transition_attributes, outcome, None, values, None, False, spec
+        ),
+    )
     return outcome
 
 
@@ -701,6 +728,9 @@ async def execute(
     pk: list[Any],
     version: int,
     held: Lease | None = None,
+    *,
+    late: datetime.timedelta | None = None,
+    reclaimed: bool = False,
 ) -> str:
     """Run a claimed row's step and commit its result if the row hasn't moved.
 
@@ -713,10 +743,15 @@ async def execute(
             it, a claim moved on before its step started gives that lease back
             at once rather than leaving the row held until it runs out, and
             whoever holds this can give it back on the step's behalf.
+        late: How long the row had been due when it was claimed, for the
+            attempt's span.
+        reclaimed: Whether the claim took the row over from a lease whose step
+            did not finish under it, for the attempt's span.
 
     Returns:
         The outcome: ok, retry, failed, stale, fenced, or missing.
     """
+    table = cls.__tablename__
     until = held.until if held is not None else None
     held = held if held is not None else Lease(None)
     async with runtime.store.reading() as tx:
@@ -724,6 +759,7 @@ async def execute(
         # cannot load one it reads later.
         loaded = await tx.load(cls, rows.pk_filter(cls, pk), every_column=True)
         if not loaded:
+            otel.record_claim(table, otel.CLAIM_MISSING)
             return "missing"
         row = loaded[0]
         moved_on = row.wf_version != version
@@ -742,11 +778,13 @@ async def execute(
         # own, which this leaves alone.
         if until is not None:
             await release(runtime, cls, pk, held)
+        otel.record_claim(table, otel.CLAIM_STALE)
         return "stale"
 
     # An event held for the row's wait was moved into next_step by the claim.
     current = row.next_step
     if current is None:
+        otel.record_claim(table, otel.CLAIM_STALE)
         return "stale"
     # A claim that took a held event left its key among the arguments, and the
     # scheduling that stored them may have left its trace context; neither is
@@ -763,15 +801,22 @@ async def execute(
             otel.stamp_event(stored, taken)
     event_key = taken if taken is not None else (stored or {}).get(otel.EVENT_KEY)
     spec = cls.__workflow_steps__.get(current)
-    with otel.step_span(
-        cls.__tablename__,
+    lane = spec.lane if spec is not None else None
+    otel.record_claim(table, otel.CLAIM_EXECUTED)
+    identity = otel.Attempt(
+        table,
         current,
         row.attempts + 1,
-        spec.lane if spec is not None else None,
-        traceparent,
+        lane,
         pk,
         row.parent,
         event_key,
+        claim_delay=late,
+        reclaimed=reclaimed,
+    )
+    with (
+        otel.step_span(identity, traceparent),
+        otel.measuring(table, current, lane) as measured,
     ):
         outcome = await run_attempt(
             runtime,
@@ -784,9 +829,12 @@ async def execute(
             spec=spec,
             stored=stored,
             taken=taken,
+            identity=identity,
             before=before,
             columns=columns,
+            measured=measured,
         )
+        measured.outcome = outcome
         otel.record_outcome(outcome)
         return outcome
 
@@ -803,8 +851,10 @@ async def run_attempt(
     spec: Step[Any, Any] | None,
     stored: dict[str, Any] | None,
     taken: str | None,
+    identity: otel.Attempt,
     before: dict[str, Any],
     columns: list[str],
+    measured: otel.AttemptEnd,
 ) -> str:
     """Run the claimed row's step and commit its result if the row hasn't moved.
 
@@ -819,13 +869,16 @@ async def run_attempt(
         spec: The step, when its class still declares it.
         stored: The step's arguments.
         taken: The key of the event this attempt runs, if it runs one with a key.
+        identity: The attempt, as its span and its record identify it.
         before: The row's user columns before the step ran.
         columns: The names of the row's user columns.
+        measured: Where the attempt's duration point learns what failed it.
 
     Returns:
         The outcome: ok, retry, failed, or fenced.
     """
     claimed = attempts = row.attempts
+    error_type: str | None = None
     repeat: Schedule | None = None
     scheduled: Scheduled | None = None
     started: int | None = None
@@ -849,6 +902,7 @@ async def run_attempt(
         attempt = attempts + 1
     except Exception as err:
         otel.record_failure(err)
+        error_type = measured.error_type = type(err).__qualname__
         # Nothing the step asked for stands, so nothing it asked for is done.
         repeat, scheduled = None, None
         attempts += 1
@@ -873,7 +927,8 @@ async def run_attempt(
                 if callable(repeat):
                     refused = await wake_on_schedule(tx, repeat, values)
                     if refused is not None:
-                        outcome, recorded = "failed", refused
+                        outcome, recorded = "failed", values["last_error"]
+                        error_type = measured.error_type = type(refused).__qualname__
                 # The children go in first so the row can record how many of them
                 # it is waiting for; a fenced parent rolls all of it back together.
                 if scheduled is not None and scheduled.children is not None:
@@ -915,6 +970,7 @@ async def run_attempt(
             return "fenced"
     except Exception as err:
         otel.record_failure(err)
+        measured.error_type = type(err).__qualname__
         logger.exception(
             "reflex_workflow could not commit a step of %s", cls.__qualname__
         )
@@ -931,7 +987,21 @@ async def run_attempt(
             taken,
             began=began,
             err=err,
+            identity=identity,
         )
-    otel.record_transition(outcome, scheduled, values, started, bool(holding), spec)
     runtime.wake.set()
+    otel.record_landed(
+        identity,
+        outcome,
+        error_type,
+        transition=functools.partial(
+            otel.transition_attributes,
+            outcome,
+            scheduled,
+            values,
+            started,
+            bool(holding),
+            spec,
+        ),
+    )
     return outcome
