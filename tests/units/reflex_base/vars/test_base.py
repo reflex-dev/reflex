@@ -17,14 +17,16 @@ import weakref
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any, ClassVar, Literal, Self, TypedDict, TypeVar
+from typing import Any, ClassVar, Generic, Literal, Self, TypedDict, TypeVar
 from unittest import mock
 
 import pytest
+from pytest_mock import MockerFixture
 from reflex_base import constants
 from reflex_base.components.component import LiteralComponentVar
 from reflex_base.constants import RouteArgType
 from reflex_base.constants.colors import Color
+from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.environment import _load_dotenv_from_files, environment
 from reflex_base.event import LiteralEventChainVar, LiteralEventVar
 from reflex_base.utils import serializers
@@ -89,6 +91,7 @@ import reflex as rx
 from reflex.istate.data import ReflexURLCastedVar, RouterDataVar
 from reflex.istate.proxy import MutableProxy
 from reflex.state import BaseState, State, _override_base_method
+from tests.units.field_errors import backend_var_error, mixin_var_error
 
 _MARKER_ATTR = "_marker"
 
@@ -205,6 +208,24 @@ def test_custom_attr_is_carried_by_reference():
 
     rebuilt = MyState.get_fields()["name"]
     assert rebuilt._check is check  # pyright: ignore[reportAttributeAccessIssue]
+
+
+@pytest.mark.parametrize(
+    ("name", "annotated"),
+    [("item", True), ("item", False), ("_item", True), ("_item", False)],
+)
+def test_dataclasses_field_default_raises(name: str, annotated: bool):
+    """A dataclasses.field(...) default names the var and points to rx.field.
+
+    Args:
+        name: A frontend or backend var name.
+        annotated: Whether the var has a type annotation.
+    """
+    namespace = {"__module__": __name__, name: dataclasses.field(default_factory=list)}
+    if annotated:
+        namespace["__annotations__"] = {name: list}
+    with pytest.raises(StateValueError, match=rf"MyState\.{name}.*rx\.field"):
+        type("MyState", (EvenMoreBasicBaseState,), namespace)
 
 
 def _type_alias_types() -> list[type]:
@@ -1549,6 +1570,139 @@ def test_state_roots_do_not_share_reserved_names():
             alpha: int = 3
 
 
+class DispatchValueState(State):
+    """A state whose vars are dispatched on the frontend."""
+
+    status: Field[str] = field("")
+    counts: Field[dict[str, int]] = field(default_factory=dict)
+    _secret: Field[int] = field(0)
+
+    @computed_var
+    def upper(self) -> str:
+        """Return the status in upper case."""
+        return self.status.upper()
+
+    @computed_var(backend=True)
+    def backend_upper(self) -> str:
+        """Return the status in upper case, on the backend only."""
+        return self.status.upper()
+
+
+class DispatchValueSubstate(DispatchValueState):
+    """A substate inheriting the dispatched vars."""
+
+
+def test_dispatch_value():
+    """A state var dispatches a delta for the state declaring it, on the frontend only."""
+    for var in (
+        DispatchValueState.status,
+        DispatchValueSubstate.status,
+        # A converted state var dispatches the var it converts.
+        DispatchValueState.status.to(str),
+    ):
+        spec = var.dispatch_value(State.router.page.path)
+        assert spec.handler.fn.__qualname__ == "_dispatch_value"
+        assert {str(key): str(value) for key, value in spec.args} == {
+            "state": f'"{DispatchValueState.get_full_name()}"',
+            "delta": str(
+                LiteralVar.create({"status_rx_state_": State.router.page.path})
+            ),
+        }
+    assert (
+        DispatchValueState.counts
+        .dispatch_value({"a": 1})
+        .args[1][1]
+        .equals(LiteralVar.create({"counts_rx_state_": {"a": 1}}))
+    )
+
+
+_NOT_A_STATE_VAR = "`dispatch_value` needs a state var sent to the client, not {!s}."
+_COMPUTED_VAR = (
+    "`dispatch_value` cannot show a value for the computed var {!s}: only the "
+    "backend computes it."
+)
+
+
+@pytest.mark.parametrize(
+    ("var", "message"),
+    [
+        (
+            literal := LiteralVar.create("a"),
+            _NOT_A_STATE_VAR.format(literal),
+        ),
+        (
+            upper_call := DispatchValueState.status.upper(),
+            _NOT_A_STATE_VAR.format(upper_call),
+        ),
+        (
+            concatenated := DispatchValueState.status + "a",
+            _NOT_A_STATE_VAR.format(concatenated),
+        ),
+        # Only the backend computes a computed var, converted or not.
+        (DispatchValueState.upper, _COMPUTED_VAR.format(DispatchValueState.upper)),
+        (
+            DispatchValueState.upper.to(str),
+            _COMPUTED_VAR.format(DispatchValueState.upper),
+        ),
+        (
+            DispatchValueState.backend_upper,
+            _COMPUTED_VAR.format(DispatchValueState.backend_upper),
+        ),
+        (
+            DispatchValueState.backend_upper.to(str),
+            _COMPUTED_VAR.format(DispatchValueState.backend_upper),
+        ),
+    ],
+)
+def test_dispatch_value_needs_state_var(var: Var, message: str):
+    """Only a state var sent to the client can be dispatched.
+
+    Args:
+        var: A var that is not a state var sent to the client.
+        message: The error the var raises.
+    """
+    with pytest.raises(TypeError) as err:
+        var.dispatch_value("b")
+    assert str(err.value) == message
+
+
+def test_dispatch_value_backend_field():
+    """A backend field has no var on its class, so nothing to dispatch."""
+    with pytest.raises(AttributeError) as err:
+        DispatchValueState._secret.dispatch_value(1)  # pyright: ignore[reportAttributeAccessIssue]
+    assert str(err.value) == "'Field' object has no attribute 'dispatch_value'"
+
+
+@pytest.mark.parametrize(
+    ("var", "value", "mismatched"),
+    [
+        (DispatchValueState.status, "ok", False),
+        (DispatchValueState.status, 1, True),
+        (DispatchValueState.counts, {"a": 1}, False),
+        (DispatchValueState.counts, {"a": "b"}, True),
+        # A var is checked by its type.
+        (DispatchValueState.status, State.router.page.path, False),
+        (DispatchValueState.counts, State.router.page.path, True),
+        # A converted var is checked against the var it converts.
+        (DispatchValueState.status.to(int), 5, True),
+    ],
+)
+def test_dispatch_value_checks_the_value_type(
+    var: Var, value: Any, mismatched: bool, mocker: MockerFixture
+):
+    """A value of another type than the var's is logged, as a backend write of it is.
+
+    Args:
+        var: The state var to dispatch.
+        value: The value to dispatch.
+        mismatched: Whether the value's type does not match the var's.
+        mocker: The pytest mocker fixture.
+    """
+    error_mock = mocker.patch("reflex_base.vars.base.logger.error")
+    var.dispatch_value(value)
+    assert error_mock.called is mismatched
+
+
 def test_only_states_below_a_root_are_tree_states():
     """Treat neither a root nor a state outside any root's hierarchy as a tree state."""
 
@@ -1930,6 +2084,62 @@ def test_backend_field_literal_var_raises_format_error(
         BackendVarFormatError, match=r"Backend var 'Model\._secret' exists only"
     ):
         use(Model._secret)
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        lambda f: f == "x",
+        lambda f: f != "x",
+        lambda f: f in ["x", "y"],
+        lambda f: bool(f),
+    ],
+    ids=["eq", "ne", "in_list", "bool"],
+)
+def test_backend_field_comparison_raises_format_error(
+    use: typing.Callable[[Any], Any],
+):
+    """Comparing or truth-testing a backend var raises instead of a plain bool.
+
+    Args:
+        use: Compares or truth-tests the backend field.
+    """
+
+    class Model(EvenMoreBasicBaseState):
+        _secret: str = "s"
+
+    with pytest.raises(BackendVarFormatError) as exc_info:
+        use(Model._secret)
+    assert str(exc_info.value) == backend_var_error("Model._secret")
+
+
+def test_backend_field_identity_and_hash_unchanged():
+    """Fields still compare and hash by identity with other fields."""
+
+    class Model(EvenMoreBasicBaseState):
+        _secret: str = "s"
+        _other: str = "o"
+
+    secret, other = Model._secret, Model._other
+    assert secret == secret
+    assert secret != other
+    assert {secret: 1, other: 2}[secret] == 1
+    assert secret in [other, secret]
+    assert len({secret, other, secret}) == 2
+
+
+def test_mixin_field_comparison_raises_format_error():
+    """Comparing or truth-testing a mixin's field says to use the including state."""
+
+    class Mixin(EvenMoreBasicBaseState, mixin=True):
+        count: int = 0
+
+    with pytest.raises(BackendVarFormatError) as eq_info:
+        Mixin.count == 1  # noqa: B015
+    with pytest.raises(BackendVarFormatError) as bool_info:
+        bool(Mixin.count)
+    assert str(eq_info.value) == mixin_var_error("Mixin.count")
+    assert str(bool_info.value) == mixin_var_error("Mixin.count")
 
 
 def test_mixin_field_literal_var_raises_format_error():
@@ -2625,6 +2835,48 @@ def test_state_var_type_check_depth_follows_env_mode(
     assert any(f"{name}.items" in r.getMessage() for r in caplog.records)
 
 
+_ValueT = TypeVar("_ValueT")
+
+
+class _GenericValue(TypedDict, Generic[_ValueT]):
+    value: _ValueT
+
+
+@pytest.mark.usefixtures("restore_env_mode")
+@pytest.mark.parametrize("env_mode", [constants.Env.DEV, constants.Env.PROD])
+def test_assign_specialized_generic_typed_dict_var(
+    caplog: pytest.LogCaptureFixture, env_mode: constants.Env
+):
+    """A specialized generic TypedDict var takes a valid dict and reports a non-dict.
+
+    Args:
+        caplog: Pytest log capture fixture.
+        env_mode: The REFLEX_ENV_MODE value.
+    """
+
+    class GenericTypedDictState(BaseState):
+        text: _GenericValue[str] = {"value": "a"}
+        number: _GenericValue[int] = {"value": 1}
+
+    environment.REFLEX_ENV_MODE.set(env_mode)
+    state = GenericTypedDictState()
+
+    with caplog.at_level(logging.ERROR, logger="reflex_base.vars.base"):
+        state.text = {"value": "b"}
+        state.number = {"value": 2}
+        assert state.text == {"value": "b"}
+        assert state.number == {"value": 2}
+        assert {"text", "number"} <= state.dirty_vars
+        assert caplog.messages == []
+
+        state.number = ["c"]  # pyright: ignore[reportAttributeAccessIssue]
+    expected = (
+        f"Expected field '{GenericTypedDictState.__name__}.number' to receive type"
+        f" '{_GenericValue[int]}', but got ['c'] of type '{list}'."
+    )
+    assert caplog.messages == [expected]
+
+
 @pytest.mark.asyncio
 async def test_cached_async_computed_var_checks_return_type_on_recompute_only(
     monkeypatch: pytest.MonkeyPatch,
@@ -2735,6 +2987,28 @@ def test_new_default_for_inherited_private_field_stays_a_field():
         assert child_field.default == 2
         assert isinstance(vars(child)["__counter__"], Field)
         assert child().__counter__ == 2
+
+
+def test_from_state_hook_subscribes_to_the_field():
+    """A state field's hook names the field, so its readers skip other changes."""
+    assert VarData.from_state("s", "a").hooks == (
+        f'const s = useStateContext("s", ["a{FIELD_MARKER}"])',
+    )
+    assert VarData.from_state("s").hooks == ('const s = useStateContext("s")',)
+
+
+@pytest.mark.parametrize("js_expr", ["value", "items_rx_state_[0]"])
+def test_var_set_state_subscribes_to_the_whole_substate(js_expr: str):
+    """The expression may read any key, so its only hook reads the whole substate.
+
+    Args:
+        js_expr: The expression read from the state.
+    """
+    var = Var(_js_expr=js_expr, _var_type=str)._var_set_state("s")
+    var_data = var._get_all_var_data()
+    assert var_data is not None
+    assert var_data.hooks == ('const s = useStateContext("s")',)
+    assert var_data.field_dependencies == {"s": (js_expr,)}
 
 
 def _identical(leaves: Sequence[Var], *expected: Var) -> bool:

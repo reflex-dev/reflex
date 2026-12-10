@@ -34,6 +34,7 @@ def get_sidebar_items_ai_builder_overview():
                 ai_builder.features.design_systems,
                 ai_builder.features.image_as_prompt,
                 ai_builder.features.automated_testing,
+                ai_builder.features.workflows,
                 ai_builder.features.agent_toolkit,
                 ai_builder.features.security_scanner,
                 ai_builder.features.user_authentication,
@@ -71,6 +72,12 @@ def get_sidebar_items_ai_builder_overview():
                 ai_builder.organization.cloud_providers,
             ],
         ),
+        create_item(
+            "API",
+            children=[
+                ai_builder.generations_api,
+            ],
+        ),
         # create_item(
         #     "Integrations",
         #     children=[
@@ -91,44 +98,66 @@ def get_ai_builder_integrations():
     from reflex_docs.pages.docs import ai_builder
 
     return [
+        create_item("Overview", children=[ai_builder.integrations.overview]),
         create_item(
-            "First Class Integrations",
+            "AI Models",
             children=[
-                ai_builder.integrations.overview,
                 ai_builder.integrations.anthropic,
-                ai_builder.integrations.auth0,
-                ai_builder.integrations.aws,
-                ai_builder.integrations.azure_auth,
                 ai_builder.integrations.cartesia,
-                ai_builder.integrations.clerk,
                 ai_builder.integrations.cohere,
-                ai_builder.integrations.custom_oidc,
-                ai_builder.integrations.database,
-                ai_builder.integrations.databricks,
-                ai_builder.integrations.descope,
                 ai_builder.integrations.gemini,
-                ai_builder.integrations.github,
-                ai_builder.integrations.google,
-                ai_builder.integrations.google_auth,
                 ai_builder.integrations.groq,
-                ai_builder.integrations.hubspot,
                 ai_builder.integrations.hugging_face,
-                ai_builder.integrations.keycloak,
-                ai_builder.integrations.linear,
-                ai_builder.integrations.microsoft_entra_id,
-                ai_builder.integrations.notion,
-                ai_builder.integrations.okta,
-                ai_builder.integrations.okta_auth,
                 ai_builder.integrations.openai,
                 ai_builder.integrations.perplexity,
                 ai_builder.integrations.replicate,
-                ai_builder.integrations.resend,
                 ai_builder.integrations.roboflow,
-                ai_builder.integrations.stripe,
-                ai_builder.integrations.supabase,
-                ai_builder.integrations.twilio,
             ],
         ),
+        create_item(
+            "Authentication",
+            children=[
+                ai_builder.integrations.auth0,
+                ai_builder.integrations.clerk,
+                ai_builder.integrations.custom_oidc,
+                ai_builder.integrations.google,
+                ai_builder.integrations.keycloak,
+                ai_builder.integrations.microsoft_entra_id,
+                ai_builder.integrations.okta,
+            ],
+        ),
+        create_item(
+            "Data Infrastructure",
+            children=[
+                ai_builder.integrations.atlan,
+                ai_builder.integrations.aws,
+                ai_builder.integrations.box,
+                ai_builder.integrations.database,
+                ai_builder.integrations.databricks,
+                ai_builder.integrations.hubspot,
+                ai_builder.integrations.notion,
+                ai_builder.integrations.supabase,
+            ],
+        ),
+        create_item(
+            "Communication",
+            children=[
+                ai_builder.integrations.circleback,
+                ai_builder.integrations.resend,
+                ai_builder.integrations.twilio,
+                ai_builder.integrations.zoom,
+            ],
+        ),
+        create_item(
+            "Developer Tools",
+            children=[
+                ai_builder.integrations.github,
+                ai_builder.integrations.jira,
+                ai_builder.integrations.linear,
+                ai_builder.integrations.lucid,
+            ],
+        ),
+        create_item("Payments", children=[ai_builder.integrations.stripe]),
         create_item(
             "Python Libraries",
             children=[
@@ -175,6 +204,16 @@ def get_ai_builder_integrations():
             "Figma",
             children=[
                 ai_builder.figma,
+            ],
+        ),
+        # Superseded cards, kept for projects that still have such a connection.
+        create_item(
+            "Legacy",
+            children=[
+                ai_builder.integrations.azure_auth,
+                ai_builder.integrations.descope,
+                ai_builder.integrations.google_auth,
+                ai_builder.integrations.okta_auth,
             ],
         ),
     ]

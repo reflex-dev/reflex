@@ -676,19 +676,10 @@ class MemoizeStatefulPlugin(Plugin):
 
         # Each prop keeps naming its loop variable, so an enclosing wrapper
         # that renders this one receives the variable too.
-        wrapper = wrapper_factory(**{
+        return wrapper_factory(**{
             name: Var(_js_expr=name, _var_data=scoped_var_data(name))
             for name in scope_vars
         })
-        # The wrapper has no structural children at the page level, but parents
-        # walking ``_get_all_refs`` (e.g. ``Form._get_form_refs`` collecting
-        # ref_<id> mappings into ``handleSubmit``) need to see refs from the
-        # wrapped subtree. Delegate ref collection to the original component
-        # so descendants inside the memo body remain reachable for ref lookup.
-        object.__setattr__(wrapper, "_get_all_refs", comp._get_all_refs)
-        # Keep each ref's owning control available after replacing the subtree.
-        object.__setattr__(wrapper, "_form_control_source", comp)
-        return wrapper
 
 
 __all__ = ["MemoizeStatefulPlugin"]
