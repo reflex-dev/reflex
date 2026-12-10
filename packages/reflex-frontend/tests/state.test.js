@@ -818,7 +818,7 @@ describe("events too large for the backend", () => {
   let alert;
   beforeEach(() => {
     onerror = window.onerror = vi.fn();
-    alert = window.alert = vi.fn();
+    alert = vi.spyOn(window, "alert").mockImplementation(() => {});
     refs.__toast = { error: vi.fn() };
     app.isDevMode = true;
     vi.spyOn(console, "error").mockImplementation(() => {});
