@@ -266,7 +266,9 @@ test.each([
   });
   const loop = await mountEventLoop(ssrHydrated);
   const auth = [];
-  loop.socket.auth((value) => auth.push(value));
+  loop.socket.auth((value) =>
+    auth.push({ ...value, page: "<page>", token: "<token>" }),
+  );
 
   expect(auth).toEqual([
     {
@@ -276,6 +278,8 @@ test.each([
         router_data: { pathname: "/", asPath: "/" },
       },
       state_schema: "schema",
+      token: "<token>",
+      page: "<page>",
     },
   ]);
   await loop.unmount();

@@ -23,11 +23,11 @@ from urllib.parse import parse_qsl
 from reflex_base import constants
 from reflex_base.config import get_config
 from reflex_base.ssr import is_enabled as is_enabled
+from reflex_base.state.delta import _resolve_delta
 from starlette.responses import Response
 
 from reflex.event import Event
 from reflex.istate.data import RouterData
-from reflex.istate.delta import _resolve_delta
 from reflex.route import extract_route_params
 from reflex.state import BaseState, State
 from reflex.utils import console, format
