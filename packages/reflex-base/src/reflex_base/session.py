@@ -32,6 +32,9 @@ _BASE64URL = re.compile(r"[A-Za-z0-9_-]+\Z")
 _AUTH_CACHE_SIZE = 128
 # Seconds that a credential sent over a socket stays exchangeable for a cookie.
 _EXCHANGE_TTL = 60
+# Seconds that a credential may be issued ahead of this backend's clock, so
+# replicas whose clocks differ accept each other's credentials.
+_CLOCK_LEEWAY = 60
 
 
 def _base64url(value: bytes) -> str:
@@ -306,6 +309,7 @@ class SessionTokenManager:
         )
         self._configured_secrets = secrets
         self._unknown_key_warned = False
+        self._clock_skew_warned = False
 
     @cached_property
     def _keys(self) -> dict[str, bytes]:
@@ -367,6 +371,10 @@ class SessionTokenManager:
     def decode(self, token: str, *, exchange: bool = False) -> SessionToken | None:
         """Verify the signature, schema, version, and lifetime of a session JWT.
 
+        A credential issued up to a minute ahead of this backend's clock, by a
+        backend whose clock runs ahead, is accepted. Rejecting one further
+        ahead, or an expired exchange credential, logs a likely clock skew.
+
         Args:
             token: An untrusted cookie value or exchange credential.
             exchange: Whether to accept only a credential encoded for exchange.
@@ -414,17 +422,58 @@ class SessionTokenManager:
                 or type(issued_at) is not int
                 or type(expires_at) is not int
                 or type(created_at) is not int
-                or not issued_at <= int(time.time()) < expires_at
-                or not created_at <= issued_at
+                or not created_at <= issued_at < expires_at
                 or expires_at > created_at + self.max_age
+                or not self._current(issued_at, expires_at, exchange=exchange)
             ):
                 return None
             return SessionToken(issued_at, expires_at, created_at, sid)
         except (ValueError, UnicodeError, binascii.Error, RecursionError):
             return None
 
+    def _current(self, issued_at: int, expires_at: int, *, exchange: bool) -> bool:
+        """Check a verified credential's lifetime against this backend's clock.
+
+        A browser exchanges a credential within seconds of its issue, so one
+        that expired after its full exchange lifetime, or one issued over a
+        minute ahead, points to a backend whose clock differs, which is logged
+        once per worker. An expired cookie is not logged: it is only old. Nor
+        is an exchange credential that the end of its session cut short.
+
+        Args:
+            issued_at: The credential's time of issue.
+            expires_at: The credential's time of expiry.
+            exchange: Whether the credential is an exchange credential.
+
+        Returns:
+            Whether the credential is valid now.
+        """
+        now = int(time.time())
+        if issued_at > now + _CLOCK_LEEWAY:
+            rejected = f"issued {issued_at - now} seconds ahead of this backend's clock"
+        elif now < expires_at:
+            return True
+        elif exchange and expires_at - issued_at >= _EXCHANGE_TTL:
+            rejected = (
+                f"for exchange issued {now - issued_at} seconds before this "
+                f"backend's clock time, past its {_EXCHANGE_TTL}-second lifetime"
+            )
+        else:
+            return False
+        if not self._clock_skew_warned:
+            self._clock_skew_warned = True
+            logger.warning(
+                f"Rejected a session credential {rejected}, so browser sessions "
+                "are lost. Backend clocks may be out of sync: synchronize them, "
+                "for example with NTP. This warning is logged once per worker."
+            )
+        return False
+
     def refresh(self, session: SessionToken) -> SessionToken:
         """Renew a session while preserving its client-token bindings.
+
+        A session issued ahead of this backend's clock keeps its time of issue,
+        which stays at or after its time of first issue.
 
         Args:
             session: The verified session to renew.
@@ -432,7 +481,7 @@ class SessionTokenManager:
         Returns:
             The session with updated issuance and expiration times.
         """
-        now = int(time.time())
+        now = max(int(time.time()), session.issued_at)
         return SessionToken(
             now,
             min(now + self.ttl, session.created_at + self.max_age),
