@@ -10,8 +10,9 @@ and the events the browser applies itself. `utils/transport.js` holds the
 connection to the backend (the socket, hydration, deltas, synced browser
 storage, uploads, cookies). Only an app with state calls into the transport:
 the context module of an app compiled with `rx.App(enable_state=False)` runs
-the local event loop of `utils/runtime.js` instead, so its build leaves the
-transport and socket.io out.
+the local event loop of `utils/local_event_loop.js` instead, so its build leaves
+the transport and socket.io out. `utils/state.js` does not re-export that
+module, so the build of an app with state leaves the local event loop out.
 
 ## How it reaches an app
 
@@ -79,9 +80,10 @@ without it appearing in its arguments. What there is, and where it is pinned:
   `eval` would see every module local, but it stops the minifier from mangling
   the chunk that holds it. So a script sees those names and the globals, and
   nothing else. Renaming an export changes what compiled callbacks can call.
-  In an app without state, `runLocalScript` in `utils/runtime.js` passes the
-  exports of that module instead, with `addEvents`, `navigate` and `params`:
-  the exports of `utils/state.js` would keep the transport in the bundle.
+  In an app without state, `runLocalScript` in `utils/local_event_loop.js`
+  passes the exports of `utils/runtime.js` instead, with `addEvents`,
+  `navigate` and `params`: the exports of `utils/state.js` would keep the
+  transport in the bundle.
 - **Globals the runtime reads**: hooks other code installs on `window`
   (`__reflex_otel`, `__reflex`, `__reflex_load`) and the per-app `$/env.json`.
   Each is declared in `types/globals.d.ts`; reading one that is not fails the

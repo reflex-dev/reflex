@@ -1,6 +1,6 @@
 /**
  * The event loop of an app compiled without state (`useLocalEventLoop` in
- * `utils/state.js`): the browser applies frontend events itself, an event for
+ * `utils/local_event_loop.js`): the browser applies frontend events itself, an event for
  * the backend is reported instead of sent, and nothing connects.
  */
 import { act, createElement } from "react";
@@ -14,13 +14,16 @@ vi.mock("socket.io-client", () => ({ default: io }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 let state;
+let localLoop;
 let registry;
 let unmount;
 
 beforeEach(async () => {
   vi.resetModules();
   io.mockReset();
+  // The context module of an app without state imports both.
   state = await import("$/utils/state");
+  localLoop = await import("$/utils/local_event_loop");
   registry = await import("$/utils/context-registry");
   // What the context module of an app without state registers.
   registry.registerApp({
@@ -47,7 +50,7 @@ afterEach(async () => {
 const mountLocalLoop = async (path = "*", url = "/") => {
   const mounted = { renders: [] };
   const Probe = () => {
-    const [addEvents, connectErrors] = state.useLocalEventLoop();
+    const [addEvents, connectErrors] = localLoop.useLocalEventLoop();
     registry.eventLoop.addEvents = addEvents;
     mounted.addEvents = addEvents;
     mounted.renders.push(connectErrors);
@@ -136,16 +139,20 @@ test("client state set and read through events", async () => {
   expect(seen).toEqual([3]);
 });
 
-test("scripts see the runtime's exports, addEvents, navigate and params", async () => {
+test("scripts see every export of the runtime, addEvents, navigate and params", async () => {
   const { mounted, dispatch } = await mountLocalLoop("/items/:id", "/items/7");
+  const runtime = await import("$/utils/runtime");
+  const names = Object.keys(runtime);
   const seen = [];
   await dispatch([
     script(
-      "[typeof addEvents, typeof navigate, params.current.id, typeof ReflexEvent, typeof isTrue]",
+      `[typeof addEvents, typeof navigate, params.current.id, [${names.join(", ")}]]`,
       (result) => seen.push(result),
     ),
   ]);
-  expect(seen).toEqual([["function", "function", "7", "function", "function"]]);
+  expect(seen).toEqual([
+    ["function", "function", "7", names.map((name) => runtime[name])],
+  ]);
 
   await dispatch([script('navigate("/items/8")')]);
   expect(mounted.location.pathname).toBe("/items/8");

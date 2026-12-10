@@ -46,8 +46,8 @@ export const createContext = (value) => {
     "$/utils/state": """
 export const ReflexEvent = () => ({});
 export const refs = {};
-export const useLocalEventLoop = () => [];
 """,
+    "$/utils/local_event_loop": "export const useLocalEventLoop = () => [];\n",
     "$/utils/transport": """
 export const applyDelta = () => {};
 export const hydrateClientStorage = () => ({});
@@ -489,7 +489,8 @@ def test_stateless_context_runs_the_local_event_loop() -> None:
 
     assert rendered.split("\n\n")[0] == (
         'import { useContext, useMemo, useState, createElement, useEffect } from "react"\n'
-        'import { refs, useLocalEventLoop } from "$/utils/state"\n'
+        'import { refs } from "$/utils/state"\n'
+        'import { useLocalEventLoop } from "$/utils/local_event_loop"\n'
         + _CONTEXT_REGISTRY_IMPORTS
     )
     # No deltas arrive, so the server's static store serves the browser too.
