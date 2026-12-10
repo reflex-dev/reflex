@@ -515,3 +515,42 @@ test("a send that throws fails the event's stream instead of leaving it open", a
     ["encode failed"],
   );
 });
+
+test("a report the transport refuses neither drops the update nor throws", async (t) => {
+  const applied = [];
+  const connection = await createConnection(t, {
+    known: (value) => applied.push(value),
+    broken: () => {
+      throw new Error("broken");
+    },
+  });
+  const logged = t.mock.method(console, "error", () => {});
+  // What ReflexWebSocket.emit throws for a frame over the backend's limit.
+  const refused = new Error('Message "client_error" is too large');
+  const emit = connection.socket.emit;
+  connection.socket.emit = (name, value) => {
+    if (name === "client_error") {
+      throw refused;
+    }
+    emit(name, value);
+  };
+  const before = connection.sent.length;
+  const callback = { name: "test.callback", payload: {} };
+  connection.receive({
+    delta: { unknown: {}, known: { value: "k" } },
+    events: [callback],
+  });
+  connection.receive({ delta: { broken: {} } });
+  assert.deepEqual(applied, [{ value: "k" }]);
+  assert.deepEqual(connection.sent.slice(before), [
+    { name: "event", value: callback },
+  ]);
+  assert.deepEqual(
+    logged.mock.calls.map((call) => call.arguments),
+    [
+      [refused],
+      ["Error processing state update:", new Error("broken")],
+      [refused],
+    ],
+  );
+});

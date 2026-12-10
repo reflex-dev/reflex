@@ -652,4 +652,32 @@ describe("awaited script results on the plain WebSocket", () => {
       kind: "serialization",
     });
   });
+
+  test("logs a result the transport refuses instead of rejecting", async () => {
+    // What ReflexWebSocket.emit throws for a frame over the backend's limit.
+    const refused = new Error('Message "result" is too large');
+    const socket = plainSocket();
+    socket.emit.mockImplementation(() => {
+      throw refused;
+    });
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await applyEvent(
+        {
+          name: "_call_script",
+          payload: {
+            javascript_code: "throw new Error('boom')",
+            callback: null,
+            rid: "r1",
+          },
+        },
+        socket,
+        null,
+        null,
+      );
+      await vi.waitFor(() => expect(logged.mock.calls).toEqual([[refused]]));
+    } finally {
+      logged.mockRestore();
+    }
+  });
 });

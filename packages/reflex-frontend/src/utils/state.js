@@ -1059,6 +1059,21 @@ const checkResultSize = (outcome, socket) => {
 };
 
 /**
+ * Send a message the page goes on without, logging it if the transport refuses
+ * it for its size rather than throwing into the code that sends it.
+ * @param socket The socket to send it on.
+ * @param event The event name.
+ * @param data The payload.
+ */
+const emitBestEffort = (socket, event, data) => {
+  try {
+    socket?.emit(event, data);
+  } catch (error) {
+    console.error(error);
+  }
+};
+
+/**
  * Run a script the backend awaits and send its result, or its error, back.
  *
  * The script runs before this returns; its result is awaited and sent after,
@@ -1095,7 +1110,7 @@ const sendScriptResult = async (socket, rid, run) => {
     outcome = { rid, error: describeScriptError(e) };
   }
   // Buffered while disconnected, and sent once it reconnects.
-  socket?.emit(RESULT_EVENT, outcome);
+  emitBestEffort(socket, RESULT_EVENT, outcome);
 };
 
 /**
@@ -2084,7 +2099,7 @@ export const connect = async (
   // in the terminal logs instead of only in the browser console.
   const reportStateUpdateError = (error) => {
     console.error("Error processing state update:", error);
-    socket.current?.emit(CLIENT_ERROR_EVENT, {
+    emitBestEffort(socket.current, CLIENT_ERROR_EVENT, {
       message: error?.message || String(error),
       error_type: ERROR_TYPE_STATE_UPDATE,
     });
@@ -2106,7 +2121,7 @@ export const connect = async (
       '", "',
     )}". Try refreshing the page or clearing your browser cache. This usually indicates a mismatch between frontend and backend state definitions. If you are the developer of this app, rebuild the frontend and check that api_url is correct.`;
     console.warn(errorMsg);
-    socket.current.emit(CLIENT_ERROR_EVENT, {
+    emitBestEffort(socket.current, CLIENT_ERROR_EVENT, {
       message: errorMsg,
       substate: unreported.join(", "),
       error_type: ERROR_TYPE_DISPATCH_MISSING,
