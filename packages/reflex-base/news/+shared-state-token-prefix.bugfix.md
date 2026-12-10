@@ -1,0 +1,1 @@
+Client tokens that start with `reflex-shared/`, the prefix of shared state tokens, are now replaced on connect and rejected by `authorize` in every `REFLEX_SESSION_TOKEN_MODE`, so a client can never open a shared state as its own. `SessionToken.SYSTEM` still reaches a shared state by its token, for trusted server code.
