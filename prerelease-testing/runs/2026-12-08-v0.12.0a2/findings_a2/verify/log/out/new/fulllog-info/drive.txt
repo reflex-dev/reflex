@@ -1,2 +1,0 @@
-LVL reflex=DEBUG eff=DEBUG handlers=[('RichConsoleHandler', 'INFO'), ('FileHandler', 'NOTSET'), ('FileHandler', 'NOTSET')] propagate=False
-CONSOLE []

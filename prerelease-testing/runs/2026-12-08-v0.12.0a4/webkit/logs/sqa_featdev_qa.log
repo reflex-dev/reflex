@@ -1,9 +1,0 @@
-=== RUN a4 16:49:34 ===
-17:12:17 pid=68014 REQ WE  /_event/ origin=http://localhost:3320 cookies=[] -> websocket.accept 
-17:12:19 pid=68014 REQ HT POST /_reflex/session origin=http://localhost:3320 cookies=[] -> 200 set-cookie=['HOST#78b7af<Path=/; Max-Age=604798; HttpOnly; SameSite=None; Secure; Partitioned>', 'PLAIN#78b7af<Path=/; Max-Age=604798; HttpOnly; SameSite=Lax>']
-17:12:34 pid=68014 REQ HT GET /_upload/a.txt origin=http://localhost:3320 cookies=[] -> 200 set-cookie=[]
-17:12:36 pid=68014 REQ WE  /_event/ origin=http://localhost:3320 cookies=[] -> websocket.close 
-17:12:57 pid=68014 REQ WE  /_event/ origin=http://localhost:3320 cookies=[] -> websocket.accept 
-17:12:57 pid=68014 REQ HT POST /_reflex/session origin=http://localhost:3320 cookies=[] -> 200 set-cookie=['HOST#889192<Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned>', 'PLAIN#889192<Path=/; Max-Age=604800; HttpOnly; SameSite=Lax>']
-17:13:12 pid=68014 REQ HT GET /_upload/a.txt origin=http://localhost:3320 cookies=[] -> 200 set-cookie=[]
-17:13:14 pid=68014 REQ WE  /_event/ origin=http://localhost:3320 cookies=[] -> websocket.close 

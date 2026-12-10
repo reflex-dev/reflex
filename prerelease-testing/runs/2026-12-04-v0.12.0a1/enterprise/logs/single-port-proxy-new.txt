@@ -1,5 +1,0 @@
-158:DeprecationWarning: console.error has been deprecated in version 0.9.9. use 
-159-logger.error(msg) on logging.getLogger(__name__) instead. It will be completely 
---
-164:Unable to find the base Starlette app. Proxying will not be enabled.
-165-Debug: Started lifespan task: proxy_middleware as asynccontextmanager

@@ -1,5 +1,0 @@
-bg_exec: msg='bg_exec-ok'
-bg_exec_inner: msg='bg_exec_inner-ok'
-bg_exec_inner_session: msg='bg_exec_inner_session-ok'
-count after inc: 1
-console: []

@@ -12,15 +12,17 @@ environment bootstrap, and the history of every past pass. The method itself —
 | [`AGENT_BRIEF.md`](./AGENT_BRIEF.md) | the brief every exploration / verification agent gets (hard rules, environment, deliverables); copy and fill per pass |
 | [`CAMPAIGN_STATE.template.md`](./CAMPAIGN_STATE.template.md) | the compact per-pass context agents read first |
 | [`scripts/bootstrap_envs.sh`](./scripts/bootstrap_envs.sh) | builds the PyPI-only venvs (`new`, `prev`, `ctrl-X`, `driver`, `new-ent`, `prev-ent`) |
-| [`history/`](./history/README.md) | findings and release plans of every past pass (0.9.9a1 … 0.10.0a5), with a pointer to the full 320 MB archive |
+| [`history/`](./history/README.md) | findings, release plans and item notes of every past pass (0.9.9a1 … 0.12.0), with pointers to the full run trees |
+| [`RELEASE_RUNBOOK.md`](./RELEASE_RUNBOOK.md) | how a train moves from the first alpha to the finals (waves, dispatch traps, post-release smoke), from the 0.12.0 release |
 | `runs/<date>-v<version>/` | the working directory of the current / most recent pass (created per pass) |
 
 ## Branch workflow
 
 - `testing/prerelease` = `main` + this directory only. Nothing outside `prerelease-testing/` is ever changed here, so
-  bringing it up to date never conflicts: at the start of a pass, `git fetch origin && git rebase origin/main`, then
-  `git push --force-with-lease origin testing/prerelease`. (Rebasing keeps the branch a single linear stack of QA commits
-  on top of main; merge `origin/main` instead if several people are working the branch at once.)
+  bringing it up to date never conflicts: at the start of a pass, `git fetch origin && git merge origin/main`, then
+  `git push origin testing/prerelease`. Merge, don't rebase: filed issues link repro notes at pinned commits of this
+  branch (`70a69e60ed27`), and `history/` points at the archived run trees by commit (`d8652f871`); a rebase and
+  force-push would orphan those commits.
 - Never merge this branch into `main` and never push framework fixes to it: fixes go on their own branches as PRs
   against `main`, one per finding, regression test first.
 - Commit small and often during a pass (`git add prerelease-testing/runs/<run>/<item>`), but keep bulk OUT of git:
@@ -28,7 +30,7 @@ environment bootstrap, and the history of every past pass. The method itself —
   small trimmed evidence for a finding (target ≤ 2 MB per item, ≤ 10 MB per pass). The previous archive grew to 320 MB
   in six weeks because every run output was committed.
 
-## Running a pass (e.g. 0.10.1)
+## Running a pass (e.g. 0.13.0)
 
 1. **Scope.** Find the pre-release branch (`git ls-remote --heads origin 'r/pre-*'`) and tag, read every `CHANGELOG.md`
    top entry, and run the skill's discovery script:
@@ -60,7 +62,18 @@ environment bootstrap, and the history of every past pass. The method itself —
    filed; maintainer decisions called out). Templates: the skill's `references/reporting.md`.
 8. **Close out** once the release ships: move the run's top-level docs and item NOTES into `history/<date>-v<NEW>/`, fold
    any new or improved fixture into `fixtures/<area>/` (with its expected result on the released version), update
-   `REGISTRY.md` statuses, and delete the rest of `runs/<run>/`.
+   `REGISTRY.md` statuses, delete the rest of `runs/<run>/`, and note in `history/README.md` the commit that still
+   holds the full run tree.
+
+Two rules from the 0.12.0 cycle:
+- **Number findings from the registry.** Two 0.12 passes both used FINDING-042…047; continue at FINDING-052 and always
+  check `REGISTRY.md` section 10 and the latest run before numbering.
+- **Commit the run as it goes**, in small commits, to this branch. Everything that lives only in a scratch directory or
+  a shared folder is one container restart away from being lost.
+
+When a release touches sessions, cookies, origins or proxies, run the `sessions` and `webkit` fixtures from the first
+alpha: the HIGH findings of 0.12.0a2 and a3 were present since a1, in deployment shapes the a1 pass never ran. After the
+final is published, run `fixtures/release_smoke/` and follow `RELEASE_RUNBOOK.md`.
 
 ## Environment notes that cost time when forgotten
 

@@ -1,6 +1,0 @@
-    return rx.cond(BackState._secret == "x", rx.text("Match"), rx.text("No match"))
-                   ^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/guide_claims_a2-new/lib/python3.12/site-packages/reflex_base/vars/base.py", line 4674, in __eq__
-    raise self._no_frontend_var_error()
-reflex_base.utils.exceptions.BackendVarFormatError: Backend var 'BackState._secret' exists only on the server and has no frontend value, so it cannot be used in the UI. Use BackState._secret.default_value() for its default value, declare it as ClassVar[...] for a constant shared by all sessions, or use a regular state var for a value the UI should show and update. To print or log the field itself in server code, use repr().
-Happened while evaluating page 'bad'

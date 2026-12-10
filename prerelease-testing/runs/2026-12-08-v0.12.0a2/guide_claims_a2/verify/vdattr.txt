@@ -1,6 +1,0 @@
-## guide_claims_a2-new
-['"aria-my_label":"lbl"', '"data-url_code":"en"']
-## guide_claims_a2-prev
-['"aria-myLabel":"lbl"', '"data-urlCode":"en"']
-## chromium DOM [id, attrNames, dataset, dataset.urlCode, outline]
-[['ssr', ['id', 'data-urlcode'], '{"urlcode":"en"}', None, 'solid'], ['csr', ['id', 'data-urlcode'], '{"urlcode":"en"}', None, 'solid']]

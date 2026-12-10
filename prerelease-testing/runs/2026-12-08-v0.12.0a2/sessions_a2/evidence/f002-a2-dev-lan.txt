@@ -1,7 +1,0 @@
-count: 2
-after reload: 2 token same: True
-POST http://192.0.2.2:8140/_reflex/session 200 set-cookie attrs: [' Path=/', ' Max-Age=604800', ' HttpOnly', ' SameSite=None', ' Secure', ' Partitioned\nreflex_session_4327e90fea3a=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6IjJjYzRjODBmMWU4MDBkMzMifQ.eyJ2IjoxLCJhdWQiOiJzZXNzYXBwIiwic2lkIjoiZmYzMzM5ODhiMmFhMGIzYjE2OTIyZjJjYWI4MmRiOTEiLCJpYXQiOjE3OTY2OTY0MjQsImV4cCI6MTc5NzMwMTIyNCwib2F0IjoxNzk2Njk2NDI0fQ.MnZlCTNkdIkZJbwpMgCnSjWN4bBWFiEPSkHS1cAu0AQ', ' Path=/', ' Max-Age=604800', ' HttpOnly', ' SameSite=Lax']
-ws: ['ws://192.0.2.2:8140/_event/?EIO=4&transport=websocket', 'ws://192.0.2.2:8140/_event/?EIO=4&transport=websocket']
-blocked cookies (CDP): [(['InvalidPrefix'], '__Host-reflex_session_4327e90fea3a=eyJhb')]
-cookies: [{'name': 'reflex_session_4327e90fea3a', 'value': 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6IjJjYzRjODBmMWU4MDBkMzMifQ.eyJ2IjoxLCJhdWQiOiJzZXNzYXBwIiwic2lkIjoiZmYzMzM5ODhiMmFhMGIzYjE2OTIyZjJjYWI4MmRiOTEiLCJpYXQiOjE3OTY2OTY0MjQsImV4cCI6MTc5NzMwMTIyNCwib2F0IjoxNzk2Njk2NDI0fQ.MnZlCTNkdIkZJbwpMgCnSjWN4bBWFiEPSkHS1cAu0AQ', 'domain': '192.0.2.2', 'path': '/', 'expires': 1797301224.481272, 'httpOnly': True, 'secure': False, 'sameSite': 'Lax'}]
-console: ['[log] Disconnect websocket on page navigation']

@@ -1,7 +1,0 @@
-      3 REFLEX_SECRET_KEY is not set; browser sessions reset when `reflex run` restarts.
-      3 Unrecognized session signing key. Backend instances may be using different REFLEX_SECRET_KEY values.
----prod
-      3 ALL BROWSER SESSIONS RESET ON EVERY RESTART, and servers that do not share this key reject each other's sessions.
-      3 REFLEX_SECRET_KEY is not set. Reflex generated a temporary key.
-      3 Set REFLEX_SECRET_KEY to a random value of at least 32 bytes, for example the output of: python -c "import secrets; print(secrets.token_hex(32))"
-      3 Unrecognized session signing key. Backend instances may be using different REFLEX_SECRET_KEY values.

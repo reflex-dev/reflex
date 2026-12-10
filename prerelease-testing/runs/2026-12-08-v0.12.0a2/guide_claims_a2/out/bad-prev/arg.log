@@ -1,6 +1,0 @@
-    return rx.button("b", on_click=BackState.take(BackState._secret))
-                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/guide_claims_a2-prev/lib/python3.12/site-packages/reflex_base/event/__init__.py", line 873, in __call__
-    raise EventHandlerTypeError(msg) from e
-reflex_base.utils.exceptions.EventHandlerTypeError: Arguments to event handlers must be Vars or JSON-serializable. Got Field(default='x', is_var=True, annotated_type=<class 'str'>) of type <class 'reflex_base.vars.base.Field'>.
-Happened while evaluating page 'bad'

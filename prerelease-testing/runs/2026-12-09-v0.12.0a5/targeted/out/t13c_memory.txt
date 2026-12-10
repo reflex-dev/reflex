@@ -1,2 +1,0 @@
-== a5 memory burst 60: manager StateManagerDisk StateManagerDisk: burst of 60 events from 60 clients: handlers done 9.5s, fan-out drained 9.5s, handler errors=[](0), fan-out errors=0 [], msgs stored=61/61 
-== a5 memory burst 240: manager StateManagerDisk StateManagerDisk: burst of 240 events from 240 clients: handlers done 35.9s, fan-out drained 35.9s, handler errors=[](0), fan-out errors=0 [], msgs stored=241/241 

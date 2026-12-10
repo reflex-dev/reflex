@@ -16,6 +16,15 @@ item's `NOTES.md` under `notes/<item>.md` (exact rerun commands and per-check ob
 | `2026-10-07-v0.10.0a3` | a3 re-verification (+ enterprise 0.9.7a5) | A3-11 / A3-12 storms fixed by #7505; class-default assignment layer backed out by #7516 |
 | `2026-10-08-v0.10.0a4` | a4 re-verification + spot check | nothing new blocking; A4-01 / A4-02 / A4-03 low |
 | `2026-10-08-v0.10.0a5` | final pre-release pass for 0.10.0 | every fixed regression re-verified; A5-01 shipped in 0.10.0 as a documented breaking change |
+| `2026-10-23-v0.10.1a1` | 0.10.1a1 pass (+ enterprise 0.9.8), eight explorers + verifiers | R101-NN findings; R101-01 (stale views after an AG Grid edit) fixed in rxe 0.9.10; not folded into `../REGISTRY.md` |
+| `2026-10-26-v0.10.1a2` | 0.10.1a2 validation of the sibling floors | GO for 0.10.1 with rxe 0.9.10 |
+| `2026-12-04-v0.12.0a1` | 0.12.0a1 exploration: sessions, streams, background state, forms/uploads, enterprise, upgrade (+ guide review) | FINDING-001…019; plain-HTTP sessions and rxe AG Grid fixed for a2 |
+| `2026-12-08-v0.12.0a2` | a2 re-verification + eight gap clusters + Safari/Firefox | FINDING-020…040; no release at a2 (020, 021 HIGH; 023 decided blocking); post-release issue drafts |
+| `2026-12-08-v0.12.0a3` | a3 release gate: sessions, replicas, proxies with real nginx and Caddy | 020/021/023 fixed; FINDING-041 (Host-rewriting proxy) blocked the final; 042…047 low |
+| `2026-12-08-v0.12.0a4` | a4 re-gate, HTML/URL adversarial probe, 0.11 → 0.12 upgrade-path probe, Safari/Firefox | 041 fixed; a4 fit for final; U-1 packaging decision |
+| `2026-12-09-v0.12.0-adversarial` | adversarial probes on a4: uploads/state/events and sessions/proxies | A/B/C and clock skew fixed before the final; docs items |
+| `2026-12-09-v0.12.0a5` | final verification of a5 | ship; N1 (Codespaces `--env dev`) documented |
+| `2026-12-10-v0.12.0` | smoke of the published finals + the cycle summary | pass; docs deploy pending for the guide link |
 
 Paths inside these documents (`a3_hydration/src/...`, `reverify_core/...`, `logs/...`, `shots/...`) refer to each
 campaign's original layout. The reusable inputs among them were consolidated into `../fixtures/` (each fixture README
@@ -25,4 +34,11 @@ intermediate fixture copy, about 320 MB — are preserved on branch `claude/refl
 (0.10.0 passes, directories `2026-10-05`, `2026-10-06`, `2026-10-07`, `2026-10-07-a3`, `2026-10-08-a4`,
 `2026-10-08-a5`). Read one with `git show 008ce80ef:<path>`.
 
-The deduplicated status of every finding across all passes is in `../REGISTRY.md`.
+The 0.10.1 and 0.12.0 passes keep their item notes under `notes/<item>.md` and per-cluster reports under `reports/`.
+Paths inside them (`drivers/...`, `out/...`, `evidence/...`) refer to the run directory, which is preserved on this
+branch: the 0.10.1 runs at commit `70a69e60ed27` and every 0.12.0 run at commit `d8652f871`, under
+`prerelease-testing/runs/<dir>/`. Read one with `git show d8652f871:prerelease-testing/runs/<dir>/<path>`, or check the
+whole tree out with `git worktree add /tmp/qa-0.12 d8652f871`. Issues filed from the 0.12 passes link the a1/a2 runs at
+`70a69e60ed27`.
+
+The deduplicated status of every finding across all passes is in `../REGISTRY.md` (the 0.12.0 cycle is its section 10).

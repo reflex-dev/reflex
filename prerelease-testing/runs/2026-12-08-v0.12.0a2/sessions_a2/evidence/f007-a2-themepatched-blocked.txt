@@ -1,6 +1,0 @@
-exposed (on_mount call_script ran): False
-socket connected: False
-counter: counter=0
-clicks after click: clicks=0
-errors: []
-unhandled: 0 []

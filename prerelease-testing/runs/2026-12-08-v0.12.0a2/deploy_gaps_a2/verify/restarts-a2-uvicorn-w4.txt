@@ -1,6 +1,0 @@
-start 1: ping 200 deaths 0 tracebacks 0 lockfile 0 errs:   lock: 7e950b908a51dbc93ed23dc88176035f 7e950b908a51dbc93ed23dc88176035f  sizes: 86869 86869 
-start 2: ping 200 deaths 0 tracebacks 0 lockfile 0 errs:   lock: 7e950b908a51dbc93ed23dc88176035f 7e950b908a51dbc93ed23dc88176035f  sizes: 86869 86869 
-start 3: ping 200 deaths 0 tracebacks 0 lockfile 0 errs:   lock: 7e950b908a51dbc93ed23dc88176035f 7e950b908a51dbc93ed23dc88176035f  sizes: 86869 86869 
-start 4: ping 200 deaths 0 tracebacks 0 lockfile 0 errs:   lock: 7e950b908a51dbc93ed23dc88176035f 7e950b908a51dbc93ed23dc88176035f  sizes: 86869 86869 
-start 5: ping 200 deaths 0 tracebacks 0 lockfile 0 errs:   lock: 7e950b908a51dbc93ed23dc88176035f 7e950b908a51dbc93ed23dc88176035f  sizes: 86869 86869 
-start 6: ping 200 deaths 0 tracebacks 0 lockfile 0 errs:   lock: 7e950b908a51dbc93ed23dc88176035f 7e950b908a51dbc93ed23dc88176035f  sizes: 86869 86869 

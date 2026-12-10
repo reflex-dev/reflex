@@ -1,7 +1,0 @@
-round 1: count before=1 after=1 want=1 same_token=True -> OK
-round 2: count before=2 after=2 want=2 same_token=True -> OK
-round 3: count before=3 after=3 want=3 same_token=True -> OK
-round 4: count before=4 after=4 want=4 same_token=True -> OK
-round 5: count before=5 after=5 want=5 same_token=True -> OK
-summary: 5/5 rounds kept token and state
-be_011_w3: granian SIGTERM panics in 0 of 6 backend runs

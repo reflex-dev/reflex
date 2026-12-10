@@ -2,6 +2,10 @@
 
 Every finding recorded by the eight pre-release QA campaigns (reflex 0.9.9a1 → 0.10.0a5), deduplicated, with its
 status as of the released **reflex 0.10.0** (tag `v0.10.0`, 2026-10-08) and **reflex-enterprise 0.9.7** (tag `v0.9.7`).
+Section 10 adds the **0.12.0 cycle** (0.12.0a1 → 0.12.0, 2026-12-04 → 2026-12-10) with statuses as of the released
+**reflex 0.12.0** and **reflex-enterprise 0.9.15**, and lists which earlier rows that cycle re-verified. The rows of
+sections 1-9 were not otherwise re-checked after 0.10.0. The 0.10.1 pass (findings `R101-NN`,
+`history/2026-10-23-v0.10.1a1/`) was never folded into rows, and no pass was recorded for 0.11.0.
 Issue and PR states were checked on GitHub on 2026-10-09 (reflex-dev/reflex, reflex-dev/reflex-enterprise,
 reflex-dev/reflex-chat, plus a search of reflex-dev/reflex-examples). Fix versions come from the `v0.10.0` changelogs
 (root, `packages/*/CHANGELOG.md`) and the reflex-enterprise `v0.9.7` changelog.
@@ -19,10 +23,11 @@ reflex-dev/reflex-chat, plus a search of reflex-dev/reflex-examples). Fix versio
 9. [Components and compiler](#7-components-and-compiler-cmp)
 10. [Third-party packages and example apps](#8-third-party-packages-and-example-apps-tp)
 11. [Docs and changelogs](#9-docs-and-changelogs-doc)
-12. [Refuted and reclassified claims](#refuted-and-reclassified-claims)
-13. [Untriaged cluster observations](#untriaged-cluster-observations)
-14. [Harness lessons](#harness-lessons-not-product-findings)
-15. [Re-verify on every pass](#re-verify-on-every-pass)
+12. [The 0.12.0 cycle](#10-the-0120-cycle-reflex-0120a1--0120-2026-12-04--2026-12-10) — SESS area and new rows of every area
+13. [Refuted and reclassified claims](#refuted-and-reclassified-claims)
+14. [Untriaged cluster observations](#untriaged-cluster-observations)
+15. [Harness lessons](#harness-lessons-not-product-findings)
+16. [Re-verify on every pass](#re-verify-on-every-pass)
 
 ## Reading this registry
 
@@ -56,7 +61,7 @@ used P1/P2/P3; they are shown as HIGH (P1), MEDIUM (P2), LOW (P3).
 
 **Fixture** names the `fixtures/` area that carries the original repro app or driver (`hydration`, `class_state`,
 `enterprise`, `upgrade`), going by the fixture tree's contents on 2026-10-09; `—` means no fixture was confirmed to
-carry it.
+carry it. Section 10 adds the areas folded in after 0.12.0: `sessions`, `state_managers`, `webkit` and `release_smoke`.
 
 ### Status legend
 
@@ -103,6 +108,37 @@ Notes on the release state:
   `docs/changelog/upgrading/upgrading-to-0-10.md:72`.
 - **unknown** (14): HYD-07, HYD-14, STATE-37, ENT-06, ENT-23, ENT-41, CLI-30, CLI-33, CLI-34, CLI-36, CMP-09, CMP-24,
   CMP-27, CMP-42.
+
+### 0.12.0 cycle summary
+
+92 distinct findings from the 0.12.0 passes (section 10), deduplicated from FINDING-001…047, the sessions/proxies
+probe's own FINDING-042…051, the adversarial probes, the upgrade-path probe and the a4/a5 observations.
+
+| Area | fixed | documented | moot | filed-open | open | unknown | total |
+|---|---|---|---|---|---|---|---|
+| SESS — sessions, origins, proxies | 9 | 8 | 0 | 5 | 7 | 0 | 29 |
+| HYD — hydration and browser storage | 1 | 0 | 0 | 0 | 0 | 0 | 1 |
+| STATE — state model and managers | 4 | 1 | 0 | 1 | 11 | 0 | 17 |
+| EVT — events | 0 | 1 | 0 | 1 | 6 | 0 | 8 |
+| ENT — enterprise | 3 | 0 | 0 | 0 | 3 | 0 | 6 |
+| PKG — install and packaging | 0 | 0 | 0 | 0 | 3 | 0 | 3 |
+| CLI — CLI and lifecycle | 0 | 1 | 0 | 1 | 2 | 1 | 5 |
+| CMP — components, uploads, compiler | 0 | 2 | 0 | 1 | 11 | 0 | 14 |
+| TP — third-party and example apps | 0 | 1 | 0 | 0 | 1 | 0 | 2 |
+| DOC — docs and changelogs | 3 | 0 | 0 | 1 | 3 | 0 | 7 |
+| **all** | **20** | **14** | **0** | **10** | **47** | **1** | **92** |
+
+Notes on the 0.12.0 release state:
+
+- Every HIGH finding of the cycle is fixed in 0.12.0: SESS-01 (plain HTTP), SESS-05 (replica key loop), SESS-06 (TLS
+  proxy without api_url), SESS-16 (Host-rewriting proxy, blocked the final), STATE-47 (redis-py 8 pool), ENT-42
+  (rxe 0.9.15). So are the MEDIUM regressions STATE-46, STATE-48 and SESS-22, all taken before the final.
+- Open MEDIUM items: ENT-45 (rxe AG Grid on a plain-HTTP LAN page), SESS-08 (reflex#6345, Redis token reassignment),
+  CLI-40 (reflex#8189), STATE-41, STATE-44, STATE-49, EVT-21 (unknown event name logs Cookie/Authorization), PKG-17
+  (pinned 0.11 apps get the 0.12 leaves), and CLI-42 (unknown: `reflex deploy` with a stale pin).
+- Regressions vs 0.11.0 still open, all LOW or downstream: SESS-02, SESS-09, SESS-10, SESS-26, STATE-41, STATE-44,
+  ENT-45; SESS-21 (Codespaces `--env dev`) is documented with a workaround and awaits a code fix.
+- Not verified anywhere: SESS-20 in a real GitHub Codespace (only emulated), and CLI-42.
 
 ## 1. Hydration and browser storage (HYD)
 
@@ -244,7 +280,7 @@ Notes on the release state:
 | PKG-02 | 99/F-014, 911/F-012 | `rx.Model(table=True)` without sqlmodel raises a bare TypeError instead of `reflex[db]` guidance | LOW | 99 (0.9.9a1) | no | **fixed** in 0.9.12 (#7083; reflex#6973 closed) | `[911] orch_probes/logs/probe_smoke.json` | — |
 | PKG-03 | 911/F-001 | reflex-otel 0.1.0a1 not published by the release run (no PyPI pending trusted publisher) | PROCESS | 911 (0.9.11a1) | n/a | **moot** — published manually the same day; checklist item for new packages | `[911] packaging/NOTES.md` | — |
 | PKG-04 | 911/F-006, 912/unnumbered | `uv` cannot build/install the `reflex` sdist (root pyproject ships `tool.uv.sources` / workspace) | LOW | 911 (0.9.11a1) | no | **filed-open** reflex#7088 | `[911] packaging/logs/sdist_install*.log` | — |
-| PKG-05 | 911/F-007, 911/preflight §1, 912/P7 (mixed-version trap), F-006 | reflex floors its component packages at old versions, so upgrades (and `pip install -U reflex`) never pull the component fixes reflex's changelog advertises | MEDIUM | 911 (0.9.11a1) | no | **fixed** in 0.10.0 (#7464 sibling floors; a stock `pip install reflex==0.10.0a5` resolves the whole train) | `[F] pymatrix_install/freeze/`, `apps/formapp` + `scripts/drive_form.py` | upgrade |
+| PKG-05 | 911/F-007, 911/preflight §1, 912/P7 (mixed-version trap), F-006, 121/F-016 | reflex floors its component packages at old versions, so upgrades (and `pip install -U reflex`) never pull the component fixes reflex's changelog advertises | MEDIUM | 911 (0.9.11a1) | no | **fixed** in 0.10.0 (#7464 sibling floors; a stock `pip install reflex==0.10.0a5` resolves the whole train); **regressed** in 0.12.0a1 and fixed again for a2 by #8130 (section 10) | `[F] pymatrix_install/freeze/`, `apps/formapp` + `scripts/drive_form.py` | upgrade |
 | PKG-06 | 911/preflight §2 | reflex-otel 0.1.0a2 published with a prerelease floor `reflex-base>=0.9.11a1` | LOW | 911 (0.9.11a2) | n/a | **fixed** — reflex-otel 0.2.0 requires `reflex-base >= 0.10.0` (v0.10.0 pyproject) | `[911] FINAL_RELEASE_PREFLIGHT.md` | — |
 | PKG-07 | 911/F-029 | Installing reflex-otel next to an older reflex silently upgrades reflex-base under reflex's exact pin | LOW | 911 (0.9.11a1) | n/a | **open** — accepted as not practically fixable (2026-09-11); reflex-otel 0.2.0 still depends only on reflex-base | `[911] otel/evidence/mixed-env-0910-plus-otel.txt` | — |
 | PKG-08 | F-005 | `sqlmodel<0.0.45` cap downgrades fresh-0.9.12 environments; their `UTCDateTime()` migrations fail on a fresh database | MEDIUM | F (0.10.0a1) | yes vs fresh 0.9.12 installs | **fixed** in 0.10.0 (#7462 lifts the cap; Breaking Changes entry on UTC datetimes) | `[F] upgrades_a/verification/sqlmodel-datetime/` (`dt_matrix_probe.py`, `dtapp`), `pymatrix_install/apps/dbmig` | upgrade |
@@ -387,6 +423,150 @@ Notes on the release state:
 | DOC-13 | A5/obs | #7360's `State.router.headers.cookie` deprecation named `deprecation_version="0.9.13"` inside 0.10 | LOW | A5 (0.10.0a5) | n/a | **fixed** in 0.10.0 (#7523: `deprecation_version="0.10.0"`, `reflex/istate/data.py:173`) | `[A5] FINDINGS.md` "Pre-existing / informational" | — |
 | DOC-14 | A5/obs | #7360's cookie deprecation warns only in the compile/server log; `raw_headers["cookie"]` / `["authorization"]` silently become undefined | LOW | A5 (0.10.0a5) | n/a | **documented** — `docs/utility_methods/router_attributes.md` and 0.10.0 Deprecations/Bug Fixes (#7360) | `[A5] a5_hydration_router/NOTES.md` | — |
 
+## 10. The 0.12.0 cycle (reflex 0.12.0a1 → 0.12.0, 2026-12-04 → 2026-12-10)
+
+Every finding the 0.12.0 passes recorded, deduplicated, with its status as of the released **reflex 0.12.0** (tags on
+`main`: wave 1 `57579aa04`, reflex-components-core `b4084463c`, reflex `26ceb7439`, all 2026-12-10) and
+**reflex-enterprise 0.9.15** / **xy 0.0.10**. Issue and PR states were checked on GitHub on 2026-12-10. New rows continue
+each area's numbering; sessions, origins, proxies and deployment shapes get their own area, **SESS**, because 0.12.0
+introduced signed browser sessions (#7364) and most of the cycle's findings are about them.
+
+**Campaign keys of this cycle.** Repro paths are relative to the run directory, which is preserved at commit
+`d8652f871` of this branch under `prerelease-testing/runs/<dir>/` (`git show d8652f871:prerelease-testing/runs/<dir>/<path>`);
+each pass's top-level documents and item notes are also in `history/<dir>/`.
+
+| key | pass | run / `history/` dir | baseline |
+|---|---|---|---|
+| `121` | 0.12.0a1 exploration (6 clusters + verifiers), 2026-12-04; FINDING-001…019 | `2026-12-04-v0.12.0a1` | 0.11.0 (+ rxe 0.9.14) |
+| `122` | 0.12.0a2 re-verification + gap clusters, 2026-12-08; FINDING-020…040, guide re-check G-1…G-16 | `2026-12-08-v0.12.0a2` | 0.11.0, a1 |
+| `123` | 0.12.0a3 release gate (sessions, replicas, proxies), 2026-12-08; FINDING-041…047 | `2026-12-08-v0.12.0a3` | 0.11.0, a2 |
+| `124` | 0.12.0a4 re-gate, 2026-12-08/09; observations O1…O3. `124H` = HTML/URL adversarial probe (F1…F4), `124U` = 0.11 → 0.12 upgrade-path probe (U-1…U-13) | `2026-12-08-v0.12.0a4` | a3 |
+| `12P` | sessions and proxies adversarial probe on a4, 2026-12-09; its own FINDING-042…051 | `2026-12-09-v0.12.0-adversarial` (`sessions-proxies/`) | 0.11.0 |
+| `12S` | uploads, state managers and events adversarial probe on a4, 2026-12-09; A…D + unnumbered | `2026-12-09-v0.12.0-adversarial` (`uploads-state-events/`) | 0.11.0 |
+| `125` | 0.12.0a5 final verification, 2026-12-09; N1, N2 | `2026-12-09-v0.12.0a5` | a4 |
+| `120` | smoke of the published 0.12.0 finals, 2026-12-10 | `2026-12-10-v0.12.0` | 0.11.0, a5 |
+
+**Numbering collision.** The a3 gate (`123`) and the sessions/proxies probe (`12P`) both numbered findings
+FINDING-042…047 for different defects. Always qualify them: `123/F-042` (replica key mismatch, uploads 403) is not
+`12P/F-042` (Codespaces). The next pass should continue at **FINDING-052** and check the registry before numbering.
+
+### Earlier registry rows re-verified in this cycle
+
+| Registry ID | Result in the 0.12.0 cycle | Where |
+|---|---|---|
+| HYD-01, HYD-02 | still fixed on 0.12.0a1 (fixture f1combo and cvstore) | `[121] sessions/NOTES.md` |
+| ENT-16, DOC-14 | still fixed / changed: no client token in any URL, log, HTML, DOM or REST body; the session cookie is removed from the headers app code sees | `[121] sessions/`, `enterprise/` |
+| EVT-04 | still fixed (prod + Redis, default and 3 workers, 6/6) | `[121] bgstate/out/evt04-*` |
+| STATE-05, STATE-11…19 | still fixed (identical to 0.11.0 on all 54 class_state probes) | `[121] bgstate/class_state/` |
+| CMP-01, EVT-02 | still fixed (hostile upload names, malformed `client_error`); the 12S probe fuzzed 300k names on top | `[121] forms_upload/`, `[12S] uploads/fuzz.py` |
+| ENT-01, ENT-02, CLI-03 | deprecated shims still work with their notices | `[121] enterprise/` |
+| ENT-29, ENT-30 | still fixed (prerendered AG Grid column_defs; OIDC cross-tab logout) | `[121] enterprise/out/` |
+| PKG-08, PKG-09 | still fixed (fresh `reflex[db]` on 3.11–3.14, pip and uv) | `[121] upgrade/logs/pkg.log` |
+| PKG-05 | **regressed** in 0.12.0a1 (121/F-016: reflex floored radix/sonner/plotly/dataeditor at 0.11-era releases, so `pip install -U reflex` missed the #8018 toast injection fix), **fixed** for a2 by #8130; the 0.12.0 wheel floors every sibling at its final | `[122] findings_a2/verify/f016/`, `[120] out/reflex-requires.txt` |
+| STATE-20, STATE-21 | changed by design: sessions saved by 0.11.0 reset cleanly on 0.12 (session enforcement), no traceback | `[121] upgrade/NOTES.md` |
+
+### SESS — browser sessions, origins, proxies and deployment shapes
+
+| ID | Aliases | Title | Sev | First seen | Regression | Status @ 0.12.0 / rxe 0.9.15 | Repro | Fixture |
+|---|---|---|---|---|---|---|---|---|
+| SESS-01 | 121/F-002 (S-4) | Plain HTTP to a non-loopback host (prod on an intranet, dev by LAN address): the browser drops the `Secure` session cookie, state resets on every reload, every upload 403 | HIGH | 121 (a1) | yes vs 0.11.0 | **fixed** in 0.12.0 (#8132, #8147 Safari); re-verified a2–a5 in Chromium, Safari and Firefox | `[121] sessions/NOTES.md` S-4; `[122] sessions_a2/` tests 1-4 | sessions |
+| SESS-02 | 121/F-005 (S-3) | Two copies of one app on different ports of one host reset each other's state on every reload when they sign with different keys (the default without `REFLEX_SECRET_KEY`) | LOW | 121 (a1) | yes vs 0.11.0 | **open** — not filed (maintainer: the only fix is too complex); one shared key avoids it | `[121] sessions/NOTES.md` S-3 | — |
+| SESS-03 | 121/F-008 (S-1) | `app.modify_state` without a session from a plain thread, executor or `call_soon_threadsafe` ran as `SessionToken.SYSTEM` (fail open) | LOW (security hardening) | 121 (a1) | n/a (new feature) | **fixed** in 0.12.0 (#8141, #8156: context-less code fails closed; SYSTEM for lifespan tasks only) | `[121] sessions/fix-s1/`; `[122] sessions_a2/` f008 | — |
+| SESS-04 | 121/F-009 (S-2) | A `REFLEX_SECRET_KEY` shorter than 32 bytes stops `reflex run` with a 30-line raw traceback | LOW | 121 (a1) | n/a | **filed-open** reflex#8200 | `[121] sessions/NOTES.md` S-2 | — |
+| SESS-05 | 122/F-020 | Backend replicas signing with different keys (including step 1 of the documented one-step key rotation) put every tab into a ~100 req/s session/socket loop; clicks lost, nothing logged | HIGH | 122 (a2) | n/a (new feature; 0.11.0 replicas work) | **fixed** in 0.12.0 (#8166: no reconnect storm; rotation docs now 3 steps); 0 loops on a3, a4, a5 | `[122] deploy_gaps_a2/NOTES.md` "ISSUES / A"; `[123] replicas_a3/NOTES.md` | sessions |
+| SESS-06 | 122/F-021 | Behind a TLS-terminating proxy with no `api_url`/`deploy_url` (the repo's own `docker-example/production*` recipes) the session exchange returns 403: state lost on every reload, uploads 403 | HIGH | 122 (a2; present since a1) | yes vs 0.11.0 | **fixed** in 0.12.0 (#8165); verified with real Caddy and nginx on a3–a5 | `[122] orchestrator/NOTES.md`; `[123] proxies_a3/NOTES.md` | sessions |
+| SESS-07 | 122/F-023 | SESS-03's fix bypassed on free-threaded CPython (and `PYTHON_THREAD_INHERIT_CONTEXT=1`): executor threads keep SYSTEM or another request's session | MEDIUM (security hardening) | 122 (a2) | no | **fixed** in 0.12.0 (#8170); a3 refuses all 37 in-process cases, Redis 3 workers and dev | `[122] fix-f023/`; `[123] sessions_a3/NOTES.md` A | — |
+| SESS-08 | 122/F-024, 123 (widened) | Redis, several workers: a SIGKILLed worker, a granian SIGTERM panic, a reload during a long event chain, or (a3) even a clean SIGTERM in ~4 of 50 restarts gives open tabs a new client token and drops their state; nothing logged | MEDIUM | 122 (a2) | no (0.11.0 too) | **filed-open** reflex#6345 (repro comment added); `link_token_to_sid` treats a stale socket record as a live tab | `[122] runtime_gaps_a2/NOTES.md` t_kill; `[123] replicas_a3/NOTES.md` VERIFICATION | — |
+| SESS-09 | 122/F-026 | Dev with `api_url` on the LAN address and the page opened at localhost: both cookies blocked as cross-site, state resets, uploads 403, nothing logged | LOW | 122 (a2; since a1) | yes vs 0.11.0 | **filed-open** reflex#8191 | `[122] sessions_a2/NOTES.md` ISSUE 2 (`d_cookie_matrix.py`) | sessions |
+| SESS-10 | 122/F-027 | App in a cross-site iframe over plain HTTP loses its session on every reload (every engine for a non-loopback app; Safari also for localhost); the upload 403 tells the user to reload | LOW | 122 (a2) | yes vs 0.11.0 (documented) | **filed-open** reflex#8196; unchanged in the a3/a4 Safari and Firefox runs | `[122] webkit/`; `[123] webkit/SAFARI_FIREFOX_REPORT.md` | webkit |
+| SESS-11 | 122/F-028 | A forged `Origin: http://…` on an HTTPS-only deployment got the plain cookie and used up the once-per-worker plain-HTTP warning | LOW | 122 (a2) | n/a | **fixed** in 0.12.0 (#8197: an http Origin on a request that arrived over https is ignored); verified on a5 | `[122] sessions_a2/NOTES.md` VERIFICATION ISSUE 2; `[125] targeted/scripts/p8197*.sh` | — |
+| SESS-12 | 122/F-029, 12P/F-051 | Without a shared key, workers started by granian/uvicorn reject each other's sessions; the worker log says `REFLEX_SECRET_KEY is not set … when reflex run restarts`, and after a restart the backend blames "different REFLEX_SECRET_KEY values" | LOW | 122 (a2) | n/a | **filed-open** reflex#8199 (the browser side was improved by #8166: prod console prints only the status, the dev hint names the key) | `[122] deploy_gaps_a2/NOTES.md` §1; `[12P] sessions-proxies/lifecycle-NOTES.md` | — |
+| SESS-13 | 122/F-038 | A 0.12 page whose socket reaches a 0.11.0 backend (mixed-version rolling deploy, tabs left open across a rollback) looks connected but drops every event | MEDIUM | 122 (a2) | n/a (#8089 moved the token into the CONNECT auth) | **documented** — upgrade guide: upgrade every backend with the frontend, reload tabs after a rollback (G-16); not filed (one-time upgrade issue) | `[122] upgrade_paths_a2/NOTES.md` §1-2, I-2 | — |
+| SESS-14 | 122/F-039 | EmbedPlugin with `cors_allowed_origins=["*"]` (valid in 0.11) gets no session: state lost on every host reload, uploads 403, nothing logged | LOW | 122 (a2) | yes in behaviour (intended: `*` is not trusted for sessions) | **documented** in `sessions.md` and the guide; the `cors_allowed_origins` docstring gap is part of reflex#8193 | `[122] upgrade_paths_a2/NOTES.md` I-1 | — |
+| SESS-15 | 122/F-040 | Re-upgrading to 0.12 after a rollback within `redis_token_expiration` restores each tab's pre-rollback state | LOW | 122 (a2) | n/a | **documented** — the guide says to clear the store at rollback (G-16) | `[122] upgrade_paths_a2/NOTES.md` I-3 | — |
+| SESS-16 | 123/F-041 | A proxy that rewrites `Host` and sends `X-Forwarded-Host`, with `trusted_proxy_hops` as documented (Azure Front Door, Apache defaults, nginx `$proxy_host`), loses every session: state resets, uploads 403 | HIGH | 123 (a3; since a1) | yes vs 0.11.0 | **fixed** in 0.12.0 (#8186; X-Forwarded-Host counts for the session only with `Sec-Fetch-Site: same-origin`); blocked the final, verified on a4/a5 with real nginx and Caddy, Safari and Firefox | `[123] FINDING-041.md`, `proxies_a3/NOTES.md` "ISSUES / X"; `[124] drivers/g_browser.sh` | sessions |
+| SESS-17 | 123/F-042 | Replicas with different keys: uploads 403 after a reload, and the page and the troubleshooting entry say to reload, which does not help | LOW | 123 (a3) | n/a (new feature) | **open** — not filed (on the a3 post-release list); the 3-step rotation never creates the state | `[123] replicas_a3/NOTES.md` "ISSUES / 1" | — |
+| SESS-18 | 123/F-043 | The refused-origin warning tells an `Origin: null` page to add `null` to deploy_url / cors_allowed_origins, which cannot work and turns off the same-origin websocket | LOW | 123 (a3) | n/a | **open** — not filed | `[123] sessions_a3/NOTES.md` C.1, V.3 | — |
+| SESS-19 | 123/F-044 | One forged request uses up the once-per-worker refused-origin warning, so the log names only the forged origin | LOW | 123 (a3) | no (same class as 0.11's websocket warning) | **open** — not filed (#8197 fixed only the plain-HTTP warning, SESS-11) | `[123] sessions_a3/NOTES.md` C.3, V.3 | — |
+| SESS-20 | 12P/F-042 | GitHub Codespaces dev mode lost state on every reload: the page origin (`<name>-3000.app.github.dev`) was not trusted for the session exchange | HIGH if real (emulated) | 12P (a4) | yes vs 0.11.0 | **fixed** in 0.12.0 by #8214 (Codespaces run in preview mode on one port); verified in emulation on a5, **never checked in a real Codespace** | `[12P] sessions-proxies/devfwd-NOTES.md`; `[125] targeted/scripts/cs.conf` | — |
+| SESS-21 | 125/N1 | `reflex run --env dev` in a Codespace never connects: #8214 removed the api_url rewrite, so the websocket goes to the Vite port | LOW-MEDIUM | 125 (a5) | yes vs a4 and 0.11.0 (from #8214) | **documented** — the #8214 breaking note in reflex-base's 0.12.0 changelog and the guide name `REFLEX_API_URL=https://$CODESPACE_NAME-<backend port>.$GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN`; a code fix was deferred to after 0.12.0, no issue yet | `[125] NOTES.md` "New findings" | — |
+| SESS-22 | 12P/F-043 | Clock skew between replicas: the session codec had zero leeway on `iat`, so a replica 1 s behind rejected its peer's credentials (state lost, uploads 403) | MEDIUM | 12P (a4) | yes vs 0.11.0 | **fixed** in 0.12.0 (#8210: `iat` up to 60 s ahead accepted, larger skew logged once per worker); verified on a5 (-5/-30 s keep state, -90 s logs) | `[12P] sessions-proxies/lifecycle-NOTES.md`; `[125] drivers/g_skew.sh`, `targeted/scripts/skew_codec.py` | sessions |
+| SESS-23 | 12P/F-044 | A tab without the session cookie loses its state on every websocket reconnect (network blip, proxy reload), not only on reload as documented | MEDIUM | 12P (a4) | yes vs 0.11.0 | **documented** (#8211: docs and the refused-origin warning say "every reload and every reconnect"); resuming an in-band session on reconnect is a possible later fix, not filed | `[12P] sessions-proxies/lifecycle-NOTES.md` | — |
+| SESS-24 | 12P/F-045 | A site served on both http and https with `api_url=https://…`: the http page's session POST fails the CORS preflight, state lost on reload | LOW-MEDIUM | 12P (a4) | yes vs 0.11.0 | **documented** (#8211: redirect http to https, or list both origins) | `[12P] sessions-proxies/proxies-NOTES.md` | — |
+| SESS-25 | 12P/F-046 | Dev behind a one-hostname-per-port forwarder (Gitpod, VS Code dev tunnels, Coder, two ngrok tunnels) needs `deploy_url` (and api_url, vite allowed hosts) now | MEDIUM | 12P (a4) | yes vs 0.11.0 (with a correct hint) | **documented** (#8211) | `[12P] sessions-proxies/devfwd-NOTES.md` | — |
+| SESS-26 | 12P/F-047 | Plain HTTP only: a sibling subdomain or on-path attacker adds a second `reflex_session_<hash>` cookie with `Domain=<parent>`, and the victim has no session until cookies are cleared (DoS only; fixation refused) | LOW | 12P (a4) | yes vs 0.11.0 | **open** — not filed; suggestion: log the duplicate-cookie case once | `[12P] sessions-proxies/attack-NOTES.md` | — |
+| SESS-27 | 12P/F-048 | Cold tabs wait on a `navigator.locks` lock for the first tab's exchange; a stalled (not failed) POST leaves other tabs unhydrated with no feedback, up to 10 s each, serially | LOW | 12P (a4) | n/a | **open** — not filed (related, separate: reflex#8225, pages without Web Locks) | `[12P] sessions-proxies/lifecycle-NOTES.md` | — |
+| SESS-28 | 12P/F-049 | Session max age is not enforced on a live socket: events keep working after expiry while uploads return 403 (up to 3.5 days at defaults) | LOW | 12P (a4) | n/a | **open** — not filed | `[12P] sessions-proxies/lifecycle-NOTES.md` | — |
+| SESS-29 | 12P/F-050 | Behind a Host-rewriting proxy with X-Forwarded-Host, a browser that sends no `Sec-Fetch-Site` (Safari < 16.4, a WAF that strips it, any plain-HTTP page) gets session 403 and needs `deploy_url` | LOW | 12P (a4) | n/a (consequence of SESS-16's fix) | **documented** (#8186's docs) | `[12P] sessions-proxies/proxies-NOTES.md` | — |
+
+### Other areas (rows continue each area's numbering)
+
+| ID | Aliases | Title | Sev | First seen | Regression | Status @ 0.12.0 / rxe 0.9.15 | Repro | Fixture |
+|---|---|---|---|---|---|---|---|---|
+| HYD-17 | 121/F-007 | Blocked localStorage (or any cross-site iframe with third-party cookies blocked): the whole app shows "Application Error" (pre-existing), and behind it the 0.12 session bootstrap never connects | LOW | 121 (a1) | partly (Application Error since 0.11.0) | **fixed** in 0.12.0 (#8195; reflex#8190 closed); a5: a real third-party-cookie-blocked iframe renders and connects | `[121] streams/NOTES.md`; `[125] targeted/scripts/d_storage_iframe.py` | — |
+| STATE-38 | 121/F-010 | Mixin type-mismatch warning goes through the deprecated `console.warn`, adding a deprecation notice that blames the user's class | LOW | 121 (a1) | n/a | **open** — issue draft 23 not filed | `[121] bgstate/logs/p_mixins*.txt` | — |
+| STATE-39 | 121/F-011, 122/obs | `ImmutableStateError` hint "Use `async with self`" is wrong for an `rx.get_state` result under Redis; the `SessionAuthorizationError` for an `rx.SharedState` token says "client token" | LOW | 121 (a1) | n/a | **open** — issue draft 16 not filed | `[121] bgstate/verify/` | — |
+| STATE-40 | 121/F-012 | `BaseVarShadowsInheritedVarError` deprecation said "deprecated in version 0.11.0" | LOW | 121 (a1) | n/a | **fixed** in 0.12.0 (#8167) | `[123] orchestrator/f012.txt` | — |
+| STATE-41 | 121 (rxe MCP root cause) | Bare `app.state_manager.modify_state` on a session that already ran an event is read-only on the memory and disk managers (#7313 tree locks); Redis is unaffected | MEDIUM | 121 (a1) | yes vs 0.11.0 | **open** — rxe fixed its own use (ENT-44); whether to document it for other downstream code was left undecided | `[121] enterprise/NOTES.md` | — |
+| STATE-42 | 123/F-045 | Free-threaded 3.14t + Redis + several granian (thread) workers: intermittent "attached to a different loop" on state access (one Redis client shared across loops) | LOW | 123 (a3) | no (0.11.0 on 3.14t too) | **open** — not filed | `[123] sessions_a3/NOTES.md` A.3, V.3 | — |
+| STATE-43 | 124/O1, 12S/D (second item) | Server code that still pushes to a SharedState with the 0.11 recipe `rx.BaseStateToken(ident=room, cls=Room)` succeeds silently and writes a state no client sees (#8180 changed the ident) | LOW-MEDIUM | 124 (a4) | yes (documented breaking change, silent) | **documented** (#8180 breaking note, guide "Shared states"); a runtime warning for a SharedState class without the shared prefix was suggested, not filed | `[124] NOTES.md` G7; `[12S] statemgr/t16_shared_legacy_token.py` | state_managers |
+| STATE-44 | 124U/U-3 | `state_auto_setters=True` is ignored unless Reflex loaded the config before the State class was defined (direct imports, pytest, notebooks); CLI paths are fine | MEDIUM | 124U (a4) | yes vs 0.11.0 | **open** — not filed, not in the guide; calling `get_config()` first works around it | `[124] upgrade_probe/REPORT.md` U-3 | — |
+| STATE-45 | 125/N2 | Redis: a SharedState room of 240 members where 60+ members send at the same instant loses messages (pool timeout / lock expiry; uncapped pool worse); the disk manager keeps all | LOW-MEDIUM | 125 (a5) | no (a4 failed a single message, STATE-47) | **open** — post-final issue candidate, not filed | `[125] targeted/scripts/t13c_fanout_any.py`, `t_msg.py` | state_managers |
+| STATE-46 | 12S/A | State writes from a worker thread (`rx.run_in_thread`, `run_in_executor`, `ThreadPoolExecutor`, `threading.Thread`) raised `ImmutableStateError` although the handler held the lock | MEDIUM-HIGH | 12S (a4) | yes vs 0.11.0 | **fixed** in 0.12.0 (#8209: `rx.run_in_thread` and `asyncio.to_thread` write; raw executors and threads are refused with a message naming those two, as the fragment documents) | `[12S] statemgr/t15_executor.py`, `events/t8_threads.py`; `[125] targeted/scripts/t15b.py` | state_managers |
+| STATE-47 | 12S/B | redis-py ≥ 8 caps the async pool at 100 connections; Reflex passed no cap, so >100 concurrent events hit `MaxConnectionsError` and SharedState rooms >100 members lost fan-out (0.11.0 on redis-py 8 too) | HIGH (impact) | 12S (a4) | no (dependency change) | **fixed** in 0.12.0 (#8212: `BlockingConnectionPool`, 50 by default, `REFLEX_REDIS_MAX_CONNECTIONS`); a5: 1000/1000 events, 240-member room 0 errors | `[12S] statemgr/t14_redis_pool.py`; `[125] targeted/scripts/t13b_fanout_default.py` | state_managers |
+| STATE-48 | 12S/C | Background task `get_state(<linked SharedState>)` outside `async with self` clobbered the client's private copy (memory/disk) or raised `ReflexRuntimeError` (Redis) | MEDIUM | 12S (a4) | yes vs 0.11.0 | **fixed** in 0.12.0 (#8213: `ImmutableStateError` on every manager, private copy intact) | `[12S] statemgr/t11_shared_bg_read.py`, `t10_shared_private_clobber.py` | state_managers |
+| STATE-49 | 12S | Redis keeps one TTL per substate key, refreshed only on write: an active session loses substates it only reads (e.g. auth) after `redis_token_expiration`; the disk manager has the same shape through mtime purge | MEDIUM | 12S (a4) | no | **open** — not filed ("good candidate for the next patch") | `[12S] statemgr/t6_partial_expiry.py`, `t12_disk_partial.py` | state_managers |
+| STATE-50 | 12S | Redis: a mutable captured outside the lock and mutated inside `async with self` sends a delta but is not saved (one sub-case raised in 0.11, silent in 0.12) | LOW | 12S (a4) | partly | **open** — not filed | `[12S] statemgr/t5_proxy.py` | state_managers |
+| STATE-51 | 12S | `SharedState._linked_from` never forgets tokens: each event costs one `is_token_connected` check per token ever linked | LOW (perf) | 12S (a4) | no | **open** — not filed | `[12S] statemgr/t3_linked_from.py` | state_managers |
+| STATE-52 | 12S | `app.modify_state` for the handler's own token from inside that handler deadlocks on every manager | LOW | 12S (a4) | no | **open** — not filed | `[12S] statemgr/t1_self_modify.py` | state_managers |
+| STATE-53 | 12S | An unpicklable backend var: memory works, disk logs only `Error processing write queue` and loses the tree on restart, Redis raises | LOW | 12S (a4) | no | **open** — not filed | `[12S] statemgr/t7_pickle.py` | state_managers |
+| STATE-54 | #8213 review | Substates of a linked SharedState, and computed vars after unlink, show stale values until the next delta or a reload | LOW | review of #8213 | no | **filed-open** reflex#8223 | reflex#8223 | — |
+| EVT-19 | 121/F-006 | `rx.call_script` / `rx.call_function` scripts lost 76 module names and `event` changed meaning (#7870), listed only under Performance | LOW | 121 (a1) | yes vs 0.11.0 | **documented** — #8194 calls it out as a breaking change in the 0.12.0 changelog | `[121] streams/NOTES.md`; `[122] findings_a2/` t4_scope | — |
+| EVT-20 | 121/F-013, 121 decision 7 | An event payload over 1 MB (e.g. a form with a named file input, whose bytes now ride the websocket) is dropped with no message on either side | LOW | 121 (a1) | partly (named file inputs: 0.11 sent the fakepath string) | **filed-open** reflex#8192 (named `type="file"` inputs keep the 0.11 behaviour there) | `[121] forms_upload/NOTES.md` | — |
+| EVT-21 | 12S/D (first item) | An event with an unknown handler name logs the whole Event, including `router_data.headers` (Cookie, Authorization) and the payload | MEDIUM | 12S (a4) | no | **open** — not filed; fix: log the name and txid only | `[12S] events/t6_cookie_log.py` | — |
+| EVT-22 | 12S | An event with a non-string `name` leaks one `event_processor._futures` entry each, forever (20k messages: +72 MB), plus a traceback | LOW | 12S (a4) | no | **open** — not filed | `[12S] events/t2_hostile.py` | — |
+| EVT-23 | 12S | No per-token event queue cap; a disconnected client's queued events stay queued (50k slow events: 46,757 still queued 8 s after disconnect) | LOW | 12S (a4) | no | **open** — not filed | `[12S] events/t3_flood.py` | — |
+| EVT-24 | 12S | python-socketio buffers binary attachments without limit (one socket: 78 → 427 MB) | LOW | 12S (a4) | no (upstream) | **open** — upstream, not filed | `[12S] events/t5_rawws.py` | — |
+| EVT-25 | 12S | An awaited `rx.call_script` that starts during a reconnect blip raises `BrowserDisconnectedError` at once, while in-flight calls get the grace period | LOW | 12S (a4) | n/a (new in 0.12) | **open** — not filed | `[12S] events/pw_scriptloop.js` | — |
+| EVT-26 | 12S | Queued foreground events start and are then cancelled during shutdown or hot reload | LOW | 12S (a4) | no | **open** — not filed | `[12S] events/t7_shutdown.py` | — |
+| ENT-42 | 121/F-001, E-1 | reflex-enterprise 0.9.14 AG Grid ModelWrapper / SSRM show no rows when the backend is on another origin (always in dev): its fetch omitted the new HttpOnly session cookie | HIGH | 121 (a1) | yes (downstream) | **fixed** in rxe 0.9.15 (rxe#318) | `[121] enterprise/NOTES.md`; `[122] downstream_a2/` | enterprise |
+| ENT-43 | 121/F-003, E-2 | ModelWrapper's Add dialog stored False for boolean columns (checkbox with an id but no name, #7540) | MEDIUM | 121 (a1) | yes (downstream) | **fixed** in rxe 0.9.15 (rxe#318) | `[122] downstream_a2/verify/logs/add-a2-*.txt` | enterprise |
+| ENT-44 | 121 (rxe unit suite) | rxe MCP upload tools failed with "State is read-only" on reflex 0.12 (bare `state_manager.modify_state`, see STATE-41); the `retrieve_state` stale-claim preflight broke the same way | MEDIUM | 121 (a1) | yes (downstream) | **fixed** in rxe 0.9.15 (rxe#320) | `[122] downstream_a2/NOTES.md` | enterprise |
+| ENT-45 | 122/F-022, rxe draft E1 | Plain-HTTP prod page from a non-loopback host: a same-origin GET carries no Origin, so it gets no session; rxe AG Grid's `/abstract-wrapper-data` GET returns 403 and the grid is empty | MEDIUM | 122 (a2) | yes vs 0.11.0 + rxe 0.9.15 | **open** — rxe issue draft E1 not filed; reflex behaves as `sessions.md` documents | `[122] sessions_a2/NOTES.md`, `downstream_a2/verify/out/entgrid-v-a2-prod-*` | — |
+| ENT-46 | 122/obs, rxe draft E2 | fastmcp logs a full ERROR traceback for an anonymous read of a protected resource (rxe 0.9.14 too) | LOW | 122 (a2) | no | **open** — rxe issue draft E2 not filed | `[122] downstream_a2/NOTES.md` | — |
+| ENT-47 | 124U/U-13 | rxe `/_reflex/events/openapi.yaml` returns 500 without pyyaml; a TailwindV4 → V3 switch on an existing `.web` fails the build | LOW | 124U (a4) | no | **open** — not filed | `[124] upgrade_probe/REPORT.md` | — |
+| PKG-16 | 121/F-019 | Building `reflex-components-core` from its sdist loses `core/upload.pyi` (the published wheel and sdist are fine: 122 stubs on the final) | LOW | 121 (a1) | n/a | **open** — issue draft 26 not filed; not re-checked on the final | `[121] preflight/NOTES.md` | — |
+| PKG-17 | 124U/U-1 | Leaf component finals floor `reflex-base >= 0.10.x` and reflex 0.11.0 / 0.10.1 do not cap them, so a fresh install of a pinned `reflex==0.11.0` app gets markdown 0.12 (sanitizer), plotly 0.11 (Plotly.js 4), gridjs 0.10.1 and radix 0.12 | MEDIUM | 124U (a4) | n/a (packaging) | **open** — shipped as is (no floor raise before wave 1); the final smoke saw `reflex==0.11.0` today resolve those leaves, `pip check` clean, prod 9/9 | `[124] upgrade_probe/REPORT.md` U-1; `[120] out/smoke-pinned011-today-prod.json` | release_smoke |
+| PKG-18 | 124U/U-4, U-5 | Reflex-only upgrade commands leave reflex-enterprise 0.9.13/0.9.14 and xy 0.0.9 in place with no warning; `uv sync` after `uv lock --upgrade-package reflex` also drops httpx/certifi/httpcore | LOW | 124U (a4) | n/a | **open** — not filed; the guide gives only the pip command | `[124] upgrade_probe/REPORT.md` U-4, U-5 | — |
+| CLI-38 | 121/F-004 | `REFLEX_*` variables the app module loads with `load_dotenv()` no longer reach the config (silent Redis and database fallback) | MEDIUM | 121 (a1) | yes vs 0.11.0 (intended, #7144) | **documented** (upgrade guide; `env_file` is the replacement); no warning added | `[121] guide/NOTES.md` | — |
+| CLI-39 | 121/F-017 | The #7958 makemigrations fix lives in the `alembic/env.py` template, so apps initialized before 0.12 keep crashing | LOW | 121 (a1) | n/a | **open** — issue draft 25 not filed | `[121] upgrade/NOTES.md` | — |
+| CLI-40 | 122/F-025 | Workers started by an ASGI server's own `--workers` each run the full compile into the shared `.web` (intermittent worker crash, once a 0-byte `bun.lock`) | MEDIUM | 122 (a2) | no | **filed-open** reflex#8189 (maintainer's fix shape in the issue: compile only when the framework sets a flag) | `[122] deploy_gaps_a2/NOTES.md` "ISSUES / C" | — |
+| CLI-41 | 122/F-034 | `reflex export --zip-dest-dir` into a new directory packs the previous export's zips into `backend.zip` | LOW | 122 (a2) | no | **open** — issue draft 22 not filed | `[122] bugfix_sweep_a2/NOTES.md` #8042 | — |
+| CLI-42 | 124U/U-2 | `reflex deploy` after a local upgrade ships the stale `reflex==0.11.0` requirements pin with a 0.12 frontend (a 0.12 page on a 0.11 backend is SESS-13) | MEDIUM-HIGH if the build honors the pin | 124U (a4) | n/a | **unknown** — what the hosted build installs was never verified | `[124] upgrade_probe/REPORT.md` U-2 | — |
+| CMP-52 | 121/F-014, 12S | `/_upload` answers 500 with a traceback for a `files` part that is a plain form field, for a handler without an upload parameter, and for a chunked request without Content-Type | LOW | 121 (a1) | no | **filed-open** reflex#8203 (the first case; the other two are the same family) | `[121] forms_upload/NOTES.md`; `[12S] uploads/t_basic.py` | — |
+| CMP-53 | 121/F-015, 124U/U-11 | `rx.upload` used only inside an app wrap, or `rx.get_upload_url` / `get_upload_dir` used only in a handler: a fresh backend-only start does not serve `/_upload` | LOW | 121 (a1) | no | **open** — issue draft 15 not filed | `[121] forms_upload/NOTES.md`; `[124] upgrade_probe/REPORT.md` | — |
+| CMP-54 | 121/F-018 | #7905: a reading-getter compile failure is a raw traceback; a type-correct `initial_value=[]` can still fail with IndexError | LOW | 121 (a1) | n/a | **open** — issue draft 24 not filed | `[121] upgrade/NOTES.md` | — |
+| CMP-55 | 122/F-030 | `rx.plotly` event handlers never attach when a map figure's tiles fail to load (plotly.js 4 rejects the react promise) | LOW | 122 (a2) | no | **open** — issue draft 19 not filed | `[122] guide_claims_a2/NOTES.md` | — |
+| CMP-56 | 122/F-031, 122/obs | `StringVar.title()` differs from Python for ǆ, ß and ligatures; `StringVar.split()` with no argument splits into characters | LOW | 122 (a2) | no | **open** — issue drafts 17 and 18 not filed | `[122] guide_claims_a2/NOTES.md` | — |
+| CMP-57 | 122/F-032 | `rx.plotly`'s `on_relayout` passes no data to a Python handler, while the plotly changelog and docs describe its `map.*` keys | LOW (docs) | 122 (a2) | no | **open** — comment for reflex#4532 drafted, not posted | `[122] guide_claims_a2/NOTES.md` | — |
+| CMP-58 | 122/F-033 | `rx.plotly(data=<Figure \| None var>)` logs the "Passing None … deprecated" warning for the case the plotly changelog says is fixed | LOW | 122 (a2) | no | **open** — issue draft 21 not filed | `[122] guide_claims_a2/NOTES.md` | — |
+| CMP-59 | 124/O2, 12S | A leading `<letter>:` in an upload filename is dropped as a drive prefix on every OS (`9:30 notes.txt` → `30 notes.txt`), while the #8181 fragment says colons become `_` | LOW | 124 (a4) | no (0.11 drops it too) | **open** — not filed | `[124] NOTES.md` G7; `[12S] uploads/fuzz.py` | — |
+| CMP-60 | 124/obs | `rx.download(url=<state Var>)` returned from a backend handler downloads a file named after the JS identifier | LOW | 124 (a4) | no (a3 too) | **open** — not filed | `[124] drivers/g7_fix.py` | — |
+| CMP-61 | 124H/F1 | `rx.html` built at runtime from state (a computed var returning a component, an event handler) is not sanitized by default: the value is a plain `str` there, so it counts as literal HTML | MEDIUM | 124H (a4) | n/a (#8185 default) | **documented** (#8208: pass `sanitize=True` there) | `[124] adversarial-html-urls/REPORT.md` F1 | — |
+| CMP-62 | 124H/F2, F4 | Sanitizing silently strips common safe HTML (inline `style`, `<style>`, `<iframe>`, `target`; in markdown `class`, `<video>`, `<u>`, `<mark>`); `rx.cond` of two literals counts as state HTML | MEDIUM (breakage) | 124H (a4) | yes (documented breaking change) | **documented** (#8185 breaking note, guide section, #8208 `sanitize=False` list); a dev console warning when DOMPurify removes something was suggested, not filed | `[124] adversarial-html-urls/REPORT.md` F2, F4 | — |
+| CMP-63 | 124H/F3 | Sanitized `rx.html` still allows forms with external actions, external images, `class` and unprefixed `id`/`name` (DOM clobbering of `#root`, `getBackendURL`) | LOW | 124H (a4) | n/a | **open** — not filed; hardening idea `FORBID_TAGS: ["style", "form"]`, `SANITIZE_NAMED_PROPS` | `[124] adversarial-html-urls/REPORT.md` F3 | — |
+| CMP-64 | 124H/obs, 124/obs | `rx.markdown` in `rx.foreach` logs a React hook-order error when the list grows; `rx.markdown` returned from a computed var renders nothing; literal markdown with an inline event handler logs React #231 | LOW | 124H (a4) | no (a3 too) | **open** — not filed | `[124] adversarial-html-urls/REPORT.md` | — |
+| CMP-65 | 12S | Uploads: the documented chunked handler keeps one open file per filename and the streaming parser has no part-count cap (20,000 empty parts → `Too many open files`); a chunked body without the closing boundary is accepted; bound upload args are not type-checked; a client disconnect keeps a buffered handler's partial writes | LOW | 12S (a4) | no | **open** — not filed; fix: cap file parts in `_UploadChunkMultipartParser`, close the previous handle in the docs example | `[12S] uploads/t_dos.py`, `t_basic.py`, `t_cmp.py` | — |
+| TP-10 | 122/F-037, xy draft X1 | `xy[reflex]` floors reflex ≥ 0.9.6 with no cap, so an xy 0.0.8 app upgraded to reflex 0.12 renders no charts (server-side token error only) | LOW | 122 (a2) | yes (downstream) | **documented** (guide "Upgrading xy": xy ≥ 0.0.10); not filed (one-time upgrade issue) | `[122] downstream_a2/NOTES.md` | — |
+| TP-11 | 124U/U-12 | reflex-examples `dalle` breaks on 0.12 (`rx.input(id="prompt_text")` without `name`, #7540) | LOW | 124U (a4) | yes (examples repo) | **open** — fix belongs in reflex-examples, not filed | `[124] upgrade_probe/REPORT.md` | — |
+| DOC-15 | 121 GUIDE_REVIEW (6 inaccuracies, 14 missing), 122 G-1…G-16 | The 0.12 upgrade guide (PR #8125) against the alphas: every review and re-check item | MEDIUM | 121 (a1) | n/a | **fixed** — #8125 merged into the train and shipped with 0.12.0 (`docs/changelog/upgrading/upgrading-to-0-12.md`), complete through a5 | `history/2026-12-04-v0.12.0a1/GUIDE_REVIEW.md`, `history/2026-12-08-v0.12.0a2/GUIDE_RECHECK.md` | — |
+| DOC-16 | 122/F-035 | The #8115 changelog line did not say that a leveled handler in `rxconfig.py` lowers the `reflex` logger and that NOTSET handlers then get DEBUG records | LOW | 122 (a2) | n/a | **fixed** (#8194 qualifies the fragment) | `[122] findings_a2/` L-1 | — |
+| DOC-17 | 122/F-036 | Self-hosting docs: a hand-written proxy must echo `Sec-WebSocket-Protocol`; "drops the port and connects to its own origin" really means port 443 | LOW | 122 (a2) | no | **filed-open** reflex#8193 | `[122] deploy_gaps_a2/NOTES.md` | — |
+| DOC-18 | 123/F-046 | nginx's default passive health check with websocket upstreams gives ~10 s of 502s during a rolling restart; self-hosting.md has no upstream example warning about it (`max_fails=0`) | LOW | 123 (a3) | no | **open** — not filed | `[123] replicas_a3/NOTES.md` | — |
+| DOC-19 | 123/F-047 | The docker-example Caddyfiles answer unforwarded paths (an app's `/api/*`) with 404.html and HTTP 200 | LOW | 123 (a3) | no | **open** — not filed | `[123] proxies_a3/NOTES.md` | — |
+| DOC-20 | 124U/U-6…U-10 | Upgrade notes missing from the guide: `client_token` is now 65 characters without dashes (was a UUID); #8181 filename rewrites; `rx.toast.provider(hotkey=…)` now needs a list; incidental re-exports gone from `reflex.state` / `reflex.app` / `reflex.istate.proxy`; the `@rx.dynamic` deprecation text lacks its version | LOW | 124U (a4) | n/a | **open** — not filed | `[124] upgrade_probe/REPORT.md` | — |
+| DOC-21 | 12P (docs gaps) | `scaling.md`, `deploy-to-gcp.md` and `databricks.md` showed multi-replica starts without `REFLEX_SECRET_KEY` | MEDIUM | 12P (a4) | n/a | **fixed** (#8211) | `[12P] sessions-proxies/FINDINGS.md` | — |
+
 ## Refuted and reclassified claims
 
 Claims a verifier refuted or reclassified as not-a-defect. Kept so the next pass does not re-file them; not counted in
@@ -420,6 +600,17 @@ the summary. Where a refuted claim exposed a real defect, the defect has its own
 | F partial leads closed by N: `rx.select` id-only payload; nested-dialog form submit propagation; nested event list `TypeError`; `temporal.offline_disconnect`; `api.*` sibling/dataclass checks; failing substate `__init__`; recharts tick-formatter checks; prod master-detail / memo-grid failures | usage, pre-existing by design, passing on rerun, or explained by N-025 (ENT-29) | `[N] FINDINGS.md` "events", "dataeditor", "ent_grid" |
 | A3-05 reported as a regression | pre-existing; folded into CLI-24 | `[A3] FINDINGS.md` |
 | A4-03 reported as a race defect | consistent last-writer-wins (HYD-11) | `[A4] verify_hydration/NOTES.md` |
+| 121: importing the removed `StateProxy` / `ReadOnlyStateProxy` / `ImmutableMutableProxy` gives a bare ImportError | refuted: intended breaking change of #7313, listed in the 0.12 changelog | `[121] FINDINGS.md` "Refuted" |
+| 121: a named `<input type=file>` sends raw bytes over the websocket and > 1 MB submits vanish (regression) | reclassified: the size drop is pre-existing; the bytes change follows #7540; see EVT-20 | `[121] forms_upload/NOTES.md` |
+| 121: `app.modify_state` runs as SYSTEM "once the request context is lost" | narrowed: only fresh contextvars scopes (plain thread, executor, `call_soon_threadsafe`); see SESS-03 | `[121] sessions/NOTES.md` VERIFICATION |
+| 122: same-origin GET without Origin gets no session (HIGH, reflex) | reclassified MEDIUM: reflex behaves as `sessions.md` documents; the break is rxe's (ENT-45) | `[122] sessions_a2/NOTES.md` |
+| 122: graceful restart with a yielding background task resets the tab | narrowed: granian's SIGTERM panic, pre-existing (SESS-08) | `[122] runtime_gaps_a2/NOTES.md` |
+| 122: ASGI workers crash-loop and truncate `bun.lock` | reclassified: pre-existing and rare; the crash loop was not reproduced (CLI-40) | `[122] deploy_gaps_a2/NOTES.md` |
+| 122: `on_relayout` never reaches the backend in prod | narrowed: only when map tiles fail (CMP-55) | `[122] guide_claims_a2/NOTES.md` |
+| 122: a DEBUG handler in `rxconfig.py` changes logging (regression) | reclassified: documented #8115 behaviour; changelog wording (DOC-16) | `[122] findings_a2/` |
+| 122: EmbedPlugin with `cors_allowed_origins=["*"]` loses state (MEDIUM) | reclassified LOW: intended and documented (SESS-14) | `[122] upgrade_paths_a2/NOTES.md` |
+| 123: restarts give tabs a new token (all three clusters) | traced to SESS-08 (pre-existing), not to #8165/#8166 | `[123] FINDINGS.md` "Refuted or narrowed" |
+| 120: a static export on another origin gets a websocket 403 without `REFLEX_DEPLOY_URL` | not a regression: 0.11.0 does the same, and the sessions guide documents it | `[120] SMOKE.md` |
 
 ## Untriaged cluster observations
 
@@ -439,6 +630,13 @@ summary.
 | N | `REFLEX_FRONTEND_LAZY_BUNDLED_LIBRARIES=true` crashes lambda `cell_renderer` → Radix component with React #130 | `[N] ent_grid/NOTES.md`; `[A3] a3_ent_grid/NOTES.md` |
 | A3 | `rx.badge(params.value)` in an AG Grid renderer shows a JSON-quoted value; AG Grid warning #306 for `tooltip_field` (0.9.12 + rxe a5 too) | `[A3] a3_ent_grid/NOTES.md` |
 | A3 | Every returning visit rewrites every storage value at boot (cookie `max_age` slides; raw cookies set outside reflex come back URL-encoded) — by design as on 0.9.12; a4 limits it to `sync=False` keys | `[A3] a3_hydration/NOTES.md` |
+| 122 | One supersedes burst on a2 + Redis returned `cancelled=true` for a call whose body ran and whose change was kept (1 run, not on the memory manager) | `[122] runtime_gaps_a2/NOTES.md` |
+| 122 | glide-data-grid logs `column.type is undefined` ~12 times per load for an unknown column type (#7823 fallback works) | `[122] bugfix_sweep_a2/NOTES.md` |
+| 122 | `--json --loglevel warning` still prints the two banner lines; `reflex compile` of an uninitialized app prints the SitemapPlugin warning twice | `[122] FINDINGS.md` "Smaller observations" |
+| 123, 12P | nginx `Host $host` (no port) in front of a non-default public TLS port: websocket refused on 0.12 and 0.11 alike; the warning never mentions the port or `$http_host` | `[123] proxies_a3/NOTES.md`; `[12P] sessions-proxies/proxies-NOTES.md` |
+| 12P | Open questions: does Reflex Cloud inject one stable `REFLEX_SECRET_KEY` per app across machines and restarts? Does the Databricks Apps proxy keep `Host`? | `[12P] sessions-proxies/FINDINGS.md` |
+| review of #8212 | A tab that starts a background event and then clicks can end at 19/20 clicks with no error (seen on main) | not tracked |
+| 125 | With storage denied, React Router's inline scroll-restoration script logs a SecurityError (caught; upstream) | `[125] NOTES.md` |
 
 ## Harness lessons (not product findings)
 
@@ -457,6 +655,39 @@ Recorded by the campaigns about their own tooling; relevant to anyone reusing th
 - Enterprise dev needs `CI=true` (or the offline wheel); enterprise prod is behind the paid-tier gate.
 - Explorer "regression" claims need a same-machine baseline run on the previous stable; several were refuted because
   that baseline was skipped (912/F-016, F-003's 5/5 claim, A3-05).
+
+0.12.0 cycle:
+
+- Real proxies in the cloud container: `apt-get update && apt-get install -y nginx caddy` (nginx 1.24, Caddy 2.6.2).
+  Parallel agents each bind 80/443 on their own loopback IP (127.0.0.x); Caddy's global block
+  `admin off; default_bind <ip>; skip_install_trust; auto_https disable_redirects` makes that work. Serve the TLS proxy
+  on 443: the frontend drops a non-443 https port for the event URL.
+- Chromium needs `--no-proxy-server` (or `--proxy-server=direct://`) and an IP origin to reach loopback vhosts;
+  hostnames set through `--host-resolver-rules` get reset by the agent proxy. curl needs `--noproxy '*'`.
+- `--prerelease=allow` pulls whatever is newest: httpx 1.0.dev (new API) and redis 8.2.1b2 broke venvs. Pin `httpx<1`
+  and `redis==8.2.0`, or pin the alpha packages explicitly with `--prerelease=explicit`.
+- Never `pkill -f "reflex run"` without scoping: it also kills the servers of agents running beside you. Start servers in
+  their own process group and stop them by pid file (`fixtures/sessions/bin/srv_start.sh`).
+- #8176 (`strict = true` dynamic versioning): a shallow clone builds reflex as `0.11.0.dev0` even with tags. Unshallow
+  the clone, or set `UV_DYNAMIC_VERSIONING_BYPASS` for a local build. Release workflows use `fetch-depth: 0`.
+- `check_wheel_sources.py` (the skill script) still reports false FAILs since #7794 moved the frontend to
+  `packages/reflex-frontend` (it ships as `reflex_base/.templates/web`), and it reports reflex files as different when
+  the pair compared belongs to a sibling package whose reflex is installed at another version.
+- PyPI lag: a stock `pip install` minutes after an upload can still see the old index; retry a minute later. Use
+  `--no-cache-dir` (pip) / `--refresh` (uv) so local index caches don't hide the release either.
+- pip ≥ 26 `--uploaded-prior-to <ISO time>` rebuilds what a user had before the release (`reflex` as of the day before
+  the train, or the last alpha) with stock pip: the cleanest "upgrade from" baseline.
+- npm publishing new radix packages mid-run broke fresh bun installs: `XDG_CONFIG_HOME` pointing at a `.bunfig.toml`
+  with `[install] minimumReleaseAge = 7200` works around it.
+- A Playwright pin newer than `/opt/pw-browsers`: symlink a `chromium*-<wanted build>` dir to the installed one, set
+  `PLAYWRIGHT_BROWSERS_PATH`, and run with `--tracing off`.
+- The rxe mock IdP failed with authlib 1.10.0b1 in the alpha venv: pin `authlib<1.10` or run the IdP from `prev-ent`.
+- `reflex init --template <url>` is blocked in the sandbox (GitHub archives 403); clone reflex-examples / templates.
+- Free-threaded venvs: `UV_PROJECT_ENVIRONMENT=<dir> uv sync --python 3.14t --no-dev`.
+- Two passes numbered FINDING-042…047 independently (section 10): check this registry and the latest run before
+  numbering, and continue at FINDING-052.
+- The a3, a4, a5 and probe runs lived only in scratch and a shared folder until close-out. Commit each run directory to
+  this branch as the pass goes.
 
 ## Re-verify on every pass
 
@@ -482,3 +713,13 @@ as a positive control first.
 | 15 | CMP-11 | Moment pages: un-localed siblings stay English next to a `locale="fr"` moment; `locale="en"` builds in prod | Component bumps (react-moment) | — |
 | 16 | ENT-01, ENT-02, CLI-03 | `dynamic.bundled_libraries`, `reflex.page.DECORATED_PAGES`, `get_config(reload=True)` still work with a DeprecationWarning | Deprecated shims are scheduled for removal in 1.0; rxe still reading them would break | enterprise |
 | 17 | CMP-01, EVT-02 | Hostile upload filenames stay inside the upload dir; `client_error` with no payload is ignored without a traceback | Security fixes in network-facing handlers | — |
+| 18 | SESS-01, SESS-09 | Cookie matrix, dev and prod single port, pages on localhost / 127.0.0.1 / a LAN address over plain HTTP: exact `Set-Cookie` strings, state across reload / nav / back, upload 200, a new tab starts fresh | Cookie attributes and the plain-HTTP path (#8132, #8147, #8197) | sessions |
+| 19 | SESS-06, SESS-16 | Real nginx and Caddy: TLS proxy that keeps Host with no api_url (docker-example Caddyfiles of the tag), Host-rewriting proxy + X-Forwarded-Host with `trusted_proxy_hops=1`, split deployment, `backend_path`: session 200, upload 200, state across reload, nav, second context and backend restart | Origin trust in `session_middleware.py` (#8165, #8186) | sessions |
+| 20 | SESS-16 | Fixation: a cross-site page posting a stolen bootstrap credential with its own `X-Forwarded-Host` through a pass-through proxy under `cors_allowed_origins=["*"]` gets 403 and plants no cookie (positive control: a3 + #8186's first commit) | The `Sec-Fetch-Site` guard of #8186 | sessions |
+| 21 | SESS-05 | Replicas with different keys behind strict round robin: about 2 session POSTs and at most 1 socket open per load, 0 clicks lost in a 60 s idle window; the 3-step key rotation as rolling restarts loses no click | Reconnect logic in `state.js` (#8166) | sessions |
+| 22 | SESS-22 | Replicas with skewed clocks: -5 s and -30 s keep state, -90 s logs one warning | `_CLOCK_LEEWAY` in the session codec (#8210) | sessions |
+| 23 | SESS-03, SESS-07 | `app.modify_state` from a plain thread, an executor and `call_soon_threadsafe` fails closed on CPython 3.12 and on free-threaded 3.14t (and 3.14 with `PYTHON_THREAD_INHERIT_CONTEXT=1`); lifespan tasks still run as SYSTEM | Context propagation for threads (#8141, #8170) | sessions |
+| 24 | STATE-46, STATE-47, STATE-48 | Writes from `rx.run_in_thread` / `asyncio.to_thread` succeed, raw threads are refused with the documented message; 1000 concurrent events and a 240-member SharedState room on Redis with the default pool; unlocked `get_state` of a linked SharedState in a background task raises | Lock ownership via contextvars, the Redis pool default, SharedState linking (#8209, #8212, #8213) | state_managers |
+| 25 | HYD-17, SESS-10 | Safari and Firefox session matrix on a Mac, first party and in same-site / cross-site iframes, plain HTTP and HTTPS, behind the Host-rewriting proxy; storage denied | Browser cookie partitioning and storage policies change with browser releases | webkit |
+| 26 | PKG-05, PKG-17 | After the final: stock pip (no `--pre`) fresh install, `-U` from the previous final and from the last alpha (`--uploaded-prior-to`), `reflex==<previous final>` today, `reflex[db]`: all finals, `pip check` clean, app 9/9 in dev, prod and export | Sibling floors written by the release waves | release_smoke |
+| 27 | ENT-42, ENT-43, TP-10 | Current reflex-enterprise (AG Grid ModelWrapper + SSRM, Add dialog) and xy (`xy[reflex]` prod charts) on the new reflex | Downstream packages depend on session cookies and router data | release_smoke |

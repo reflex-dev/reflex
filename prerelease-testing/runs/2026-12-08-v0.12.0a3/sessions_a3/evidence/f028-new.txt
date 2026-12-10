@@ -1,3 +1,0 @@
-Warning: Session cookies for the page at 'http://attacker.invalid' are not 
-Secure, because the page is served over plain HTTP, where browsers drop Secure 
-cookies. Serve the app over HTTPS. This warning is logged once per worker.

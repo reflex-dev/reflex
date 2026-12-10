@@ -1,6 +1,0 @@
-== ctrl-0.12.0a2
-BaseVarShadowsInheritedVarError has been deprecated in version 0.11.0. Nothing raises it: a substate may redeclare an inherited var. It will be completely removed in 1.0. (probe_static.py:30)
-reflex ctrl-0.12.0a2
-== new
-BaseVarShadowsInheritedVarError has been deprecated in version 0.12.0. Nothing raises it: a substate may redeclare an inherited var. It will be completely removed in 1.0. (probe_static.py:30)
-reflex new

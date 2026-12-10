@@ -1,8 +1,0 @@
-after link: ['0', '0']
-after tab0 bump (other session should follow): ['1', '1']
-server bump request: {'ok': False, 'type': 'reflex_base.utils.exceptions.SessionAuthorizationError', 'err': 'The session does not authorize this client token.'} -> tabs ['1', '1']
-server bump request_system: {'ok': True, 'n': 101} -> tabs ['101', '101']
-server bump thread_none: {'ok': True, 'n': 201} -> tabs ['201', '201']
-server bump thread_system: {'ok': True, 'n': 301} -> tabs ['301', '301']
-server bump lifespan: {'ok': True, 'n': 401} -> tabs ['401', '401']
-console: []

@@ -1,6 +1,0 @@
-    return self.posts[0]
-           ~~~~~~~~~~^^^
-  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex/istate/proxy.py", line 1124, in __getitem__
-    value = wrapped[key]
-            ~~~~~~~^^^^^
-IndexError: list index out of range

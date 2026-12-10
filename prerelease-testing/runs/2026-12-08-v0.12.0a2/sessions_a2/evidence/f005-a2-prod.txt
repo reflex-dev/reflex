@@ -1,6 +1,0 @@
-cookies: [('__Host-reflex_session_4327e90fea3a', 'localhost'), ('reflex_session_4327e90fea3a', 'localhost')]
-round 0: app1 count=0 (want 3)  app2 count=0 (want 5)
-round 1: app1 count=0 (want 3)  app2 count=0 (want 5)
-round 2: app1 count=0 (want 3)  app2 count=0 (want 5)
-session POSTs: [('http://localhost:3142', 200), ('http://localhost:3144', 200), ('http://localhost:3142', 200), ('http://localhost:3144', 200), ('http://localhost:3142', 200), ('http://localhost:3144', 200), ('http://localhost:3142', 200), ('http://localhost:3144', 200)]
-console errors: ['[error] Failed to load resource: the server responded with a status of 404 (Not Found)', '[error] Failed to load resource: the server responded with a status of 404 (Not Found)']

@@ -1,9 +1,0 @@
-# reflex compile github-stats on a fresh pip install reflex==0.12.0a1 (requirements.txt: reflex>=0.9.2)
-    app_module = get_app(reload=reload)
-  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/upgrade-ghfresh/lib/python3.12/site-packages/reflex/utils/prerequisites.py", line 265, in get_app
-    __import__(module, fromlist=(constants.CompileVars.APP,))
-  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/apps/upgrade/q/run/gh-fresh/github_stats/github_stats.py", line 5, in <module>
-    from .fetchers import user_stats
-  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/apps/upgrade/q/run/gh-fresh/github_stats/fetchers.py", line 1, in <module>
-    import httpx
-ModuleNotFoundError: No module named 'httpx'

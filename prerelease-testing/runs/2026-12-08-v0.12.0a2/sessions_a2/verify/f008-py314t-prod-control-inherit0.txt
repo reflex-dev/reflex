@@ -1,5 +1,0 @@
-CONTROL: same 3.14t env with PYTHON_THREAD_INHERIT_CONTEXT=0
-1 lifespan to_thread token=A: {"ok":true,"count":0}
-2 executor token=B NO cookie:  {"ok":false,"type":"reflex_base.utils.exceptions.SessionAuthorizationError","err":"No session authorizes this client tok
-3 executor token=A cookie=A:   {"ok":false,"type":"reflex_base.utils.exceptions.SessionAuthorizationError","err":"No session authorizes this client tok
-4 executor token=A cookie=B:   {"ok":false,"type":"reflex_base.utils.exceptions.SessionAuthorizationError","err":"No session authorizes this client tok

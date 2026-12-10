@@ -1,7 +1,0 @@
-Warning: Rejected an event websocket from origin 'https://127.0.0.20': in prod 
-mode the backend accepts only its own origin (request Host '127.0.0.1:3142', 
-X-Forwarded-Host '127.0.0.20' ignored as trusted_proxy_hops is 0); the untrusted
-X-Forwarded-Host names that origin, so if only your reverse proxies can reach 
-the backend, set trusted_proxy_hops (REFLEX_TRUSTED_PROXY_HOPS) to their number;
-otherwise, if it is your frontend's origin, set REFLEX_DEPLOY_URL on the backend
-to the frontend's public URL. This warning is logged once per worker.

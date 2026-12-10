@@ -1,6 +1,0 @@
-cmd: /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/new/bin/reflex compile
-exit: 0
-wall_s: 3.50
-user_s: 3.27
-sys_s: 0.10
-maxrss_MB: 127.8

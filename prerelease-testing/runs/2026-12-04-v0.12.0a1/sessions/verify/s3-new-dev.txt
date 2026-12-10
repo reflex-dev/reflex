@@ -1,6 +1,0 @@
-cookies: [('__Host-reflex_session_4327e90fea3a', 'localhost')]
-round 0: app1 count=0 (want 3)  app2 count=0 (want 5)
-round 1: app1 count=0 (want 3)  app2 count=0 (want 5)
-round 2: app1 count=0 (want 3)  app2 count=0 (want 5)
-session POSTs: [('http://localhost:8906', 200), ('http://localhost:8908', 200), ('http://localhost:8906', 200), ('http://localhost:8908', 200), ('http://localhost:8906', 200), ('http://localhost:8908', 200), ('http://localhost:8906', 200), ('http://localhost:8908', 200)]
-console errors: []

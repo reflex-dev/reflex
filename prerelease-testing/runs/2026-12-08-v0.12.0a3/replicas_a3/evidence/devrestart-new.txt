@@ -1,9 +1,0 @@
-before restart {'A1': ('2', '8d293365'), 'A2': ('2', 'e2027a6b'), 'B1': ('2', '9106a399')}
-restart: ['UP after 3s']
-after restart + 1 click {'A1': ('1', '5cfb3a39'), 'A2': ('1', '471eeb06'), 'B1': ('1', '454de23c')}
-A1 reload kept uploads []
-A2 reload kept uploads []
-B1 reload kept uploads []
-A1 console after restart: {"[error] WebSocket connection to 'ws://localhost:8467/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED": 5, '[log] Disconnect websocket on page navigation': 2}
-A2 console after restart: {"[error] WebSocket connection to 'ws://localhost:8467/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED": 5, '[log] Disconnect websocket on page navigation': 1}
-B1 console after restart: {"[error] WebSocket connection to 'ws://localhost:8467/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED": 5, '[log] Disconnect websocket on page navigation': 1}

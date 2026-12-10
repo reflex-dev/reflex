@@ -1,5 +1,0 @@
-GET (rxe ag_grid shape): 403 {"detail":"The session does not authorize this client token."}
-POST (same route, for contrast): 200 {"rows":2}
-  GET sent Origin header: None
-  POST sent Origin header: 'http://192.0.2.2:3142'
-jar: [('reflex_ses', False)]

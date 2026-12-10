@@ -1,6 +1,0 @@
-27344 reflex.utils.frontend_skeleton INFO Initializing the web directory.
-27344 reflex.reflex SUCCESS Initialized logapp. Install dependencies from `requirements.txt` with `uv pip install -r requirements.txt` (or your preferred installer) before running `uv run reflex run`.
-27378 reflex.userplugin INFO RXPLUG-INFO n=1
-27378 reflex.userplugin WARNING RXPLUG-WARNING n=1
-27378 reflex.userplugin ERROR RXPLUG-ERROR n=1
-27344 reflex.utils.processes INFO Reflex app stopped.

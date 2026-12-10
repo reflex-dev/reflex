@@ -1,4 +1,0 @@
-  attacker_credential: real
-  with_xfh: page_read='status 200 {"token_type":"cookie","expires_in":604799,"refresh_in":302400.0,"client_token":' network=['POST /_reflex/session 200']
-  without_xfh: page_read='status 200 {"token_type":"cookie","expires_in":604799,"refresh_in":302400.0,"client_token":' network=['POST /_reflex/session 200']
-  victim_cookies_for_app: [('__Host-reflex_session_4327e90fea3a', 'https://127.0.0.43')]

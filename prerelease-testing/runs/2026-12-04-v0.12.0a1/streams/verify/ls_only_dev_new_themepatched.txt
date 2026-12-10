@@ -1,7 +1,0 @@
-{
- "body_text": "ready\n\nenv\ncookies\nio\nuseeffect\nevent_name\nevent_what\ntoken\nenv_nocb\ncookies_nocb",
- "storage_hits": 9,
- "unhandled": 0,
- "errors": [],
- "error_count": 0
-}

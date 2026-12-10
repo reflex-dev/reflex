@@ -1,5 +1,0 @@
-bg_exec: msg='bg_exec-ok'
-bg_exec_inner: msg='bg_exec_inner-ERR SessionAuthorizationError: No session authorizes this client token: the code runs outside any request or event, such as in a plain thread or an executor, or its request has no valid session cookie. Pass the session that owns the client token as session_token, or SessionToken.SYSTEM for trusted server-side work.'
-bg_exec_inner_session: msg='bg_exec_inner_session-ok'
-count after inc: 1
-console: []

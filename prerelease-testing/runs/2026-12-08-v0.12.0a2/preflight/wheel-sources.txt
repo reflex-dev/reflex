@@ -1,4 +1,0 @@
-v0.12.0a1..v0.12.0a2: 8 changed source files identical in /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/a2/envs/new/lib/python3.12/site-packages
-  not installed: reflex-otel (3 changed files)
-  not installed: reflex-workflow (6 changed files)
-PASS

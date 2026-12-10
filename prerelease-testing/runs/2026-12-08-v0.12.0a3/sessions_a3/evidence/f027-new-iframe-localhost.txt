@@ -1,9 +1,0 @@
-frame url: http://localhost:3142/
-initial count: 0
-count: 3
-upload: 'hello.txt:13'
-after parent reload: 3
-blocked: []
-jar: [('__Host-reflex_session_4327e90fea3a', 'localhost', True, 'None', 'http://127.0.0.20')]
-bad responses: []
-console: ['[error] Failed to load resource: the server responded with a status of 404 (File not found)', '[log] Disconnect websocket on page navigation']

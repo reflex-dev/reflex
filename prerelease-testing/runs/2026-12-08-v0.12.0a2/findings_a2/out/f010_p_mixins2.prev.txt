@@ -1,6 +1,0 @@
-OK   parent var + mixin `count: int` (no default): (parent.count, child.count) before=(7, 0) after bump=(7, 1); Ch own fields has count=True Ch.base_vars has count=True
-OK   mixin `count: str` with no default, alone: value=''
-OK   parent `count: int = 7` + mixin `count: str` (no default): child.count='' parent.count=7
-OK   substate re-annotates parent `count: int = 7` as `count: str`: child.count=7, field default=7
-OK   mixin no-default first, mixin with default second: items=MutableProxy([])
-OK   single mixin `items: list[str]` no default: items=MutableProxy([])

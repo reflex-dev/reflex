@@ -1,6 +1,0 @@
-  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/new/lib/python3.12/site-packages/reflex_base/vars/base.py", line 3164, in _initial_dict_value
-    value = self.fget(instance)
-  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/apps/verify_upgrade/q/run/cv-new/cvapp/cvapp.py", line 26, in first_post
-    return self.posts[0]
-           ~~~~~~~~~~^^^
-IndexError: list index out of range

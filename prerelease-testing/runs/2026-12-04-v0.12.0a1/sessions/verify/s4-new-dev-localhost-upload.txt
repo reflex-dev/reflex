@@ -1,4 +1,0 @@
-uploaded text: 'up.txt:13'
-upload requests: [('POST', 'http://localhost:8900/_upload', 200)]
-cookies: [('__Host-reflex_session_4327e90fea3a', True)]
-console: []

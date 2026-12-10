@@ -1,7 +1,0 @@
-count: 2
-after reload: 2 token same: True
-POST http://192.0.2.2:8900/_reflex/session 200 set-cookie attrs: [' Path=/', ' Max-Age=604800', ' HttpOnly', ' SameSite=Lax']
-ws: ['ws://192.0.2.2:8900/_event/?EIO=4&transport=websocket', 'ws://192.0.2.2:8900/_event/?EIO=4&transport=websocket']
-blocked cookies (CDP): []
-cookies: [{'name': 'reflex_session_4327e90fea3a', 'value': 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImM4OTFiNTE2OWRhZmI1YWIifQ.eyJ2IjoxLCJhdWQiOiJzZXNzYXBwIiwic2lkIjoiMGY0NzExOTA0YTY5MjRhN2VkZWZmMjZhZTQwNWY3MGMiLCJpYXQiOjE3OTY0MjYwNzEsImV4cCI6MTc5NzAzMDg3MSwib2F0IjoxNzk2NDI2MDcxfQ.uyo9jf7Bb1xhFyeM3TYA2equui-ptSXzQNqHJ7PJhAc', 'domain': '192.0.2.2', 'path': '/', 'expires': 1797030871.528604, 'httpOnly': True, 'secure': False, 'sameSite': 'Lax'}]
-console: ['[log] Disconnect websocket on page navigation']

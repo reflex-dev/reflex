@@ -1,5 +1,0 @@
-GIL CPython 3.14.6 (envs/py3.14, reflex 0.12.0a2) with PYTHON_THREAD_INHERIT_CONTEXT=1
-1 lifespan to_thread token=A: {"ok":true,"count":0}
-2 executor token=B NO cookie:  {"ok":true,"count":0}
-3 executor token=A cookie=B:   {"ok":true,"count":0}
-4 ctrl poke_raw token=B NO cookie: {"detail":"The session does not authorize this client token."}
