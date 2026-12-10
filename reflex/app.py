@@ -57,6 +57,10 @@ from reflex_base.event import (
 )
 from reflex_base.event.context import EventContext, _authorize_server_access
 from reflex_base.event.processor import BaseStateEventProcessor, EventProcessor
+from reflex_base.event.processor.base_state_processor import (
+    _process_middleware,
+    process_event,
+)
 from reflex_base.event.processor.browser_calls import (
     RID_KEY,
     ClientToken,
@@ -2572,51 +2576,51 @@ async def health(_request: Request) -> JSONResponse:
 
 
 async def _run_ssr_on_load(
-    state: BaseState, load_events: Sequence[IndividualEventType[()]], path: str
+    app: App, state: BaseState, router_data: dict[str, Any], path: str
 ) -> None:
     """Run on_load events and the backend events they chain on the ephemeral SSR state.
 
+    As in the live session, each event passes through the app's middleware and
+    runs in an event context holding the state, so a handler can await another.
     Frontend events and background tasks are left to the browser's live session.
 
     Args:
+        app: The app whose page is rendered.
         state: The ephemeral root state instance.
-        load_events: The page's on_load events.
+        router_data: The router data of the rendered page.
         path: The URL path (for error logging).
     """
-    queue = deque(Event.from_event_type(load_events))
-    while queue:
-        event = queue.popleft()
-        try:
-            *substate_path, name = event.name.split(".")
-            substate = state.get_substate(substate_path)
-            handler = substate.event_handlers[name]
-            if handler.is_background:
-                continue
-            result = handler.fn(substate, **event.payload)
-            if inspect.isawaitable(result):
-                result = await result
-            chained: list[Any]
-            if inspect.isasyncgen(result):
-                chained = [item async for item in result]
-            elif inspect.isgenerator(result):
-                chained = []
-                try:
-                    while True:
-                        chained.append(next(result))
-                except StopIteration as stop:
-                    chained.append(stop.value)
-            else:
-                chained = [result]
-            queue.extend(
-                chained_event
-                for item in chained
-                for chained_event in Event.from_event_type(item)
-                if not chained_event.name.startswith("_")
-            )
-        except Exception:
-            logger.warning(
-                f"SSR on_load handler failed for {path}: {traceback.format_exc()}"
-            )
+    queue = deque(Event.from_event_type(app.get_load_events(path)))
+
+    async def enqueue(token: str, *events: Event) -> tuple[()]:  # noqa: RUF029
+        queue.extend(events)
+        return ()
+
+    ctx = EventContext(
+        token=router_data[constants.RouteVar.CLIENT_TOKEN],
+        session_token=SessionToken.SYSTEM,
+        state_manager=app.state_manager,
+        enqueue_impl=enqueue,
+        middleware=app,
+        router_data=router_data,
+    )
+    ctx.state_locks.hold(ctx.token, state, asyncio.current_task())
+    with ctx:
+        while queue:
+            event = queue.popleft()
+            try:
+                *substate_path, name = event.name.split(".")
+                substate = state.get_substate(substate_path)
+                handler = substate.event_handlers[name]
+                if handler.is_background or await _process_middleware(
+                    ctx, state, event
+                ):
+                    continue
+                await process_event(handler, event.payload, substate, root_state=state)
+            except Exception:
+                logger.warning(
+                    f"SSR on_load handler failed for {path}: {traceback.format_exc()}"
+                )
 
 
 def ssr_data(app: App):
@@ -2696,7 +2700,7 @@ def ssr_data(app: App):
         state.router_data = router_data
         state.router = RouterData.from_router_data(router_data)
 
-        await _run_ssr_on_load(state, app.get_load_events(path), path)
+        await _run_ssr_on_load(app, state, router_data, path)
 
         # Serialize the full state tree for the frontend, async vars awaited.
         full_state = await _resolve_delta(state.dict())

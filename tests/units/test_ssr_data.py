@@ -8,12 +8,14 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from pytest_mock import MockerFixture
+from reflex_base.event import Event
 from reflex_base.registry import RegistrationContext
 from starlette.responses import Response
 
 import reflex as rx
 from reflex.app import App, ssr_data
-from reflex.state import State
+from reflex.middleware.middleware import Middleware
+from reflex.state import BaseState, State, StateUpdate
 
 
 @pytest.fixture(autouse=True)
@@ -325,6 +327,95 @@ async def test_ssr_data_on_load_chained_events():
     }
     assert data["state"][OtherChainState.get_full_name()] == {
         "touched_rx_state_": True,
+    }
+
+
+@pytest.mark.asyncio
+async def test_ssr_data_middleware_blocks_load_events():
+    """A middleware that blocks a load or chained event keeps its handler from running."""
+
+    class GuardedState(rx.State):
+        steps: list[str] = []
+
+        @rx.event
+        def load(self):
+            self.steps.append("load")
+            return GuardedState.chained
+
+        @rx.event
+        def chained(self):
+            self.steps.append("chained")
+
+        @rx.event
+        def protected(self):
+            self.steps.append("protected")
+
+    blocked = {
+        GuardedState.get_full_name() + ".chained",
+        GuardedState.get_full_name() + ".protected",
+    }
+    seen: list[str] = []
+
+    class Guard(Middleware):
+        async def preprocess(
+            self, app: App, state: BaseState, event: Event
+        ) -> StateUpdate | None:
+            seen.append(event.name)
+            return StateUpdate() if event.name in blocked else None
+
+    app = App()
+    app._state = GuardedState
+    app.add_middleware(Guard())
+    app.add_page(
+        lambda: rx.text("guarded"),
+        route="/guarded",
+        on_load=[GuardedState.load, GuardedState.protected],
+    )
+
+    response = await ssr_data(app)(_make_request("/guarded"))
+
+    data = _parse_response(response)
+    assert data["state"][GuardedState.get_full_name()] == {"steps_rx_state_": ["load"]}
+    assert seen == [
+        GuardedState.get_full_name() + ".load",
+        GuardedState.get_full_name() + ".protected",
+        GuardedState.get_full_name() + ".chained",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_ssr_data_on_load_awaits_handlers():
+    """An on_load handler can await another handler, as in the live session."""
+
+    class AwaitedState(rx.State):
+        value: str = ""
+
+        @rx.event
+        def fill(self, value: str):
+            self.value = value
+
+    class AwaitingState(rx.State):
+        steps: list[str] = []
+
+        @rx.event
+        async def load(self):
+            await AwaitedState.fill("awaited")
+            self.steps.append("after")
+
+    app = App()
+    app._state = AwaitingState
+    app.add_page(
+        lambda: rx.text("awaiting"),
+        route="/awaiting",
+        on_load=AwaitingState.load,
+    )
+
+    response = await ssr_data(app)(_make_request("/awaiting"))
+
+    data = _parse_response(response)
+    assert data["state"][AwaitedState.get_full_name()] == {"value_rx_state_": "awaited"}
+    assert data["state"][AwaitingState.get_full_name()] == {
+        "steps_rx_state_": ["after"]
     }
 
 
