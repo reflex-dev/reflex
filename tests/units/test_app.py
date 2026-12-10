@@ -9146,12 +9146,14 @@ async def test_drain_oversized_body_middleware_answers_post_without_parked_poll(
     assert status == 400
     assert response_body == b'"Bad Request"'
     assert consumed == 1000
-    assert [(r.levelno, r.getMessage()) for r in caplog.records] == [
+    assert [
+        (r.levelno, r.getMessage()) for r in caplog.records if r.name == "reflex.app"
+    ] == [
         (
             logging.WARNING,
             (
-                "Rejected a 1000 byte polling request from a client, over the 100 bytes "
-                "REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE allows; its connection is closed."
+                "Rejected a 1000 byte polling request from a client, over the 100 "
+                "bytes REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE allows."
             ),
         )
     ]

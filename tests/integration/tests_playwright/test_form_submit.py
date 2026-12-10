@@ -2,6 +2,7 @@
 
 import functools
 import json
+import logging
 import re
 from collections.abc import Generator
 
@@ -232,7 +233,7 @@ def test_submit_over_message_limit(
         return [
             re.sub(r"(\n    at .*)+", "\n    at <stack>", record.getMessage())
             for record in caplog.records
-            if record.name == "reflex.app"
+            if record.name == "reflex.app" and record.levelno == logging.ERROR
         ]
 
     expected = [

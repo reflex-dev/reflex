@@ -1028,6 +1028,25 @@ for (const defaultValue of ["", "light"]) {
   });
 }
 
+test("a synced value too large to send is not taken for the echo of a send", async () => {
+  const app = await connectSyncedStorage("light");
+  const { engine } = app.socket.current.io;
+  const limit = engine._maxPayload;
+  engine._maxPayload = 10;
+  app.window.alert = () => {};
+  await assert.rejects(
+    sendStorageSync(app, "shared", ["child.value"]),
+    // Thrown in the module's own realm.
+    { name: "RangeError" },
+  );
+  engine._maxPayload = limit;
+  // The value was never sent, so the backend's equal value is no echo.
+  app.socket.current.handlers.get("event")({
+    delta: { child: { value: "light" } },
+  });
+  assert.equal(app.localStorage.getItem("shared"), "light");
+});
+
 test("a backend value that differs from the sent default is still written", async () => {
   const app = await connectSyncedStorage("light");
   await sendStorageSync(app, "shared", ["child.value"]);

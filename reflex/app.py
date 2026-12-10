@@ -494,7 +494,7 @@ class _DrainOversizedBodyMiddleware:
         logger.warning(
             f"Rejected a {length} byte polling request from a client, over the "
             f"{self.eio.max_http_buffer_size} bytes REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE "
-            "allows; its connection is closed."
+            "allows."
         )
         while (await receive()).get("more_body"):
             pass

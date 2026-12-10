@@ -37,8 +37,9 @@ each tuple contains the MIME type of the pasted data and the data itself. Binary
 data will be base64 encoded as a data URI, and can be decoded using python's
 `urlopen` or used directly as the `src` prop of an image.
 
-The pasted data travels to the backend in one websocket message, which the
-backend limits to `REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE` bytes (1 MB by default).
+The pasted data travels to the backend in one websocket message (or polling
+request), which the backend limits to `REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE` bytes
+(1 MB by default).
 A data URI is about a third larger than its file, so a pasted image over about
 750 KB, such as a large screenshot, does not fit. The browser does not send it:
 it shows an error and reports it to the backend as a frontend exception, which

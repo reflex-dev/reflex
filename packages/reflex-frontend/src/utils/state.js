@@ -1430,7 +1430,6 @@ export const applyEvent = async (event, socket, navigate, params) => {
         : event,
       params,
     );
-    recordSentStorageValues(routed_event);
     const stream = event[RESULT_STREAM];
     if (stream !== undefined) {
       routed_event.id = newRequestId();
@@ -1439,6 +1438,8 @@ export const applyEvent = async (event, socket, navigate, params) => {
     window.__reflex_otel?.onEventSend?.(routed_event);
     const sent_event = encodeFormDataArgs(routed_event);
     checkEventSize(sent_event, socket);
+    // Only values that leave are echoed back.
+    recordSentStorageValues(routed_event);
     socket.emit("event", sent_event);
     if (stream !== undefined) {
       // Sent: from here the backend's result records reach the stream by its
