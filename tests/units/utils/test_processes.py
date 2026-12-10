@@ -239,6 +239,39 @@ def test_run_concurrently_context_unblocks_main_thread_on_task_failure():
     )
 
 
+@pytest.mark.parametrize(
+    ("handler", "raised"),
+    [
+        (signal.default_int_handler, [signal.SIGINT]),
+        (signal.SIG_DFL, []),
+        (signal.SIG_IGN, []),
+    ],
+)
+def test_interrupt_main_thread_raises_sigint_on_windows(
+    monkeypatch: pytest.MonkeyPatch, handler: object, raised: list[int]
+):
+    """On Windows a real SIGINT is raised, but only while Python handles it.
+
+    `interrupt_main` only sets the pending-signal flag, which leaves a main
+    thread blocked in a wait asleep; raising the signal runs the handler that
+    sets the event the wait monitors. Under the default handler it would end
+    the process instead.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+        handler: The SIGINT handler installed.
+        raised: The signals expected to be raised.
+    """
+    calls: list[int] = []
+    monkeypatch.setattr(processes.sys, "platform", "win32")
+    monkeypatch.setattr(processes.signal, "getsignal", lambda signum: handler)
+    monkeypatch.setattr(processes.signal, "raise_signal", calls.append)
+
+    processes._interrupt_main_thread()
+
+    assert calls == raised
+
+
 def test_run_concurrently_context_reraises_real_keyboard_interrupt():
     """A KeyboardInterrupt in the with-body propagates when no task failed."""
     with pytest.raises(KeyboardInterrupt), run_concurrently_context(lambda: None):
