@@ -4392,7 +4392,9 @@ async def test_giving_rows_back_holds_shutdown_up_by_the_same_bound_either_way(
         finally:
             abandoned.append(loop.time())
 
-    budget = datetime.timedelta(milliseconds=200)
+    # Long enough that the upper bound below leaves a whole budget for a
+    # stalled loop: about four times the worst overrun CI has recorded (0.55 s).
+    budget = datetime.timedelta(seconds=2)
     monkeypatch.setattr(runner.Runner, "_give_back", timed_give_back)
     monkeypatch.setattr(runner, "release", never)
     monkeypatch.setattr(runner, "GIVE_BACK", budget)
@@ -4408,11 +4410,13 @@ async def test_giving_rows_back_holds_shutdown_up_by_the_same_bound_either_way(
     # stalled loop (a GC pause, a busy CI runner) stretches past any bound.
     assert len(began) == 1
     assert len(abandoned) == 1
-    # The give-back held on for the whole budget before giving the row up.
+    # The give-back held on for the whole budget before giving the row up, and
+    # gave up within it: the bound the code keeps is the budget plus however
+    # long the loop stalls, and a deadline of twice the budget or more fails.
     # The loop may fire a timer up to its clock's resolution early.
-    assert abandoned[0] - began[0] >= (
-        budget.total_seconds() - time.get_clock_info("monotonic").resolution
-    )
+    held = abandoned[0] - began[0]
+    assert held >= budget.total_seconds() - time.get_clock_info("monotonic").resolution
+    assert held < (budget * 2).total_seconds()
     assert [
         record.getMessage()
         for record in caplog.records
