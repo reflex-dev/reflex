@@ -8,7 +8,7 @@ import pytest
 from playwright.sync_api import Browser, Page, expect
 
 from reflex.testing import AppHarness
-from tests.integration.utils import CLIENT_TOKEN_JS
+from tests.integration.utils import CLIENT_TOKEN_JS, assert_loopback_session_cookies
 
 
 def BrowserSessionApp():
@@ -79,13 +79,10 @@ def test_session_cookie_keeps_the_tab_state_across_a_reload(
     page.wait_for_function(
         "Object.keys(localStorage).some((key) => key.endsWith(':expires_at'))"
     )
-    cookies = [
-        cookie
-        for cookie in page.context.cookies()
-        if "reflex_session_" in cookie.get("name", "")
-    ]
-    assert len(cookies) == 1
-    assert cookies[0].get("httpOnly")
+    assert browser_session.app_instance is not None
+    assert_loopback_session_cookies(
+        page, browser_session.app_instance._session_token_manager.cookie_name
+    )
 
     page.reload()
 
