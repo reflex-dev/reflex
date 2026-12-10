@@ -110,6 +110,7 @@ def _is_node_failure(error: BaseException) -> bool:
 class _NodeConfirmed:
     """A node confirmed all patterns of the subscription."""
 
+    address: Address
     task: asyncio.Task[None]
 
 
@@ -117,6 +118,7 @@ class _NodeConfirmed:
 class _NodeEnded:
     """A node subscription ended."""
 
+    address: Address
     task: asyncio.Task[None]
 
 
@@ -282,12 +284,14 @@ class TopologyPubSub:
     async def _subscribe_node(
         self,
         client: Redis,
+        address: Address,
         events: asyncio.Queue[dict[str, Any] | _NodeConfirmed | _NodeEnded],
     ) -> None:
         """Subscribe on one node and pass on what it sends until it fails.
 
         Args:
             client: The node's client, which this closes.
+            address: The node's host and port.
             events: The queue to put the messages and the confirmation in.
         """
         task = asyncio.current_task()
@@ -299,7 +303,7 @@ class TopologyPubSub:
                         events.put_nowait(message)
                     elif message["data"] == len(self._patterns):
                         # Each pattern is confirmed with the number subscribed so far.
-                        events.put_nowait(_NodeConfirmed(task))
+                        events.put_nowait(_NodeConfirmed(address, task))
         finally:
             await client.aclose()
 
@@ -381,11 +385,8 @@ class TopologyPubSub:
                     if not isinstance(event, (_NodeConfirmed, _NodeEnded)):
                         yield event
                         continue
-                    node = next(
-                        (node for node in nodes.values() if node.task is event.task),
-                        None,
-                    )
-                    if node is None:
+                    node = nodes.get(event.address)
+                    if node is None or node.task is not event.task:
                         # From a subscription already stopped.
                         continue
                     if isinstance(event, _NodeConfirmed):
@@ -445,10 +446,14 @@ class TopologyPubSub:
                     for address in sorted(wanted - nodes.keys()):
                         host, port = address
                         task = asyncio.create_task(
-                            self._subscribe_node(node_client(host, port), events),
+                            self._subscribe_node(
+                                node_client(host, port), address, events
+                            ),
                             name=f"reflex_redis_pubsub|{host}:{port}",
                         )
-                        task.add_done_callback(functools.partial(_put_ended, events))
+                        task.add_done_callback(
+                            functools.partial(_put_ended, events, address)
+                        )
                         nodes[address] = _NodeSubscription(address, task)
                     if moved:
                         logger.info(f"Redis pub/sub moves to {_describe(wanted)}")
@@ -527,15 +532,17 @@ def _describe(addresses: Iterable[Address]) -> str:
 
 def _put_ended(
     events: asyncio.Queue[dict[str, Any] | _NodeConfirmed | _NodeEnded],
+    address: Address,
     task: asyncio.Task[None],
 ) -> None:
     """Report the end of a node subscription to its listener.
 
     Args:
         events: The listener's queue.
+        address: The node's host and port.
         task: The ended subscription task.
     """
-    events.put_nowait(_NodeEnded(task))
+    events.put_nowait(_NodeEnded(address, task))
 
 
 def _subscription_change(kind: str) -> dict[str, Any]:
