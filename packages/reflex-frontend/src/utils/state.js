@@ -195,8 +195,8 @@ export const getToken = () => {
   }
   if (typeof window !== "undefined") {
     token =
-      window.sessionStorage.getItem(clientTokenStorageKey()) ||
-      window.sessionStorage.getItem(LEGACY_TOKEN_STORAGE_KEY) ||
+      sessionStore().getItem(clientTokenStorageKey()) ||
+      sessionStore().getItem(LEGACY_TOKEN_STORAGE_KEY) ||
       "";
   }
   return token || "";
@@ -242,10 +242,49 @@ const LEGACY_TOKEN_STORAGE_KEY = "token";
 const clientTokenStorageKey = () => `${sessionStorageKey()}:token`;
 const sessionRefreshStorageKey = () => `${sessionStorageKey()}:expires_at`;
 
+// What the page keeps instead of each web storage the browser denies it, by
+// name. It lasts as long as the page, so values that would persist act like state.
+const memoryStores = {};
+
+/**
+ * Create an in-memory stand-in for a web storage.
+ * @returns {Pick<Storage, "getItem" | "setItem" | "removeItem" | "clear">}
+ */
+const memoryStorage = () => {
+  const items = new Map();
+  return {
+    getItem: (key) => items.get(key) ?? null,
+    setItem: (key, value) => void items.set(key, String(value)),
+    removeItem: (key) => void items.delete(key),
+    clear: () => items.clear(),
+  };
+};
+
+/**
+ * The page's web storage of the given name, or an in-memory stand-in when the browser denies it.
+ *
+ * Reading `localStorage` or `sessionStorage` throws a SecurityError when the
+ * browser blocks site storage: in a cross-site iframe while third-party
+ * cookies are blocked, or when site data is blocked. The page then runs
+ * without persistence instead of failing.
+ * @param {"localStorage" | "sessionStorage"} name The storage to use.
+ * @returns {Pick<Storage, "getItem" | "setItem" | "removeItem" | "clear">}
+ */
+const webStorage = (name) => {
+  try {
+    return window[name];
+  } catch {
+    memoryStores[name] ??= memoryStorage();
+    return memoryStores[name];
+  }
+};
+const localStore = () => webStorage("localStorage");
+const sessionStore = () => webStorage("sessionStorage");
+
 /** Store only the non-secret tab routing token in JavaScript-accessible storage. */
 const setToken = (value) => {
   token = value;
-  window.sessionStorage.setItem(clientTokenStorageKey(), value);
+  sessionStore().setItem(clientTokenStorageKey(), value);
 };
 
 /** Wait until credentialed HTTP calls can use the initial session cookie. */
@@ -295,6 +334,26 @@ const ensureSession = async (sessionCredential, controller) => {
     return session;
   } finally {
     window.clearTimeout(timeout);
+  }
+};
+
+/** The hint for a session credential that a backend did not accept. */
+const SESSION_NOT_ACCEPTED_HINT =
+  "Backends may be using different REFLEX_SECRET_KEY values or clocks about " +
+  "a minute or more apart; see the backend log.";
+
+/**
+ * Log a session problem. The hint names backend settings that only the app's
+ * developer can change, so only a development page shows it; a production
+ * page logs the failure alone, and the backend log names the cause.
+ * @param {string} failure What failed, or an empty string when nothing did.
+ * @param {string} hint What the developer should check.
+ */
+const logSessionProblem = (failure, hint) => {
+  if (app.isDevMode) {
+    console.error(failure ? `${failure}. ${hint}` : hint);
+  } else if (failure) {
+    console.error(`${failure}.`);
   }
 };
 
@@ -373,10 +432,7 @@ if (typeof window !== "undefined") {
     try {
       // A cold transport would capture cookies before the shared session lock.
       if (
-        !(
-          Number(window.localStorage.getItem(sessionRefreshStorageKey())) >
-          Date.now()
-        )
+        !(Number(localStore().getItem(sessionRefreshStorageKey())) > Date.now())
       ) {
         return;
       }
@@ -818,6 +874,113 @@ function urlFrom(string) {
   }
 }
 
+// Schemes that run code in the page when navigated to.
+const SCRIPT_SCHEMES = ["javascript:", "vbscript:"];
+// A redirect also refuses data: urls, which render attacker content; a
+// download needs them for inline data.
+const BLOCKED_SCHEMES = {
+  _redirect: new Set([...SCRIPT_SCHEMES, "data:"]),
+  _download: new Set(SCRIPT_SCHEMES),
+};
+
+// A relative url takes the scheme of the http(s) page it resolves against,
+// which no event refuses, and http and https bases parse a url alike, so this
+// base gives the verdict the page's own would without reading the document.
+const RELATIVE_URL_BASE = "http://relative.invalid/";
+
+/**
+ * Check whether an event may navigate to a url, logging when it may not.
+ *
+ * Resolves the url as the browser will, so a relative path keeps the page's
+ * scheme and a url that still fails to parse is refused: the browser cannot
+ * navigate to it either, and its scheme cannot be read.
+ * @param {string} eventName The event navigating, a key of BLOCKED_SCHEMES.
+ * @param {string} string The url the event navigates to.
+ *
+ * @returns {boolean} True when the url is invalid or has a scheme the event refuses.
+ */
+function isBlockedUrl(eventName, string) {
+  let protocol;
+  try {
+    ({ protocol } = new URL(string, RELATIVE_URL_BASE));
+  } catch {
+    console.error(`Blocked ${eventName} with an invalid url.`);
+    return true;
+  }
+  if (BLOCKED_SCHEMES[eventName].has(protocol)) {
+    console.error(`Blocked ${eventName} with a ${protocol} url.`);
+    return true;
+  }
+  return false;
+}
+
+// The source text a backend handler sends for an url built on
+// `rx.get_upload_url`: the upload endpoint concatenated with JSON string
+// literals, such as `((getBackendURL(env.UPLOAD)+"/a.txt")+"?v=2")`.
+const UPLOAD_URL_ENDPOINT = "getBackendURL(env.UPLOAD)";
+const UPLOAD_URL_TOKEN =
+  /(getBackendURL\(env\.UPLOAD\))|("(?:[^"\\]|\\.)*")|([()+])/y;
+
+/**
+ * Build the url of an uploaded file from the source text a backend handler sent.
+ *
+ * Parses the concatenation instead of evaluating it, so no payload runs as
+ * code. Concatenation is associative, so the parentheses only need to balance.
+ * The endpoint must be the first operand and appear once, which keeps the url
+ * on the upload origin.
+ * @param {string} source The source text, which contains UPLOAD_URL_ENDPOINT.
+ *
+ * @returns {string | undefined} The upload url, undefined when the source is
+ * anything but such a concatenation.
+ */
+function uploadUrlFrom(source) {
+  let depth = 0;
+  let afterOperand = false;
+  let hasEndpoint = false;
+  let suffix = "";
+  UPLOAD_URL_TOKEN.lastIndex = 0;
+  while (UPLOAD_URL_TOKEN.lastIndex < source.length) {
+    const token = UPLOAD_URL_TOKEN.exec(source);
+    if (!token) {
+      return undefined;
+    }
+    const [, endpoint, literal, punctuation] = token;
+    if (punctuation === ")") {
+      if (!afterOperand || --depth < 0) {
+        return undefined;
+      }
+    } else if (punctuation === "+") {
+      if (!afterOperand) {
+        return undefined;
+      }
+      afterOperand = false;
+    } else if (afterOperand) {
+      return undefined;
+    } else if (punctuation === "(") {
+      depth++;
+    } else if (endpoint) {
+      if (hasEndpoint) {
+        return undefined;
+      }
+      hasEndpoint = afterOperand = true;
+    } else {
+      if (!hasEndpoint) {
+        return undefined;
+      }
+      try {
+        suffix += JSON.parse(literal);
+      } catch {
+        return undefined;
+      }
+      afterOperand = true;
+    }
+  }
+  if (!afterOperand || depth !== 0) {
+    return undefined;
+  }
+  return `${getBackendURL(env.UPLOAD)}${suffix}`;
+}
+
 /**
  * Run server-provided JavaScript with this module's exports in scope.
  *
@@ -1103,7 +1266,7 @@ const sendScriptResult = async (socket, rid, run) => {
  * @returns The update_vars_internal event.
  */
 const syncLocalStorageEvent = ({ key, state_keys }) => {
-  const value = localStorage.getItem(key);
+  const value = localStore().getItem(key);
   return ReflexEvent(`${app.state_name}.${UPDATE_VARS_INTERNAL}`, {
     vars: Object.fromEntries(
       state_keys.map((state_key) => [
@@ -1168,6 +1331,9 @@ export const applyEvent = async (event, socket, navigate, params) => {
     if ((event.payload.path ?? undefined) === undefined) {
       return;
     }
+    if (isBlockedUrl(event.name, event.payload.path)) {
+      return;
+    }
     if (event.payload.external) {
       window.open(
         event.payload.path,
@@ -1207,7 +1373,7 @@ export const applyEvent = async (event, socket, navigate, params) => {
   }
 
   if (event.name === "_clear_local_storage") {
-    localStorage.clear();
+    localStore().clear();
     void queueEventIfSocketExists(
       app.initialEvents(),
       socket,
@@ -1218,7 +1384,7 @@ export const applyEvent = async (event, socket, navigate, params) => {
   }
 
   if (event.name === "_remove_local_storage") {
-    localStorage.removeItem(event.payload.key);
+    localStore().removeItem(event.payload.key);
     void queueEventIfSocketExists(
       app.initialEvents(),
       socket,
@@ -1229,7 +1395,7 @@ export const applyEvent = async (event, socket, navigate, params) => {
   }
 
   if (event.name === "_clear_session_storage") {
-    sessionStorage.clear();
+    sessionStore().clear();
     void queueEventIfSocketExists(
       app.initialEvents(),
       socket,
@@ -1240,7 +1406,7 @@ export const applyEvent = async (event, socket, navigate, params) => {
   }
 
   if (event.name === "_remove_session_storage") {
-    sessionStorage.removeItem(event.payload.key);
+    sessionStore().removeItem(event.payload.key);
     void queueEventIfSocketExists(
       app.initialEvents(),
       socket,
@@ -1253,15 +1419,19 @@ export const applyEvent = async (event, socket, navigate, params) => {
   if (event.name === "_download") {
     const a = document.createElement("a");
     a.hidden = true;
-    a.href = event.payload.url;
-    // Special case when linking to uploaded files
-    if (a.href.includes("getBackendURL(env.UPLOAD)")) {
-      a.href = eval?.(
-        event.payload.url.replace(
-          "getBackendURL(env.UPLOAD)",
-          `"${getBackendURL(env.UPLOAD)}"`,
-        ),
-      );
+    let href = event.payload.url;
+    if (typeof href === "string" && href.includes(UPLOAD_URL_ENDPOINT)) {
+      href = uploadUrlFrom(href);
+      if (href === undefined) {
+        console.error(
+          "Blocked _download of an upload url that is not a string concatenation.",
+        );
+        return;
+      }
+    }
+    a.href = href;
+    if (isBlockedUrl(event.name, a.href)) {
+      return;
     }
     a.download = event.payload.filename;
     // iOS WebKit ignores the download attribute of data: urls and only shows
@@ -1587,7 +1757,7 @@ export const processEvent = async (socket, navigate, params) => {
  * Reload the page for a new version of the app, restarting the reload cooldown.
  */
 const reloadForNewVersion = () => {
-  window.sessionStorage.setItem(LAST_RELOADED_KEY, Date.now().toString());
+  sessionStore().setItem(LAST_RELOADED_KEY, Date.now().toString());
   window.location.reload();
 };
 
@@ -1626,7 +1796,8 @@ const showNewVersionBanner = () => {
  * In prod the page reloads once per cooldown window. A mismatch inside the
  * window means the reload landed on the same skew (a cached bundle, or several
  * backend versions behind one load balancer), so a banner with a reload button
- * shows instead and the page never loops. The app can take over first: a
+ * shows instead and the page never loops. A page the browser denies
+ * sessionStorage cannot remember a reload, so it always shows the banner. The app can take over first: a
  * listener on the window's STATE_MISMATCH_WINDOW_EVENT that calls
  * preventDefault() skips both. In dev a backend hot reload can reconnect
  * before Vite serves the rebuilt bundle, so it only warns.
@@ -1651,9 +1822,13 @@ const handleStateMismatch = (info) => {
   if (!window.dispatchEvent(event)) {
     return;
   }
-  const last_reload =
-    parseInt(window.sessionStorage.getItem(LAST_RELOADED_KEY), 10) || 0;
-  if (Date.now() - last_reload > info.reload_cooldown_ms) {
+  const store = sessionStore();
+  const last_reload = parseInt(store.getItem(LAST_RELOADED_KEY), 10) || 0;
+  // A page without sessionStorage forgets the reload, so it would loop.
+  if (
+    store !== memoryStores.sessionStorage &&
+    Date.now() - last_reload > info.reload_cooldown_ms
+  ) {
     reloadForNewVersion();
     return;
   }
@@ -1743,6 +1918,9 @@ export const connect = async (
   let sessionFailures = 0;
   // Whether the backend denied the exchange for this page's origin.
   let sessionRejected = false;
+  // Whether the backend of this connection did not accept the session cookie,
+  // so a reconnect to adopt the cookie's session would reach it again.
+  let cookieNotAccepted = false;
   const currentSocket = socket.current;
   const requestSessionRefresh = () => {
     window.clearTimeout(sessionTimer);
@@ -1755,7 +1933,7 @@ export const connect = async (
   // Ask for a new credential once the wait has passed. A browser runs a timer
   // over 2**31 - 1 ms with no delay, so the wait is capped.
   const scheduleSessionRefresh = (
-    wait = Number(window.localStorage.getItem(sessionRefreshStorageKey())) -
+    wait = Number(localStore().getItem(sessionRefreshStorageKey())) -
       Date.now(),
   ) => {
     window.clearTimeout(sessionTimer);
@@ -1854,24 +2032,27 @@ export const connect = async (
       const key = sessionStorageKey();
       if (
         window.navigator?.locks &&
-        !(
-          Number(window.localStorage.getItem(sessionRefreshStorageKey())) >
-          Date.now()
-        )
+        !(Number(localStore().getItem(sessionRefreshStorageKey())) > Date.now())
       ) {
         // Only cold tabs wait. The first socket hydrates while its in-band
         // credential becomes a cookie; the next tab then shares that cookie.
+        let granted = false;
         window.navigator.locks
           .request(
             `${key}:session`,
             () =>
               new Promise((resolve) => {
+                granted = true;
                 finishBootstrap = resolve;
                 start();
               }),
           )
           .catch((error) => {
-            if (socket.current === current) retryConnect(error);
+            if (socket.current !== current) return;
+            // A browser that denies the page storage denies it the lock too,
+            // before the callback runs: connect without waiting for other tabs.
+            if (granted) retryConnect(error);
+            else start();
           });
       } else {
         start();
@@ -1992,6 +2173,8 @@ export const connect = async (
     stopSessionExchange(
       reconnectingSession && reason === "io client disconnect",
     );
+    // The next connection may reach a backend that accepts the cookie.
+    cookieNotAccepted = false;
     releaseBootstrap();
     firstConnect = false;
     // A transport closed before the namespace connected is a failed attempt,
@@ -2103,6 +2286,19 @@ export const connect = async (
   socket.current.on(SESSION_REFRESH_EVENT, requestSessionRefresh);
   socket.current.on("session_token", async (sessionCredential) => {
     if (sessionController) return;
+    // The connection opened to adopt the cookie's session got a credential
+    // for a new session, so its backend did not accept the cookie, for
+    // example a replica with another key or a clock about a minute or more
+    // behind. Reconnecting again would loop.
+    if (reconnectingSession && sessionCredential) {
+      cookieNotAccepted = true;
+      logSessionProblem(
+        "",
+        "The backend of this connection did not accept the session cookie, " +
+          "so this page keeps the session of its connection. " +
+          SESSION_NOT_ACCEPTED_HINT,
+      );
+    }
     const controller = new AbortController();
     sessionController = controller;
     window.clearTimeout(sessionTimer);
@@ -2121,12 +2317,15 @@ export const connect = async (
       const previousToken = getToken();
       const session = await ensureSession(sessionCredential, controller);
       if (sessionController !== controller) return;
-      setToken(session.client_token);
+      // Whether the cookie holds another session than this connection's.
+      const moved = session.client_token !== previousToken;
+      // Without a reconnect, the tab keeps the token its connection uses.
+      if (!cookieNotAccepted) setToken(session.client_token);
       const refreshDelay =
         (session.refresh_in ?? session.expires_in / 2) * 1000;
       sessionRejected = false;
       try {
-        window.localStorage.setItem(
+        localStore().setItem(
           sessionRefreshStorageKey(),
           String(Date.now() + refreshDelay),
         );
@@ -2135,7 +2334,7 @@ export const connect = async (
       }
       sessionFailures = 0;
       scheduleSessionRefresh(refreshDelay);
-      if (currentSocket.connected && getToken() !== previousToken) {
+      if (currentSocket.connected && moved && !cookieNotAccepted) {
         // Keep waiting HTTP calls queued until this cookie's socket is accepted.
         reconnectingSession = true;
         currentSocket.disconnect();
@@ -2145,12 +2344,13 @@ export const connect = async (
       }
     } catch (error) {
       if (sessionController !== controller) return;
-      window.localStorage.removeItem(sessionRefreshStorageKey());
+      localStore().removeItem(sessionRefreshStorageKey());
       if (error.status === 403) {
         // The backend does not trust this page's origin, so a retry gets the
         // same answer. The socket works without the cookie: release HTTP calls.
-        console.error(
-          `${error.message}. The backend does not trust the origin ${window.location.origin}; ` +
+        logSessionProblem(
+          error.message,
+          `The backend does not trust the origin ${window.location.origin}; ` +
             "add it to deploy_url or cors_allowed_origins to persist the browser session.",
         );
         sessionRejected = true;
@@ -2160,10 +2360,15 @@ export const connect = async (
       // The socket works, so this is not a connection error. Log the first
       // failure of a streak only.
       if (sessionFailures === 0) {
-        console.error(
-          `${error.message}. The browser has no session cookie until the exchange ` +
-            "succeeds; it is retried in the background. Check that requests to " +
-            "/_reflex/session reach the backend, for example through your reverse proxy.",
+        logSessionProblem(
+          error.message,
+          "The browser has no session cookie until the exchange succeeds; " +
+            "it is retried in the background. " +
+            // A backend that cannot verify the credential answers 401.
+            (error.status === 401
+              ? SESSION_NOT_ACCEPTED_HINT
+              : "Check that requests to /_reflex/session reach the backend, " +
+                "for example through your reverse proxy."),
         );
       }
       // Retry on the live socket after one second, backing off to thirty seconds.
@@ -2295,7 +2500,7 @@ export const hydrateClientStorage = (client_storage) => {
   if (client_storage.local_storage && typeof window !== "undefined") {
     for (const state_key in client_storage.local_storage) {
       const options = client_storage.local_storage[state_key];
-      const local_storage_value = localStorage.getItem(
+      const local_storage_value = localStore().getItem(
         options.name || state_key,
       );
       if (local_storage_value !== null) {
@@ -2306,7 +2511,7 @@ export const hydrateClientStorage = (client_storage) => {
   if (client_storage.session_storage && typeof window !== "undefined") {
     for (const state_key in client_storage.session_storage) {
       const session_options = client_storage.session_storage[state_key];
-      const session_storage_value = sessionStorage.getItem(
+      const session_storage_value = sessionStore().getItem(
         session_options.name || state_key,
       );
       if (session_storage_value != null) {
@@ -2411,9 +2616,9 @@ const applyClientStorageDelta = (client_storage, delta) => {
         if (
           !echo ||
           (last?.writes > echo.writes &&
-            localStorage.getItem(name) === last.value)
+            localStore().getItem(name) === last.value)
         ) {
-          localStorage.setItem(name, value);
+          localStore().setItem(name, value);
           lastLocalStorageWrites[name] = {
             value,
             writes: ++localStorageWrites,
@@ -2425,7 +2630,7 @@ const applyClientStorageDelta = (client_storage, delta) => {
         typeof window !== "undefined"
       ) {
         const session_options = client_storage.session_storage[state_key];
-        sessionStorage.setItem(session_options.name || state_key, value);
+        sessionStore().setItem(session_options.name || state_key, value);
       }
     }
   }
@@ -2650,7 +2855,7 @@ export const useEventLoop = (
     // e is StorageEvent
     const handleStorage = (e) => {
       // Session storage changes in same-origin frames raise storage events too.
-      if (e.storageArea !== localStorage) {
+      if (e.storageArea !== localStore()) {
         return;
       }
       // A clear() event has no key and affects every synced storage name.

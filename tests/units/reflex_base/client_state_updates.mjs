@@ -29,7 +29,12 @@ const element = (tag) => ({
 async function createConnection(
   t,
   dispatch = {},
-  { isDevMode = false, lastReload, stateUpdateDecoders = [] } = {},
+  {
+    isDevMode = false,
+    lastReload,
+    denyStorage = false,
+    stateUpdateDecoders = [],
+  } = {},
 ) {
   const warn = t.mock.method(console, "warn", () => {});
   const handlers = new Map();
@@ -49,6 +54,31 @@ async function createConnection(
     getItem: (key) => saved.get(key) ?? null,
     setItem: (key, value) => saved.set(key, value),
   };
+  const window = {
+    clearTimeout,
+    location: {
+      pathname: "/",
+      search: "",
+      hash: "",
+      reload: () => reloads.push(true),
+    },
+    sessionStorage,
+    localStorage,
+    clearTimeout() {},
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent: (event) => windowEvents.dispatchEvent(event),
+  };
+  if (denyStorage) {
+    // What a browser that blocks site storage does: reading either throws.
+    for (const name of ["sessionStorage", "localStorage"]) {
+      Object.defineProperty(window, name, {
+        get() {
+          throw new Error("SecurityError: Access is denied for this document.");
+        },
+      });
+    }
+  }
   const body = element("body");
   let authPayload;
   const socket = {
@@ -95,21 +125,7 @@ async function createConnection(
         useState: (value) => [value, () => {}],
       },
       "test:browser": {
-        window: {
-          clearTimeout,
-          location: {
-            pathname: "/",
-            search: "",
-            hash: "",
-            reload: () => reloads.push(true),
-          },
-          sessionStorage,
-          localStorage,
-          clearTimeout() {},
-          addEventListener() {},
-          removeEventListener() {},
-          dispatchEvent: (event) => windowEvents.dispatchEvent(event),
-        },
+        window,
         document: {
           body,
           addEventListener() {},
@@ -336,6 +352,21 @@ test("a reload inside the cooldown window is skipped, outside it is taken", asyn
   stale.mismatch(10000);
   assert.equal(stale.reloads.length, 1);
   assert.equal(stale.banner(), undefined);
+});
+
+test("a mismatch where the browser denies sessionStorage shows the banner instead of reloading", async (t) => {
+  // The page cannot remember a reload, so the cooldown cannot stop a loop.
+  const c = await createConnection(t, {}, { denyStorage: true });
+  c.mismatch();
+  c.mismatch();
+  assert.equal(c.reloads.length, 0);
+  assert.ok(c.banner());
+
+  // The person can still reload.
+  c.banner()
+    .children.find((node) => node.tag === "button")
+    .onclick();
+  assert.equal(c.reloads.length, 1);
 });
 
 test("a mismatch in prod dispatches a cancelable window event first", async (t) => {

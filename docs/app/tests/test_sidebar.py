@@ -299,7 +299,9 @@ def test_integrations_are_grouped_with_legacy_cards_last():
             "okta",
         ],
         "Data Infrastructure": [
+            "atlan",
             "aws",
+            "box",
             "database",
             "databricks",
             "hubspot",
@@ -307,7 +309,7 @@ def test_integrations_are_grouped_with_legacy_cards_last():
             "supabase",
         ],
         "Communication": ["circleback", "resend", "twilio", "zoom"],
-        "Developer Tools": ["github", "jira", "linear"],
+        "Developer Tools": ["github", "jira", "linear", "lucid"],
         "Payments": ["stripe"],
         "Python Libraries": ["python-libraries"],
         "APIs": ["apis"],
