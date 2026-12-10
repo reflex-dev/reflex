@@ -8,6 +8,7 @@ from collections.abc import Callable, Generator
 from contextlib import asynccontextmanager
 from functools import partial
 from typing import Any, cast
+import unittest.mock
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
@@ -67,6 +68,118 @@ async def test_duplicate_token_uses_session_bound_factory(
     assert not codec.create().authorizes(replacement)
     assert manager.sid_to_token == {"sid1": token, "sid2": replacement}
     factory.assert_called_once_with()
+
+
+def _token_manager(backend: str, redis: Any = None) -> TokenManager:
+    """Create a token manager for one app instance.
+
+    Args:
+        backend: "local" or "redis".
+        redis: The redis client the instances of the app share.
+
+    Returns:
+        The token manager.
+    """
+    if backend == "local":
+        return LocalTokenManager()
+    return RedisTokenManager(redis if redis is not None else mock_redis())
+
+
+@pytest.mark.parametrize("backend", ["local", "redis"])
+async def test_reconnect_from_the_same_page_keeps_the_token(backend: str):
+    """A page that reconnects before its old socket's disconnect keeps its token.
+
+    The new socket takes the token over, and the old socket's late disconnect
+    leaves it linked.
+
+    Args:
+        backend: The token manager backend.
+    """
+    manager = _token_manager(backend)
+    try:
+        assert await manager.link_token_to_sid("token1", "sid1", page="page1") is None
+        assert await manager.link_token_to_sid("token1", "sid2", page="page1") is None
+        await manager.disconnect_token("token1", "sid1")
+
+        record = SocketRecord(instance_id=manager.instance_id, sid="sid2", page="page1")
+        assert manager.token_to_socket == {"token1": record}
+        assert manager.sid_to_token == {"sid2": "token1"}
+        assert await manager.is_token_connected("token1")
+        if isinstance(manager, RedisTokenManager):
+            stored = await manager.redis.get(manager._get_redis_key("token1"))
+            assert pickle.loads(cast("bytes", stored)) == record
+    finally:
+        await manager.close()
+
+
+@pytest.mark.parametrize("backend", ["local", "redis"])
+@pytest.mark.parametrize(
+    ("first_page", "second_page"),
+    [
+        # A duplicated tab is another page load with a copy of the token.
+        ("page1", "page2"),
+        # A frontend that sends no page cannot tell a reconnect from a duplicate.
+        ("", ""),
+    ],
+)
+async def test_another_page_with_a_linked_token_gets_a_new_token(
+    backend: str, first_page: str, second_page: str
+):
+    """A connect from another page load while the token is linked gets its own token.
+
+    Args:
+        backend: The token manager backend.
+        first_page: The page load of the socket holding the token.
+        second_page: The page load of the socket connecting with it.
+    """
+    manager = _token_manager(backend)
+    try:
+        await manager.link_token_to_sid("token1", "sid1", page=first_page)
+        new_token = await manager.link_token_to_sid("token1", "sid2", page=second_page)
+
+        assert new_token is not None
+        assert new_token != "token1"
+        assert manager.token_to_socket == {
+            "token1": SocketRecord(
+                instance_id=manager.instance_id, sid="sid1", page=first_page
+            ),
+            new_token: SocketRecord(
+                instance_id=manager.instance_id, sid="sid2", page=second_page
+            ),
+        }
+        assert manager.sid_to_token == {"sid1": "token1", "sid2": new_token}
+    finally:
+        await manager.close()
+
+
+async def test_reconnect_to_another_instance_keeps_the_token():
+    """A page that reconnects to another instance of the app keeps its token.
+
+    The instance of the old socket drops it once it sees the record move, so
+    the old socket's late disconnect leaves the new owner's record alone.
+    """
+    redis = mock_redis()
+    first = RedisTokenManager(redis)
+    second = RedisTokenManager(redis)
+    try:
+        await first.link_token_to_sid("token1", "sid1", page="page1")
+        assert await second.link_token_to_sid("token1", "sid2", page="page1") is None
+        # The keyspace notification of the record moving reaches the first instance.
+        assert await first._get_token_owner("token1", refresh=True) == (
+            second.instance_id
+        )
+        await first.disconnect_token("token1", "sid1")
+
+        record = SocketRecord(instance_id=second.instance_id, sid="sid2", page="page1")
+        stored = await redis.get(second._get_redis_key("token1"))
+        assert pickle.loads(cast("bytes", stored)) == record
+        assert second.token_to_socket == {"token1": record}
+        assert second.sid_to_token == {"sid2": "token1"}
+        assert first.token_to_socket == {"token1": record}
+        assert first.sid_to_token == {"sid2": "token1"}
+    finally:
+        await first.close()
+        await second.close()
 
 
 class TestTokenManager:
@@ -1208,3 +1321,39 @@ async def test_redis_token_manager_lost_and_found_router_data(
     assert isinstance(emit1_mock.call_args[0][1].delta["state"]["router"], RouterData)
     assert emit1_mock.call_args[0][1].delta["state"]["router"] == router
     emit1_mock.reset_mock()
+
+
+async def test_on_connect_from_the_same_page_keeps_the_token(
+    event_namespace_factory: Callable[[], EventNamespace],
+):
+    """A tab whose socket reconnects before the old one's disconnect keeps its token.
+
+    A duplicated tab, another page load with a copy of the token, still gets
+    its own.
+
+    Args:
+        event_namespace_factory: Factory fixture for EventNamespace instances.
+    """
+    namespace = event_namespace_factory()
+    emit = cast("AsyncMock", namespace.emit)
+
+    for sid in ("sid1", "sid2"):
+        await namespace.on_connect(
+            sid=sid,
+            environ=session_environ(),
+            auth={"token": "token1", "page": "page1"},
+        )
+    assert emit.await_args_list == []
+    # The old socket's disconnect arrives after the reconnect.
+    assert namespace.on_disconnect("sid1") is None
+    assert namespace.sid_to_token == {"sid2": "token1"}
+
+    await namespace.on_connect(
+        sid="sid3", environ=session_environ(), auth={"token": "token1", "page": "page2"}
+    )
+    new_token = namespace.sid_to_token["sid3"]
+    assert new_token != "token1"
+    assert emit.await_args_list == [
+        unittest.mock.call("new_token", new_token, to="sid3")
+    ]
+    assert namespace.sid_to_token == {"sid2": "token1", "sid3": new_token}
