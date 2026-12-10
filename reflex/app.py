@@ -456,12 +456,13 @@ class _RootMiddleware:
 
 
 class _DrainOversizedBodyMiddleware:
-    """Drain an oversized polling POST, answer 400, and close its session.
+    """Drain an oversized polling POST, answer 400, log it, and close its session.
 
     engine.io rejects a POST over ``max_http_buffer_size`` without reading its
     body, which strands the browser mid-send, and holds the 400 until a poll
     takes the session's CLOSE packet. This middleware reads the body first,
-    answers itself, and closes the session without waiting for a poll.
+    answers itself, and closes the session without waiting for a poll. engine.io
+    logs nothing about the dropped message, so this logs a warning.
     """
 
     def __init__(self, app: ASGIApp, eio: AsyncEngineIOServer) -> None:
@@ -485,11 +486,16 @@ class _DrainOversizedBodyMiddleware:
         if (
             scope["type"] != "http"
             or scope["method"] != "POST"
-            or int(Headers(scope=scope).get("content-length", 0))
+            or (length := int(Headers(scope=scope).get("content-length", 0)))
             <= self.eio.max_http_buffer_size
         ):
             await self.app(scope, receive, send)
             return
+        logger.warning(
+            f"Rejected a {length} byte polling request from a client, over the "
+            f"{self.eio.max_http_buffer_size} bytes REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE "
+            "allows; its connection is closed."
+        )
         while (await receive()).get("more_body"):
             pass
         await send({

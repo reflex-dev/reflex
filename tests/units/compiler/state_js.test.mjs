@@ -770,6 +770,11 @@ async function mountEventLoop(clientStorage = {}, initialState) {
   const emitted = {
     connected: true,
     emit: (name, payload) => sent.push(payload),
+    // Measured against the server's limit before each send.
+    io: {
+      encoder: { encode: (packet) => [JSON.stringify(packet)] },
+      engine: { _maxPayload: 1_000_000, transport: { name: "websocket" } },
+    },
   };
   let refs = 0;
   const harness = await setup({

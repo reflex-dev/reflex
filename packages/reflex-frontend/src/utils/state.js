@@ -404,6 +404,27 @@ const frameSize = (frame, transport) => {
   return size;
 };
 
+/**
+ * Measure an encoded Socket.IO packet the way the Engine.IO server limits it.
+ *
+ * A websocket sends the text and each binary attachment in a frame of its own.
+ * Polling may post them in one request body, each attachment base64-encoded
+ * behind a one-character marker, separated by one character.
+ * @param encoded The packet as the encoder returns it: its text, then its
+ * binary attachments.
+ * @param transport The transport that carries it.
+ * @returns The size of its largest websocket frame, or of the polling request
+ * body that carries all of it, in the units frameSize uses.
+ */
+const messageSize = ([text, ...attachments], transport) => {
+  // The Engine.IO message type ("4") prefixes the text.
+  const size = 1 + frameSize(text, transport);
+  const bytes = attachments.map((data) => data.byteLength ?? data.size);
+  return transport === "websocket"
+    ? Math.max(size, ...bytes)
+    : bytes.reduce((total, n) => total + 2 + 4 * Math.ceil(n / 3), size);
+};
+
 let warmSocket = null;
 let cancelWarmup = () => {};
 let socketStarted = false;
@@ -1023,6 +1044,55 @@ const checkResultSize = (outcome, socket) => {
 };
 
 /**
+ * Show an error to the user: a toast, or an alert when the app has no toast
+ * provider.
+ * @param title The headline.
+ * @param description The detail under it.
+ * @param id The toast id, so a repeated error replaces its toast.
+ */
+const showError = (title, description, id) => {
+  if (refs.__toast) {
+    refs.__toast.error(title, { description, position: "top-center", id });
+  } else {
+    window.alert(`${title} ${description}`);
+  }
+};
+
+/**
+ * Check that an event fits in one message to the backend.
+ *
+ * The server drops a transport whose frame exceeds the limit its handshake
+ * announced, without a word to either side, and the event would be lost. One
+ * over it is logged, shown to the user and reported to the backend instead.
+ * @param event The event as it is sent.
+ * @param socket The connected socket that sends it.
+ */
+const checkEventSize = (event, socket) => {
+  // Reads the same socket.io-client internals as checkResultSize.
+  const { encoder, engine } = socket.io;
+  const size = messageSize(
+    encoder.encode({ type: 2, nsp: socket.nsp, data: ["event", event] }),
+    engine.transport.name,
+  );
+  if (size <= engine._maxPayload) {
+    return;
+  }
+  const error = new RangeError(
+    `The event ${event.name} is too large to send (${size} of the ${engine._maxPayload} bytes the backend accepts in one message). Send less data, upload files with rx.upload, or raise REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE on the backend.`,
+  );
+  console.error(error.message);
+  showError(
+    "The data is too large to send.",
+    app.isDevMode
+      ? error.message
+      : "Send less data at once, or contact the website administrator.",
+    "event_too_large",
+  );
+  window.onerror?.(error.message, null, null, null, error);
+  throw error;
+};
+
+/**
  * Run a script the backend awaits and send its result, or its error, back.
  *
  * The script runs before this returns; its result is awaited and sent after,
@@ -1362,7 +1432,9 @@ export const applyEvent = async (event, socket, navigate, params) => {
     }
     // Instrumentation hook (installed by reflex-otel): may add a traceparent.
     window.__reflex_otel?.onEventSend?.(routed_event);
-    socket.emit("event", encodeFormDataArgs(routed_event));
+    const sent_event = encodeFormDataArgs(routed_event);
+    checkEventSize(sent_event, socket);
+    socket.emit("event", sent_event);
     if (stream !== undefined) {
       // Sent: from here the backend's result records reach the stream by its
       // id. Registered only now (no record can arrive before), so a send that
@@ -1786,8 +1858,7 @@ export const connect = async (
     // socket.io-client is pinned; test_hydration_storage.py covers these internals.
     const { engine } = socket.current.io;
     const transport = engine.transport.name;
-    // The Engine.IO message type ("4") prefixes the encoded packet.
-    const size = 1 + frameSize(encoded[0], transport);
+    const size = messageSize(encoded, transport);
     if (size > engine._maxPayload) {
       const unit = transport === "websocket" ? "characters" : "bytes";
       /** @type {Error & { code?: string }} */
