@@ -27,8 +27,8 @@ from collections.abc import (
     Callable,
     Collection,
     Coroutine,
+    Generator,
     Iterable,
-    Iterator,
     Mapping,
     Sequence,
 )
@@ -815,7 +815,7 @@ _thresholds_before_deferral = gc.get_threshold()
 
 
 @contextlib.contextmanager
-def _defer_full_collections() -> Iterator[None]:
+def _defer_full_collections() -> Generator[None, None, None]:
     """Hold back the cyclic GC's automatic full collections for the block.
 
     A compile keeps every page's component tree alive until it returns, so each

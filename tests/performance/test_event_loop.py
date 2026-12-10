@@ -512,9 +512,9 @@ async def _run_state_pipeline(
         await asyncio.sleep(0)
         trace.record(transaction, "emit_finished")
 
-    processor._set_root_context(  # pyright: ignore [reportPrivateUsage]
+    processor._set_root_context(
         dataclasses.replace(
-            processor._root_context,  # pyright: ignore [reportPrivateUsage]
+            processor._root_context,
             emit_delta_impl=emit_delta,
         )
     )

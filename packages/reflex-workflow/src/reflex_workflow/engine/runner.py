@@ -570,7 +570,7 @@ def _one_database(
 
 
 @overload
-def run_workflows(
+def run_workflows(  # ty:ignore[inconsistent-overload-implementation] https://github.com/astral-sh/ty/issues/2057
     database: Database | async_sessionmaker[AsyncSession],
     *,
     workflows: Iterable[type[Workflow]] | None = None,
@@ -587,7 +587,7 @@ def run_workflows(
 
 
 @overload
-def run_workflows(
+def run_workflows(  # ty:ignore[inconsistent-overload-implementation] https://github.com/astral-sh/ty/issues/2057
     database: None = None,
     *,
     session_factory: async_sessionmaker[AsyncSession],
@@ -812,7 +812,7 @@ async def wake(timeout: datetime.timedelta) -> bool:
 
 
 @overload
-def connect_workflows(
+def connect_workflows(  # ty:ignore[inconsistent-overload-implementation] https://github.com/astral-sh/ty/issues/2057
     database: Database | async_sessionmaker[AsyncSession],
     *,
     lease: datetime.timedelta = datetime.timedelta(minutes=5),
@@ -820,7 +820,7 @@ def connect_workflows(
 
 
 @overload
-def connect_workflows(
+def connect_workflows(  # ty:ignore[inconsistent-overload-implementation] https://github.com/astral-sh/ty/issues/2057
     database: None = None,
     *,
     session_factory: async_sessionmaker[AsyncSession],

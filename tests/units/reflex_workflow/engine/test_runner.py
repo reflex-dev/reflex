@@ -547,9 +547,9 @@ class Repeating(Base, Workflow):
         if mode == "zoned":
             return every(Repeating.tick("zoned"), in_los_angeles)
         if mode == "text":
-            return every(Repeating.tick("text"), as_text)  # pyright: ignore[reportArgumentType]
+            return every(Repeating.tick("text"), as_text)  # ty:ignore[invalid-argument-type]
         if mode == "nothing":
-            return every(Repeating.tick("nothing"), as_nothing)  # pyright: ignore[reportArgumentType]
+            return every(Repeating.tick("nothing"), as_nothing)  # ty:ignore[invalid-argument-type]
         if mode == "broken":
             return every(Repeating.tick("broken"), unschedulable)
         return every(Repeating.tick("interval"), datetime.timedelta(minutes=1))

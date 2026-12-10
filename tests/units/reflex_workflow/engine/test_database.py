@@ -8,7 +8,7 @@ import datetime
 import decimal
 import enum
 import uuid
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Mapping, Sequence
 from typing import Any
 
 import pytest
@@ -112,7 +112,7 @@ class Recording:
         self.connection = connection
 
     @contextlib.asynccontextmanager
-    async def transaction(self) -> AsyncIterator[Recorded]:
+    async def transaction(self) -> AsyncGenerator[Recorded, None]:
         """Yield the connection.
 
         Yields:
@@ -364,17 +364,17 @@ async def test_a_database_is_told_from_a_session_factory_by_its_shape():
     engine = create_async_engine("postgresql+psycopg://nobody@127.0.0.1:1/none")
     factories = [
         async_sessionmaker(engine),
-        sessionmaker(engine, class_=AsyncSession),  # pyright: ignore[reportCallIssue, reportArgumentType]
+        sessionmaker(engine, class_=AsyncSession),  # ty:ignore[no-matching-overload]
         async_scoped_session(async_sessionmaker(engine), asyncio.current_task),
     ]
 
-    stores = [database.store_for(factory) for factory in factories]  # pyright: ignore[reportArgumentType]
+    stores = [database.store_for(factory) for factory in factories]  # ty:ignore[invalid-argument-type]
 
     assert [type(store) for store in stores] == [database.SessionStore] * 3
     assert type(database.store_for(Recording(Recorded()))) is database.DriverStore
     for factory in factories:
         assert (
-            runtime.Runtime(factory, asyncio.Event(), MINUTE).session_factory  # pyright: ignore[reportArgumentType]
+            runtime.Runtime(factory, asyncio.Event(), MINUTE).session_factory  # ty:ignore[invalid-argument-type]
             is factory
         )
     await engine.dispose()
@@ -386,7 +386,7 @@ async def test_a_scoped_session_on_a_pool_of_one_has_no_connection_to_listen_on(
     )
     scoped = async_scoped_session(async_sessionmaker(engine), asyncio.current_task)
 
-    assert notify.can_spare_a_connection(scoped) is False  # pyright: ignore[reportArgumentType]
+    assert notify.can_spare_a_connection(scoped) is False  # ty:ignore[invalid-argument-type]
     await engine.dispose()
 
 
@@ -527,7 +527,9 @@ async def test_a_listening_database_wakes_the_worker_for_its_tables():
         """A database whose listener hears two notifications, then breaks."""
 
         @contextlib.asynccontextmanager
-        async def listen(self, channel: str) -> AsyncIterator[AsyncIterator[str]]:
+        async def listen(
+            self, channel: str
+        ) -> AsyncGenerator[AsyncIterator[str], None]:
             """Hear an unrelated table, then this worker's.
 
             Args:
@@ -592,13 +594,13 @@ async def test_a_database_is_given_under_one_name():
     sessions = async_sessionmaker()
 
     with pytest.raises(TypeError) as both:
-        async with runner.connect_workflows(on_driver, session_factory=sessions):  # pyright: ignore[reportArgumentType]
+        async with runner.connect_workflows(on_driver, session_factory=sessions):  # ty:ignore[invalid-argument-type]
             pass
     assert str(both.value) == (
         "give reflex_workflow its database as database or session_factory, not both."
     )
     with pytest.raises(TypeError) as neither:
-        async with runner.connect_workflows():  # pyright: ignore[reportCallIssue]
+        async with runner.connect_workflows():  # ty:ignore[no-matching-overload]
             pass
     assert str(neither.value) == (
         "reflex_workflow needs a database: a Database or a SQLAlchemy session factory."

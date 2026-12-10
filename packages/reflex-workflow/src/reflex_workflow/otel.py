@@ -36,8 +36,8 @@ from reflex_workflow.cron import Cron
 if TYPE_CHECKING:
     from collections.abc import (
         Callable,
+        Generator,
         Iterable,
-        Iterator,
         Mapping,
         MutableMapping,
         Sequence,
@@ -205,7 +205,7 @@ def _harmless(record: Callable[_P, None]) -> Callable[_P, None]:
         try:
             record(*args, **kwargs)
         except Exception:
-            logger.exception("reflex_workflow could not record %s", record.__name__)
+            logger.exception("reflex_workflow could not record %s", record.__name__)  # ty:ignore[missing-attribute]
 
     return guarded
 
@@ -911,7 +911,7 @@ def _measuring(
     table: str,
     step: str,
     lane: str | None,
-) -> Iterator[AttemptEnd]:
+) -> Generator[AttemptEnd, None, None]:
     """Count one active attempt while the block runs, and record its duration.
 
     Args:

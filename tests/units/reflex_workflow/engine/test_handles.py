@@ -650,7 +650,7 @@ async def test_a_call_its_step_refuses_is_an_error_span_counted_by_error_type(
 ):
     exporter, reader = telemetry
     with pytest.raises(TypeError):
-        await Onboarding.by(Onboarding.id == -1).deliver(Onboarding.answer())  # pyright: ignore[reportCallIssue]
+        await Onboarding.by(Onboarding.id == -1).deliver(Onboarding.answer())  # ty:ignore[missing-argument]
     (refused,) = _operation_spans(exporter)
     assert refused.name == f"deliver {Onboarding.__tablename__}"
     assert refused.status.status_code is StatusCode.ERROR

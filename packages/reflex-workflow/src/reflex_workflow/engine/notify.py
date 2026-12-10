@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import datetime
 import logging
-from collections.abc import AsyncIterator, Callable, Collection
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Collection
 from typing import NamedTuple, TypeAlias
 
 from sqlalchemy import func, select
@@ -76,7 +76,7 @@ def session_ear(sessions: async_sessionmaker[AsyncSession]) -> Ear:
     """
 
     @contextlib.asynccontextmanager
-    async def ear() -> AsyncIterator[AsyncIterator[str]]:
+    async def ear() -> AsyncGenerator[AsyncIterator[str], None]:
         async with sessions() as session:
             connection = await session.connection(
                 execution_options={"isolation_level": "AUTOCOMMIT"}
