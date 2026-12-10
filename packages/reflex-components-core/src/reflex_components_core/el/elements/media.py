@@ -822,7 +822,7 @@ class Pattern(SvgPresentationProps):
         """
         transform = props.get(_TRANSFORM_PROP)
         if transform is not None and not isinstance(transform, (list, Breakpoints)):
-            if _PATTERN_TRANSFORM_PROP in props:
+            if props.get(_PATTERN_TRANSFORM_PROP) is not None:
                 msg = "Pass a pattern's transform as transform or pattern_transform, not both."
                 raise ValueError(msg)
             props[_PATTERN_TRANSFORM_PROP] = props.pop(_TRANSFORM_PROP)

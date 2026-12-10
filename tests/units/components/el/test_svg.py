@@ -240,6 +240,11 @@ def test_pattern_transform():
         "props": ['fill:"none"', 'patternTransform:"scale(2)"'],
         "children": [],
     }
+    assert Pattern.create(transform="scale(2)", pattern_transform=None).render() == {
+        "name": '"pattern"',
+        "props": ['patternTransform:"scale(2)"'],
+        "children": [],
+    }
     with pytest.raises(ValueError) as exc_info:
         Pattern.create(transform="scale(2)", pattern_transform="rotate(45)")
     assert str(exc_info.value) == (
