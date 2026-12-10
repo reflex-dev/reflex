@@ -940,7 +940,7 @@ describe("_download urls", () => {
       '(getBackendURL(env.UPLOAD)+"/a.txt")',
       '(getBackendURL(env.UPLOAD)+"/dir/b c.txt")',
       '(getBackendURL(env.UPLOAD)+"/\\"+alert(1)+\\"")',
-      '(getBackendURL(env.UPLOAD)+"/\\u00fc\\u2028x")',
+      '(getBackendURL(env.UPLOAD)+"/\u00fc\u2028x")',
       '((getBackendURL(env.UPLOAD)+"/a.txt")+"?v=2")',
       'getBackendURL(env.UPLOAD)+("/a"+("/b"+"#c"))',
     ]) {

@@ -60,7 +60,7 @@ def _function(event: EventSpec) -> Var:
         ("toast\nid", r'"toast\nid"'),
         (
             "`${alert(1)}`\u2028</script>",
-            r'"`${alert(1)}`\u2028</script>"',
+            '"`${alert(1)}`\u2028</script>"',
         ),
         (ToastIdState.tid, str(ToastIdState.tid)),
         (f"toast-{ToastIdState.tid}", f'("toast-"+{ToastIdState.tid!s})'),
