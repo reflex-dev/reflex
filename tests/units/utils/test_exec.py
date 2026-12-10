@@ -1034,13 +1034,26 @@ def test_run_granian_backend_prod_reports_shutdown_before_stopping_workers(
     calls: list[tuple[str, int]] = []
 
     class FakeGranian:
+        """Granian server that shuts down as soon as it serves."""
+
         def __init__(self, *_args, **_kwargs):
-            pass
+            """Accept and ignore granian's options.
+
+            Args:
+                _args: The positional options, unused.
+                _kwargs: The keyword options, unused.
+            """
 
         def serve(self):
+            """Shut down right away, with a distinct exit code."""
             self.shutdown(3)
 
         def shutdown(self, exit_code: int = 0):
+            """Record that the workers are stopped.
+
+            Args:
+                exit_code: The exit code to terminate with.
+            """
             calls.append(("stop workers", exit_code))
 
     mocker.patch.object(granian_server, "Server", FakeGranian)
@@ -1068,7 +1081,7 @@ def test_run_backend_prod_passes_on_shutdown_to_granian_only(
     uvicorn = mocker.patch.object(exec_utils, "run_uvicorn_backend_prod")
 
     def on_shutdown():
-        pass
+        """Stand in for the run's shutdown callback; only its identity is checked."""
 
     exec_utils.run_backend_prod(
         "127.0.0.1", 8000, exec_utils.LogLevel.DEBUG, on_shutdown=on_shutdown

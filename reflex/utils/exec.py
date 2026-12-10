@@ -990,8 +990,10 @@ def run_backend_prod(
         port: The app port
         loglevel: The log level.
         mount_frontend_compiled_app: Whether to mount the compiled frontend app with the backend.
-        on_shutdown: Called when a server running in this process begins to
-            shut down, before it waits for its workers.
+        on_shutdown: Called when granian, which runs in this process, begins
+            to shut down, before it waits for its workers. Not called for
+            gunicorn or uvicorn: that server is a subprocess, which a Ctrl-C
+            to the CLI kills shortly after, without waiting for its cleanup.
     """
     environment.REFLEX_MOUNT_FRONTEND_COMPILED_APP.set(mount_frontend_compiled_app)
 

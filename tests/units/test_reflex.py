@@ -1241,6 +1241,12 @@ def test_run_prod_takes_signals_for_granian_only(
     seen = []
 
     def serve(*_args, on_shutdown):
+        """Record what the backend runs under.
+
+        Args:
+            _args: The backend's positional arguments, unused.
+            on_shutdown: The shutdown callback the run passed.
+        """
         seen.append((
             signal.getsignal(signal.SIGINT) is before,
             on_shutdown is None,
