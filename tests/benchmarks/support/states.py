@@ -137,9 +137,7 @@ def computed_fanout_state(
             type(f"PerformanceFanout{fanout}", (rx.State,), namespace),
         )
         yield (
-            state_type(  # pyright: ignore [reportCallIssue]
-                _reflex_internal_init=True
-            ),
+            state_type(_reflex_internal_init=True),
             names,
         )
 
@@ -196,6 +194,4 @@ def state_tree(shape: str) -> Generator[BaseState, None, None]:
         else:
             msg = f"Unknown performance state-tree shape: {shape}"
             raise ValueError(msg)
-        yield PerformanceState.get_root_state()(  # pyright: ignore [reportCallIssue]
-            _reflex_internal_init=True
-        )
+        yield PerformanceState.get_root_state()(_reflex_internal_init=True)

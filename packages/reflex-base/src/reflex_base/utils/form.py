@@ -167,7 +167,7 @@ class FormData(Mapping[_K, _V_co]):
             return self._items == other._items
         return super().__eq__(other)
 
-    __hash__ = None  # pyright: ignore[reportAssignmentType]
+    __hash__ = None
 
     def __repr__(self) -> str:
         """Represent the FormData by its items.

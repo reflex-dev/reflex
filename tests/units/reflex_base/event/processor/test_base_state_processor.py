@@ -105,7 +105,7 @@ def _restore_registry(cls: type[BaseState], name: str, value: Any) -> None:
     current = getattr(cls, name)
     if isinstance(current, (dict, set)):
         current.clear()
-        current.update(value)  # pyright: ignore[reportArgumentType]
+        current.update(value)
     else:
         setattr(cls, name, value)
 
@@ -2632,7 +2632,7 @@ async def test_hydrate_and_load_single_lock_cycle(
         on_load=CookieState.on_load_handler,
     )
     wired_app._compile_page("index")
-    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name  # pyright: ignore[reportCallIssue]
+    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name
     cookie_key = f"{CookieState.get_full_name()}.flavor{FIELD_MARKER}"
     state_name = State.get_full_name()
     hydrated_key = CompileVars.IS_HYDRATED + FIELD_MARKER
@@ -2700,7 +2700,7 @@ async def test_hydrate_and_load_diffs_against_compiled_defaults(
 
     wired_app.add_page(lambda: rx.text(CookieState.flavor), route="/")
     wired_app._compile_page("index")
-    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name  # pyright: ignore[reportCallIssue]
+    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name
     cookie_key = f"{CookieState.get_full_name()}.flavor{FIELD_MARKER}"
     state_name = State.get_full_name()
     compiled = compile_state(State)
@@ -2800,7 +2800,7 @@ async def test_hydrate_keeps_storage_write_guard_for_mismatched_substate(
     compiled = compile_state(State)
     hashes = state_snapshot_hashes(compiled)
     hashes[sorted(compiled).index(StorageState.get_full_name()) + 1] = "mismatch"
-    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name  # pyright: ignore[reportCallIssue]
+    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name
 
     async with real_base_state_processor as processor:
         await (
@@ -2879,7 +2879,7 @@ async def test_hydrate_delivers_computed_var_mutations(
         if asynchronous:
 
             @rx.var(cache=cached)
-            async def checked(self) -> str:  # pyright: ignore[reportRedeclaration]
+            async def checked(self) -> str:
                 """Validate storage asynchronously.
 
                 Returns:
@@ -2916,7 +2916,7 @@ async def test_hydrate_delivers_computed_var_mutations(
     payload: dict[str, Any] = {"vars": {f"{name}.{key}": "bad"}}
     if with_hashes:
         payload["hashes"] = hashes
-    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name  # pyright: ignore[reportCallIssue]
+    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name
 
     async with real_base_state_processor as processor:
         await (
@@ -3011,7 +3011,7 @@ async def test_hydrate_passes_client_storage_through_get_delta(
     payload: dict[str, Any] = {"vars": {f"{name}.{key}": "stale"}}
     if with_hashes:
         payload["hashes"] = state_snapshot_hashes(compile_state(State))
-    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name  # pyright: ignore[reportCallIssue]
+    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name
 
     async with real_base_state_processor as processor:
         await (
@@ -3077,7 +3077,7 @@ async def test_hydrate_computes_client_storage_dependents_once(
         route="/",
     )
     wired_app._compile_page("index")
-    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name  # pyright: ignore[reportCallIssue]
+    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name
     payload = {"vars": {f"{StorageState.get_full_name()}.value{FIELD_MARKER}": "abc"}}
 
     async def hydrate(payload: dict[str, Any]) -> collections.Counter[str]:
@@ -3160,7 +3160,7 @@ async def test_hydrate_cleans_client_storage_when_get_delta_raises(
     real_base_state_processor.backend_exception_handler = handled.append
     wired_app.add_page(lambda: rx.text(StorageState.value), route="/")
     wired_app._compile_page("index")
-    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name  # pyright: ignore[reportCallIssue]
+    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name
     payload = {"vars": {f"{StorageState.get_full_name()}.{key}": "abc"}}
 
     async with real_base_state_processor as processor:
@@ -3215,7 +3215,7 @@ async def test_navigation_does_not_cancel_the_hydrate_snapshot(
     wired_app.add_page(
         lambda: rx.text("b"), route="/page-b", on_load=CounterState.load_b
     )
-    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name  # pyright: ignore[reportCallIssue]
+    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name
     count_key = "count" + FIELD_MARKER
     root_ctx = real_base_state_processor._root_context
     assert root_ctx is not None
@@ -3293,7 +3293,7 @@ async def test_reconnect_cancels_stale_on_load_without_load_events(
         lambda: rx.text("slow"), route="/", on_load=SlowLoadState.slow_load
     )
     wired_app.add_page(lambda: rx.text("plain"), route="/plain")
-    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name  # pyright: ignore[reportCallIssue]
+    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name
 
     async with real_base_state_processor as processor:
         stale = await processor.enqueue(

@@ -787,7 +787,7 @@ def _apply_type_params(
         else:
             flattened.append(substitution.get(param, param))
     try:
-        return value[tuple(flattened)]  # pyright: ignore[reportIndexIssue] # ty:ignore[not-subscriptable]
+        return value[tuple(flattened)]  # ty:ignore[not-subscriptable]
     except TypeError:
         # Python 3.11 rejects a ParamSpec next to an unpacked TypeVarTuple, so
         # substitute by hand instead.

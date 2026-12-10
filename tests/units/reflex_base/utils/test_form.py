@@ -78,7 +78,7 @@ def test_form_data_is_immutable():
     with pytest.raises(TypeError):
         form_data["tag"] = "c"  # ty:ignore[invalid-assignment]
     with pytest.raises(AttributeError):
-        form_data.other = 1  # pyright: ignore[reportAttributeAccessIssue]
+        form_data.other = 1
 
 
 def test_form_data_repr_and_pickle():

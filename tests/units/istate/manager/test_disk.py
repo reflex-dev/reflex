@@ -320,7 +320,7 @@ async def test_set_state_for_substate_builds_tokens_for_written_states_only(
     state = await state_manager.get_state(token)
     assert isinstance(state, DiskTreeParent)
     assert len(state.substates) == 2
-    state.substates[DiskTreeFirst.get_name()].value_first = 1  # pyright: ignore [reportAttributeAccessIssue]
+    state.substates[DiskTreeFirst.get_name()].value_first = 1
 
     written: list[type[BaseState]] = []
     with_cls = BaseStateToken.with_cls

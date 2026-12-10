@@ -821,11 +821,11 @@ def run_granian_backend(host: str, port: int, loglevel: LogLevel):
 
     from granian.constants import Interfaces
     from granian.log import LogLevels
-    from granian.net import SocketSpec  # pyright: ignore[reportPrivateImportUsage]
+    from granian.net import SocketSpec
     from granian.server import Server as Granian
     from reflex_base.environment import _load_dotenv_from_env
 
-    class ParentBoundGranian(Granian):  # pyright: ignore[reportGeneralTypeIssues] # ty:ignore[unsupported-base]
+    class ParentBoundGranian(Granian):  # ty:ignore[unsupported-base]
         """Granian server that binds the listen socket in the supervisor.
 
         On Linux each worker otherwise binds only after loading the app, so

@@ -1295,7 +1295,7 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
         except TypeError:  # An unhashable type is no key.
             to_operation = None
         if to_operation is not None:
-            return to_operation.create(value=self, _var_type=var_type)  # pyright: ignore [reportReturnType]
+            return to_operation.create(value=self, _var_type=var_type)
 
         from .object import ObjectVar
 
@@ -3311,7 +3311,7 @@ class ComputedVar(Var[RETURN_TYPE]):
         Args:
             instance: the state instance that needs to recompute the value.
         """
-        instance.__dict__.pop(self._cache_attr, None)  # pyright: ignore [reportAttributeAccessIssue]
+        instance.__dict__.pop(self._cache_attr, None)
 
     def add_dependency(self, objclass: type[BaseState], dep: Var):
         """Explicitly add a dependency to the ComputedVar.
@@ -4814,7 +4814,7 @@ class Field(Generic[FIELD_TYPE]):
         if self._tracked:
             _check_writable(state)
         if isinstance(value, MutableProxy):
-            value = value.__wrapped__  # pyright: ignore[reportAttributeAccessIssue]
+            value = value.__wrapped__
         if (
             # Only values sent to the client are type checked.
             not self._backend

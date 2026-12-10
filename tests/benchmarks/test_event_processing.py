@@ -106,7 +106,7 @@ def event_processing_harness():
                 tokens: Client tokens whose state and lock bookkeeping should be removed.
             """
             for token in tokens:
-                state_manager._purge_token(  # pyright: ignore [reportPrivateUsage]
+                state_manager._purge_token(
                     BaseStateToken(ident=token, cls=BenchmarkState)
                 )
 

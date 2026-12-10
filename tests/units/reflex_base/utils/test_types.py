@@ -284,7 +284,7 @@ def test_isinstance_resolves_type_alias(alias_cls: type) -> None:
     name = alias_cls("Name", str)
     key = alias_cls("Key", Literal["a", "b"])
     t = TypeVar("t")
-    items = alias_cls("Items", list[t], type_params=(t,))  # pyright: ignore[reportGeneralTypeIssues]
+    items = alias_cls("Items", list[t], type_params=(t,))
 
     assert _isinstance("y", name, nested=1, treat_var_as_type=False)
     assert not _isinstance(1, name, nested=1, treat_var_as_type=False)
@@ -310,7 +310,7 @@ def test_isinstance_checks_type_parameter_bounds() -> None:
     forward = TypeVar("forward", bound="Unresolvable")  # noqa: F821  # ty:ignore[unresolved-reference]
     assert _isinstance(1, t, nested=1, treat_var_as_type=False)
     assert _isinstance("x", t | None, nested=1, treat_var_as_type=False)
-    assert not _isinstance("x", list[t], nested=1, treat_var_as_type=False)  # pyright: ignore[reportGeneralTypeIssues]
+    assert not _isinstance("x", list[t], nested=1, treat_var_as_type=False)
     assert _isinstance("x", bounded, nested=1, treat_var_as_type=False)
     assert not _isinstance(1, bounded, nested=1, treat_var_as_type=False)
     assert _isinstance(1, constrained, nested=1, treat_var_as_type=False)
@@ -396,7 +396,7 @@ def test_typehint_issubclass_resolves_type_alias(alias_cls: type) -> None:
     key = alias_cls("Key", Literal["a", "b"])
     k = TypeVar("k")
     v = TypeVar("v")
-    pair = alias_cls("Pair", dict[k, v], type_params=(k, v))  # pyright: ignore[reportGeneralTypeIssues]
+    pair = alias_cls("Pair", dict[k, v], type_params=(k, v))
 
     assert typehint_issubclass(str, name)
     assert not typehint_issubclass(int, name)

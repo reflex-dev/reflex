@@ -54,7 +54,7 @@ def test_hybrid_property_access_types():
             return self.mapping
 
         @hybrid_property
-        def custom(self) -> int:  # pyright: ignore[reportRedeclaration]
+        def custom(self) -> int:
             return self.count
 
         @custom.var
@@ -293,7 +293,7 @@ def test_hybrid_property_var_fn_may_return_none():
             return None
 
     assert NoFrontendState.maybe is None
-    assert NoFrontendState(_reflex_internal_init=True).maybe == 0  # pyright: ignore[reportCallIssue]
+    assert NoFrontendState(_reflex_internal_init=True).maybe == 0
 
 
 def test_hybrid_property_none_on_object_var_raises():
@@ -369,12 +369,12 @@ def test_hybrid_property_setter_on_state():
             self.first = self.last = ""
 
     state = NameState(_reflex_internal_init=True)  # ty:ignore[unknown-argument]
-    state.full = "Ada Lovelace"  # pyright: ignore[reportAttributeAccessIssue]
+    state.full = "Ada Lovelace"
     assert (state.first, state.last) == ("Ada", "Lovelace")
     assert state.full == "Ada Lovelace"
     # the assignment marks the vars the setter touched, not the property
     assert {"first", "last"} <= state.dirty_vars
-    del state.full  # pyright: ignore[reportAttributeAccessIssue]
+    del state.full
     assert (state.first, state.last) == ("", "")
     # the frontend value still comes from the getter
     assert str(Var.create(NameState.full)) == str(
@@ -389,7 +389,7 @@ def test_hybrid_property_var_fn_as_classmethod():
         count: int = 0
 
         @hybrid_property
-        def doubled(self) -> int:  # pyright: ignore[reportRedeclaration]
+        def doubled(self) -> int:
             return self.count * 2
 
         @doubled.var
@@ -448,7 +448,7 @@ def test_hybrid_property_functional_copy_keeps_original():
     holder.b = "c"
     assert holder.a == "c"
     with pytest.raises(AttributeError, match="no setter"):
-        holder.a = "x"  # pyright: ignore[reportAttributeAccessIssue]
+        holder.a = "x"
 
 
 def test_hybrid_property_functional_construction_then_alias_setter():
@@ -484,9 +484,9 @@ def test_hybrid_property_functional_construction_then_redeclared_setter():
         def __init__(self) -> None:
             self._v = "a"
 
-        value = hybrid_property(_get_value)  # pyright: ignore[reportRedeclaration]
+        value = hybrid_property(_get_value)
 
-        @value.setter  # pyright: ignore[reportGeneralTypeIssues]
+        @value.setter
         def value(self, new: str) -> None:
             self._v = new
 
@@ -517,7 +517,7 @@ def test_hybrid_property_getterless_getter_decorator():
     class Holder:
         value = hybrid_property()
 
-        @value.getter  # pyright: ignore[reportGeneralTypeIssues]
+        @value.getter
         def value(self) -> str:
             return "got"
 
@@ -576,7 +576,7 @@ def test_hybrid_property_alias_accessors_survive_redeclared_var():
             self._v = "a"
 
         @hybrid_property
-        def value(self) -> str:  # pyright: ignore[reportRedeclaration]
+        def value(self) -> str:
             return self._v
 
         @value.setter
@@ -611,7 +611,7 @@ def test_hybrid_property_alias_setter_chained_redeclared_var_removes_alias():
             self._v = "a"
 
         @hybrid_property
-        def value(self) -> str:  # pyright: ignore[reportRedeclaration]
+        def value(self) -> str:
             return self._v
 
         @value.setter
@@ -644,9 +644,9 @@ def test_hybrid_property_forked_copy_redeclared_var_keeps_its_name():
         def a(self) -> str:
             return self._v
 
-        b = a.setter(_set_b)  # pyright: ignore[reportAssignmentType]
+        b = a.setter(_set_b)
 
-        @b.var  # pyright: ignore[reportGeneralTypeIssues]
+        @b.var
         @classmethod
         def b(cls) -> Var[str]:
             return Var.create("frontend")
@@ -660,7 +660,7 @@ def test_hybrid_property_forked_copy_redeclared_var_keeps_its_name():
     holder.b = "c"
     assert holder.a == "c"
     with pytest.raises(AttributeError, match="no setter"):
-        holder.a = "x"  # pyright: ignore[reportAttributeAccessIssue]
+        holder.a = "x"
 
 
 def test_hybrid_property_in_pydantic_model():
@@ -690,7 +690,7 @@ def test_hybrid_property_backend_var_not_resolved_during_class_creation():
             return 1
 
     class GuardState(HybridBase, rx.State):
-        _foo: int  # pyright: ignore[reportIncompatibleVariableOverride]
+        _foo: int
 
     assert calls == []
     # The annotation must not shadow the inherited descriptor with storage.
@@ -709,7 +709,7 @@ def test_hybrid_property_inherited_annotated_name_keeps_descriptor():
 
     class InheritedState(HybridBase, rx.State):
         count: int = 3
-        doubled: int  # pyright: ignore[reportIncompatibleVariableOverride]
+        doubled: int
 
     assert "doubled" not in InheritedState.get_fields()
     assert InheritedState(_reflex_internal_init=True).doubled == 6  # ty:ignore[missing-argument, unknown-argument]
@@ -731,12 +731,12 @@ def test_hybrid_property_shadowed_by_closer_base_stays_a_field():
 
     class Overriding(Shared, rx.State):
         # overrides the shared base's property with a real var
-        value: int = 5  # pyright: ignore[reportIncompatibleVariableOverride, reportAssignmentType]
+        value: int = 5
 
     # C3 order is Child, Plain, Overriding, Shared -- the field wins, not the
     # property Plain reaches through Shared.
     class Child(Plain, Overriding):
-        value: int  # pyright: ignore[reportGeneralTypeIssues, reportIncompatibleVariableOverride]
+        value: int
 
     # compare identities: reflex renames state classes that collide by name
     assert Child.__mro__[:4] == (Child, Plain, Overriding, Shared)
@@ -749,7 +749,7 @@ def test_hybrid_property_annotated_name_keeps_descriptor():
 
     class AnnotatedState(rx.State):
         count: int = 3
-        doubled: int  # pyright: ignore[reportRedeclaration]
+        doubled: int
 
         @hybrid_property
         def doubled(self) -> int:
@@ -793,15 +793,15 @@ def test_hybrid_property_abstractmethod():
         @abc.abstractmethod
         def name(self) -> str: ...
 
-    class Incomplete(AbstractBase):  # pyright: ignore[reportImplicitAbstractClass]
+    class Incomplete(AbstractBase):
         pass
 
     with pytest.raises(TypeError):
-        Incomplete()  # pyright: ignore[reportAbstractUsage]
+        Incomplete()
 
     class Complete(AbstractBase):
         @hybrid_property
-        def name(self) -> str:  # pyright: ignore[reportIncompatibleVariableOverride]
+        def name(self) -> str:
             return "x"
 
     assert Complete().name == "x"
@@ -830,7 +830,7 @@ def test_hybrid_property_var_fn_as_staticmethod():
         count: int = 0
 
         @hybrid_property
-        def maybe(self) -> int:  # pyright: ignore[reportRedeclaration]
+        def maybe(self) -> int:
             return self.count
 
         maybe = maybe.var(staticmethod(lambda owner: owner.count * 5))

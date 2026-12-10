@@ -4019,7 +4019,7 @@ def test_forked_workers_publish_deltas_to_the_socket_owner():
 
     for _ in range(2):
         receiver, sender = workers.Pipe(duplex=False)
-        process = workers.Process(  # pyright: ignore[reportAttributeAccessIssue]
+        process = workers.Process(
             target=_probe_worker_token_identity, args=(app, redis, sender)
         )
         process.start()
@@ -6654,7 +6654,7 @@ async def test_link_token_to_sid_records_the_connecting_identity(
     # Duplicate: the *new* token is recorded, not the one the client sent.
     # The duplicate branch emits the replacement token to the client, which
     # needs a server the bare namespace does not have.
-    event_namespace.emit = AsyncMock()  # pyright: ignore[reportAttributeAccessIssue]
+    event_namespace.emit = AsyncMock()
     new_token = "a-fresh-token"
     mocker.patch.object(
         event_namespace._token_manager,

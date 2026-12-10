@@ -356,9 +356,7 @@ class JsonHandler(logging.Handler):
                 for key, value in record_extras(record):
                     payload.setdefault(key, value)
             if record.exc_info and record.exc_info[0] is not None:
-                payload["exception"] = _EXC_FORMATTER.formatException(
-                    record.exc_info  # pyright: ignore[reportArgumentType]
-                )
+                payload["exception"] = _EXC_FORMATTER.formatException(record.exc_info)
             _write_json(payload, stderr=record.levelno >= logging.ERROR)
         except Exception:
             self.handleError(record)

@@ -540,7 +540,7 @@ if TYPE_CHECKING or (
 
         id: int | None = sqlmodel.Field(default=None, primary_key=True)
 
-        model_config = {  # pyright: ignore [reportAssignmentType] # ty:ignore[invalid-assignment]
+        model_config = {  # ty:ignore[invalid-assignment]
             "arbitrary_types_allowed": True,
             "use_enum_values": True,
             "extra": "allow",

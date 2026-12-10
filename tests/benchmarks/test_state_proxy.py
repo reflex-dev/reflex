@@ -108,7 +108,7 @@ def test_proxy_list_mutation(benchmark: BenchmarkFixture):
         Returns:
             CodSpeed pedantic positional and keyword arguments.
         """
-        state = ProxyBenchmarkState()  # pyright: ignore [reportCallIssue]
+        state = ProxyBenchmarkState()
         return ((state,), {})
 
     def mutate(state: ProxyBenchmarkState) -> int:
@@ -140,7 +140,7 @@ def test_proxy_mapping_mutation(benchmark: BenchmarkFixture):
         Returns:
             CodSpeed pedantic positional and keyword arguments.
         """
-        state = ProxyBenchmarkState()  # pyright: ignore [reportCallIssue]
+        state = ProxyBenchmarkState()
         return ((state,), {})
 
     def mutate(state: ProxyBenchmarkState) -> int:

@@ -1704,9 +1704,9 @@ def test_dataclass_proxy_class_carries_dataclass_metadata(
     assert proxy_cls is not model_cls
     assert dataclasses.is_dataclass(proxy_cls)
     assert dataclasses.fields(proxy_cls) == dataclasses.fields(model_cls)
-    assert proxy_cls.__dataclass_params__ is model_cls.__dataclass_params__  # pyright: ignore [reportAttributeAccessIssue]
-    assert proxy_cls.__dataclass_params__.frozen is frozen  # pyright: ignore [reportAttributeAccessIssue]
-    assert proxy_cls.__match_args__ == model_cls.__match_args__  # pyright: ignore [reportAttributeAccessIssue]
+    assert proxy_cls.__dataclass_params__ is model_cls.__dataclass_params__
+    assert proxy_cls.__dataclass_params__.frozen is frozen
+    assert proxy_cls.__match_args__ == model_cls.__match_args__
 
 
 def test_dataclass_proxy_class_omits_absent_metadata() -> None:
@@ -1819,7 +1819,7 @@ def test_dataclass_proxy_class_copies_class_level_pseudo_fields(
     proxy_cls = type(proxy)
 
     assert dataclasses.is_dataclass(proxy_cls)
-    assert proxy_cls.__match_args__ == match_args  # pyright: ignore [reportAttributeAccessIssue]
+    assert proxy_cls.__match_args__ == match_args
     assert proxy.__match_args__ == match_args
     assert dataclasses.asdict(proxy) == {"other": 1}
 
@@ -1885,7 +1885,7 @@ def test_subclass_overrides_a_framework_method():
             "get_value": get_value,
         },
     )
-    state = ShadowState(_reflex_internal_init=True)  # pyright: ignore [reportCallIssue]
+    state = ShadowState(_reflex_internal_init=True)
     assert state.get_value("k") == "shadow:k"
 
 
@@ -1955,7 +1955,7 @@ def test_mutable_proxy_dict_view_tracks_nested_mutation(
     assert mapping == plain
     assert isinstance(mapping["c"], MutableProxy)
     with pytest.raises(TypeError, match="does not support item assignment"):
-        mapping["c"] = {}  # pyright: ignore[reportIndexIssue]
+        mapping["c"] = {}
     state._clean()
     mapping["c"]["w"] = 5
     assert state.dirty_vars == {"data"}

@@ -5861,10 +5861,7 @@ def test_copy_fn_preserves_custom_function_attributes() -> None:
     orig_handler_fn = MarkerMixin.__dict__["marked_handler"]
     copied_handler_fn = UsesMarkerMixin.event_handlers["marked_handler"].fn
     assert copied_handler_fn is not orig_handler_fn
-    assert (
-        copied_handler_fn._custom_marker  # pyright: ignore [reportFunctionMemberAccess]
-        is orig_handler_fn._custom_marker  # pyright: ignore [reportFunctionMemberAccess]
-    )
+    assert copied_handler_fn._custom_marker is orig_handler_fn._custom_marker
 
     # The copy's __dict__ is independent of the source function's __dict__.
     assert copied_handler_fn.__dict__ is not orig_handler_fn.__dict__
@@ -5907,7 +5904,7 @@ def test_mixin_event_handler_preserves_background_task_marker() -> None:
         pass
 
     handler = UsesBackgroundTaskMixin.handle_in_background
-    assert handler.is_background  # pyright: ignore [reportAttributeAccessIssue] # ty:ignore[missing-attribute]
+    assert handler.is_background  # ty:ignore[missing-attribute]
 
 
 def test_assignment_to_undeclared_vars():
@@ -5961,8 +5958,8 @@ def test_settable_names_are_kept_per_class():
     class ChildState(ParentState):
         num: int = 0
 
-    ParentState().val = "set"  # pyright: ignore [reportCallIssue]
-    ChildState().num = 1  # pyright: ignore [reportCallIssue]
+    ParentState().val = "set"
+    ChildState().num = 1
     parent_names = ParentState.__dict__["_settable_names"]
     child_names = ChildState.__dict__["_settable_names"]
     assert "val" in parent_names
@@ -6045,7 +6042,7 @@ def test_assignment_through_property_setter():
         def full(self) -> None:
             self.first = self.last = ""
 
-    state = PropertyState()  # pyright: ignore [reportCallIssue]
+    state = PropertyState()
     state.full = "Ada Lovelace"
     assert (state.first, state.last) == ("Ada", "Lovelace")
     del state.full
@@ -7474,7 +7471,7 @@ def test_state_snapshot_hashes_keep_dict_key_order():
 _ALIAS_ITEM = TypeVar("_ALIAS_ITEM")
 NameAlias = TypeAliasType("NameAlias", str)
 KeyAlias = TypeAliasType("KeyAlias", Literal["a", "b"])
-ItemsAlias = TypeAliasType("ItemsAlias", list[_ALIAS_ITEM], type_params=(_ALIAS_ITEM,))  # pyright: ignore[reportGeneralTypeIssues]
+ItemsAlias = TypeAliasType("ItemsAlias", list[_ALIAS_ITEM], type_params=(_ALIAS_ITEM,))
 
 
 class AliasAnnotatedState(BaseState):
@@ -7558,13 +7555,13 @@ def test_redeclared_var_is_independent_of_the_inherited_one() -> None:
             self.shadowed_value = 2
 
     class ShadowChild(ShadowParent):
-        shadowed_value: str = "ninety-nine"  # pyright: ignore[reportIncompatibleVariableOverride, reportAssignmentType]  # ty:ignore[incompatible-attribute-override]
+        shadowed_value: str = "ninety-nine"  # ty:ignore[incompatible-attribute-override]
 
     child_var = cast("Var", ShadowChild.shadowed_value)
     assert child_var._var_type is str
     assert child_var._js_expr != cast("Var", ShadowParent.shadowed_value)._js_expr
 
-    parent = ShadowParent()  # pyright: ignore [reportCallIssue]
+    parent = ShadowParent()
     child = cast("ShadowChild", parent.substates[ShadowChild.get_name()])
     # The inherited handler runs on the parent, which declared it.
     child.set_value()
@@ -7587,7 +7584,7 @@ def test_base_var_shadowing_parent_before_mixin_does_not_raise() -> None:
     class ShadowMixin(BaseState, mixin=True):
         shadowed_value: str = "ninety-nine"
 
-    class ShadowChild(ShadowParent, ShadowMixin):  # pyright: ignore[reportIncompatibleVariableOverride]  # ty:ignore[incompatible-attribute-override]
+    class ShadowChild(ShadowParent, ShadowMixin):  # ty:ignore[incompatible-attribute-override]
         pass
 
     assert isinstance(ShadowChild.shadowed_value, Var)
@@ -7676,10 +7673,10 @@ def test_base_var_shadowing_non_state_descriptor_does_not_raise() -> None:
         pass
 
     class OverridingState(SharedMixin, BaseState):
-        descriptor_value: int = 5  # pyright: ignore[reportIncompatibleVariableOverride, reportAssignmentType]
+        descriptor_value: int = 5
 
     class DescriptorChild(PlainBase, OverridingState):
-        descriptor_value: int  # pyright: ignore[reportGeneralTypeIssues, reportIncompatibleVariableOverride]
+        descriptor_value: int
 
     assert isinstance(DescriptorChild.descriptor_value, Var)
 
@@ -7694,10 +7691,10 @@ def test_redeclared_var_wins_over_a_closer_descriptor() -> None:
             return 1
 
     class OutrankedParent(BaseState):
-        outranked_value: int = 1  # pyright: ignore[reportIncompatibleVariableOverride, reportAssignmentType]
+        outranked_value: int = 1
 
     class OutrankedChild(CloserMixin, OutrankedParent):
-        outranked_value: str = "x"  # pyright: ignore[reportIncompatibleVariableOverride, reportAssignmentType]  # ty:ignore[incompatible-attribute-override]
+        outranked_value: str = "x"  # ty:ignore[incompatible-attribute-override]
 
     assert OutrankedChild.get_fields()["outranked_value"]._owner is OutrankedChild
     assert cast("Var", OutrankedChild.outranked_value)._var_type is str
@@ -7710,7 +7707,7 @@ def test_base_var_bare_reannotation_does_not_raise() -> None:
         reannotated_value: int = 1
 
     class ReannotatingChild(ReannotatedParent):
-        reannotated_value: int  # pyright: ignore[reportGeneralTypeIssues]
+        reannotated_value: int
 
     assert isinstance(ReannotatingChild.reannotated_value, Var)
 
@@ -7827,7 +7824,7 @@ def test_pickle_keeps_generated_defaults():
 
 def test_bookkeeping_fields_are_not_proxied():
     """A field declared with is_var=False, like router_data, is returned as is."""
-    state = BaseState(_reflex_internal_init=True)  # pyright: ignore [reportCallIssue]
+    state = BaseState(_reflex_internal_init=True)
     state.router_data = {"headers": {"a": "b"}}
     assert type(state.router_data) is dict
     assert type(state.router_data["headers"]) is dict
@@ -7883,7 +7880,7 @@ def test_setstate_drops_the_legacy_router_entry():
     vars and resurrect stale connection data. The schema check in
     `_deserialize` discards such states anyway, so the entry is simply dropped.
     """
-    state = BaseState(_reflex_internal_init=True)  # pyright: ignore [reportCallIssue]
+    state = BaseState(_reflex_internal_init=True)
     legacy = {
         "parent_state": None,
         "substates": {},
@@ -8020,8 +8017,8 @@ def test_private_attribute_is_assignable(clean_registration_context):
     """
 
     class PrivateState(BaseState):
-        __counter: int = 0  # pyright: ignore[reportGeneralTypeIssues]
-        __declared: rx.Field[int] = rx.field(0)  # pyright: ignore[reportGeneralTypeIssues]
+        __counter: int = 0
+        __declared: rx.Field[int] = rx.field(0)
 
         def bump(self):
             self.__counter += 1
@@ -8030,7 +8027,7 @@ def test_private_attribute_is_assignable(clean_registration_context):
     counter, declared = "_PrivateState__counter", "_PrivateState__declared"
     assert counter not in PrivateState.get_fields()
     assert PrivateState.get_fields()[declared]._backend
-    state = PrivateState()  # pyright: ignore[reportCallIssue]
+    state = PrivateState()
     state.bump()
     assert getattr(state, counter) == 1
     assert getattr(state, declared) == 1
@@ -8057,7 +8054,7 @@ def test_private_attribute_of_underscored_class_and_mixin_is_assignable(
         def bump(self):
             self.__own = 2
 
-    state = _PrivateState()  # pyright: ignore[reportCallIssue]
+    state = _PrivateState()
     state.bump()
     state.bump_mixin()
     assert vars(state)["_PrivateState__own"] == 2
@@ -8092,13 +8089,13 @@ def test_undeclared_double_underscore_name_is_rejected(clean_registration_contex
     make_state()
     state_cls = make_state()
     assert state_cls.__name__ != "GuardState"
-    state = state_cls()  # pyright: ignore[reportCallIssue]
+    state = state_cls()
     state.bump()  # ty:ignore[missing-attribute]
     state.bump_mixin()  # ty:ignore[missing-attribute]
     assert vars(state)["_GuardState__scratch"] == 1
     assert vars(state)["_GuardMixin__from_mixin"] == 1
     assert vars(state)["__marker__"] == 2
-    state._BaseState__private = 3  # pyright: ignore[reportAttributeAccessIssue]
+    state._BaseState__private = 3
     for name in ("_x__y", "_sneaky__name", "_GuardStat__y", "_GuardState_y__z"):
         with pytest.raises(SetUndefinedStateVarError):
             setattr(state, name, 1)

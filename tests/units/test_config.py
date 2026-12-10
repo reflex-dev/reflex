@@ -1376,7 +1376,7 @@ def race_gate(monkeypatch: pytest.MonkeyPatch) -> _RaceGate:
         on `release` until the test lets it finish.
     """
     gate = _RaceGate()
-    monkeypatch.setitem(sys.modules, "_config_race_gate", gate)  # pyright: ignore[reportArgumentType]
+    monkeypatch.setitem(sys.modules, "_config_race_gate", gate)
     return gate
 
 

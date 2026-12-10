@@ -770,7 +770,7 @@ def _status(**fields: object) -> GcpStatus:
         "connections": [],
     }
     defaults.update(fields)
-    return GcpStatus(**defaults)  # pyright: ignore[reportArgumentType]
+    return GcpStatus(**defaults)
 
 
 def test_gcp_deploy_available_configured_and_allowed():

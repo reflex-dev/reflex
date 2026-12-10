@@ -705,7 +705,7 @@ def test_on_submit_accepts_form_data_annotation(form_factory, annotation, caplog
 
     class TagsState(rx.State):
         @rx.event
-        def on_submit(self, form_data: annotation):  # pyright: ignore[reportInvalidTypeForm]
+        def on_submit(self, form_data: annotation):
             pass
 
     with caplog.at_level(logging.WARNING):
@@ -755,7 +755,7 @@ def test_on_submit_rejects_non_mapping_form_data():
             pass
 
     with pytest.raises(EventHandlerArgTypeMismatchError):
-        HTMLForm.create(on_submit=TagsState.on_submit)  # pyright: ignore[reportArgumentType]  # ty:ignore[invalid-argument-type]
+        HTMLForm.create(on_submit=TagsState.on_submit)  # ty:ignore[invalid-argument-type]
 
 
 def test_on_submit_accepts_controls_associated_via_form_attribute():

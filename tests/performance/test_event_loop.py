@@ -499,7 +499,7 @@ async def _run_state_pipeline(
     manager = TracingStateManagerMemory(trace)
     processor = AttributionEventProcessor(graceful_shutdown_timeout=2)
     processor.configure(state_manager=manager)
-    assert processor._root_context is not None  # pyright: ignore [reportPrivateUsage]
+    assert processor._root_context is not None
 
     async def emit_delta(
         _token: str,

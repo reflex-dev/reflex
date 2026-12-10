@@ -260,7 +260,7 @@ def test_guess_type_resolves_parameterized_type_alias(alias_cls: type) -> None:
     to substitute the alias's type parameters into its value.
     """
     t = TypeVar("t")
-    keys = alias_cls("Keys", list[t], type_params=(t,))  # pyright: ignore[reportGeneralTypeIssues]
+    keys = alias_cls("Keys", list[t], type_params=(t,))
 
     var = Var(_js_expr="keys", _var_type=keys[str]).guess_type()
     assert isinstance(var, ArrayVar)
@@ -272,7 +272,7 @@ def test_guess_type_resolves_parameterized_type_alias(alias_cls: type) -> None:
     k = TypeVar("k")
     v = TypeVar("v")
     # value's __parameters__ order (v, k) differs from type_params (k, v)
-    pair = alias_cls("Pair", dict[v, k], type_params=(k, v))  # pyright: ignore[reportGeneralTypeIssues]
+    pair = alias_cls("Pair", dict[v, k], type_params=(k, v))
     pair_var = Var(_js_expr="pair", _var_type=pair[str, int]).guess_type()
     assert isinstance(pair_var, ObjectVar)
     assert pair_var._var_type == dict[int, str]
@@ -286,18 +286,18 @@ def test_guess_type_resolves_variadic_type_alias(alias_cls: type) -> None:
     just the one a plain positional zip would pair it with.
     """
     ts = TypeVarTuple("ts")
-    tup = alias_cls("Tup", tuple[*ts], type_params=(ts,))  # pyright: ignore[reportGeneralTypeIssues]
+    tup = alias_cls("Tup", tuple[*ts], type_params=(ts,))
     var = Var(_js_expr="t", _var_type=tup[str, int]).guess_type()
     assert isinstance(var, ArrayVar)
     assert var._var_type == tuple[str, int]
 
     t = TypeVar("t")
-    prefixed = alias_cls("Prefixed", dict[t, tuple[*ts]], type_params=(t, ts))  # pyright: ignore[reportGeneralTypeIssues]
+    prefixed = alias_cls("Prefixed", dict[t, tuple[*ts]], type_params=(t, ts))
     prefixed_var = Var(_js_expr="p", _var_type=prefixed[str, int, float]).guess_type()
     assert isinstance(prefixed_var, ObjectVar)
     assert prefixed_var._var_type == dict[str, tuple[int, float]]
 
-    suffixed = alias_cls("Suffixed", dict[t, tuple[*ts]], type_params=(ts, t))  # pyright: ignore[reportGeneralTypeIssues]
+    suffixed = alias_cls("Suffixed", dict[t, tuple[*ts]], type_params=(ts, t))
     suffixed_var = Var(_js_expr="s", _var_type=suffixed[int, float, str]).guess_type()
     assert isinstance(suffixed_var, ObjectVar)
     assert suffixed_var._var_type == dict[str, tuple[int, float]]
@@ -309,7 +309,7 @@ def test_state_var_type_alias(alias_cls: type) -> None:
     chart_key = alias_cls("ChartKey", Literal["day", "week"])
 
     class TypeAliasState(State):
-        key: chart_key = "day"  # pyright: ignore[reportInvalidTypeForm]  # ty:ignore[invalid-type-form]
+        key: chart_key = "day"  # ty:ignore[invalid-type-form]
 
     assert isinstance(TypeAliasState.key, StringVar)
     assert TypeAliasState.key._var_type == Literal["day", "week"]
@@ -1104,7 +1104,7 @@ def test_mixin_var_name_conflict(clean_registration_context):
     with pytest.raises(MixinVarNameConflictError) as err:
 
         class ClassVarState(AnnotatingMixin, OtherAnnotatingMixin, State):
-            shared: ClassVar[int] = 1  # pyright: ignore[reportIncompatibleVariableOverride] # ty:ignore[incompatible-attribute-override]
+            shared: ClassVar[int] = 1  # ty:ignore[incompatible-attribute-override]
 
     assert str(err.value) == _mixin_conflict_message(
         "shared", "ClassVarState", "AnnotatingMixin", "OtherAnnotatingMixin"
@@ -1181,7 +1181,7 @@ def test_mixin_var_without_default_warns_on_another_type(clean_registration_cont
 
     with mock.patch("reflex_base.utils.console.warn") as warn:
 
-        class StrChild(IntMixin, StrParent):  # pyright: ignore[reportIncompatibleVariableOverride]  # ty:ignore[incompatible-attribute-override]
+        class StrChild(IntMixin, StrParent):  # ty:ignore[incompatible-attribute-override]
             pass
 
     warn.assert_called_once_with(
@@ -1194,7 +1194,7 @@ def test_mixin_var_without_default_warns_on_another_type(clean_registration_cont
         class IntChild(IntMixin, IntParent):
             pass
 
-        class PointChild(PointMixin, PairParent):  # pyright: ignore[reportIncompatibleVariableOverride]  # ty:ignore[incompatible-attribute-override]
+        class PointChild(PointMixin, PairParent):  # ty:ignore[incompatible-attribute-override]
             pass
 
     warn.assert_not_called()
@@ -1796,7 +1796,7 @@ def test_reannotated_mixin_var_default_follows_new_type(clean_registration_conte
         value: int
 
     class StrState(IntMixin, State):
-        value: str  # pyright: ignore[reportIncompatibleVariableOverride]  # ty:ignore[incompatible-attribute-override]
+        value: str  # ty:ignore[incompatible-attribute-override]
 
     assert StrState.get_fields()["value"].default == ""
 
@@ -2054,7 +2054,7 @@ def test_untyped_var_item_access_backend_var_key_raises_format_error():
     with pytest.raises(
         BackendVarFormatError, match=r"Backend var 'Model\._secret' exists only"
     ):
-        Var(_js_expr="x")[Model._secret]  # pyright: ignore[reportIndexIssue] # ty:ignore[not-subscriptable]
+        Var(_js_expr="x")[Model._secret]  # ty:ignore[not-subscriptable]
 
 
 @pytest.mark.parametrize(
@@ -2165,9 +2165,9 @@ def test_mistyped_backend_field_value_logs_repr(caplog: pytest.LogCaptureFixture
         _secret: int = 42
         count: int = 0
 
-    model = Model()  # pyright: ignore[reportCallIssue]
+    model = Model()
     with caplog.at_level(logging.ERROR, logger="reflex_base.vars.base"):
-        model.count = Model._secret  # pyright: ignore[reportAttributeAccessIssue]
+        model.count = Model._secret
     assert "but got Field(default=42" in caplog.text
     assert model.__dict__["count"] is Model._secret
 
@@ -2222,7 +2222,7 @@ def test_class_assignment_error_names_the_declaring_state():
 
     parent, child = Parent.__name__, Child.__name__
     with pytest.raises(TypeError) as exc_info:
-        Child.count = 9  # pyright: ignore[reportAttributeAccessIssue]
+        Child.count = 9
     message = str(exc_info.value)
     assert message.startswith(
         f"'count' is a state var of {parent}, inherited by {child}; assigning "
@@ -2365,7 +2365,7 @@ def test_class_assignment_of_other_attributes_is_allowed():
 
     Child._value = "new"
     Parent._config = "new"
-    Parent.extra = 1  # pyright: ignore[reportAttributeAccessIssue]
+    Parent.extra = 1
     assert (Child._value, Parent._config, Parent.extra) == ("new", "new", 1)  # ty:ignore[missing-attribute]
     assert Parent.get_fields()["_value"].default == "old"
 
@@ -2481,14 +2481,14 @@ async def test_async_computed_var_type_mismatch_is_logged_once_per_value(
     state = AsyncMismatchState()
     with caplog.at_level(logging.ERROR, logger="reflex_base.vars.base"):
         for _ in range(3):
-            assert await state.cached == "0"  # pyright: ignore [reportGeneralTypeIssues]
+            assert await state.cached == "0"
         assert len(caplog.records) == 1
         state.count = 1
-        assert await state.cached == "1"  # pyright: ignore [reportGeneralTypeIssues]
+        assert await state.cached == "1"
         assert len(caplog.records) == 2
         caplog.clear()
         for _ in range(3):
-            assert await state.uncached == "1"  # pyright: ignore [reportGeneralTypeIssues]
+            assert await state.uncached == "1"
         assert len(caplog.records) == 3
 
 
@@ -2538,7 +2538,7 @@ def test_computed_var_return_type_check(
     )
     state = state_cls()
     with caplog.at_level(logging.ERROR, logger="reflex_base.vars.base"):
-        assert state.compute == value  # pyright: ignore [reportAttributeAccessIssue]
+        assert state.compute == value
     assert bool(caplog.records) is mismatch
 
 
@@ -2628,9 +2628,9 @@ async def test_async_computed_var_caches_a_missing_value():
             return dataclasses.MISSING
 
     state = AsyncMissingValueState()
-    assert await state.missing is dataclasses.MISSING  # pyright: ignore [reportGeneralTypeIssues]
+    assert await state.missing is dataclasses.MISSING
     state._was_touched = False
-    assert await state.missing is dataclasses.MISSING  # pyright: ignore [reportGeneralTypeIssues]
+    assert await state.missing is dataclasses.MISSING
     assert calls == 1
     assert not state._was_touched
 
@@ -2682,8 +2682,8 @@ def test_field_read_leaves_immutable_values_unwrapped(annotation: Any, value: An
         },
     )
     state = state_cls()
-    state.item = value  # pyright: ignore [reportAttributeAccessIssue]
-    assert state.item is value  # pyright: ignore [reportAttributeAccessIssue]
+    state.item = value
+    assert state.item is value
 
 
 @pytest.mark.parametrize(
@@ -2710,7 +2710,7 @@ def test_field_read_wraps_mutable_values(annotation: Any, value: Any):
         {"__module__": __name__, "__annotations__": {"item": annotation}},
     )
     state = state_cls()
-    state.item = value  # pyright: ignore [reportAttributeAccessIssue]
+    state.item = value
     assert isinstance(state.item, MutableProxy)  # ty:ignore[missing-attribute]
     assert state.item.__wrapped__ is value  # ty:ignore[missing-attribute]
 
@@ -2923,12 +2923,12 @@ def test_private_names_are_not_fields():
     """
 
     class Model(EvenMoreBasicBaseState):
-        __mangled: int = 1  # pyright: ignore[reportGeneralTypeIssues]
+        __mangled: int = 1
         __unannotated = 2
         _Model__by_hand: int = 3
         __dunder__: int = 4
-        __declared: Field[int] = field(default=5)  # pyright: ignore[reportGeneralTypeIssues]
-        __unannotated_declared = field(default=6)  # pyright: ignore[reportGeneralTypeIssues]
+        __declared: Field[int] = field(default=5)
+        __unannotated_declared = field(default=6)
         _backend: int = 7
 
     assert set(Model.__fields__) == {
@@ -2976,10 +2976,10 @@ def test_new_default_for_inherited_private_field_stays_a_field():
         __counter__: Field[int] = field(default=1)
 
     class Annotated(Parent):
-        __counter__: int = 2  # pyright: ignore[reportIncompatibleVariableOverride]
+        __counter__: int = 2
 
     class Unannotated(Parent):
-        __counter__ = 2  # pyright: ignore[reportAssignmentType]  # ty:ignore[invalid-assignment]
+        __counter__ = 2  # ty:ignore[invalid-assignment]
 
     for child in (Annotated, Unannotated):
         child_field = child.__fields__["__counter__"]

@@ -261,7 +261,7 @@ def configure(**kwargs: Any) -> None:
         include_schemas=environment.ALEMBIC_INCLUDE_SCHEMAS.get(),
         # Emulate ALTER TABLE on sqlite by rebuilding the table.
         render_as_batch=True,
-        **kwargs,  # pyright: ignore [reportArgumentType]
+        **kwargs,
     )
 
 

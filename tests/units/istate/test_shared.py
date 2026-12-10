@@ -254,7 +254,7 @@ async def test_patch_state_recomputes_readers_after_restoring():
     # The state of another client, in a tree of its own.
     linked_root = PatchRoot(_reflex_internal_init=True)  # ty:ignore[unknown-argument]
     linked = linked_root.get_substate([PatchSource.get_name()])
-    linked.who = "linked"  # pyright: ignore[reportAttributeAccessIssue]
+    linked.who = "linked"
 
     async with _patch_state(original_state=original, linked_state=linked):
         assert await reader.greeting == "linked"  # ty:ignore[missing-attribute]
