@@ -71,7 +71,7 @@ def MountTargetApp():
             id="counter-marker",
         )
 
-    assets = Path.cwd() / "assets"
+    assets = Path.cwd() / rx.constants.Dirs.APP_ASSETS
     assets.mkdir(exist_ok=True)
     (assets / "app.css").write_text(".page-styled { color: rgb(255, 0, 0); }")
     (assets / "about.css").write_text(".page-styled { color: rgb(0, 0, 255); }")
