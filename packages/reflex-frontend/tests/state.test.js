@@ -574,6 +574,29 @@ describe("client storage", () => {
   test("hydrateClientStorage sends nothing for an app without client storage", () => {
     expect(hydrateClientStorage({})).toEqual({});
   });
+
+  test("hydrateClientStorage sends no stored values when the browser denies storage", () => {
+    // What Chromium does for a cross-site iframe with third-party cookies blocked.
+    const denied = ["localStorage", "sessionStorage"].map((name) =>
+      vi.spyOn(window, name, "get").mockImplementation(() => {
+        throw new DOMException(
+          "Access is denied for this document.",
+          "SecurityError",
+        );
+      }),
+    );
+    try {
+      expect(
+        hydrateClientStorage({
+          local_storage: { "state.local": {} },
+          session_storage: { "state.session": {} },
+        }),
+      ).toEqual({});
+      for (const spy of denied) expect(spy).toHaveBeenCalled();
+    } finally {
+      for (const spy of denied) spy.mockRestore();
+    }
+  });
 });
 
 describe("applyDelta", () => {
@@ -764,6 +787,240 @@ describe("events", () => {
       ["text/plain;charset=us-ascii", "hello"],
       ["text/plain;charset=utf-8", "hé"],
       ["text/csv", "a,b"],
+    ]);
+  });
+});
+
+// Urls with a scheme that `new URL()` rejects even against a base, which
+// a scheme check reading the parsed url cannot see.
+const INVALID_URLS = [
+  "javascript://a b/%0aglobalThis.pwned=1",
+  "javascript://x:99999999/%0aglobalThis.pwned=1",
+  "javascript://[/%0aglobalThis.pwned=1",
+  "http://a b/",
+];
+
+describe("_redirect", () => {
+  let assign;
+  let open;
+  let navigate;
+  let errors;
+
+  // jsdom's location.assign is unforgeable, so swap the whole location.
+  const location = Object.getOwnPropertyDescriptor(window, "location");
+
+  beforeEach(() => {
+    assign = vi.fn();
+    const { host, href, origin, pathname } = window.location;
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { host, href, origin, pathname, assign },
+    });
+    open = vi.spyOn(window, "open").mockImplementation(() => null);
+    errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    navigate = vi.fn();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Object.defineProperty(window, "location", location);
+  });
+
+  const redirect = (payload) =>
+    applyEvent({ name: "_redirect", payload }, null, navigate, {});
+
+  test.each([
+    ["javascript:alert(document.domain)", "javascript:"],
+    ["JAVASCRIPT:alert(1)", "javascript:"],
+    ["  java\tscript:alert(1)", "javascript:"],
+    ["\u0000javascript:alert(1)", "javascript:"],
+    ["vbscript:msgbox(1)", "vbscript:"],
+    ["data:text/html,<script>alert(1)</script>", "data:"],
+  ])("blocks %j in the same tab and in a new one", async (path, scheme) => {
+    await redirect({ path, external: false, replace: false });
+    await redirect({ path, external: false, replace: true });
+    await redirect({ path, external: true, popup: false });
+    await redirect({ path, external: true, popup: true });
+    expect(assign).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(errors.mock.calls).toEqual(
+      Array(4).fill([`Blocked _redirect with a ${scheme} url.`]),
+    );
+  });
+
+  test("refuses a url that does not parse, so none reaches a sink", async () => {
+    for (const path of INVALID_URLS) {
+      await redirect({ path, external: false, replace: false });
+      await redirect({ path, external: true, popup: false });
+    }
+    expect(assign).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(errors.mock.calls).toEqual(
+      Array(INVALID_URLS.length * 2).fill([
+        "Blocked _redirect with an invalid url.",
+      ]),
+    );
+  });
+
+  test("follows web, mail and app urls and relative paths", async () => {
+    const here = window.location.origin;
+    for (const path of [
+      "https://reflex.dev/docs",
+      "http://reflex.dev",
+      "mailto:team@example.com",
+      "tel:+15555550100",
+      "slack://open",
+      `${here}/same/origin?q=1#top`,
+      "/dashboard",
+      "settings",
+    ]) {
+      await redirect({ path, external: false, replace: false });
+      await redirect({ path, external: true, popup: false });
+    }
+    await redirect({ path: "/replaced", external: false, replace: true });
+    expect(assign.mock.calls).toEqual([
+      ["https://reflex.dev/docs"],
+      ["http://reflex.dev"],
+      ["mailto:team@example.com"],
+      ["tel:+15555550100"],
+      ["slack://open"],
+    ]);
+    expect(navigate.mock.calls).toEqual([
+      ["/same/origin?q=1#top"],
+      ["/dashboard"],
+      ["settings"],
+      ["/replaced", { replace: true }],
+    ]);
+    expect(open.mock.calls.map(([url]) => url)).toEqual([
+      "https://reflex.dev/docs",
+      "http://reflex.dev",
+      "mailto:team@example.com",
+      "tel:+15555550100",
+      "slack://open",
+      `${here}/same/origin?q=1#top`,
+      "/dashboard",
+      "settings",
+    ]);
+    expect(errors).not.toHaveBeenCalled();
+  });
+});
+
+describe("_download urls", () => {
+  let clicked;
+  let errors;
+
+  beforeEach(() => {
+    clicked = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+      function () {
+        clicked.push(this.href);
+      },
+    );
+    errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete globalThis.pwned;
+  });
+
+  const download = (url) =>
+    applyEvent(
+      { name: "_download", payload: { url, filename: "f" } },
+      null,
+      null,
+      null,
+    );
+
+  test("builds an upload url a backend handler sent as source text", async () => {
+    // The payloads test_upload.py pins for urls built on `rx.get_upload_url`.
+    for (const url of [
+      '(getBackendURL(env.UPLOAD)+"/a.txt")',
+      '(getBackendURL(env.UPLOAD)+"/dir/b c.txt")',
+      '(getBackendURL(env.UPLOAD)+"/\\"+alert(1)+\\"")',
+      '(getBackendURL(env.UPLOAD)+"/\\u00fc\\u2028x")',
+      '((getBackendURL(env.UPLOAD)+"/a.txt")+"?v=2")',
+      'getBackendURL(env.UPLOAD)+("/a"+("/b"+"#c"))',
+    ]) {
+      await download(url);
+    }
+    expect(clicked).toEqual([
+      "http://localhost:8000/_upload/a.txt",
+      "http://localhost:8000/_upload/dir/b%20c.txt",
+      "http://localhost:8000/_upload/%22+alert(1)+%22",
+      "http://localhost:8000/_upload/%C3%BC%E2%80%A8x",
+      "http://localhost:8000/_upload/a.txt?v=2",
+      "http://localhost:8000/_upload/a/b#c",
+    ]);
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  test("refuses an upload url that is not a string concatenation, evaluating none", async () => {
+    for (const url of [
+      "/files/;globalThis.pwned=1//getBackendURL(env.UPLOAD)",
+      "/*getBackendURL(env.UPLOAD)*/ globalThis.pwned=1",
+      '(getBackendURL(env.UPLOAD)+"/a")+(globalThis.pwned=1)+("")',
+      '(getBackendURL(env.UPLOAD)+"/a"+(globalThis.pwned=1))',
+      '(getBackendURL(env.UPLOAD)+"/a.txt").toLowerCase()',
+      // The endpoint must come first, once, so the url stays on its origin.
+      '("https://evil.example"+getBackendURL(env.UPLOAD))',
+      "(getBackendURL(env.UPLOAD)+getBackendURL(env.UPLOAD))",
+      // Malformed concatenations.
+      '(getBackendURL(env.UPLOAD)+"/a"',
+      'getBackendURL(env.UPLOAD)+"/a")',
+      "getBackendURL(env.UPLOAD)+",
+      'getBackendURL(env.UPLOAD)"/a"',
+      'getBackendURL(env.UPLOAD)+"\\x41"',
+      `${"(".repeat(100000)}getBackendURL(env.UPLOAD)${")".repeat(100000)}x`,
+    ]) {
+      await download(url);
+    }
+    expect(globalThis.pwned).toBeUndefined();
+    expect(clicked).toEqual([]);
+    expect(errors.mock.calls).toEqual(
+      Array(13).fill([
+        "Blocked _download of an upload url that is not a string concatenation.",
+      ]),
+    );
+  });
+
+  test("refuses a url that does not parse, so none is clicked", async () => {
+    for (const url of INVALID_URLS) {
+      await download(url);
+    }
+    expect(clicked).toEqual([]);
+    expect(errors.mock.calls).toEqual(
+      Array(INVALID_URLS.length).fill([
+        "Blocked _download with an invalid url.",
+      ]),
+    );
+  });
+
+  test("blocks script urls and keeps web, data and relative ones", async () => {
+    for (const url of [
+      "javascript:globalThis.pwned=1",
+      "JAVASCRIPT:globalThis.pwned=1",
+      " java\tscript:globalThis.pwned=1",
+      "vbscript:msgbox(1)",
+      "https://reflex.dev/file.pdf",
+      "/assets/guide.pdf",
+      "data:text/plain;base64",
+    ]) {
+      await download(url);
+    }
+    expect(globalThis.pwned).toBeUndefined();
+    expect(clicked).toEqual([
+      "https://reflex.dev/file.pdf",
+      new URL("/assets/guide.pdf", document.baseURI).href,
+      "data:text/plain;base64",
+    ]);
+    expect(errors.mock.calls).toEqual([
+      ["Blocked _download with a javascript: url."],
+      ["Blocked _download with a javascript: url."],
+      ["Blocked _download with a javascript: url."],
+      ["Blocked _download with a vbscript: url."],
     ]);
   });
 });
