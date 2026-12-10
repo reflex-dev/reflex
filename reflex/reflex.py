@@ -714,7 +714,7 @@ def _run(
         try:
             ensure_secret_key()
         except ValueError as err:
-            console.error(
+            logger.error(
                 f'{err}. Generate one with: python -c "import secrets; print(secrets.token_hex(32))"'
             )
             raise click.exceptions.Exit(1) from err

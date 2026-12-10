@@ -1842,10 +1842,11 @@ def test_backend_only_startup_does_not_lock_frontend(
 def test_run_short_secret_key_exits_without_traceback(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A short REFLEX_SECRET_KEY reports a console error and exits 1."""
+    """A short REFLEX_SECRET_KEY reports an error and exits 1."""
     monkeypatch.setenv("REFLEX_SECRET_KEY", "short-key")
+    monkeypatch.setenv("REFLEX_ENV_MODE", constants.Env.PROD.value)
     errors: list[str] = []
-    monkeypatch.setattr(reflex.console, "error", errors.append)
+    monkeypatch.setattr(reflex.logger, "error", errors.append)
     monkeypatch.setattr(
         reflex,
         "get_config",
@@ -1861,6 +1862,9 @@ def test_run_short_secret_key_exits_without_traceback(
         reflex._run(env=constants.Env.PROD)
 
     assert exc_info.value.exit_code == 1
-    assert len(errors) == 1
-    assert "REFLEX_SECRET_KEY keys must each be at least 32 bytes" in errors[0]
-    assert 'python -c "import secrets; print(secrets.token_hex(32))"' in errors[0]
+    assert errors == [
+        (
+            "REFLEX_SECRET_KEY keys must each be at least 32 bytes. Generate one with: "
+            'python -c "import secrets; print(secrets.token_hex(32))"'
+        )
+    ]
