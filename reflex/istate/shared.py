@@ -216,7 +216,8 @@ async def _reap_disconnected_client(app: "App", token: str, grace: float) -> Non
         try:
             state_cls = root_cls.get_class_substate(state_name)
             async with app.modify_state(
-                BaseStateToken(ident=linked_token, cls=state_cls)
+                BaseStateToken(ident=_shared_ident(linked_token), cls=state_cls),
+                session_token=SessionToken.SYSTEM,
             ) as shared_root:
                 shared = await shared_root.get_state(state_cls)
                 if (

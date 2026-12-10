@@ -20,12 +20,15 @@ from reflex_base.session import SessionToken
 from reflex_base.utils.exceptions import ReflexRuntimeError
 
 import reflex as rx
+from reflex.app import App, EventNamespace
 from reflex.istate.data import RouterData, SessionData
 from reflex.istate.manager import StateManager
+from reflex.istate.manager.memory import StateManagerMemory
 from reflex.istate.manager.token import BaseStateToken
 from reflex.istate.shared import (
     DISCONNECT_REAP_TASKS,
     STARTED_REAP_TASKS,
+    UPDATE_OTHER_CLIENT_TASKS,
     SharedState,
     SharedStateBaseInternal,
     _do_update_other_tokens,
@@ -159,7 +162,8 @@ def _mock_reap_app(token_manager) -> tuple[Mock, Mock, list[str]]:
     shared._on_subscriber_disconnected = AsyncMock()
 
     @asynccontextmanager
-    async def modify_state(token, previous_dirty_vars=None):
+    async def modify_state(token, previous_dirty_vars=None, *, session_token):
+        assert session_token is SessionToken.SYSTEM
         modified_tokens.append(token.ident)
         shared_root = Mock()
         shared_root.get_state = AsyncMock(return_value=shared)
@@ -205,7 +209,7 @@ async def test_reap_disconnected_client_unsubscribes():
 
     await _reap_disconnected_client(app, "gone", grace=0)
 
-    assert modified_tokens == ["room-token"]
+    assert modified_tokens == ["reflex-shared/room-token"]
     assert shared._linked_from == {"other"}
     shared._on_subscriber_disconnected.assert_awaited_once_with("gone")
 
@@ -232,18 +236,18 @@ async def test_reap_skips_client_reconnected_before_lock():
     modify_state = app.modify_state
 
     @asynccontextmanager
-    async def reconnect_then_modify_state(token):
+    async def reconnect_then_modify_state(token, *, session_token):
         manager.token_to_socket["gone"] = SocketRecord(
             instance_id=manager.instance_id, sid="sid2"
         )
-        async with modify_state(token) as shared_root:
+        async with modify_state(token, session_token=session_token) as shared_root:
             yield shared_root
 
     app.modify_state = reconnect_then_modify_state
 
     await _reap_disconnected_client(app, "gone", grace=0)
 
-    assert modified_tokens == ["room-token"]
+    assert modified_tokens == ["reflex-shared/room-token"]
     assert shared._linked_from == {"gone", "other"}
     shared._on_subscriber_disconnected.assert_not_awaited()
 
@@ -254,7 +258,7 @@ async def test_reap_skips_unsubscribed_client():
 
     await _reap_disconnected_client(app, "unknown", grace=0)
 
-    assert modified_tokens == ["room-token"]
+    assert modified_tokens == ["reflex-shared/room-token"]
     assert shared._linked_from == {"gone", "other"}
     shared._on_subscriber_disconnected.assert_not_awaited()
 
@@ -289,7 +293,7 @@ async def test_reap_unsubscribes_links_read_before_or_after_grace(
 
     await _reap_disconnected_client(app, "gone", grace=60)
 
-    assert modified_tokens == ["room-token"]
+    assert modified_tokens == ["reflex-shared/room-token"]
     assert shared._linked_from == {"other"}
     shared._on_subscriber_disconnected.assert_awaited_once_with("gone")
 
@@ -400,12 +404,14 @@ async def test_superseded_reap_leaves_unlink_to_new_grace(
     release_lock = asyncio.Event()
 
     @asynccontextmanager
-    async def modify_state(token):
-        if token.ident == str(blocked_link):
+    async def modify_state(token, *, session_token):
+        assert session_token is SessionToken.SYSTEM
+        index = int(token.ident.removeprefix("reflex-shared/"))
+        if index == blocked_link:
             lock_wanted.set()
             await release_lock.wait()
         shared_root = Mock()
-        shared_root.get_state = AsyncMock(return_value=rooms[int(token.ident)])
+        shared_root.get_state = AsyncMock(return_value=rooms[index])
         yield shared_root
 
     app.modify_state = modify_state
@@ -435,6 +441,65 @@ async def test_superseded_reap_leaves_unlink_to_new_grace(
         room._on_subscriber_disconnected.assert_awaited_once_with("gone")
     assert not DISCONNECT_REAP_TASKS
     assert not STARTED_REAP_TASKS
+
+
+async def test_reap_unlinks_from_the_shared_state_of_the_link_token(
+    monkeypatch: pytest.MonkeyPatch, clean_registration_context: RegistrationContext
+):
+    """The reap unlinks a disconnected client from the shared state of its link token.
+
+    The hook's changes reach the clients still linked.
+
+    Args:
+        monkeypatch: Restore root metadata changed by defining a shared state.
+        clean_registration_context: Isolate the temporary shared state class.
+    """
+    links = State.get_fields()["_reflex_internal_links"]
+    monkeypatch.setattr(links, "default", links.default)
+    monkeypatch.setattr(links, "default_factory", links.default_factory)
+    monkeypatch.setattr(
+        State, "_always_dirty_substates", State._always_dirty_substates.copy()
+    )
+
+    class PresenceRoom(rx.SharedState):
+        present: int = 0
+
+        async def _on_subscriber_disconnected(self, client_token: str) -> None:
+            self.present -= 1
+
+    app = App(_state=State)
+    state_manager = app._state_manager = StateManagerMemory()
+    app._event_processor = Mock(
+        _root_context=EventContext(
+            token="", state_manager=state_manager, enqueue_impl=AsyncMock()
+        )
+    )
+    event_namespace = app._event_namespace = EventNamespace("/event", app)
+    token_manager = event_namespace._token_manager = LocalTokenManager()
+    emit = event_namespace.emit = AsyncMock()
+    for token in ("stays", "gone"):
+        with app.set_contexts():
+            await event_namespace.link_token_to_sid(f"{token}-sid", token)
+        async with app.modify_state(
+            BaseStateToken(ident=token, cls=PresenceRoom),
+            session_token=SessionToken.SYSTEM,
+        ) as root_state:
+            room = await (await root_state.get_state(PresenceRoom))._link_to("lobby")
+            room.present += 1
+        await asyncio.gather(*UPDATE_OTHER_CLIENT_TASKS)
+    await token_manager.disconnect_token("gone", "gone-sid")
+    emit.reset_mock()
+
+    await _reap_disconnected_client(app, "gone", grace=0)
+    await asyncio.gather(*UPDATE_OTHER_CLIENT_TASKS)
+
+    assert [call.kwargs["to"] for call in emit.await_args_list] == ["stays-sid"]
+    async with state_manager.modify_state(
+        PresenceRoom.shared_state_token("lobby")
+    ) as shared_root:
+        room = await shared_root.get_state(PresenceRoom)
+        assert room._linked_from == {"stays"}
+        assert room.present == 1
 
 
 async def test_no_fan_out_without_linked_clients():
