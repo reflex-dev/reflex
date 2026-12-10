@@ -1,0 +1,6 @@
+<!doctype html><html><body><p>away page, going back in 2s</p>
+<script>
+const send = (o) => navigator.sendBeacon('http://' + location.hostname + ':9399/', JSON.stringify({tag: 'backpage', ...o}));
+send({t: 'away', ref: document.referrer});
+setTimeout(() => { send({t: 'history.back'}); history.back(); }, 2000);
+</script></body></html>

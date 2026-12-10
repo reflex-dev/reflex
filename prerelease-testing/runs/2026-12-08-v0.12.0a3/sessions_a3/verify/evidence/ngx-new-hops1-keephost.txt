@@ -1,0 +1,24 @@
+### variant=keephost label=new-hops1-keephost
+backend sees: {"url":"http://127.0.0.21/api/seen","url_host":"127.0.0.21","url_port":null,"url_scheme":"http","headers":{"host":"127.0.0.21","x-forwarded-proto":"https","x-forwarded-for":"127.0.0.1","origin":"https://127.0.0.21"}}
+curl exchange (garbage credential; 403=untrusted origin, 401=trusted): {"detail":"Invalid or expired session token."} HTTP401
+count: 3
+set-cookie: [["__Host-reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=None", "Secure", "Partitioned"]]]
+blocked: []
+jar: [('__Host-reflex_session_4327e90fea3a', '127.0.0.21', True, 'None', 'https://127.0.0.21')]
+ctxinfo from page: {'GET': '200 {"session":"50edb2b88065c1f15381be6d26c3799fb722665bd4ca1628952140fef71266f6","scope_session":"50edb2b88065c1f15381be6d26c3799fb722665bd4ca1628952140fef71266f6"}', 'POST': '200 {"session":"50edb2b88065c1f15381be6d26c3799fb722665bd4ca1628952140fef71266f6","scope_session":"50edb2b88065c1f15381be6d26c3799fb722665bd4ca1628952140fef71266f6"}'}
+upload: 'hello.txt:13'
+after reload: 3
+after nav /other: 3
+after back: 3
+new tab count (fresh tab state expected 0): 0
+new tab after inc: 1
+bad responses: []
+console: ['[error] Failed to load resource: the server responded with a status of 404 (Not Found)', '[log] Disconnect websocket on page navigation']
+--- backend log (new lines, warnings/errors):
+--- nginx access (this run):
+127.0.0.1 "POST /_reflex/session HTTP/1.1" 401 host=127.0.0.21 up_host=127.0.0.1:3900 xfh=127.0.0.21
+127.0.0.1 "POST /_reflex/session HTTP/1.1" 200 host=127.0.0.21 up_host=127.0.0.1:3900 xfh=127.0.0.21
+127.0.0.1 "POST /_upload HTTP/1.1" 200 host=127.0.0.21 up_host=127.0.0.1:3900 xfh=127.0.0.21
+127.0.0.1 "GET /_event/?EIO=4&transport=websocket HTTP/1.1" 101 host=127.0.0.21 up_host=127.0.0.1:3900 xfh=127.0.0.21
+127.0.0.1 "GET /_event/?EIO=4&transport=websocket HTTP/1.1" 101 host=127.0.0.21 up_host=127.0.0.1:3900 xfh=127.0.0.21
+127.0.0.1 "GET /_event/?EIO=4&transport=websocket HTTP/1.1" 101 host=127.0.0.21 up_host=127.0.0.1:3900 xfh=127.0.0.21

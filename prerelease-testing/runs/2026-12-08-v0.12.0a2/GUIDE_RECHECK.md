@@ -46,6 +46,12 @@ G-12. G-2, G-3 and G-5 were already in 8a5c345f, which postdates the 51c853c14 t
 section requiring xy 0.0.10, after Masen asked to align the guide with the train). G-4 waits on Masen. G-13 and G-14 wait on
 #8165 and #8166. `plotly.md:276` (G-12's second copy) and `self-hosting.md` (G-13) are outside the guide and untouched.
 
+Update 2026-12-08 16:40 UTC: #8165 (85a2f4e18) and #8166 (2939f9914) merged to main; neither is on the train yet, both
+are meant for the final. G-13 needs no guide change: the guide never mentions `api_url`, and #8165 rewrote sessions.md's
+"Origins, cookies, and embedding" to match self-hosting.md (no `api_url` behind a TLS proxy that keeps `Host`). G-14 needs
+none either: the guide links key rotation to sessions.md, whose "Changing the key" #8166 rewrote as the 3-step rotation.
+G-15 and G-16 are in b3bfb4e4. Only G-4 is open.
+
 ## Added from `upgrade_paths_a2` (rollback, mixed versions, EmbedPlugin; verifier confirmed)
 
 | # | where | issue | suggested change |

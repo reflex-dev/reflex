@@ -1,0 +1,198 @@
+=== RUN s1 11:50:56 ===
+12:02:57 === MARK safari P1 START
+12:02:58 pid=50052 REQ WE  /_event/ origin=http://localhost:3311 cookies=[] -> websocket.accept 
+12:02:58 pid=50052 EVT on_load count=1 uploads=0 tok=8d368391 path=/
+12:02:58 pid=50052 REQ HT POST /_reflex/session origin=http://localhost:3311 cookies=[] -> 200 set-cookie=['HOST#c6a3b9<Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned>', 'PLAIN#c6a3b9<Path=/; Max-Age=604800; HttpOnly; SameSite=Lax>']
+12:02:58 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"http://localhost:3311/?auto=2&beacon=sa-P1","reloads":null,"ss":["reflex:ws://localhost:8311/_event:token"],"ls":["last_compiled_theme","theme"]} tok=8d368391
+12:02:58 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"http://localhost:3311/?auto=2&beacon=sa-P1","reloads":null,"ss":["reflex:ws://localhost:8311/_event:token"],"ls":["last_compiled_theme","theme"]} tok=8d368391
+12:02:58 pid=50052 EVT upload ['f0.txt:7'] total=1 count=1 tok=8d368391
+12:02:58 pid=50052 REQ HT POST /_upload origin=http://localhost:3311 cookies=[PLAIN#c6a3b9] -> 200 set-cookie=[]
+12:02:59 pid=50052 REQ WE  /_event/ origin=http://localhost:3311 cookies=[] -> websocket.close 
+12:02:59 pid=50052 REQ WE  /_event/ origin=http://localhost:3311 cookies=[PLAIN#c6a3b9] -> websocket.accept 
+12:02:59 pid=50052 EVT on_load count=2 uploads=1 tok=8d368391 path=/
+12:02:59 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"http://localhost:3311/?auto=2&beacon=sa-P1","reloads":"1","ss":["qa_reloads","react-router-scroll-positions","reflex:ws://localhost:8311/_event:token"],"ls":["last_compiled_theme","theme","reflex:ws://localhost:8311/_event:expires_at"]} tok=8d368391
+12:02:59 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"http://localhost:3311/?auto=2&beacon=sa-P1","reloads":"1","ss":["qa_reloads","react-router-scroll-positions","reflex:ws://localhost:8311/_event:token"],"ls":["last_compiled_theme","theme","reflex:ws://localhost:8311/_event:expires_at"]} tok=8d368391
+12:02:59 pid=50052 EVT upload ['f1.txt:7'] total=2 count=2 tok=8d368391
+12:02:59 pid=50052 REQ HT POST /_upload origin=http://localhost:3311 cookies=[PLAIN#c6a3b9] -> 200 set-cookie=[]
+12:03:00 pid=50052 REQ WE  /_event/ origin=http://localhost:3311 cookies=[PLAIN#c6a3b9] -> websocket.close 
+12:03:00 pid=50052 REQ WE  /_event/ origin=http://localhost:3311 cookies=[PLAIN#c6a3b9] -> websocket.accept 
+12:03:00 pid=50052 EVT on_load count=3 uploads=2 tok=8d368391 path=/
+12:03:00 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"http://localhost:3311/?auto=2&beacon=sa-P1","reloads":"2","ss":["qa_reloads","react-router-scroll-positions","reflex:ws://localhost:8311/_event:token"],"ls":["last_compiled_theme","theme","reflex:ws://localhost:8311/_event:expires_at"]} tok=8d368391
+12:03:00 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"http://localhost:3311/?auto=2&beacon=sa-P1","reloads":"2","ss":["qa_reloads","react-router-scroll-positions","reflex:ws://localhost:8311/_event:token"],"ls":["last_compiled_theme","theme","reflex:ws://localhost:8311/_event:expires_at"]} tok=8d368391
+12:03:00 pid=50052 EVT upload ['f2.txt:7'] total=3 count=3 tok=8d368391
+12:03:00 pid=50052 REQ HT POST /_upload origin=http://localhost:3311 cookies=[PLAIN#c6a3b9] -> 200 set-cookie=[]
+12:03:02 pid=50052 REQ WE  /_event/ origin=http://localhost:3311 cookies=[PLAIN#c6a3b9] -> websocket.close 
+12:03:03 === MARK safari P1 END
+12:03:04 === MARK safari P2 START
+12:03:04 pid=50052 REQ WE  /_event/ origin=http://127.0.0.1:3311 cookies=[] -> websocket.accept 
+12:03:04 pid=50052 EVT on_load count=1 uploads=0 tok=4fdc24a4 path=/
+12:03:05 pid=50052 REQ HT POST /_reflex/session origin=http://127.0.0.1:3311 cookies=[] -> 200 set-cookie=['HOST#06ffff<Path=/; Max-Age=604799; HttpOnly; SameSite=None; Secure; Partitioned>', 'PLAIN#06ffff<Path=/; Max-Age=604799; HttpOnly; SameSite=Lax>']
+12:03:05 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"http://127.0.0.1:3311/?auto=2&beacon=sa-P2","reloads":null,"ss":["reflex:ws://127.0.0.1:8311/_event:token"],"ls":["last_compiled_theme","theme"]} tok=4fdc24a4
+12:03:05 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"http://127.0.0.1:3311/?auto=2&beacon=sa-P2","reloads":null,"ss":["reflex:ws://127.0.0.1:8311/_event:token"],"ls":["last_compiled_theme","theme"]} tok=4fdc24a4
+12:03:05 pid=50052 EVT upload ['f0.txt:7'] total=1 count=1 tok=4fdc24a4
+12:03:05 pid=50052 REQ HT POST /_upload origin=http://127.0.0.1:3311 cookies=[PLAIN#06ffff] -> 200 set-cookie=[]
+12:03:05 pid=50052 REQ WE  /_event/ origin=http://127.0.0.1:3311 cookies=[] -> websocket.close 
+12:03:06 pid=50052 REQ WE  /_event/ origin=http://127.0.0.1:3311 cookies=[PLAIN#06ffff] -> websocket.accept 
+12:03:06 pid=50052 EVT on_load count=2 uploads=1 tok=4fdc24a4 path=/
+12:03:06 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"http://127.0.0.1:3311/?auto=2&beacon=sa-P2","reloads":"1","ss":["qa_reloads","reflex:ws://127.0.0.1:8311/_event:token","react-router-scroll-positions"],"ls":["last_compiled_theme","theme","reflex:ws://127.0.0.1:8311/_event:expires_at"]} tok=4fdc24a4
+12:03:06 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"http://127.0.0.1:3311/?auto=2&beacon=sa-P2","reloads":"1","ss":["qa_reloads","reflex:ws://127.0.0.1:8311/_event:token","react-router-scroll-positions"],"ls":["last_compiled_theme","theme","reflex:ws://127.0.0.1:8311/_event:expires_at"]} tok=4fdc24a4
+12:03:06 pid=50052 EVT upload ['f1.txt:7'] total=2 count=2 tok=4fdc24a4
+12:03:06 pid=50052 REQ HT POST /_upload origin=http://127.0.0.1:3311 cookies=[PLAIN#06ffff] -> 200 set-cookie=[]
+12:03:06 pid=50052 REQ WE  /_event/ origin=http://127.0.0.1:3311 cookies=[PLAIN#06ffff] -> websocket.close 
+12:03:07 pid=50052 REQ WE  /_event/ origin=http://127.0.0.1:3311 cookies=[PLAIN#06ffff] -> websocket.accept 
+12:03:07 pid=50052 EVT on_load count=3 uploads=2 tok=4fdc24a4 path=/
+12:03:07 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"http://127.0.0.1:3311/?auto=2&beacon=sa-P2","reloads":"2","ss":["qa_reloads","reflex:ws://127.0.0.1:8311/_event:token","react-router-scroll-positions"],"ls":["last_compiled_theme","theme","reflex:ws://127.0.0.1:8311/_event:expires_at"]} tok=4fdc24a4
+12:03:07 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"http://127.0.0.1:3311/?auto=2&beacon=sa-P2","reloads":"2","ss":["qa_reloads","reflex:ws://127.0.0.1:8311/_event:token","react-router-scroll-positions"],"ls":["last_compiled_theme","theme","reflex:ws://127.0.0.1:8311/_event:expires_at"]} tok=4fdc24a4
+12:03:07 pid=50052 EVT upload ['f2.txt:7'] total=3 count=3 tok=4fdc24a4
+12:03:07 pid=50052 REQ HT POST /_upload origin=http://127.0.0.1:3311 cookies=[PLAIN#06ffff] -> 200 set-cookie=[]
+12:03:09 pid=50052 REQ WE  /_event/ origin=http://127.0.0.1:3311 cookies=[PLAIN#06ffff] -> websocket.close 
+12:03:10 === MARK safari P2 END
+12:03:10 === MARK safari P3 START
+12:03:11 pid=50052 REQ WE  /_event/ origin=http://192.168.1.244:3311 cookies=[] -> websocket.accept 
+12:03:11 pid=50052 EVT on_load count=1 uploads=0 tok=6417e291 path=/
+12:03:11 pid=50052 REQ HT POST /_reflex/session origin=http://192.168.1.244:3311 cookies=[] -> 200 set-cookie=['HOST#747058<Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned>', 'PLAIN#747058<Path=/; Max-Age=604800; HttpOnly; SameSite=Lax>']
+12:03:11 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":false,"href":"http://192.168.1.244:3311/?auto=2&beacon=sa-P3","reloads":null,"ss":["reflex:ws://192.168.1.244:8311/_event:token"],"ls":["last_compiled_theme","theme","reflex:ws://192.168.1.244:8311/_event:expires_at"]} tok=6417e291
+12:03:11 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":false,"href":"http://192.168.1.244:3311/?auto=2&beacon=sa-P3","reloads":null,"ss":["reflex:ws://192.168.1.244:8311/_event:token"],"ls":["last_compiled_theme","theme","reflex:ws://192.168.1.244:8311/_event:expires_at"]} tok=6417e291
+2026-12-08 12:03:11,249 pid=50052 LOGGER reflex.session_middleware WARNING Session cookies for the page at 'http://192.168.1.244:3311' are not Secure, because the page is served over plain HTTP, where browsers drop Secure cookies. Serve the app over HTTPS. This warning is logged once per worker.
+12:03:11 pid=50052 EVT upload ['f0.txt:7'] total=1 count=1 tok=6417e291
+12:03:11 pid=50052 REQ HT POST /_upload origin=http://192.168.1.244:3311 cookies=[PLAIN#747058] -> 200 set-cookie=[]
+12:03:11 pid=50052 REQ WE  /_event/ origin=http://192.168.1.244:3311 cookies=[] -> websocket.close 
+12:03:12 pid=50052 REQ WE  /_event/ origin=http://192.168.1.244:3311 cookies=[PLAIN#747058] -> websocket.accept 
+12:03:12 pid=50052 EVT on_load count=2 uploads=1 tok=6417e291 path=/
+12:03:12 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":false,"href":"http://192.168.1.244:3311/?auto=2&beacon=sa-P3","reloads":"1","ss":["reflex:ws://192.168.1.244:8311/_event:token","qa_reloads","react-router-scroll-positions"],"ls":["last_compiled_theme","theme","reflex:ws://192.168.1.244:8311/_event:expires_at"]} tok=6417e291
+12:03:12 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":false,"href":"http://192.168.1.244:3311/?auto=2&beacon=sa-P3","reloads":"1","ss":["reflex:ws://192.168.1.244:8311/_event:token","qa_reloads","react-router-scroll-positions"],"ls":["last_compiled_theme","theme","reflex:ws://192.168.1.244:8311/_event:expires_at"]} tok=6417e291
+12:03:12 pid=50052 EVT upload ['f1.txt:7'] total=2 count=2 tok=6417e291
+12:03:12 pid=50052 REQ HT POST /_upload origin=http://192.168.1.244:3311 cookies=[PLAIN#747058] -> 200 set-cookie=[]
+12:03:12 pid=50052 REQ WE  /_event/ origin=http://192.168.1.244:3311 cookies=[PLAIN#747058] -> websocket.close 
+12:03:13 pid=50052 REQ WE  /_event/ origin=http://192.168.1.244:3311 cookies=[PLAIN#747058] -> websocket.accept 
+12:03:13 pid=50052 EVT on_load count=3 uploads=2 tok=6417e291 path=/
+12:03:13 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":false,"href":"http://192.168.1.244:3311/?auto=2&beacon=sa-P3","reloads":"2","ss":["reflex:ws://192.168.1.244:8311/_event:token","qa_reloads","react-router-scroll-positions"],"ls":["last_compiled_theme","theme","reflex:ws://192.168.1.244:8311/_event:expires_at"]} tok=6417e291
+12:03:13 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":false,"href":"http://192.168.1.244:3311/?auto=2&beacon=sa-P3","reloads":"2","ss":["reflex:ws://192.168.1.244:8311/_event:token","qa_reloads","react-router-scroll-positions"],"ls":["last_compiled_theme","theme","reflex:ws://192.168.1.244:8311/_event:expires_at"]} tok=6417e291
+12:03:13 pid=50052 EVT upload ['f2.txt:7'] total=3 count=3 tok=6417e291
+12:03:13 pid=50052 REQ HT POST /_upload origin=http://192.168.1.244:3311 cookies=[PLAIN#747058] -> 200 set-cookie=[]
+12:03:15 pid=50052 REQ WE  /_event/ origin=http://192.168.1.244:3311 cookies=[PLAIN#747058] -> websocket.close 
+12:03:16 === MARK safari P3 END
+12:06:15 === MARK firefox P1 START
+12:06:16 pid=50052 REQ WE  /_event/ origin=http://localhost:3311 cookies=[] -> websocket.accept 
+12:06:16 pid=50052 EVT on_load count=1 uploads=0 tok=2c87bf17 path=/
+12:06:16 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"http://localhost:3311/?auto=2&beacon=fi-P1","reloads":null,"ss":["reflex:ws://localhost:8311/_event:token"],"ls":["theme","last_compiled_theme"]} tok=2c87bf17
+12:06:16 pid=50052 REQ HT POST /_reflex/session origin=http://localhost:3311 cookies=[] -> 200 set-cookie=['HOST#c1f80c<Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned>', 'PLAIN#c1f80c<Path=/; Max-Age=604800; HttpOnly; SameSite=Lax>']
+12:06:16 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"http://localhost:3311/?auto=2&beacon=fi-P1","reloads":null,"ss":["reflex:ws://localhost:8311/_event:token"],"ls":["theme","last_compiled_theme"]} tok=2c87bf17
+12:06:16 pid=50052 EVT upload ['f0.txt:7'] total=1 count=1 tok=2c87bf17
+12:06:16 pid=50052 REQ HT POST /_upload origin=http://localhost:3311 cookies=[HOST#c1f80c,PLAIN#c1f80c] -> 200 set-cookie=[]
+12:06:16 pid=50052 REQ WE  /_event/ origin=http://localhost:3311 cookies=[] -> websocket.close 
+12:06:16 pid=50052 REQ WE  /_event/ origin=http://localhost:3311 cookies=[HOST#c1f80c,PLAIN#c1f80c] -> websocket.accept 
+12:06:16 pid=50052 EVT on_load count=2 uploads=1 tok=2c87bf17 path=/
+12:06:16 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"http://localhost:3311/?auto=2&beacon=fi-P1","reloads":"1","ss":["qa_reloads","react-router-scroll-positions","reflex:ws://localhost:8311/_event:token"],"ls":["theme","last_compiled_theme","reflex:ws://localhost:8311/_event:expires_at"]} tok=2c87bf17
+12:06:16 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"http://localhost:3311/?auto=2&beacon=fi-P1","reloads":"1","ss":["qa_reloads","react-router-scroll-positions","reflex:ws://localhost:8311/_event:token"],"ls":["theme","last_compiled_theme","reflex:ws://localhost:8311/_event:expires_at"]} tok=2c87bf17
+12:06:16 pid=50052 EVT upload ['f1.txt:7'] total=2 count=2 tok=2c87bf17
+12:06:16 pid=50052 REQ HT POST /_upload origin=http://localhost:3311 cookies=[HOST#c1f80c,PLAIN#c1f80c] -> 200 set-cookie=[]
+12:06:17 pid=50052 REQ WE  /_event/ origin=http://localhost:3311 cookies=[HOST#c1f80c,PLAIN#c1f80c] -> websocket.close 
+12:06:17 pid=50052 REQ WE  /_event/ origin=http://localhost:3311 cookies=[HOST#c1f80c,PLAIN#c1f80c] -> websocket.accept 
+12:06:17 pid=50052 EVT on_load count=3 uploads=2 tok=2c87bf17 path=/
+12:06:17 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"http://localhost:3311/?auto=2&beacon=fi-P1","reloads":"2","ss":["qa_reloads","react-router-scroll-positions","reflex:ws://localhost:8311/_event:token"],"ls":["theme","last_compiled_theme","reflex:ws://localhost:8311/_event:expires_at"]} tok=2c87bf17
+12:06:17 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"http://localhost:3311/?auto=2&beacon=fi-P1","reloads":"2","ss":["qa_reloads","react-router-scroll-positions","reflex:ws://localhost:8311/_event:token"],"ls":["theme","last_compiled_theme","reflex:ws://localhost:8311/_event:expires_at"]} tok=2c87bf17
+12:06:17 pid=50052 EVT upload ['f2.txt:7'] total=3 count=3 tok=2c87bf17
+12:06:17 pid=50052 REQ HT POST /_upload origin=http://localhost:3311 cookies=[HOST#c1f80c,PLAIN#c1f80c] -> 200 set-cookie=[]
+12:06:19 pid=50052 REQ WE  /_event/ origin=http://localhost:3311 cookies=[HOST#c1f80c,PLAIN#c1f80c] -> websocket.close 
+12:06:21 === MARK firefox P1 END
+12:06:22 === MARK firefox P2 START
+12:06:22 pid=50052 REQ WE  /_event/ origin=http://127.0.0.1:3311 cookies=[] -> websocket.accept 
+12:06:22 pid=50052 EVT on_load count=1 uploads=0 tok=8975ebef path=/
+12:06:22 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"http://127.0.0.1:3311/?auto=2&beacon=fi-P2","reloads":null,"ss":["reflex:ws://127.0.0.1:8311/_event:token"],"ls":["theme","last_compiled_theme"]} tok=8975ebef
+12:06:22 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"http://127.0.0.1:3311/?auto=2&beacon=fi-P2","reloads":null,"ss":["reflex:ws://127.0.0.1:8311/_event:token"],"ls":["theme","last_compiled_theme"]} tok=8975ebef
+12:06:22 pid=50052 REQ HT POST /_reflex/session origin=http://127.0.0.1:3311 cookies=[] -> 200 set-cookie=['HOST#8ad049<Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned>', 'PLAIN#8ad049<Path=/; Max-Age=604800; HttpOnly; SameSite=Lax>']
+12:06:22 pid=50052 EVT upload ['f0.txt:7'] total=1 count=1 tok=8975ebef
+12:06:22 pid=50052 REQ HT POST /_upload origin=http://127.0.0.1:3311 cookies=[HOST#8ad049,PLAIN#8ad049] -> 200 set-cookie=[]
+12:06:23 pid=50052 REQ WE  /_event/ origin=http://127.0.0.1:3311 cookies=[] -> websocket.close 
+12:06:23 pid=50052 REQ WE  /_event/ origin=http://127.0.0.1:3311 cookies=[HOST#8ad049,PLAIN#8ad049] -> websocket.accept 
+12:06:23 pid=50052 EVT on_load count=2 uploads=1 tok=8975ebef path=/
+12:06:23 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"http://127.0.0.1:3311/?auto=2&beacon=fi-P2","reloads":"1","ss":["qa_reloads","reflex:ws://127.0.0.1:8311/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:ws://127.0.0.1:8311/_event:expires_at","last_compiled_theme"]} tok=8975ebef
+12:06:23 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"http://127.0.0.1:3311/?auto=2&beacon=fi-P2","reloads":"1","ss":["qa_reloads","reflex:ws://127.0.0.1:8311/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:ws://127.0.0.1:8311/_event:expires_at","last_compiled_theme"]} tok=8975ebef
+12:06:23 pid=50052 EVT upload ['f1.txt:7'] total=2 count=2 tok=8975ebef
+12:06:23 pid=50052 REQ HT POST /_upload origin=http://127.0.0.1:3311 cookies=[HOST#8ad049,PLAIN#8ad049] -> 200 set-cookie=[]
+12:06:24 pid=50052 REQ WE  /_event/ origin=http://127.0.0.1:3311 cookies=[HOST#8ad049,PLAIN#8ad049] -> websocket.close 
+12:06:24 pid=50052 REQ WE  /_event/ origin=http://127.0.0.1:3311 cookies=[HOST#8ad049,PLAIN#8ad049] -> websocket.accept 
+12:06:24 pid=50052 EVT on_load count=3 uploads=2 tok=8975ebef path=/
+12:06:24 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"http://127.0.0.1:3311/?auto=2&beacon=fi-P2","reloads":"2","ss":["qa_reloads","reflex:ws://127.0.0.1:8311/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:ws://127.0.0.1:8311/_event:expires_at","last_compiled_theme"]} tok=8975ebef
+12:06:24 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"http://127.0.0.1:3311/?auto=2&beacon=fi-P2","reloads":"2","ss":["qa_reloads","reflex:ws://127.0.0.1:8311/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:ws://127.0.0.1:8311/_event:expires_at","last_compiled_theme"]} tok=8975ebef
+12:06:24 pid=50052 EVT upload ['f2.txt:7'] total=3 count=3 tok=8975ebef
+12:06:24 pid=50052 REQ HT POST /_upload origin=http://127.0.0.1:3311 cookies=[HOST#8ad049,PLAIN#8ad049] -> 200 set-cookie=[]
+12:06:26 pid=50052 REQ WE  /_event/ origin=http://127.0.0.1:3311 cookies=[HOST#8ad049,PLAIN#8ad049] -> websocket.close 
+12:06:27 === MARK firefox P2 END
+12:06:29 === MARK firefox P3 START
+12:06:29 pid=50052 REQ WE  /_event/ origin=http://192.168.1.244:3311 cookies=[] -> websocket.accept 
+12:06:29 pid=50052 EVT on_load count=1 uploads=0 tok=f4782050 path=/
+12:06:29 pid=50052 REQ HT POST /_reflex/session origin=http://192.168.1.244:3311 cookies=[] -> 200 set-cookie=['HOST#842d68<Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned>', 'PLAIN#842d68<Path=/; Max-Age=604800; HttpOnly; SameSite=Lax>']
+12:06:29 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":false,"href":"http://192.168.1.244:3311/?auto=2&beacon=fi-P3","reloads":null,"ss":["reflex:ws://192.168.1.244:8311/_event:token"],"ls":["theme","last_compiled_theme"]} tok=f4782050
+12:06:29 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":false,"href":"http://192.168.1.244:3311/?auto=2&beacon=fi-P3","reloads":null,"ss":["reflex:ws://192.168.1.244:8311/_event:token"],"ls":["theme","last_compiled_theme"]} tok=f4782050
+12:06:29 pid=50052 EVT upload ['f0.txt:7'] total=1 count=1 tok=f4782050
+12:06:29 pid=50052 REQ HT POST /_upload origin=http://192.168.1.244:3311 cookies=[PLAIN#842d68] -> 200 set-cookie=[]
+12:06:29 pid=50052 REQ WE  /_event/ origin=http://192.168.1.244:3311 cookies=[] -> websocket.close 
+12:06:29 pid=50052 REQ WE  /_event/ origin=http://192.168.1.244:3311 cookies=[PLAIN#842d68] -> websocket.accept 
+12:06:29 pid=50052 EVT on_load count=2 uploads=1 tok=f4782050 path=/
+12:06:29 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":false,"href":"http://192.168.1.244:3311/?auto=2&beacon=fi-P3","reloads":"1","ss":["qa_reloads","reflex:ws://192.168.1.244:8311/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:ws://192.168.1.244:8311/_event:expires_at","last_compiled_theme"]} tok=f4782050
+12:06:29 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":false,"href":"http://192.168.1.244:3311/?auto=2&beacon=fi-P3","reloads":"1","ss":["qa_reloads","reflex:ws://192.168.1.244:8311/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:ws://192.168.1.244:8311/_event:expires_at","last_compiled_theme"]} tok=f4782050
+12:06:29 pid=50052 EVT upload ['f1.txt:7'] total=2 count=2 tok=f4782050
+12:06:29 pid=50052 REQ HT POST /_upload origin=http://192.168.1.244:3311 cookies=[PLAIN#842d68] -> 200 set-cookie=[]
+12:06:30 pid=50052 REQ WE  /_event/ origin=http://192.168.1.244:3311 cookies=[PLAIN#842d68] -> websocket.close 
+12:06:30 pid=50052 REQ WE  /_event/ origin=http://192.168.1.244:3311 cookies=[PLAIN#842d68] -> websocket.accept 
+12:06:30 pid=50052 EVT on_load count=3 uploads=2 tok=f4782050 path=/
+12:06:30 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":false,"href":"http://192.168.1.244:3311/?auto=2&beacon=fi-P3","reloads":"2","ss":["qa_reloads","reflex:ws://192.168.1.244:8311/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:ws://192.168.1.244:8311/_event:expires_at","last_compiled_theme"]} tok=f4782050
+12:06:30 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":false,"href":"http://192.168.1.244:3311/?auto=2&beacon=fi-P3","reloads":"2","ss":["qa_reloads","reflex:ws://192.168.1.244:8311/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:ws://192.168.1.244:8311/_event:expires_at","last_compiled_theme"]} tok=f4782050
+12:06:30 pid=50052 EVT upload ['f2.txt:7'] total=3 count=3 tok=f4782050
+12:06:30 pid=50052 REQ HT POST /_upload origin=http://192.168.1.244:3311 cookies=[PLAIN#842d68] -> 200 set-cookie=[]
+12:06:32 pid=50052 REQ WE  /_event/ origin=http://192.168.1.244:3311 cookies=[PLAIN#842d68] -> websocket.close 
+12:06:33 === MARK firefox P3 END
+12:16:35 === MARK safari scen-hotreload-1796760995 START
+12:16:35 pid=50052 REQ WE  /_event/ origin=http://localhost:3311 cookies=[] -> websocket.accept 
+12:16:35 pid=50052 EVT on_load count=1 uploads=0 tok=ecbba3c6 path=/
+12:16:35 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"http://localhost:3311/?watch=2000&beacon=hot","reloads":null,"ss":[],"ls":["last_compiled_theme","theme"]} tok=ecbba3c6
+12:16:35 pid=50052 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"http://localhost:3311/?watch=2000&beacon=hot","reloads":null,"ss":["reflex:ws://localhost:8311/_event:token"],"ls":["last_compiled_theme","theme"]} tok=ecbba3c6
+12:16:35 pid=50052 REQ HT POST /_reflex/session origin=http://localhost:3311 cookies=[] -> 200 set-cookie=['HOST#c01aa1<Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned>', 'PLAIN#c01aa1<Path=/; Max-Age=604800; HttpOnly; SameSite=Lax>']
+12:16:37 pid=50052 EVT tick ticks=1 count=1 tok=ecbba3c6
+12:16:39 pid=50052 EVT tick ticks=2 count=1 tok=ecbba3c6
+12:16:41 pid=50052 EVT tick ticks=3 count=1 tok=ecbba3c6
+12:16:43 === MARK safari scen-hotreload-1796760995 EDIT
+12:16:43 pid=50052 EVT tick ticks=4 count=1 tok=ecbba3c6
+12:16:43 pid=50052 REQ WE  /_event/ origin=http://localhost:3311 cookies=[] -> websocket.close 
+12:16:44 pid=52090 REQ WE  /_event/ origin=http://localhost:3311 cookies=[PLAIN#c01aa1] -> websocket.accept 
+12:16:44 pid=52090 EVT on_load count=2 uploads=0 tok=ecbba3c6 path=/
+12:16:45 pid=52090 EVT tick ticks=5 count=2 tok=ecbba3c6
+12:16:47 pid=52090 EVT tick ticks=6 count=2 tok=ecbba3c6
+12:16:49 pid=52090 EVT tick ticks=7 count=2 tok=ecbba3c6
+12:16:51 pid=52090 EVT tick ticks=8 count=2 tok=ecbba3c6
+12:16:53 pid=52090 EVT tick ticks=9 count=2 tok=ecbba3c6
+12:16:55 pid=52090 EVT tick ticks=10 count=2 tok=ecbba3c6
+12:16:57 pid=52090 EVT tick ticks=11 count=2 tok=ecbba3c6
+12:16:59 pid=52090 EVT tick ticks=12 count=2 tok=ecbba3c6
+12:17:01 pid=52090 EVT tick ticks=13 count=2 tok=ecbba3c6
+12:17:03 pid=52090 EVT tick ticks=14 count=2 tok=ecbba3c6
+12:17:04 === MARK safari scen-hotreload-1796760995 END
+12:17:04 pid=52090 REQ WE  /_event/ origin=http://localhost:3311 cookies=[PLAIN#c01aa1] -> websocket.close 
+12:19:12 === MARK firefox scen-hotreload-1796761152 START
+12:19:12 pid=52090 REQ WE  /_event/ origin=http://localhost:3311 cookies=[] -> websocket.accept 
+12:19:12 pid=52090 EVT on_load count=1 uploads=0 tok=d5a037d8 path=/
+12:19:12 pid=52090 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"http://localhost:3311/?watch=2000&beacon=hot","reloads":null,"ss":[],"ls":["theme","last_compiled_theme"]} tok=d5a037d8
+12:19:12 pid=52090 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"http://localhost:3311/?watch=2000&beacon=hot","reloads":null,"ss":["reflex:ws://localhost:8311/_event:token"],"ls":["theme","last_compiled_theme"]} tok=d5a037d8
+12:19:12 pid=52090 REQ HT POST /_reflex/session origin=http://localhost:3311 cookies=[] -> 200 set-cookie=['HOST#349d8e<Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned>', 'PLAIN#349d8e<Path=/; Max-Age=604800; HttpOnly; SameSite=Lax>']
+12:19:14 pid=52090 EVT tick ticks=1 count=1 tok=d5a037d8
+12:19:16 pid=52090 EVT tick ticks=2 count=1 tok=d5a037d8
+12:19:18 pid=52090 EVT tick ticks=3 count=1 tok=d5a037d8
+12:19:20 === MARK firefox scen-hotreload-1796761152 EDIT
+12:19:20 pid=52090 EVT tick ticks=4 count=1 tok=d5a037d8
+12:19:21 pid=52090 REQ WE  /_event/ origin=http://localhost:3311 cookies=[] -> websocket.close 
+12:19:21 pid=52324 REQ WE  /_event/ origin=http://localhost:3311 cookies=[HOST#349d8e,PLAIN#349d8e] -> websocket.accept 
+12:19:21 pid=52324 EVT on_load count=2 uploads=0 tok=d5a037d8 path=/
+12:19:22 pid=52324 EVT tick ticks=5 count=2 tok=d5a037d8
+12:19:24 pid=52324 EVT tick ticks=6 count=2 tok=d5a037d8
+12:19:26 pid=52324 EVT tick ticks=7 count=2 tok=d5a037d8
+12:19:28 pid=52324 EVT tick ticks=8 count=2 tok=d5a037d8
+12:19:30 pid=52324 EVT tick ticks=9 count=2 tok=d5a037d8
+12:19:32 pid=52324 EVT tick ticks=10 count=2 tok=d5a037d8
+12:19:34 pid=52324 EVT tick ticks=11 count=2 tok=d5a037d8
+12:19:36 pid=52324 EVT tick ticks=12 count=2 tok=d5a037d8
+12:19:38 pid=52324 EVT tick ticks=13 count=2 tok=d5a037d8
+12:19:40 pid=52324 EVT tick ticks=14 count=2 tok=d5a037d8
+12:19:41 pid=52324 REQ WE  /_event/ origin=http://localhost:3311 cookies=[HOST#349d8e,PLAIN#349d8e] -> websocket.close 
+12:19:42 === MARK firefox scen-hotreload-1796761152 END

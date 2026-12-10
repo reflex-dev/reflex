@@ -1,0 +1,9 @@
+frame url: http://192.0.2.2:3142/
+initial count: 0
+count: 3
+upload: ''
+after parent reload: 0
+blocked: []
+jar: []
+bad responses: ['403 POST http://192.0.2.2:3142/_upload']
+console: ['[error] Failed to load resource: the server responded with a status of 404 (File not found)', '[error] Failed to load resource: the server responded with a status of 403 (Forbidden)', '[log] Upload error: HTTP error! status: 403', '[log] Disconnect websocket on page navigation', '[error] Failed to load resource: the server responded with a status of 403 (Forbidden)']

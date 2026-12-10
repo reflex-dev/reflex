@@ -1,0 +1,20 @@
+   8.46 WS /_event/ -> http://127.0.0.1:8463 closed
+   8.46 WS /_event/ -> http://127.0.0.1:8463 open
+   8.47 POST /_reflex/session -> http://127.0.0.1:8462 200 set-cookie __Host-reflex_session_4327e90fea3a,reflex_session_4327e90fea3a
+   8.47 WS /_event/ -> http://127.0.0.1:8463 open
+   8.47 WS /_event/ -> http://127.0.0.1:8463 closed
+   8.48 POST /_reflex/session -> http://127.0.0.1:8462 200 set-cookie __Host-reflex_session_4327e90fea3a,reflex_session_4327e90fea3a
+   8.49 WS /_event/ -> http://127.0.0.1:8463 closed
+   8.49 WS /_event/ -> http://127.0.0.1:8463 open
+   8.49 POST /_reflex/session -> http://127.0.0.1:8462 200 set-cookie __Host-reflex_session_4327e90fea3a,reflex_session_4327e90fea3a
+   8.49 WS /_event/ -> http://127.0.0.1:8463 closed
+   8.50 WS /_event/ -> http://127.0.0.1:8463 open
+   8.51 POST /_reflex/session -> http://127.0.0.1:8462 200 set-cookie __Host-reflex_session_4327e90fea3a,reflex_session_4327e90fea3a
+   8.51 WS /_event/ -> http://127.0.0.1:8463 closed
+   8.51 WS /_event/ -> http://127.0.0.1:8463 open
+   8.52 POST /_reflex/session -> http://127.0.0.1:8462 200 set-cookie __Host-reflex_session_4327e90fea3a,reflex_session_4327e90fea3a
+   8.52 WS /_event/ -> http://127.0.0.1:8463 closed
+   8.52 WS /_event/ -> http://127.0.0.1:8463 open
+   8.53 POST /_reflex/session -> http://127.0.0.1:8462 200 set-cookie __Host-reflex_session_4327e90fea3a,reflex_session_4327e90fea3a
+   8.53 WS /_event/ -> http://127.0.0.1:8463 closed
+   8.54 WS /_event/ -> http://127.0.0.1:8463 open

@@ -1,0 +1,4 @@
+Warning: Refused a browser session to the page at 'https://127.0.0.41', whose 
+origin the backend does not trust, so the page loses its state on every reload. 
+Add the origin to deploy_url or cors_allowed_origins. This warning is logged 
+once per worker.

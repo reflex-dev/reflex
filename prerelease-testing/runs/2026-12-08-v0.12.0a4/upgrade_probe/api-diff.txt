@@ -1,0 +1,480 @@
+== removed modules
+   reflex.plugins._screenshot
+   reflex_base.plugins._screenshot
+== added modules
+   reflex.session_middleware
+   reflex_base.event.processor.browser_calls
+   reflex_base.session
+   reflex_base.state
+   reflex_base.state.delta
+   reflex_base.state.node
+   reflex_base.state.proxy
+   reflex_base.state.token
+   reflex_components_core.plugin
+== import errors new
+   reflex_components_code-0.11.1a1.dist-info ModuleNotFoundError: No module named 'reflex_components_code-0'
+   reflex_components_core-0.12.0a2.dist-info ModuleNotFoundError: No module named 'reflex_components_core-0'
+   reflex_components_dataeditor-0.10.2a1.dist-info ModuleNotFoundError: No module named 'reflex_components_dataeditor-0'
+   reflex_components_gridjs-0.10.1a1.dist-info ModuleNotFoundError: No module named 'reflex_components_gridjs-0'
+   reflex_components_lucide-1.1.3a1.dist-info ModuleNotFoundError: No module named 'reflex_components_lucide-1'
+   reflex_components_markdown-0.12.0a1.dist-info ModuleNotFoundError: No module named 'reflex_components_markdown-0'
+   reflex_components_moment-0.10.2a1.dist-info ModuleNotFoundError: No module named 'reflex_components_moment-0'
+   reflex_components_plotly-0.11.0a1.dist-info ModuleNotFoundError: No module named 'reflex_components_plotly-0'
+   reflex_components_radix-0.12.0a1.dist-info ModuleNotFoundError: No module named 'reflex_components_radix-0'
+   reflex_components_react_player-0.10.1a1.dist-info ModuleNotFoundError: No module named 'reflex_components_react_player-0'
+   reflex_components_recharts-0.10.1a1.dist-info ModuleNotFoundError: No module named 'reflex_components_recharts-0'
+   reflex_components_sonner-0.10.1a1.dist-info ModuleNotFoundError: No module named 'reflex_components_sonner-0'
+== removed names per module (public)
+   reflex._upload : ['PureWindowsPath']
+   reflex.app : ['StaticFiles', 'UploadedFilesHeadersMiddleware', 'reload_config', 'upload']
+   reflex.components.tags.iter_tag : ['VarData']
+   reflex.istate : ['Any', 'Callable', 'delta', 'proxy']
+   reflex.istate.proxy : ['BaseStateToken', 'Event', 'EventContext', 'Field', 'ImmutableMutableProxy', 'MethodType', 'ReadOnlyStateProxy', 'Sequence', 'StateProxy', 'constants']
+   reflex.istate.wrappers : ['ReadOnlyStateProxy', 'get_state_manager']
+   reflex.state : ['BinaryIO', 'ComputedVar', 'EvenMoreBasicBaseState', 'HANDLED_PICKLE_ERRORS', 'ImmutableMutableProxy', 'Iterable', 'PerformanceMode', 'SetUndefinedStateVarError', 'StateSchemaMismatchError', 'StateSerializationError', 'StateTooLargeError', 'TOO_LARGE_SERIALIZED_STATE', 'build_delta', 'clean_state', 'debug_failed_pickles', 'environment', 'resolve_delta']
+   reflex.testing : ['js_runtimes']
+   reflex.utils.exceptions : ['BaseVarShadowsInheritedVarError']
+   reflex_base.components.tags.iter_tag : ['VarData']
+   reflex_base.event.processor.base_state_processor : ['StateProxy']
+   reflex_base.utils.exceptions : ['BaseVarShadowsInheritedVarError']
+   reflex_components_core.base.bare : ['ParsedImportDict']
+   reflex_components_core.core._upload : ['PureWindowsPath']
+   reflex_components_core.el.elements.forms : ['console']
+   reflex_components_radix.primitives.dialog : ['ClassVar']
+   reflex_components_radix.primitives.form : ['TextFieldRoot']
+== removed private names per module
+   reflex.app : ['_MAX_LOGGED_HEADER', '_host_authority']
+   reflex.compiler.plugins.memoize : ['_loop_var_data']
+   reflex.compiler.utils : ['_read_memo_manifest', '_write_memo_manifest']
+   reflex.istate.proxy : ['_call_on_ancestor', '_is_ancestor']
+   reflex.plugins : ['_ScreenshotPlugin']
+   reflex.state : ['_STATE_UPDATE_FIELDS', '_WARNED_ABOUT_STATE_SIZE', '_cache_per_class', '_has_data_descriptor', '_is_plain_private_name', '_legacy_state_schema', '_plain_private_prefixes', '_private_prefixes', '_slot_names', '_stale_pickle_keys']
+   reflex.utils.prerequisites : ['_is_app_compiled_with_same_reflex_version']
+   reflex_base.client_state : ['_client_state_store_ref']
+   reflex_base.components.tags.iter_tag : ['_loop_var_data']
+   reflex_base.config : ['_state_auto_setters']
+   reflex_base.plugins : ['_ScreenshotPlugin', '_screenshot']
+   reflex_components_core.el.elements.forms : ['_get_form_control_refs', '_iter_form_components']
+== changed module-level
+   | reflex | BaseStateToken | CLASSREF | reflex.istate.manager.token.BaseStateToken | reflex_base.state.token.BaseStateToken
+   | reflex | StateToken | CLASSREF | reflex.istate.manager.token.StateToken | reflex_base.state.token.StateToken
+   | reflex | call_function | SIG | (javascript_code: str | reflex_base.vars.base.Var, callback: 'EventType[Any] | None' = None) -> reflex_base.event.EventSpec | (javascript_code: str | reflex_base.vars.base.Var, callback: 'EventType[Any] | None' = None, *, timeout: float | reflex_base.utils.types.Unset | None = Unset) -> reflex_base.event.EventSpec
+   | reflex | call_script | SIG | (javascript_code: Union[str, reflex_base.vars.base.Var[str]], callback: 'EventType[Any] | None' = None) -> reflex_base.event.EventSpec | (javascript_code: Union[str, reflex_base.vars.base.Var[str]], callback: 'EventType[Any] | None' = None, *, timeout: float | reflex_base.utils.types.Unset | None = Unset) -> reflex_base.event.EventSpec
+   | reflex | dynamic | SIG | (func: 'Callable[[T], Component]') | (func: 'Callable[[T], Component]') -> 'Callable[[], Component]'
+   | reflex | get_state | SIG | (token: str, state_cls: typing.Any | None = None) -> reflex.istate.proxy.ReadOnlyStateProxy | (token: str, state_cls: typing.Any | None = None) -> reflex.state.BaseState
+   | reflex | html | SIG | (*children, **props) | (*children, sanitize: bool | None = None, **props)
+   | reflex | markdown | SIG | (*children, use_math: 'bool | Var[bool]' = True, use_gfm: 'bool | Var[bool]' = True, use_unwrap_images: 'bool | Var[bool]' = True, use_katex: 'bool | Var[bool]' = True, use_raw: 'bool | Var[bool]' = True, **props) -> 'Component' | (*children, use_math: 'bool | Var[bool]' = True, use_gfm: 'bool | Var[bool]' = True, use_unwrap_images: 'bool | Var[bool]' = True, use_katex: 'bool | Var[bool]' = True, use_raw: 'bool | Var[bool]' = True, sanitize: 'bool | None' = None, **props) -> 'Component'
+   | reflex | prevent_default | ATTR prevent_default | value:EventSpec | value:_BrowserCallSpec
+   | reflex | prevent_default | ATTR stop_propagation | value:EventSpec | value:_BrowserCallSpec
+   | reflex | prevent_default | ATTR temporal | value:EventSpec | value:_BrowserCallSpec
+   | reflex | prevent_default | ATTR with_args | callable:(args: tuple[tuple[reflex_base.vars.base.Var, reflex_base.vars.base.Var], ...]) -> 'EventSpec' | callable:(args: tuple[tuple[reflex_base.vars.base.Var, reflex_base.vars.base.Var], ...]) -> '_BrowserCallSpec'
+   | reflex | run_script | SIG | (javascript_code: str | reflex_base.vars.base.Var, callback: 'EventType[Any] | None' = None) -> reflex_base.event.EventSpec | (javascript_code: str | reflex_base.vars.base.Var, callback: 'EventType[Any] | None' = None, *, timeout: float | reflex_base.utils.types.Unset | None = Unset) -> reflex_base.event.EventSpec
+   | reflex | set_focus | SIG | (ref: str) -> reflex_base.event.EventSpec | (ref: Union[str, reflex_base.vars.base.Var[str]]) -> reflex_base.event.EventSpec
+   | reflex | set_value | SIG | (ref: str, value: Any) -> reflex_base.event.EventSpec | (ref: Union[str, reflex_base.vars.base.Var[str]], value: Any) -> reflex_base.event.EventSpec
+   | reflex | stop_propagation | ATTR prevent_default | value:EventSpec | value:_BrowserCallSpec
+   | reflex | stop_propagation | ATTR stop_propagation | value:EventSpec | value:_BrowserCallSpec
+   | reflex | stop_propagation | ATTR temporal | value:EventSpec | value:_BrowserCallSpec
+   | reflex | stop_propagation | ATTR with_args | callable:(args: tuple[tuple[reflex_base.vars.base.Var, reflex_base.vars.base.Var], ...]) -> 'EventSpec' | callable:(args: tuple[tuple[reflex_base.vars.base.Var, reflex_base.vars.base.Var], ...]) -> '_BrowserCallSpec'
+   | reflex.app | BaseStateToken | CLASSREF | reflex.istate.manager.token.BaseStateToken | reflex_base.state.token.BaseStateToken
+   | reflex.app | _origin_matches_request | SIG | (origin: 'str', hosts: 'Iterable[str | None]', forwarded_proto: 'str | None') -> 'bool' | (origin: 'str', hosts: 'Iterable[str | None]', forwarded_proto: 'str | None', *, any_port: 'bool' = False) -> 'bool'
+   | reflex.app | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex.assets | _link_shared_asset | SIG | (dst_file: pathlib.Path, src_file: pathlib.Path) -> None | (dst_file: pathlib.Path, src_file: pathlib.Path) -> bool
+   | reflex.compiler.compiler | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex.compiler.plugins.memoize | _scope_instance_hooks | SIG | (component: 'Component', page_context: 'PageContext', compile_context: 'Any') -> 'Component' | (component: 'Component', page_context: 'PageContext', compile_context: 'Any', *, where: 'str | None' = None, reserved: 'frozenset[str]' = frozenset()) -> 'Component'
+   | reflex.compiler.plugins.memoize | _warn_index_keyed_item | SIG | (foreach: 'Foreach', route: 'str') -> 'None' | (foreach: 'Foreach', where: 'str') -> 'None'
+   | reflex.compiler.utils | _restore_bundled_libraries | SIG | () -> 'None' | () -> 'bool'
+   | reflex.config | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex.constants | ROUTER_DATA_INCLUDE | VAL | {'pathname', 'query', 'asPath'} | {'asPath', 'pathname', 'query'}
+   | reflex.constants.colors | COLORS | VAL | frozenset({'brown', 'gold', 'sage', 'indigo', 'olive', 'slate', 'violet', 'yellow', 'gray', 'mauve', 'ruby', 'tomato', 'cyan', 'white', 'bronze', 'grass', 'iris', 'sand', 'purple', 'pink', 'black', 'lime', 'plum', 'sky', 'teal', 'jade', 'accent', 'green', 'amber', 'blue', 'mint', 'crimson', 'red', ' | frozenset({'gold', 'slate', 'cyan', 'crimson', 'bronze', 'teal', 'indigo', 'yellow', 'orange', 'sand', 'red', 'blue', 'olive', 'mauve', 'gray', 'sage', 'green', 'plum', 'tomato', 'jade', 'amber', 'black', 'violet', 'sky', 'iris', 'lime', 'white', 'mint', 'grass', 'ruby', 'pink', 'purple', 'brown', '
+   | reflex.constants.route | ROUTER_DATA_INCLUDE | VAL | {'pathname', 'query', 'asPath'} | {'asPath', 'pathname', 'query'}
+   | reflex.environment | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex.event | blur_focus | SIG | (ref: str) -> reflex_base.event.EventSpec | (ref: Union[str, reflex_base.vars.base.Var[str]]) -> reflex_base.event.EventSpec
+   | reflex.event | prevent_default | ATTR prevent_default | value:EventSpec | value:_BrowserCallSpec
+   | reflex.event | prevent_default | ATTR stop_propagation | value:EventSpec | value:_BrowserCallSpec
+   | reflex.event | prevent_default | ATTR temporal | value:EventSpec | value:_BrowserCallSpec
+   | reflex.event | prevent_default | ATTR with_args | callable:(args: tuple[tuple[reflex_base.vars.base.Var, reflex_base.vars.base.Var], ...]) -> 'EventSpec' | callable:(args: tuple[tuple[reflex_base.vars.base.Var, reflex_base.vars.base.Var], ...]) -> '_BrowserCallSpec'
+   | reflex.event | stop_propagation | ATTR prevent_default | value:EventSpec | value:_BrowserCallSpec
+   | reflex.event | stop_propagation | ATTR stop_propagation | value:EventSpec | value:_BrowserCallSpec
+   | reflex.event | stop_propagation | ATTR temporal | value:EventSpec | value:_BrowserCallSpec
+   | reflex.event | stop_propagation | ATTR with_args | callable:(args: tuple[tuple[reflex_base.vars.base.Var, reflex_base.vars.base.Var], ...]) -> 'EventSpec' | callable:(args: tuple[tuple[reflex_base.vars.base.Var, reflex_base.vars.base.Var], ...]) -> '_BrowserCallSpec'
+   | reflex.hosting | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex.hosting | export | SIG | (zipping: bool = True, frontend: bool = True, backend: bool = True, zip_dest_dir: str = '/home/user/up/api/w11', upload_db_file: bool = False, api_url: str | None = None, deploy_url: str | None = None, env: reflex_base.constants.base.Env = <Env.PROD: 'prod'>, loglevel: reflex_base.constants.base.LogLevel | None = None, backend_excluded_dirs: tuple[pathlib.Path, ...] = (), prerender_routes: bool = True) | (zipping: bool = True, frontend: bool = True, backend: bool = True, zip_dest_dir: str = '/home/user/up/api/w12', upload_db_file: bool = False, api_url: str | None = None, deploy_url: str | None = None, env: reflex_base.constants.base.Env = <Env.PROD: 'prod'>, loglevel: reflex_base.constants.base.LogLevel | None = None, backend_excluded_dirs: tuple[pathlib.Path, ...] = (), prerender_routes: bool = True)
+   | reflex.istate | _is_picklable | SIG | (obj: Any, dumps: collections.abc.Callable[[object], bytes]) -> bool | (obj: 'Any', dumps: 'Callable[[object], bytes]') -> 'bool'
+   | reflex.istate | debug_failed_pickles | SIG | (obj: object, dumps: collections.abc.Callable[[object], bytes]) | (obj: 'object', dumps: 'Callable[[object], bytes]')
+   | reflex.istate.data | _HEADER_DATA_FIELDS | VAL | frozenset({'sec_websocket_key', 'connection', 'accept_encoding', 'cache_control', 'raw_headers', 'sec_websocket_extensions', 'accept_language', 'origin', 'user_agent', 'host', 'pragma', 'cookie', 'sec_websocket_version', 'upgrade'}) | frozenset({'sec_websocket_version', 'cookie', 'pragma', 'connection', 'sec_websocket_extensions', 'cache_control', 'accept_language', 'sec_websocket_key', 'host', 'accept_encoding', 'upgrade', 'user_agent', 'raw_headers', 'origin'})
+   | reflex.istate.data | _PRIVATE_HEADERS | VAL | frozenset({'cf-access-jwt-assertion', 'x-goog-iap-jwt-assertion', 'x-forwarded-access-token', 'x-amzn-oidc-accesstoken', 'proxy-authorization', 'x-amzn-oidc-data', 'x-auth-request-access-token', 'cookie', 'authorization'}) | frozenset({'x-amzn-oidc-accesstoken', 'x-forwarded-access-token', 'x-amzn-oidc-data', 'cookie', 'x-auth-request-access-token', 'authorization', 'proxy-authorization', 'cf-access-jwt-assertion', 'x-goog-iap-jwt-assertion'})
+   | reflex.istate.delta | _DeltaRecord | CLASSREF | reflex.istate.delta._DeltaRecord | reflex_base.state.delta._DeltaRecord
+   | reflex.istate.delta | _drop_unchanged_delta_value | SIG | (cvar: 'AsyncComputedVar', instance: 'BaseState', token: 'str', state_name: 'str', key: 'str', pending: 'list[_DeltaRecord]') -> 'Any' | (cvar: 'AsyncComputedVar', instance: 'StateNode', token: 'str', state_name: 'str', key: 'str', pending: 'list[_DeltaRecord]') -> 'Any'
+   | reflex.istate.delta | _record_or_drop_delta_value | SIG | (cvar: 'ComputedVar', instance: 'BaseState', value: 'Any', token: 'str', state_name: 'str', key: 'str', pending: 'list[_DeltaRecord]') -> 'Any' | (cvar: 'ComputedVar', instance: 'StateNode', value: 'Any', token: 'str', state_name: 'str', key: 'str', pending: 'list[_DeltaRecord]') -> 'Any'
+   | reflex.istate.delta | build_delta | SIG | (state: 'BaseState') -> 'Delta' | (state: 'StateNode') -> 'Delta'
+   | reflex.istate.delta | clean_state | SIG | (state: 'BaseState') -> 'None' | (state: 'StateNode') -> 'None'
+   | reflex.istate.delta | resolve_delta | SIG | (state: 'BaseState') -> 'Delta' | (state: 'StateNode') -> 'Delta'
+   | reflex.istate.manager | StateToken | CLASSREF | reflex.istate.manager.token.StateToken | reflex_base.state.token.StateToken
+   | reflex.istate.manager | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex.istate.manager.disk | BaseStateToken | CLASSREF | reflex.istate.manager.token.BaseStateToken | reflex_base.state.token.BaseStateToken
+   | reflex.istate.manager.disk | StateToken | CLASSREF | reflex.istate.manager.token.StateToken | reflex_base.state.token.StateToken
+   | reflex.istate.manager.memory | BaseStateToken | CLASSREF | reflex.istate.manager.token.BaseStateToken | reflex_base.state.token.BaseStateToken
+   | reflex.istate.manager.memory | StateToken | CLASSREF | reflex.istate.manager.token.StateToken | reflex_base.state.token.StateToken
+   | reflex.istate.manager.redis | BaseStateToken | CLASSREF | reflex.istate.manager.token.BaseStateToken | reflex_base.state.token.BaseStateToken
+   | reflex.istate.manager.redis | SMR | VAL | '[SMR:2374]' | '[SMR:2503]'
+   | reflex.istate.manager.redis | StateToken | CLASSREF | reflex.istate.manager.token.StateToken | reflex_base.state.token.StateToken
+   | reflex.istate.manager.redis | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex.istate.manager.redis | start | VAL | 201.543617635 | 205.166995506
+   | reflex.istate.manager.token | BaseStateToken | CLASSREF | reflex.istate.manager.token.BaseStateToken | reflex_base.state.token.BaseStateToken
+   | reflex.istate.manager.token | StateToken | CLASSREF | reflex.istate.manager.token.StateToken | reflex_base.state.token.StateToken
+   | reflex.istate.proxy | MutableProxy | CLASSREF | reflex.istate.proxy.MutableProxy | reflex_base.state.proxy.MutableProxy
+   | reflex.istate.proxy | _DICT_VIEWS | VAL | {'items': <class 'reflex.istate.proxy._ProxyItemsView'>, 'values': <class 'reflex.istate.proxy._ProxyValuesView'>} | {'items': <class 'reflex_base.state.proxy._ProxyItemsView'>, 'values': <class 'reflex_base.state.proxy._ProxyValuesView'>}
+   | reflex.istate.proxy | _ProxyDictView | CLASSREF | reflex.istate.proxy._ProxyDictView | reflex_base.state.proxy._ProxyDictView
+   | reflex.istate.proxy | _ProxyItemsView | CLASSREF | reflex.istate.proxy._ProxyItemsView | reflex_base.state.proxy._ProxyItemsView
+   | reflex.istate.proxy | _ProxyValuesView | CLASSREF | reflex.istate.proxy._ProxyValuesView | reflex_base.state.proxy._ProxyValuesView
+   | reflex.istate.shared | BaseStateToken | CLASSREF | reflex.istate.manager.token.BaseStateToken | reflex_base.state.token.BaseStateToken
+   | reflex.istate.wrappers | BaseStateToken | CLASSREF | reflex.istate.manager.token.BaseStateToken | reflex_base.state.token.BaseStateToken
+   | reflex.model | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex.reflex | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex.state | MutableProxy | CLASSREF | reflex.istate.proxy.MutableProxy | reflex_base.state.proxy.MutableProxy
+   | reflex.state | _ROUTER_FIELD_NAMES | VAL | frozenset({'rx_router_url', 'rx_router_session', 'rx_router_page', 'router_data', 'rx_router_headers', 'rx_router_route_id'}) | frozenset({'router_data', 'rx_router_route_id', 'rx_router_session', 'rx_router_url', 'rx_router_headers', 'rx_router_page'})
+   | reflex.testing | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex.utils.console | deprecate | SIG | (*, feature_name: 'str', reason: 'str', deprecation_version: 'str', removal_version: 'str', dedupe: 'bool' = True, **kwargs) | (*, feature_name: 'str', reason: 'str' = '', deprecation_version: 'str' = '', removal_version: 'str', dedupe: 'bool' = True, **kwargs)
+   | reflex.utils.exec | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex.utils.exec | run_process_and_launch_url | SIG | (run_command: 'list[str | None]', backend_present: 'bool' = True) | (run_command: 'list[str]', backend_present: 'bool' = True)
+   | reflex.utils.export | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex.utils.frontend_skeleton | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex.utils.frontend_skeleton | initialize_gitignore | SIG | (gitignore_file: pathlib.Path = PosixPath('.gitignore'), files_to_ignore: set[str] | list[str] = {'*.py[cod]', '__pycache__/', '.states', '.web', '*.db', 'assets/external/'}) | (gitignore_file: pathlib.Path = PosixPath('.gitignore'), files_to_ignore: set[str] | list[str] = {'.states', '__pycache__/', '*.py[cod]', '.web', '*.db', 'assets/external/'})
+   | reflex.utils.js_runtimes | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex.utils.migrations | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex.utils.path_ops | _write_json_file | SIG | (file_path: 'Path', value: 'dict[str, object]') -> 'None' | (file_path: 'Path', value: 'object') -> 'None'
+   | reflex.utils.path_ops | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex.utils.path_ops | update_directory_tree | SIG | (src: 'Path', dest: 'Path') | (src: 'Path', dest: 'Path', *, on_copy: 'Callable[[Path], None] | None' = None)
+   | reflex.utils.prerequisites | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex.utils.processes | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex.utils.pyi_generator | DEFAULT_TYPING_IMPORTS | VAL | {'Annotated', 'Any', 'Dict', 'Literal', 'Optional', 'Union'} | {'Annotated', 'Optional', 'Union', 'Any', 'Literal', 'Dict'}
+   | reflex.utils.registry | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex.utils.rename | process_directory | SIG | (directory: str | pathlib.Path, old_name: str, new_name: str, exclude_dirs: list | None = None, extensions: list | None = None) | (directory: str | pathlib.Path, old_name: str, new_name: str, exclude_dirs: list | None = None, extensions: list | None = None, main_module: tuple[str, ...] = ())
+   | reflex.utils.rename | rename_imports_and_app_name | SIG | (file_path: str | pathlib.Path, old_name: str, new_name: str) | (file_path: str | pathlib.Path, old_name: str, new_name: str, package: tuple[str, ...] = (), main_module: tuple[str, ...] = ())
+   | reflex.utils.telemetry | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex.utils.types | is_typeddict | EXT | typing | typing_extensions
+   | reflex.vars.base | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex_base.config | _sensitive_env_vars | VAL | {'DB_URL', 'ASYNC_DB_URL', 'REDIS_URL'} | {'REDIS_URL', 'DB_URL', 'ASYNC_DB_URL'}
+   | reflex_base.config | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex_base.constants | ROUTER_DATA_INCLUDE | VAL | {'pathname', 'query', 'asPath'} | {'asPath', 'pathname', 'query'}
+   | reflex_base.constants.colors | COLORS | VAL | frozenset({'brown', 'gold', 'sage', 'indigo', 'olive', 'slate', 'violet', 'yellow', 'gray', 'mauve', 'ruby', 'tomato', 'cyan', 'white', 'bronze', 'grass', 'iris', 'sand', 'purple', 'pink', 'black', 'lime', 'plum', 'sky', 'teal', 'jade', 'accent', 'green', 'amber', 'blue', 'mint', 'crimson', 'red', ' | frozenset({'gold', 'slate', 'cyan', 'crimson', 'bronze', 'teal', 'indigo', 'yellow', 'orange', 'sand', 'red', 'blue', 'olive', 'mauve', 'gray', 'sage', 'green', 'plum', 'tomato', 'jade', 'amber', 'black', 'violet', 'sky', 'iris', 'lime', 'white', 'mint', 'grass', 'ruby', 'pink', 'purple', 'brown', '
+   | reflex_base.constants.route | ROUTER_DATA_INCLUDE | VAL | {'pathname', 'query', 'asPath'} | {'asPath', 'pathname', 'query'}
+   | reflex_base.environment | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex_base.event | prevent_default | ATTR prevent_default | value:EventSpec | value:_BrowserCallSpec
+   | reflex_base.event | prevent_default | ATTR stop_propagation | value:EventSpec | value:_BrowserCallSpec
+   | reflex_base.event | prevent_default | ATTR temporal | value:EventSpec | value:_BrowserCallSpec
+   | reflex_base.event | prevent_default | ATTR with_args | callable:(args: tuple[tuple[reflex_base.vars.base.Var, reflex_base.vars.base.Var], ...]) -> 'EventSpec' | callable:(args: tuple[tuple[reflex_base.vars.base.Var, reflex_base.vars.base.Var], ...]) -> '_BrowserCallSpec'
+   | reflex_base.event | stop_propagation | ATTR prevent_default | value:EventSpec | value:_BrowserCallSpec
+   | reflex_base.event | stop_propagation | ATTR stop_propagation | value:EventSpec | value:_BrowserCallSpec
+   | reflex_base.event | stop_propagation | ATTR temporal | value:EventSpec | value:_BrowserCallSpec
+   | reflex_base.event | stop_propagation | ATTR with_args | callable:(args: tuple[tuple[reflex_base.vars.base.Var, reflex_base.vars.base.Var], ...]) -> 'EventSpec' | callable:(args: tuple[tuple[reflex_base.vars.base.Var, reflex_base.vars.base.Var], ...]) -> '_BrowserCallSpec'
+   | reflex_base.event.processor.base_state_processor | BaseStateToken | CLASSREF | reflex.istate.manager.token.BaseStateToken | reflex_base.state.token.BaseStateToken
+   | reflex_base.event.processor.base_state_processor | chain_updates | SIG | (events: 'Any', handler_name: 'str', root_state: 'BaseState | None' = None) -> 'None' | (events: 'Any', handler_name: 'str', root_state: 'BaseState | None' = None, request_id: 'str | None' = None) -> 'None'
+   | reflex_base.event.processor.base_state_processor | ensure_locked | SIG | (state: 'BaseState | StateProxy', root_state: 'BaseState | None') -> 'BaseState | None' | (state: 'BaseState', root_state: 'BaseState | None') -> 'BaseState | None'
+   | reflex_base.event.processor.base_state_processor | process_event | SIG | (handler: 'EventHandler', payload: 'dict', state: 'BaseState | StateProxy', root_state: 'BaseState | None') -> 'Any' | (handler: 'EventHandler', payload: 'dict', state: 'BaseState', root_state: 'BaseState | None', request_id: 'str | None' = None) -> 'Any'
+   | reflex_base.event.processor.blocking | _LIBRARY_PATHS | VAL | ('/home/user/up/e11/lib/python3.12/', '/home/user/up/e11/lib/python3.12/site-packages/', '/usr/lib/python3.12/') | ('/home/user/up/e12/lib/python3.12/', '/usr/lib/python3.12/', '/home/user/up/e12/lib/python3.12/site-packages/')
+   | reflex_base.event.processor.event_processor | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex_base.utils.form | _FALSE_STRINGS | VAL | frozenset({'', 'n', 'false', 'off', 'no', '0'}) | frozenset({'', '0', 'n', 'false', 'no', 'off'})
+   | reflex_base.utils.memo_paths | _WINDOWS_RESERVED_NAMES | VAL | frozenset({'com6', 'com5', 'com8', 'prn', 'com7', 'aux', 'com3', 'lpt6', 'lpt9', 'nul', 'lpt2', 'com9', 'con', 'com2', 'com4', 'com1', 'lpt1', 'lpt7', 'lpt5', 'lpt4', 'lpt3', 'lpt8'}) | frozenset({'com3', 'com1', 'com9', 'lpt2', 'lpt9', 'nul', 'lpt6', 'con', 'lpt5', 'com8', 'com7', 'lpt7', 'lpt3', 'aux', 'lpt1', 'com5', 'com4', 'lpt8', 'lpt4', 'com6', 'com2', 'prn'})
+   | reflex_base.utils.pyi_generator | DEFAULT_TYPING_IMPORTS | VAL | {'Annotated', 'Any', 'Dict', 'Literal', 'Optional', 'Union'} | {'Annotated', 'Optional', 'Union', 'Any', 'Literal', 'Dict'}
+   | reflex_base.utils.serializers | _DEFAULT_SERIALIZER_ORDER | VAL | {10767168: 0, 10755232: 1, 10754112: 2, 305850240: 3, 305845280: 4, 140082333757216: 5, 307893584: 6, 306391568: 7, 309699696: 8, 140082333013280: 9, 309705568: 10} | {10767168: 0, 10755232: 1, 10754112: 2, 883214208: 3, 883209248: 4, 140125377948320: 5, 885099520: 6, 883716864: 7, 888628736: 8, 140125377234208: 9, 886198768: 10}
+   | reflex_base.utils.types | is_typeddict | EXT | typing | typing_extensions
+   | reflex_base.vars.base | _FIELD_MAP_NAMES | VAL | frozenset({'__fields__', '__inherited_fields__', '__own_fields__'}) | frozenset({'__inherited_fields__', '__own_fields__', '__fields__'})
+   | reflex_base.vars.base | _RESERVED_FIELD_ATTRS | VAL | frozenset({'_plain_types', '_var', '_name', '_tracked', '_backend', '_owner', 'annotation'}) | frozenset({'_owner', 'annotation', '_tracked', '_name', '_plain_types', '_var', '_backend', '_default_from_type'})
+   | reflex_base.vars.base | _VAR_FIELDS | VAL | frozenset({'_js_expr', '_var_type', '_var_data'}) | frozenset({'_var_type', '_js_expr', '_var_data'})
+   | reflex_base.vars.base | _global_vars | VAL | {-6638510309309775163: LiteralStringVar(_js_expr='"__clear_selected_files"', _var_type=<class 'str'>, _var_data=None, _var_value='__clear_selected_files')} | {7155259011533519594: LiteralStringVar(_js_expr='"__clear_selected_files"', _var_type=<class 'str'>, _var_data=None, _var_value='__clear_selected_files')}
+   | reflex_base.vars.base | _literal_var_by_type | VAL | {<class 'str'>: <class 'reflex_base.vars.sequence.LiteralStringVar'>, <class 'bool'>: <class 'reflex_base.vars.number.LiteralBooleanVar'>, <class 'reflex_base.components.component.Component'>: <class 'reflex_base.components.component.LiteralComponentVar'>, <class 'NoneType'>: <class 'reflex_base.var | {<class 'str'>: <class 'reflex_base.vars.sequence.LiteralStringVar'>, <class 'bool'>: <class 'reflex_base.vars.number.LiteralBooleanVar'>, <class 'NoneType'>: <class 'reflex_base.vars.base.LiteralNoneVar'>, <class 'reflex_base.components.component.Component'>: <class 'reflex_base.components.componen
+   | reflex_base.vars.base | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex_base.vars.sequence | _global_vars | VAL | {-6638510309309775163: LiteralStringVar(_js_expr='"__clear_selected_files"', _var_type=<class 'str'>, _var_data=None, _var_value='__clear_selected_files')} | {7155259011533519594: LiteralStringVar(_js_expr='"__clear_selected_files"', _var_type=<class 'str'>, _var_data=None, _var_value='__clear_selected_files')}
+   | reflex_components_code.shiki_code_block | SHIKIJS_TRANSFORMER_FNS | VAL | {'transformerRemoveNotationEscape', 'transformerMetaHighlight', 'transformerNotationHighlight', 'transformerRenderWhitespace', 'transformerNotationWordHighlight', 'transformerMetaWordHighlight', 'transformerCompactLineOptions', 'transformerNotationFocus', 'transformerNotationDiff', 'transformerNotat | {'transformerNotationWordHighlight', 'transformerMetaWordHighlight', 'transformerMetaHighlight', 'transformerRenderWhitespace', 'transformerNotationFocus', 'transformerRemoveNotationEscape', 'transformerNotationErrorLevel', 'transformerNotationHighlight', 'transformerNotationDiff', 'transformerCompa
+   | reflex_components_core.base.bare | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex_components_core.core.banner | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex_components_core.core.colors | COLORS | VAL | frozenset({'brown', 'gold', 'sage', 'indigo', 'olive', 'slate', 'violet', 'yellow', 'gray', 'mauve', 'ruby', 'tomato', 'cyan', 'white', 'bronze', 'grass', 'iris', 'sand', 'purple', 'pink', 'black', 'lime', 'plum', 'sky', 'teal', 'jade', 'accent', 'green', 'amber', 'blue', 'mint', 'crimson', 'red', ' | frozenset({'gold', 'slate', 'cyan', 'crimson', 'bronze', 'teal', 'indigo', 'yellow', 'orange', 'sand', 'red', 'blue', 'olive', 'mauve', 'gray', 'sage', 'green', 'plum', 'tomato', 'jade', 'amber', 'black', 'violet', 'sky', 'iris', 'lime', 'white', 'mint', 'grass', 'ruby', 'pink', 'purple', 'brown', '
+   | reflex_components_core.core.sticky | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex_components_core.core.upload | environment | ATTR-REMOVED | REFLEX_ADD_ALL_ROUTES_ENDPOINT | 
+   | reflex_components_core.el.elements.forms | _NATIVE_FORM_CONTROL_TAGS | VAL | frozenset({'input', 'textarea', 'select'}) | frozenset({'textarea', 'select', 'input'})
+   | reflex_components_core.el.elements.forms | _VALUELESS_INPUT_TYPES | VAL | frozenset({'submit', 'image', 'reset', 'button'}) | frozenset({'reset', 'submit', 'button', 'image'})
+   | reflex_components_core.el.elements.forms | _handle_submit_js_template | SIG | (handle_submit_unique_name: 'str', form_data: 'str', field_ref_mapping: 'str', on_submit_event_chain: 'str', reset_on_submit: 'str') -> 'str' | (handle_submit_unique_name: 'str', form_data: 'str', on_submit_event_chain: 'str', reset_on_submit: 'str') -> 'str'
+   | reflex_components_core.el.elements.forms | prevent_default | ATTR prevent_default | value:EventSpec | value:_BrowserCallSpec
+   | reflex_components_core.el.elements.forms | prevent_default | ATTR stop_propagation | value:EventSpec | value:_BrowserCallSpec
+   | reflex_components_core.el.elements.forms | prevent_default | ATTR temporal | value:EventSpec | value:_BrowserCallSpec
+   | reflex_components_core.el.elements.forms | prevent_default | ATTR with_args | callable:(args: tuple[tuple[reflex_base.vars.base.Var, reflex_base.vars.base.Var], ...]) -> 'EventSpec' | callable:(args: tuple[tuple[reflex_base.vars.base.Var, reflex_base.vars.base.Var], ...]) -> '_BrowserCallSpec'
+   | reflex_components_radix.themes.typography.link | _KNOWN_REACT_ROUTER_LINK_PROPS | VAL | frozenset({'discover', 'media', 'target', 'prevent_scroll_reset', 'content_editable', 'slot', 'replace', 'context_menu', 'dir', 'draggable', 'lang', 'enter_key_hint', 'item_prop', 'auto_capitalize', 'spell_check', 'rel', 'referrer_policy', 'input_mode', 'title', 'access_key', 'view_transition', 'hid | frozenset({'reload_document', 'access_key', 'input_mode', 'href_lang', 'auto_capitalize', 'draggable', 'context_menu', 'role', 'spell_check', 'tab_index', 'dir', 'rel', 'href', 'referrer_policy', 'title', 'prevent_scroll_reset', 'download', 'replace', 'to', 'content_editable', 'hidden', 'target', 'd
+== classes removed (by defining module)
+   reflex.istate.delta._DeltaRecord
+   reflex.istate.manager.token.BaseStateToken
+   reflex.istate.manager.token.StateToken
+   reflex.istate.proxy.ImmutableMutableProxy
+   reflex.istate.proxy.MutableProxy
+   reflex.istate.proxy.ReadOnlyStateProxy
+   reflex.istate.proxy.StateProxy
+   reflex.istate.proxy._ProxyDictView
+   reflex.istate.proxy._ProxyItemsView
+   reflex.istate.proxy._ProxyValuesView
+   reflex_base.plugins._screenshot.ScreenshotPlugin
+   reflex_base.utils.exceptions.BaseVarShadowsInheritedVarError
+== class changes
+   reflex.app.App
+       | member-removed | _add_cors | ['staticmethod', "(api: 'Starlette')"]
+       | member | _compile_page | ['function', "(self, route: 'str', save_page: 'bool' = True)"] | ['function', "(self, route: 'str', save_page: 'bool' = True) -> 'Component | None'"]
+       | member | _prepare_page | ['function', "(self, component: 'Component | ComponentCallable | None' = None, route: 'str | None' = None, title: 'str | Var | None' = None, description: 'str | Var | None' = None, image: 'str' = 'favicon.ico', on_load: 'EventType[()] | None' = None, meta: 'Sequence[Mapping[str, Any] | Component]' = [], context: 'dict[str, Any] | None' = None) -> '_PreparedPage'"] | ['function', "(self, component: 'Component | ComponentCallable | None' = None, route: 'str | None' = None, title: 'str | Var | None' = None, description: 'str | Var | None' = None, image: 'str' = '', on_load: 'EventType[()] | None' = None, meta: 'Sequence[Mapping[str, Any] | Component]' = [], context: 'dict[str, Any] | None' = None) -> '_PreparedPage'"]
+       | member-removed | add_all_routes_endpoint | ['function', '(self)']
+       | member | add_page | ['function', "(self, component: 'Component | ComponentCallable | None' = None, route: 'str | None' = None, title: 'str | Var | None' = None, description: 'str | Var | None' = None, image: 'str' = 'favicon.ico', on_load: 'EventType[()] | None' = None, meta: 'Sequence[Mapping[str, Any] | Component]' = [], context: 'dict[str, Any] | None' = None)"] | ['function', "(self, component: 'Component | ComponentCallable | None' = None, route: 'str | None' = None, title: 'str | Var | None' = None, description: 'str | Var | None' = None, image: 'str' = '', on_load: 'EventType[()] | None' = None, meta: 'Sequence[Mapping[str, Any] | Component]' = [], context: 'dict[str, Any] | None' = None)"]
+       | member | modify_state | ['function', "(self, token: 'BaseStateToken | str', background: 'bool' = False, previous_dirty_vars: 'dict[str, set[str]] | None' = None, **context: 'Unpack[StateModificationContext]') -> 'AsyncIterator[BaseState]'"] | ['function', "(self, token: 'BaseStateToken | str', background: 'bool' = False, previous_dirty_vars: 'dict[str, set[str]] | None' = None, *, session_token: 'SessionToken | MISSING_TYPE | None' = <dataclasses._MISSING_TYPE object>, **context: 'Unpack[StateModificationContext]') -> 'AsyncIterator[BaseState]'"]
+       | dcfield-new-required | _session_token_manager | ['SessionTokenManager', '<required>']
+   reflex.app.EventNamespace
+       | member | emit_update | ['function', "(self, update: 'StateUpdate', token: 'str') -> 'None'"] | ['function', "(self, update: 'StateUpdate', token: 'str', suppress_warnings: 'bool' = False) -> 'None'"]
+       | member | link_token_to_sid | ['function', "(self, sid: 'str', token: 'str', *, update_state: 'bool' = True)"] | ['function', "(self, sid: 'str', token: 'str', *, update_state: 'bool' = True) -> 'str | None'"]
+   reflex.compiler.plugins.memoize.MemoizeStatefulPlugin
+       | member | _build_wrapper | ['staticmethod', "(comp: 'Component', page_context: 'PageContext', compile_context: 'Any', in_loop: 'bool' = False) -> 'BaseComponent | None'"] | ['staticmethod', "(comp: 'Component', page_context: 'PageContext', compile_context: 'Any', in_loop: 'bool' = False, reserved: 'frozenset[str]' = frozenset()) -> 'BaseComponent | None'"]
+   reflex.istate.manager.StateManager
+       | member | _coerce_token | ['staticmethod', '(token: Union[reflex.istate.manager.token.StateToken[~TOKEN_TYPE], str]) -> reflex.istate.manager.token.StateToken[~TOKEN_TYPE]'] | ['staticmethod', '(token: Union[reflex_base.state.token.StateToken[~TOKEN_TYPE], str]) -> reflex_base.state.token.StateToken[~TOKEN_TYPE]']
+       | member | get_state | ['function', '(self, token: Union[reflex.istate.manager.token.StateToken[~TOKEN_TYPE], str]) -> ~TOKEN_TYPE'] | ['function', '(self, token: Union[reflex_base.state.token.StateToken[~TOKEN_TYPE], str]) -> ~TOKEN_TYPE']
+       | member | modify_state | ['function', '(self, token: Union[reflex.istate.manager.token.StateToken[~TOKEN_TYPE], str], **context: Unpack[reflex.istate.manager.StateModificationContext]) -> collections.abc.AsyncIterator[~TOKEN_TYPE]'] | ['function', '(self, token: Union[reflex_base.state.token.StateToken[~TOKEN_TYPE], str], **context: Unpack[reflex.istate.manager.StateModificationContext]) -> collections.abc.AsyncIterator[~TOKEN_TYPE]']
+       | member | modify_state_with_links | ['function', '(self, token: Union[reflex.istate.manager.token.StateToken[~TOKEN_TYPE], str], previous_dirty_vars: dict[str, set[str]] | None = None, **context: Unpack[reflex.istate.manager.StateModificationContext]) -> contextlib.AbstractAsyncContextManager[~TOKEN_TYPE]'] | ['function', '(self, token: Union[reflex_base.state.token.StateToken[~TOKEN_TYPE], str], previous_dirty_vars: dict[str, set[str]] | None = None, **context: Unpack[reflex.istate.manager.StateModificationContext]) -> contextlib.AbstractAsyncContextManager[~TOKEN_TYPE]']
+       | member | set_state | ['function', '(self, token: Union[reflex.istate.manager.token.StateToken[~TOKEN_TYPE], str], state: ~TOKEN_TYPE, **context: Unpack[reflex.istate.manager.StateModificationContext])'] | ['function', '(self, token: Union[reflex_base.state.token.StateToken[~TOKEN_TYPE], str], state: ~TOKEN_TYPE, **context: Unpack[reflex.istate.manager.StateModificationContext])']
+   reflex.istate.manager._ModifyStateWithLinks
+       | init | (manager: reflex.istate.manager.StateManager, token: Union[reflex.istate.manager.token.StateToken[~TOKEN_TYPE], str], previous_dirty_vars: dict[str, set[str]] | None, context: reflex.istate.manager.StateModificationContext) | (manager: reflex.istate.manager.StateManager, token: Union[reflex_base.state.token.StateToken[~TOKEN_TYPE], str], previous_dirty_vars: dict[str, set[str]] | None, context: reflex.istate.manager.StateModificationContext)
+   reflex.istate.manager.disk.QueueItem
+       | init | (token: reflex.istate.manager.token.StateToken[~TOKEN_TYPE], state: ~TOKEN_TYPE, timestamp: float) -> None | (token: reflex_base.state.token.StateToken[~TOKEN_TYPE], state: ~TOKEN_TYPE, timestamp: float) -> None
+       | dcfield | token | ['reflex.istate.manager.token.StateToken[~TOKEN_TYPE]', '<required>'] | ['reflex_base.state.token.StateToken[~TOKEN_TYPE]', '<required>']
+   reflex.istate.manager.disk.StateManagerDisk
+       | member | _coerce_token | ['staticmethod', '(token: Union[reflex.istate.manager.token.StateToken[~TOKEN_TYPE], str]) -> reflex.istate.manager.token.StateToken[~TOKEN_TYPE]'] | ['staticmethod', '(token: Union[reflex_base.state.token.StateToken[~TOKEN_TYPE], str]) -> reflex_base.state.token.StateToken[~TOKEN_TYPE]']
+       | member | _is_locked | ['function', '(self, token: reflex.istate.manager.token.StateToken) -> bool'] | ['function', '(self, token: reflex_base.state.token.StateToken) -> bool']
+       | member | _purge_expired_states | ['function', '(self)'] | ['function', '(self) -> tuple[int, float]']
+       | member | _purge_token | ['function', '(self, token: reflex.istate.manager.token.StateToken)'] | ['function', '(self, token: reflex_base.state.token.StateToken)']
+       | member | get_state | ['function', '(self, token: reflex.istate.manager.token.StateToken[~TOKEN_TYPE]) -> ~TOKEN_TYPE'] | ['function', '(self, token: reflex_base.state.token.StateToken[~TOKEN_TYPE]) -> ~TOKEN_TYPE']
+       | member | load_state | ['function', '(self, token: reflex.istate.manager.token.StateToken[~TOKEN_TYPE]) -> Optional[~TOKEN_TYPE]'] | ['function', '(self, token: reflex_base.state.token.StateToken[~TOKEN_TYPE]) -> Optional[~TOKEN_TYPE]']
+       | member | modify_state | ['function', '(self, token: reflex.istate.manager.token.StateToken[~TOKEN_TYPE], **context: Unpack[reflex.istate.manager.StateModificationContext]) -> collections.abc.AsyncIterator[~TOKEN_TYPE]'] | ['function', '(self, token: reflex_base.state.token.StateToken[~TOKEN_TYPE], **context: Unpack[reflex.istate.manager.StateModificationContext]) -> collections.abc.AsyncIterator[~TOKEN_TYPE]']
+       | member | modify_state_with_links | ['function', '(self, token: Union[reflex.istate.manager.token.StateToken[~TOKEN_TYPE], str], previous_dirty_vars: dict[str, set[str]] | None = None, **context: Unpack[reflex.istate.manager.StateModificationContext]) -> contextlib.AbstractAsyncContextManager[~TOKEN_TYPE]'] | ['function', '(self, token: Union[reflex_base.state.token.StateToken[~TOKEN_TYPE], str], previous_dirty_vars: dict[str, set[str]] | None = None, **context: Unpack[reflex.istate.manager.StateModificationContext]) -> contextlib.AbstractAsyncContextManager[~TOKEN_TYPE]']
+       | member | populate_substates | ['function', '(self, token: reflex.istate.manager.token.BaseStateToken, state: reflex.state.BaseState, root_state: reflex.state.BaseState)'] | ['function', '(self, token: reflex_base.state.token.BaseStateToken, state: reflex.state.BaseState, root_state: reflex.state.BaseState)']
+       | member | set_state | ['function', '(self, token: reflex.istate.manager.token.StateToken[~TOKEN_TYPE], state: ~TOKEN_TYPE, **context: Unpack[reflex.istate.manager.StateModificationContext])'] | ['function', '(self, token: reflex_base.state.token.StateToken[~TOKEN_TYPE], state: ~TOKEN_TYPE, **context: Unpack[reflex.istate.manager.StateModificationContext])']
+       | member | set_state_for_substate | ['function', '(self, token: reflex.istate.manager.token.StateToken[~TOKEN_TYPE], substate: ~TOKEN_TYPE)'] | ['function', '(self, token: reflex_base.state.token.StateToken[~TOKEN_TYPE], substate: ~TOKEN_TYPE)']
+       | member | token_path | ['function', '(self, token: reflex.istate.manager.token.StateToken) -> pathlib.Path'] | ['function', '(self, token: reflex_base.state.token.StateToken) -> pathlib.Path']
+       | dcfield | _token_last_touched | ['dict[str, tuple[float, reflex.istate.manager.token.StateToken]]', '<factory>'] | ['dict[str, tuple[float, reflex_base.state.token.StateToken]]', '<factory>']
+       | dcfield | _write_queue | ['dict[reflex.istate.manager.token.StateToken, reflex.istate.manager.disk.QueueItem]', '<factory>'] | ['dict[reflex_base.state.token.StateToken, reflex.istate.manager.disk.QueueItem]', '<factory>']
+   reflex.istate.manager.memory.StateManagerMemory
+       | member | _coerce_token | ['staticmethod', '(token: Union[reflex.istate.manager.token.StateToken[~TOKEN_TYPE], str]) -> reflex.istate.manager.token.StateToken[~TOKEN_TYPE]'] | ['staticmethod', '(token: Union[reflex_base.state.token.StateToken[~TOKEN_TYPE], str]) -> reflex_base.state.token.StateToken[~TOKEN_TYPE]']
+       | member | _get_or_create_state | ['function', '(self, token: reflex.istate.manager.token.StateToken[~TOKEN_TYPE]) -> ~TOKEN_TYPE'] | ['function', '(self, token: reflex_base.state.token.StateToken[~TOKEN_TYPE]) -> ~TOKEN_TYPE']
+       | member | _get_state_lock | ['function', '(self, token: reflex.istate.manager.token.StateToken) -> asyncio.locks.Lock'] | ['function', '(self, token: reflex_base.state.token.StateToken) -> asyncio.locks.Lock']
+       | member | _purge_token | ['function', '(self, token: reflex.istate.manager.token.StateToken)'] | ['function', '(self, token: reflex_base.state.token.StateToken)']
+       | member | _track_token | ['function', '(self, token: reflex.istate.manager.token.StateToken)'] | ['function', '(self, token: reflex_base.state.token.StateToken)']
+       | member | get_state | ['function', '(self, token: reflex.istate.manager.token.StateToken[~TOKEN_TYPE]) -> ~TOKEN_TYPE'] | ['function', '(self, token: reflex_base.state.token.StateToken[~TOKEN_TYPE]) -> ~TOKEN_TYPE']
+       | member | modify_state | ['function', '(self, token: reflex.istate.manager.token.StateToken[~TOKEN_TYPE], **context: Unpack[reflex.istate.manager.StateModificationContext]) -> contextlib.AbstractAsyncContextManager[~TOKEN_TYPE]'] | ['function', '(self, token: reflex_base.state.token.StateToken[~TOKEN_TYPE], **context: Unpack[reflex.istate.manager.StateModificationContext]) -> contextlib.AbstractAsyncContextManager[~TOKEN_TYPE]']
+       | member | modify_state_with_links | ['function', '(self, token: Union[reflex.istate.manager.token.StateToken[~TOKEN_TYPE], str], previous_dirty_vars: dict[str, set[str]] | None = None, **context: Unpack[reflex.istate.manager.StateModificationContext]) -> contextlib.AbstractAsyncContextManager[~TOKEN_TYPE]'] | ['function', '(self, token: Union[reflex_base.state.token.StateToken[~TOKEN_TYPE], str], previous_dirty_vars: dict[str, set[str]] | None = None, **context: Unpack[reflex.istate.manager.StateModificationContext]) -> contextlib.AbstractAsyncContextManager[~TOKEN_TYPE]']
+       | member | set_state | ['function', '(self, token: reflex.istate.manager.token.StateToken[~TOKEN_TYPE], state: ~TOKEN_TYPE, **context: Unpack[reflex.istate.manager.StateModificationContext])'] | ['function', '(self, token: reflex_base.state.token.StateToken[~TOKEN_TYPE], state: ~TOKEN_TYPE, **context: Unpack[reflex.istate.manager.StateModificationContext])']
+       | dcfield | _token_expires_at | ['dict[str, tuple[float, reflex.istate.manager.token.StateToken]]', '<factory>'] | ['dict[str, tuple[float, reflex_base.state.token.StateToken]]', '<factory>']
+   reflex.istate.manager.memory._ModifyState
+       | init | (manager: reflex.istate.manager.memory.StateManagerMemory, token: reflex.istate.manager.token.StateToken[~TOKEN_TYPE]) | (manager: reflex.istate.manager.memory.StateManagerMemory, token: reflex_base.state.token.StateToken[~TOKEN_TYPE])
+   reflex.istate.manager.redis.StateManagerRedis
+       | member | _coerce_token | ['staticmethod', '(token: Union[reflex.istate.manager.token.StateToken[~TOKEN_TYPE], str]) -> reflex.istate.manager.token.StateToken[~TOKEN_TYPE]'] | ['staticmethod', '(token: Union[reflex_base.state.token.StateToken[~TOKEN_TYPE], str]) -> reflex_base.state.token.StateToken[~TOKEN_TYPE]']
+       | member | _collect_state_writes | ['function', '(self, token: reflex.istate.manager.token.BaseStateToken, base_state: reflex.state.BaseState) -> list[tuple[str, bytes]]'] | ['function', '(self, token: reflex_base.state.token.BaseStateToken, base_state: reflex.state.BaseState) -> list[tuple[str, bytes]]']
+       | member | _create_lease_break_task | ['function', '(self, token: reflex.istate.manager.token.StateToken[~TOKEN_TYPE], lock_id: bytes, cleanup_ctx: contextlib.AsyncExitStack, **context: Unpack[reflex.istate.manager.StateModificationContext]) -> _asyncio.Task | None'] | ['function', '(self, token: reflex_base.state.token.StateToken[~TOKEN_TYPE], lock_id: bytes, cleanup_ctx: contextlib.AsyncExitStack, **context: Unpack[reflex.istate.manager.StateModificationContext]) -> _asyncio.Task | None']
+       | member | _drop_stale_cached_vars | ['function', '(self, token: reflex.istate.manager.token.BaseStateToken, state: reflex.state.BaseState) -> None'] | ['function', '(self, token: reflex_base.state.token.BaseStateToken, state: reflex.state.BaseState) -> None']
+       | member | _get_state_cached | ['function', '(self, token: reflex.istate.manager.token.StateToken[~TOKEN_TYPE]) -> collections.abc.AsyncIterator[typing.Optional[~TOKEN_TYPE]]'] | ['function', '(self, token: reflex_base.state.token.StateToken[~TOKEN_TYPE]) -> collections.abc.AsyncIterator[typing.Optional[~TOKEN_TYPE]]']
+       | member | _lock | ['function', '(self, token: reflex.istate.manager.token.StateToken[typing.Any], event_name: str | None = None) -> collections.abc.AsyncIterator[bytes]'] | ['function', '(self, token: reflex_base.state.token.StateToken[typing.Any], event_name: str | None = None) -> collections.abc.AsyncIterator[bytes]']
+       | member | _lock_key | ['staticmethod', '(token: reflex.istate.manager.token.StateToken[typing.Any]) -> bytes'] | ['staticmethod', '(token: reflex_base.state.token.StateToken[typing.Any]) -> bytes']
+       | member | _modify_state_with_lock | ['function', '(self, token: reflex.istate.manager.token.StateToken[~TOKEN_TYPE], lock_id: bytes, **context: Unpack[reflex.istate.manager.StateModificationContext]) -> collections.abc.AsyncIterator[~TOKEN_TYPE]'] | ['function', '(self, token: reflex_base.state.token.StateToken[~TOKEN_TYPE], lock_id: bytes, **context: Unpack[reflex.istate.manager.StateModificationContext]) -> collections.abc.AsyncIterator[~TOKEN_TYPE]']
+       | member | _try_modify_state | ['function', '(self, token: reflex.istate.manager.token.StateToken[~TOKEN_TYPE], **context: Unpack[reflex.istate.manager.StateModificationContext]) -> collections.abc.AsyncIterator[typing.Optional[~TOKEN_TYPE]]'] | ['function', '(self, token: reflex_base.state.token.StateToken[~TOKEN_TYPE], **context: Unpack[reflex.istate.manager.StateModificationContext]) -> collections.abc.AsyncIterator[typing.Optional[~TOKEN_TYPE]]']
+       | member | get_state | ['function', '(self, token: reflex.istate.manager.token.StateToken[~TOKEN_TYPE], top_level: bool = True, for_state_instance: reflex.state.BaseState | None = None) -> ~TOKEN_TYPE'] | ['function', '(self, token: reflex_base.state.token.StateToken[~TOKEN_TYPE], top_level: bool = True, for_state_instance: reflex.state.BaseState | None = None) -> ~TOKEN_TYPE']
+       | member | modify_state | ['function', '(self, token: reflex.istate.manager.token.StateToken[~TOKEN_TYPE], **context: Unpack[reflex.istate.manager.StateModificationContext]) -> collections.abc.AsyncIterator[~TOKEN_TYPE]'] | ['function', '(self, token: reflex_base.state.token.StateToken[~TOKEN_TYPE], **context: Unpack[reflex.istate.manager.StateModificationContext]) -> collections.abc.AsyncIterator[~TOKEN_TYPE]']
+       | member | modify_state_with_links | ['function', '(self, token: Union[reflex.istate.manager.token.StateToken[~TOKEN_TYPE], str], previous_dirty_vars: dict[str, set[str]] | None = None, **context: Unpack[reflex.istate.manager.StateModificationContext]) -> contextlib.AbstractAsyncContextManager[~TOKEN_TYPE]'] | ['function', '(self, token: Union[reflex_base.state.token.StateToken[~TOKEN_TYPE], str], previous_dirty_vars: dict[str, set[str]] | None = None, **context: Unpack[reflex.istate.manager.StateModificationContext]) -> contextlib.AbstractAsyncContextManager[~TOKEN_TYPE]']
+       | member | set_state | ['function', '(self, token: reflex.istate.manager.token.StateToken[~TOKEN_TYPE], state: ~TOKEN_TYPE, *, lock_id: bytes | None = None, **context: Unpack[reflex.istate.manager.StateModificationContext])'] | ['function', '(self, token: reflex_base.state.token.StateToken[~TOKEN_TYPE], state: ~TOKEN_TYPE, *, lock_id: bytes | None = None, **context: Unpack[reflex.istate.manager.StateModificationContext])']
+       | dcfield | _cached_states_locks | ['dict[str, asyncio.locks.Lock]', '<factory>'] | ['dict[str, reflex.istate.manager.redis._CachedStateLock]', '<factory>']
+   reflex.istate.manager.redis._Lease
+       | init | (manager: reflex.istate.manager.redis.StateManagerRedis, token: reflex.istate.manager.token.StateToken[typing.Any], lock_id: bytes, redis_lock_key: bytes, lease_ctx: contextlib.AsyncExitStack, context: reflex.istate.manager.StateModificationContext, started: bool = False, broken_at: float | None = None, reported_error: BaseException | None = None) -> None | (manager: reflex.istate.manager.redis.StateManagerRedis, token: reflex_base.state.token.StateToken[typing.Any], lock_id: bytes, redis_lock_key: bytes, lease_ctx: contextlib.AsyncExitStack, context: reflex.istate.manager.StateModificationContext, started: bool = False, broken_at: float | None = None, reported_error: BaseException | None = None) -> None
+       | dcfield | token | ['reflex.istate.manager.token.StateToken[typing.Any]', '<required>'] | ['reflex_base.state.token.StateToken[typing.Any]', '<required>']
+   reflex.istate.shared.SharedState
+       | member | _bind_mixin_members | ['classmethod', "(cls) -> 'None'"] | ['classmethod', "(cls, explicit: 'bool') -> 'set[str]'"]
+       | member | _deserialize | ['classmethod', "(cls, data: 'bytes | None' = None, fp: 'BinaryIO | None' = None) -> 'BaseState'"] | ['classmethod', "(cls, data: 'bytes | None' = None, fp: 'BinaryIO | None' = None) -> 'Self'"]
+       | member | _get_state_from_cache | ['function', "(self, state_cls: 'type[T_STATE]') -> 'T_STATE'"] | ['function', "(self, state_cls: 'type[T_STATE]', root_state: 'BaseState | None' = None) -> 'T_STATE'"]
+   reflex.istate.shared.SharedStateBaseInternal
+       | member | _bind_mixin_members | ['classmethod', "(cls) -> 'None'"] | ['classmethod', "(cls, explicit: 'bool') -> 'set[str]'"]
+       | member | _deserialize | ['classmethod', "(cls, data: 'bytes | None' = None, fp: 'BinaryIO | None' = None) -> 'BaseState'"] | ['classmethod', "(cls, data: 'bytes | None' = None, fp: 'BinaryIO | None' = None) -> 'Self'"]
+       | member | _get_state_from_cache | ['function', "(self, state_cls: 'type[T_STATE]') -> 'T_STATE'"] | ['function', "(self, state_cls: 'type[T_STATE]', root_state: 'BaseState | None' = None) -> 'T_STATE'"]
+   reflex.state.BaseState
+       | member | _bind_mixin_members | ['classmethod', "(cls) -> 'None'"] | ['classmethod', "(cls, explicit: 'bool') -> 'set[str]'"]
+       | member | _deserialize | ['classmethod', "(cls, data: 'bytes | None' = None, fp: 'BinaryIO | None' = None) -> 'BaseState'"] | ['classmethod', "(cls, data: 'bytes | None' = None, fp: 'BinaryIO | None' = None) -> 'Self'"]
+       | member | _get_state_from_cache | ['function', "(self, state_cls: 'type[T_STATE]') -> 'T_STATE'"] | ['function', "(self, state_cls: 'type[T_STATE]', root_state: 'BaseState | None' = None) -> 'T_STATE'"]
+   reflex.state.ComponentState
+       | member | _bind_mixin_members | ['classmethod', "(cls) -> 'None'"] | ['classmethod', "(cls, explicit: 'bool') -> 'set[str]'"]
+       | member | _deserialize | ['classmethod', "(cls, data: 'bytes | None' = None, fp: 'BinaryIO | None' = None) -> 'BaseState'"] | ['classmethod', "(cls, data: 'bytes | None' = None, fp: 'BinaryIO | None' = None) -> 'Self'"]
+       | member | _frontend_var_names | ['frozenset', "frozenset({'rx_router_url', 'is_hydrated', 'rx_router_session', 'rx_router_headers', 'rx_router_page', 'rx_router_route_id'})"] | ['frozenset', "frozenset({'rx_router_session', 'rx_router_url', 'is_hydrated', 'rx_router_route_id', 'rx_router_page', 'rx_router_headers'})"]
+       | member | _get_state_from_cache | ['function', "(self, state_cls: 'type[T_STATE]') -> 'T_STATE'"] | ['function', "(self, state_cls: 'type[T_STATE]', root_state: 'BaseState | None' = None) -> 'T_STATE'"]
+   reflex.state.FrontendEventExceptionState
+       | member | _bind_mixin_members | ['classmethod', "(cls) -> 'None'"] | ['classmethod', "(cls, explicit: 'bool') -> 'set[str]'"]
+       | member | _deserialize | ['classmethod', "(cls, data: 'bytes | None' = None, fp: 'BinaryIO | None' = None) -> 'BaseState'"] | ['classmethod', "(cls, data: 'bytes | None' = None, fp: 'BinaryIO | None' = None) -> 'Self'"]
+       | member | _get_state_from_cache | ['function', "(self, state_cls: 'type[T_STATE]') -> 'T_STATE'"] | ['function', "(self, state_cls: 'type[T_STATE]', root_state: 'BaseState | None' = None) -> 'T_STATE'"]
+   reflex.state.OnLoadInternalState
+       | member | _bind_mixin_members | ['classmethod', "(cls) -> 'None'"] | ['classmethod', "(cls, explicit: 'bool') -> 'set[str]'"]
+       | member | _deserialize | ['classmethod', "(cls, data: 'bytes | None' = None, fp: 'BinaryIO | None' = None) -> 'BaseState'"] | ['classmethod', "(cls, data: 'bytes | None' = None, fp: 'BinaryIO | None' = None) -> 'Self'"]
+       | member | _get_state_from_cache | ['function', "(self, state_cls: 'type[T_STATE]') -> 'T_STATE'"] | ['function', "(self, state_cls: 'type[T_STATE]', root_state: 'BaseState | None' = None) -> 'T_STATE'"]
+   reflex.state.State
+       | member | _bind_mixin_members | ['classmethod', "(cls) -> 'None'"] | ['classmethod', "(cls, explicit: 'bool') -> 'set[str]'"]
+       | member | _deserialize | ['classmethod', "(cls, data: 'bytes | None' = None, fp: 'BinaryIO | None' = None) -> 'BaseState'"] | ['classmethod', "(cls, data: 'bytes | None' = None, fp: 'BinaryIO | None' = None) -> 'Self'"]
+       | member | _frontend_var_names | ['frozenset', "frozenset({'rx_router_url', 'is_hydrated', 'rx_router_session', 'rx_router_headers', 'rx_router_page', 'rx_router_route_id'})"] | ['frozenset', "frozenset({'rx_router_session', 'rx_router_url', 'is_hydrated', 'rx_router_route_id', 'rx_router_page', 'rx_router_headers'})"]
+       | member | _get_state_from_cache | ['function', "(self, state_cls: 'type[T_STATE]') -> 'T_STATE'"] | ['function', "(self, state_cls: 'type[T_STATE]', root_state: 'BaseState | None' = None) -> 'T_STATE'"]
+   reflex.state.StateUpdate
+       | init | (delta: 'DeltaMapping' = <factory>, events: 'list[Event]' = <factory>, final: 'bool | None' = None) -> None | (delta: 'DeltaMapping' = <factory>, events: 'list[Event]' = <factory>, final: 'bool | None' = None, results: 'Sequence[Mapping[str, Any]]' = <factory>) -> None
+   reflex.state.UpdateVarsInternalState
+       | member | _bind_mixin_members | ['classmethod', "(cls) -> 'None'"] | ['classmethod', "(cls, explicit: 'bool') -> 'set[str]'"]
+       | member | _deserialize | ['classmethod', "(cls, data: 'bytes | None' = None, fp: 'BinaryIO | None' = None) -> 'BaseState'"] | ['classmethod', "(cls, data: 'bytes | None' = None, fp: 'BinaryIO | None' = None) -> 'Self'"]
+       | member | _get_state_from_cache | ['function', "(self, state_cls: 'type[T_STATE]') -> 'T_STATE'"] | ['function', "(self, state_cls: 'type[T_STATE]', root_state: 'BaseState | None' = None) -> 'T_STATE'"]
+   reflex.testing.AppHarnessProd
+       | member | _start_backend | ['function', '(self)'] | ['function', "(self, port: 'int' = 0)"]
+   reflex.utils.token_manager.LocalTokenManager
+       | member | link_token_to_sid | ['function', "(self, token: 'str', sid: 'str') -> 'str | None'"] | ['function', "(self, token: 'str', sid: 'str', *, token_factory: 'Callable[[], str]' = <function _get_new_token>) -> 'str | None'"]
+   reflex.utils.token_manager.RedisTokenManager
+       | member | link_token_to_sid | ['function', "(self, token: 'str', sid: 'str') -> 'str | None'"] | ['function', "(self, token: 'str', sid: 'str', *, token_factory: 'Callable[[], str]' = <function _get_new_token>) -> 'str | None'"]
+   reflex.utils.token_manager.TokenManager
+       | member | link_token_to_sid | ['function', "(self, token: 'str', sid: 'str') -> 'str | None'"] | ['function', "(self, token: 'str', sid: 'str', *, token_factory: 'Callable[[], str]' = <function _get_new_token>) -> 'str | None'"]
+   reflex_base.components.memo.MemoComponentDefinition
+       | init | (fn: 'Callable[..., Any]', python_name: 'str', params: 'tuple[MemoParam, ...]', export_name: 'str', _component: '_LazyBody[Component]', _runtime_inferred_params: 'frozenset[str]' = <factory>, passthrough_hole_child: 'Component | None' = None, forward_root_props: 'bool' = False, root_ref_prop: 'str | None' = None, wrapper: 'Var | None' = FunctionStringVar(_js_expr='memo', _var_type=reflex_base.vars.function.ReflexCallable[typing.Any, typing.Any], _var_data=VarData(field_dependencies={}, imports=(('react', (ImportVar(tag='memo', is_default=False, alias=None, install=True, render=True, package_path='/'),)),), hooks=(), deps=(), components=(), app_wraps=())), is_instance_boundary: 'bool' = False, auto_memo_wrapper: 'bool' = False, display_name: 'str | None' = None, _rest_target_fields: 'set[str]' = <factory>, *, source_module: 'str | None' = None) -> None | (fn: 'Callable[..., Any]', python_name: 'str', params: 'tuple[MemoParam, ...]', export_name: 'str', _component: '_LazyBody[Component]', _runtime_inferred_params: 'frozenset[str]' = <factory>, passthrough_hole_child: 'Component | None' = None, forward_root_props: 'bool' = False, root_ref_prop: 'str | None' = None, wrapper: 'Var | None' = FunctionStringVar(_js_expr='memo', _var_type=reflex_base.vars.function.ReflexCallable[typing.Any, typing.Any], _var_data=VarData(field_dependencies={}, imports=(('react', (ImportVar(tag='memo', is_default=False, alias=None, install=True, render=True, package_path='/'),)),), hooks=(), deps=(), components=(), app_wraps=())), is_instance_boundary: 'bool' = False, scoped_client_state_names: 'tuple[str, ...]' = (), auto_memo_wrapper: 'bool' = False, display_name: 'str | None' = None, _rest_target_fields: 'set[str]' = <factory>, *, source_module: 'str | None' = None) -> None
+   reflex_base.components.props.NoExtrasAllowedProps
+       | member | _convert_to_camel_case | ['function', "(self, value: 'Any', exclude_none: 'bool' = True, include: 'set[str] | None' = None, exclude: 'set[str] | None' = None) -> 'Any'"] | ['function', "(self, value: 'Any', exclude_none: 'bool' = True) -> 'Any'"]
+   reflex_base.components.props.PropsBase
+       | member | _convert_to_camel_case | ['function', "(self, value: 'Any', exclude_none: 'bool' = True, include: 'set[str] | None' = None, exclude: 'set[str] | None' = None) -> 'Any'"] | ['function', "(self, value: 'Any', exclude_none: 'bool' = True) -> 'Any'"]
+   reflex_base.config.BaseConfig
+       | init | (*, app_name: str, app_module_import: str | None = None, loglevel: reflex_base.constants.base.LogLevel = <LogLevel.DEFAULT: 'default'>, frontend_port: int | None = None, frontend_path: str = '', backend_port: int | None = None, backend_path: str = '', api_url: str = 'http://localhost:8000', deploy_url: str | None = None, backend_host: str = '0.0.0.0', trusted_proxy_hops: int = 0, db_url: str | None = None, async_db_url: str | None = None, redis_url: str | None = None, telemetry_enabled: bool = True, bun_path: Annotated[pathlib.Path, <class 'reflex_base.environment.PathExistsFlag'>] = PosixPath('/root/.local/share/reflex/bun/bin/bun'), frozen_lockfile: bool = True, static_page_generation_timeout: int = 60, cors_allowed_origins: Annotated[collections.abc.Sequence[str], SequenceOptions(delimiter=',', strip=False)] = ('*',), vite_allowed_hosts: bool | list[str] = False, react_strict_mode: bool = True, react_compiler: bool = False, auto_memoize: bool = True, frontend_compression_formats: Annotated[list[str], SequenceOptions(delimiter=',', strip=True)] = <factory>, frontend_packages: list[str] = <factory>, frontend_lazy_bundled_libraries: bool = False, state_manager_mode: reflex_base.constants.state.StateManagerMode = <StateManagerMode.DISK: 'disk'>, redis_lock_expiration: int = 10000, redis_lock_warning_threshold: int = 1000, redis_token_expiration: int = 3600, env_file: str | None = None, state_auto_setters: bool = False, default_color_mode: Literal['system', 'light', 'dark'] = 'system', show_built_with_reflex: bool | None = None, is_reflex_cloud: bool = False, extra_overlay_function: str | None = None, hydrate_fallback: str | None = None, plugins: list[reflex_base.plugins.base.Plugin] = <factory>, disable_plugins: list[type[reflex_base.plugins.base.Plugin]] = <factory>, transport: Literal['websocket', 'polling'] = 'websocket', event_loop_blocking_threshold: float = 0.2, _skip_plugins_checks: bool = False) -> None | (*, app_name: str, app_module_import: str | None = None, loglevel: reflex_base.constants.base.LogLevel = <LogLevel.DEFAULT: 'default'>, frontend_port: int | None = None, frontend_path: str = '', backend_port: int | None = None, backend_path: str = '', api_url: str = 'http://localhost:8000', deploy_url: str | None = None, backend_host: str = '0.0.0.0', trusted_proxy_hops: int = 0, db_url: str | None = None, async_db_url: str | None = None, redis_url: str | None = None, telemetry_enabled: bool = True, bun_path: Annotated[pathlib.Path, <class 'reflex_base.environment.PathExistsFlag'>] = PosixPath('/root/.local/share/reflex/bun/bin/bun'), frozen_lockfile: bool = True, static_page_generation_timeout: int = 60, cors_allowed_origins: Annotated[collections.abc.Sequence[str], SequenceOptions(delimiter=',', strip=False)] = ('*',), vite_allowed_hosts: bool | list[str] = False, react_strict_mode: bool = True, react_compiler: bool = False, auto_memoize: bool = True, frontend_compression_formats: Annotated[list[str], SequenceOptions(delimiter=',', strip=True)] = <factory>, frontend_packages: list[str] = <factory>, frontend_lazy_bundled_libraries: bool = False, state_manager_mode: reflex_base.constants.state.StateManagerMode = <StateManagerMode.DISK: 'disk'>, redis_lock_expiration: int = 10000, redis_lock_warning_threshold: int = 1000, redis_token_expiration: int = 3600, session_token_ttl: int = 604800, session_token_refresh_interval: int | None = None, session_token_max_age: int = 604800, env_file: str | None = None, state_auto_setters: bool = False, state_explicit_event_handlers: bool = False, default_color_mode: Literal['system', 'light', 'dark'] = 'system', show_built_with_reflex: bool | None = None, is_reflex_cloud: bool = False, extra_overlay_function: str | None = None, hydrate_fallback: str | None = None, plugins: list[reflex_base.plugins.base.Plugin] = <factory>, disable_plugins: list[type[reflex_base.plugins.base.Plugin]] = <factory>, transport: Literal['websocket', 'polling'] = 'websocket', event_loop_blocking_threshold: float = 0.2, browser_call_timeout: float | None = 30.0, browser_call_grace_period: float = 5.0, _skip_plugins_checks: bool = False) -> None
+   reflex_base.constants.base.Reflex
+       | member | VERSION | ['str', "'0.11.0'"] | ['str', "'0.12.0a4'"]
+   reflex_base.constants.event.Endpoint
+       | member-removed | ALL_ROUTES | ['Endpoint', "<Endpoint.ALL_ROUTES: '_all_routes'>"]
+       | enum | {'ALL_ROUTES': "'_all_routes'", 'AUTH_CODESPACE': "'auth-codespace'", 'EVENT': "'_event'", 'HEALTH': "'_health'", 'PING': "'ping'", 'UPLOAD': "'_upload'"} | {'AUTH_CODESPACE': "'auth-codespace'", 'EVENT': "'_event'", 'HEALTH': "'_health'", 'PING': "'ping'", 'UPLOAD': "'_upload'"}
+   reflex_base.constants.installer.PackageJson
+       | member | _react_router_version | ['str', "'8.4.0'"] | ['str', "'8.5.3'"]
+   reflex_base.constants.route.DefaultPage
+       | member | IMAGE | ['str', "'favicon.ico'"] | ['str', "''"]
+   reflex_base.constants.route.Page404
+       | member-removed | IMAGE | ['str', "'favicon.ico'"]
+   reflex_base.environment.EnvironmentVariables
+       | member-removed | REFLEX_ADD_ALL_ROUTES_ENDPOINT | ['env_var', None]
+   reflex_base.event.EventNamespace
+       | member | blur_focus | ['staticmethod', '(ref: str) -> reflex_base.event.EventSpec'] | ['staticmethod', '(ref: Union[str, reflex_base.vars.base.Var[str]]) -> reflex_base.event.EventSpec']
+       | member | call_function | ['staticmethod', "(javascript_code: str | reflex_base.vars.base.Var, callback: 'EventType[Any] | None' = None) -> reflex_base.event.EventSpec"] | ['staticmethod', "(javascript_code: str | reflex_base.vars.base.Var, callback: 'EventType[Any] | None' = None, *, timeout: float | reflex_base.utils.types.Unset | None = Unset) -> reflex_base.event.EventSpec"]
+       | member | call_script | ['staticmethod', "(javascript_code: Union[str, reflex_base.vars.base.Var[str]], callback: 'EventType[Any] | None' = None) -> reflex_base.event.EventSpec"] | ['staticmethod', "(javascript_code: Union[str, reflex_base.vars.base.Var[str]], callback: 'EventType[Any] | None' = None, *, timeout: float | reflex_base.utils.types.Unset | None = Unset) -> reflex_base.event.EventSpec"]
+       | member | prevent_default | ['EventSpec', None] | ['_BrowserCallSpec', None]
+       | member | run_script | ['staticmethod', "(javascript_code: str | reflex_base.vars.base.Var, callback: 'EventType[Any] | None' = None) -> reflex_base.event.EventSpec"] | ['staticmethod', "(javascript_code: str | reflex_base.vars.base.Var, callback: 'EventType[Any] | None' = None, *, timeout: float | reflex_base.utils.types.Unset | None = Unset) -> reflex_base.event.EventSpec"]
+       | member | set_focus | ['staticmethod', '(ref: str) -> reflex_base.event.EventSpec'] | ['staticmethod', '(ref: Union[str, reflex_base.vars.base.Var[str]]) -> reflex_base.event.EventSpec']
+       | member | set_value | ['staticmethod', '(ref: str, value: Any) -> reflex_base.event.EventSpec'] | ['staticmethod', '(ref: Union[str, reflex_base.vars.base.Var[str]], value: Any) -> reflex_base.event.EventSpec']
+       | member | stop_propagation | ['EventSpec', None] | ['_BrowserCallSpec', None]
+   reflex_base.event.context.EventContext
+       | init | (*, token: 'str', state_manager: 'StateManager', enqueue_impl: 'EnqueueProtocol', txid: 'str' = <factory>, parent_txid: 'str | None' = None, emit_delta_impl: 'EmitDeltaProtocol | None' = None, emit_event_impl: 'EmitEventProtocol | None' = None, middleware: 'MiddlewareMixin | None' = None, otel_context: 'Context | None' = None, router_data: 'dict[str, Any]' = <factory>) -> None | (*, token: 'str', session_token: 'SessionToken | None' = None, state_manager: 'StateManager', enqueue_impl: 'EnqueueProtocol', txid: 'str' = <factory>, parent_txid: 'str | None' = None, emit_delta_impl: 'EmitDeltaProtocol | None' = None, emit_event_impl: 'EmitEventProtocol | None' = None, emit_result_impl: 'EmitResultProtocol | None' = None, request_id: 'str | None' = None, call_frontend_impl: 'CallFrontendProtocol | None' = None, middleware: 'MiddlewareMixin | None' = None, otel_context: 'Context | None' = None, router_data: 'dict[str, Any]' = <factory>) -> None
+       | member | fork | ['function', "(self, token: 'str | None' = None, router_data: 'dict[str, Any] | None' = None) -> 'EventContext'"] | ['function', "(self, token: 'str | None' = None, router_data: 'dict[str, Any] | None' = None, *, request_id: 'str | None' = None, session_token: 'SessionToken | MISSING_TYPE | None' = <dataclasses._MISSING_TYPE object>) -> 'EventContext'"]
+       | member | locked_root | ['member_descriptor', None] | ['property', None]
+       | member-removed | release_lock | ['function', "(self) -> 'None'"]
+       | member-removed | set_locked_root | ['function', "(self, root_state: 'BaseState | None') -> 'None'"]
+       | dcfield-removed | locked_root | ['BaseState | None', 'None']
+   reflex_base.event.processor.base_state_processor.BaseStateEventProcessor
+       | init | (*, middleware: 'MiddlewareMixin | None' = None, backend_exception_handler: 'Callable[[Exception], EventSpec | list[EventSpec] | None] | None' = None, graceful_shutdown_timeout: 'float | None' = None, event_loop_blocking_threshold: 'float' = 0) -> None | (*, middleware: 'MiddlewareMixin | None' = None, backend_exception_handler: 'Callable[[Exception], EventSpec | list[EventSpec] | None] | None' = None, graceful_shutdown_timeout: 'float | None' = None, event_loop_blocking_threshold: 'float' = 0, browser_call_grace_period: 'float' = 5.0) -> None
+       | member | _dispatch_next_for_token | ['function', "(self, token: 'str') -> 'None'"] | ['function', "(self, token: 'str', token_queue: 'collections.deque[tuple[EventQueueEntry, RegisteredEventHandler]]') -> 'None'"]
+       | member | enqueue | ['function', "(self, token: 'str', event: 'Event', ev_ctx: 'EventContext | None' = None) -> 'EventFuture'"] | ['function', "(self, token: 'str', event: 'Event', ev_ctx: 'EventContext | None' = None, *, request_id: 'str | None' = None, session_token: 'SessionToken | MISSING_TYPE | None' = <dataclasses._MISSING_TYPE object>) -> 'EventFuture'"]
+       | member | enqueue_stream_delta | ['function', "(self, token: 'str', event: 'Event') -> 'AsyncGenerator[Mapping[str, Any]]'"] | ['function', "(self, token: 'str', event: 'Event', *, session_token: 'SessionToken | MISSING_TYPE | None' = <dataclasses._MISSING_TYPE object>) -> 'AsyncGenerator[Mapping[str, Any]]'"]
+   reflex_base.event.processor.blocking.EventLoopBlockingMonitor
+       | member | _app_frame | ['function', "(self, stack: 'traceback.StackSummary') -> 'traceback.FrameSummary | None'"] | ['function', "(self, frames: 'list[FrameType]') -> 'FrameType | None'"]
+       | member | _describe_blocking | ['function', "(self) -> 'tuple[str, str, str, str] | None'"] | ['function', "(self) -> '_BlockingReport | None'"]
+       | member-removed | _task_stack | ['function', "(self, task: 'asyncio.Task') -> 'traceback.StackSummary | None'"]
+   reflex_base.event.processor.event_processor.EventProcessor
+       | init | (*, middleware: 'MiddlewareMixin | None' = None, backend_exception_handler: 'Callable[[Exception], EventSpec | list[EventSpec] | None] | None' = None, graceful_shutdown_timeout: 'float | None' = None, event_loop_blocking_threshold: 'float' = 0) -> None | (*, middleware: 'MiddlewareMixin | None' = None, backend_exception_handler: 'Callable[[Exception], EventSpec | list[EventSpec] | None] | None' = None, graceful_shutdown_timeout: 'float | None' = None, event_loop_blocking_threshold: 'float' = 0, browser_call_grace_period: 'float' = 5.0) -> None
+       | member | _dispatch_next_for_token | ['function', "(self, token: 'str') -> 'None'"] | ['function', "(self, token: 'str', token_queue: 'collections.deque[tuple[EventQueueEntry, RegisteredEventHandler]]') -> 'None'"]
+       | member | enqueue | ['function', "(self, token: 'str', event: 'Event', ev_ctx: 'EventContext | None' = None) -> 'EventFuture'"] | ['function', "(self, token: 'str', event: 'Event', ev_ctx: 'EventContext | None' = None, *, request_id: 'str | None' = None, session_token: 'SessionToken | MISSING_TYPE | None' = <dataclasses._MISSING_TYPE object>) -> 'EventFuture'"]
+       | member | enqueue_stream_delta | ['function', "(self, token: 'str', event: 'Event') -> 'AsyncGenerator[Mapping[str, Any]]'"] | ['function', "(self, token: 'str', event: 'Event', *, session_token: 'SessionToken | MISSING_TYPE | None' = <dataclasses._MISSING_TYPE object>) -> 'AsyncGenerator[Mapping[str, Any]]'"]
+   reflex_base.event.processor.future.EventFuture
+       | init | (*, txid: 'str', children: 'list[EventFuture]' = <factory>, parent: 'EventFuture | None' = None, loop: 'asyncio.AbstractEventLoop' = <factory>, supersede_key: 'tuple[str, str] | None' = None, root_gen: 'int' = 0, covered_supersede_keys: 'frozenset[tuple[str, str]]' = frozenset()) -> None | (*, txid: 'str', children: 'list[EventFuture]' = <factory>, parent: 'EventFuture | None' = None, loop: 'asyncio.AbstractEventLoop' = <factory>, supersede_key: 'tuple[str, str] | None' = None, root_gen: 'int' = 0, covered_supersede_keys: 'frozenset[tuple[str, str]]' = frozenset(), awaited: 'bool' = False) -> None
+   reflex_base.registry.RegistrationContext
+       | member | get_substates | ['function', "(self, base_state_cls: 'type[BaseState] | str') -> 'set[type[BaseState]]'"] | ['function', "(self, base_state_cls: 'type[StateNode] | str') -> 'set[type[BaseState]]'"]
+   reflex_base.utils.form._CoercedFormField
+       | init | (name: 'str', names: 'tuple[str, ...]', kind: "Literal['list', 'bool']", optional: 'bool', required: 'bool') -> None | (name: 'str', names: 'tuple[str, ...]', kind: "Literal['list', 'bool', 'last']", optional: 'bool', required: 'bool') -> None
+       | dcfield | kind | ["Literal['list', 'bool']", '<required>'] | ["Literal['list', 'bool', 'last']", '<required>']
+   reflex_base.utils.log.JsonHandler
+       | member-removed | extra_fields | ['tuple', "('feature_name', 'deprecation_version', 'removal_version', 'kind')"]
+   reflex_base.vars.base.AsyncComputedVar
+       | member | _pending_delta_record | ['function', "(self, instance: 'BaseState', value: 'Any', token: 'str') -> 'tuple[str, tuple[str, Any] | None] | None'"] | ['function', "(self, instance: 'StateNode', value: 'Any', token: 'str') -> 'tuple[str, tuple[str, Any] | None] | None'"]
+       | member | mark_dirty | ['function', "(self, instance: 'BaseState') -> 'None'"] | ['function', "(self, instance: 'StateNode') -> 'None'"]
+       | member | needs_update | ['function', "(self, instance: 'BaseState') -> 'bool'"] | ['function', "(self, instance: 'StateNode') -> 'bool'"]
+   reflex_base.vars.base.ComputedVar
+       | member | _pending_delta_record | ['function', "(self, instance: 'BaseState', value: 'Any', token: 'str') -> 'tuple[str, tuple[str, Any] | None] | None'"] | ['function', "(self, instance: 'StateNode', value: 'Any', token: 'str') -> 'tuple[str, tuple[str, Any] | None] | None'"]
+       | member | mark_dirty | ['function', "(self, instance: 'BaseState') -> 'None'"] | ['function', "(self, instance: 'StateNode') -> 'None'"]
+       | member | needs_update | ['function', "(self, instance: 'BaseState') -> 'bool'"] | ['function', "(self, instance: 'StateNode') -> 'bool'"]
+   reflex_base.vars.base.DynamicRouteVar
+       | member | _pending_delta_record | ['function', "(self, instance: 'BaseState', value: 'Any', token: 'str') -> 'tuple[str, tuple[str, Any] | None] | None'"] | ['function', "(self, instance: 'StateNode', value: 'Any', token: 'str') -> 'tuple[str, tuple[str, Any] | None] | None'"]
+       | member | mark_dirty | ['function', "(self, instance: 'BaseState') -> 'None'"] | ['function', "(self, instance: 'StateNode') -> 'None'"]
+       | member | needs_update | ['function', "(self, instance: 'BaseState') -> 'bool'"] | ['function', "(self, instance: 'StateNode') -> 'bool'"]
+   reflex_base.vars.base.Field
+       | member-removed | _proxy | ['type', "(wrapped: 'Any', state: 'BaseState', field_name: 'str', path: 'tuple[_AccessSpec, ...] | None' = None) -> 'Self'"]
+   reflex_base.vars.datetime.LiteralDatetimeVar
+       | init | (_js_expr: 'str', _var_type: 'types.GenericType' = typing.Any, _var_data: 'VarData | None' = None, _var_value: 'date' = datetime.datetime(2026, 12, 9, 7, 16, 56, 515961)) -> None | (_js_expr: 'str', _var_type: 'types.GenericType' = typing.Any, _var_data: 'VarData | None' = None, _var_value: 'date' = datetime.datetime(2026, 12, 9, 7, 17, 0, 311526)) -> None
+       | dcfield | _var_value | ['date', 'datetime.datetime(2026, 12, 9, 7, 16, 56, 515961)'] | ['date', 'datetime.datetime(2026, 12, 9, 7, 17, 0, 311526)']
+   reflex_components_code.shiki_code_block.Position
+       | member | _convert_to_camel_case | ['function', "(self, value: 'Any', exclude_none: 'bool' = True, include: 'set[str] | None' = None, exclude: 'set[str] | None' = None) -> 'Any'"] | ['function', "(self, value: 'Any', exclude_none: 'bool' = True) -> 'Any'"]
+   reflex_components_code.shiki_code_block.ShikiDecorations
+       | member | _convert_to_camel_case | ['function', "(self, value: 'Any', exclude_none: 'bool' = True, include: 'set[str] | None' = None, exclude: 'set[str] | None' = None) -> 'Any'"] | ['function', "(self, value: 'Any', exclude_none: 'bool' = True) -> 'Any'"]
+   reflex_components_core.core.html.Html
+       | member | create | ['classmethod', '(cls, *children, **props)'] | ['classmethod', '(cls, *children, sanitize: bool | None = None, **props)']
+       | create_sig | (*children, **props) | (*children, sanitize: bool | None = None, **props)
+   reflex_components_core.el.elements.forms.Form
+       | member-removed | _deprecate_id_only_form_controls | ['function', "(self) -> 'None'"]
+       | member-removed | _get_form_refs | ['function', "(self) -> 'dict[str, Any]'"]
+       | member-removed | _get_static_form_field_keys | ['function', "(self) -> 'tuple[set[str], bool]'"]
+       | member | _get_vars | ['function', "(self, include_children: 'bool' = True, ignore_ids: 'set[int] | None' = None) -> 'Iterator[Var]'"] | ['function', "(self, include_children: 'bool' = False, ignore_ids: 'set[int] | None' = None) -> 'Iterator[Var]'"]
+   reflex_components_gridjs.datatable.DataTable
+       | member | add_style | ['function', "(self) -> 'dict[str, Any] | None'"] | ['function', "(self) -> 'dict[str, Any]'"]
+   reflex_components_markdown.markdown.MarkdownWrapper
+       | member | create | ['classmethod', "(cls, *children, use_math: 'bool | Var[bool]' = True, use_gfm: 'bool | Var[bool]' = True, use_unwrap_images: 'bool | Var[bool]' = True, use_katex: 'bool | Var[bool]' = True, use_raw: 'bool | Var[bool]' = True, **props) -> 'Component'"] | ['classmethod', "(cls, *children, use_math: 'bool | Var[bool]' = True, use_gfm: 'bool | Var[bool]' = True, use_unwrap_images: 'bool | Var[bool]' = True, use_katex: 'bool | Var[bool]' = True, use_raw: 'bool | Var[bool]' = True, sanitize: 'bool | None' = None, **props) -> 'Component'"]
+       | create_sig | (*children, use_math: 'bool | Var[bool]' = True, use_gfm: 'bool | Var[bool]' = True, use_unwrap_images: 'bool | Var[bool]' = True, use_katex: 'bool | Var[bool]' = True, use_raw: 'bool | Var[bool]' = True, **props) -> 'Component' | (*children, use_math: 'bool | Var[bool]' = True, use_gfm: 'bool | Var[bool]' = True, use_unwrap_images: 'bool | Var[bool]' = True, use_katex: 'bool | Var[bool]' = True, use_raw: 'bool | Var[bool]' = True, sanitize: 'bool | None' = None, **props) -> 'Component'
+   reflex_components_plotly.plotly.Plotly
+       | field | lib_dependencies | ['list[str]', "['plotly.js@3.7.0']"] | ['list[str]', "['plotly.js@4.3.0']"]
+       | lib_dependencies | ['plotly.js@3.7.0'] | ['plotly.js@4.3.0']
+   reflex_components_plotly.plotly.PlotlyBasic
+       | field | lib_dependencies | ['list[str]', "['plotly.js-basic-dist-min@3.7.0']"] | ['list[str]', "['plotly.js-basic-dist-min@4.3.0']"]
+       | lib_dependencies | ['plotly.js-basic-dist-min@3.7.0'] | ['plotly.js-basic-dist-min@4.3.0']
+   reflex_components_plotly.plotly.PlotlyCartesian
+       | field | lib_dependencies | ['list[str]', "['plotly.js-cartesian-dist-min@3.7.0']"] | ['list[str]', "['plotly.js-cartesian-dist-min@4.3.0']"]
+       | lib_dependencies | ['plotly.js-cartesian-dist-min@3.7.0'] | ['plotly.js-cartesian-dist-min@4.3.0']
+   reflex_components_plotly.plotly.PlotlyFinance
+       | field | lib_dependencies | ['list[str]', "['plotly.js-finance-dist-min@3.7.0']"] | ['list[str]', "['plotly.js-finance-dist-min@4.3.0']"]
+       | lib_dependencies | ['plotly.js-finance-dist-min@3.7.0'] | ['plotly.js-finance-dist-min@4.3.0']
+   reflex_components_plotly.plotly.PlotlyGeo
+       | field | lib_dependencies | ['list[str]', "['plotly.js-geo-dist-min@3.7.0']"] | ['list[str]', "['plotly.js-geo-dist-min@4.3.0']"]
+       | lib_dependencies | ['plotly.js-geo-dist-min@3.7.0'] | ['plotly.js-geo-dist-min@4.3.0']
+   reflex_components_plotly.plotly.PlotlyGl2d
+       | field | lib_dependencies | ['list[str]', "['plotly.js-gl2d-dist-min@3.7.0']"] | ['list[str]', "['plotly.js-gl2d-dist-min@4.3.0']"]
+       | lib_dependencies | ['plotly.js-gl2d-dist-min@3.7.0'] | ['plotly.js-gl2d-dist-min@4.3.0']
+   reflex_components_plotly.plotly.PlotlyGl3d
+       | field | lib_dependencies | ['list[str]', "['plotly.js-gl3d-dist-min@3.7.0']"] | ['list[str]', "['plotly.js-gl3d-dist-min@4.3.0']"]
+       | lib_dependencies | ['plotly.js-gl3d-dist-min@3.7.0'] | ['plotly.js-gl3d-dist-min@4.3.0']
+   reflex_components_plotly.plotly.PlotlyMapbox
+       | member | tag | ['str', "'MapboxPlotlyPlot'"] | ['str', "'MapPlotlyPlot'"]
+       | field | lib_dependencies | ['list[str]', "['plotly.js-mapbox-dist-min@3.7.0']"] | ['list[str]', "['plotly.js-map-dist-min@4.3.0']"]
+       | field | tag | ["<class 'str'>", "'MapboxPlotlyPlot'"] | ["<class 'str'>", "'MapPlotlyPlot'"]
+       | tag | 'MapboxPlotlyPlot' | 'MapPlotlyPlot'
+       | lib_dependencies | ['plotly.js-mapbox-dist-min@3.7.0'] | ['plotly.js-map-dist-min@4.3.0']
+   reflex_components_plotly.plotly.PlotlyStrict
+       | field | lib_dependencies | ['list[str]', "['plotly.js-strict-dist-min@3.7.0']"] | ['list[str]', "['plotly.js-strict-dist-min@4.3.0']"]
+       | lib_dependencies | ['plotly.js-strict-dist-min@3.7.0'] | ['plotly.js-strict-dist-min@4.3.0']
+   reflex_components_radix.primitives.form.Form
+       | member-removed | _deprecate_id_only_form_controls | ['function', "(self) -> 'None'"]
+       | member-removed | _get_form_refs | ['function', "(self) -> 'dict[str, Any]'"]
+       | member-removed | _get_static_form_field_keys | ['function', "(self) -> 'tuple[set[str], bool]'"]
+       | member | _get_vars | ['function', "(self, include_children: 'bool' = True, ignore_ids: 'set[int] | None' = None) -> 'Iterator[Var]'"] | ['function', "(self, include_children: 'bool' = False, ignore_ids: 'set[int] | None' = None) -> 'Iterator[Var]'"]
+   reflex_components_radix.primitives.form.FormRoot
+       | member-removed | _deprecate_id_only_form_controls | ['function', "(self) -> 'None'"]
+       | member-removed | _get_form_refs | ['function', "(self) -> 'dict[str, Any]'"]
+       | member-removed | _get_static_form_field_keys | ['function', "(self) -> 'tuple[set[str], bool]'"]
+       | member | _get_vars | ['function', "(self, include_children: 'bool' = True, ignore_ids: 'set[int] | None' = None) -> 'Iterator[Var]'"] | ['function', "(self, include_children: 'bool' = False, ignore_ids: 'set[int] | None' = None) -> 'Iterator[Var]'"]
+   reflex_components_sonner.toast.ToastProps
+       | member | _convert_to_camel_case | ['function', "(self, value: 'Any', exclude_none: 'bool' = True, include: 'set[str] | None' = None, exclude: 'set[str] | None' = None) -> 'Any'"] | ['function', "(self, value: 'Any', exclude_none: 'bool' = True) -> 'Any'"]
+   reflex_components_sonner.toast.Toaster
+       | field | hotkey | ['reflex_base.vars.base.Var[str]', 'None'] | ['reflex_base.vars.base.Var[list[str]]', 'None']
+== config fields
+   browser_call_grace_period None -> ["<class 'float'>", '5.0']
+   browser_call_timeout None -> ['float | None', '30.0']
+   session_token_max_age None -> ["<class 'int'>", '604800']
+   session_token_refresh_interval None -> ['int | None', 'None']
+   session_token_ttl None -> ["<class 'int'>", '604800']
+   state_explicit_event_handlers None -> ["<class 'bool'>", 'False']
+== env vars
+   REFLEX_ADD_ALL_ROUTES_ENDPOINT {'default': 'False', 'name': "'REFLEX_ADD_ALL_ROUTES_ENDPOINT'", 'type': 'EnvVar', 'type_': "<class 'bool'>"} -> None
+   REFLEX_GENERATED_SECRET_KEY None -> {'default': 'None', 'name': "'__REFLEX_GENERATED_SECRET_KEY'", 'type': 'EnvVar', 'type_': 'str | None'}
+   REFLEX_SECRET_KEY None -> {'default': 'None', 'name': "'REFLEX_SECRET_KEY'", 'type': 'EnvVar', 'type_': 'str | None'}
+   REFLEX_SESSION_TOKEN_MODE None -> {'default': "'enforce'", 'name': "'REFLEX_SESSION_TOKEN_MODE'", 'type': 'EnvVar', 'type_': "typing.Literal['off', 'warn', 'enforce']"}

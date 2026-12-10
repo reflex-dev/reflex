@@ -1,0 +1,33 @@
+frame_url: https://127.0.0.72/
+storage_in_frame: {'localStorage': 'ok', 'sessionStorage': 'ok'}
+body_start: Sessions QA
+
+count:
+
+0
+
+note:
+
+msg:
+
+ticks:
+
+0
+
+pid:
+
+0
+
+inc
+tick
+other
+
+drop
+
+s
+count0: 0
+count_after_3: 3
+after_parent_reload: 3
+websockets: ['wss://127.0.0.72/_event/']
+bad: []
+console: ['[error] Failed to load resource: the server responded with a status of 404 (Not Found)', '[log] Disconnect websocket on page navigation']

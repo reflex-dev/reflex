@@ -1,0 +1,13 @@
+count: 3
+set-cookie: [["__Host-reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=None", "Secure", "Partitioned"]], ["reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=Lax"]]]
+blocked: []
+jar: [('__Host-reflex_session_4327e90fea3a', 'localhost', True, 'None', 'http://localhost'), ('reflex_session_4327e90fea3a', 'localhost', False, 'Lax', None)]
+ctxinfo from page: {'GET': '200 {"session":"5b436b0922a7c2ce33f620412b87bbb46759bd5c07f8feae8f22b001c8b414eb","scope_session":"5b436b0922a7c2ce33f620412b87bbb46759bd5c07f8feae8f22b001c8b414eb"}', 'POST': '200 {"session":"5b436b0922a7c2ce33f620412b87bbb46759bd5c07f8feae8f22b001c8b414eb","scope_session":"5b436b0922a7c2ce33f620412b87bbb46759bd5c07f8feae8f22b001c8b414eb"}'}
+upload: 'hello.txt:13'
+after reload: 3
+after nav /other: 3
+after back: 3
+new tab count (fresh tab state expected 0): 0
+new tab after inc: 1
+bad responses: []
+console: ['[error] Failed to load resource: the server responded with a status of 404 (Not Found)', '[log] Disconnect websocket on page navigation']

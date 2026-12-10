@@ -1,0 +1,4 @@
+upload statuses: [[403], [200], [403], [200], [403], [200]]
+console: ['[error] Failed to load resource: the server responded with a status of 401 (Unauthorized)', '[error] Failed to load resource: the server responded with a status of 403 (Forbidden)', '[error] Failed to load resource: the server responded with a status of 404 (Not Found)', '[error] Session request failed: 401.', '[log] Upload error: HTTP error! status: 403']
+upload statuses: [[403], [403], [403], [403], [403], [403]]
+console: ['[error] Failed to load resource: the server responded with a status of 401 (Unauthorized)', '[error] Failed to load resource: the server responded with a status of 403 (Forbidden)', '[error] Failed to load resource: the server responded with a status of 404 (Not Found)', '[error] Session request failed: 401.', '[log] Disconnect websocket on page navigation', '[log] Upload error: HTTP error! status: 403']

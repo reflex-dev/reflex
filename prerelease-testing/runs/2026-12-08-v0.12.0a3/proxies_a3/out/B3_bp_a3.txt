@@ -1,0 +1,30 @@
+label: B3_bp_a3
+url: https://127.0.0.40/
+initial: 0
+count: 3
+set_cookie: [["__Host-reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=None", "Secure", "Partitioned"]]]
+blocked: []
+jar: [["__Host-reflex_session_4327e90fea3a", "127.0.0.40", true, "None", "https://127.0.0.40"]]
+api: {"GET": "200 {\"session\":\"0f6cd1f8ac310f60962c696fa275af10e70f319be6360f0d9936198fc4689427\",\"scope_session\":\"0f6cd1f8ac310f60962c696fa", "POST": "200 {\"session\":\"0f6cd1f8ac310f60962c696fa275af10e70f319be6360f0d9936198fc4689427\",\"scope_session\":\"0f6cd1f8ac310f60962c696fa"}
+upload: hello.txt:6
+bg_ticks: 5
+after_reload: 3
+ticks_after_reload: 5
+upload_after_reload: hello.txt:6
+after_nav_other: 3
+after_back: 3
+new_tab: 0
+new_tab_after_inc: 1
+token_before_restart: [["reflex:wss://127.0.0.40/api/_event:token","51036eac2dbe794b6b78b68f34368f4d.f347578922e5a302c2a0f9e4d551b37b"]]
+restart_cmd: rc=0 3s ['UP after 2s']
+reconnect_after_s: 4
+reconnected_socket: ["wss://127.0.0.40/api/_event/", "wss://127.0.0.40/api/_event/", "wss://127.0.0.40/api/_event/"]
+count_after_reconnect: 3
+token_after_restart: [["reflex:wss://127.0.0.40/api/_event:token","51036eac2dbe794b6b78b68f34368f4d.f347578922e5a302c2a0f9e4d551b37b"]]
+after_restart_inc: 4
+after_restart_reload: 4
+session_post_status: ["200"]
+sockets: ["tab2:wss://127.0.0.40/api/_event/", "wss://127.0.0.40/api/_event/"]
+bad_responses: []
+failed_requests: []
+console: ["[log] Disconnect websocket on page navigation", "tab2:[log] Disconnect websocket on pagehide", "[error] WebSocket connection to 'wss://127.0.0.40/api/_event/?EIO=4&transport=websocket' failed: Error during WebSocket handshake: Unexpected response code: 502", "[error] WebSocket connection to 'wss://127.0.0.40/api/_event/?EIO=4&transport=websocket' failed: Error during WebSocket handshake: Unexpected response code: 502", "[error] WebSocket connection to 'wss://127.0.0.40/api/_event/?EIO=4&transport=websocket' failed: Error during WebSocket handshake: Unexpected response code: 502", "[error] WebSocket connection to 'wss://127.0.0.40/api/_event/?EIO=4&transport=websocket' failed: Error during WebSocket handshake: Unexpected response code: 502", "[error] WebSocket connection to 'wss://127.0.0.40/api/_event/?EIO=4&transport=websocket' failed: Error during WebSocket handshake: Unexpected response code: 502", "[log] Disconnect websocket on page navigation"]

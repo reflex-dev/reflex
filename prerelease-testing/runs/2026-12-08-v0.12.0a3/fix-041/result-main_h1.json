@@ -1,0 +1,24 @@
+{
+  "url": "https://127.0.0.40/",
+  "statuses": [
+    "POST /_reflex/session 403",
+    "POST /_reflex/session 403",
+    "POST /_upload 403"
+  ],
+  "console": [
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Session request failed: 403.",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Session request failed: 403.",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+  ],
+  "websockets": [
+    "open /_event/",
+    "close",
+    "open /_event/"
+  ],
+  "before": "3",
+  "afterReload": "0",
+  "uploaded": "",
+  "cookies": []
+}

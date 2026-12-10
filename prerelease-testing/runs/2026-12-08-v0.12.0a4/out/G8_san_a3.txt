@@ -1,0 +1,11 @@
+  load fired: ["h_state", "h_state_unsafe", "h_lit_san", "h_lit"]
+  load script_ran: true
+  load h_state: {"text": "bold", "img_onerror": [true], "iframe": 1, "script": 1, "style_el": 1, "style_attr": 1, "js_href": ["javascript:void(0)"], "ids": ["pid"]}
+  load h_state_unsafe: {"text": "bold", "img_onerror": [true], "iframe": 1, "script": 1, "style_el": 1, "style_attr": 1, "js_href": ["javascript:void(0)"], "ids": ["pid"]}
+  load h_lit: {"text": "bold", "img_onerror": [true], "iframe": 1, "script": 1, "style_el": 1, "style_attr": 1, "js_href": ["javascript:void(0)"], "ids": ["pid"]}
+  load h_lit_san: {"text": "bold", "img_onerror": [true], "iframe": 1, "script": 1, "style_el": 1, "style_attr": 1, "js_href": ["javascript:void(0)"], "ids": ["pid"]}
+  load m_state: {"text": "bold", "img_onerror": [false], "iframe": 1, "script": 1, "style_el": 1, "style_attr": 1, "js_href": [""], "ids": ["pid"]}
+  load m_state_unsafe: {"text": "bold", "img_onerror": [false], "iframe": 1, "script": 1, "style_el": 1, "style_attr": 1, "js_href": [""], "ids": ["pid"]}
+  load m_lit: {"text": "bold", "img_onerror": [false], "iframe": 1, "script": 1, "style_el": 1, "style_attr": 1, "js_href": [""], "ids": ["pid"]}
+  after swap fired: ['h_state_unsafe', 'h_state'] | h_state: {"text": "swapped", "img_onerror": [true], "iframe": 1, "script": 1, "style_el": 1, "style_attr": 1, "js_href": ["javascript:void(0)"], "ids": ["pid"]} | m_state: {"text": "bold", "img_onerror": [false], "iframe": 1, "script": 1, "style_el": 1, "style_attr": 1, "js_href": [""], "ids": ["pid"]}
+  console errors: ['pageerror Minified React error #231; visit https://react.dev/errors/231?args[]=onError&args[]=string for the full message or use the non-minified dev environment for full', 'pageerror Minified React error #231; visit https://react.dev/errors/231?args[]=onError&args[]=string for the full message or use the non-minified dev environment for full']

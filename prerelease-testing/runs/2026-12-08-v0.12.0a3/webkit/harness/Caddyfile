@@ -1,0 +1,49 @@
+{
+	admin off
+	skip_install_trust
+	auto_https disable_redirects
+}
+(beacon) {
+	handle /__beacon* {
+		reverse_proxy 127.0.0.1:9399
+	}
+}
+https://localhost {
+	tls internal
+	import beacon
+	reverse_proxy 127.0.0.1:8314
+}
+https://192.168.1.244 {
+	tls internal
+	import beacon
+	reverse_proxy 127.0.0.1:8315
+}
+# FINDING-021 self-hosting shape: single-port prod, no api_url/deploy_url
+https://127.0.0.1 {
+	tls internal
+	import beacon
+	reverse_proxy 127.0.0.1:8316
+}
+# FINDING-021 production-compose shape (Caddyfile from d31239f5f): static export + backend-only, no api_url/deploy_url
+https://qa-mac.local {
+	tls internal
+	import beacon
+	encode gzip
+	@backend_routes path /_event/* /ping /_health /_upload /_upload/* /_reflex/*
+	handle @backend_routes {
+		reverse_proxy 127.0.0.1:8317
+	}
+	root * /private/tmp/claude-502/-Users-<user>-code-reflex-dev-reflex/38f6ec7e-5770-5e93-9e3b-9f361ace9850/scratchpad/apps/sqa_cmp/static
+	route {
+		try_files {path} {path}/ /404.html
+		file_server {
+			precompressed br zstd gzip
+		}
+	}
+}
+https://127.0.0.1:9443, https://localhost:9443, https://192.168.1.244:9443, https://qa-mac.local:9443 {
+	tls internal
+	import beacon
+	root * /private/tmp/claude-502/-Users-<user>-code-reflex-dev-reflex/38f6ec7e-5770-5e93-9e3b-9f361ace9850/scratchpad/embed_https
+	file_server
+}

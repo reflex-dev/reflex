@@ -1,0 +1,53 @@
+{
+ "label": "aa5-on-a5-dev",
+ "checks": [
+  {
+   "name": "page renders, count 0",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "3 clicks -> 3",
+   "ok": true,
+   "detail": "3"
+  },
+  {
+   "name": "markdown renders bold",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "reload keeps state (3)",
+   "ok": true,
+   "detail": "3"
+  },
+  {
+   "name": "click after reload -> 4",
+   "ok": true,
+   "detail": "4"
+  },
+  {
+   "name": "client nav keeps state (4)",
+   "ok": true,
+   "detail": "4"
+  },
+  {
+   "name": "direct load /other keeps state (4)",
+   "ok": true,
+   "detail": "4"
+  },
+  {
+   "name": "new browser context starts at 0",
+   "ok": true,
+   "detail": "0"
+  },
+  {
+   "name": "ctx2 click -> 1, ctx1 still 4",
+   "ok": true,
+   "detail": "1 / 4"
+  }
+ ],
+ "console": [],
+ "page_errors": [],
+ "bad_responses": []
+}

@@ -1,0 +1,105 @@
+{
+ "browser": "firefox",
+ "mode": "dev",
+ "render": {
+  "flags": {
+   "__pwned_html_default": null,
+   "__pwned_html_dyn": null,
+   "__pwned_md_default": null,
+   "__pwned_md_dyn": null,
+   "__unsafe_html_ran": 1,
+   "__unsafe_md_ran": 1,
+   "__literal_html_ran": 1,
+   "__pwned_redirect": null,
+   "__pwned_redirect_case": null,
+   "__pwned_next": null,
+   "__pwned_dl": null,
+   "__pwned_dl_inject": null,
+   "__pwned_go_var": null,
+   "__pwned_dl_var": null
+  },
+  "h_literal": "<span id=\"lit\">literal</span><img src=\"l\" onerror=\"window.__literal_html_ran=1\">",
+  "h_default": "<b>bold</b><img src=\"x\">",
+  "h_dyn": "<i>dyn</i><img src=\"y\">",
+  "h_unsafe": "<img src=\"u\" onerror=\"window.__unsafe_html_ran=1\">",
+  "m_default": {
+   "iframes": 0,
+   "katex": 1,
+   "text": "Math x2 x 2 and a footnote1. Footnotes the note \u21a9"
+  },
+  "m_dyn": {
+   "iframes": 0,
+   "katex": 0,
+   "text": "dyn"
+  },
+  "m_unsafe": {
+   "iframes": 1,
+   "katex": 0,
+   "text": "unsafe"
+  },
+  "footnote": {
+   "href": "#user-content-fn-1",
+   "target_found": true,
+   "target_id": "user-content-fn-1"
+  },
+  "body_outline": "none",
+  "errs": null,
+  "dl": null,
+  "href": "http://localhost:3320/feat/?next=javascript%3Awindow.__pwned_next%3D1"
+ },
+ "errs_before_clicks": [],
+ "after_clicks": {
+  "flags": {
+   "__pwned_html_default": null,
+   "__pwned_html_dyn": null,
+   "__pwned_md_default": null,
+   "__pwned_md_dyn": null,
+   "__unsafe_html_ran": 1,
+   "__unsafe_md_ran": 1,
+   "__literal_html_ran": 1,
+   "__pwned_redirect": null,
+   "__pwned_redirect_case": null,
+   "__pwned_next": null,
+   "__pwned_dl": null,
+   "__pwned_dl_inject": null,
+   "__pwned_go_var": null,
+   "__pwned_dl_var": null
+  },
+  "errs": [
+   "Blocked _redirect with a javascript: url.",
+   "Blocked _redirect with a javascript: url.",
+   "Blocked _redirect with a data: url.",
+   "Blocked _redirect with a javascript: url.",
+   "Blocked _download with a javascript: url.",
+   "Blocked _download of an upload url that is not a string concatenation.",
+   "Blocked _redirect with a javascript: url.",
+   "Blocked _download with a javascript: url."
+  ],
+  "dl": [
+   {
+    "href": "http://localhost:8320/_upload/a.txt",
+    "download": ""
+   },
+   {
+    "href": "blob:http://localhost:3320/1ce91532-2086-4a86-a2da-a3fc3760dd69",
+    "download": "h.txt"
+   }
+  ],
+  "href": "http://localhost:3320/feat/?next=javascript%3Awindow.__pwned_next%3D1"
+ },
+ "fetched": [
+  [
+   200,
+   "hello a"
+  ],
+  [
+   200,
+   "hello data"
+  ]
+ ],
+ "after_go_ok": [
+  "/other",
+  "other page"
+ ],
+ "shot": "/private/tmp/claude-502/-Users-<user>-code-reflex-dev-reflex/38f6ec7e-5770-5e93-9e3b-9f361ace9850/scratchpad/shots/ff/feat_dev.png"
+}

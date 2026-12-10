@@ -1,0 +1,19 @@
+{
+  "url": "https://127.0.0.40/",
+  "statuses": [
+    "POST /_reflex/session 200",
+    "POST /_upload 200"
+  ],
+  "console": [],
+  "websockets": [
+    "open /_event/",
+    "close",
+    "open /_event/"
+  ],
+  "before": "3",
+  "afterReload": "3",
+  "uploaded": "hello.txt",
+  "cookies": [
+    "__Host-reflex_session_7af79851f1b6"
+  ]
+}

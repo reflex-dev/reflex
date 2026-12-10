@@ -1,0 +1,23 @@
+### variant=default label=prev-hops1-default
+backend sees: {"url":"http://127.0.0.1:3900/api/seen","url_host":"127.0.0.1","url_port":3900,"url_scheme":"http","headers":{"x-forwarded-host":"127.0.0.21","x-forwarded-proto":"https","x-forwarded-for":"127.0.0.1","host":"127.0.0.1:3900","origin":"https://127.0.0.21"}}
+curl exchange (garbage credential; 403=untrusted origin, 401=trusted): Method Not Allowed HTTP405
+count: 3
+set-cookie: []
+blocked: []
+jar: []
+ctxinfo from page: {'GET': '200 {"ok":false,"type":"builtins.AttributeError","err":"\'EventContext\' object has no attribute \'session_token\'"}', 'POST': '200 {"ok":false,"type":"builtins.AttributeError","err":"\'EventContext\' object has no attribute \'session_token\'"}'}
+upload: 'hello.txt:13'
+after reload: 3
+after nav /other: 3
+after back: 3
+new tab count (fresh tab state expected 0): 0
+new tab after inc: 1
+bad responses: []
+console: ['[error] Failed to load resource: the server responded with a status of 404 (Not Found)', '[log] Disconnect websocket on page navigation']
+--- backend log (new lines, warnings/errors):
+--- nginx access (this run):
+127.0.0.1 "POST /_reflex/session HTTP/1.1" 405 host=127.0.0.21 up_host=127.0.0.1:3900 xfh=127.0.0.21
+127.0.0.1 "POST /_upload HTTP/1.1" 200 host=127.0.0.21 up_host=127.0.0.1:3900 xfh=127.0.0.21
+127.0.0.1 "GET /_event/?token=57392d7c-adf3-45be-cc45-45a7fd646e77&EIO=4&transport=websocket HTTP/1.1" 101 host=127.0.0.21 up_host=127.0.0.1:3900 xfh=127.0.0.21
+127.0.0.1 "GET /_event/?token=57392d7c-adf3-45be-cc45-45a7fd646e77&EIO=4&transport=websocket HTTP/1.1" 101 host=127.0.0.21 up_host=127.0.0.1:3900 xfh=127.0.0.21
+127.0.0.1 "GET /_event/?token=1651179d-ad4f-4fb5-a217-326b59d9219f&EIO=4&transport=websocket HTTP/1.1" 101 host=127.0.0.21 up_host=127.0.0.1:3900 xfh=127.0.0.21

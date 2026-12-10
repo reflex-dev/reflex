@@ -1,0 +1,26 @@
+  rep1: UP after 2s
+  rep2: UP after 2s
+  proxy: UP after 1s (200)
+  t=9s restart rep1 with KEYA: rep1: UP after 2s
+  t=18s restart rep2 with KEYA: rep2: UP after 2s
+  t=27s restart rep1 with KEYA: rep1: UP after 2s
+  t=37s restart rep2 with KEYA: rep2: UP after 2s
+  t=46s restart rep1 with KEYA: rep1: UP after 2s
+  t=55s restart rep2 with KEYA: rep2: UP after 2s
+  t=62s checkpoint 1: {'expected': 59, 'before_reload': '59', 'after_reload': '59', 'token_same': True, 'idle_expected': 2, 'idle_after_reload': '2', 'idle_token_same': True}
+  seconds: 66.6
+  idle_trace: [[4.0, 'start', '125ed67044f3be9c25c1fff744fde154.383716d1e239b432ceb65f46b8f9ddad', 2], [5.0, 'live', '125ed67044f3be9c25c1fff744fde154.383716d1e239b432ceb65f46b8f9ddad', '2']]
+  total_clicks: 60
+  final_count: 60
+  lost_clicks: 0
+  resets: []
+  mismatches: []
+  session_posts: {'200': 10}
+  ws_opened_main: 8
+  ws_opened_idle: 8
+  idle_session_posts: {'200': 7}
+  non2xx: []
+  console_main: {'[error] Failed to load resource: the server responded with a status of 404 (Not Found)': 1, '[log] Disconnect websocket on page navigation': 1}
+  console_idle: {'[log] Disconnect websocket on page navigation': 1}
+  proxy: POST /_reflex/session 23, WS opens 16, connect-errors 15, 5xx 0
+  server warnings:

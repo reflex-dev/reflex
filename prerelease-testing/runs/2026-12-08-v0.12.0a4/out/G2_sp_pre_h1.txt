@@ -1,0 +1,4 @@
+  attacker_credential: real
+  with_xfh: page_read='fetch error: Failed to fetch' network=['FAILED POST https://127.0.0.42/_reflex/session net::ERR_FAILED']
+  without_xfh: page_read='fetch error: Failed to fetch' network=['FAILED POST https://127.0.0.42/_reflex/session net::ERR_FAILED']
+  victim_cookies_for_app: []

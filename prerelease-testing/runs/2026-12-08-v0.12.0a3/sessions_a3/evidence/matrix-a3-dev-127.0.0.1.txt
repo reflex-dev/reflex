@@ -1,0 +1,13 @@
+count: 3
+set-cookie: [["__Host-reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=None", "Secure", "Partitioned"]], ["reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=Lax"]]]
+blocked: []
+jar: [('__Host-reflex_session_4327e90fea3a', '127.0.0.1', True, 'None', 'http://127.0.0.1'), ('reflex_session_4327e90fea3a', '127.0.0.1', False, 'Lax', None)]
+ctxinfo from page: {'GET': '200 {"session":"199d118a10f13e07ef7788d23d4bc3b218fc1b06058dbaa2d116a3e483e01b70","scope_session":"199d118a10f13e07ef7788d23d4bc3b218fc1b06058dbaa2d116a3e483e01b70"}', 'POST': '200 {"session":"199d118a10f13e07ef7788d23d4bc3b218fc1b06058dbaa2d116a3e483e01b70","scope_session":"199d118a10f13e07ef7788d23d4bc3b218fc1b06058dbaa2d116a3e483e01b70"}'}
+upload: 'hello.txt:13'
+after reload: 3
+after nav /other: 3
+after back: 3
+new tab count (fresh tab state expected 0): 0
+new tab after inc: 1
+bad responses: []
+console: ['[log] Disconnect websocket on page navigation']

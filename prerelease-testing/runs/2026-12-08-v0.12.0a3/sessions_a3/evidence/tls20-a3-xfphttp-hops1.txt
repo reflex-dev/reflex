@@ -1,0 +1,13 @@
+count: 3
+set-cookie: [["__Host-reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=None", "Secure", "Partitioned"]]]
+blocked: []
+jar: [('__Host-reflex_session_4327e90fea3a', '127.0.0.20', True, 'None', 'https://127.0.0.20')]
+ctxinfo from page: {'GET': '200 {"session":"cd4ef25b770db067c235add7aa7c1f6353aebb170fda3aa1638b6da0aa4bc781","scope_session":"cd4ef25b770db067c235add7aa7c1f6353aebb170fda3aa1638b6da0aa4bc781"}', 'POST': '200 {"session":"cd4ef25b770db067c235add7aa7c1f6353aebb170fda3aa1638b6da0aa4bc781","scope_session":"cd4ef25b770db067c235add7aa7c1f6353aebb170fda3aa1638b6da0aa4bc781"}'}
+upload: 'hello.txt:13'
+after reload: 3
+after nav /other: 3
+after back: 3
+new tab count (fresh tab state expected 0): 0
+new tab after inc: 1
+bad responses: []
+console: ['[error] Failed to load resource: the server responded with a status of 404 (Not Found)', '[log] Disconnect websocket on page navigation']

@@ -1,0 +1,425 @@
+=== RUN a4 16:49:34 ===
+17:02:07 === MARK safari X1 START
+17:02:08 pid=62146 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.accept 
+17:02:08 pid=62150 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[] -> 200 set-cookie=['HOST#0fc778<Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:02:08 pid=62146 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=sa-X1","reloads":null,"ss":[],"ls":[]} tok=1f72c542
+17:02:08 pid=62146 EVT on_load count=1 uploads=0 tok=1f72c542 path=/
+17:02:08 pid=62150 EVT upload ['f0.txt:7'] total=1 count=1 tok=1f72c542
+17:02:08 pid=62150 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[HOST#0fc778] -> 200 set-cookie=[]
+17:02:08 pid=62146 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:02:09 pid=62150 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#0fc778] -> websocket.accept 
+17:02:09 pid=62150 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=sa-X1","reloads":"1","ss":["qa_reloads","reflex:wss://192.168.1.244/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:wss://192.168.1.244/_event:expires_at"]} tok=1f72c542
+17:02:09 pid=62150 EVT on_load count=2 uploads=1 tok=1f72c542 path=/
+17:02:09 pid=62150 EVT upload ['f1.txt:7'] total=2 count=2 tok=1f72c542
+17:02:09 pid=62150 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[HOST#0fc778] -> 200 set-cookie=[]
+17:02:09 pid=62150 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#0fc778] -> websocket.close 
+17:02:10 pid=62150 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#0fc778] -> websocket.accept 
+17:02:10 pid=62150 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=sa-X1","reloads":"2","ss":["qa_reloads","reflex:wss://192.168.1.244/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:wss://192.168.1.244/_event:expires_at"]} tok=1f72c542
+17:02:10 pid=62150 EVT on_load count=3 uploads=2 tok=1f72c542 path=/
+17:02:10 pid=62150 EVT upload ['f2.txt:7'] total=3 count=3 tok=1f72c542
+17:02:10 pid=62150 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[HOST#0fc778] -> 200 set-cookie=[]
+17:02:12 pid=62150 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#0fc778] -> websocket.close 
+17:02:13 === MARK safari X1 END
+17:02:13 === MARK safari X2 START
+17:02:14 pid=62150 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.accept 
+17:02:14 pid=62150 EVT on_load count=1 uploads=0 tok=e1eb02f6 path=/
+17:02:14 pid=62150 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[] -> 200 set-cookie=['HOST#a2ddc5<Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:02:14 pid=62150 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=xxfh","reloads":null,"ss":[],"ls":[]} tok=e1eb02f6
+17:02:14 pid=62150 EVT upload ['f0.txt:7'] total=1 count=1 tok=e1eb02f6
+17:02:14 pid=62150 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[HOST#a2ddc5] -> 200 set-cookie=[]
+17:02:14 pid=62150 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:02:14 pid=62150 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#a2ddc5] -> websocket.accept 
+17:02:15 pid=62150 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=xxfh","reloads":"1","ss":["qa_reloads","reflex:wss://192.168.1.244/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:wss://192.168.1.244/_event:expires_at"]} tok=e1eb02f6
+17:02:15 pid=62150 EVT on_load count=2 uploads=1 tok=e1eb02f6 path=/
+17:02:15 pid=62150 EVT upload ['f1.txt:7'] total=2 count=2 tok=e1eb02f6
+17:02:15 pid=62150 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[HOST#a2ddc5] -> 200 set-cookie=[]
+17:02:15 pid=62150 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#a2ddc5] -> websocket.close 
+17:02:15 pid=62150 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#a2ddc5] -> websocket.accept 
+17:02:15 pid=62150 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=xxfh","reloads":"2","ss":["qa_reloads","reflex:wss://192.168.1.244/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:wss://192.168.1.244/_event:expires_at"]} tok=e1eb02f6
+17:02:15 pid=62150 EVT on_load count=3 uploads=2 tok=e1eb02f6 path=/
+17:02:16 pid=62150 EVT upload ['f2.txt:7'] total=3 count=3 tok=e1eb02f6
+17:02:16 pid=62150 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[HOST#a2ddc5] -> 200 set-cookie=[]
+17:02:18 pid=62150 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#a2ddc5] -> websocket.close 
+17:02:19 === MARK safari X2 END
+17:02:19 === MARK safari X3 START
+17:02:20 pid=62150 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.accept 
+17:02:20 pid=62150 EVT on_load count=1 uploads=0 tok=1d838adf path=/
+17:02:20 pid=62150 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[] -> 200 set-cookie=['HOST#2f6e94<Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:02:20 pid=62150 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=sxfh","reloads":null,"ss":[],"ls":[]} tok=1d838adf
+17:02:20 pid=62150 EVT upload ['f0.txt:7'] total=1 count=1 tok=1d838adf
+17:02:20 pid=62150 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[HOST#2f6e94] -> 200 set-cookie=[]
+17:02:21 pid=62150 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:02:21 pid=62150 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#2f6e94] -> websocket.accept 
+17:02:21 pid=62150 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=sxfh","reloads":"1","ss":["qa_reloads","reflex:wss://192.168.1.244/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:wss://192.168.1.244/_event:expires_at"]} tok=1d838adf
+17:02:21 pid=62150 EVT on_load count=2 uploads=1 tok=1d838adf path=/
+17:02:21 pid=62150 EVT upload ['f1.txt:7'] total=2 count=2 tok=1d838adf
+17:02:21 pid=62150 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[HOST#2f6e94] -> 200 set-cookie=[]
+17:02:21 pid=62150 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#2f6e94] -> websocket.close 
+17:02:22 pid=62150 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#2f6e94] -> websocket.accept 
+17:02:22 pid=62150 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=sxfh","reloads":"2","ss":["qa_reloads","reflex:wss://192.168.1.244/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:wss://192.168.1.244/_event:expires_at"]} tok=1d838adf
+17:02:22 pid=62150 EVT on_load count=3 uploads=2 tok=1d838adf path=/
+17:02:22 pid=62150 EVT upload ['f2.txt:7'] total=3 count=3 tok=1d838adf
+17:02:22 pid=62150 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[HOST#2f6e94] -> 200 set-cookie=[]
+17:02:24 pid=62150 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#2f6e94] -> websocket.close 
+17:02:25 === MARK safari X3 END
+17:05:01 === MARK firefox X1 START
+17:05:01 pid=62148 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.accept 
+17:05:01 pid=62146 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[] -> 200 set-cookie=['HOST#37cf73<Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:05:01 pid=62148 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=fi-X1","reloads":null,"ss":[],"ls":[]} tok=d956fe1f
+17:05:01 pid=62148 EVT on_load count=1 uploads=0 tok=d956fe1f path=/
+17:05:01 pid=62146 EVT upload ['f0.txt:7'] total=1 count=1 tok=d956fe1f
+17:05:01 pid=62146 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[HOST#37cf73] -> 200 set-cookie=[]
+17:05:02 pid=62148 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:05:02 pid=62150 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#37cf73] -> websocket.accept 
+17:05:02 pid=62150 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=fi-X1","reloads":"1","ss":["qa_reloads","reflex:wss://192.168.1.244/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:wss://192.168.1.244/_event:expires_at"]} tok=d956fe1f
+17:05:02 pid=62150 EVT on_load count=2 uploads=1 tok=d956fe1f path=/
+17:05:02 pid=62146 EVT upload ['f1.txt:7'] total=2 count=2 tok=d956fe1f
+17:05:02 pid=62146 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[HOST#37cf73] -> 200 set-cookie=[]
+17:05:03 pid=62150 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#37cf73] -> websocket.close 
+17:05:03 pid=62147 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#37cf73] -> websocket.accept 
+17:05:03 pid=62147 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=fi-X1","reloads":"2","ss":["qa_reloads","reflex:wss://192.168.1.244/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:wss://192.168.1.244/_event:expires_at"]} tok=d956fe1f
+17:05:03 pid=62147 EVT on_load count=3 uploads=2 tok=d956fe1f path=/
+17:05:03 pid=62146 EVT upload ['f2.txt:7'] total=3 count=3 tok=d956fe1f
+17:05:03 pid=62146 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[HOST#37cf73] -> 200 set-cookie=[]
+17:05:05 pid=62147 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#37cf73] -> websocket.close 
+17:05:06 === MARK firefox X1 END
+17:05:07 === MARK firefox X2 START
+17:05:08 pid=62148 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.accept 
+17:05:08 pid=62148 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[] -> 200 set-cookie=['HOST#e090fe<Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:05:08 pid=62148 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=xxfh","reloads":null,"ss":[],"ls":[]} tok=f7b00427
+17:05:08 pid=62148 EVT on_load count=1 uploads=0 tok=f7b00427 path=/
+17:05:08 pid=62148 EVT upload ['f0.txt:7'] total=1 count=1 tok=f7b00427
+17:05:08 pid=62148 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[HOST#e090fe] -> 200 set-cookie=[]
+17:05:08 pid=62148 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:05:08 pid=62147 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#e090fe] -> websocket.accept 
+17:05:08 pid=62147 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=xxfh","reloads":"1","ss":["qa_reloads","reflex:wss://192.168.1.244/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:wss://192.168.1.244/_event:expires_at"]} tok=f7b00427
+17:05:08 pid=62147 EVT on_load count=2 uploads=1 tok=f7b00427 path=/
+17:05:09 pid=62148 EVT upload ['f1.txt:7'] total=2 count=2 tok=f7b00427
+17:05:09 pid=62148 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[HOST#e090fe] -> 200 set-cookie=[]
+17:05:09 pid=62147 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#e090fe] -> websocket.close 
+17:05:09 pid=62148 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#e090fe] -> websocket.accept 
+17:05:09 pid=62148 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=xxfh","reloads":"2","ss":["qa_reloads","reflex:wss://192.168.1.244/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:wss://192.168.1.244/_event:expires_at"]} tok=f7b00427
+17:05:09 pid=62148 EVT on_load count=3 uploads=2 tok=f7b00427 path=/
+17:05:09 pid=62148 EVT upload ['f2.txt:7'] total=3 count=3 tok=f7b00427
+17:05:09 pid=62148 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[HOST#e090fe] -> 200 set-cookie=[]
+17:05:11 pid=62148 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#e090fe] -> websocket.close 
+17:05:13 === MARK firefox X2 END
+17:05:14 === MARK firefox X3 START
+17:05:14 pid=62150 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.accept 
+17:05:14 pid=62146 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[] -> 200 set-cookie=['HOST#187fee<Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:05:14 pid=62150 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=sxfh","reloads":null,"ss":[],"ls":[]} tok=046be1d3
+17:05:14 pid=62150 EVT on_load count=1 uploads=0 tok=046be1d3 path=/
+17:05:14 pid=62146 EVT upload ['f0.txt:7'] total=1 count=1 tok=046be1d3
+17:05:14 pid=62146 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[HOST#187fee] -> 200 set-cookie=[]
+17:05:15 pid=62150 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:05:15 pid=62148 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#187fee] -> websocket.accept 
+17:05:15 pid=62148 EVT on_load count=2 uploads=1 tok=046be1d3 path=/
+17:05:15 pid=62148 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=sxfh","reloads":"1","ss":["qa_reloads","reflex:wss://192.168.1.244/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:wss://192.168.1.244/_event:expires_at"]} tok=046be1d3
+17:05:15 pid=62146 EVT upload ['f1.txt:7'] total=2 count=2 tok=046be1d3
+17:05:15 pid=62146 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[HOST#187fee] -> 200 set-cookie=[]
+17:05:16 pid=62148 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#187fee] -> websocket.close 
+17:05:16 pid=62144 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#187fee] -> websocket.accept 
+17:05:16 pid=62144 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=sxfh","reloads":"2","ss":["qa_reloads","reflex:wss://192.168.1.244/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:wss://192.168.1.244/_event:expires_at"]} tok=046be1d3
+17:05:16 pid=62144 EVT on_load count=3 uploads=2 tok=046be1d3 path=/
+17:05:16 pid=62146 EVT upload ['f2.txt:7'] total=3 count=3 tok=046be1d3
+17:05:16 pid=62146 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[HOST#187fee] -> 200 set-cookie=[]
+17:05:18 pid=62144 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#187fee] -> websocket.close 
+17:05:19 === MARK firefox X3 END
+17:06:20 === MARK safari X1-a3 START
+17:06:20 pid=67623 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.accept 
+17:06:20 pid=67623 EVT on_load count=1 uploads=0 tok=22d20aab path=/
+2026-12-08 17:06:20,430 pid=67623 LOGGER reflex.session_middleware WARNING Refused a browser session to the page at 'https://192.168.1.244', whose origin the backend does not trust, so the page loses its state on every reload. Add the origin to deploy_url or cors_allowed_origins. This warning is logged once per worker.
+17:06:20 pid=67623 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[] -> 403 set-cookie=[]
+17:06:20 pid=67623 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=sa-X1","reloads":null,"ss":[],"ls":[]} tok=22d20aab
+17:06:20 pid=67623 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[] -> 403 set-cookie=[]
+17:06:27 pid=67623 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:06:27 pid=67623 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.accept 
+17:06:27 pid=67623 EVT on_load count=1 uploads=0 tok=28457498 path=/
+17:06:27 pid=67623 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[] -> 403 set-cookie=[]
+17:06:27 pid=67623 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=sa-X1","reloads":"1","ss":["qa_reloads","reflex:wss://192.168.1.244/_event:token","react-router-scroll-positions"],"ls":["theme"]} tok=28457498
+17:06:27 pid=67623 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[] -> 403 set-cookie=[]
+17:06:34 pid=67623 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:06:34 pid=67623 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.accept 
+17:06:34 pid=67623 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[] -> 403 set-cookie=[]
+17:06:34 pid=67623 EVT on_load count=1 uploads=0 tok=ef3cbaeb path=/
+17:06:34 pid=67623 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=sa-X1","reloads":"2","ss":["qa_reloads","reflex:wss://192.168.1.244/_event:token","react-router-scroll-positions"],"ls":["theme"]} tok=ef3cbaeb
+17:06:34 pid=67623 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[] -> 403 set-cookie=[]
+17:06:42 pid=67623 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:06:43 === MARK safari X1-a3 END
+17:06:44 === MARK safari X2-a3 START
+17:06:44 pid=67623 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.accept 
+17:06:44 pid=67623 EVT on_load count=1 uploads=0 tok=1169ae4c path=/
+17:06:44 pid=67623 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[] -> 403 set-cookie=[]
+17:06:44 pid=67623 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=xxfh","reloads":null,"ss":[],"ls":[]} tok=1169ae4c
+17:06:44 pid=67623 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[] -> 403 set-cookie=[]
+17:06:51 pid=67623 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:06:51 pid=67623 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.accept 
+17:06:51 pid=67623 EVT on_load count=1 uploads=0 tok=69b4f3b3 path=/
+17:06:51 pid=67623 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=xxfh","reloads":"1","ss":["qa_reloads","reflex:wss://192.168.1.244/_event:token","react-router-scroll-positions"],"ls":["theme"]} tok=69b4f3b3
+17:06:51 pid=67623 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[] -> 403 set-cookie=[]
+17:06:51 pid=67623 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[] -> 403 set-cookie=[]
+17:06:58 pid=67623 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:06:58 pid=67623 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.accept 
+17:06:58 pid=67623 EVT on_load count=1 uploads=0 tok=cd1ac7ae path=/
+17:06:58 pid=67623 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[] -> 403 set-cookie=[]
+17:06:58 pid=67623 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=xxfh","reloads":"2","ss":["qa_reloads","reflex:wss://192.168.1.244/_event:token","react-router-scroll-positions"],"ls":["theme"]} tok=cd1ac7ae
+17:06:58 pid=67623 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[] -> 403 set-cookie=[]
+17:07:06 pid=67623 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:07:07 === MARK safari X2-a3 END
+17:07:09 === MARK firefox X1-a3 START
+17:07:09 pid=67619 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.accept 
+2026-12-08 17:07:09,834 pid=67619 LOGGER reflex.session_middleware WARNING Refused a browser session to the page at 'https://192.168.1.244', whose origin the backend does not trust, so the page loses its state on every reload. Add the origin to deploy_url or cors_allowed_origins. This warning is logged once per worker.
+17:07:09 pid=67619 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[] -> 403 set-cookie=[]
+17:07:09 pid=67619 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=fi-X1","reloads":null,"ss":[],"ls":[]} tok=60f3a873
+17:07:09 pid=67619 EVT on_load count=1 uploads=0 tok=60f3a873 path=/
+17:07:09 pid=67619 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[] -> 403 set-cookie=[]
+17:07:16 pid=67619 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:07:16 pid=67619 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.accept 
+17:07:16 pid=67623 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[] -> 403 set-cookie=[]
+17:07:16 pid=67619 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=fi-X1","reloads":"1","ss":["qa_reloads","reflex:wss://192.168.1.244/_event:token","react-router-scroll-positions"],"ls":["theme"]} tok=240e6963
+17:07:16 pid=67619 EVT on_load count=1 uploads=0 tok=240e6963 path=/
+17:07:16 pid=67623 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[] -> 403 set-cookie=[]
+17:07:23 pid=67619 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:07:23 pid=67619 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.accept 
+17:07:23 pid=67623 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[] -> 403 set-cookie=[]
+17:07:23 pid=67619 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=fi-X1","reloads":"2","ss":["qa_reloads","reflex:wss://192.168.1.244/_event:token","react-router-scroll-positions"],"ls":["theme"]} tok=5aad753e
+17:07:23 pid=67619 EVT on_load count=1 uploads=0 tok=5aad753e path=/
+17:07:23 pid=67623 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[] -> 403 set-cookie=[]
+17:07:31 pid=67619 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:07:32 === MARK firefox X1-a3 END
+17:07:34 === MARK firefox X2-a3 START
+17:07:34 pid=67625 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.accept 
+17:07:34 pid=67623 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[] -> 403 set-cookie=[]
+17:07:34 pid=67625 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=xxfh","reloads":null,"ss":[],"ls":[]} tok=da1c55a3
+17:07:34 pid=67625 EVT on_load count=1 uploads=0 tok=da1c55a3 path=/
+17:07:34 pid=67623 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[] -> 403 set-cookie=[]
+17:07:41 pid=67625 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:07:41 pid=67625 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.accept 
+17:07:41 pid=67623 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[] -> 403 set-cookie=[]
+17:07:41 pid=67625 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=xxfh","reloads":"1","ss":["qa_reloads","reflex:wss://192.168.1.244/_event:token","react-router-scroll-positions"],"ls":["theme"]} tok=cae9807e
+17:07:41 pid=67625 EVT on_load count=1 uploads=0 tok=cae9807e path=/
+17:07:41 pid=67623 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[] -> 403 set-cookie=[]
+17:07:47 pid=67625 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:07:48 pid=67624 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.accept 
+17:07:48 pid=67623 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[] -> 403 set-cookie=[]
+17:07:48 pid=67624 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://192.168.1.244/?auto=2&beacon=xxfh","reloads":"2","ss":["qa_reloads","reflex:wss://192.168.1.244/_event:token","react-router-scroll-positions"],"ls":["theme"]} tok=ca5ff8c6
+17:07:48 pid=67624 EVT on_load count=1 uploads=0 tok=ca5ff8c6 path=/
+17:07:48 pid=67623 REQ HT POST /_upload origin=https://192.168.1.244 cookies=[] -> 403 set-cookie=[]
+17:07:55 pid=67624 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:07:57 === MARK firefox X2-a3 END
+17:08:05 === MARK safari X1-a4hops0 START
+17:08:05 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:05 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:06 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:06 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:07 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:08 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:10 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:11 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:13 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:15 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:17 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:19 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:21 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:23 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:25 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:27 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:29 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:31 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:34 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:36 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:38 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:40 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:42 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:44 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:46 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:49 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:51 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:53 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:55 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:57 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:08:59 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:09:01 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:09:03 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:09:05 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:09:07 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:09:09 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:09:11 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:09:14 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:09:16 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:09:18 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:09:20 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:09:23 === MARK safari X1-a4hops0 END
+17:09:24 === MARK firefox X1-a4hops0 START
+17:09:25 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:09:25 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:09:25 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:09:26 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:09:27 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:09:29 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:09:31 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:09:34 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:09:40 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:09:47 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:09:59 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:10:16 pid=67757 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:10:43 === MARK firefox X1-a4hops0 END
+17:16:13 === MARK safari scen-renew-1796778973 START
+17:16:14 pid=68382 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.accept 
+17:16:14 pid=68382 EVT on_load count=1 uploads=0 tok=4e920e21 path=/
+17:16:14 pid=68361 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[] -> 200 set-cookie=['HOST#a9eb71<Path=/; Max-Age=40; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:16:14 pid=68382 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://192.168.1.244/?watch=2000&beacon=xwxfh","reloads":null,"ss":[],"ls":[]} tok=4e920e21
+17:16:16 pid=68382 EVT tick ticks=1 count=1 tok=4e920e21
+17:16:18 pid=68382 EVT tick ticks=2 count=1 tok=4e920e21
+17:16:20 pid=68382 EVT tick ticks=3 count=1 tok=4e920e21
+17:16:22 pid=68382 EVT tick ticks=4 count=1 tok=4e920e21
+17:16:24 pid=68382 EVT tick ticks=5 count=1 tok=4e920e21
+17:16:24 pid=68361 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[HOST#a9eb71] -> 200 set-cookie=['HOST#d7a820<Path=/; Max-Age=40; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:16:26 pid=68382 EVT tick ticks=6 count=1 tok=4e920e21
+17:16:28 pid=68382 EVT tick ticks=7 count=1 tok=4e920e21
+17:16:30 pid=68382 EVT tick ticks=8 count=1 tok=4e920e21
+17:16:32 pid=68382 EVT tick ticks=9 count=1 tok=4e920e21
+17:16:34 pid=68382 EVT tick ticks=10 count=1 tok=4e920e21
+17:16:34 pid=68361 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[HOST#d7a820] -> 200 set-cookie=['HOST#7fc049<Path=/; Max-Age=40; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:16:36 pid=68382 EVT tick ticks=11 count=1 tok=4e920e21
+17:16:38 pid=68382 EVT tick ticks=12 count=1 tok=4e920e21
+17:16:40 pid=68382 EVT tick ticks=13 count=1 tok=4e920e21
+17:16:42 pid=68382 EVT tick ticks=14 count=1 tok=4e920e21
+17:16:44 pid=68382 EVT tick ticks=15 count=1 tok=4e920e21
+17:16:44 pid=68361 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[HOST#7fc049] -> 200 set-cookie=['HOST#17c21e<Path=/; Max-Age=40; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:16:46 pid=68382 EVT tick ticks=16 count=1 tok=4e920e21
+17:16:48 pid=68382 EVT tick ticks=17 count=1 tok=4e920e21
+17:16:50 pid=68382 EVT tick ticks=18 count=1 tok=4e920e21
+17:16:52 pid=68382 EVT tick ticks=19 count=1 tok=4e920e21
+17:16:54 pid=68382 EVT tick ticks=20 count=1 tok=4e920e21
+17:16:54 pid=68361 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[HOST#17c21e] -> 200 set-cookie=['HOST#9c5ef2<Path=/; Max-Age=40; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:16:56 pid=68382 EVT tick ticks=21 count=1 tok=4e920e21
+17:16:58 pid=68382 EVT tick ticks=22 count=1 tok=4e920e21
+17:17:00 pid=68382 EVT tick ticks=23 count=1 tok=4e920e21
+17:17:02 pid=68382 EVT tick ticks=24 count=1 tok=4e920e21
+17:17:04 pid=68382 EVT tick ticks=25 count=1 tok=4e920e21
+17:17:04 pid=68361 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[HOST#9c5ef2] -> 200 set-cookie=['HOST#a7dd93<Path=/; Max-Age=40; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:17:06 pid=68382 EVT tick ticks=26 count=1 tok=4e920e21
+17:17:08 pid=68382 EVT tick ticks=27 count=1 tok=4e920e21
+17:17:10 pid=68382 EVT tick ticks=28 count=1 tok=4e920e21
+17:17:12 pid=68382 EVT tick ticks=29 count=1 tok=4e920e21
+17:17:14 pid=68382 EVT tick ticks=30 count=1 tok=4e920e21
+17:17:14 pid=68361 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[HOST#a7dd93] -> 200 set-cookie=['HOST#5df863<Path=/; Max-Age=40; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:17:16 pid=68382 EVT tick ticks=31 count=1 tok=4e920e21
+17:17:18 pid=68382 EVT tick ticks=32 count=1 tok=4e920e21
+17:17:20 pid=68382 EVT tick ticks=33 count=1 tok=4e920e21
+17:17:22 pid=68382 EVT tick ticks=34 count=1 tok=4e920e21
+17:17:24 pid=68382 EVT tick ticks=35 count=1 tok=4e920e21
+17:17:24 pid=68361 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[HOST#5df863] -> 200 set-cookie=['HOST#154bc6<Path=/; Max-Age=40; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:17:26 pid=68382 EVT tick ticks=36 count=1 tok=4e920e21
+17:17:27 === MARK safari scen-renew-1796778973 END
+17:17:27 pid=68382 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:23:05 === MARK firefox scen-renew-1796779385 START
+17:23:05 pid=68375 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.accept 
+17:23:05 pid=68372 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[] -> 200 set-cookie=['HOST#712036<Path=/; Max-Age=40; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:23:05 pid=68375 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://192.168.1.244/?watch=2000&beacon=xwxfh","reloads":null,"ss":[],"ls":[]} tok=01715b73
+17:23:05 pid=68375 EVT on_load count=1 uploads=0 tok=01715b73 path=/
+17:23:07 pid=68375 EVT tick ticks=1 count=1 tok=01715b73
+17:23:09 pid=68375 EVT tick ticks=2 count=1 tok=01715b73
+17:23:11 pid=68375 EVT tick ticks=3 count=1 tok=01715b73
+17:23:13 pid=68375 EVT tick ticks=4 count=1 tok=01715b73
+17:23:15 pid=68375 EVT tick ticks=5 count=1 tok=01715b73
+17:23:15 pid=68372 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[HOST#712036] -> 200 set-cookie=['HOST#b27f31<Path=/; Max-Age=40; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:23:17 pid=68375 EVT tick ticks=6 count=1 tok=01715b73
+17:23:19 pid=68375 EVT tick ticks=7 count=1 tok=01715b73
+17:23:21 pid=68375 EVT tick ticks=8 count=1 tok=01715b73
+17:23:23 pid=68375 EVT tick ticks=9 count=1 tok=01715b73
+17:23:25 pid=68375 EVT tick ticks=10 count=1 tok=01715b73
+17:23:25 pid=68372 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[HOST#b27f31] -> 200 set-cookie=['HOST#000b01<Path=/; Max-Age=40; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:23:27 pid=68375 EVT tick ticks=11 count=1 tok=01715b73
+17:23:29 pid=68375 EVT tick ticks=12 count=1 tok=01715b73
+17:23:31 pid=68375 EVT tick ticks=13 count=1 tok=01715b73
+17:23:33 pid=68375 EVT tick ticks=14 count=1 tok=01715b73
+17:23:35 pid=68375 EVT tick ticks=15 count=1 tok=01715b73
+17:23:35 pid=68372 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[HOST#000b01] -> 200 set-cookie=['HOST#ac0dc7<Path=/; Max-Age=40; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:23:37 pid=68375 EVT tick ticks=16 count=1 tok=01715b73
+17:23:39 pid=68375 EVT tick ticks=17 count=1 tok=01715b73
+17:23:41 pid=68375 EVT tick ticks=18 count=1 tok=01715b73
+17:23:43 pid=68375 EVT tick ticks=19 count=1 tok=01715b73
+17:23:45 pid=68375 EVT tick ticks=20 count=1 tok=01715b73
+17:23:45 pid=68372 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[HOST#ac0dc7] -> 200 set-cookie=['HOST#fcd740<Path=/; Max-Age=40; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:23:47 pid=68375 EVT tick ticks=21 count=1 tok=01715b73
+17:23:49 pid=68375 EVT tick ticks=22 count=1 tok=01715b73
+17:23:51 pid=68375 EVT tick ticks=23 count=1 tok=01715b73
+17:23:53 pid=68375 EVT tick ticks=24 count=1 tok=01715b73
+17:23:55 pid=68375 EVT tick ticks=25 count=1 tok=01715b73
+17:23:55 pid=68372 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[HOST#fcd740] -> 200 set-cookie=['HOST#d9cd4c<Path=/; Max-Age=40; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:23:57 pid=68375 EVT tick ticks=26 count=1 tok=01715b73
+17:23:59 pid=68375 EVT tick ticks=27 count=1 tok=01715b73
+17:24:01 pid=68375 EVT tick ticks=28 count=1 tok=01715b73
+17:24:03 pid=68375 EVT tick ticks=29 count=1 tok=01715b73
+17:24:05 pid=68375 EVT tick ticks=30 count=1 tok=01715b73
+17:24:05 pid=68372 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[HOST#d9cd4c] -> 200 set-cookie=['HOST#a66f18<Path=/; Max-Age=40; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:24:07 pid=68375 EVT tick ticks=31 count=1 tok=01715b73
+17:24:09 pid=68375 EVT tick ticks=32 count=1 tok=01715b73
+17:24:11 pid=68375 EVT tick ticks=33 count=1 tok=01715b73
+17:24:13 pid=68375 EVT tick ticks=34 count=1 tok=01715b73
+17:24:15 pid=68375 EVT tick ticks=35 count=1 tok=01715b73
+17:24:15 pid=68372 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[HOST#a66f18] -> 200 set-cookie=['HOST#1bb63b<Path=/; Max-Age=40; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:24:17 pid=68375 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:24:17 === MARK firefox scen-renew-1796779385 END
+17:25:31 === MARK firefox scen-restart-1796779531 START
+17:25:31 pid=68361 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.accept 
+17:25:31 pid=68380 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[] -> 200 set-cookie=['HOST#604b30<Path=/; Max-Age=40; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:25:31 pid=68361 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://192.168.1.244/?watch=2000&beacon=xwxfh","reloads":null,"ss":[],"ls":[]} tok=f0010c04
+17:25:31 pid=68361 EVT on_load count=1 uploads=0 tok=f0010c04 path=/
+17:25:33 pid=68361 EVT tick ticks=1 count=1 tok=f0010c04
+17:25:35 pid=68361 EVT tick ticks=2 count=1 tok=f0010c04
+17:25:37 pid=68361 EVT tick ticks=3 count=1 tok=f0010c04
+17:25:39 pid=68361 EVT tick ticks=4 count=1 tok=f0010c04
+17:25:41 pid=68361 EVT tick ticks=5 count=1 tok=f0010c04
+17:25:41 pid=68380 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[HOST#604b30] -> 200 set-cookie=['HOST#3a25e4<Path=/; Max-Age=40; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:25:41 pid=68361 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:25:41 === MARK firefox scen-restart-1796779531 DOWN
+17:25:52 === MARK firefox scen-restart-1796779531 UP True
+17:25:53 pid=71201 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#3a25e4] -> websocket.accept 
+17:25:53 pid=71198 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[HOST#3a25e4] -> 200 set-cookie=['HOST#d7c273<Path=/; Max-Age=40; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:25:53 pid=71201 EVT tick ticks=6 count=1 tok=f0010c04
+17:25:53 pid=71201 EVT tick ticks=7 count=1 tok=f0010c04
+17:25:53 pid=71201 EVT tick ticks=8 count=1 tok=f0010c04
+17:25:53 pid=71201 EVT tick ticks=9 count=1 tok=f0010c04
+17:25:53 pid=71201 EVT tick ticks=10 count=1 tok=f0010c04
+17:25:53 pid=71201 EVT tick ticks=11 count=1 tok=f0010c04
+17:25:53 pid=71201 EVT on_load count=2 uploads=0 tok=f0010c04 path=/
+17:25:55 pid=71201 EVT tick ticks=12 count=2 tok=f0010c04
+17:25:57 pid=71201 EVT tick ticks=13 count=2 tok=f0010c04
+17:25:59 pid=71201 EVT tick ticks=14 count=2 tok=f0010c04
+17:26:01 pid=71201 EVT tick ticks=15 count=2 tok=f0010c04
+17:26:03 pid=71201 EVT tick ticks=16 count=2 tok=f0010c04
+17:26:03 pid=71198 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[HOST#d7c273] -> 200 set-cookie=['HOST#82995c<Path=/; Max-Age=40; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:26:05 pid=71201 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#3a25e4] -> websocket.close 
+17:26:05 === MARK firefox scen-restart-1796779531 END
+17:27:43 === MARK safari scen-restart-1796779663 START
+17:27:44 pid=71199 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.accept 
+17:27:44 pid=71199 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[] -> 200 set-cookie=['HOST#ba1f34<Path=/; Max-Age=40; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:27:44 pid=71199 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://192.168.1.244/?watch=2000&beacon=xwxfh","reloads":null,"ss":[],"ls":[]} tok=d227d4d1
+17:27:44 pid=71199 EVT on_load count=1 uploads=0 tok=d227d4d1 path=/
+17:27:46 pid=71199 EVT tick ticks=1 count=1 tok=d227d4d1
+17:27:48 pid=71199 EVT tick ticks=2 count=1 tok=d227d4d1
+17:27:50 pid=71199 EVT tick ticks=3 count=1 tok=d227d4d1
+17:27:52 pid=71199 EVT tick ticks=4 count=1 tok=d227d4d1
+17:27:54 pid=71199 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[] -> websocket.close 
+17:27:54 === MARK safari scen-restart-1796779663 DOWN
+17:28:05 === MARK safari scen-restart-1796779663 UP True
+17:28:06 pid=71796 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#ba1f34] -> websocket.accept 
+17:28:06 pid=71796 EVT on_load count=2 uploads=0 tok=d227d4d1 path=/
+17:28:06 pid=71796 EVT tick ticks=5 count=2 tok=d227d4d1
+17:28:06 pid=71796 EVT tick ticks=6 count=2 tok=d227d4d1
+17:28:06 pid=71796 EVT tick ticks=7 count=2 tok=d227d4d1
+17:28:06 pid=71796 EVT tick ticks=8 count=2 tok=d227d4d1
+17:28:06 pid=71798 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[HOST#ba1f34] -> 200 set-cookie=['HOST#f8be03<Path=/; Max-Age=40; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:28:06 pid=71796 EVT tick ticks=9 count=2 tok=d227d4d1
+17:28:06 pid=71796 EVT tick ticks=10 count=2 tok=d227d4d1
+17:28:08 pid=71796 EVT tick ticks=11 count=2 tok=d227d4d1
+17:28:10 pid=71796 EVT tick ticks=12 count=2 tok=d227d4d1
+17:28:12 pid=71796 EVT tick ticks=13 count=2 tok=d227d4d1
+17:28:14 pid=71796 EVT tick ticks=14 count=2 tok=d227d4d1
+17:28:16 pid=71796 EVT tick ticks=15 count=2 tok=d227d4d1
+17:28:16 pid=71798 REQ HT POST /_reflex/session origin=https://192.168.1.244 cookies=[HOST#f8be03] -> 200 set-cookie=['HOST#596379<Path=/; Max-Age=40; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:28:18 === MARK safari scen-restart-1796779663 END
+17:28:18 pid=71796 REQ WE  /_event/ origin=https://192.168.1.244 cookies=[HOST#ba1f34] -> websocket.close 

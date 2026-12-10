@@ -1,0 +1,84 @@
+{
+ "python": "3.14.6",
+ "gil_disabled": false,
+ "thread_inherit_context": 1,
+ "reflex": "0.12.0a2",
+ "Thread.start replaced": false,
+ "Thread.start qualname": "Thread.start",
+ "L1 lifespan to_thread": "ok",
+ "L2 lifespan create_task": "ok",
+ "L3 lifespan plain thread": "ok",
+ "L4 lifespan Timer": "ok",
+ "R0 no session, default executor (worker from lifespan to_thread), B token": "ok",
+ "R1 A, pool worker created in A's request, A token": "ok",
+ "R2 B, pool worker from A, A token": "ok",
+ "R3 no session, pool worker from A, A token": "ok",
+ "R4 A, plain thread, A token": "ok",
+ "R6 A, thread running ctx.run(copy_context()), A token": "ok",
+ "R5 A, Thread(context=copy_context()), A token": "ok",
+ "R5b B, Thread(context=copy_context()), A token": "rejected",
+ "R12 A, Thread(context=copy) starts a plain thread, A token": "ok",
+ "R14 A, Thread(context=copy) -> call_soon_threadsafe, A token": "ok",
+ "R7 A, to_thread, A token": "ok",
+ "R8 B, to_thread, A token": "rejected",
+ "R9 B, to_thread, B token": "ok",
+ "R10 A, threading.Timer, A token": "ok",
+ "R11 A, thread started from a thread, A token": "ok",
+ "R13 A, plain thread -> call_soon_threadsafe, A token": "ok",
+ "R15 A, to_thread creates the new default worker, A token": "ok",
+ "R16 no session, default executor (worker from A's to_thread), A token": "ok",
+ "R17 B, default executor (worker from A's to_thread), A token": "ok",
+ "R18 A, run_in_executor creates the new default worker, A token": "ok",
+ "R19 B, default executor (worker from A's run_in_executor), A token": "ok",
+ "R20 A, anyio.to_thread.run_sync, A token": "ok",
+ "R21 B, anyio.to_thread.run_sync (worker reused), A token": "rejected",
+ "U1 A, plain thread sees": {
+  "user": "rid-A",
+  "otel": {
+   "trace": "rid-A"
+  },
+  "event_ctx": true
+ },
+ "U2 A, fresh pool worker sees": {
+  "user": "rid-A",
+  "otel": {
+   "trace": "rid-A"
+  },
+  "event_ctx": true
+ },
+ "U2b B, same pool worker sees (worker made in A)": {
+  "user": "rid-A",
+  "otel": {
+   "trace": "rid-A"
+  },
+  "event_ctx": true
+ },
+ "U3 A, Timer sees": {
+  "user": "rid-A",
+  "otel": {
+   "trace": "rid-A"
+  },
+  "event_ctx": true
+ },
+ "U4 A, nested thread sees": {
+  "user": "rid-A",
+  "otel": {
+   "trace": "rid-A"
+  },
+  "event_ctx": true
+ },
+ "U5 A, to_thread sees": {
+  "user": "rid-A",
+  "otel": {
+   "trace": "rid-A"
+  },
+  "event_ctx": true
+ },
+ "U6 no EventContext at all, plain thread sees": {
+  "user": "rid-bare",
+  "otel": {
+   "trace": "rid-bare"
+  },
+  "event_ctx": false
+ }
+}

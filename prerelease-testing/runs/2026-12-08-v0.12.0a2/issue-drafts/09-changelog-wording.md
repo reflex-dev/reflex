@@ -1,0 +1,9 @@
+<!-- target: new issue in reflex-dev/reflex (or a PR instead); labels: release-train, priority: P2 -->
+# 0.12.0 changelog: the call_script scope change is filed only under reflex-base Performance, and the logger-level line needs a qualifier
+
+Two news fragments to fix before the 0.12.0 changelogs are materialized.
+
+1. **`rx.call_script` / `rx.call_function` scope (#7870).** `packages/reflex-base/news/+eval-minified-shared-chunk.performance.md` is the only place that says scripts no longer see `utils/state.js`'s imports (`env`, `Cookies`, `io`, `useEffect` and others now raise `ReferenceError`), and inside such a script `event` now means `window.event`, not the Reflex event. A reader who scans the root `reflex` changelog, or the Breaking sections, never sees it. Add a `breaking` fragment to the root `news/` with one sentence and the names users are likely to have relied on, and mention `event`.
+2. **Handlers on the `reflex` logger (#8115).** `packages/reflex-base/news/+logger-level-follows-handlers.feature.md` says the `reflex` logger passes the lowest level any of its handlers sets. In practice that applies to handlers attached before Reflex configures logging, such as in `rxconfig.py`, and handlers with no level of their own then receive those lower-level records too. For example, a DEBUG handler added in `rxconfig.py` makes every NOTSET handler on the logger receive DEBUG records, where 0.11 gave them INFO. A clause in the fragment would cover it.
+
+Evidence: 0.12.0a1 FINDING-006 ([FINDINGS.md](https://github.com/reflex-dev/reflex/blob/70a69e60ed2706f03434859a3943afbb94736739/prerelease-testing/runs/2026-12-04-v0.12.0a1/FINDINGS.md)) and 0.12.0a2 FINDING-035 ([FINDINGS.md](https://github.com/reflex-dev/reflex/blob/70a69e60ed2706f03434859a3943afbb94736739/prerelease-testing/runs/2026-12-08-v0.12.0a2/FINDINGS.md)).

@@ -1,0 +1,25 @@
+const { chromium } = require('playwright');
+const fs = require('fs');
+const ctl = (c) => fs.writeFileSync(__dirname + '/ctl12', c);
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+(async () => {
+  const b = await chromium.launch({args: ['--host-resolver-rules=MAP localhost:8951 127.0.0.1:8952']});
+  const p = await b.newPage();
+  const logs = [];
+  p.on('console', m => { const t = m.text(); if (!t.includes('WebSocket connection')) logs.push(m.type() + ': ' + t.slice(0, 300)); });
+  p.on('pageerror', e => logs.push('PAGEERROR ' + e.message.slice(0, 300)));
+  p.on('websocket', ws => { ws.on('framesent', f => { const s = String(f.payload); if (s.includes('frontend_exception') || s.includes('client_error')) logs.push('WS>> ' + s.slice(0, 400)); }); });
+  await p.goto('http://localhost:8951/'); await sleep(2500);
+  await p.evaluate(() => { window.addEventListener('unhandledrejection', e => console.log('UNHANDLEDREJECTION ' + (e.reason && e.reason.message))); });
+  await p.click('#slow'); await sleep(800); ctl('drop'); await sleep(6000);
+  console.log('after drop mid-slow: count', await p.textContent('#count'));
+  await p.click('#boom'); await sleep(1000);
+  await p.click('#gen_boom'); await sleep(1000);
+  await p.click('#ret_dict'); await sleep(500);
+  await p.click('#ret_self'); await sleep(1000);
+  await p.click('#bg_boom'); await sleep(1000);
+  const toasts = await p.evaluate(() => [...document.querySelectorAll('[data-sonner-toast]')].map(t => t.innerText));
+  console.log('toasts', JSON.stringify(toasts));
+  console.log(logs.join('\n'));
+  await b.close();
+})();

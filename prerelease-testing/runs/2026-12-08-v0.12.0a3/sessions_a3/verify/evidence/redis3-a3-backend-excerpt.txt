@@ -1,0 +1,48 @@
+  File "/root/.local/share/uv/python/cpython-3.14.6+freethreaded-linux-x86_64-gnu/lib/python3.14t/asyncio/selector_events.py", line 969, in _read_ready
+    self._read_ready_cb()
+    ~~~~~~~~~~~~~~~~~~~^^
+TypeError: 'NoneType' object is not callable
+Redis error getting token owner: Task <Task pending name='Task-123' 
+coro=<variants.<locals>.run() running at 
+/tmp/claude-0/-home-user/8617e15e-2464-5fab-9b70-00e58be54817/scratchpad/qa/apps
+/sessions_a3_verify/t/sessions_a3v-py314t-a3/sessapp/sessapp/sessapp.py:255> 
+cb=[_chain_future.<locals>._call_set_state() at 
+/root/.local/share/uv/python/cpython-3.14.6+freethreaded-linux-x86_64-gnu/lib/py
+thon3.14t/asyncio/futures.py:400]> got Future <Future pending> attached to a 
+different loop
+Exception in callback None()
+handle: <Handle cancelled>
+Traceback (most recent call last):
+  File "/root/.local/share/uv/python/cpython-3.14.6+freethreaded-linux-x86_64-gnu/lib/python3.14t/asyncio/events.py", line 94, in _run
+--
+  File "/root/.local/share/uv/python/cpython-3.14.6+freethreaded-linux-x86_64-gnu/lib/python3.14t/asyncio/selector_events.py", line 969, in _read_ready
+    self._read_ready_cb()
+    ~~~~~~~~~~~~~~~~~~~^^
+TypeError: 'NoneType' object is not callable
+Redis error getting token owner: Task <Task pending name='Task-149' 
+coro=<_future_watcher_wrapper.<locals>.future_watcher() running at 
+/tmp/claude-0/-home-user/8617e15e-2464-5fab-9b70-00e58be54817/scratchpad/qa/envs
+/sessions_a3v-py314t-a3/lib/python3.14t/site-packages/granian/_futures.py:15>> 
+got Future <Future pending> attached to a different loop
+Exception in callback None()
+handle: <Handle cancelled>
+Traceback (most recent call last):
+  File "/root/.local/share/uv/python/cpython-3.14.6+freethreaded-linux-x86_64-gnu/lib/python3.14t/asyncio/events.py", line 94, in _run
+    self._context.run(self._callback, *self._args)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/.local/share/uv/python/cpython-3.14.6+freethreaded-linux-x86_64-gnu/lib/python3.14t/asyncio/selector_events.py", line 969, in _read_ready
+    self._read_ready_cb()
+    ~~~~~~~~~~~~~~~~~~~^^
+TypeError: 'NoneType' object is not callable
+[ERROR] Traceback (most recent call last):
+  File "/tmp/claude-0/-home-user/8617e15e-2464-5fab-9b70-00e58be54817/scratchpad/qa/envs/sessions_a3v-py314t-a3/lib/python3.14t/site-packages/reflex/app.py", line 436, in _serve_lifespan
+    async with self.lifespan(scope):
+               ~~~~~~~~~~~~~^^^^^^^
+  File "/root/.local/share/uv/python/cpython-3.14.6+freethreaded-linux-x86_64-gnu/lib/python3.14t/contextlib.py", line 221, in __aexit__
+    await anext(self.gen)
+  File "/tmp/claude-0/-home-user/8617e15e-2464-5fab-9b70-00e58be54817/scratchpad/qa/envs/sessions_a3v-py314t-a3/lib/python3.14t/site-packages/reflex/app_mixins/lifespan.py", line 286, in _run_lifespan
+    async with contextlib.AsyncExitStack() as stack:
+               ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/root/.local/share/uv/python/cpython-3.14.6+freethreaded-linux-x86_64-gnu/lib/python3.14t/contextlib.py", line 768, in __aexit__
+    raise exc
+  File "/root/.local/share/uv/python/cpython-3.14.6+freethreaded-linux-x86_64-gnu/lib/python3.14t/contextlib.py", line 751, in __aexit__

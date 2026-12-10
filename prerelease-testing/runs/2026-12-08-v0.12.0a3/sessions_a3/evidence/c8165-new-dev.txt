@@ -1,0 +1,26 @@
+no Origin                                                      {"detail":"Session exchange requires a trusted Origin."} HTTP403
+Origin: null                                                   {"detail":"Session exchange requires a trusted Origin."} HTTP403
+Origin: http://localhost:8140 (api_url origin)                 {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://localhost:8140 (same host+port, https)         {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://localhost (443)                                {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://localhost:9999                                 {"detail":"Invalid or expired session token."} HTTP401
+Origin: http://localhost:9999                                  {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://127.0.0.1:8140 (other host name)               {"detail":"Session exchange requires a trusted Origin."} HTTP403
+Origin: HTTPS://LOCALHOST:8140 (upper case)                    {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://evil@localhost:8140 (userinfo)                 {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://localhost:8140/path                            {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://localhost:8140.evil.example                    {"detail":"Session exchange requires a trusted Origin."} HTTP403
+Origin: wss://localhost:8140                                   {"detail":"Session exchange requires a trusted Origin."} HTTP403
+Origin: ftp://localhost:8140                                   {"detail":"Session exchange requires a trusted Origin."} HTTP403
+Origin: https://evil.example:8140 + Host: evil.example:8140    {"detail":"Invalid or expired session token."} HTTP401
+Origin: http://evil.example:8140 + Host: evil.example:8140     {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://evil.example + Host: evil.example              {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://localhost:8140 + XFP: http                     {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://localhost:8140 + XFP: https                    {"detail":"Invalid or expired session token."} HTTP401
+Origin: http://localhost:9998 + XFP: https                     {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://localhost + XFP: https + XFHost: localhost     {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://public.example + Host public.example + XFP https {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://public.example:443 + Host public.example       {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://public.example + Host public.example:443       {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://public.example + Host public.example:80        {"detail":"Invalid or expired session token."} HTTP401
+Origin: http://public.example + Host public.example:80         {"detail":"Invalid or expired session token."} HTTP401

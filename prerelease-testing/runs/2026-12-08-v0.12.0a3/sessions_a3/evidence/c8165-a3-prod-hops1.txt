@@ -1,0 +1,26 @@
+no Origin                                                      {"detail":"Session exchange requires a trusted Origin."} HTTP403
+Origin: null                                                   {"detail":"Session exchange requires a trusted Origin."} HTTP403
+Origin: http://localhost:3142 (api_url origin)                 {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://localhost:3142 (same host+port, https)         {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://localhost (443)                                {"detail":"Session exchange requires a trusted Origin."} HTTP403
+Origin: https://localhost:9999                                 {"detail":"Session exchange requires a trusted Origin."} HTTP403
+Origin: http://localhost:9999                                  {"detail":"Session exchange requires a trusted Origin."} HTTP403
+Origin: https://127.0.0.1:3142 (other host name)               {"detail":"Session exchange requires a trusted Origin."} HTTP403
+Origin: HTTPS://LOCALHOST:3142 (upper case)                    {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://evil@localhost:3142 (userinfo)                 {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://localhost:3142/path                            {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://localhost:3142.evil.example                    {"detail":"Session exchange requires a trusted Origin."} HTTP403
+Origin: wss://localhost:3142                                   {"detail":"Session exchange requires a trusted Origin."} HTTP403
+Origin: ftp://localhost:3142                                   {"detail":"Session exchange requires a trusted Origin."} HTTP403
+Origin: https://evil.example:3142 + Host: evil.example:3142    {"detail":"Invalid or expired session token."} HTTP401
+Origin: http://evil.example:3142 + Host: evil.example:3142     {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://evil.example + Host: evil.example              {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://localhost:3142 + XFP: http                     {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://localhost:3142 + XFP: https                    {"detail":"Invalid or expired session token."} HTTP401
+Origin: http://localhost:9998 + XFP: https                     {"detail":"Session exchange requires a trusted Origin."} HTTP403
+Origin: https://localhost + XFP: https + XFHost: localhost     {"detail":"Session exchange requires a trusted Origin."} HTTP403
+Origin: https://public.example + Host public.example + XFP https {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://public.example:443 + Host public.example       {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://public.example + Host public.example:443       {"detail":"Invalid or expired session token."} HTTP401
+Origin: https://public.example + Host public.example:80        {"detail":"Session exchange requires a trusted Origin."} HTTP403
+Origin: http://public.example + Host public.example:80         {"detail":"Invalid or expired session token."} HTTP401

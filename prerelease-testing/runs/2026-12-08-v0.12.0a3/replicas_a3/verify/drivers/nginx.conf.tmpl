@@ -1,0 +1,41 @@
+# nginx for replicas_a3 verifier: TLS on 127.0.0.31:443, static export at @STATIC@, backend routes to an upstream (default round robin).
+# Backend routes per self-hosting.md at v0.12.0a3: /_event (websocket: Upgrade + original Host), /ping, /_upload, /_health and every path under /_reflex/.
+user root;
+worker_processes 1;
+pid @N@/nginx.pid;
+error_log @N@/logs/error.log info;
+events { worker_connections 1024; }
+http {
+    include /etc/nginx/mime.types;
+    log_format up '$msec "$request" $status up=$upstream_addr upstatus=$upstream_status setcookie="$upstream_http_set_cookie"';
+    access_log @N@/logs/access.log up;
+    client_body_temp_path @N@/tmp/body;
+    proxy_temp_path @N@/tmp/proxy;
+    fastcgi_temp_path @N@/tmp/fastcgi;
+    uwsgi_temp_path @N@/tmp/uwsgi;
+    scgi_temp_path @N@/tmp/scgi;
+    map $http_upgrade $connection_upgrade { default upgrade; '' close; }
+    upstream reflex_backend {
+@UPSTREAMS@
+    }
+    server {
+        listen 127.0.0.31:443 ssl;
+        server_name _;
+        ssl_certificate @N@/cert.pem;
+        ssl_certificate_key @N@/key.pem;
+        root @STATIC@;
+        location / {
+            try_files $uri $uri.html $uri/index.html /404.html;
+        }
+        location ~ ^/(_event|ping|_upload|_health|_all_routes|_reflex/) {
+            proxy_pass http://reflex_backend;
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $connection_upgrade;
+            proxy_set_header Host $http_host;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_read_timeout 3600s;
+        }
+    }
+}

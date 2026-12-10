@@ -1,0 +1,27 @@
+  rep1: UP after 2s
+  rep2: UP after 2s
+  proxy: UP after 1s (200)
+  t=9s restart rep1 with -: rep1: UP after 2s
+  t=19s restart rep2 with -: rep2: UP after 2s
+  t=26s checkpoint 1: {'expected': 24, 'before_reload': '24', 'after_reload': '24', 'token_same': True, 'idle_expected': 2, 'idle_after_reload': '2', 'idle_token_same': True}
+  t=29s restart rep1 with -: rep1: UP after 2s
+  t=38s restart rep2 with -: rep2: UP after 2s
+  t=45s checkpoint 2: {'expected': 43, 'before_reload': '43', 'after_reload': '43', 'token_same': True, 'idle_expected': 2, 'idle_after_reload': '2', 'idle_token_same': True}
+  t=48s restart rep1 with -: rep1: UP after 2s
+  t=57s restart rep2 with -: rep2: UP after 2s
+  t=64s checkpoint 3: {'expected': 61, 'before_reload': '61', 'after_reload': '61', 'token_same': True, 'idle_expected': 2, 'idle_after_reload': '2', 'idle_token_same': True}
+  seconds: 69.2
+  total_clicks: 62
+  final_count: 62
+  lost_clicks: 0
+  resets: []
+  mismatches: []
+  session_posts: {}
+  ws_opened_main: 8
+  ws_opened_idle: 9
+  idle_session_posts: {}
+  non2xx: []
+  console_main: {'[error] Failed to load resource: the server responded with a status of 404 (Not Found)': 1, '[log] Disconnect websocket on page navigation': 3}
+  console_idle: {'[log] Disconnect websocket on page navigation': 3}
+  proxy: POST /_reflex/session 0, WS opens 17, connect-errors 4, 5xx 0
+  server warnings:

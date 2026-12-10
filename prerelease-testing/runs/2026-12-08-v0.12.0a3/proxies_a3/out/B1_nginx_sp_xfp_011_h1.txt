@@ -1,0 +1,22 @@
+label: B1_nginx_sp_xfp_011_h1
+url: https://127.0.0.40/
+initial: 0
+count: 3
+set_cookie: []
+blocked: []
+jar: []
+api: {"GET": "200 {\"ok\":false,\"type\":\"builtins.AttributeError\",\"err\":\"'EventContext' object has no attribute 'session_token'\"}", "POST": "200 {\"ok\":false,\"type\":\"builtins.AttributeError\",\"err\":\"'EventContext' object has no attribute 'session_token'\"}"}
+upload: hello.txt:6
+bg_ticks: 5
+after_reload: 3
+ticks_after_reload: 5
+upload_after_reload: hello.txt:6
+after_nav_other: 3
+after_back: 3
+new_tab: 0
+new_tab_after_inc: 1
+session_post_status: []
+sockets: ["tab2:wss://127.0.0.40/_event/", "wss://127.0.0.40/_event/"]
+bad_responses: []
+failed_requests: []
+console: ["[error] Failed to load resource: the server responded with a status of 404 (Not Found)", "[log] Disconnect websocket on page navigation", "tab2:[log] Disconnect websocket on pagehide"]

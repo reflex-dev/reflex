@@ -1,0 +1,37 @@
+pool BlockingConnectionPool 50
+redis: N=240 one event: handler 61 ms, all clients updated after 520 ms, updates=240 errors=0
+redis: burst of 240 events from 240 clients: handlers done 13.4s, fan-out drained 19.6s, handler errors=['ConnectionError', 'ConnectionError', 'ConnectionError'](184), fan-out errors=12346 ['Error updating linked client: No connection available.'], msgs stored=61/241
+--- first traceback ---
+  File "/tmp/claude-0/-home-user/8617e15e-2464-5fab-9b70-00e58be54817/scratchpad/qa/envs/a5/lib/python3.12/site-packages/reflex_base/event/context.py", line 383, in modify_state
+    async with modify(token, **context) as root:
+  File "/tmp/claude-0/-home-user/8617e15e-2464-5fab-9b70-00e58be54817/scratchpad/qa/envs/a5/lib/python3.12/site-packages/reflex/istate/manager/__init__.py", line 294, in __aenter__
+    root_state = await state_context.__aenter__()
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/contextlib.py", line 210, in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/-home-user/8617e15e-2464-5fab-9b70-00e58be54817/scratchpad/qa/envs/a5/lib/python3.12/site-packages/reflex/istate/manager/redis.py", line 822, in modify_state
+    async with self._try_modify_state(token, **context) as state_instance:
+  File "/usr/lib/python3.12/contextlib.py", line 210, in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/-home-user/8617e15e-2464-5fab-9b70-00e58be54817/scratchpad/qa/envs/a5/lib/python3.12/site-packages/reflex/istate/manager/redis.py", line 718, in _try_modify_state
+    async with (
+  File "/usr/lib/python3.12/contextlib.py", line 210, in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/-home-user/8617e15e-2464-5fab-9b70-00e58be54817/scratchpad/qa/envs/a5/lib/python3.12/site-packages/reflex/istate/manager/redis.py", line 1355, in _lock
+    await self._wait_lock(lock_key, lock_id)
+  File "/tmp/claude-0/-home-user/8617e15e-2464-5fab-9b70-00e58be54817/scratchpad/qa/envs/a5/lib/python3.12/site-packages/reflex/istate/manager/redis.py", line 1302, in _wait_lock
+    and not await self._try_get_lock(lock_key, lock_id)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/-home-user/8617e15e-2464-5fab-9b70-00e58be54817/scratchpad/qa/envs/a5/lib/python3.12/site-packages/reflex/istate/manager/redis.py", line 1016, in _try_get_lock
+    await self.redis.set(
+  File "/tmp/claude-0/-home-user/8617e15e-2464-5fab-9b70-00e58be54817/scratchpad/qa/envs/a5/lib/python3.12/site-packages/redis/asyncio/client.py", line 979, in execute_command
+    conn = self.connection or await pool.get_connection()
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/-home-user/8617e15e-2464-5fab-9b70-00e58be54817/scratchpad/qa/envs/a5/lib/python3.12/site-packages/redis/utils.py", line 365, in async_wrapper
+    return await func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/-home-user/8617e15e-2464-5fab-9b70-00e58be54817/scratchpad/qa/envs/a5/lib/python3.12/site-packages/redis/asyncio/connection.py", line 3667, in get_connection
+    raise ConnectionError("No connection available.") from err

@@ -1,0 +1,22 @@
+label: B2_split_cors_a3
+url: https://app.qa.test/
+initial: 0
+count: 3
+set_cookie: [["__Host-reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=None", "Secure", "Partitioned"]]]
+blocked: []
+jar: [["__Host-reflex_session_4327e90fea3a", "api.qa.test", true, "None", "https://qa.test"]]
+api: {"GET": "200 {\"session\":\"52270290fc7c24fcb3441889a4b45801953a2b10158a24a8e36f7643cc9b3b99\",\"scope_session\":\"52270290fc7c24fcb3441889a", "POST": "200 {\"session\":\"52270290fc7c24fcb3441889a4b45801953a2b10158a24a8e36f7643cc9b3b99\",\"scope_session\":\"52270290fc7c24fcb3441889a"}
+upload: hello.txt:6
+bg_ticks: 5
+after_reload: 3
+ticks_after_reload: 5
+upload_after_reload: hello.txt:6
+after_nav_other: 3
+after_back: 3
+new_tab: 0
+new_tab_after_inc: 1
+session_post_status: ["200"]
+sockets: ["tab2:wss://api.qa.test/_event/", "wss://api.qa.test/_event/"]
+bad_responses: []
+failed_requests: []
+console: ["[log] Disconnect websocket on page navigation", "tab2:[log] Disconnect websocket on pagehide"]

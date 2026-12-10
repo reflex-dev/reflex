@@ -1,0 +1,10 @@
+TA=09bbbec3cf.. TB=8e8ff4adb3..
+start_impl: {"Thread.start":"_start_thread_without_event_context","module":"reflex_base.event.context","inherit_flag":1,"python":"3.14.6","gil_enabled":false}
+v1 mp_pool token=A cookie=A (pool + workers created in A's request): {"ok":false,"type":"reflex_base.utils.exceptions.SessionAuthorizationError","err":"No session authorizes this client token: the code runs outside any request or event, such as in a plain thre
+v2 mp_pool token=A cookie=B (B writes A's state):                   {"ok":false,"type":"reflex_base.utils.exceptions.SessionAuthorizationError","err":"No session authorizes this client token: the code runs outside any request or event, such as in a plain threa
+v3 mp_pool token=A NO cookie:                                       {"ok":false,"type":"reflex_base.utils.exceptions.SessionAuthorizationError","err":"No session authorizes this client token: the code runs outside any request or event, such as in a plain threa
+v4 mp_ctx cookie=B (what the pool worker sees):                     {"rid":null,"log_rid":null,"event_ctx":false,"session":null,"thread":"Thread-4 (worker)"}
+v5 warm_executor token=A cookie=A (worker made at import):          {"ok":false,"type":"reflex_base.utils.exceptions.SessionAuthorizationError","err":"No session authorizes this client token: the code runs outside any request or event, such as in a plain threa
+v6 warm_executor token=A NO cookie:                                 {"ok":false,"type":"reflex_base.utils.exceptions.SessionAuthorizationError","err":"No session authorizes this client token: the code runs outside any request or event, such as in a plain threa
+v7 ctrl direct poke_raw token=A cookie=B:                           {"detail":"The session does not authorize this client token."}
+v8 ctrl direct poke token=A cookie=A:                               {"ok":true,"count":0}

@@ -1,0 +1,40 @@
+== sp_a2_h0 v_sp_min
+Origin: https://127.0.0.41         403
+Origin: https://127.0.0.41:443     403
+Origin: https://127.0.0.41:3990    403
+Origin: http://127.0.0.41          401
+Origin: https://evil.example       403
+Origin: null                       403
+Origin: https://127.0.0.41.evil.example 403
+(no Origin)                        403
+Origin https://127.0.0.41, no token 200
+== sp_a3_h0 v_sp_min
+Origin: https://127.0.0.41         401
+Origin: https://127.0.0.41:443     401
+Origin: https://127.0.0.41:3990    403
+Origin: http://127.0.0.41          401
+Origin: https://evil.example       403
+Origin: null                       403
+Origin: https://127.0.0.41.evil.example 403
+(no Origin)                        403
+Origin https://127.0.0.41, no token 200
+== sp_a3_h1 v_sp_xfphttp
+Origin: https://127.0.0.41         401
+Origin: https://127.0.0.41:443     401
+Origin: https://127.0.0.41:3990    403
+Origin: http://127.0.0.41          401
+Origin: https://evil.example       403
+Origin: null                       403
+Origin: https://127.0.0.41.evil.example 403
+(no Origin)                        403
+Origin https://127.0.0.41, no token 200
+== sp_a3_h1 v_sp_xfp
+Origin: https://127.0.0.41         401
+Origin: https://127.0.0.41:443     401
+Origin: https://127.0.0.41:3990    403
+Origin: http://127.0.0.41          401
+Origin: https://evil.example       403
+Origin: null                       403
+Origin: https://127.0.0.41.evil.example 403
+(no Origin)                        403
+Origin https://127.0.0.41, no token 200

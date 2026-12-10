@@ -1,0 +1,62 @@
+2026/12/08 22:21:48 [notice] 25788#25788: using the "epoll" event method
+2026/12/08 22:21:48 [notice] 25788#25788: nginx/1.24.0 (Ubuntu)
+2026/12/08 22:21:48 [notice] 25788#25788: OS: Linux 6.18.44-fc-v1362
+2026/12/08 22:21:48 [notice] 25788#25788: getrlimit(RLIMIT_NOFILE): 20000:20000
+2026/12/08 22:21:48 [notice] 25788#25788: start worker processes
+2026/12/08 22:21:48 [notice] 25788#25788: start worker process 25790
+2026/12/08 22:21:49 [info] 25790#25790: *1 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:02 [error] 25790#25790: *22 connect() failed (111: Connection refused) while connecting to upstream, client: 127.0.0.1, server: _, request: "GET /_event/?EIO=4&transport=websocket HTTP/1.1", upstream: "http://127.0.0.1:9002/_event/?EIO=4&transport=websocket", host: "127.0.0.31"
+2026/12/08 22:22:02 [warn] 25790#25790: *22 upstream server temporarily disabled while connecting to upstream, client: 127.0.0.1, server: _, request: "GET /_event/?EIO=4&transport=websocket HTTP/1.1", upstream: "http://127.0.0.1:9002/_event/?EIO=4&transport=websocket", host: "127.0.0.31"
+2026/12/08 22:22:11 [error] 25790#25790: *27 connect() failed (111: Connection refused) while connecting to upstream, client: 127.0.0.1, server: _, request: "GET /_event/?EIO=4&transport=websocket HTTP/1.1", upstream: "http://127.0.0.1:9003/_event/?EIO=4&transport=websocket", host: "127.0.0.31"
+2026/12/08 22:22:11 [warn] 25790#25790: *27 upstream server temporarily disabled while connecting to upstream, client: 127.0.0.1, server: _, request: "GET /_event/?EIO=4&transport=websocket HTTP/1.1", upstream: "http://127.0.0.1:9003/_event/?EIO=4&transport=websocket", host: "127.0.0.31"
+2026/12/08 22:22:11 [error] 25790#25790: *27 no live upstreams while connecting to upstream, client: 127.0.0.1, server: _, request: "GET /_event/?EIO=4&transport=websocket HTTP/1.1", upstream: "http://reflex_backend/_event/?EIO=4&transport=websocket", host: "127.0.0.31"
+2026/12/08 22:22:11 [info] 25790#25790: *27 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:11 [error] 25790#25790: *28 no live upstreams while connecting to upstream, client: 127.0.0.1, server: _, request: "GET /_event/?EIO=4&transport=websocket HTTP/1.1", upstream: "http://reflex_backend/_event/?EIO=4&transport=websocket", host: "127.0.0.31"
+2026/12/08 22:22:11 [info] 25790#25790: *28 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:11 [error] 25790#25790: *30 no live upstreams while connecting to upstream, client: 127.0.0.1, server: _, request: "GET /_event/?EIO=4&transport=websocket HTTP/1.1", upstream: "http://reflex_backend/_event/?EIO=4&transport=websocket", host: "127.0.0.31"
+2026/12/08 22:22:11 [info] 25790#25790: *30 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:11 [error] 25790#25790: *31 no live upstreams while connecting to upstream, client: 127.0.0.1, server: _, request: "GET /_event/?EIO=4&transport=websocket HTTP/1.1", upstream: "http://reflex_backend/_event/?EIO=4&transport=websocket", host: "127.0.0.31"
+2026/12/08 22:22:11 [info] 25790#25790: *31 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:12 [error] 25790#25790: *32 no live upstreams while connecting to upstream, client: 127.0.0.1, server: _, request: "GET /_event/?EIO=4&transport=websocket HTTP/1.1", upstream: "http://reflex_backend/_event/?EIO=4&transport=websocket", host: "127.0.0.31"
+2026/12/08 22:22:12 [info] 25790#25790: *32 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:12 [error] 25790#25790: *33 no live upstreams while connecting to upstream, client: 127.0.0.1, server: _, request: "GET /_event/?EIO=4&transport=websocket HTTP/1.1", upstream: "http://reflex_backend/_event/?EIO=4&transport=websocket", host: "127.0.0.31"
+2026/12/08 22:22:12 [info] 25790#25790: *33 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:12 [error] 25790#25790: *34 no live upstreams while connecting to upstream, client: 127.0.0.1, server: _, request: "GET /_event/?EIO=4&transport=websocket HTTP/1.1", upstream: "http://reflex_backend/_event/?EIO=4&transport=websocket", host: "127.0.0.31"
+2026/12/08 22:22:12 [info] 25790#25790: *34 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:12 [error] 25790#25790: *35 no live upstreams while connecting to upstream, client: 127.0.0.1, server: _, request: "GET /_event/?EIO=4&transport=websocket HTTP/1.1", upstream: "http://reflex_backend/_event/?EIO=4&transport=websocket", host: "127.0.0.31"
+2026/12/08 22:22:12 [info] 25790#25790: *35 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:12 [error] 25790#25790: *36 no live upstreams while connecting to upstream, client: 127.0.0.1, server: _, request: "GET /_event/?EIO=4&transport=websocket HTTP/1.1", upstream: "http://reflex_backend/_event/?EIO=4&transport=websocket", host: "127.0.0.31"
+2026/12/08 22:22:12 [info] 25790#25790: *36 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:13 [error] 25790#25790: *39 no live upstreams while connecting to upstream, client: 127.0.0.1, server: _, request: "GET /_event/?EIO=4&transport=websocket HTTP/1.1", upstream: "http://reflex_backend/_event/?EIO=4&transport=websocket", host: "127.0.0.31"
+2026/12/08 22:22:13 [info] 25790#25790: *39 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:13 [error] 25790#25790: *40 no live upstreams while connecting to upstream, client: 127.0.0.1, server: _, request: "GET /_event/?EIO=4&transport=websocket HTTP/1.1", upstream: "http://reflex_backend/_event/?EIO=4&transport=websocket", host: "127.0.0.31"
+2026/12/08 22:22:13 [info] 25790#25790: *40 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:14 [error] 25790#25790: *41 no live upstreams while connecting to upstream, client: 127.0.0.1, server: _, request: "GET /_event/?EIO=4&transport=websocket HTTP/1.1", upstream: "http://reflex_backend/_event/?EIO=4&transport=websocket", host: "127.0.0.31"
+2026/12/08 22:22:14 [info] 25790#25790: *41 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:15 [error] 25790#25790: *13 no live upstreams while connecting to upstream, client: 127.0.0.1, server: _, request: "POST /_reflex/session HTTP/1.1", upstream: "http://reflex_backend/_reflex/session", host: "127.0.0.31", referrer: "https://127.0.0.31/"
+2026/12/08 22:22:16 [error] 25790#25790: *13 no live upstreams while connecting to upstream, client: 127.0.0.1, server: _, request: "POST /_reflex/session HTTP/1.1", upstream: "http://reflex_backend/_reflex/session", host: "127.0.0.31", referrer: "https://127.0.0.31/"
+2026/12/08 22:22:16 [error] 25790#25790: *42 no live upstreams while connecting to upstream, client: 127.0.0.1, server: _, request: "GET /_event/?EIO=4&transport=websocket HTTP/1.1", upstream: "http://reflex_backend/_event/?EIO=4&transport=websocket", host: "127.0.0.31"
+2026/12/08 22:22:16 [info] 25790#25790: *42 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:17 [error] 25790#25790: *43 no live upstreams while connecting to upstream, client: 127.0.0.1, server: _, request: "GET /_event/?EIO=4&transport=websocket HTTP/1.1", upstream: "http://reflex_backend/_event/?EIO=4&transport=websocket", host: "127.0.0.31"
+2026/12/08 22:22:17 [info] 25790#25790: *43 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:18 [error] 25790#25790: *13 no live upstreams while connecting to upstream, client: 127.0.0.1, server: _, request: "POST /_reflex/session HTTP/1.1", upstream: "http://reflex_backend/_reflex/session", host: "127.0.0.31", referrer: "https://127.0.0.31/"
+2026/12/08 22:22:18 [error] 25790#25790: *44 no live upstreams while connecting to upstream, client: 127.0.0.1, server: _, request: "GET /_event/?EIO=4&transport=websocket HTTP/1.1", upstream: "http://reflex_backend/_event/?EIO=4&transport=websocket", host: "127.0.0.31"
+2026/12/08 22:22:18 [info] 25790#25790: *44 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:19 [error] 25790#25790: *45 no live upstreams while connecting to upstream, client: 127.0.0.1, server: _, request: "GET /_event/?EIO=4&transport=websocket HTTP/1.1", upstream: "http://reflex_backend/_event/?EIO=4&transport=websocket", host: "127.0.0.31"
+2026/12/08 22:22:19 [info] 25790#25790: *45 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:20 [error] 25790#25790: *46 no live upstreams while connecting to upstream, client: 127.0.0.1, server: _, request: "GET /_event/?EIO=4&transport=websocket HTTP/1.1", upstream: "http://reflex_backend/_event/?EIO=4&transport=websocket", host: "127.0.0.31"
+2026/12/08 22:22:20 [info] 25790#25790: *46 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:32 [error] 25790#25790: *58 connect() failed (111: Connection refused) while connecting to upstream, client: 127.0.0.1, server: _, request: "GET /_event/?EIO=4&transport=websocket HTTP/1.1", upstream: "http://127.0.0.1:9003/_event/?EIO=4&transport=websocket", host: "127.0.0.31"
+2026/12/08 22:22:32 [warn] 25790#25790: *58 upstream server temporarily disabled while connecting to upstream, client: 127.0.0.1, server: _, request: "GET /_event/?EIO=4&transport=websocket HTTP/1.1", upstream: "http://127.0.0.1:9003/_event/?EIO=4&transport=websocket", host: "127.0.0.31"
+2026/12/08 22:22:43 [info] 25790#25790: *16 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:43 [info] 25790#25790: *15 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:43 [info] 25790#25790: *14 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:43 [info] 25790#25790: *11 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:43 [info] 25790#25790: *12 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:43 [info] 25790#25790: *13 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:43 [info] 25790#25790: *3 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:43 [info] 25790#25790: *6 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:43 [info] 25790#25790: *2 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:43 [info] 25790#25790: *5 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:43 [info] 25790#25790: *7 client 127.0.0.1 closed keepalive connection
+2026/12/08 22:22:43 [info] 25790#25790: *4 client 127.0.0.1 closed keepalive connection

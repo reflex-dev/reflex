@@ -1,0 +1,76 @@
+== a5 n_pass backend=sp_a5_h1
+  session: Origin own https, no Sec-Fetch-Site                   401
+  session: Origin 127.0.0.43 + XFH 127.0.0.43, no Sec-Fetch-Site 403
+  session: Origin 127.0.0.43 + XFH 127.0.0.43, Sec-Fetch-Site cross-site 403
+  session: Origin 127.0.0.43 + XFH 127.0.0.43, Sec-Fetch-Site same-site 403
+  session: Origin 127.0.0.43 + XFH 127.0.0.43, Sec-Fetch-Site same-origin 401
+  session: Origin evil + XFH lines [evil, 127.0.0.42], same-origin 403
+  session: Origin evil + XFH lines [127.0.0.42, evil], same-origin 401
+  session: Origin http://127.0.0.42 (plain page), no XFP         401
+  session: no Origin                                             403
+  websocket: Origin https://127.0.0.42                           101
+  websocket: Origin https://evil.example                         403
+  websocket: Origin https://evil.example + client XFH evil.example 101
+  websocket: Origin http://127.0.0.42                            101
+  websocket: Origin null                                         403
+  websocket: no Origin                                           101
+  log:       1 Warning: Refused a browser session to the page at 'https://127.0.0.43', whose 
+  log:       1 Warning: Rejected an event websocket from origin 'https://evil.example': in prod
+== a5 n_pass backend=sp_a5_h0
+  session: Origin own https, no Sec-Fetch-Site                   401
+  session: Origin 127.0.0.43 + XFH 127.0.0.43, no Sec-Fetch-Site 403
+  session: Origin 127.0.0.43 + XFH 127.0.0.43, Sec-Fetch-Site cross-site 403
+  session: Origin 127.0.0.43 + XFH 127.0.0.43, Sec-Fetch-Site same-site 403
+  session: Origin 127.0.0.43 + XFH 127.0.0.43, Sec-Fetch-Site same-origin 403
+  session: Origin evil + XFH lines [evil, 127.0.0.42], same-origin 403
+  session: Origin evil + XFH lines [127.0.0.42, evil], same-origin 403
+  session: Origin http://127.0.0.42 (plain page), no XFP         401
+  session: no Origin                                             403
+  websocket: Origin https://127.0.0.42                           101
+  websocket: Origin https://evil.example                         403
+  websocket: Origin https://evil.example + client XFH evil.example 403
+  websocket: Origin http://127.0.0.42                            101
+  websocket: Origin null                                         403
+  websocket: no Origin                                           101
+  log:       1 Warning: Refused a browser session to the page at 'https://127.0.0.43', whose 
+  log:       1 Warning: Rejected an event websocket from origin 'https://evil.example': in prod
+== a5 n_xfh backend=sp_a5_h1
+  session: Origin own https, Sec-Fetch-Site same-origin          401
+  session: Origin own https, no Sec-Fetch-Site                   403
+  session: Origin own https, Sec-Fetch-Site cross-site           403
+  session: Origin 127.0.0.43 + client XFH 127.0.0.43, same-origin 403
+  session: Origin https://127.0.0.42:8443 (other port), same-origin 403
+  session: Origin http://127.0.0.42, same-origin                 403
+  session: Origin https://127.0.0.1:8781 (rewritten Host)        401
+  websocket: Origin https://127.0.0.42                           101
+  websocket: Origin https://evil.example                         403
+  websocket: Origin https://evil.example + client XFH evil.example 403
+  websocket: Origin http://127.0.0.42                            403
+  websocket: Origin null                                         403
+  websocket: no Origin                                           101
+  log:       1 Warning: Refused a browser session to the page at 'https://127.0.0.42', whose 
+  log:       1 Warning: Rejected an event websocket from origin 'https://evil.example': in prod
+== a5 n_xfh backend=sp_a5_h0
+  session: Origin own https, Sec-Fetch-Site same-origin          403
+  session: Origin own https, no Sec-Fetch-Site                   403
+  session: Origin own https, Sec-Fetch-Site cross-site           403
+  session: Origin 127.0.0.43 + client XFH 127.0.0.43, same-origin 403
+  session: Origin https://127.0.0.42:8443 (other port), same-origin 403
+  session: Origin http://127.0.0.42, same-origin                 403
+  session: Origin https://127.0.0.1:8781 (rewritten Host)        401
+  websocket: Origin https://127.0.0.42                           403
+  websocket: Origin https://evil.example                         403
+  websocket: Origin https://evil.example + client XFH evil.example 403
+  websocket: Origin http://127.0.0.42                            403
+  websocket: Origin null                                         403
+  websocket: no Origin                                           101
+  log:       1 Warning: Refused a browser session to the page at 'https://127.0.0.42', whose 
+  log:       1 Warning: Rejected an event websocket from origin 'https://127.0.0.42': in prod 
+== a5 n_min backend=sp_a5_h0
+  websocket: Origin https://127.0.0.42                           101
+  websocket: Origin https://evil.example                         403
+  websocket: Origin https://evil.example + client XFH evil.example 403
+  websocket: Origin http://127.0.0.42                            101
+  websocket: Origin null                                         403
+  websocket: no Origin                                           101
+  log:       1 Warning: Rejected an event websocket from origin 'https://evil.example': in prod

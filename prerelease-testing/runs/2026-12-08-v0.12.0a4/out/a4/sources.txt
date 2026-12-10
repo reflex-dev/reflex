@@ -1,0 +1,17 @@
+warning: The `UV_NATIVE_TLS` environment variable is deprecated and will be removed in a future release. Use `UV_SYSTEM_CERTS` instead.
+v0.12.0a3..v0.12.0a4: 12 changed source files identical in /tmp/claude-0/-home-user/8617e15e-2464-5fab-9b70-00e58be54817/scratchpad/qa/envs/a4/lib/python3.12/site-packages
+  not installed: reflex-frontend (1 changed files)
+PASS
+warning: The `UV_NATIVE_TLS` environment variable is deprecated and will be removed in a future release. Use `UV_SYSTEM_CERTS` instead.
+reflex-components-core-v0.12.0a1..reflex-components-core-v0.12.0a2: 19 changed source files identical in /tmp/claude-0/-home-user/8617e15e-2464-5fab-9b70-00e58be54817/scratchpad/qa/envs/a4/lib/python3.12/site-packages
+  not installed: reflex-frontend (1 changed files)
+  not installed: reflex-otel (3 changed files)
+  not installed: reflex-workflow (6 changed files)
+PASS
+warning: The `UV_NATIVE_TLS` environment variable is deprecated and will be removed in a future release. Use `UV_SYSTEM_CERTS` instead.
+reflex-components-markdown-v0.10.1a1..reflex-components-markdown-v0.10.1a2: 19 changed source files identical in /tmp/claude-0/-home-user/8617e15e-2464-5fab-9b70-00e58be54817/scratchpad/qa/envs/a4/lib/python3.12/site-packages
+  not installed: reflex-frontend (1 changed files)
+  not installed: reflex-otel (3 changed files)
+  not installed: reflex-workflow (6 changed files)
+PASS
+state.js identical to the tag

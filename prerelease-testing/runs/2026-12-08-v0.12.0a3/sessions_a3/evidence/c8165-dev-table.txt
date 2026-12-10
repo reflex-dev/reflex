@@ -1,0 +1,27 @@
+probe (dev, backend :8140) | a2 dev | a3 dev
+no Origin                                                      | 403-untrusted | 403-untrusted
+Origin: null                                                   | 403-untrusted | 403-untrusted
+Origin: http://localhost:8140 (api_url origin)                 | 401-trusted | 401-trusted
+Origin: https://localhost:8140 (same host+port, https)         | 403-untrusted | 401-trusted
+Origin: https://localhost (443)                                | 403-untrusted | 401-trusted
+Origin: https://localhost:9999                                 | 403-untrusted | 401-trusted
+Origin: http://localhost:9999                                  | 401-trusted | 401-trusted
+Origin: https://127.0.0.1:8140 (other host name)               | 403-untrusted | 403-untrusted
+Origin: HTTPS://LOCALHOST:8140 (upper case)                    | 403-untrusted | 401-trusted
+Origin: https://evil@localhost:8140 (userinfo)                 | 403-untrusted | 401-trusted
+Origin: https://localhost:8140/path                            | 403-untrusted | 401-trusted
+Origin: https://localhost:8140.evil.example                    | 403-untrusted | 403-untrusted
+Origin: wss://localhost:8140                                   | 403-untrusted | 403-untrusted
+Origin: ftp://localhost:8140                                   | 403-untrusted | 403-untrusted
+Origin: https://evil.example:8140 + Host: evil.example:8140    | 403-untrusted | 401-trusted
+Origin: http://evil.example:8140 + Host: evil.example:8140     | 401-trusted | 401-trusted
+Origin: https://evil.example + Host: evil.example              | 403-untrusted | 401-trusted
+Origin: https://localhost:8140 + XFP: http                     | 403-untrusted | 401-trusted
+Origin: https://localhost:8140 + XFP: https                    | 403-untrusted | 401-trusted
+Origin: http://localhost:9998 + XFP: https                     | 401-trusted | 401-trusted
+Origin: https://localhost + XFP: https + XFHost: localhost     | 403-untrusted | 401-trusted
+Origin: https://public.example + Host public.example + XFP htt | 403-untrusted | 401-trusted
+Origin: https://public.example:443 + Host public.example       | 403-untrusted | 401-trusted
+Origin: https://public.example + Host public.example:443       | 403-untrusted | 401-trusted
+Origin: https://public.example + Host public.example:80        | 403-untrusted | 401-trusted
+Origin: http://public.example + Host public.example:80         | 401-trusted | 401-trusted

@@ -1,0 +1,13 @@
+=== RUN a4 16:49:34 ===
+17:10:56 pid=67020 REQ WE  /_event/ origin=http://localhost:8319 cookies=[] -> websocket.accept 
+17:10:56 pid=67015 REQ HT POST /_reflex/session origin=http://localhost:8319 cookies=[] -> 200 set-cookie=['HOST#f32c24<Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned>', 'PLAIN#f32c24<Path=/; Max-Age=604800; HttpOnly; SameSite=Lax>']
+17:11:08 pid=67022 REQ HT GET /_upload/a.txt origin=- cookies=[PLAIN#f32c24] -> 200 set-cookie=[]
+17:11:10 pid=67020 REQ WE  /_event/ origin=http://localhost:8319 cookies=[] -> websocket.close 
+17:11:57 pid=68037 REQ WE  /_event/ origin=http://localhost:8319 cookies=[] -> websocket.accept 
+17:11:57 pid=68037 REQ HT POST /_reflex/session origin=http://localhost:8319 cookies=[] -> 200 set-cookie=['HOST#44c092<Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned>', 'PLAIN#44c092<Path=/; Max-Age=604800; HttpOnly; SameSite=Lax>']
+17:12:11 pid=68037 REQ HT GET /_upload/a.txt origin=- cookies=[PLAIN#44c092] -> 200 set-cookie=[]
+17:12:14 pid=68037 REQ WE  /_event/ origin=http://localhost:8319 cookies=[] -> websocket.close 
+17:12:38 pid=68037 REQ WE  /_event/ origin=http://localhost:8319 cookies=[] -> websocket.accept 
+17:12:39 pid=68036 REQ HT POST /_reflex/session origin=http://localhost:8319 cookies=[] -> 200 set-cookie=['HOST#e2ac3d<Path=/; Max-Age=604799; HttpOnly; SameSite=None; Secure; Partitioned>', 'PLAIN#e2ac3d<Path=/; Max-Age=604799; HttpOnly; SameSite=Lax>']
+17:12:53 pid=68037 REQ HT GET /_upload/a.txt origin=- cookies=[HOST#e2ac3d,PLAIN#e2ac3d] -> 200 set-cookie=[]
+17:12:55 pid=68037 REQ WE  /_event/ origin=http://localhost:8319 cookies=[] -> websocket.close 

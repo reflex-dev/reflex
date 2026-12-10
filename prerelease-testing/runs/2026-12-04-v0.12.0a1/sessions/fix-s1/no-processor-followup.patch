@@ -1,0 +1,205 @@
+diff --git a/docs/api-routes/sessions.md b/docs/api-routes/sessions.md
+index 1ded07c..588800a 100644
+--- a/docs/api-routes/sessions.md
++++ b/docs/api-routes/sessions.md
+@@ -153,13 +153,14 @@ the current event or request. Under `enforce`, a handler cannot change the
+ state of another session, or link an `rx.SharedState` to a client token that
+ another session owns.
+ 
+-In the server process, code outside any request or event has no session, so
+-under `enforce` it raises `SessionAuthorizationError` for a client token. That
+-is code in a plain `threading.Thread` or in `loop.run_in_executor`, including
+-a coroutine that such a thread schedules with
+-`asyncio.run_coroutine_threadsafe` or `loop.call_soon_threadsafe`.
+-`asyncio.create_task`, `asyncio.to_thread`, and a thread that runs in
+-`contextvars.copy_context()` keep the session of the code that started them.
++Code outside any request or event has no session, so under `enforce` it raises
++`SessionAuthorizationError` for a client token. That is code in a plain
++`threading.Thread` or in `loop.run_in_executor`, including a coroutine that
++such a thread schedules with `asyncio.run_coroutine_threadsafe` or
++`loop.call_soon_threadsafe`, and code in a process that does not run the
++server, such as a worker script. `asyncio.create_task`, `asyncio.to_thread`,
++and a thread that runs in `contextvars.copy_context()` keep the session of the
++code that started them.
+ 
+ On a free-threaded Python build, a new thread starts with a copy of the context
+ that starts it, and an executor's worker thread keeps the context of the call
+diff --git a/news/+modify-state-without-event-processor.bugfix.md b/news/+modify-state-without-event-processor.bugfix.md
+new file mode 100644
+index 0000000..73d1b4d
+--- /dev/null
++++ b/news/+modify-state-without-event-processor.bugfix.md
+@@ -0,0 +1 @@
++`app.modify_state` in a process that does not run the server, such as a worker script, no longer skips the session check. Under `enforce` it raises `SessionAuthorizationError` for a client token unless it is given the session that owns the token, or `session_token=SessionToken.SYSTEM` for trusted work. See [Server-side state access](https://reflex.dev/docs/api-routes/sessions/#server-side-state-access).
+diff --git a/reflex/app.py b/reflex/app.py
+index b274435..3df016d 100644
+--- a/reflex/app.py
++++ b/reflex/app.py
+@@ -51,7 +51,7 @@ from reflex_base.event import (
+     event_sequence,
+     noop,
+ )
+-from reflex_base.event.context import EventContext
++from reflex_base.event.context import EventContext, _authorize_server_access
+ from reflex_base.event.processor import BaseStateEventProcessor, EventProcessor
+ from reflex_base.event.processor.browser_calls import (
+     RID_KEY,
+@@ -2460,6 +2460,12 @@ class App(MiddlewareMixin, LifespanMixin):
+                     token=token.ident, session_token=session_token
+                 )
+             except LookupError:
++                # Without an event processor there is no context to fork, so
++                # check the session here, as a fork would.
++                _authorize_server_access(
++                    None if session_token is dataclasses.MISSING else session_token,
++                    token.ident,
++                )
+                 modify_state = self.state_manager.modify_state_with_links
+             else:
+                 reset_token = EventContext.set(forked_context)
+diff --git a/tests/units/test_app.py b/tests/units/test_app.py
+index 82a8297..d4d0450 100644
+--- a/tests/units/test_app.py
++++ b/tests/units/test_app.py
+@@ -5006,6 +5006,30 @@ async def test_modify_state_session_authorization(
+         assert EventContext.get() is root
+ 
+ 
++NO_SESSION_ERROR = (
++    "No session authorizes this client token: the code runs outside any "
++    "request or event, such as in a plain thread or an executor, or its "
++    "request has no valid session cookie. Pass the session that owns the "
++    "client token as session_token, or SessionToken.SYSTEM for trusted "
++    "server-side work."
++)
++
++
++def run_outside_any_context(coro: Coroutine[Any, Any, Any]) -> asyncio.Task:
++    """Run a coroutine in an empty contextvars scope.
++
++    A plain thread, an executor, a worker script, or ``loop.call_soon_threadsafe``
++    from another thread runs its coroutine in such a scope.
++
++    Args:
++        coro: The coroutine to run.
++
++    Returns:
++        The task running it.
++    """
++    return asyncio.create_task(coro, context=contextvars.Context())
++
++
+ async def test_modify_state_outside_request_or_event_has_no_session(
+     monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+ ):
+@@ -5046,43 +5070,87 @@ async def test_modify_state_outside_request_or_event_has_no_session(
+         async with app.modify_state(token, **kwargs):
+             return EventContext.get().session_token
+ 
+-    def outside(coro: Coroutine[Any, Any, Any]) -> asyncio.Task:
+-        """Run a coroutine in an empty contextvars scope, as a plain thread does.
+-
+-        Args:
+-            coro: The coroutine to run.
+-
+-        Returns:
+-            The task running it.
+-        """
+-        return asyncio.create_task(coro, context=contextvars.Context())
+-
+-    no_session = (
+-        "No session authorizes this client token: the code runs outside any "
+-        "request or event, such as in a plain thread or an executor, or its "
+-        "request has no valid session cookie. Pass the session that owns the "
+-        "client token as session_token, or SessionToken.SYSTEM for trusted "
+-        "server-side work."
+-    )
+     async with processor:
+         assert await session_in_modify_state() is SessionToken.SYSTEM
+         assert modify.call_count == 1
+ 
+         with pytest.raises(exceptions.SessionAuthorizationError) as error:
+-            await outside(session_in_modify_state())
+-        assert str(error.value) == no_session
++            await run_outside_any_context(session_in_modify_state())
++        assert str(error.value) == NO_SESSION_ERROR
+         with pytest.raises(exceptions.SessionAuthorizationError) as error:
+-            await outside(processor.enqueue(token.ident, Event(name="noop")))
+-        assert str(error.value) == no_session
++            await run_outside_any_context(
++                processor.enqueue(token.ident, Event(name="noop"))
++            )
++        assert str(error.value) == NO_SESSION_ERROR
+         assert modify.call_count == 1
+ 
+         assert (
+-            await outside(session_in_modify_state(session_token=SessionToken.SYSTEM))
++            await run_outside_any_context(
++                session_in_modify_state(session_token=SessionToken.SYSTEM)
++            )
+             is SessionToken.SYSTEM
+         )
+         assert modify.call_count == 2
+ 
+ 
++async def test_modify_state_without_event_processor_needs_a_session(
++    monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
++):
++    """A process that never started the server checks the session too.
++
++    Without an event processor there is no context to fork, so
++    ``app.modify_state`` checks the session itself, before it loads the state.
++
++    Args:
++        monkeypatch: Environment fixture.
++        mocker: Mock fixture.
++    """
++    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "enforce")
++    app = App(_state=EmptyState)
++    app._state_manager = StateManagerMemory()
++    app._event_namespace = AsyncMock()
++    assert app._event_processor is None
++    manager = SessionTokenManager("no-processor", secrets=(b"s" * 32,))
++    session = manager.create()
++    token = BaseStateToken(ident=manager.create_client_token(session), cls=EmptyState)
++    modify = mocker.spy(app.state_manager, "modify_state_with_links")
++
++    async def modify_state(**kwargs: Any) -> None:
++        """Enter ``app.modify_state`` for the client token.
++
++        Args:
++            **kwargs: The arguments passed to ``app.modify_state``.
++        """
++        async with app.modify_state(token, **kwargs):
++            pass
++
++    async def rejection(**kwargs: Any) -> str:
++        """Enter ``app.modify_state`` and return the rejection.
++
++        Args:
++            **kwargs: The arguments passed to ``app.modify_state``.
++
++        Returns:
++            The message of the SessionAuthorizationError.
++        """
++        with pytest.raises(exceptions.SessionAuthorizationError) as error:
++            await modify_state(**kwargs)
++        return str(error.value)
++
++    assert await run_outside_any_context(rejection()) == NO_SESSION_ERROR
++    assert (
++        await run_outside_any_context(rejection(session_token=None)) == NO_SESSION_ERROR
++    )
++    assert (
++        await run_outside_any_context(rejection(session_token=manager.create()))
++        == "The session does not authorize this client token."
++    )
++    modify.assert_not_called()
++    await run_outside_any_context(modify_state(session_token=session))
++    await run_outside_any_context(modify_state(session_token=SessionToken.SYSTEM))
++    assert modify.call_count == 2
++
++
+ async def test_modify_state_emits_only_to_connected_tokens(
+     monkeypatch: pytest.MonkeyPatch,
+     clean_registration_context: RegistrationContext,

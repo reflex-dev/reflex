@@ -1,0 +1,1342 @@
+16:59:56 http://localhost:3311 {"tag":"sa-P1","t":"start","vis":"visible","focus":true,"hint":null}
+16:59:57 http://localhost:3311 {"tag":"sa-P1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+16:59:57 http://localhost:3311 {"tag":"sa-P1","t":"pagehide","persisted":false}
+16:59:57 http://localhost:3311 {"tag":"sa-P1","t":"vis","v":"hidden"}
+16:59:58 http://localhost:3311 {"tag":"sa-P1","t":"start","vis":"visible","focus":true,"hint":302398827}
+16:59:58 http://localhost:3311 {"tag":"sa-P1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+16:59:58 http://localhost:3311 {"tag":"sa-P1","t":"pagehide","persisted":false}
+16:59:58 http://localhost:3311 {"tag":"sa-P1","t":"vis","v":"hidden"}
+16:59:59 http://localhost:3311 {"tag":"sa-P1","t":"start","vis":"visible","focus":true,"hint":302397761}
+17:00:01 http://localhost:3311 {"tag":"sa-P1","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:00:01 http://localhost:3311 {"tag":"sa-P1","t":"pagehide","persisted":false}
+17:00:01 http://localhost:3311 {"tag":"sa-P1","t":"vis","v":"hidden"}
+17:00:03 http://127.0.0.1:3311 {"tag":"sa-P2","t":"start","vis":"visible","focus":true,"hint":null}
+17:00:03 http://127.0.0.1:3311 {"tag":"sa-P2","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:00:03 http://127.0.0.1:3311 {"tag":"sa-P2","t":"pagehide","persisted":false}
+17:00:03 http://127.0.0.1:3311 {"tag":"sa-P2","t":"vis","v":"hidden"}
+17:00:04 http://127.0.0.1:3311 {"tag":"sa-P2","t":"start","vis":"visible","focus":true,"hint":302398900}
+17:00:04 http://127.0.0.1:3311 {"tag":"sa-P2","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:00:04 http://127.0.0.1:3311 {"tag":"sa-P2","t":"pagehide","persisted":false}
+17:00:04 http://127.0.0.1:3311 {"tag":"sa-P2","t":"vis","v":"hidden"}
+17:00:05 http://127.0.0.1:3311 {"tag":"sa-P2","t":"start","vis":"visible","focus":true,"hint":302397904}
+17:00:07 http://127.0.0.1:3311 {"tag":"sa-P2","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:00:07 http://127.0.0.1:3311 {"tag":"sa-P2","t":"pagehide","persisted":false}
+17:00:07 http://127.0.0.1:3311 {"tag":"sa-P2","t":"vis","v":"hidden"}
+17:00:09 http://192.168.1.244:3311 {"tag":"sa-P3","t":"start","vis":"visible","focus":true,"hint":302399988}
+17:00:10 http://192.168.1.244:3311 {"tag":"sa-P3","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:00:10 http://192.168.1.244:3311 {"tag":"sa-P3","t":"pagehide","persisted":false}
+17:00:10 http://192.168.1.244:3311 {"tag":"sa-P3","t":"vis","v":"hidden"}
+17:00:10 http://192.168.1.244:3311 {"tag":"sa-P3","t":"start","vis":"visible","focus":true,"hint":302398982}
+17:00:11 http://192.168.1.244:3311 {"tag":"sa-P3","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:00:11 http://192.168.1.244:3311 {"tag":"sa-P3","t":"pagehide","persisted":false}
+17:00:11 http://192.168.1.244:3311 {"tag":"sa-P3","t":"vis","v":"hidden"}
+17:00:11 http://192.168.1.244:3311 {"tag":"sa-P3","t":"start","vis":"visible","focus":true,"hint":302397974}
+17:00:13 http://192.168.1.244:3311 {"tag":"sa-P3","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:00:13 http://192.168.1.244:3311 {"tag":"sa-P3","t":"pagehide","persisted":false}
+17:00:13 http://192.168.1.244:3311 {"tag":"sa-P3","t":"vis","v":"hidden"}
+17:00:15 http://localhost:8312 {"tag":"sa-P4","t":"start","vis":"visible","focus":true,"hint":null}
+17:00:15 http://localhost:8312 {"tag":"sa-P4","t":"lock-request","name":"reflex:ws://localhost:8312/_event:session"}
+17:00:15 http://localhost:8312 {"tag":"sa-P4","t":"lock-granted","name":"reflex:ws://localhost:8312/_event:session"}
+17:00:15 http://localhost:8312 {"tag":"sa-P4","t":"lock-released","name":"reflex:ws://localhost:8312/_event:session"}
+17:00:16 http://localhost:8312 {"tag":"sa-P4","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:00:16 http://localhost:8312 {"tag":"sa-P4","t":"pagehide","persisted":false}
+17:00:16 http://localhost:8312 {"tag":"sa-P4","t":"vis","v":"hidden"}
+17:00:16 http://localhost:8312 {"tag":"sa-P4","t":"start","vis":"visible","focus":true,"hint":302399091}
+17:00:17 http://localhost:8312 {"tag":"sa-P4","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:00:17 http://localhost:8312 {"tag":"sa-P4","t":"pagehide","persisted":false}
+17:00:17 http://localhost:8312 {"tag":"sa-P4","t":"vis","v":"hidden"}
+17:00:17 http://localhost:8312 {"tag":"sa-P4","t":"start","vis":"visible","focus":true,"hint":302398159}
+17:00:19 http://localhost:8312 {"tag":"sa-P4","t":"pagehide","persisted":false}
+17:00:19 http://localhost:8312 {"tag":"sa-P4","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:00:19 http://localhost:8312 {"tag":"sa-P4","t":"vis","v":"hidden"}
+17:00:21 http://127.0.0.1:8312 {"tag":"sa-P5","t":"start","vis":"visible","focus":true,"hint":null}
+17:00:21 http://127.0.0.1:8312 {"tag":"sa-P5","t":"lock-request","name":"reflex:ws://127.0.0.1:8312/_event:session"}
+17:00:21 http://127.0.0.1:8312 {"tag":"sa-P5","t":"lock-granted","name":"reflex:ws://127.0.0.1:8312/_event:session"}
+17:00:21 http://127.0.0.1:8312 {"tag":"sa-P5","t":"lock-released","name":"reflex:ws://127.0.0.1:8312/_event:session"}
+17:00:22 http://127.0.0.1:8312 {"tag":"sa-P5","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:00:22 http://127.0.0.1:8312 {"tag":"sa-P5","t":"pagehide","persisted":false}
+17:00:22 http://127.0.0.1:8312 {"tag":"sa-P5","t":"vis","v":"hidden"}
+17:00:22 http://127.0.0.1:8312 {"tag":"sa-P5","t":"start","vis":"visible","focus":true,"hint":302399123}
+17:00:23 http://127.0.0.1:8312 {"tag":"sa-P5","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:00:23 http://127.0.0.1:8312 {"tag":"sa-P5","t":"pagehide","persisted":false}
+17:00:23 http://127.0.0.1:8312 {"tag":"sa-P5","t":"vis","v":"hidden"}
+17:00:23 http://127.0.0.1:8312 {"tag":"sa-P5","t":"start","vis":"visible","focus":true,"hint":302398217}
+17:00:25 http://127.0.0.1:8312 {"tag":"sa-P5","t":"pagehide","persisted":false}
+17:00:25 http://127.0.0.1:8312 {"tag":"sa-P5","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:00:25 http://127.0.0.1:8312 {"tag":"sa-P5","t":"vis","v":"hidden"}
+17:00:27 http://192.168.1.244:8312 {"tag":"sa-P6","t":"start","vis":"visible","focus":true,"hint":null}
+17:00:28 http://192.168.1.244:8312 {"tag":"sa-P6","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:00:28 http://192.168.1.244:8312 {"tag":"sa-P6","t":"pagehide","persisted":false}
+17:00:28 http://192.168.1.244:8312 {"tag":"sa-P6","t":"vis","v":"hidden"}
+17:00:28 http://192.168.1.244:8312 {"tag":"sa-P6","t":"start","vis":"visible","focus":true,"hint":302399133}
+17:00:29 http://192.168.1.244:8312 {"tag":"sa-P6","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:00:29 http://192.168.1.244:8312 {"tag":"sa-P6","t":"pagehide","persisted":false}
+17:00:29 http://192.168.1.244:8312 {"tag":"sa-P6","t":"vis","v":"hidden"}
+17:00:29 http://192.168.1.244:8312 {"tag":"sa-P6","t":"start","vis":"visible","focus":true,"hint":302398243}
+17:00:31 http://192.168.1.244:8312 {"tag":"sa-P6","t":"pagehide","persisted":false}
+17:00:31 http://192.168.1.244:8312 {"tag":"sa-P6","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:00:31 http://192.168.1.244:8312 {"tag":"sa-P6","t":"vis","v":"hidden"}
+17:00:33 http://localhost:8313 {"tag":"sa-P7","t":"start","vis":"visible","focus":true,"hint":null}
+17:00:34 http://localhost:8313 {"tag":"sa-P7","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:00:34 http://localhost:8313 {"tag":"sa-P7","t":"pagehide","persisted":false}
+17:00:34 http://localhost:8313 {"tag":"sa-P7","t":"vis","v":"hidden"}
+17:00:34 http://localhost:8313 {"tag":"sa-P7","t":"start","vis":"visible","focus":true,"hint":null}
+17:00:35 http://localhost:8313 {"tag":"sa-P7","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:00:35 http://localhost:8313 {"tag":"sa-P7","t":"pagehide","persisted":false}
+17:00:35 http://localhost:8313 {"tag":"sa-P7","t":"vis","v":"hidden"}
+17:00:35 http://localhost:8313 {"tag":"sa-P7","t":"start","vis":"visible","focus":true,"hint":null}
+17:00:37 http://localhost:8313 {"tag":"sa-P7","t":"pagehide","persisted":false}
+17:00:37 http://localhost:8313 {"tag":"sa-P7","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:00:37 http://localhost:8313 {"tag":"sa-P7","t":"vis","v":"hidden"}
+17:00:39 http://192.168.1.244:8313 {"tag":"sa-P8","t":"start","vis":"visible","focus":true,"hint":null}
+17:00:40 http://192.168.1.244:8313 {"tag":"sa-P8","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:00:40 http://192.168.1.244:8313 {"tag":"sa-P8","t":"pagehide","persisted":false}
+17:00:40 http://192.168.1.244:8313 {"tag":"sa-P8","t":"vis","v":"hidden"}
+17:00:40 http://192.168.1.244:8313 {"tag":"sa-P8","t":"start","vis":"visible","focus":true,"hint":null}
+17:00:41 http://192.168.1.244:8313 {"tag":"sa-P8","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:00:41 http://192.168.1.244:8313 {"tag":"sa-P8","t":"pagehide","persisted":false}
+17:00:41 http://192.168.1.244:8313 {"tag":"sa-P8","t":"vis","v":"hidden"}
+17:00:41 http://192.168.1.244:8313 {"tag":"sa-P8","t":"start","vis":"visible","focus":true,"hint":null}
+17:00:43 http://192.168.1.244:8313 {"tag":"sa-P8","t":"pagehide","persisted":false}
+17:00:43 http://192.168.1.244:8313 {"tag":"sa-P8","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:00:43 http://192.168.1.244:8313 {"tag":"sa-P8","t":"vis","v":"hidden"}
+17:00:45 http://localhost:8312 {"tag":"ifr12","t":"start","vis":"visible","focus":false,"hint":null}
+17:00:45 http://localhost:8312 {"tag":"ifr12","t":"lock-request","name":"reflex:ws://localhost:8312/_event:session"}
+17:00:45 http://localhost:8312 {"tag":"ifr12","t":"lock-granted","name":"reflex:ws://localhost:8312/_event:session"}
+17:00:45 http://localhost:8312 {"tag":"ifr12","t":"lock-released","name":"reflex:ws://localhost:8312/_event:session"}
+17:00:45 http://localhost:8312 {"tag":"ifr12","t":"console","level":"log","msg":"Upload error: HTTP error! status: 403"}
+17:00:48 http://localhost:8312 {"tag":"ifr12","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302397071}
+17:00:51 http://localhost:8312 {"tag":"ifr12","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302394070}
+17:00:52 http://localhost:8312 {"tag":"ifr12","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:00:52 http://localhost:8312 {"tag":"ifr12","t":"pagehide","persisted":false}
+17:00:52 http://localhost:8312 {"tag":"ifr12","t":"vis","v":"hidden"}
+17:00:52 http://localhost:8312 {"tag":"ifr12","t":"start","vis":"visible","focus":true,"hint":302392973}
+17:00:52 http://localhost:8312 {"tag":"ifr12","t":"console","level":"log","msg":"Upload error: HTTP error! status: 403"}
+17:00:55 http://localhost:8312 {"tag":"ifr12","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302397023}
+17:00:58 http://localhost:8312 {"tag":"ifr12","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302394022}
+17:00:59 http://localhost:8312 {"tag":"ifr12","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:00:59 http://localhost:8312 {"tag":"ifr12","t":"vis","v":"hidden"}
+17:00:59 http://localhost:8312 {"tag":"ifr12","t":"pagehide","persisted":false}
+17:00:59 http://localhost:8312 {"tag":"ifr12","t":"start","vis":"visible","focus":true,"hint":302392969}
+17:00:59 http://localhost:8312 {"tag":"ifr12","t":"console","level":"log","msg":"Upload error: HTTP error! status: 403"}
+17:01:02 http://localhost:8312 {"tag":"ifr12","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302397025}
+17:01:05 http://localhost:8312 {"tag":"ifr12","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302394024}
+17:01:07 http://localhost:8312 {"tag":"ifr12","t":"pagehide","persisted":false}
+17:01:07 http://localhost:8312 {"tag":"ifr12","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:01:07 http://localhost:8312 {"tag":"ifr12","t":"vis","v":"hidden"}
+17:01:09 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"start","vis":"visible","focus":false,"hint":null}
+17:01:09 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"console","level":"log","msg":"Upload error: HTTP error! status: 403"}
+17:01:12 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302397032}
+17:01:15 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302394032}
+17:01:16 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:01:16 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"pagehide","persisted":false}
+17:01:16 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"vis","v":"hidden"}
+17:01:16 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"start","vis":"visible","focus":true,"hint":302393010}
+17:01:16 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"console","level":"log","msg":"Upload error: HTTP error! status: 403"}
+17:01:19 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302397025}
+17:01:22 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302394025}
+17:01:23 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:01:23 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"pagehide","persisted":false}
+17:01:23 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"vis","v":"hidden"}
+17:01:23 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"start","vis":"visible","focus":true,"hint":302393012}
+17:01:23 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"console","level":"log","msg":"Upload error: HTTP error! status: 403"}
+17:01:26 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302397025}
+17:01:29 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302394024}
+17:01:31 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"pagehide","persisted":false}
+17:01:31 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:01:31 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"vis","v":"hidden"}
+17:01:33 http://localhost:8313 {"tag":"ifr11","t":"start","vis":"visible","focus":true,"hint":null}
+17:01:34 http://localhost:8313 {"tag":"ifr11","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:01:34 http://localhost:8313 {"tag":"ifr11","t":"pagehide","persisted":false}
+17:01:34 http://localhost:8313 {"tag":"ifr11","t":"vis","v":"hidden"}
+17:01:34 http://localhost:8313 {"tag":"ifr11","t":"start","vis":"visible","focus":true,"hint":null}
+17:01:35 http://localhost:8313 {"tag":"ifr11","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:01:35 http://localhost:8313 {"tag":"ifr11","t":"pagehide","persisted":false}
+17:01:35 http://localhost:8313 {"tag":"ifr11","t":"vis","v":"hidden"}
+17:01:35 http://localhost:8313 {"tag":"ifr11","t":"start","vis":"visible","focus":true,"hint":null}
+17:01:37 http://localhost:8313 {"tag":"ifr11","t":"pagehide","persisted":false}
+17:01:37 http://localhost:8313 {"tag":"ifr11","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:01:37 http://localhost:8313 {"tag":"ifr11","t":"vis","v":"hidden"}
+17:01:39 http://192.168.1.244:8313 {"tag":"ifr11lan","t":"start","vis":"visible","focus":false,"hint":null}
+17:01:40 http://192.168.1.244:8313 {"tag":"ifr11lan","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:01:40 http://192.168.1.244:8313 {"tag":"ifr11lan","t":"pagehide","persisted":false}
+17:01:40 http://192.168.1.244:8313 {"tag":"ifr11lan","t":"vis","v":"hidden"}
+17:01:40 http://192.168.1.244:8313 {"tag":"ifr11lan","t":"start","vis":"visible","focus":false,"hint":null}
+17:01:40 http://192.168.1.244:8313 {"tag":"ifr11lan","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:01:40 http://192.168.1.244:8313 {"tag":"ifr11lan","t":"pagehide","persisted":false}
+17:01:40 http://192.168.1.244:8313 {"tag":"ifr11lan","t":"vis","v":"hidden"}
+17:01:41 http://192.168.1.244:8313 {"tag":"ifr11lan","t":"start","vis":"visible","focus":false,"hint":null}
+17:01:43 http://192.168.1.244:8313 {"tag":"ifr11lan","t":"pagehide","persisted":false}
+17:01:43 http://192.168.1.244:8313 {"tag":"ifr11lan","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:01:43 http://192.168.1.244:8313 {"tag":"ifr11lan","t":"vis","v":"hidden"}
+17:01:50 https://localhost {"tag":"sa-H1","t":"start","vis":"visible","focus":true,"hint":null}
+17:01:50 https://localhost {"tag":"sa-H1","t":"lock-request","name":"reflex:wss://localhost/_event:session"}
+17:01:50 https://localhost {"tag":"sa-H1","t":"lock-granted","name":"reflex:wss://localhost/_event:session"}
+17:01:50 https://localhost {"tag":"sa-H1","t":"lock-released","name":"reflex:wss://localhost/_event:session"}
+17:01:51 https://localhost {"tag":"sa-H1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:01:51 https://localhost {"tag":"sa-H1","t":"pagehide","persisted":false}
+17:01:51 https://localhost {"tag":"sa-H1","t":"vis","v":"hidden"}
+17:01:51 https://localhost {"tag":"sa-H1","t":"start","vis":"visible","focus":true,"hint":302399076}
+17:01:52 https://localhost {"tag":"sa-H1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:01:52 https://localhost {"tag":"sa-H1","t":"pagehide","persisted":false}
+17:01:52 https://localhost {"tag":"sa-H1","t":"vis","v":"hidden"}
+17:01:52 https://localhost {"tag":"sa-H1","t":"start","vis":"visible","focus":true,"hint":302398124}
+17:01:54 https://localhost {"tag":"sa-H1","t":"pagehide","persisted":false}
+17:01:54 https://localhost {"tag":"sa-H1","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:01:54 https://localhost {"tag":"sa-H1","t":"vis","v":"hidden"}
+17:01:56 https://127.0.0.1:9443 {"tag":"x12-outer","t":"outer-load","href":"https://127.0.0.1:9443/x12.html"}
+17:01:56 https://localhost {"tag":"x12","t":"start","vis":"visible","focus":false,"hint":null}
+17:01:56 https://localhost {"tag":"x12","t":"lock-request","name":"reflex:wss://localhost/_event:session"}
+17:01:56 https://localhost {"tag":"x12","t":"lock-granted","name":"reflex:wss://localhost/_event:session"}
+17:01:56 https://localhost {"tag":"x12","t":"lock-released","name":"reflex:wss://localhost/_event:session"}
+17:01:57 https://localhost {"tag":"x12","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:01:57 https://localhost {"tag":"x12","t":"pagehide","persisted":false}
+17:01:57 https://localhost {"tag":"x12","t":"vis","v":"hidden"}
+17:01:57 https://localhost {"tag":"x12","t":"start","vis":"visible","focus":true,"hint":302399106}
+17:01:58 https://localhost {"tag":"x12","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:01:58 https://localhost {"tag":"x12","t":"pagehide","persisted":false}
+17:01:58 https://localhost {"tag":"x12","t":"vis","v":"hidden"}
+17:01:58 https://localhost {"tag":"x12","t":"start","vis":"visible","focus":true,"hint":302398156}
+17:02:00 https://localhost {"tag":"x12","t":"pagehide","persisted":false}
+17:02:00 https://localhost {"tag":"x12","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:02:00 https://localhost {"tag":"x12","t":"vis","v":"hidden"}
+17:02:01 https://localhost:9443 {"tag":"s12-outer","t":"outer-load","href":"https://localhost:9443/s12.html"}
+17:02:02 https://localhost {"tag":"s12","t":"start","vis":"visible","focus":false,"hint":null}
+17:02:02 https://localhost {"tag":"s12","t":"lock-request","name":"reflex:wss://localhost/_event:session"}
+17:02:02 https://localhost {"tag":"s12","t":"lock-granted","name":"reflex:wss://localhost/_event:session"}
+17:02:02 https://localhost {"tag":"s12","t":"lock-released","name":"reflex:wss://localhost/_event:session"}
+17:02:02 https://localhost {"tag":"s12","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:02:03 https://localhost {"tag":"s12","t":"pagehide","persisted":false}
+17:02:03 https://localhost {"tag":"s12","t":"vis","v":"hidden"}
+17:02:03 https://localhost {"tag":"s12","t":"start","vis":"visible","focus":true,"hint":302399088}
+17:02:03 https://localhost {"tag":"s12","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:02:03 https://localhost {"tag":"s12","t":"pagehide","persisted":false}
+17:02:03 https://localhost {"tag":"s12","t":"vis","v":"hidden"}
+17:02:04 https://localhost {"tag":"s12","t":"start","vis":"visible","focus":true,"hint":302398150}
+17:02:06 https://localhost {"tag":"s12","t":"pagehide","persisted":false}
+17:02:06 https://localhost {"tag":"s12","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:02:06 https://localhost {"tag":"s12","t":"vis","v":"hidden"}
+17:02:08 https://192.168.1.244 {"tag":"sa-X1","t":"start","vis":"visible","focus":false,"hint":null}
+17:02:08 https://192.168.1.244 {"tag":"sa-X1","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:02:08 https://192.168.1.244 {"tag":"sa-X1","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:02:08 https://192.168.1.244 {"tag":"sa-X1","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:02:08 https://192.168.1.244 {"tag":"sa-X1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:02:08 https://192.168.1.244 {"tag":"sa-X1","t":"vis","v":"hidden"}
+17:02:08 https://192.168.1.244 {"tag":"sa-X1","t":"pagehide","persisted":false}
+17:02:09 https://192.168.1.244 {"tag":"sa-X1","t":"start","vis":"visible","focus":false,"hint":302399123}
+17:02:09 https://192.168.1.244 {"tag":"sa-X1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:02:09 https://192.168.1.244 {"tag":"sa-X1","t":"pagehide","persisted":false}
+17:02:09 https://192.168.1.244 {"tag":"sa-X1","t":"vis","v":"hidden"}
+17:02:10 https://192.168.1.244 {"tag":"sa-X1","t":"start","vis":"visible","focus":false,"hint":302398187}
+17:02:12 https://192.168.1.244 {"tag":"sa-X1","t":"pagehide","persisted":false}
+17:02:12 https://192.168.1.244 {"tag":"sa-X1","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:02:12 https://192.168.1.244 {"tag":"sa-X1","t":"vis","v":"hidden"}
+17:02:13 https://127.0.0.1:9443 {"tag":"xxfh-outer","t":"outer-load","href":"https://127.0.0.1:9443/xxfh.html"}
+17:02:14 https://192.168.1.244 {"tag":"xxfh","t":"start","vis":"visible","focus":false,"hint":null}
+17:02:14 https://192.168.1.244 {"tag":"xxfh","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:02:14 https://192.168.1.244 {"tag":"xxfh","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:02:14 https://192.168.1.244 {"tag":"xxfh","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:02:14 https://192.168.1.244 {"tag":"xxfh","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:02:14 https://192.168.1.244 {"tag":"xxfh","t":"pagehide","persisted":false}
+17:02:14 https://192.168.1.244 {"tag":"xxfh","t":"vis","v":"hidden"}
+17:02:15 https://192.168.1.244 {"tag":"xxfh","t":"start","vis":"visible","focus":false,"hint":302399102}
+17:02:15 https://192.168.1.244 {"tag":"xxfh","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:02:15 https://192.168.1.244 {"tag":"xxfh","t":"pagehide","persisted":false}
+17:02:15 https://192.168.1.244 {"tag":"xxfh","t":"vis","v":"hidden"}
+17:02:15 https://192.168.1.244 {"tag":"xxfh","t":"start","vis":"visible","focus":false,"hint":302398208}
+17:02:18 https://192.168.1.244 {"tag":"xxfh","t":"pagehide","persisted":false}
+17:02:18 https://192.168.1.244 {"tag":"xxfh","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:02:18 https://192.168.1.244 {"tag":"xxfh","t":"vis","v":"hidden"}
+17:02:20 https://192.168.1.244:9443 {"tag":"sxfh-outer","t":"outer-load","href":"https://192.168.1.244:9443/sxfh.html"}
+17:02:20 https://192.168.1.244 {"tag":"sxfh","t":"start","vis":"visible","focus":false,"hint":null}
+17:02:20 https://192.168.1.244 {"tag":"sxfh","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:02:20 https://192.168.1.244 {"tag":"sxfh","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:02:20 https://192.168.1.244 {"tag":"sxfh","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:02:21 https://192.168.1.244 {"tag":"sxfh","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:02:21 https://192.168.1.244 {"tag":"sxfh","t":"pagehide","persisted":false}
+17:02:21 https://192.168.1.244 {"tag":"sxfh","t":"vis","v":"hidden"}
+17:02:21 https://192.168.1.244 {"tag":"sxfh","t":"start","vis":"visible","focus":true,"hint":302399133}
+17:02:21 https://192.168.1.244 {"tag":"sxfh","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:02:21 https://192.168.1.244 {"tag":"sxfh","t":"pagehide","persisted":false}
+17:02:21 https://192.168.1.244 {"tag":"sxfh","t":"vis","v":"hidden"}
+17:02:22 https://192.168.1.244 {"tag":"sxfh","t":"start","vis":"visible","focus":true,"hint":302398195}
+17:02:24 https://192.168.1.244 {"tag":"sxfh","t":"pagehide","persisted":false}
+17:02:24 https://192.168.1.244 {"tag":"sxfh","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:02:24 https://192.168.1.244 {"tag":"sxfh","t":"vis","v":"hidden"}
+17:02:26 https://127.0.0.1 {"tag":"sa-N1","t":"start","vis":"visible","focus":true,"hint":null}
+17:02:26 https://127.0.0.1 {"tag":"sa-N1","t":"lock-request","name":"reflex:wss://127.0.0.1/_event:session"}
+17:02:26 https://127.0.0.1 {"tag":"sa-N1","t":"lock-granted","name":"reflex:wss://127.0.0.1/_event:session"}
+17:02:26 https://127.0.0.1 {"tag":"sa-N1","t":"lock-released","name":"reflex:wss://127.0.0.1/_event:session"}
+17:02:26 https://127.0.0.1 {"tag":"sa-N1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:02:26 https://127.0.0.1 {"tag":"sa-N1","t":"pagehide","persisted":false}
+17:02:26 https://127.0.0.1 {"tag":"sa-N1","t":"vis","v":"hidden"}
+17:02:27 https://127.0.0.1 {"tag":"sa-N1","t":"start","vis":"visible","focus":false,"hint":302399125}
+17:02:27 https://127.0.0.1 {"tag":"sa-N1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:02:27 https://127.0.0.1 {"tag":"sa-N1","t":"pagehide","persisted":false}
+17:02:27 https://127.0.0.1 {"tag":"sa-N1","t":"vis","v":"hidden"}
+17:02:27 https://127.0.0.1 {"tag":"sa-N1","t":"start","vis":"visible","focus":false,"hint":302398232}
+17:02:30 https://127.0.0.1 {"tag":"sa-N1","t":"pagehide","persisted":false}
+17:02:30 https://127.0.0.1 {"tag":"sa-N1","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:02:30 https://127.0.0.1 {"tag":"sa-N1","t":"vis","v":"hidden"}
+17:02:33 https://localhost:9443 {"tag":"xna-outer","t":"outer-load","href":"https://localhost:9443/xna.html"}
+17:02:33 https://127.0.0.1 {"tag":"xna","t":"start","vis":"visible","focus":false,"hint":null}
+17:02:33 https://127.0.0.1 {"tag":"xna","t":"lock-request","name":"reflex:wss://127.0.0.1/_event:session"}
+17:02:33 https://127.0.0.1 {"tag":"xna","t":"lock-granted","name":"reflex:wss://127.0.0.1/_event:session"}
+17:02:34 https://127.0.0.1 {"tag":"xna","t":"lock-released","name":"reflex:wss://127.0.0.1/_event:session"}
+17:02:34 https://127.0.0.1 {"tag":"xna","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:02:34 https://127.0.0.1 {"tag":"xna","t":"pagehide","persisted":false}
+17:02:34 https://127.0.0.1 {"tag":"xna","t":"vis","v":"hidden"}
+17:02:34 https://127.0.0.1 {"tag":"xna","t":"start","vis":"visible","focus":true,"hint":302399130}
+17:02:35 https://127.0.0.1 {"tag":"xna","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:02:35 https://127.0.0.1 {"tag":"xna","t":"pagehide","persisted":false}
+17:02:35 https://127.0.0.1 {"tag":"xna","t":"vis","v":"hidden"}
+17:02:35 https://127.0.0.1 {"tag":"xna","t":"start","vis":"visible","focus":true,"hint":302398223}
+17:02:37 https://127.0.0.1 {"tag":"xna","t":"pagehide","persisted":false}
+17:02:37 https://127.0.0.1 {"tag":"xna","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:02:37 https://127.0.0.1 {"tag":"xna","t":"vis","v":"hidden"}
+17:02:39 https://127.0.0.1:9443 {"tag":"sna-outer","t":"outer-load","href":"https://127.0.0.1:9443/sna.html"}
+17:02:39 https://127.0.0.1 {"tag":"sna","t":"start","vis":"visible","focus":false,"hint":null}
+17:02:39 https://127.0.0.1 {"tag":"sna","t":"lock-request","name":"reflex:wss://127.0.0.1/_event:session"}
+17:02:39 https://127.0.0.1 {"tag":"sna","t":"lock-granted","name":"reflex:wss://127.0.0.1/_event:session"}
+17:02:39 https://127.0.0.1 {"tag":"sna","t":"lock-released","name":"reflex:wss://127.0.0.1/_event:session"}
+17:02:40 https://127.0.0.1 {"tag":"sna","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:02:40 https://127.0.0.1 {"tag":"sna","t":"pagehide","persisted":false}
+17:02:40 https://127.0.0.1 {"tag":"sna","t":"vis","v":"hidden"}
+17:02:40 https://127.0.0.1 {"tag":"sna","t":"start","vis":"visible","focus":true,"hint":302399119}
+17:02:41 https://127.0.0.1 {"tag":"sna","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:02:41 https://127.0.0.1 {"tag":"sna","t":"pagehide","persisted":false}
+17:02:41 https://127.0.0.1 {"tag":"sna","t":"vis","v":"hidden"}
+17:02:41 https://127.0.0.1 {"tag":"sna","t":"start","vis":"visible","focus":true,"hint":302398194}
+17:02:43 https://127.0.0.1 {"tag":"sna","t":"pagehide","persisted":false}
+17:02:43 https://127.0.0.1 {"tag":"sna","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:02:43 https://127.0.0.1 {"tag":"sna","t":"vis","v":"hidden"}
+17:02:45 https://qa-mac.local {"tag":"sa-C1","t":"start","vis":"visible","focus":true,"hint":null}
+17:02:45 https://qa-mac.local {"tag":"sa-C1","t":"lock-request","name":"reflex:wss://qa-mac.local/_event:session"}
+17:02:45 https://qa-mac.local {"tag":"sa-C1","t":"lock-granted","name":"reflex:wss://qa-mac.local/_event:session"}
+17:02:45 https://qa-mac.local {"tag":"sa-C1","t":"lock-released","name":"reflex:wss://qa-mac.local/_event:session"}
+17:02:46 https://qa-mac.local {"tag":"sa-C1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:02:46 https://qa-mac.local {"tag":"sa-C1","t":"pagehide","persisted":false}
+17:02:46 https://qa-mac.local {"tag":"sa-C1","t":"vis","v":"hidden"}
+17:02:46 https://qa-mac.local {"tag":"sa-C1","t":"start","vis":"visible","focus":true,"hint":302399083}
+17:02:47 https://qa-mac.local {"tag":"sa-C1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:02:47 https://qa-mac.local {"tag":"sa-C1","t":"pagehide","persisted":false}
+17:02:47 https://qa-mac.local {"tag":"sa-C1","t":"vis","v":"hidden"}
+17:02:47 https://qa-mac.local {"tag":"sa-C1","t":"start","vis":"visible","focus":true,"hint":302398089}
+17:02:49 https://qa-mac.local {"tag":"sa-C1","t":"pagehide","persisted":false}
+17:02:49 https://qa-mac.local {"tag":"sa-C1","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:02:49 https://qa-mac.local {"tag":"sa-C1","t":"vis","v":"hidden"}
+17:02:51 https://127.0.0.1:9443 {"tag":"xcmp-outer","t":"outer-load","href":"https://127.0.0.1:9443/xcmp.html"}
+17:02:51 https://qa-mac.local {"tag":"xcmp","t":"start","vis":"visible","focus":false,"hint":null}
+17:02:51 https://qa-mac.local {"tag":"xcmp","t":"lock-request","name":"reflex:wss://qa-mac.local/_event:session"}
+17:02:51 https://qa-mac.local {"tag":"xcmp","t":"lock-granted","name":"reflex:wss://qa-mac.local/_event:session"}
+17:02:51 https://qa-mac.local {"tag":"xcmp","t":"lock-released","name":"reflex:wss://qa-mac.local/_event:session"}
+17:02:52 https://qa-mac.local {"tag":"xcmp","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:02:52 https://qa-mac.local {"tag":"xcmp","t":"pagehide","persisted":false}
+17:02:52 https://qa-mac.local {"tag":"xcmp","t":"vis","v":"hidden"}
+17:02:52 https://qa-mac.local {"tag":"xcmp","t":"start","vis":"visible","focus":true,"hint":302399111}
+17:02:53 https://qa-mac.local {"tag":"xcmp","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:02:53 https://qa-mac.local {"tag":"xcmp","t":"pagehide","persisted":false}
+17:02:53 https://qa-mac.local {"tag":"xcmp","t":"vis","v":"hidden"}
+17:02:53 https://qa-mac.local {"tag":"xcmp","t":"start","vis":"visible","focus":true,"hint":302398197}
+17:02:55 https://qa-mac.local {"tag":"xcmp","t":"pagehide","persisted":false}
+17:02:55 https://qa-mac.local {"tag":"xcmp","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:02:55 https://qa-mac.local {"tag":"xcmp","t":"vis","v":"hidden"}
+17:02:57 https://qa-mac.local:9443 {"tag":"scmp-outer","t":"outer-load","href":"https://qa-mac.local:9443/scmp.html"}
+17:02:57 https://qa-mac.local {"tag":"scmp","t":"start","vis":"visible","focus":false,"hint":null}
+17:02:57 https://qa-mac.local {"tag":"scmp","t":"lock-request","name":"reflex:wss://qa-mac.local/_event:session"}
+17:02:57 https://qa-mac.local {"tag":"scmp","t":"lock-granted","name":"reflex:wss://qa-mac.local/_event:session"}
+17:02:57 https://qa-mac.local {"tag":"scmp","t":"lock-released","name":"reflex:wss://qa-mac.local/_event:session"}
+17:02:58 https://qa-mac.local {"tag":"scmp","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:02:58 https://qa-mac.local {"tag":"scmp","t":"pagehide","persisted":false}
+17:02:58 https://qa-mac.local {"tag":"scmp","t":"vis","v":"hidden"}
+17:02:58 https://qa-mac.local {"tag":"scmp","t":"start","vis":"visible","focus":true,"hint":302399113}
+17:02:59 https://qa-mac.local {"tag":"scmp","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:02:59 https://qa-mac.local {"tag":"scmp","t":"pagehide","persisted":false}
+17:02:59 https://qa-mac.local {"tag":"scmp","t":"vis","v":"hidden"}
+17:02:59 https://qa-mac.local {"tag":"scmp","t":"start","vis":"visible","focus":true,"hint":302398209}
+17:03:01 https://qa-mac.local {"tag":"scmp","t":"pagehide","persisted":false}
+17:03:01 https://qa-mac.local {"tag":"scmp","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:03:01 https://qa-mac.local {"tag":"scmp","t":"vis","v":"hidden"}
+17:03:04 http://localhost:3311 {"tag":"fi-P1","t":"start","vis":"visible","focus":true,"hint":null}
+17:03:05 http://localhost:3311 {"tag":"fi-P1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:05 http://localhost:3311 {"tag":"fi-P1","t":"vis","v":"hidden"}
+17:03:05 http://localhost:3311 {"tag":"fi-P1","t":"pagehide","persisted":false}
+17:03:05 http://localhost:3311 {"tag":"fi-P1","t":"start","vis":"visible","focus":true,"hint":302399049}
+17:03:06 http://localhost:3311 {"tag":"fi-P1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:06 http://localhost:3311 {"tag":"fi-P1","t":"pagehide","persisted":false}
+17:03:06 http://localhost:3311 {"tag":"fi-P1","t":"vis","v":"hidden"}
+17:03:06 http://localhost:3311 {"tag":"fi-P1","t":"start","vis":"visible","focus":true,"hint":302398358}
+17:03:08 http://localhost:3311 {"tag":"fi-P1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:08 http://localhost:3311 {"tag":"fi-P1","t":"vis","v":"hidden"}
+17:03:08 http://localhost:3311 {"tag":"fi-P1","t":"pagehide","persisted":false}
+17:03:11 http://127.0.0.1:3311 {"tag":"fi-P2","t":"start","vis":"visible","focus":true,"hint":302399998}
+17:03:11 http://127.0.0.1:3311 {"tag":"fi-P2","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:11 http://127.0.0.1:3311 {"tag":"fi-P2","t":"pagehide","persisted":false}
+17:03:11 http://127.0.0.1:3311 {"tag":"fi-P2","t":"vis","v":"hidden"}
+17:03:11 http://127.0.0.1:3311 {"tag":"fi-P2","t":"start","vis":"visible","focus":true,"hint":302399303}
+17:03:12 http://127.0.0.1:3311 {"tag":"fi-P2","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:12 http://127.0.0.1:3311 {"tag":"fi-P2","t":"pagehide","persisted":false}
+17:03:12 http://127.0.0.1:3311 {"tag":"fi-P2","t":"vis","v":"hidden"}
+17:03:12 http://127.0.0.1:3311 {"tag":"fi-P2","t":"start","vis":"visible","focus":true,"hint":302398568}
+17:03:14 http://127.0.0.1:3311 {"tag":"fi-P2","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:14 http://127.0.0.1:3311 {"tag":"fi-P2","t":"vis","v":"hidden"}
+17:03:14 http://127.0.0.1:3311 {"tag":"fi-P2","t":"pagehide","persisted":false}
+17:03:17 http://192.168.1.244:3311 {"tag":"fi-P3","t":"start","vis":"visible","focus":true,"hint":302399990}
+17:03:18 http://192.168.1.244:3311 {"tag":"fi-P3","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:18 http://192.168.1.244:3311 {"tag":"fi-P3","t":"pagehide","persisted":false}
+17:03:18 http://192.168.1.244:3311 {"tag":"fi-P3","t":"vis","v":"hidden"}
+17:03:18 http://192.168.1.244:3311 {"tag":"fi-P3","t":"start","vis":"visible","focus":true,"hint":302399304}
+17:03:19 http://192.168.1.244:3311 {"tag":"fi-P3","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:19 http://192.168.1.244:3311 {"tag":"fi-P3","t":"pagehide","persisted":false}
+17:03:19 http://192.168.1.244:3311 {"tag":"fi-P3","t":"vis","v":"hidden"}
+17:03:19 http://192.168.1.244:3311 {"tag":"fi-P3","t":"start","vis":"visible","focus":true,"hint":302398624}
+17:03:20 http://192.168.1.244:3311 {"tag":"fi-P3","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:20 http://192.168.1.244:3311 {"tag":"fi-P3","t":"pagehide","persisted":false}
+17:03:20 http://192.168.1.244:3311 {"tag":"fi-P3","t":"vis","v":"hidden"}
+17:03:24 http://localhost:8312 {"tag":"fi-P4","t":"start","vis":"visible","focus":true,"hint":null}
+17:03:24 http://localhost:8312 {"tag":"fi-P4","t":"lock-request","name":"reflex:ws://localhost:8312/_event:session"}
+17:03:24 http://localhost:8312 {"tag":"fi-P4","t":"lock-granted","name":"reflex:ws://localhost:8312/_event:session"}
+17:03:24 http://localhost:8312 {"tag":"fi-P4","t":"lock-released","name":"reflex:ws://localhost:8312/_event:session"}
+17:03:24 http://localhost:8312 {"tag":"fi-P4","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:24 http://localhost:8312 {"tag":"fi-P4","t":"pagehide","persisted":false}
+17:03:24 http://localhost:8312 {"tag":"fi-P4","t":"vis","v":"hidden"}
+17:03:24 http://localhost:8312 {"tag":"fi-P4","t":"start","vis":"visible","focus":true,"hint":302399281}
+17:03:25 http://localhost:8312 {"tag":"fi-P4","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:25 http://localhost:8312 {"tag":"fi-P4","t":"pagehide","persisted":false}
+17:03:25 http://localhost:8312 {"tag":"fi-P4","t":"vis","v":"hidden"}
+17:03:25 http://localhost:8312 {"tag":"fi-P4","t":"start","vis":"visible","focus":true,"hint":302398497}
+17:03:27 http://localhost:8312 {"tag":"fi-P4","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:27 http://localhost:8312 {"tag":"fi-P4","t":"vis","v":"hidden"}
+17:03:27 http://localhost:8312 {"tag":"fi-P4","t":"pagehide","persisted":false}
+17:03:30 http://127.0.0.1:8312 {"tag":"fi-P5","t":"start","vis":"visible","focus":true,"hint":null}
+17:03:30 http://127.0.0.1:8312 {"tag":"fi-P5","t":"lock-request","name":"reflex:ws://127.0.0.1:8312/_event:session"}
+17:03:30 http://127.0.0.1:8312 {"tag":"fi-P5","t":"lock-granted","name":"reflex:ws://127.0.0.1:8312/_event:session"}
+17:03:30 http://127.0.0.1:8312 {"tag":"fi-P5","t":"lock-released","name":"reflex:ws://127.0.0.1:8312/_event:session"}
+17:03:31 http://127.0.0.1:8312 {"tag":"fi-P5","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:31 http://127.0.0.1:8312 {"tag":"fi-P5","t":"pagehide","persisted":false}
+17:03:31 http://127.0.0.1:8312 {"tag":"fi-P5","t":"vis","v":"hidden"}
+17:03:31 http://127.0.0.1:8312 {"tag":"fi-P5","t":"start","vis":"visible","focus":true,"hint":302399252}
+17:03:32 http://127.0.0.1:8312 {"tag":"fi-P5","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:32 http://127.0.0.1:8312 {"tag":"fi-P5","t":"pagehide","persisted":false}
+17:03:32 http://127.0.0.1:8312 {"tag":"fi-P5","t":"vis","v":"hidden"}
+17:03:32 http://127.0.0.1:8312 {"tag":"fi-P5","t":"start","vis":"visible","focus":true,"hint":302398493}
+17:03:34 http://127.0.0.1:8312 {"tag":"fi-P5","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:34 http://127.0.0.1:8312 {"tag":"fi-P5","t":"pagehide","persisted":false}
+17:03:34 http://127.0.0.1:8312 {"tag":"fi-P5","t":"vis","v":"hidden"}
+17:03:37 http://192.168.1.244:8312 {"tag":"fi-P6","t":"start","vis":"visible","focus":true,"hint":null}
+17:03:38 http://192.168.1.244:8312 {"tag":"fi-P6","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:38 http://192.168.1.244:8312 {"tag":"fi-P6","t":"pagehide","persisted":false}
+17:03:38 http://192.168.1.244:8312 {"tag":"fi-P6","t":"vis","v":"hidden"}
+17:03:38 http://192.168.1.244:8312 {"tag":"fi-P6","t":"start","vis":"visible","focus":true,"hint":302399248}
+17:03:38 http://192.168.1.244:8312 {"tag":"fi-P6","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:38 http://192.168.1.244:8312 {"tag":"fi-P6","t":"pagehide","persisted":false}
+17:03:38 http://192.168.1.244:8312 {"tag":"fi-P6","t":"vis","v":"hidden"}
+17:03:38 http://192.168.1.244:8312 {"tag":"fi-P6","t":"start","vis":"visible","focus":true,"hint":302398492}
+17:03:41 http://192.168.1.244:8312 {"tag":"fi-P6","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:41 http://192.168.1.244:8312 {"tag":"fi-P6","t":"vis","v":"hidden"}
+17:03:41 http://192.168.1.244:8312 {"tag":"fi-P6","t":"pagehide","persisted":false}
+17:03:43 http://localhost:8313 {"tag":"fi-P7","t":"start","vis":"visible","focus":true,"hint":null}
+17:03:44 http://localhost:8313 {"tag":"fi-P7","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:44 http://localhost:8313 {"tag":"fi-P7","t":"pagehide","persisted":false}
+17:03:44 http://localhost:8313 {"tag":"fi-P7","t":"vis","v":"hidden"}
+17:03:44 http://localhost:8313 {"tag":"fi-P7","t":"start","vis":"visible","focus":true,"hint":null}
+17:03:45 http://localhost:8313 {"tag":"fi-P7","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:45 http://localhost:8313 {"tag":"fi-P7","t":"pagehide","persisted":false}
+17:03:45 http://localhost:8313 {"tag":"fi-P7","t":"vis","v":"hidden"}
+17:03:45 http://localhost:8313 {"tag":"fi-P7","t":"start","vis":"visible","focus":true,"hint":null}
+17:03:47 http://localhost:8313 {"tag":"fi-P7","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:47 http://localhost:8313 {"tag":"fi-P7","t":"pagehide","persisted":false}
+17:03:50 http://192.168.1.244:8313 {"tag":"fi-P8","t":"start","vis":"visible","focus":true,"hint":null}
+17:03:51 http://192.168.1.244:8313 {"tag":"fi-P8","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:51 http://192.168.1.244:8313 {"tag":"fi-P8","t":"pagehide","persisted":false}
+17:03:51 http://192.168.1.244:8313 {"tag":"fi-P8","t":"vis","v":"hidden"}
+17:03:51 http://192.168.1.244:8313 {"tag":"fi-P8","t":"start","vis":"visible","focus":true,"hint":null}
+17:03:52 http://192.168.1.244:8313 {"tag":"fi-P8","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:52 http://192.168.1.244:8313 {"tag":"fi-P8","t":"pagehide","persisted":false}
+17:03:52 http://192.168.1.244:8313 {"tag":"fi-P8","t":"vis","v":"hidden"}
+17:03:52 http://192.168.1.244:8313 {"tag":"fi-P8","t":"start","vis":"visible","focus":true,"hint":null}
+17:03:54 http://192.168.1.244:8313 {"tag":"fi-P8","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:54 http://192.168.1.244:8313 {"tag":"fi-P8","t":"vis","v":"hidden"}
+17:03:54 http://192.168.1.244:8313 {"tag":"fi-P8","t":"pagehide","persisted":false}
+17:03:57 http://localhost:8312 {"tag":"ifr12","t":"start","vis":"visible","focus":false,"hint":null}
+17:03:57 http://localhost:8312 {"tag":"ifr12","t":"lock-request","name":"reflex:ws://localhost:8312/_event:session"}
+17:03:57 http://localhost:8312 {"tag":"ifr12","t":"lock-granted","name":"reflex:ws://localhost:8312/_event:session"}
+17:03:57 http://localhost:8312 {"tag":"ifr12","t":"lock-released","name":"reflex:ws://localhost:8312/_event:session"}
+17:03:58 http://localhost:8312 {"tag":"ifr12","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:58 http://localhost:8312 {"tag":"ifr12","t":"vis","v":"hidden"}
+17:03:58 http://localhost:8312 {"tag":"ifr12","t":"pagehide","persisted":false}
+17:03:58 http://localhost:8312 {"tag":"ifr12","t":"start","vis":"visible","focus":false,"hint":302399231}
+17:03:58 http://localhost:8312 {"tag":"ifr12","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:03:58 http://localhost:8312 {"tag":"ifr12","t":"pagehide","persisted":false}
+17:03:58 http://localhost:8312 {"tag":"ifr12","t":"vis","v":"hidden"}
+17:03:58 http://localhost:8312 {"tag":"ifr12","t":"start","vis":"visible","focus":false,"hint":302398483}
+17:04:01 http://localhost:8312 {"tag":"ifr12","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:04:01 http://localhost:8312 {"tag":"ifr12","t":"vis","v":"hidden"}
+17:04:01 http://localhost:8312 {"tag":"ifr12","t":"pagehide","persisted":false}
+17:04:04 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"start","vis":"visible","focus":false,"hint":null}
+17:04:04 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"console","level":"log","msg":"Upload error: HTTP error! status: 403"}
+17:04:07 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302397010}
+17:04:10 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302394011}
+17:04:10 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:04:10 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"pagehide","persisted":false}
+17:04:10 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"vis","v":"hidden"}
+17:04:10 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"start","vis":"visible","focus":false,"hint":302393272}
+17:04:11 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"console","level":"log","msg":"Upload error: HTTP error! status: 403"}
+17:04:13 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302397007}
+17:04:16 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302394008}
+17:04:17 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:04:17 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"pagehide","persisted":false}
+17:04:17 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"vis","v":"hidden"}
+17:04:17 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"start","vis":"visible","focus":false,"hint":302393275}
+17:04:17 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"console","level":"log","msg":"Upload error: HTTP error! status: 403"}
+17:04:20 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302397007}
+17:04:23 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302394007}
+17:04:25 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:04:25 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"vis","v":"hidden"}
+17:04:25 http://192.168.1.244:8312 {"tag":"ifr12lan","t":"pagehide","persisted":false}
+17:04:28 http://localhost:8313 {"tag":"ifr11","t":"start","vis":"visible","focus":false,"hint":null}
+17:04:29 http://localhost:8313 {"tag":"ifr11","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:04:29 http://localhost:8313 {"tag":"ifr11","t":"pagehide","persisted":false}
+17:04:29 http://localhost:8313 {"tag":"ifr11","t":"vis","v":"hidden"}
+17:04:29 http://localhost:8313 {"tag":"ifr11","t":"start","vis":"visible","focus":false,"hint":null}
+17:04:30 http://localhost:8313 {"tag":"ifr11","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:04:30 http://localhost:8313 {"tag":"ifr11","t":"pagehide","persisted":false}
+17:04:30 http://localhost:8313 {"tag":"ifr11","t":"vis","v":"hidden"}
+17:04:30 http://localhost:8313 {"tag":"ifr11","t":"start","vis":"visible","focus":false,"hint":null}
+17:04:32 http://localhost:8313 {"tag":"ifr11","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:04:32 http://localhost:8313 {"tag":"ifr11","t":"vis","v":"hidden"}
+17:04:32 http://localhost:8313 {"tag":"ifr11","t":"pagehide","persisted":false}
+17:04:35 http://192.168.1.244:8313 {"tag":"ifr11lan","t":"start","vis":"visible","focus":false,"hint":null}
+17:04:36 http://192.168.1.244:8313 {"tag":"ifr11lan","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:04:36 http://192.168.1.244:8313 {"tag":"ifr11lan","t":"pagehide","persisted":false}
+17:04:36 http://192.168.1.244:8313 {"tag":"ifr11lan","t":"vis","v":"hidden"}
+17:04:36 http://192.168.1.244:8313 {"tag":"ifr11lan","t":"start","vis":"visible","focus":false,"hint":null}
+17:04:36 http://192.168.1.244:8313 {"tag":"ifr11lan","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:04:36 http://192.168.1.244:8313 {"tag":"ifr11lan","t":"pagehide","persisted":false}
+17:04:36 http://192.168.1.244:8313 {"tag":"ifr11lan","t":"vis","v":"hidden"}
+17:04:36 http://192.168.1.244:8313 {"tag":"ifr11lan","t":"start","vis":"visible","focus":false,"hint":null}
+17:04:39 http://192.168.1.244:8313 {"tag":"ifr11lan","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:04:39 http://192.168.1.244:8313 {"tag":"ifr11lan","t":"vis","v":"hidden"}
+17:04:39 http://192.168.1.244:8313 {"tag":"ifr11lan","t":"pagehide","persisted":false}
+17:04:41 https://localhost {"tag":"fi-H1","t":"start","vis":"visible","focus":true,"hint":null}
+17:04:41 https://localhost {"tag":"fi-H1","t":"lock-request","name":"reflex:wss://localhost/_event:session"}
+17:04:41 https://localhost {"tag":"fi-H1","t":"lock-granted","name":"reflex:wss://localhost/_event:session"}
+17:04:41 https://localhost {"tag":"fi-H1","t":"lock-released","name":"reflex:wss://localhost/_event:session"}
+17:04:42 https://localhost {"tag":"fi-H1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:04:42 https://localhost {"tag":"fi-H1","t":"pagehide","persisted":false}
+17:04:42 https://localhost {"tag":"fi-H1","t":"vis","v":"hidden"}
+17:04:42 https://localhost {"tag":"fi-H1","t":"start","vis":"visible","focus":true,"hint":302399254}
+17:04:43 https://localhost {"tag":"fi-H1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:04:43 https://localhost {"tag":"fi-H1","t":"pagehide","persisted":false}
+17:04:43 https://localhost {"tag":"fi-H1","t":"vis","v":"hidden"}
+17:04:43 https://localhost {"tag":"fi-H1","t":"start","vis":"visible","focus":true,"hint":302398472}
+17:04:45 https://localhost {"tag":"fi-H1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:04:45 https://localhost {"tag":"fi-H1","t":"pagehide","persisted":false}
+17:04:45 https://localhost {"tag":"fi-H1","t":"vis","v":"hidden"}
+17:04:48 https://127.0.0.1:9443 {"tag":"x12-outer","t":"outer-load","href":"https://127.0.0.1:9443/x12.html"}
+17:04:48 https://localhost {"tag":"x12","t":"lock-request","name":"reflex:wss://localhost/_event:session"}
+17:04:48 https://localhost {"tag":"x12","t":"start","vis":"visible","focus":false,"hint":null}
+17:04:48 https://localhost {"tag":"x12","t":"lock-granted","name":"reflex:wss://localhost/_event:session"}
+17:04:48 https://localhost {"tag":"x12","t":"lock-released","name":"reflex:wss://localhost/_event:session"}
+17:04:49 https://localhost {"tag":"x12","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:04:49 https://localhost {"tag":"x12","t":"vis","v":"hidden"}
+17:04:49 https://localhost {"tag":"x12","t":"pagehide","persisted":false}
+17:04:49 https://localhost {"tag":"x12","t":"start","vis":"visible","focus":false,"hint":302399189}
+17:04:50 https://localhost {"tag":"x12","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:04:50 https://localhost {"tag":"x12","t":"pagehide","persisted":false}
+17:04:50 https://localhost {"tag":"x12","t":"vis","v":"hidden"}
+17:04:50 https://localhost {"tag":"x12","t":"start","vis":"visible","focus":false,"hint":302398430}
+17:04:52 https://localhost {"tag":"x12","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:04:52 https://localhost {"tag":"x12","t":"vis","v":"hidden"}
+17:04:52 https://localhost {"tag":"x12","t":"pagehide","persisted":false}
+17:04:54 https://localhost:9443 {"tag":"s12-outer","t":"outer-load","href":"https://localhost:9443/s12.html"}
+17:04:55 https://localhost {"tag":"s12","t":"start","vis":"visible","focus":false,"hint":null}
+17:04:55 https://localhost {"tag":"s12","t":"lock-request","name":"reflex:wss://localhost/_event:session"}
+17:04:55 https://localhost {"tag":"s12","t":"lock-granted","name":"reflex:wss://localhost/_event:session"}
+17:04:55 https://localhost {"tag":"s12","t":"lock-released","name":"reflex:wss://localhost/_event:session"}
+17:04:55 https://localhost {"tag":"s12","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:04:55 https://localhost {"tag":"s12","t":"pagehide","persisted":false}
+17:04:55 https://localhost {"tag":"s12","t":"vis","v":"hidden"}
+17:04:55 https://localhost {"tag":"s12","t":"start","vis":"visible","focus":false,"hint":302399214}
+17:04:56 https://localhost {"tag":"s12","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:04:56 https://localhost {"tag":"s12","t":"pagehide","persisted":false}
+17:04:56 https://localhost {"tag":"s12","t":"vis","v":"hidden"}
+17:04:56 https://localhost {"tag":"s12","t":"start","vis":"visible","focus":false,"hint":302398474}
+17:04:58 https://localhost {"tag":"s12","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:04:58 https://localhost {"tag":"s12","t":"pagehide","persisted":false}
+17:04:58 https://localhost {"tag":"s12","t":"vis","v":"hidden"}
+17:05:01 https://192.168.1.244 {"tag":"fi-X1","t":"start","vis":"visible","focus":true,"hint":null}
+17:05:01 https://192.168.1.244 {"tag":"fi-X1","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:05:01 https://192.168.1.244 {"tag":"fi-X1","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:05:01 https://192.168.1.244 {"tag":"fi-X1","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:05:02 https://192.168.1.244 {"tag":"fi-X1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:02 https://192.168.1.244 {"tag":"fi-X1","t":"pagehide","persisted":false}
+17:05:02 https://192.168.1.244 {"tag":"fi-X1","t":"vis","v":"hidden"}
+17:05:02 https://192.168.1.244 {"tag":"fi-X1","t":"start","vis":"visible","focus":true,"hint":302399247}
+17:05:03 https://192.168.1.244 {"tag":"fi-X1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:03 https://192.168.1.244 {"tag":"fi-X1","t":"pagehide","persisted":false}
+17:05:03 https://192.168.1.244 {"tag":"fi-X1","t":"vis","v":"hidden"}
+17:05:03 https://192.168.1.244 {"tag":"fi-X1","t":"start","vis":"visible","focus":true,"hint":302398462}
+17:05:05 https://192.168.1.244 {"tag":"fi-X1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:05 https://192.168.1.244 {"tag":"fi-X1","t":"pagehide","persisted":false}
+17:05:05 https://192.168.1.244 {"tag":"fi-X1","t":"vis","v":"hidden"}
+17:05:07 https://127.0.0.1:9443 {"tag":"xxfh-outer","t":"outer-load","href":"https://127.0.0.1:9443/xxfh.html"}
+17:05:08 https://192.168.1.244 {"tag":"xxfh","t":"start","vis":"visible","focus":false,"hint":null}
+17:05:08 https://192.168.1.244 {"tag":"xxfh","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:05:08 https://192.168.1.244 {"tag":"xxfh","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:05:08 https://192.168.1.244 {"tag":"xxfh","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:05:08 https://192.168.1.244 {"tag":"xxfh","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:08 https://192.168.1.244 {"tag":"xxfh","t":"pagehide","persisted":false}
+17:05:08 https://192.168.1.244 {"tag":"xxfh","t":"vis","v":"hidden"}
+17:05:08 https://192.168.1.244 {"tag":"xxfh","t":"start","vis":"visible","focus":false,"hint":302399201}
+17:05:09 https://192.168.1.244 {"tag":"xxfh","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:09 https://192.168.1.244 {"tag":"xxfh","t":"vis","v":"hidden"}
+17:05:09 https://192.168.1.244 {"tag":"xxfh","t":"pagehide","persisted":false}
+17:05:09 https://192.168.1.244 {"tag":"xxfh","t":"start","vis":"visible","focus":false,"hint":302398433}
+17:05:11 https://192.168.1.244 {"tag":"xxfh","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:11 https://192.168.1.244 {"tag":"xxfh","t":"vis","v":"hidden"}
+17:05:11 https://192.168.1.244 {"tag":"xxfh","t":"pagehide","persisted":false}
+17:05:14 https://192.168.1.244:9443 {"tag":"sxfh-outer","t":"outer-load","href":"https://192.168.1.244:9443/sxfh.html"}
+17:05:14 https://192.168.1.244 {"tag":"sxfh","t":"start","vis":"visible","focus":false,"hint":null}
+17:05:14 https://192.168.1.244 {"tag":"sxfh","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:05:14 https://192.168.1.244 {"tag":"sxfh","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:05:14 https://192.168.1.244 {"tag":"sxfh","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:05:15 https://192.168.1.244 {"tag":"sxfh","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:15 https://192.168.1.244 {"tag":"sxfh","t":"pagehide","persisted":false}
+17:05:15 https://192.168.1.244 {"tag":"sxfh","t":"vis","v":"hidden"}
+17:05:15 https://192.168.1.244 {"tag":"sxfh","t":"start","vis":"visible","focus":false,"hint":302399223}
+17:05:16 https://192.168.1.244 {"tag":"sxfh","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:16 https://192.168.1.244 {"tag":"sxfh","t":"pagehide","persisted":false}
+17:05:16 https://192.168.1.244 {"tag":"sxfh","t":"vis","v":"hidden"}
+17:05:16 https://192.168.1.244 {"tag":"sxfh","t":"start","vis":"visible","focus":false,"hint":302398449}
+17:05:18 https://192.168.1.244 {"tag":"sxfh","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:18 https://192.168.1.244 {"tag":"sxfh","t":"vis","v":"hidden"}
+17:05:18 https://192.168.1.244 {"tag":"sxfh","t":"pagehide","persisted":false}
+17:05:21 https://127.0.0.1 {"tag":"fi-N1","t":"start","vis":"visible","focus":true,"hint":null}
+17:05:21 https://127.0.0.1 {"tag":"fi-N1","t":"lock-request","name":"reflex:wss://127.0.0.1/_event:session"}
+17:05:21 https://127.0.0.1 {"tag":"fi-N1","t":"lock-granted","name":"reflex:wss://127.0.0.1/_event:session"}
+17:05:21 https://127.0.0.1 {"tag":"fi-N1","t":"lock-released","name":"reflex:wss://127.0.0.1/_event:session"}
+17:05:22 https://127.0.0.1 {"tag":"fi-N1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:22 https://127.0.0.1 {"tag":"fi-N1","t":"pagehide","persisted":false}
+17:05:22 https://127.0.0.1 {"tag":"fi-N1","t":"vis","v":"hidden"}
+17:05:22 https://127.0.0.1 {"tag":"fi-N1","t":"start","vis":"visible","focus":true,"hint":302399199}
+17:05:22 https://127.0.0.1 {"tag":"fi-N1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:22 https://127.0.0.1 {"tag":"fi-N1","t":"pagehide","persisted":false}
+17:05:22 https://127.0.0.1 {"tag":"fi-N1","t":"vis","v":"hidden"}
+17:05:23 https://127.0.0.1 {"tag":"fi-N1","t":"start","vis":"visible","focus":true,"hint":302398370}
+17:05:25 https://127.0.0.1 {"tag":"fi-N1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:25 https://127.0.0.1 {"tag":"fi-N1","t":"pagehide","persisted":false}
+17:05:25 https://127.0.0.1 {"tag":"fi-N1","t":"vis","v":"hidden"}
+17:05:27 https://localhost:9443 {"tag":"xna-outer","t":"outer-load","href":"https://localhost:9443/xna.html"}
+17:05:27 https://127.0.0.1 {"tag":"xna","t":"start","vis":"visible","focus":false,"hint":null}
+17:05:27 https://127.0.0.1 {"tag":"xna","t":"lock-request","name":"reflex:wss://127.0.0.1/_event:session"}
+17:05:27 https://127.0.0.1 {"tag":"xna","t":"lock-granted","name":"reflex:wss://127.0.0.1/_event:session"}
+17:05:27 https://127.0.0.1 {"tag":"xna","t":"lock-released","name":"reflex:wss://127.0.0.1/_event:session"}
+17:05:28 https://127.0.0.1 {"tag":"xna","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:28 https://127.0.0.1 {"tag":"xna","t":"vis","v":"hidden"}
+17:05:28 https://127.0.0.1 {"tag":"xna","t":"pagehide","persisted":false}
+17:05:28 https://127.0.0.1 {"tag":"xna","t":"start","vis":"visible","focus":false,"hint":302399238}
+17:05:29 https://127.0.0.1 {"tag":"xna","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:29 https://127.0.0.1 {"tag":"xna","t":"vis","v":"hidden"}
+17:05:29 https://127.0.0.1 {"tag":"xna","t":"pagehide","persisted":false}
+17:05:29 https://127.0.0.1 {"tag":"xna","t":"start","vis":"visible","focus":false,"hint":302398471}
+17:05:31 https://127.0.0.1 {"tag":"xna","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:31 https://127.0.0.1 {"tag":"xna","t":"vis","v":"hidden"}
+17:05:31 https://127.0.0.1 {"tag":"xna","t":"pagehide","persisted":false}
+17:05:34 https://127.0.0.1:9443 {"tag":"sna-outer","t":"outer-load","href":"https://127.0.0.1:9443/sna.html"}
+17:05:34 https://127.0.0.1 {"tag":"sna","t":"start","vis":"visible","focus":false,"hint":null}
+17:05:34 https://127.0.0.1 {"tag":"sna","t":"lock-request","name":"reflex:wss://127.0.0.1/_event:session"}
+17:05:34 https://127.0.0.1 {"tag":"sna","t":"lock-granted","name":"reflex:wss://127.0.0.1/_event:session"}
+17:05:34 https://127.0.0.1 {"tag":"sna","t":"lock-released","name":"reflex:wss://127.0.0.1/_event:session"}
+17:05:35 https://127.0.0.1 {"tag":"sna","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:35 https://127.0.0.1 {"tag":"sna","t":"vis","v":"hidden"}
+17:05:35 https://127.0.0.1 {"tag":"sna","t":"pagehide","persisted":false}
+17:05:35 https://127.0.0.1 {"tag":"sna","t":"start","vis":"visible","focus":false,"hint":302399266}
+17:05:35 https://127.0.0.1 {"tag":"sna","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:35 https://127.0.0.1 {"tag":"sna","t":"pagehide","persisted":false}
+17:05:35 https://127.0.0.1 {"tag":"sna","t":"vis","v":"hidden"}
+17:05:35 https://127.0.0.1 {"tag":"sna","t":"start","vis":"visible","focus":false,"hint":302398523}
+17:05:38 https://127.0.0.1 {"tag":"sna","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:38 https://127.0.0.1 {"tag":"sna","t":"vis","v":"hidden"}
+17:05:38 https://127.0.0.1 {"tag":"sna","t":"pagehide","persisted":false}
+17:05:41 https://qa-mac.local {"tag":"fi-C1","t":"start","vis":"visible","focus":true,"hint":null}
+17:05:41 https://qa-mac.local {"tag":"fi-C1","t":"lock-request","name":"reflex:wss://qa-mac.local/_event:session"}
+17:05:41 https://qa-mac.local {"tag":"fi-C1","t":"lock-granted","name":"reflex:wss://qa-mac.local/_event:session"}
+17:05:41 https://qa-mac.local {"tag":"fi-C1","t":"lock-released","name":"reflex:wss://qa-mac.local/_event:session"}
+17:05:41 https://qa-mac.local {"tag":"fi-C1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:41 https://qa-mac.local {"tag":"fi-C1","t":"pagehide","persisted":false}
+17:05:41 https://qa-mac.local {"tag":"fi-C1","t":"vis","v":"hidden"}
+17:05:41 https://qa-mac.local {"tag":"fi-C1","t":"start","vis":"visible","focus":true,"hint":302399208}
+17:05:42 https://qa-mac.local {"tag":"fi-C1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:42 https://qa-mac.local {"tag":"fi-C1","t":"pagehide","persisted":false}
+17:05:42 https://qa-mac.local {"tag":"fi-C1","t":"vis","v":"hidden"}
+17:05:42 https://qa-mac.local {"tag":"fi-C1","t":"start","vis":"visible","focus":true,"hint":302398411}
+17:05:44 https://qa-mac.local {"tag":"fi-C1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:44 https://qa-mac.local {"tag":"fi-C1","t":"vis","v":"hidden"}
+17:05:44 https://qa-mac.local {"tag":"fi-C1","t":"pagehide","persisted":false}
+17:05:47 https://127.0.0.1:9443 {"tag":"xcmp-outer","t":"outer-load","href":"https://127.0.0.1:9443/xcmp.html"}
+17:05:47 https://qa-mac.local {"tag":"xcmp","t":"start","vis":"visible","focus":false,"hint":null}
+17:05:47 https://qa-mac.local {"tag":"xcmp","t":"lock-request","name":"reflex:wss://qa-mac.local/_event:session"}
+17:05:47 https://qa-mac.local {"tag":"xcmp","t":"lock-granted","name":"reflex:wss://qa-mac.local/_event:session"}
+17:05:47 https://qa-mac.local {"tag":"xcmp","t":"lock-released","name":"reflex:wss://qa-mac.local/_event:session"}
+17:05:48 https://qa-mac.local {"tag":"xcmp","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:48 https://qa-mac.local {"tag":"xcmp","t":"pagehide","persisted":false}
+17:05:48 https://qa-mac.local {"tag":"xcmp","t":"vis","v":"hidden"}
+17:05:48 https://qa-mac.local {"tag":"xcmp","t":"start","vis":"visible","focus":false,"hint":302399260}
+17:05:49 https://qa-mac.local {"tag":"xcmp","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:49 https://qa-mac.local {"tag":"xcmp","t":"pagehide","persisted":false}
+17:05:49 https://qa-mac.local {"tag":"xcmp","t":"vis","v":"hidden"}
+17:05:49 https://qa-mac.local {"tag":"xcmp","t":"start","vis":"visible","focus":false,"hint":302398513}
+17:05:51 https://qa-mac.local {"tag":"xcmp","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:51 https://qa-mac.local {"tag":"xcmp","t":"vis","v":"hidden"}
+17:05:51 https://qa-mac.local {"tag":"xcmp","t":"pagehide","persisted":false}
+17:05:54 https://qa-mac.local:9443 {"tag":"scmp-outer","t":"outer-load","href":"https://qa-mac.local:9443/scmp.html"}
+17:05:54 https://qa-mac.local {"tag":"scmp","t":"start","vis":"visible","focus":false,"hint":null}
+17:05:54 https://qa-mac.local {"tag":"scmp","t":"lock-request","name":"reflex:wss://qa-mac.local/_event:session"}
+17:05:54 https://qa-mac.local {"tag":"scmp","t":"lock-granted","name":"reflex:wss://qa-mac.local/_event:session"}
+17:05:54 https://qa-mac.local {"tag":"scmp","t":"lock-released","name":"reflex:wss://qa-mac.local/_event:session"}
+17:05:54 https://qa-mac.local {"tag":"scmp","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:54 https://qa-mac.local {"tag":"scmp","t":"pagehide","persisted":false}
+17:05:54 https://qa-mac.local {"tag":"scmp","t":"vis","v":"hidden"}
+17:05:55 https://qa-mac.local {"tag":"scmp","t":"start","vis":"visible","focus":false,"hint":302399246}
+17:05:55 https://qa-mac.local {"tag":"scmp","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:55 https://qa-mac.local {"tag":"scmp","t":"pagehide","persisted":false}
+17:05:55 https://qa-mac.local {"tag":"scmp","t":"vis","v":"hidden"}
+17:05:55 https://qa-mac.local {"tag":"scmp","t":"start","vis":"visible","focus":false,"hint":302398484}
+17:05:58 https://qa-mac.local {"tag":"scmp","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:05:58 https://qa-mac.local {"tag":"scmp","t":"vis","v":"hidden"}
+17:05:58 https://qa-mac.local {"tag":"scmp","t":"pagehide","persisted":false}
+17:06:20 https://192.168.1.244 {"tag":"sa-X1","t":"start","vis":"visible","focus":true,"hint":null}
+17:06:20 https://192.168.1.244 {"tag":"sa-X1","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:06:20 https://192.168.1.244 {"tag":"sa-X1","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:06:20 https://192.168.1.244 {"tag":"sa-X1","t":"console","level":"error","msg":"Session request failed: 403."}
+17:06:20 https://192.168.1.244 {"tag":"sa-X1","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:06:20 https://192.168.1.244 {"tag":"sa-X1","t":"console","level":"log","msg":"Upload error: HTTP error! status: 403"}
+17:06:23 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:06:26 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:06:27 https://192.168.1.244 {"tag":"sa-X1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:06:27 https://192.168.1.244 {"tag":"sa-X1","t":"pagehide","persisted":false}
+17:06:27 https://192.168.1.244 {"tag":"sa-X1","t":"vis","v":"hidden"}
+17:06:27 https://192.168.1.244 {"tag":"sa-X1","t":"start","vis":"visible","focus":true,"hint":null}
+17:06:27 https://192.168.1.244 {"tag":"sa-X1","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:06:27 https://192.168.1.244 {"tag":"sa-X1","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:06:27 https://192.168.1.244 {"tag":"sa-X1","t":"console","level":"error","msg":"Session request failed: 403."}
+17:06:27 https://192.168.1.244 {"tag":"sa-X1","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:06:27 https://192.168.1.244 {"tag":"sa-X1","t":"console","level":"log","msg":"Upload error: HTTP error! status: 403"}
+17:06:30 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:06:33 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:06:34 https://192.168.1.244 {"tag":"sa-X1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:06:34 https://192.168.1.244 {"tag":"sa-X1","t":"pagehide","persisted":false}
+17:06:34 https://192.168.1.244 {"tag":"sa-X1","t":"vis","v":"hidden"}
+17:06:34 https://192.168.1.244 {"tag":"sa-X1","t":"start","vis":"visible","focus":true,"hint":null}
+17:06:34 https://192.168.1.244 {"tag":"sa-X1","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:06:34 https://192.168.1.244 {"tag":"sa-X1","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:06:34 https://192.168.1.244 {"tag":"sa-X1","t":"console","level":"error","msg":"Session request failed: 403."}
+17:06:34 https://192.168.1.244 {"tag":"sa-X1","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:06:34 https://192.168.1.244 {"tag":"sa-X1","t":"console","level":"log","msg":"Upload error: HTTP error! status: 403"}
+17:06:37 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:06:40 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:06:42 https://192.168.1.244 {"tag":"sa-X1","t":"pagehide","persisted":false}
+17:06:42 https://192.168.1.244 {"tag":"sa-X1","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:06:42 https://192.168.1.244 {"tag":"sa-X1","t":"vis","v":"hidden"}
+17:06:44 https://127.0.0.1:9443 {"tag":"xxfh-outer","t":"outer-load","href":"https://127.0.0.1:9443/xxfh.html"}
+17:06:44 https://192.168.1.244 {"tag":"xxfh","t":"start","vis":"visible","focus":false,"hint":null}
+17:06:44 https://192.168.1.244 {"tag":"xxfh","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:06:44 https://192.168.1.244 {"tag":"xxfh","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:06:44 https://192.168.1.244 {"tag":"xxfh","t":"console","level":"error","msg":"Session request failed: 403."}
+17:06:44 https://192.168.1.244 {"tag":"xxfh","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:06:44 https://192.168.1.244 {"tag":"xxfh","t":"console","level":"log","msg":"Upload error: HTTP error! status: 403"}
+17:06:47 https://192.168.1.244 {"tag":"xxfh","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:06:50 https://192.168.1.244 {"tag":"xxfh","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:06:51 https://192.168.1.244 {"tag":"xxfh","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:06:51 https://192.168.1.244 {"tag":"xxfh","t":"pagehide","persisted":false}
+17:06:51 https://192.168.1.244 {"tag":"xxfh","t":"vis","v":"hidden"}
+17:06:51 https://192.168.1.244 {"tag":"xxfh","t":"start","vis":"visible","focus":true,"hint":null}
+17:06:51 https://192.168.1.244 {"tag":"xxfh","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:06:51 https://192.168.1.244 {"tag":"xxfh","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:06:51 https://192.168.1.244 {"tag":"xxfh","t":"console","level":"error","msg":"Session request failed: 403."}
+17:06:51 https://192.168.1.244 {"tag":"xxfh","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:06:51 https://192.168.1.244 {"tag":"xxfh","t":"console","level":"log","msg":"Upload error: HTTP error! status: 403"}
+17:06:54 https://192.168.1.244 {"tag":"xxfh","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:06:57 https://192.168.1.244 {"tag":"xxfh","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:06:58 https://192.168.1.244 {"tag":"xxfh","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:06:58 https://192.168.1.244 {"tag":"xxfh","t":"pagehide","persisted":false}
+17:06:58 https://192.168.1.244 {"tag":"xxfh","t":"vis","v":"hidden"}
+17:06:58 https://192.168.1.244 {"tag":"xxfh","t":"start","vis":"visible","focus":true,"hint":null}
+17:06:58 https://192.168.1.244 {"tag":"xxfh","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:06:58 https://192.168.1.244 {"tag":"xxfh","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:06:58 https://192.168.1.244 {"tag":"xxfh","t":"console","level":"error","msg":"Session request failed: 403."}
+17:06:58 https://192.168.1.244 {"tag":"xxfh","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:06:58 https://192.168.1.244 {"tag":"xxfh","t":"console","level":"log","msg":"Upload error: HTTP error! status: 403"}
+17:07:01 https://192.168.1.244 {"tag":"xxfh","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:07:04 https://192.168.1.244 {"tag":"xxfh","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:07:06 https://192.168.1.244 {"tag":"xxfh","t":"pagehide","persisted":false}
+17:07:06 https://192.168.1.244 {"tag":"xxfh","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:07:06 https://192.168.1.244 {"tag":"xxfh","t":"vis","v":"hidden"}
+17:07:09 https://192.168.1.244 {"tag":"fi-X1","t":"start","vis":"visible","focus":true,"hint":null}
+17:07:09 https://192.168.1.244 {"tag":"fi-X1","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:07:09 https://192.168.1.244 {"tag":"fi-X1","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:07:09 https://192.168.1.244 {"tag":"fi-X1","t":"console","level":"error","msg":"Session request failed: 403."}
+17:07:09 https://192.168.1.244 {"tag":"fi-X1","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:07:09 https://192.168.1.244 {"tag":"fi-X1","t":"console","level":"log","msg":"Upload error: HTTP error! status: 403"}
+17:07:12 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:07:15 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:07:16 https://192.168.1.244 {"tag":"fi-X1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:07:16 https://192.168.1.244 {"tag":"fi-X1","t":"pagehide","persisted":false}
+17:07:16 https://192.168.1.244 {"tag":"fi-X1","t":"vis","v":"hidden"}
+17:07:16 https://192.168.1.244 {"tag":"fi-X1","t":"start","vis":"visible","focus":true,"hint":null}
+17:07:16 https://192.168.1.244 {"tag":"fi-X1","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:07:16 https://192.168.1.244 {"tag":"fi-X1","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:07:16 https://192.168.1.244 {"tag":"fi-X1","t":"console","level":"error","msg":"Session request failed: 403."}
+17:07:16 https://192.168.1.244 {"tag":"fi-X1","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:07:16 https://192.168.1.244 {"tag":"fi-X1","t":"console","level":"log","msg":"Upload error: HTTP error! status: 403"}
+17:07:19 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:07:22 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:07:23 https://192.168.1.244 {"tag":"fi-X1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:07:23 https://192.168.1.244 {"tag":"fi-X1","t":"pagehide","persisted":false}
+17:07:23 https://192.168.1.244 {"tag":"fi-X1","t":"vis","v":"hidden"}
+17:07:23 https://192.168.1.244 {"tag":"fi-X1","t":"start","vis":"visible","focus":true,"hint":null}
+17:07:23 https://192.168.1.244 {"tag":"fi-X1","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:07:23 https://192.168.1.244 {"tag":"fi-X1","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:07:23 https://192.168.1.244 {"tag":"fi-X1","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:07:23 https://192.168.1.244 {"tag":"fi-X1","t":"console","level":"error","msg":"Session request failed: 403."}
+17:07:23 https://192.168.1.244 {"tag":"fi-X1","t":"console","level":"log","msg":"Upload error: HTTP error! status: 403"}
+17:07:26 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:07:29 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:07:31 https://192.168.1.244 {"tag":"fi-X1","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:07:31 https://192.168.1.244 {"tag":"fi-X1","t":"pagehide","persisted":false}
+17:07:31 https://192.168.1.244 {"tag":"fi-X1","t":"vis","v":"hidden"}
+17:07:34 https://127.0.0.1:9443 {"tag":"xxfh-outer","t":"outer-load","href":"https://127.0.0.1:9443/xxfh.html"}
+17:07:34 https://192.168.1.244 {"tag":"xxfh","t":"start","vis":"visible","focus":false,"hint":null}
+17:07:34 https://192.168.1.244 {"tag":"xxfh","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:07:34 https://192.168.1.244 {"tag":"xxfh","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:07:34 https://192.168.1.244 {"tag":"xxfh","t":"console","level":"error","msg":"Session request failed: 403."}
+17:07:34 https://192.168.1.244 {"tag":"xxfh","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:07:34 https://192.168.1.244 {"tag":"xxfh","t":"console","level":"log","msg":"Upload error: HTTP error! status: 403"}
+17:07:37 https://192.168.1.244 {"tag":"xxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":null}
+17:07:40 https://192.168.1.244 {"tag":"xxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":null}
+17:07:41 https://192.168.1.244 {"tag":"xxfh","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:07:41 https://192.168.1.244 {"tag":"xxfh","t":"pagehide","persisted":false}
+17:07:41 https://192.168.1.244 {"tag":"xxfh","t":"vis","v":"hidden"}
+17:07:41 https://192.168.1.244 {"tag":"xxfh","t":"start","vis":"visible","focus":false,"hint":null}
+17:07:41 https://192.168.1.244 {"tag":"xxfh","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:07:41 https://192.168.1.244 {"tag":"xxfh","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:07:41 https://192.168.1.244 {"tag":"xxfh","t":"console","level":"error","msg":"Session request failed: 403."}
+17:07:41 https://192.168.1.244 {"tag":"xxfh","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:07:41 https://192.168.1.244 {"tag":"xxfh","t":"console","level":"log","msg":"Upload error: HTTP error! status: 403"}
+17:07:44 https://192.168.1.244 {"tag":"xxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":null}
+17:07:47 https://192.168.1.244 {"tag":"xxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":null}
+17:07:47 https://192.168.1.244 {"tag":"xxfh","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:07:47 https://192.168.1.244 {"tag":"xxfh","t":"pagehide","persisted":false}
+17:07:47 https://192.168.1.244 {"tag":"xxfh","t":"vis","v":"hidden"}
+17:07:48 https://192.168.1.244 {"tag":"xxfh","t":"start","vis":"visible","focus":false,"hint":null}
+17:07:48 https://192.168.1.244 {"tag":"xxfh","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:07:48 https://192.168.1.244 {"tag":"xxfh","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:07:48 https://192.168.1.244 {"tag":"xxfh","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:07:48 https://192.168.1.244 {"tag":"xxfh","t":"console","level":"error","msg":"Session request failed: 403."}
+17:07:48 https://192.168.1.244 {"tag":"xxfh","t":"console","level":"log","msg":"Upload error: HTTP error! status: 403"}
+17:07:51 https://192.168.1.244 {"tag":"xxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":null}
+17:07:54 https://192.168.1.244 {"tag":"xxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":null}
+17:07:55 https://192.168.1.244 {"tag":"xxfh","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:07:55 https://192.168.1.244 {"tag":"xxfh","t":"vis","v":"hidden"}
+17:07:55 https://192.168.1.244 {"tag":"xxfh","t":"pagehide","persisted":false}
+17:08:05 https://192.168.1.244 {"tag":"sa-X1","t":"start","vis":"visible","focus":true,"hint":null}
+17:08:05 https://192.168.1.244 {"tag":"sa-X1","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:08:05 https://192.168.1.244 {"tag":"sa-X1","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:08:05 https://192.168.1.244 {"tag":"sa-X1","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:08:05 https://192.168.1.244 {"tag":"sa-X1","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:08:05 https://192.168.1.244 {"tag":"sa-X1","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:08:05 https://192.168.1.244 {"tag":"sa-X1","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:08:08 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:08:11 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:08:14 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:08:17 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:08:20 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:08:23 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:08:26 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:08:29 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:08:32 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:08:35 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:08:38 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:08:41 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:08:44 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:08:47 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:08:50 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:08:53 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:08:56 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:08:59 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:09:02 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:09:05 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:09:08 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:09:11 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:09:14 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:09:17 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:09:20 https://192.168.1.244 {"tag":"sa-X1","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":null}
+17:09:22 https://192.168.1.244 {"tag":"sa-X1","t":"pagehide","persisted":false}
+17:09:22 https://192.168.1.244 {"tag":"sa-X1","t":"vis","v":"hidden"}
+17:09:25 https://192.168.1.244 {"tag":"fi-X1","t":"start","vis":"visible","focus":true,"hint":null}
+17:09:25 https://192.168.1.244 {"tag":"fi-X1","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:25 https://192.168.1.244 {"tag":"fi-X1","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:25 https://192.168.1.244 {"tag":"fi-X1","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:25 https://192.168.1.244 {"tag":"fi-X1","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:25 https://192.168.1.244 {"tag":"fi-X1","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:25 https://192.168.1.244 {"tag":"fi-X1","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:25 https://192.168.1.244 {"tag":"fi-X1","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:25 https://192.168.1.244 {"tag":"fi-X1","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:25 https://192.168.1.244 {"tag":"fi-X1","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:26 https://192.168.1.244 {"tag":"fi-X1","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:26 https://192.168.1.244 {"tag":"fi-X1","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:26 https://192.168.1.244 {"tag":"fi-X1","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:27 https://192.168.1.244 {"tag":"fi-X1","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:27 https://192.168.1.244 {"tag":"fi-X1","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:27 https://192.168.1.244 {"tag":"fi-X1","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:28 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:09:28 https://192.168.1.244 {"tag":"fi-X1","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:28 https://192.168.1.244 {"tag":"fi-X1","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:29 https://192.168.1.244 {"tag":"fi-X1","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:30 https://192.168.1.244 {"tag":"fi-X1","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:30 https://192.168.1.244 {"tag":"fi-X1","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:31 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:09:31 https://192.168.1.244 {"tag":"fi-X1","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:32 https://192.168.1.244 {"tag":"fi-X1","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:32 https://192.168.1.244 {"tag":"fi-X1","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:34 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:09:34 https://192.168.1.244 {"tag":"fi-X1","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:36 https://192.168.1.244 {"tag":"fi-X1","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:36 https://192.168.1.244 {"tag":"fi-X1","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:37 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:09:40 https://192.168.1.244 {"tag":"fi-X1","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:40 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:09:41 https://192.168.1.244 {"tag":"fi-X1","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:41 https://192.168.1.244 {"tag":"fi-X1","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:43 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:09:46 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:09:47 https://192.168.1.244 {"tag":"fi-X1","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:49 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:09:49 https://192.168.1.244 {"tag":"fi-X1","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:49 https://192.168.1.244 {"tag":"fi-X1","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:09:52 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:09:55 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:09:58 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:09:59 https://192.168.1.244 {"tag":"fi-X1","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:10:01 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:10:01 https://192.168.1.244 {"tag":"fi-X1","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:10:01 https://192.168.1.244 {"tag":"fi-X1","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:10:04 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:10:07 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:10:10 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:10:13 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:10:16 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:10:16 https://192.168.1.244 {"tag":"fi-X1","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:10:18 https://192.168.1.244 {"tag":"fi-X1","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:10:18 https://192.168.1.244 {"tag":"fi-X1","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:10:19 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:10:22 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:10:25 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:10:28 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:10:31 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:10:34 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:10:37 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:10:38 https://192.168.1.244 {"tag":"fi-X1","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:10:40 https://192.168.1.244 {"tag":"fi-X1","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":null}
+17:10:40 https://192.168.1.244 {"tag":"fi-X1","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:10:40 https://192.168.1.244 {"tag":"fi-X1","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:10:41 https://192.168.1.244 {"tag":"fi-X1","t":"vis","v":"hidden"}
+17:10:41 https://192.168.1.244 {"tag":"fi-X1","t":"pagehide","persisted":false}
+17:13:41 https://localhost {"tag":"xw12","t":"start","vis":"visible","focus":false,"hint":null}
+17:13:41 https://localhost {"tag":"xw12","t":"lock-request","name":"reflex:wss://localhost/_event:session"}
+17:13:41 https://localhost {"tag":"xw12","t":"lock-granted","name":"reflex:wss://localhost/_event:session"}
+17:13:41 https://localhost {"tag":"xw12","t":"lock-released","name":"reflex:wss://localhost/_event:session"}
+17:13:44 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":7071}
+17:13:47 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":4071}
+17:13:50 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":1071}
+17:13:53 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":8086}
+17:13:56 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":5085}
+17:13:59 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":2084}
+17:14:02 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":9108}
+17:14:05 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":6105}
+17:14:08 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":3101}
+17:14:11 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":96}
+17:14:14 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":7131}
+17:14:17 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":4128}
+17:14:20 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":1123}
+17:14:23 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":8133}
+17:14:26 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":5128}
+17:14:29 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":2125}
+17:14:32 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":9147}
+17:14:35 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":6142}
+17:14:38 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":3139}
+17:14:41 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":136}
+17:14:44 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":7160}
+17:14:47 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":4155}
+17:14:50 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":1150}
+17:14:53 https://localhost {"tag":"xw12","t":"pagehide","persisted":false}
+17:14:53 https://localhost {"tag":"xw12","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:14:53 https://localhost {"tag":"xw12","t":"vis","v":"hidden"}
+17:14:53 https://localhost:9443 {"tag":"xwna-outer","t":"outer-load","href":"https://localhost:9443/xwna.html"}
+17:14:54 https://127.0.0.1 {"tag":"xwna","t":"start","vis":"visible","focus":false,"hint":null}
+17:14:54 https://127.0.0.1 {"tag":"xwna","t":"lock-request","name":"reflex:wss://127.0.0.1/_event:session"}
+17:14:54 https://127.0.0.1 {"tag":"xwna","t":"lock-granted","name":"reflex:wss://127.0.0.1/_event:session"}
+17:14:54 https://127.0.0.1 {"tag":"xwna","t":"lock-released","name":"reflex:wss://127.0.0.1/_event:session"}
+17:14:57 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":7089}
+17:15:00 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":4088}
+17:15:03 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":1087}
+17:15:06 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":8122}
+17:15:09 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":5120}
+17:15:12 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":2119}
+17:15:15 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":9156}
+17:15:18 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":6153}
+17:15:21 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":3149}
+17:15:24 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":145}
+17:15:27 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":7146}
+17:15:30 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":4143}
+17:15:33 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":1138}
+17:15:36 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":8138}
+17:15:39 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":5133}
+17:15:42 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":2129}
+17:15:45 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":9155}
+17:15:48 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":6151}
+17:15:51 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":3147}
+17:15:54 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":142}
+17:15:57 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":7150}
+17:16:00 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":4146}
+17:16:03 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":1142}
+17:16:06 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":8180}
+17:16:09 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":5175}
+17:16:12 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":2172}
+17:16:12 https://127.0.0.1 {"tag":"xwna","t":"pagehide","persisted":false}
+17:16:12 https://127.0.0.1 {"tag":"xwna","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:16:12 https://127.0.0.1 {"tag":"xwna","t":"vis","v":"hidden"}
+17:16:13 https://127.0.0.1:9443 {"tag":"xwxfh-outer","t":"outer-load","href":"https://127.0.0.1:9443/xwxfh.html"}
+17:16:13 https://192.168.1.244 {"tag":"xwxfh","t":"start","vis":"visible","focus":false,"hint":null}
+17:16:13 https://192.168.1.244 {"tag":"xwxfh","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:16:13 https://192.168.1.244 {"tag":"xwxfh","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:16:14 https://192.168.1.244 {"tag":"xwxfh","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:16:16 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":7082}
+17:16:19 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":4081}
+17:16:22 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":1080}
+17:16:25 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":8119}
+17:16:28 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":5118}
+17:16:31 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":2117}
+17:16:34 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":9130}
+17:16:37 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":6126}
+17:16:41 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":3122}
+17:16:43 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":117}
+17:16:46 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":7132}
+17:16:50 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":4127}
+17:16:53 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":1122}
+17:16:56 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":8156}
+17:16:59 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":5150}
+17:17:02 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":2147}
+17:17:05 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":9145}
+17:17:08 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":6141}
+17:17:11 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":3137}
+17:17:14 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":133}
+17:17:17 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":7136}
+17:17:20 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":4132}
+17:17:23 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":1128}
+17:17:26 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":8146}
+17:17:27 https://192.168.1.244 {"tag":"xwxfh","t":"pagehide","persisted":false}
+17:17:27 https://192.168.1.244 {"tag":"xwxfh","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:17:27 https://192.168.1.244 {"tag":"xwxfh","t":"vis","v":"hidden"}
+17:17:28 https://localhost:9443 {"tag":"xwna-outer","t":"outer-load","href":"https://localhost:9443/xwna.html"}
+17:17:28 https://127.0.0.1 {"tag":"xwna","t":"start","vis":"visible","focus":false,"hint":null}
+17:17:28 https://127.0.0.1 {"tag":"xwna","t":"lock-request","name":"reflex:wss://127.0.0.1/_event:session"}
+17:17:28 https://127.0.0.1 {"tag":"xwna","t":"lock-granted","name":"reflex:wss://127.0.0.1/_event:session"}
+17:17:28 https://127.0.0.1 {"tag":"xwna","t":"lock-released","name":"reflex:wss://127.0.0.1/_event:session"}
+17:17:31 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":7060}
+17:17:34 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":4056}
+17:17:37 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":1057}
+17:17:40 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":8093}
+17:17:43 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":5092}
+17:17:46 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":2091}
+17:17:49 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":-912}
+17:17:52 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":8166}
+17:17:55 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":5163}
+17:17:58 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":2158}
+17:18:01 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":9170}
+17:18:04 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":8101}
+17:18:05 https://127.0.0.1 {"tag":"xwna","t":"pagehide","persisted":false}
+17:18:05 https://127.0.0.1 {"tag":"xwna","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:18:05 https://127.0.0.1 {"tag":"xwna","t":"vis","v":"hidden"}
+17:18:06 https://localhost {"tag":"xw12","t":"start","vis":"visible","focus":false,"hint":null}
+17:18:06 https://localhost {"tag":"xw12","t":"lock-request","name":"reflex:wss://localhost/_event:session"}
+17:18:06 https://localhost {"tag":"xw12","t":"lock-granted","name":"reflex:wss://localhost/_event:session"}
+17:18:06 https://localhost {"tag":"xw12","t":"lock-released","name":"reflex:wss://localhost/_event:session"}
+17:18:09 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":7068}
+17:18:12 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":4068}
+17:18:15 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":1067}
+17:18:18 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":8099}
+17:18:21 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":5098}
+17:18:24 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":2095}
+17:18:27 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":-913}
+17:18:30 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":-3914}
+17:18:33 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":7154}
+17:18:36 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":4149}
+17:18:39 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":1145}
+17:18:42 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":8180}
+17:18:43 https://localhost {"tag":"xw12","t":"pagehide","persisted":false}
+17:18:43 https://localhost {"tag":"xw12","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:18:43 https://localhost {"tag":"xw12","t":"vis","v":"hidden"}
+17:19:13 http://192.168.1.244:8312 {"tag":"rs-safari","t":"start","vis":"visible","focus":true,"hint":null}
+17:19:16 http://192.168.1.244:8312 {"tag":"rs-safari","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302397035}
+17:19:19 http://192.168.1.244:8312 {"tag":"rs-safari","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302394034}
+17:19:22 http://192.168.1.244:8312 {"tag":"rs-safari","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302391034}
+17:19:25 http://192.168.1.244:8312 {"tag":"rs-safari","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302388034}
+17:19:28 http://192.168.1.244:8312 {"tag":"rs-safari","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302385032}
+17:19:31 http://192.168.1.244:8312 {"tag":"rs-safari","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302382031}
+17:19:34 http://192.168.1.244:8312 {"tag":"rs-safari","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302379030}
+17:19:37 http://192.168.1.244:8312 {"tag":"rs-safari","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302376026}
+17:19:40 http://192.168.1.244:8312 {"tag":"rs-safari","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302373021}
+17:19:43 http://192.168.1.244:8312 {"tag":"rs-safari","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302370017}
+17:19:46 http://192.168.1.244:8312 {"tag":"rs-safari","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302367014}
+17:19:47 http://192.168.1.244:8312 {"tag":"rs-safari","t":"pagehide","persisted":false}
+17:19:47 http://192.168.1.244:8312 {"tag":"rs-safari","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:19:47 http://192.168.1.244:8312 {"tag":"rs-safari","t":"vis","v":"hidden"}
+17:19:49 http://localhost:3311 {"tag":"hot","t":"start","vis":"visible","focus":true,"hint":null}
+17:19:52 http://localhost:3311 {"tag":"hot","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302397004}
+17:19:55 http://localhost:3311 {"tag":"hot","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302394003}
+17:19:58 http://localhost:3311 {"tag":"hot","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302391002}
+17:20:01 http://localhost:3311 {"tag":"hot","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302388000}
+17:20:04 http://localhost:3311 {"tag":"hot","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302384999}
+17:20:07 http://localhost:3311 {"tag":"hot","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302381998}
+17:20:10 http://localhost:3311 {"tag":"hot","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302378995}
+17:20:13 http://localhost:3311 {"tag":"hot","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302375991}
+17:20:16 http://localhost:3311 {"tag":"hot","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302372987}
+17:20:18 http://localhost:3311 {"tag":"hot","t":"pagehide","persisted":false}
+17:20:18 http://localhost:3311 {"tag":"hot","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:20:18 http://localhost:3311 {"tag":"hot","t":"vis","v":"hidden"}
+17:20:18 http://localhost:8312 {"tag":"bf-safari","t":"start","vis":"visible","focus":true,"hint":null}
+17:20:18 http://localhost:8312 {"tag":"bf-safari","t":"lock-request","name":"reflex:ws://localhost:8312/_event:session"}
+17:20:18 http://localhost:8312 {"tag":"bf-safari","t":"lock-granted","name":"reflex:ws://localhost:8312/_event:session"}
+17:20:18 http://localhost:8312 {"tag":"bf-safari","t":"lock-released","name":"reflex:ws://localhost:8312/_event:session"}
+17:20:21 http://localhost:8312 {"tag":"bf-safari","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302397072}
+17:20:24 http://localhost:8312 {"tag":"bf-safari","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:20:24 http://localhost:8312 {"tag":"bf-safari","t":"pagehide","persisted":true}
+17:20:24 http://localhost:8312 {"tag":"bf-safari","t":"vis","v":"hidden"}
+17:20:24 http://localhost:9400 {"tag":"backpage","t":"away","ref":"http://localhost:8312/"}
+17:20:26 http://localhost:9400 {"tag":"backpage","t":"history.back"}
+17:20:26 http://localhost:8312 {"tag":"bf-safari","t":"vis","v":"visible"}
+17:20:26 http://localhost:8312 {"tag":"bf-safari","t":"console","level":"log","msg":"Socket is disconnected, attempting to reconnect "}
+17:20:26 http://localhost:8312 {"tag":"bf-safari","t":"pageshow","persisted":true}
+17:20:26 http://localhost:8312 {"tag":"bf-safari","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302392027}
+17:20:29 http://localhost:8312 {"tag":"bf-safari","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302389025}
+17:20:32 http://localhost:8312 {"tag":"bf-safari","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":302386024}
+17:20:35 http://localhost:8312 {"tag":"bf-safari","t":"pagehide","persisted":false}
+17:20:35 http://localhost:8312 {"tag":"bf-safari","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:20:35 http://localhost:8312 {"tag":"bf-safari","t":"vis","v":"hidden"}
+17:20:38 https://localhost {"tag":"xw12","t":"start","vis":"visible","focus":false,"hint":null}
+17:20:38 https://localhost {"tag":"xw12","t":"lock-request","name":"reflex:wss://localhost/_event:session"}
+17:20:38 https://localhost {"tag":"xw12","t":"lock-granted","name":"reflex:wss://localhost/_event:session"}
+17:20:38 https://localhost {"tag":"xw12","t":"lock-released","name":"reflex:wss://localhost/_event:session"}
+17:20:41 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":7065}
+17:20:44 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":4065}
+17:20:47 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":1063}
+17:20:50 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":8074}
+17:20:53 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":5072}
+17:20:56 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":2071}
+17:20:59 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":9079}
+17:21:02 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":6079}
+17:21:05 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":3077}
+17:21:08 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":78}
+17:21:11 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":7076}
+17:21:14 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":4074}
+17:21:17 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":1073}
+17:21:20 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":8083}
+17:21:23 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":5080}
+17:21:26 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":2079}
+17:21:29 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":9102}
+17:21:32 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":6102}
+17:21:35 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":3101}
+17:21:38 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":95}
+17:21:41 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":7086}
+17:21:44 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":4086}
+17:21:47 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":1086}
+17:21:49 https://localhost {"tag":"xw12","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:21:49 https://localhost {"tag":"xw12","t":"vis","v":"hidden"}
+17:21:49 https://localhost {"tag":"xw12","t":"pagehide","persisted":false}
+17:21:51 https://localhost:9443 {"tag":"xwna-outer","t":"outer-load","href":"https://localhost:9443/xwna.html"}
+17:21:52 https://127.0.0.1 {"tag":"xwna","t":"lock-request","name":"reflex:wss://127.0.0.1/_event:session"}
+17:21:52 https://127.0.0.1 {"tag":"xwna","t":"start","vis":"visible","focus":false,"hint":null}
+17:21:52 https://127.0.0.1 {"tag":"xwna","t":"lock-granted","name":"reflex:wss://127.0.0.1/_event:session"}
+17:21:52 https://127.0.0.1 {"tag":"xwna","t":"lock-released","name":"reflex:wss://127.0.0.1/_event:session"}
+17:21:55 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":7051}
+17:21:58 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":4051}
+17:22:01 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":1050}
+17:22:04 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":8053}
+17:22:07 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":5052}
+17:22:10 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":2052}
+17:22:13 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":9079}
+17:22:16 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":6076}
+17:22:19 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":3076}
+17:22:22 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":76}
+17:22:25 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":7048}
+17:22:28 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":4046}
+17:22:31 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":1046}
+17:22:34 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":8071}
+17:22:37 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":5071}
+17:22:40 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":2070}
+17:22:43 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":9079}
+17:22:46 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":6079}
+17:22:49 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":3071}
+17:22:52 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":64}
+17:22:55 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":7063}
+17:22:58 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":4063}
+17:23:01 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":1063}
+17:23:03 https://127.0.0.1 {"tag":"xwna","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:23:03 https://127.0.0.1 {"tag":"xwna","t":"vis","v":"hidden"}
+17:23:03 https://127.0.0.1 {"tag":"xwna","t":"pagehide","persisted":false}
+17:23:05 https://127.0.0.1:9443 {"tag":"xwxfh-outer","t":"outer-load","href":"https://127.0.0.1:9443/xwxfh.html"}
+17:23:05 https://192.168.1.244 {"tag":"xwxfh","t":"start","vis":"visible","focus":false,"hint":null}
+17:23:05 https://192.168.1.244 {"tag":"xwxfh","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:23:05 https://192.168.1.244 {"tag":"xwxfh","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:23:05 https://192.168.1.244 {"tag":"xwxfh","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:23:08 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":7048}
+17:23:11 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":4048}
+17:23:14 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":1047}
+17:23:17 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":8060}
+17:23:20 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":5060}
+17:23:23 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":2059}
+17:23:26 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":9066}
+17:23:29 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":6066}
+17:23:32 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":3066}
+17:23:35 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":66}
+17:23:38 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":7056}
+17:23:41 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":4056}
+17:23:44 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":1051}
+17:23:47 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":8079}
+17:23:50 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":5079}
+17:23:53 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":2078}
+17:23:56 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":9057}
+17:23:59 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":6056}
+17:24:02 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":3056}
+17:24:05 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":48}
+17:24:08 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":7059}
+17:24:11 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":4058}
+17:24:14 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":1058}
+17:24:17 https://192.168.1.244 {"tag":"xwxfh","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:24:17 https://192.168.1.244 {"tag":"xwxfh","t":"vis","v":"hidden"}
+17:24:17 https://192.168.1.244 {"tag":"xwxfh","t":"pagehide","persisted":false}
+17:24:19 https://localhost:9443 {"tag":"xwna-outer","t":"outer-load","href":"https://localhost:9443/xwna.html"}
+17:24:19 https://127.0.0.1 {"tag":"xwna","t":"start","vis":"visible","focus":false,"hint":null}
+17:24:19 https://127.0.0.1 {"tag":"xwna","t":"lock-request","name":"reflex:wss://127.0.0.1/_event:session"}
+17:24:19 https://127.0.0.1 {"tag":"xwna","t":"lock-granted","name":"reflex:wss://127.0.0.1/_event:session"}
+17:24:19 https://127.0.0.1 {"tag":"xwna","t":"lock-released","name":"reflex:wss://127.0.0.1/_event:session"}
+17:24:22 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":7007}
+17:24:25 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":4007}
+17:24:28 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":1007}
+17:24:31 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":8029}
+17:24:34 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":5028}
+17:24:37 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":2027}
+17:24:40 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":-972}
+17:24:41 https://127.0.0.1 {"tag":"xwna","t":"lock-request","name":"reflex:wss://127.0.0.1/_event:session"}
+17:24:41 https://127.0.0.1 {"tag":"xwna","t":"lock-granted","name":"reflex:wss://127.0.0.1/_event:session"}
+17:24:43 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":-3973}
+17:24:44 https://127.0.0.1 {"tag":"xwna","t":"lock-released","name":"reflex:wss://127.0.0.1/_event:session"}
+17:24:46 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":8551}
+17:24:49 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":5551}
+17:24:52 https://127.0.0.1 {"tag":"xwna","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":2552}
+17:24:53 https://127.0.0.1 {"tag":"xwna","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:24:53 https://127.0.0.1 {"tag":"xwna","t":"vis","v":"hidden"}
+17:24:53 https://127.0.0.1 {"tag":"xwna","t":"pagehide","persisted":false}
+17:24:55 https://localhost {"tag":"xw12","t":"start","vis":"visible","focus":false,"hint":null}
+17:24:55 https://localhost {"tag":"xw12","t":"lock-request","name":"reflex:wss://localhost/_event:session"}
+17:24:55 https://localhost {"tag":"xw12","t":"lock-granted","name":"reflex:wss://localhost/_event:session"}
+17:24:55 https://localhost {"tag":"xw12","t":"lock-released","name":"reflex:wss://localhost/_event:session"}
+17:24:58 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":7054}
+17:25:01 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":4054}
+17:25:04 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":1054}
+17:25:07 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":8057}
+17:25:10 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":5057}
+17:25:13 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":2056}
+17:25:16 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":9636}
+17:25:19 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":6614}
+17:25:22 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":3613}
+17:25:25 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":613}
+17:25:28 https://localhost {"tag":"xw12","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":9036}
+17:25:29 https://localhost {"tag":"xw12","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:25:29 https://localhost {"tag":"xw12","t":"vis","v":"hidden"}
+17:25:29 https://localhost {"tag":"xw12","t":"pagehide","persisted":false}
+17:25:31 https://127.0.0.1:9443 {"tag":"xwxfh-outer","t":"outer-load","href":"https://127.0.0.1:9443/xwxfh.html"}
+17:25:31 https://192.168.1.244 {"tag":"xwxfh","t":"start","vis":"visible","focus":false,"hint":null}
+17:25:31 https://192.168.1.244 {"tag":"xwxfh","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:25:31 https://192.168.1.244 {"tag":"xwxfh","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:25:31 https://192.168.1.244 {"tag":"xwxfh","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:25:34 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":7039}
+17:25:37 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":4039}
+17:25:40 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":1038}
+17:25:43 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":8035}
+17:25:46 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":5029}
+17:25:49 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":2023}
+17:25:52 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":-971}
+17:25:55 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":8294}
+17:25:58 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":5294}
+17:26:01 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":2293}
+17:26:04 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":9328}
+17:26:05 https://192.168.1.244 {"tag":"xwxfh","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:26:05 https://192.168.1.244 {"tag":"xwxfh","t":"vis","v":"hidden"}
+17:26:05 https://192.168.1.244 {"tag":"xwxfh","t":"pagehide","persisted":false}
+17:26:07 http://192.168.1.244:8312 {"tag":"rs-firefox","t":"start","vis":"visible","focus":true,"hint":null}
+17:26:10 http://192.168.1.244:8312 {"tag":"rs-firefox","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302397030}
+17:26:13 http://192.168.1.244:8312 {"tag":"rs-firefox","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302394022}
+17:26:16 http://192.168.1.244:8312 {"tag":"rs-firefox","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302391022}
+17:26:19 http://192.168.1.244:8312 {"tag":"rs-firefox","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302388021}
+17:26:22 http://192.168.1.244:8312 {"tag":"rs-firefox","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302385021}
+17:26:25 http://192.168.1.244:8312 {"tag":"rs-firefox","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302382020}
+17:26:28 http://192.168.1.244:8312 {"tag":"rs-firefox","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302379021}
+17:26:31 http://192.168.1.244:8312 {"tag":"rs-firefox","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302376020}
+17:26:34 http://192.168.1.244:8312 {"tag":"rs-firefox","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302373020}
+17:26:37 http://192.168.1.244:8312 {"tag":"rs-firefox","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302370021}
+17:26:40 http://192.168.1.244:8312 {"tag":"rs-firefox","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302367018}
+17:26:41 http://192.168.1.244:8312 {"tag":"rs-firefox","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:26:41 http://192.168.1.244:8312 {"tag":"rs-firefox","t":"vis","v":"hidden"}
+17:26:41 http://192.168.1.244:8312 {"tag":"rs-firefox","t":"pagehide","persisted":false}
+17:26:43 http://localhost:3311 {"tag":"hot","t":"start","vis":"visible","focus":true,"hint":null}
+17:26:46 http://localhost:3311 {"tag":"hot","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302397015}
+17:26:49 http://localhost:3311 {"tag":"hot","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302394015}
+17:26:52 http://localhost:3311 {"tag":"hot","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302391014}
+17:26:55 http://localhost:3311 {"tag":"hot","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302388014}
+17:26:58 http://localhost:3311 {"tag":"hot","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302385014}
+17:27:01 http://localhost:3311 {"tag":"hot","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302382014}
+17:27:04 http://localhost:3311 {"tag":"hot","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302379014}
+17:27:07 http://localhost:3311 {"tag":"hot","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302376013}
+17:27:10 http://localhost:3311 {"tag":"hot","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302373011}
+17:27:12 http://localhost:3311 {"tag":"hot","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:27:12 http://localhost:3311 {"tag":"hot","t":"vis","v":"hidden"}
+17:27:12 http://localhost:3311 {"tag":"hot","t":"pagehide","persisted":false}
+17:27:14 http://localhost:8312 {"tag":"bf-firefox","t":"start","vis":"visible","focus":true,"hint":null}
+17:27:14 http://localhost:8312 {"tag":"bf-firefox","t":"lock-request","name":"reflex:ws://localhost:8312/_event:session"}
+17:27:14 http://localhost:8312 {"tag":"bf-firefox","t":"lock-granted","name":"reflex:ws://localhost:8312/_event:session"}
+17:27:14 http://localhost:8312 {"tag":"bf-firefox","t":"lock-released","name":"reflex:ws://localhost:8312/_event:session"}
+17:27:17 http://localhost:8312 {"tag":"bf-firefox","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302397027}
+17:27:19 http://localhost:8312 {"tag":"bf-firefox","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:27:19 http://localhost:8312 {"tag":"bf-firefox","t":"pagehide","persisted":false}
+17:27:19 http://localhost:8312 {"tag":"bf-firefox","t":"vis","v":"hidden"}
+17:27:19 http://localhost:9400 {"tag":"backpage","t":"away","ref":"http://localhost:8312/"}
+17:27:21 http://localhost:9400 {"tag":"backpage","t":"history.back"}
+17:27:22 http://localhost:8312 {"tag":"bf-firefox","t":"start","vis":"visible","focus":true,"hint":302392847}
+17:27:25 http://localhost:8312 {"tag":"bf-firefox","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302389847}
+17:27:28 http://localhost:8312 {"tag":"bf-firefox","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302386846}
+17:27:31 http://localhost:8312 {"tag":"bf-firefox","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":302383846}
+17:27:31 http://localhost:8312 {"tag":"bf-firefox","t":"console","level":"log","msg":"Disconnect websocket on page navigation"}
+17:27:32 http://localhost:8312 {"tag":"bf-firefox","t":"pagehide","persisted":false}
+17:27:32 http://localhost:8312 {"tag":"bf-firefox","t":"vis","v":"hidden"}
+17:27:43 https://127.0.0.1:9443 {"tag":"xwxfh-outer","t":"outer-load","href":"https://127.0.0.1:9443/xwxfh.html"}
+17:27:44 https://192.168.1.244 {"tag":"xwxfh","t":"start","vis":"visible","focus":false,"hint":null}
+17:27:44 https://192.168.1.244 {"tag":"xwxfh","t":"lock-request","name":"reflex:wss://192.168.1.244/_event:session"}
+17:27:44 https://192.168.1.244 {"tag":"xwxfh","t":"lock-granted","name":"reflex:wss://192.168.1.244/_event:session"}
+17:27:44 https://192.168.1.244 {"tag":"xwxfh","t":"lock-released","name":"reflex:wss://192.168.1.244/_event:session"}
+17:27:47 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":7100}
+17:27:50 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":4098}
+17:27:53 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":false,"wsCount":0,"ws":null,"hint":1097}
+17:27:56 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":-1903}
+17:27:59 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":-4905}
+17:28:02 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":-7906}
+17:28:05 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":-10910}
+17:28:08 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":8167}
+17:28:11 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":5163}
+17:28:14 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":2159}
+17:28:17 https://192.168.1.244 {"tag":"xwxfh","t":"hb","vis":"visible","focus":true,"wsCount":0,"ws":null,"hint":9178}
+17:28:18 https://192.168.1.244 {"tag":"xwxfh","t":"pagehide","persisted":false}
+17:28:18 https://192.168.1.244 {"tag":"xwxfh","t":"console","level":"log","msg":"Disconnect websocket on pagehide"}
+17:28:18 https://192.168.1.244 {"tag":"xwxfh","t":"vis","v":"hidden"}

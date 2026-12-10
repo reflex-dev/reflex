@@ -1,0 +1,22 @@
+label: Ai_orig_a2_h1
+url: https://127.0.0.40:3600/
+initial: 0
+count: 3
+set_cookie: []
+blocked: []
+jar: []
+api: {"GET": "200 {\"session\":null,\"scope_session\":null}", "POST": "200 {\"session\":null,\"scope_session\":null}"}
+upload: 
+bg_ticks: 5
+after_reload: 0
+ticks_after_reload: 0
+upload_after_reload: 
+after_nav_other: 0
+after_back: 0
+new_tab: 0
+new_tab_after_inc: 1
+session_post_status: ["403", "403", "tab2:403"]
+sockets: ["tab2:wss://127.0.0.40:3600/_event/", "wss://127.0.0.40:3600/_event/"]
+bad_responses: ["403 POST https://127.0.0.40:3600/_reflex/session", "403 POST https://127.0.0.40:3600/_upload", "403 POST https://127.0.0.40:3600/_reflex/session", "tab2:403 POST https://127.0.0.40:3600/_reflex/session"]
+failed_requests: ["POST https://127.0.0.40:3600/_reflex/session net::ERR_ABORTED"]
+console: ["[error] Failed to load resource: the server responded with a status of 404 (Not Found)", "[error] Failed to load resource: the server responded with a status of 403 (Forbidden)", "[error] Session request failed: 403. The backend does not trust the origin https://127.0.0.40:3600; add it to deploy_url or cors_allowed_origins to persist the browser session.", "[error] Failed to load resource: the server responded with a status of 403 (Forbidden)", "[log] Upload error: HTTP error! status: 403", "[log] Disconnect websocket on page navigation", "[error] Failed to load resource: the server responded with a status of 403 (Forbidden)", "[error] Session request failed: 403. The backend does not trust the origin https://127.0.0.40:3600; add it to deploy_url or cors_allowed_origins to persist the browser session.", "tab2:[error] Failed to load resource: the server responded with a status of 403 (Forbidden)", "tab2:[error] Session request failed: 403. The backend does not trust the origin https://127.0.0.40:3600; add it to deploy_url or cors_allowed_origins to persist the browser session.", "tab2:[log] Disconnect websocket on pagehide"]

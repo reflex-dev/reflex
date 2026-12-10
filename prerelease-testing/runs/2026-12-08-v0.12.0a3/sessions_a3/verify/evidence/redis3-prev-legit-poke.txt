@@ -1,0 +1,3 @@
+      9 
+      5 {"ok":false,"type":"builtins.RuntimeError","err":"Task <Task pending name='Task-N' coro=<_future_watcher_wrapper.<locals>.future_watcher() running at /tmp/claude-0/-home-user/8617e15e-2464-5fab-9b70-
+      4 {"ok":true,"count":0}

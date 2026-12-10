@@ -1,0 +1,19 @@
+{
+    admin off
+    default_bind 127.0.0.21
+    skip_install_trust
+    auto_https disable_redirects
+}
+
+https://127.0.0.21 {
+    tls internal
+    log {
+        output file {$QA_CADDY_DIR}/access.log
+        format json
+    }
+    reverse_proxy 127.0.0.1:3900 {
+        # Host-rewriting proxy: send the upstream's host:port as Host; Caddy itself adds
+        # X-Forwarded-For / X-Forwarded-Proto / X-Forwarded-Host (the original Host)
+        header_up Host {upstream_hostport}
+    }
+}

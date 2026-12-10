@@ -1,0 +1,26 @@
+label: cs_a5_xfh
+url: https://qa-3970.app.github.dev/
+initial: 0
+count: 3
+upload: 
+jar: []
+token1: [["reflex:wss://qa-3970.app.github.dev/_event:token","8e0fcab1ddc7f79794ccd74cef436d82.08479eb030d139e8b26f9260c444e52e"]]
+after_reload: 0
+after_nav_other: 0
+after_back: 0
+tab2_initial: 0
+tab2_inc: 1
+tab2_after_reload: 0
+tab1_reload_after_tab2: 0
+ctx2_initial: 0
+ctx2_count: 2
+ctx2_upload: 
+ctx2_after_reload: 0
+ctx2_jar: []
+session_post: ["403", "403", "tab2:403", "tab2:403", "403", "ctx2:403", "ctx2:403"]
+upload_status: ["403", "ctx2:403"]
+set_cookie: []
+sockets: ["ctx2:wss://qa-3970.app.github.dev/_event/", "tab2:wss://qa-3970.app.github.dev/_event/", "wss://qa-3970.app.github.dev/_event/"]
+bad_responses: ["403 POST https://qa-3970.app.github.dev/_reflex/session", "403 POST https://qa-3970.app.github.dev/_upload", "403 POST https://qa-3970.app.github.dev/_reflex/session", "tab2:403 POST https://qa-3970.app.github.dev/_reflex/session", "tab2:403 POST https://qa-3970.app.github.dev/_reflex/session", "403 POST https://qa-3970.app.github.dev/_reflex/session", "ctx2:403 POST https://qa-3970.app.github.dev/_reflex/session", "ctx2:403 POST https://qa-3970.app.github.dev/_upload", "ctx2:403 POST https://qa-3970.app.github.dev/_reflex/session"]
+failed_requests: ["POST https://qa-3970.app.github.dev/_reflex/session net::ERR_ABORTED", "tab2:POST https://qa-3970.app.github.dev/_reflex/session net::ERR_ABORTED", "POST https://qa-3970.app.github.dev/_reflex/session net::ERR_ABORTED", "ctx2:POST https://qa-3970.app.github.dev/_reflex/session net::ERR_ABORTED"]
+console: ["[error] Failed to load resource: the server responded with a status of 404 (Not Found)", "[error] Failed to load resource: the server responded with a status of 403 (Forbidden)", "[error] Session request failed: 403. The backend does not trust the origin https://qa-3970.app.github.dev; add it to deploy_url or cors_allowed_origins to persist the browser session.", "[error] Failed to load resource: the server responded with a status of 403 (Forbidden)", "[log] Upload error: HTTP error! status: 403", "[log] Disconnect websocket on page navigation", "[error] Failed to load resource: the server responded with a status of 403 (Forbidden)", "[error] Session request failed: 403. The backend does not trust the origin https://qa-3970.app.github.dev; add it to deploy_url or cors_allowed_origins to persist the browser session.", "tab2:[error] Failed to load resource: the server responded with a status of 403 (Forbidden)", "tab2:[error] Session request failed: 403. The backend does not trust the origin https://qa-3970.app.github.dev; add it to deploy_url or cors_allowed_origins to persist the browser session.", "tab2:[log] Disconnect websocket on page navigation", "tab2:[error] Failed to load resource: the server responded with a status of 403 (Forbidden)", "tab2:[error] Session request failed: 403. The backend does not trust the origin https://qa-3970.app.github.dev; add it to deploy_url or cors_allowed_origins to persist the browser session.", "tab2:[log] Disconnect websocket on pagehide", "[log] Disconnect websocket on page navigation", "[error] Failed to load resource: the server responded with a status of 403 (Forbidden)", "[error] Session request failed: 403. The backend does not trust the origin https://qa-3970.app.github.dev; add it to deploy_url or cors_allowed_origins to persist the browser session.", "ctx2:[error] Failed to load resource: the server responded with a status of 403 (Forbidden)", "ctx2:[error] Session request failed: 403. The backend does not trust the origin https://qa-3970.app.github.dev; add it to deploy_url or cors_allowed_origins to persist the browser session.", "ctx2:[error] Failed to load resource: the server responded with a status of 403 (Forbidden)", "ctx2:[log] Upload error: HTTP error! status: 403", "ctx2:[log] Disconnect websocket on page navigation", "ctx2:[error] Failed to load resource: the server responded with a status of 403 (Forbidden)", "ctx2:[error] Session request failed: 403. The backend does not trust the origin https://qa-3970.app.github.dev; add it to deploy_url or cors_allowed_origins to persist the browser session.", "ctx2:[log] Disconnect websocket on pagehide"]

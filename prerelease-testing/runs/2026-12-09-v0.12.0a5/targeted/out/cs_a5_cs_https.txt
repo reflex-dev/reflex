@@ -1,0 +1,26 @@
+label: cs_a5_cs_https
+url: https://qa-3970.app.github.dev/
+initial: 0
+count: 3
+upload: hello.txt:6
+jar: ["__Host-reflex_session_4327e90fea3a secure=True sameSite=None pk=https://github.dev"]
+token1: [["reflex:wss://qa-3970.app.github.dev/_event:token","f9c2439a91af6cb19c03a4cf80611496.9905019338f53c9e4bbfeebb9c0b0033"]]
+after_reload: 3
+after_nav_other: 3
+after_back: 3
+tab2_initial: 0
+tab2_inc: 1
+tab2_after_reload: 1
+tab1_reload_after_tab2: 3
+ctx2_initial: 0
+ctx2_count: 2
+ctx2_upload: hello.txt:6
+ctx2_after_reload: 2
+ctx2_jar: ["__Host-reflex_session_4327e90fea3a"]
+session_post: ["200", "ctx2:200"]
+upload_status: ["200", "ctx2:200"]
+set_cookie: ["__Host-reflex_session_4327e90fea3a; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned", "ctx2:__Host-reflex_session_4327e90fea3a; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned"]
+sockets: ["ctx2:wss://qa-3970.app.github.dev/_event/", "tab2:wss://qa-3970.app.github.dev/_event/", "wss://qa-3970.app.github.dev/_event/"]
+bad_responses: []
+failed_requests: []
+console: ["[error] Failed to load resource: the server responded with a status of 404 (Not Found)", "[log] Disconnect websocket on page navigation", "tab2:[log] Disconnect websocket on page navigation", "tab2:[log] Disconnect websocket on pagehide", "[log] Disconnect websocket on page navigation", "ctx2:[log] Disconnect websocket on page navigation", "ctx2:[log] Disconnect websocket on pagehide"]

@@ -1,0 +1,25 @@
+{
+ "inc": "2",
+ "toast": "count 2",
+ "md": "<h1 class=\"rt-Heading rt-r-size-6 css-jzlc08\">Title</h1>\n<p class=\"rt-Text css-56tzch\"><strong>bold</strong> under <span id=\"user-content-x1\">red</span></p>\n<pre class=\"css-56tzch\" style=\"background: rgb(250, 250, 250); color: rgb(56, 58, 66); font-family: &quot;Fira Code&quot;, &quot;Fira Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace; direction: ltr; text-align: left; white-space: pre; word-spacing: normal; word-break: normal; line-height: 1.5; tab-size: 2; hyphens: none; padding: 1em; margin: 1em 0px; overflow: auto; border-radius: 0.3em;\"><code style=\"white-space: pre-wrap;\"><span><span class=\"token\" style=\"color: rgb(166, 38, 164);\">print</span><span class=\"token\" style=\"color: rgb(56, 58, 66);\">(</span><span class=\"token\" style=\"color: rgb(183, 107, 1);\">1</span><span class=\"token\" style=\"color: rgb(56, 58, 66);\">)</span></span></code></pre>\n<p class=\"rt-Text css-56tzch\"><span class=\"katex\"><span class=\"katex-mathml\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><msup><mi>a</mi><mn>2</mn></msup></mrow><annotation encoding=\"application/x-tex\">a^2</annotation></semantics></math></span><span class=\"katex-html\" aria-hidden=\"true\"><span class=\"base\"><span class=\"strut\" style=\"height: 0.8141em;\"></span><span class=\"mord\"><span class=\"mord mathnormal\">a</span><span class=\"msupsub\"><span class=\"vlist-t\"><span class=\"vlist-r\"><span class=\"vlist\" style=\"height: 0.8141em;\"><span style=\"top: -3.063em; margin-right: 0.05em;\"><span class=\"pstrut\" style=\"height: 2.7em;\"></span><span class=\"sizing reset-size6 size3 mtight\"><span class=\"mord mtight\">2</span></span></span></span></span></span></span></span></span></span></span></p>",
+ "html": "<div id=\"h1\">hello <b>bold</b></div>",
+ "mom": "2026-01-02",
+ "icon": "svg",
+ "plotly": {
+  "n": 1,
+  "v": "4.3.0",
+  "traces": 1
+ },
+ "recharts": 3,
+ "gridjs": 2,
+ "dataeditor": 5,
+ "code": "def f():\n    return 1",
+ "form": "{\"email\":\"a@b.c\",\"sel\":\"one\",\"rad\":\"r1\",\"sl\":\"30\",\"ta\":\"\"}",
+ "tabs": "tb",
+ "dialog": 1,
+ "accent": "teal",
+ "log": [
+  "reqfail: https://www.w3schools.com/html/mov_bbb.mp4",
+  "error: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
+ ]
+}

@@ -1,0 +1,27 @@
+  rep1: UP after 2s
+  rep2: UP after 2s
+  proxy: UP after 1s (200)
+  t=9s restart rep1 with KEYB,KEYA: rep1: UP after 2s
+  t=22s checkpoint 1: {'expected': 4, 'before_reload': '4', 'after_reload': '4', 'token_same': True, 'idle_expected': 2, 'idle_after_reload': '2', 'idle_token_same': True}
+  t=25s restart rep2 with KEYB,KEYA: rep2: UP after 2s
+  t=38s checkpoint 2: {'expected': 19, 'before_reload': '19', 'after_reload': '19', 'token_same': True, 'idle_expected': 2, 'idle_after_reload': '2', 'idle_token_same': True}
+  t=41s restart rep1 with KEYB: rep1: UP after 2s
+  t=54s checkpoint 3: {'expected': 34, 'before_reload': '34', 'after_reload': '34', 'token_same': True, 'idle_expected': 2, 'idle_after_reload': '2', 'idle_token_same': True}
+  t=57s restart rep2 with KEYB: rep2: UP after 2s
+  t=71s checkpoint 4: {'expected': 50, 'before_reload': '50', 'after_reload': '50', 'token_same': True, 'idle_expected': 2, 'idle_after_reload': '2', 'idle_token_same': True}
+  seconds: 76.3
+  total_clicks: 68
+  final_count: 51
+  lost_clicks: 0
+  resets: [{'t': 21.6, 'at': 'live', 'expected': 17, 'shown': '0'}]
+  mismatches: []
+  session_posts: {'200': 11}
+  ws_opened_main: 7
+  ws_opened_idle: 9
+  idle_session_posts: {'200': 8}
+  non2xx: []
+  console_main: {'[error] Failed to load resource: the server responded with a status of 404 (Not Found)': 1, '[log] Disconnect websocket on page navigation': 4}
+  console_idle: {'[log] Disconnect websocket on page navigation': 4}
+  proxy: POST /_reflex/session 21, WS opens 16, connect-errors 4, 5xx 0
+  server warnings:
+          1 Warning: Unrecognized session signing key. Backend instances may be using 

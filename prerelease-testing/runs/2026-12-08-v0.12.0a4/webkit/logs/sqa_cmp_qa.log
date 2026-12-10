@@ -1,0 +1,127 @@
+=== RUN a4 16:49:34 ===
+17:02:45 === MARK safari C1 START
+17:02:45 pid=62019 REQ WE  /_event/ origin=https://qa-mac.local cookies=[] -> websocket.accept 
+17:02:45 pid=62019 EVT on_load count=1 uploads=0 tok=e9161fca path=/
+17:02:45 pid=62019 REQ HT POST /_reflex/session origin=https://qa-mac.local cookies=[] -> 200 set-cookie=['HOST#115ab7<Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:02:45 pid=62019 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://qa-mac.local/?auto=2&beacon=sa-C1","reloads":null,"ss":[],"ls":[]} tok=e9161fca
+17:02:45 pid=62019 EVT upload ['f0.txt:7'] total=1 count=1 tok=e9161fca
+17:02:45 pid=62019 REQ HT POST /_upload origin=https://qa-mac.local cookies=[HOST#115ab7] -> 200 set-cookie=[]
+17:02:46 pid=62019 REQ WE  /_event/ origin=https://qa-mac.local cookies=[] -> websocket.close 
+17:02:46 pid=62023 REQ WE  /_event/ origin=https://qa-mac.local cookies=[HOST#115ab7] -> websocket.accept 
+17:02:46 pid=62023 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://qa-mac.local/?auto=2&beacon=sa-C1","reloads":"1","ss":["qa_reloads","reflex:wss://qa-mac.local/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:wss://qa-mac.local/_event:expires_at"]} tok=e9161fca
+17:02:46 pid=62023 EVT on_load count=2 uploads=1 tok=e9161fca path=/
+17:02:46 pid=62019 EVT upload ['f1.txt:7'] total=2 count=2 tok=e9161fca
+17:02:46 pid=62019 REQ HT POST /_upload origin=https://qa-mac.local cookies=[HOST#115ab7] -> 200 set-cookie=[]
+17:02:47 pid=62023 REQ WE  /_event/ origin=https://qa-mac.local cookies=[HOST#115ab7] -> websocket.close 
+17:02:47 pid=62023 REQ WE  /_event/ origin=https://qa-mac.local cookies=[HOST#115ab7] -> websocket.accept 
+17:02:47 pid=62023 EVT on_load count=3 uploads=2 tok=e9161fca path=/
+17:02:47 pid=62023 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://qa-mac.local/?auto=2&beacon=sa-C1","reloads":"2","ss":["qa_reloads","reflex:wss://qa-mac.local/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:wss://qa-mac.local/_event:expires_at"]} tok=e9161fca
+17:02:47 pid=62019 EVT upload ['f2.txt:7'] total=3 count=3 tok=e9161fca
+17:02:47 pid=62019 REQ HT POST /_upload origin=https://qa-mac.local cookies=[HOST#115ab7] -> 200 set-cookie=[]
+17:02:49 pid=62023 REQ WE  /_event/ origin=https://qa-mac.local cookies=[HOST#115ab7] -> websocket.close 
+17:02:50 === MARK safari C1 END
+17:02:51 === MARK safari C2 START
+17:02:51 pid=62023 REQ WE  /_event/ origin=https://qa-mac.local cookies=[] -> websocket.accept 
+17:02:51 pid=62019 REQ HT POST /_reflex/session origin=https://qa-mac.local cookies=[] -> 200 set-cookie=['HOST#50e514<Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:02:51 pid=62023 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://qa-mac.local/?auto=2&beacon=xcmp","reloads":null,"ss":[],"ls":[]} tok=c0d5878f
+17:02:51 pid=62023 EVT on_load count=1 uploads=0 tok=c0d5878f path=/
+17:02:51 pid=62019 EVT upload ['f0.txt:7'] total=1 count=1 tok=c0d5878f
+17:02:51 pid=62019 REQ HT POST /_upload origin=https://qa-mac.local cookies=[HOST#50e514] -> 200 set-cookie=[]
+17:02:52 pid=62023 REQ WE  /_event/ origin=https://qa-mac.local cookies=[] -> websocket.close 
+17:02:52 pid=62023 REQ WE  /_event/ origin=https://qa-mac.local cookies=[HOST#50e514] -> websocket.accept 
+17:02:52 pid=62023 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://qa-mac.local/?auto=2&beacon=xcmp","reloads":"1","ss":["qa_reloads","reflex:wss://qa-mac.local/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:wss://qa-mac.local/_event:expires_at"]} tok=c0d5878f
+17:02:52 pid=62023 EVT on_load count=2 uploads=1 tok=c0d5878f path=/
+17:02:52 pid=62019 EVT upload ['f1.txt:7'] total=2 count=2 tok=c0d5878f
+17:02:52 pid=62019 REQ HT POST /_upload origin=https://qa-mac.local cookies=[HOST#50e514] -> 200 set-cookie=[]
+17:02:53 pid=62023 REQ WE  /_event/ origin=https://qa-mac.local cookies=[HOST#50e514] -> websocket.close 
+17:02:53 pid=62023 REQ WE  /_event/ origin=https://qa-mac.local cookies=[HOST#50e514] -> websocket.accept 
+17:02:53 pid=62023 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://qa-mac.local/?auto=2&beacon=xcmp","reloads":"2","ss":["qa_reloads","reflex:wss://qa-mac.local/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:wss://qa-mac.local/_event:expires_at"]} tok=c0d5878f
+17:02:53 pid=62023 EVT on_load count=3 uploads=2 tok=c0d5878f path=/
+17:02:53 pid=62019 EVT upload ['f2.txt:7'] total=3 count=3 tok=c0d5878f
+17:02:53 pid=62019 REQ HT POST /_upload origin=https://qa-mac.local cookies=[HOST#50e514] -> 200 set-cookie=[]
+17:02:55 pid=62023 REQ WE  /_event/ origin=https://qa-mac.local cookies=[HOST#50e514] -> websocket.close 
+17:02:56 === MARK safari C2 END
+17:02:57 === MARK safari C3 START
+17:02:57 pid=62019 REQ WE  /_event/ origin=https://qa-mac.local cookies=[] -> websocket.accept 
+17:02:57 pid=62019 REQ HT POST /_reflex/session origin=https://qa-mac.local cookies=[] -> 200 set-cookie=['HOST#55828b<Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:02:57 pid=62019 EVT on_load count=1 uploads=0 tok=9bd859cc path=/
+17:02:57 pid=62019 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://qa-mac.local/?auto=2&beacon=scmp","reloads":null,"ss":[],"ls":[]} tok=9bd859cc
+17:02:57 pid=62019 EVT upload ['f0.txt:7'] total=1 count=1 tok=9bd859cc
+17:02:57 pid=62019 REQ HT POST /_upload origin=https://qa-mac.local cookies=[HOST#55828b] -> 200 set-cookie=[]
+17:02:58 pid=62019 REQ WE  /_event/ origin=https://qa-mac.local cookies=[] -> websocket.close 
+17:02:58 pid=62023 REQ WE  /_event/ origin=https://qa-mac.local cookies=[HOST#55828b] -> websocket.accept 
+17:02:58 pid=62023 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://qa-mac.local/?auto=2&beacon=scmp","reloads":"1","ss":["qa_reloads","reflex:wss://qa-mac.local/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:wss://qa-mac.local/_event:expires_at"]} tok=9bd859cc
+17:02:58 pid=62023 EVT on_load count=2 uploads=1 tok=9bd859cc path=/
+17:02:58 pid=62019 EVT upload ['f1.txt:7'] total=2 count=2 tok=9bd859cc
+17:02:58 pid=62019 REQ HT POST /_upload origin=https://qa-mac.local cookies=[HOST#55828b] -> 200 set-cookie=[]
+17:02:59 pid=62023 REQ WE  /_event/ origin=https://qa-mac.local cookies=[HOST#55828b] -> websocket.close 
+17:02:59 pid=62023 REQ WE  /_event/ origin=https://qa-mac.local cookies=[HOST#55828b] -> websocket.accept 
+17:02:59 pid=62023 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15","secure":true,"href":"https://qa-mac.local/?auto=2&beacon=scmp","reloads":"2","ss":["qa_reloads","reflex:wss://qa-mac.local/_event:token","react-router-scroll-positions"],"ls":["theme","reflex:wss://qa-mac.local/_event:expires_at"]} tok=9bd859cc
+17:02:59 pid=62023 EVT on_load count=3 uploads=2 tok=9bd859cc path=/
+17:02:59 pid=62019 EVT upload ['f2.txt:7'] total=3 count=3 tok=9bd859cc
+17:02:59 pid=62019 REQ HT POST /_upload origin=https://qa-mac.local cookies=[HOST#55828b] -> 200 set-cookie=[]
+17:03:01 pid=62023 REQ WE  /_event/ origin=https://qa-mac.local cookies=[HOST#55828b] -> websocket.close 
+17:03:02 === MARK safari C3 END
+17:05:40 === MARK firefox C1 START
+17:05:41 pid=62019 REQ WE  /_event/ origin=https://qa-mac.local cookies=[] -> websocket.accept 
+17:05:41 pid=62019 REQ HT POST /_reflex/session origin=https://qa-mac.local cookies=[] -> 200 set-cookie=['HOST#061189<Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:05:41 pid=62019 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://qa-mac.local/?auto=2&beacon=fi-C1","reloads":null,"ss":[],"ls":[]} tok=c00aa710
+17:05:41 pid=62019 EVT on_load count=1 uploads=0 tok=c00aa710 path=/
+17:05:41 pid=62019 EVT upload ['f0.txt:7'] total=1 count=1 tok=c00aa710
+17:05:41 pid=62019 REQ HT POST /_upload origin=https://qa-mac.local cookies=[HOST#061189] -> 200 set-cookie=[]
+17:05:41 pid=62019 REQ WE  /_event/ origin=https://qa-mac.local cookies=[] -> websocket.close 
+17:05:41 pid=62021 REQ WE  /_event/ origin=https://qa-mac.local cookies=[HOST#061189] -> websocket.accept 
+17:05:41 pid=62021 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://qa-mac.local/?auto=2&beacon=fi-C1","reloads":"1","ss":["reflex:wss://qa-mac.local/_event:token","qa_reloads","react-router-scroll-positions"],"ls":["theme","reflex:wss://qa-mac.local/_event:expires_at"]} tok=c00aa710
+17:05:41 pid=62021 EVT on_load count=2 uploads=1 tok=c00aa710 path=/
+17:05:42 pid=62019 EVT upload ['f1.txt:7'] total=2 count=2 tok=c00aa710
+17:05:42 pid=62019 REQ HT POST /_upload origin=https://qa-mac.local cookies=[HOST#061189] -> 200 set-cookie=[]
+17:05:42 pid=62021 REQ WE  /_event/ origin=https://qa-mac.local cookies=[HOST#061189] -> websocket.close 
+17:05:42 pid=62024 REQ WE  /_event/ origin=https://qa-mac.local cookies=[HOST#061189] -> websocket.accept 
+17:05:42 pid=62024 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://qa-mac.local/?auto=2&beacon=fi-C1","reloads":"2","ss":["reflex:wss://qa-mac.local/_event:token","qa_reloads","react-router-scroll-positions"],"ls":["theme","reflex:wss://qa-mac.local/_event:expires_at"]} tok=c00aa710
+17:05:42 pid=62024 EVT on_load count=3 uploads=2 tok=c00aa710 path=/
+17:05:42 pid=62019 EVT upload ['f2.txt:7'] total=3 count=3 tok=c00aa710
+17:05:42 pid=62019 REQ HT POST /_upload origin=https://qa-mac.local cookies=[HOST#061189] -> 200 set-cookie=[]
+17:05:44 pid=62024 REQ WE  /_event/ origin=https://qa-mac.local cookies=[HOST#061189] -> websocket.close 
+17:05:45 === MARK firefox C1 END
+17:05:47 === MARK firefox C2 START
+17:05:47 pid=62025 REQ WE  /_event/ origin=https://qa-mac.local cookies=[] -> websocket.accept 
+17:05:47 pid=62019 REQ HT POST /_reflex/session origin=https://qa-mac.local cookies=[] -> 200 set-cookie=['HOST#c296e8<Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:05:47 pid=62025 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://qa-mac.local/?auto=2&beacon=xcmp","reloads":null,"ss":[],"ls":[]} tok=b3bc2827
+17:05:47 pid=62025 EVT on_load count=1 uploads=0 tok=b3bc2827 path=/
+17:05:47 pid=62019 EVT upload ['f0.txt:7'] total=1 count=1 tok=b3bc2827
+17:05:47 pid=62019 REQ HT POST /_upload origin=https://qa-mac.local cookies=[HOST#c296e8] -> 200 set-cookie=[]
+17:05:48 pid=62025 REQ WE  /_event/ origin=https://qa-mac.local cookies=[] -> websocket.close 
+17:05:48 pid=62024 REQ WE  /_event/ origin=https://qa-mac.local cookies=[HOST#c296e8] -> websocket.accept 
+17:05:48 pid=62024 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://qa-mac.local/?auto=2&beacon=xcmp","reloads":"1","ss":["reflex:wss://qa-mac.local/_event:token","qa_reloads","react-router-scroll-positions"],"ls":["theme","reflex:wss://qa-mac.local/_event:expires_at"]} tok=b3bc2827
+17:05:48 pid=62024 EVT on_load count=2 uploads=1 tok=b3bc2827 path=/
+17:05:48 pid=62019 EVT upload ['f1.txt:7'] total=2 count=2 tok=b3bc2827
+17:05:48 pid=62019 REQ HT POST /_upload origin=https://qa-mac.local cookies=[HOST#c296e8] -> 200 set-cookie=[]
+17:05:49 pid=62024 REQ WE  /_event/ origin=https://qa-mac.local cookies=[HOST#c296e8] -> websocket.close 
+17:05:49 pid=62025 REQ WE  /_event/ origin=https://qa-mac.local cookies=[HOST#c296e8] -> websocket.accept 
+17:05:49 pid=62025 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://qa-mac.local/?auto=2&beacon=xcmp","reloads":"2","ss":["reflex:wss://qa-mac.local/_event:token","qa_reloads","react-router-scroll-positions"],"ls":["theme","reflex:wss://qa-mac.local/_event:expires_at"]} tok=b3bc2827
+17:05:49 pid=62025 EVT on_load count=3 uploads=2 tok=b3bc2827 path=/
+17:05:49 pid=62019 EVT upload ['f2.txt:7'] total=3 count=3 tok=b3bc2827
+17:05:49 pid=62019 REQ HT POST /_upload origin=https://qa-mac.local cookies=[HOST#c296e8] -> 200 set-cookie=[]
+17:05:51 pid=62025 REQ WE  /_event/ origin=https://qa-mac.local cookies=[HOST#c296e8] -> websocket.close 
+17:05:52 === MARK firefox C2 END
+17:05:54 === MARK firefox C3 START
+17:05:54 pid=62019 REQ WE  /_event/ origin=https://qa-mac.local cookies=[] -> websocket.accept 
+17:05:54 pid=62019 REQ HT POST /_reflex/session origin=https://qa-mac.local cookies=[] -> 200 set-cookie=['HOST#e8cff4<Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned>']
+17:05:54 pid=62019 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://qa-mac.local/?auto=2&beacon=scmp","reloads":null,"ss":[],"ls":[]} tok=c96e16eb
+17:05:54 pid=62019 EVT on_load count=1 uploads=0 tok=c96e16eb path=/
+17:05:54 pid=62019 EVT upload ['f0.txt:7'] total=1 count=1 tok=c96e16eb
+17:05:54 pid=62019 REQ HT POST /_upload origin=https://qa-mac.local cookies=[HOST#e8cff4] -> 200 set-cookie=[]
+17:05:54 pid=62019 REQ WE  /_event/ origin=https://qa-mac.local cookies=[] -> websocket.close 
+17:05:55 pid=62025 REQ WE  /_event/ origin=https://qa-mac.local cookies=[HOST#e8cff4] -> websocket.accept 
+17:05:55 pid=62025 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://qa-mac.local/?auto=2&beacon=scmp","reloads":"1","ss":["reflex:wss://qa-mac.local/_event:token","qa_reloads","react-router-scroll-positions"],"ls":["theme","reflex:wss://qa-mac.local/_event:expires_at"]} tok=c96e16eb
+17:05:55 pid=62025 EVT on_load count=2 uploads=1 tok=c96e16eb path=/
+17:05:55 pid=62019 EVT upload ['f1.txt:7'] total=2 count=2 tok=c96e16eb
+17:05:55 pid=62019 REQ HT POST /_upload origin=https://qa-mac.local cookies=[HOST#e8cff4] -> 200 set-cookie=[]
+17:05:55 pid=62025 REQ WE  /_event/ origin=https://qa-mac.local cookies=[HOST#e8cff4] -> websocket.close 
+17:05:55 pid=62025 REQ WE  /_event/ origin=https://qa-mac.local cookies=[HOST#e8cff4] -> websocket.accept 
+17:05:55 pid=62025 EVT on_load count=3 uploads=2 tok=c96e16eb path=/
+17:05:55 pid=62025 CLIENT {"ua":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0","secure":true,"href":"https://qa-mac.local/?auto=2&beacon=scmp","reloads":"2","ss":["reflex:wss://qa-mac.local/_event:token","qa_reloads","react-router-scroll-positions"],"ls":["theme","reflex:wss://qa-mac.local/_event:expires_at"]} tok=c96e16eb
+17:05:55 pid=62019 EVT upload ['f2.txt:7'] total=3 count=3 tok=c96e16eb
+17:05:55 pid=62019 REQ HT POST /_upload origin=https://qa-mac.local cookies=[HOST#e8cff4] -> 200 set-cookie=[]
+17:05:57 pid=62025 REQ WE  /_event/ origin=https://qa-mac.local cookies=[HOST#e8cff4] -> websocket.close 
+17:05:59 === MARK firefox C3 END

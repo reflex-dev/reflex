@@ -1,0 +1,69 @@
+{
+ "url": "http://localhost:4000/",
+ "scenario": "gate",
+ "reloads": 1,
+ "first_count": "0",
+ "after_first_inc": "1",
+ "count_before_window": "0",
+ "window": {
+  "8s": {
+   "tab1": {
+    "session_posts": 668,
+    "session_status": {
+     "200": 668
+    },
+    "ws_opens": 668,
+    "ws_status": {
+     "101": 668
+    },
+    "connect_tokens": 669,
+    "ss_tokens": 8,
+    "uploads": []
+   }
+  },
+  "count_end": {
+   "tab1": "0"
+  }
+ },
+ "clicks": {
+  "tab1": {
+   "before": 0,
+   "expected": 5,
+   "shown": "0",
+   "lost": 5
+  }
+ },
+ "reload": {
+  "tab1": {
+   "expected": "0",
+   "got": "0",
+   "token_same": false
+  }
+ },
+ "totals": {
+  "tab1": {
+   "session_posts": 1327,
+   "session_status": {
+    "401": 1,
+    "200": 1326
+   },
+   "ws_opens": 1328,
+   "ws_status": {
+    "101": 1327,
+    "None": 1
+   },
+   "connect_tokens": 1327,
+   "ss_tokens": 8,
+   "uploads": []
+  }
+ },
+ "console": {
+  "tab1": {
+   "[error] Failed to load resource: the server responded with a status of 404 (Not Found)": 1,
+   "[error] Failed to load resource: the server responded with a status of 401 (Unauthorized)": 1,
+   "[error] Session request failed: 401. The browser has no session cookie until the exchange succeeds; it is retried in the background. Check that requests to /_reflex/session reach the backend, for example through your reverse proxy.": 1,
+   "[log] Disconnect websocket on page navigation": 1
+  }
+ },
+ "seconds": 18.6
+}

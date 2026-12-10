@@ -1,0 +1,304 @@
+
+######## 23:51:15 1. discovery (every train package published and installable at the a4 tag)
+warning: The `UV_NATIVE_TLS` environment variable is deprecated and will be removed in a future release. Use `UV_SYSTEM_CERTS` instead.
+Release train at v0.12.0a4: 21 packages
+
+  OK reflex                          0.12.0a4     wheel+sdist (prerelease)
+  OK hatch-reflex-pyi                0.10.0       wheel+sdist
+  OK reflex-base                     0.12.0a4     wheel+sdist (prerelease)
+  OK reflex-build-sdk                0.1.6        wheel+sdist
+  OK reflex-components-code          0.11.1a1     wheel+sdist (prerelease)
+  OK reflex-components-core          0.12.0a2     wheel+sdist (prerelease)
+  OK reflex-components-dataeditor    0.10.2a1     wheel+sdist (prerelease)
+  OK reflex-components-gridjs        0.10.1a1     wheel+sdist (prerelease)
+  OK reflex-components-lucide        1.1.3a1      wheel+sdist (prerelease)
+  OK reflex-components-markdown      0.10.1a2     wheel+sdist (prerelease)
+  OK reflex-components-moment        0.10.2a1     wheel+sdist (prerelease)
+  OK reflex-components-plotly        0.11.0a1     wheel+sdist (prerelease)
+  OK reflex-components-radix         0.12.0a1     wheel+sdist (prerelease)
+  OK reflex-components-react-player  0.10.1a1     wheel+sdist (prerelease)
+  OK reflex-components-recharts      0.10.1a1     wheel+sdist (prerelease)
+  OK reflex-components-sonner        0.10.1a1     wheel+sdist (prerelease)
+  OK reflex-docgen                   0.10.1a1     wheel+sdist (prerelease)
+  OK reflex-hosting-cli              0.2.6        wheel+sdist
+  OK reflex-otel                     0.2.1        wheel+sdist
+  OK reflex-release                  0.2.3a1      wheel+sdist (prerelease)
+  OK reflex-workflow                 0.2.0        wheel+sdist
+
+All packages are published and installable.
+
+######## 23:51:16 2. venv a4 from PyPI (newest prereleases), and stock pip graphs
+reflex==0.12.0a4
+reflex-base==0.12.0a4
+reflex-build-sdk==0.1.7
+reflex-components-code==0.11.1a1
+reflex-components-core==0.12.0a2
+reflex-components-dataeditor==0.10.2a1
+reflex-components-gridjs==0.10.1a1
+reflex-components-lucide==1.1.3a1
+reflex-components-markdown==0.10.1a2
+reflex-components-moment==0.10.2a1
+reflex-components-plotly==0.11.0a1
+reflex-components-radix==0.12.0a1
+reflex-components-react-player==0.10.1a1
+reflex-components-recharts==0.10.1a1
+reflex-components-sonner==0.10.1a1
+reflex-hosting-cli==0.2.7
+reflex-base==0.12.0a4
+reflex-components-code>=0.11.1a1
+reflex-components-core>=0.12.0a1
+reflex-components-dataeditor>=0.10.2a1
+reflex-components-gridjs>=0.10.1a1
+reflex-components-lucide>=1.1.3a1
+reflex-components-markdown>=0.10.1a1
+reflex-components-moment>=0.10.2a1
+reflex-components-plotly>=0.11.0a1
+reflex-components-radix>=0.12.0a1
+reflex-components-react-player>=0.10.1a1
+reflex-components-recharts>=0.10.1a1
+reflex-components-sonner>=0.10.1a1
+reflex-hosting-cli>=0.2.3
+reflex-base[pydantic]; extra == 'pydantic'
+pip fresh: reflex==0.12.0a4 reflex-base==0.12.0a4 reflex-components-core==0.12.0a2 reflex-components-markdown==0.10.1a2  | pip check: No broken requirements found.
+pip upgrade: reflex==0.12.0a4 reflex-base==0.12.0a4 reflex-components-core==0.12.0a2 reflex-components-markdown==0.10.1a2  | pip check: No broken requirements found.
+
+######## 23:51:37 3. installed sources = tags
+warning: The `UV_NATIVE_TLS` environment variable is deprecated and will be removed in a future release. Use `UV_SYSTEM_CERTS` instead.
+v0.12.0a3..v0.12.0a4: 12 changed source files identical in /tmp/claude-0/-home-user/8617e15e-2464-5fab-9b70-00e58be54817/scratchpad/qa/envs/a4/lib/python3.12/site-packages
+  not installed: reflex-frontend (1 changed files)
+PASS
+warning: The `UV_NATIVE_TLS` environment variable is deprecated and will be removed in a future release. Use `UV_SYSTEM_CERTS` instead.
+reflex-components-core-v0.12.0a1..reflex-components-core-v0.12.0a2: 19 changed source files identical in /tmp/claude-0/-home-user/8617e15e-2464-5fab-9b70-00e58be54817/scratchpad/qa/envs/a4/lib/python3.12/site-packages
+  not installed: reflex-frontend (1 changed files)
+  not installed: reflex-otel (3 changed files)
+  not installed: reflex-workflow (6 changed files)
+PASS
+warning: The `UV_NATIVE_TLS` environment variable is deprecated and will be removed in a future release. Use `UV_SYSTEM_CERTS` instead.
+reflex-components-markdown-v0.10.1a1..reflex-components-markdown-v0.10.1a2: 19 changed source files identical in /tmp/claude-0/-home-user/8617e15e-2464-5fab-9b70-00e58be54817/scratchpad/qa/envs/a4/lib/python3.12/site-packages
+  not installed: reflex-frontend (1 changed files)
+  not installed: reflex-otel (3 changed files)
+  not installed: reflex-workflow (6 changed files)
+PASS
+state.js identical to the tag
+
+######## 23:51:37 4. .pyi audit
+  OK reflex-components-sonner        0.10.1a1     stubs=1 (manifest: 1)
+  OK reflex-docgen                   0.10.1a1     stubs=0 (manifest: 0)
+  OK reflex-hosting-cli              0.2.6        stubs=0 (manifest: 0)
+  OK reflex-otel                     0.2.1        stubs=0 (manifest: 0)
+  OK reflex-release                  0.2.3a1      stubs=0 (manifest: 0)
+  OK reflex-workflow                 0.2.0        stubs=0 (manifest: 0)
+
+PASS: 122 stubs ship correctly in both wheel and sdist; no foreign stubs.
+
+######## 23:51:42 5. blank app smoke, dev and prod
+BODY:  Welcome to Reflex! |  | Get started by editing blank_a4/blank_a4.py |  | Check out our docs!
+  did  expect_text: 'Welcome to Reflex'
+RESULT: clean
+BODY:  Welcome to Reflex! |  | Get started by editing blank_a4/blank_a4.py |  | Check out our docs! | Built with Reflex
+  did  expect_text: 'Welcome to Reflex'
+RESULT: clean
+
+######## 23:52:06 6. FINDING-041 + header probes
+ok -> static/rr_a4
+=== 23:52:15 done
+c_hostrw.Caddyfile compose_a4.Caddyfile compose_pre.Caddyfile n_bp_a4.conf n_bp_pre.conf n_min.conf n_pass.conf n_split_a4.conf n_split_pre.conf n_xfh.conf 
+== a3 n_pass backend=sp_a3_h1|== pre n_pass backend=sp_pre_h|== a4 n_pass backend=sp_a4_h1
+  session: Origin own https, no Sec-Fetch-Site                   401|401|401
+  session: Origin 127.0.0.43 + XFH 127.0.0.43, no Sec-Fetch-Site 403|403|403
+  session: Origin 127.0.0.43 + XFH 127.0.0.43, Sec-Fetch-Site cross-site 403|403|403
+  session: Origin 127.0.0.43 + XFH 127.0.0.43, Sec-Fetch-Site same-site 403|403|403
+  session: Origin 127.0.0.43 + XFH 127.0.0.43, Sec-Fetch-Site same-origin 403|401|401
+  session: Origin evil + XFH lines [evil, 127.0.0.42], same-origin 403|403|403
+  session: Origin evil + XFH lines [127.0.0.42, evil], same-origin 403|401|401
+  session: Origin http://127.0.0.42 (plain page), no XFP         401|401|401
+  session: no Origin                                             403|403|403
+  websocket: Origin https://127.0.0.42                           101|101|101
+  websocket: Origin https://evil.example                         403|403|403
+  websocket: Origin https://evil.example + client XFH evil.example 101|101|101
+  websocket: Origin http://127.0.0.42                            101|101|101
+  websocket: Origin null                                         403|403|403
+  websocket: no Origin                                           101|101|101
+== a3 n_pass backend=sp_a3_h0|== pre n_pass backend=sp_pre_h|== a4 n_pass backend=sp_a4_h0
+  session: Origin own https, no Sec-Fetch-Site                   401|401|401
+  session: Origin 127.0.0.43 + XFH 127.0.0.43, no Sec-Fetch-Site 403|403|403
+  session: Origin 127.0.0.43 + XFH 127.0.0.43, Sec-Fetch-Site cross-site 403|403|403
+  session: Origin 127.0.0.43 + XFH 127.0.0.43, Sec-Fetch-Site same-site 403|403|403
+  session: Origin 127.0.0.43 + XFH 127.0.0.43, Sec-Fetch-Site same-origin 403|403|403
+  session: Origin evil + XFH lines [evil, 127.0.0.42], same-origin 403|403|403
+  session: Origin evil + XFH lines [127.0.0.42, evil], same-origin 403|403|403
+  session: Origin http://127.0.0.42 (plain page), no XFP         401|401|401
+  session: no Origin                                             403|403|403
+  websocket: Origin https://127.0.0.42                           101|101|101
+  websocket: Origin https://evil.example                         403|403|403
+  websocket: Origin https://evil.example + client XFH evil.example 403|403|403
+  websocket: Origin http://127.0.0.42                            101|101|101
+  websocket: Origin null                                         403|403|403
+  websocket: no Origin                                           101|101|101
+== a3 n_xfh backend=sp_a3_h1|== pre n_xfh backend=sp_pre_h1|== a4 n_xfh backend=sp_a4_h1
+  session: Origin own https, Sec-Fetch-Site same-origin          403|401|401
+  session: Origin own https, no Sec-Fetch-Site                   403|403|403
+  session: Origin own https, Sec-Fetch-Site cross-site           403|403|403
+  session: Origin 127.0.0.43 + client XFH 127.0.0.43, same-origin 403|403|403
+  session: Origin https://127.0.0.42:8443 (other port), same-origin 403|403|403
+  session: Origin http://127.0.0.42, same-origin                 403|403|403
+  session: Origin https://127.0.0.1:8781 (rewritten Host)        401|401|401
+  websocket: Origin https://127.0.0.42                           101|101|101
+  websocket: Origin https://evil.example                         403|403|403
+  websocket: Origin https://evil.example + client XFH evil.example 403|403|403
+  websocket: Origin http://127.0.0.42                            403|403|403
+  websocket: Origin null                                         403|403|403
+  websocket: no Origin                                           101|101|101
+== a3 n_xfh backend=sp_a3_h0|== pre n_xfh backend=sp_pre_h0|== a4 n_xfh backend=sp_a4_h0
+  session: Origin own https, Sec-Fetch-Site same-origin          403|403|403
+  session: Origin own https, no Sec-Fetch-Site                   403|403|403
+  session: Origin own https, Sec-Fetch-Site cross-site           403|403|403
+  session: Origin 127.0.0.43 + client XFH 127.0.0.43, same-origin 403|403|403
+  session: Origin https://127.0.0.42:8443 (other port), same-origin 403|403|403
+  session: Origin http://127.0.0.42, same-origin                 403|403|403
+  session: Origin https://127.0.0.1:8781 (rewritten Host)        401|401|401
+  websocket: Origin https://127.0.0.42                           403|403|403
+  websocket: Origin https://evil.example                         403|403|403
+  websocket: Origin https://evil.example + client XFH evil.example 403|403|403
+  websocket: Origin http://127.0.0.42                            403|403|403
+  websocket: Origin null                                         403|403|403
+  websocket: no Origin                                           101|101|101
+== a3 n_min backend=sp_a3_h0|== pre n_min backend=sp_pre_h0|== a4 n_min backend=sp_a4_h0
+  websocket: Origin https://127.0.0.42                           101|101|101
+  websocket: Origin https://evil.example                         403|403|403
+  websocket: Origin https://evil.example + client XFH evil.example 403|403|403
+  websocket: Origin http://127.0.0.42                            101|101|101
+  websocket: Origin null                                         403|403|403
+  websocket: no Origin                                           101|101|101
+[G1a_nginx_xfh_a4_h1] count=3 | upload=hello.txt:6 | after_reload=3 | after_nav_other=3 | after_back=3 | tab2_after_reload=1 | tab1_reload_after_tab2=3 | ctx2_upload=hello.txt:6 | ctx2_after_reload=2 | count_after_reconnect=3 | same_token=True | after_restart_reload=4 | session_post=["200", "ctx2:200"] | upload_status=["200", "ctx2:200"] | 
+[G1b_caddy_hostrw_a4_h1] count=3 | upload=hello.txt:6 | after_reload=3 | after_nav_other=3 | after_back=3 | tab2_after_reload=1 | tab1_reload_after_tab2=3 | ctx2_upload=hello.txt:6 | ctx2_after_reload=2 | session_post=["200", "ctx2:200"] | upload_status=["200", "ctx2:200"] | 
+[G1c_nginx_xfh_a4_h0] count=0 | upload= | after_reload=0 | after_nav_other=0 | after_back=0 | tab2_after_reload=0 | tab1_reload_after_tab2=0 | session_post=[] | upload_status=[] | 
+      1 Warning: Rejected an event websocket from origin 'https://127.0.0.42': in prod 
+[G1d_nginx_xfh_a4_h1_deploy] count=3 | upload=hello.txt:6 | after_reload=3 | after_nav_other=3 | after_back=3 | tab2_after_reload=1 | tab1_reload_after_tab2=3 | session_post=["200"] | upload_status=["200"] | 
+[G2_sp_a4_h1_cors] fixation attempt from https://127.0.0.43/evil.html
+  attacker_credential: real
+  with_xfh: page_read='status 403 {"detail":"Session exchange requires a trusted Origin."}' network=['POST /_reflex/session 403']
+  without_xfh: page_read='status 403 {"detail":"Session exchange requires a trusted Origin."}' network=['POST /_reflex/session 403']
+  victim_cookies_for_app: []
+  nginx: 20 lines
+  nginx: 127.0.0.1 "OPTIONS /_reflex/session HTTP/1.1" 200 host=127.0.0.42 xfh="-" origin="https://127.0.0.43" sfs="cross-site"
+  nginx: 127.0.0.1 "POST /_reflex/session HTTP/1.1" 403 host=127.0.0.42 xfh="127.0.0.43" origin="https://127.0.0.43" sfs="cross-site"
+  nginx: 127.0.0.1 "OPTIONS /_reflex/session HTTP/1.1" 200 host=127.0.0.42 xfh="-" origin="https://127.0.0.43" sfs="cross-site"
+  nginx: 127.0.0.1 "POST /_reflex/session HTTP/1.1" 403 host=127.0.0.42 xfh="-" origin="https://127.0.0.43" sfs="cross-site"
+  log:       1 Warning: Refused a browser session to the page at 'https://127.0.0.43', whose 
+[G2_sp_a4_h1] fixation attempt from https://127.0.0.43/evil.html
+  attacker_credential: real
+  with_xfh: page_read='fetch error: Failed to fetch' network=['FAILED POST https://127.0.0.42/_reflex/session net::ERR_FAILED']
+  without_xfh: page_read='fetch error: Failed to fetch' network=['FAILED POST https://127.0.0.42/_reflex/session net::ERR_FAILED']
+  victim_cookies_for_app: []
+  nginx: 18 lines
+  nginx: 127.0.0.1 "OPTIONS /_reflex/session HTTP/1.1" 405 host=127.0.0.42 xfh="-" origin="https://127.0.0.43" sfs="cross-site"
+  nginx: 127.0.0.1 "OPTIONS /_reflex/session HTTP/1.1" 405 host=127.0.0.42 xfh="-" origin="https://127.0.0.43" sfs="cross-site"
+
+######## 23:56:21 7. FINDING-021 deployment shapes
+[G4a_caddy_compose_a4_h0] count=3 | upload=hello.txt:6 | after_reload=3 | after_nav_other=3 | after_back=3 | tab2_after_reload=1 | tab1_reload_after_tab2=3 | ctx2_upload=hello.txt:6 | ctx2_after_reload=2 | count_after_reconnect=3 | same_token=True | after_restart_reload=4 | session_post=["200", "ctx2:200"] | upload_status=["200", "ctx2:200"] | 
+[G4b_caddy_compose_a4_h1] count=3 | upload=hello.txt:6 | after_reload=3 | after_nav_other=3 | after_back=3 | tab2_after_reload=1 | tab1_reload_after_tab2=3 | session_post=["200"] | upload_status=["200"] | 
+[G4c_nginx_min_a4_h0] count=3 | upload=hello.txt:6 | after_reload=3 | after_nav_other=3 | after_back=3 | tab2_after_reload=1 | tab1_reload_after_tab2=3 | ctx2_upload=hello.txt:6 | ctx2_after_reload=2 | count_after_reconnect=3 | same_token=True | after_restart_reload=4 | session_post=["200", "ctx2:200"] | upload_status=["200", "ctx2:200"] | 
+[G4d_split_a4] count=3 | upload=hello.txt:6 | after_reload=3 | after_nav_other=3 | after_back=3 | tab2_after_reload=1 | tab1_reload_after_tab2=3 | ctx2_upload=hello.txt:6 | ctx2_after_reload=2 | count_after_reconnect=3 | same_token=True | after_restart_reload=4 | session_post=["200", "ctx2:200"] | upload_status=["200", "ctx2:200"] | 
+[G4e_bp_a4] count=3 | upload=hello.txt:6 | after_reload=3 | after_nav_other=3 | after_back=3 | tab2_after_reload=1 | tab1_reload_after_tab2=3 | ctx2_upload=hello.txt:6 | ctx2_after_reload=2 | count_after_reconnect=3 | same_token=True | after_restart_reload=4 | session_post=["200", "ctx2:200"] | upload_status=["200", "ctx2:200"] | 
+
+######## 23:58:12 8. newer main fixes (#8180 #8181 #8182 #8183 #8185)
+== G7 browser (a4)
+  upload names seen by the handler: ["'hello.txt' path='hello.txt'", "'_CON.txt' path='_CON.txt'", "'b.txt' path='b.txt'", "'evil.txt' path='evil.txt'", "'_NUL' path='_NUL'", "'ctl_x.txt' path='ctl_x.txt'"]
+  upload stored as: ['hello.txt', '_CON.txt', 'b.txt', 'evil.txt', '_NUL', 'ctl_x.txt']
+  direct_js: url=/ events=['CONSOLE[error] Blocked _redirect with a javascript: url.']
+  r_js: url=/ events=['CONSOLE[error] Blocked _redirect with a javascript: url.']
+  r_js_external: url=/ events=['CONSOLE[error] Blocked _redirect with a javascript: url.']
+  r_vb: url=/ events=['CONSOLE[error] Blocked _redirect with a vbscript: url.']
+  r_data: url=/ events=['CONSOLE[error] Blocked _redirect with a data: url.']
+  r_mailto: url=/ events=[]
+  d_js: url=/ events=["DOWNLOAD 'reflex___state____state__fixapp___fixapp___f.target_rx_state_' http://127.0.0.1:8781/reflex___state____state__fixapp___fixapp___f.target_rx_state_"]
+  d_eval: url=/ events=['CONSOLE[error] Blocked _download of an upload url that is not a string concatenation.']
+  d_upload: url=/ events=["DOWNLOAD 'hello.txt' http://127.0.0.1:8781/_upload/hello.txt"]
+  d_upload_q: url=/ events=["DOWNLOAD 'hello.txt' http://127.0.0.1:8781/_upload/hello.txt?v=2"]
+  d_upload_self: url=/ events=["DOWNLOAD 'hello.txt' http://127.0.0.1:8781/_upload/hello.txt"]
+  d_upload_classvar: url=/ events=['CONSOLE[error] Blocked _download of an upload url that is not a string concatenation.']
+  fe_dl_var: url=/ events=["DOWNLOAD 'hello.txt' http://127.0.0.1:8781/_upload/hello.txt"]
+  d_upload_lower: url=/ events=['CONSOLE[error] Blocked _download of an upload url that is not a string concatenation.']
+  d_data: url=/ events=["DOWNLOAD 'inline.txt' blob:http://127.0.0.1:8781/d3626d7f-0003-4c8d-bd96-3dc4a660d40c"]
+  r_other: url=/other events=['NAV http://127.0.0.1:8781/other']
+  room after A bumps (A, B): 1 1
+  server bump how=new: {'ok': True, 'how': 'new', 'n': 101} -> (A, B): 101 101
+  server bump how=old (BaseStateToken): {'ok': True, 'how': 'old', 'n': 100} -> (A, B): 101 101
+  underscore link token, room after bump: 1
+  server bump of underscore room how=new: {'ok': True, 'how': 'new', 'n': 101} -> 101
+  files in the upload dir: ./_CON.txt ./_NUL ./b.txt ./ctl_x.txt ./evil.txt ./hello.txt 
+== G7 endpoints, default config (a4)
+  GET /_all_routes -> 404
+  GET /_active_connections -> 404
+  GET /_clone_state -> 404
+== G7 endpoints with REFLEX_ADD_ALL_ROUTES_ENDPOINT=1 (a4)
+  GET /_all_routes -> 404 
+  log: DeprecationWarning: Passing strings to disable_plugins has been deprecated in 
+  log: DeprecationWarning: Implicit Radix Themes enablement has been deprecated in 
+== G7 rxconfig listing rx.plugins._ScreenshotPlugin (a4)
+  backend did not start
+  log:     plugins.append(rx.plugins._ScreenshotPlugin())
+  log: AttributeError: module 'reflex.plugins' has no attribute '_ScreenshotPlugin'
+== G8 rx.html / rx.markdown sanitizing (#8185) (a4)
+  load fired: ["h_state_unsafe", "h_lit"]
+  load script_ran: true
+  load h_state: {"text": "bold", "img_onerror": [false], "iframe": 0, "script": 0, "style_el": 0, "style_attr": 0, "js_href": [null], "ids": ["pid"]}
+  load h_state_unsafe: {"text": "bold", "img_onerror": [true], "iframe": 1, "script": 1, "style_el": 1, "style_attr": 1, "js_href": ["javascript:void(0)"], "ids": ["pid"]}
+  load h_lit: {"text": "bold", "img_onerror": [true], "iframe": 1, "script": 1, "style_el": 1, "style_attr": 1, "js_href": ["javascript:void(0)"], "ids": ["pid"]}
+  load h_lit_san: {"text": "bold", "img_onerror": [false], "iframe": 0, "script": 0, "style_el": 0, "style_attr": 0, "js_href": [null], "ids": ["pid"]}
+  load m_state: {"text": "bold", "img_onerror": [false], "iframe": 0, "script": 0, "style_el": 0, "style_attr": 0, "js_href": ["#"], "ids": ["user-content-pid"]}
+  load m_state_unsafe: {"text": "bold", "img_onerror": [false], "iframe": 1, "script": 1, "style_el": 1, "style_attr": 1, "js_href": [""], "ids": ["pid"]}
+  load m_lit: {"text": "bold", "img_onerror": [false], "iframe": 1, "script": 1, "style_el": 1, "style_attr": 1, "js_href": [""], "ids": ["pid"]}
+  after swap fired: ['h_state_unsafe'] | h_state: {"text": "swapped", "img_onerror": [false], "iframe": 0, "script": 0, "style_el": 0, "style_attr": 0, "js_href": [null], "ids": ["pid"]} | m_state: {"text": "bold", "img_onerror": [false], "iframe": 0, "script": 0, "style_el": 0, "style_attr": 0, "js_href": ["#"], "ids": ["user-content-pid"]}
+  console errors: ['pageerror Minified React error #231; visit https://react.dev/errors/231?args[]=onError&args[]=string for the full message or use the non-minified dev environment for full']
+
+######## 23:59:26 9. FINDING-020 loop count
+UP after 2s
+UP after 2s
+proxy: UP after 1s (200)
+  reloads 1: { "url": "http://localhost:3460/", "idle": 60, "reloads": 1, "first_count": "0", "after_first_inc": "1", "count_before_idle": "0", "first8s": { "session_posts": 2, "statuses": { "200": 2 }, "ws_opened": 0, "distinct_tokens": 1 }, "idle_window": { "session_posts": 2, "statuses": { "200": 2 }, "ws_opened": 0, "distinct_tokens": 1, "count_samples": [ "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "..." ] }, "clicks": { "before": 0, "expected": 5, "shown": "5", "lost": 0 }, "reload": { "expected": 5, "got": "0", "token_same": false }, "nav": { "other": "0", "home": "0" }, "tab2": { "count": "0", "after_inc": "1", "token_differs_from_tab1": true, "tab1_count_now": "0", "session_posts": 2, "statuses": { "200": 2 }, "ws_opened": 2 }, "totals": { "session_posts": 8, "statuses": { "200": 7, "401": 1 }, "ws_opened": 7, "seconds": 82.8 }, "non2xx": [ [ "POST", "_reflex/session", 401 ] ], "console": { "[error] Failed to load resource: the server responded with a status of 404 (Not Found)": 1, "[error] Failed to load resource: the server responded with a status of 401 (Unauthorized)": 1, "[error] Session request failed: 401.": 1, "[log] Disconnect websocket on page navigation": 2 } } 
+  reloads 2: { "url": "http://localhost:3460/", "idle": 60, "reloads": 2, "first_count": "0", "after_first_inc": "1", "count_before_idle": "0", "first8s": { "session_posts": 2, "statuses": { "200": 2 }, "ws_opened": 0, "distinct_tokens": 1 }, "idle_window": { "session_posts": 2, "statuses": { "200": 2 }, "ws_opened": 0, "distinct_tokens": 1, "count_samples": [ "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "..." ] }, "clicks": { "before": 0, "expected": 5, "shown": "5", "lost": 0 }, "reload": { "expected": 5, "got": "0", "token_same": false }, "nav": { "other": "0", "home": "0" }, "tab2": { "count": "0", "after_inc": "1", "token_differs_from_tab1": true, "tab1_count_now": "0", "session_posts": 2, "statuses": { "200": 2 }, "ws_opened": 2 }, "totals": { "session_posts": 10, "statuses": { "200": 9, "401": 1 }, "ws_opened": 9, "seconds": 83.2 }, "non2xx": [ [ "POST", "_reflex/session", 401 ] ], "console": { "[error] Failed to load resource: the server responded with a status of 404 (Not Found)": 1, "[error] Failed to load resource: the server responded with a status of 401 (Unauthorized)": 1, "[error] Session request failed: 401.": 1, "[log] Disconnect websocket on page navigation": 3 } } 
+  proxy log: 18 session POSTs, 16 socket opens
+
+######## 00:02:22 10. cookie matrix
+[cm_dev_a4 localhost] count: 3|upload: 'hello.txt:6'|after reload: 3|after nav /other: 3|after back: 3|tab2: 0|new tab after inc: 1|
+    set-cookie: [["__Host-reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=None", "Secure", "Partitioned"]], ["reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=Lax"]]]
+    blocked: []
+    jar: [('__Host-reflex_session_4327e90fea3a', 'localhost', True, 'None', 'http://localhost'), ('reflex_session_4327e90fea3a', 'localhost', False, 'Lax', None)]
+    bad responses: []
+    console: ['[log] Disconnect websocket on page navigation']
+[cm_dev_a4 127.0.0.1] count: 3|upload: 'hello.txt:6'|after reload: 3|after nav /other: 3|after back: 3|tab2: 0|new tab after inc: 1|
+    set-cookie: [["__Host-reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=None", "Secure", "Partitioned"]], ["reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=Lax"]]]
+    blocked: []
+    jar: [('__Host-reflex_session_4327e90fea3a', '127.0.0.1', True, 'None', 'http://127.0.0.1'), ('reflex_session_4327e90fea3a', '127.0.0.1', False, 'Lax', None)]
+    bad responses: []
+    console: ['[log] Disconnect websocket on page navigation']
+[cm_dev_a4 192.0.2.2] count: 3|upload: 'hello.txt:6'|after reload: 3|after nav /other: 3|after back: 3|tab2: 0|new tab after inc: 1|
+    set-cookie: [["__Host-reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=None", "Secure", "Partitioned"]], ["reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=Lax"]]]
+    blocked: [(['InvalidPrefix'], '__Host-reflex_session_4327e90fea3a')]
+    jar: [('reflex_session_4327e90fea3a', '192.0.2.2', False, 'Lax', None)]
+    bad responses: []
+    console: ['[log] Disconnect websocket on page navigation']
+    log:       1 Warning: Session cookies for the page at 'http://192.0.2.2:3740' are not Secure,
+[cm_prod_a4 localhost] count: 3|upload: 'hello.txt:6'|after reload: 3|after nav /other: 3|after back: 3|tab2: 0|new tab after inc: 1|
+    set-cookie: [["__Host-reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=None", "Secure", "Partitioned"]], ["reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=Lax"]]]
+    blocked: []
+    jar: [('__Host-reflex_session_4327e90fea3a', 'localhost', True, 'None', 'http://localhost'), ('reflex_session_4327e90fea3a', 'localhost', False, 'Lax', None)]
+    bad responses: []
+    console: ['[error] Failed to load resource: the server responded with a status of 404 (Not Found)', '[log] Disconnect websocket on page navigation']
+[cm_prod_a4 127.0.0.1] count: 3|upload: 'hello.txt:6'|after reload: 3|after nav /other: 3|after back: 3|tab2: 0|new tab after inc: 1|
+    set-cookie: [["__Host-reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=None", "Secure", "Partitioned"]], ["reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=Lax"]]]
+    blocked: []
+    jar: [('__Host-reflex_session_4327e90fea3a', '127.0.0.1', True, 'None', 'http://127.0.0.1'), ('reflex_session_4327e90fea3a', '127.0.0.1', False, 'Lax', None)]
+    bad responses: []
+    console: ['[error] Failed to load resource: the server responded with a status of 404 (Not Found)', '[log] Disconnect websocket on page navigation']
+[cm_prod_a4 192.0.2.2] count: 3|upload: 'hello.txt:6'|after reload: 3|after nav /other: 3|after back: 3|tab2: 0|new tab after inc: 1|
+    set-cookie: [["__Host-reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=None", "Secure", "Partitioned"]], ["reflex_session_4327e90fea3a", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=Lax"]]]
+    blocked: [(['InvalidPrefix'], '__Host-reflex_session_4327e90fea3a')]
+    jar: [('reflex_session_4327e90fea3a', '192.0.2.2', False, 'Lax', None)]
+    bad responses: []
+    console: ['[error] Failed to load resource: the server responded with a status of 404 (Not Found)', '[log] Disconnect websocket on page navigation']
+    log:       1 Warning: Session cookies for the page at 'http://192.0.2.2:3742' are not Secure,
+
+######## 00:03:26 done

@@ -1,0 +1,23 @@
+  rep1: UP after 2s
+  rep2: UP after 2s
+  t=10s restart rep1 with KEYA: rep1: UP after 2s
+  t=19s restart rep2 with KEYA: rep2: UP after 2s
+  t=26s checkpoint 1: {'expected': 24, 'before_reload': '24', 'after_reload': '24', 'token_same': True, 'idle_expected': 2, 'idle_after_reload': '2', 'idle_token_same': True}
+  t=29s restart rep1 with KEYA: rep1: UP after 2s
+  t=38s restart rep2 with KEYA: rep2: UP after 2s
+  t=45s checkpoint 2: {'expected': 42, 'before_reload': '42', 'after_reload': '42', 'token_same': True, 'idle_expected': 2, 'idle_after_reload': '2', 'idle_token_same': True}
+  seconds: 49.6
+  idle_trace: [[4.0, 'start', '14d2d62a76a85d3e797ef41b3a397f95.492021134213274895a519b558fd8a6b', 2], [5.1, 'live', '14d2d62a76a85d3e797ef41b3a397f95.492021134213274895a519b558fd8a6b', '2']]
+  total_clicks: 43
+  final_count: 43
+  lost_clicks: 0
+  resets: []
+  mismatches: []
+  session_posts: {'200': 8}
+  ws_opened_main: 6
+  ws_opened_idle: 7
+  idle_session_posts: {'200': 5}
+  non2xx: []
+  console_main: {'[log] Disconnect websocket on page navigation': 2}
+  console_idle: {'[log] Disconnect websocket on page navigation': 2}
+  server warnings:

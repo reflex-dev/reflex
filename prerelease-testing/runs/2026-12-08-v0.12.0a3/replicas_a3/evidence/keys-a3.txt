@@ -1,0 +1,25 @@
+UP after 5s
+stopped 16860
+UP after 4s
+round 1 key=KEY1: {'count': '3', 'expected_if_survived': 3, 'token_same': True, 'cookie_changed': False} posts [200] console ["[error] WebSocket connection to 'ws://localhost:3466/_event/?EIO=4&transport=websocket' fa", "[error] WebSocket connection to 'ws://localhost:3466/_event/?EIO=4&transport=websocket' fa", "[error] WebSocket connection to 'ws://localhost:3466/_event/?EIO=4&transport=websocket' fa"]
+stopped 17122
+UP after 4s
+round 2 key=KEY2,KEY1: {'count': '4', 'expected_if_survived': 4, 'token_same': True, 'cookie_changed': False} posts [200] console ["[error] WebSocket connection to 'ws://localhost:3466/_event/?EIO=4&transport=websocket' fa", "[error] WebSocket connection to 'ws://localhost:3466/_event/?EIO=4&transport=websocket' fa", "[error] WebSocket connection to 'ws://localhost:3466/_event/?EIO=4&transport=websocket' fa"]
+stopped 17295
+UP after 5s
+round 3 key=KEY2: {'count': '0', 'expected_if_survived': 5, 'token_same': False, 'cookie_changed': True} posts [200, 200] console ["[error] WebSocket connection to 'ws://localhost:3466/_event/?EIO=4&transport=websocket' fa", "[error] WebSocket connection to 'ws://localhost:3466/_event/?EIO=4&transport=websocket' fa", "[error] WebSocket connection to 'ws://localhost:3466/_event/?EIO=4&transport=websocket' fa"]
+    log:       2 Warning: Unrecognized session signing key. Backend instances may be using 
+stopped 17614
+UP after 4s
+round 4 key=KEY2,KEY1: {'count': '1', 'expected_if_survived': 1, 'token_same': True, 'cookie_changed': False} posts [200, 200] console ["[error] WebSocket connection to 'ws://localhost:3466/_event/?EIO=4&transport=websocket' fa", "[error] WebSocket connection to 'ws://localhost:3466/_event/?EIO=4&transport=websocket' fa", "[error] WebSocket connection to 'ws://localhost:3466/_event/?EIO=4&transport=websocket' fa"]
+stopped 17891
+UP after 4s
+round 5 key=none: {'count': '0', 'expected_if_survived': 2, 'token_same': False, 'cookie_changed': True} posts [200, 200, 200] console ["[error] WebSocket connection to 'ws://localhost:3466/_event/?EIO=4&transport=websocket' fa", "[error] WebSocket connection to 'ws://localhost:3466/_event/?EIO=4&transport=websocket' fa", "[error] WebSocket connection to 'ws://localhost:3466/_event/?EIO=4&transport=websocket' fa"]
+    log:       1 Warning: REFLEX_SECRET_KEY is not set. Reflex generated a temporary key.
+    log:       2 Warning: Unrecognized session signing key. Backend instances may be using 
+stopped 18119
+UP after 4s
+round 6 key=none: {'count': '0', 'expected_if_survived': 1, 'token_same': False, 'cookie_changed': True} posts [200, 200, 200] console ["[error] WebSocket connection to 'ws://localhost:3466/_event/?EIO=4&transport=websocket' fa", "[error] WebSocket connection to 'ws://localhost:3466/_event/?EIO=4&transport=websocket' fa", "[error] WebSocket connection to 'ws://localhost:3466/_event/?EIO=4&transport=websocket' fa"]
+    log:       1 Warning: REFLEX_SECRET_KEY is not set. Reflex generated a temporary key.
+    log:       3 Warning: Unrecognized session signing key. Backend instances may be using 
+stopped 18243

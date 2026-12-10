@@ -1,0 +1,18 @@
+{
+  "url": "http://127.0.0.1:3751/",
+  "title": "BlankA5 | Index",
+  "clean": true,
+  "load_error": null,
+  "actions_performed": [
+    "expect_text: 'Welcome to Reflex'"
+  ],
+  "action_error": null,
+  "screenshot_error": null,
+  "read_error": null,
+  "empty_page": false,
+  "console": [],
+  "page_errors": [],
+  "failed_requests": [],
+  "http_4xx_5xx": [],
+  "body_text": "Welcome to Reflex!\n\nGet started by editing blank_a5/blank_a5.py\n\nCheck out our docs!\nBuilt with Reflex"
+}

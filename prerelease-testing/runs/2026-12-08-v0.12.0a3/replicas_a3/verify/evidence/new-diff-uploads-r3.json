@@ -1,0 +1,104 @@
+{
+ "url": "http://localhost:4000/",
+ "reloads": 3,
+ "uploads": [
+  {
+   "status": [
+    403
+   ],
+   "body": [
+    "The session does not authorize this client token."
+   ],
+   "uploaded": "",
+   "token": "99e3b5b9"
+  },
+  {
+   "status": [
+    403
+   ],
+   "body": [
+    "The session does not authorize this client token."
+   ],
+   "uploaded": "",
+   "token": "99e3b5b9"
+  },
+  {
+   "status": [
+    403
+   ],
+   "body": [
+    "The session does not authorize this client token."
+   ],
+   "uploaded": "",
+   "token": "99e3b5b9"
+  },
+  {
+   "status": [
+    403
+   ],
+   "body": [
+    "The session does not authorize this client token."
+   ],
+   "uploaded": "",
+   "token": "99e3b5b9"
+  },
+  {
+   "status": [
+    403
+   ],
+   "body": [
+    "The session does not authorize this client token."
+   ],
+   "uploaded": "",
+   "token": "99e3b5b9"
+  },
+  {
+   "status": [
+    403
+   ],
+   "body": [
+    "The session does not authorize this client token."
+   ],
+   "uploaded": "",
+   "token": "99e3b5b9"
+  }
+ ],
+ "statuses": [
+  [
+   403
+  ],
+  [
+   403
+  ],
+  [
+   403
+  ],
+  [
+   403
+  ],
+  [
+   403
+  ],
+  [
+   403
+  ]
+ ],
+ "dialogs": [],
+ "session_text_on_page": [
+  "Your session has expired. Reload the page and try again.",
+  "Sessions QA",
+  "bg_exec_inner_session"
+ ],
+ "cookies": [
+  "__Host-reflex_session_4327e90fea3a",
+  "reflex_session_4327e90fea3a"
+ ],
+ "console": {
+  "[error] Failed to load resource: the server responded with a status of 404 (Not Found)": 1,
+  "[error] Failed to load resource: the server responded with a status of 401 (Unauthorized)": 1,
+  "[error] Session request failed: 401.": 1,
+  "[log] Disconnect websocket on page navigation": 3,
+  "[error] Failed to load resource: the server responded with a status of 403 (Forbidden)": 6,
+  "[log] Upload error: HTTP error! status: 403": 6
+ }
+}

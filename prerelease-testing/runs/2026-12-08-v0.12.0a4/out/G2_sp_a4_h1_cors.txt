@@ -1,0 +1,4 @@
+  attacker_credential: real
+  with_xfh: page_read='status 403 {"detail":"Session exchange requires a trusted Origin."}' network=['POST /_reflex/session 403']
+  without_xfh: page_read='status 403 {"detail":"Session exchange requires a trusted Origin."}' network=['POST /_reflex/session 403']
+  victim_cookies_for_app: []

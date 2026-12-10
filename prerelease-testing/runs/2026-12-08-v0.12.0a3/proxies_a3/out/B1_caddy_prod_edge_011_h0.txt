@@ -1,0 +1,22 @@
+label: B1_caddy_prod_edge_011_h0
+url: https://127.0.0.40/
+initial: 0
+count: 3
+set_cookie: []
+blocked: []
+jar: []
+api: {"GET": "200 <!DOCTYPE html><html lang=\"en\"><head><meta charSet=\"utf-8\"/><meta content=\"width=device-width, initial-scale=1\" name=\"vi", "POST": "200 <!DOCTYPE html><html lang=\"en\"><head><meta charSet=\"utf-8\"/><meta content=\"width=device-width, initial-scale=1\" name=\"vi"}
+upload: hello.txt:6
+bg_ticks: 5
+after_reload: 3
+ticks_after_reload: 5
+upload_after_reload: hello.txt:6
+after_nav_other: 3
+after_back: 3
+new_tab: 0
+new_tab_after_inc: 1
+session_post_status: []
+sockets: ["tab2:wss://127.0.0.40/_event/", "wss://127.0.0.40/_event/"]
+bad_responses: []
+failed_requests: []
+console: ["[log] Disconnect websocket on page navigation", "tab2:[log] Disconnect websocket on pagehide"]

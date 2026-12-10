@@ -1,0 +1,12 @@
+{"t": 2.7, "step": "inc3", "count": "3", "pids": ["20542", "20542", "20542"], "cookies": []}
+{"t": 3.0, "step": "reload0", "count": "3", "token_same": true}
+{"t": 3.3, "step": "reload1", "count": "3", "token_same": true}
+{"t": 3.6, "step": "reload2", "count": "3", "token_same": true}
+{"t": 3.9, "step": "reload3", "count": "3", "token_same": true}
+{"t": 4.0, "step": "reload4", "count": "3", "token_same": true}
+{"t": 4.2, "step": "reload5", "count": "3", "token_same": true}
+{"t": 4.4, "step": "nav", "other": "3", "home": "3"}
+{"t": 4.4, "step": "upload", "uploaded": "up.txt:13", "statuses": [["POST", 200]]}
+{"t": 7.1, "step": "bg_tick_after_reload", "ticks": "5", "count": "3"}
+{"t": 9.8, "step": "bg_tick_same_page", "ticks": "10"}
+{"t": 9.8, "step": "summary", "session_posts": [], "non2xx": [], "console": []}

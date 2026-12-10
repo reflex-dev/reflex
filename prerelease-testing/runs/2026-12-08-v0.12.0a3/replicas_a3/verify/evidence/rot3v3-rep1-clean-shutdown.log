@@ -1,0 +1,16 @@
+version 0.8.28. pass Plugin classes directly instead, e.g. 
+disable_plugins=[SitemapPlugin]. It will be completely removed in 1.0. 
+(rxconfig.py:14)
+───────────────────────────── Starting Reflex App ──────────────────────────────
+───────────────────────────────── App Running ──────────────────────────────────
+App running at: http://0.0.0.0:9002/
+QA-APP reflex from /tmp/claude-0/-home-user/8617e15e-2464-5fab-9b70-00e58be54817/scratchpad/qa/envs/new/lib/python3.12/site-packages/reflex/__init__.py
+[INFO] Starting granian (main PID: 24041)
+[INFO] Listening at: http://0.0.0.0:9002
+[INFO] Spawning worker-1 with PID: 24049
+[INFO] Started worker-1
+[INFO] Shutting down granian
+[INFO] Stopping worker-1
+[INFO] Stopped worker-1
+[INFO] Granian shutdown completed, see ya!
+Info: Reflex app stopped.
