@@ -1280,6 +1280,19 @@ def _register_plugin_routes(app: App, plugins: Sequence[Plugin]) -> None:
     app._register_plugin_pages(plugins)
 
 
+def _run_post_frontend_compile(app: App) -> None:
+    """Run the plugins' ``post_frontend_compile`` hooks.
+
+    Call once a compile has built and written the whole frontend (every page,
+    the app root with its wraps, and the initial state), and never on a dry run.
+
+    Args:
+        app: The app that was compiled.
+    """
+    for plugin in app._lifecycle_plugins():
+        plugin.post_frontend_compile(app=app)
+
+
 def _read_stateful_pages_marker() -> list[str] | None:
     """Read the routes that create state classes from a previous compile.
 
@@ -1352,7 +1365,6 @@ def compile_app(
             app._compile_page(route, save_page=False)
         if compile_initial_state and app._state is not None:
             utils._compile_initial_state(app._state)
-        app._add_optional_endpoints()
         return False
 
     if constants.Page404.SLUG not in app._unevaluated_pages:
@@ -1390,7 +1402,6 @@ def compile_app(
             utils._compile_initial_state(app._state)
             if derive_libraries and not dry_run:
                 utils._save_bundled_libraries()
-        app._add_optional_endpoints()
         return False
 
     progress = console.progress() if use_rich else console.PoorProgress()
@@ -1447,7 +1458,6 @@ def compile_app(
     app._stateful_pages.update(compile_ctx.stateful_routes)
     if not dry_run:
         app._write_stateful_pages_marker()
-    app._add_optional_endpoints()
     app._validate_var_dependencies()
 
     if config.show_built_with_reflex is None:
@@ -1689,4 +1699,5 @@ def compile_app(
         for output_path, code in output_mapping.items():
             utils.write_file(output_path, code)
 
+    _run_post_frontend_compile(app)
     return True
