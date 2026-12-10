@@ -1,1 +1,1 @@
-Fixed Redis oplock contention notifications dropping or misrouting lease cancellations when a token identifier contains colons (`_handle_lock_contention` now splits the keyspace channel prefix with `maxsplit=1`).
+With oplocks enabled, Redis lock contention no longer waits the full oplock hold time when a state token ident contains `:`.
