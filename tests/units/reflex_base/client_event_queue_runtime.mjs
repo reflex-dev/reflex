@@ -10,6 +10,7 @@ const runtimeSource = readUtil("runtime.js");
 const transportSource = readUtil("transport.js");
 // Dependency-free, so evaluated for real rather than stubbed.
 const eventResultsSource = readUtil("event_results.js");
+const webStorageSource = readUtil("web_storage.js");
 
 /** Evaluate the complete frontend modules with isolated dependency stubs. */
 export async function createQueueRuntime(
@@ -23,6 +24,7 @@ export async function createQueueRuntime(
     env,
     browser,
     initialState = {},
+    isDevMode = false,
   } = {},
 ) {
   const unused = () => {
@@ -36,6 +38,7 @@ export async function createQueueRuntime(
       },
     ],
     initialState,
+    isDevMode,
     onLoadInternalEvent: unused,
     state_name: "test_state",
     exception_state_name: "test_exception_state",
@@ -106,6 +109,10 @@ export { event_queue };
     ["$/utils/runtime", new SourceTextModule(`${globals}\n${runtimeSource}`)],
     ["$/utils/transport", transport],
     ["$/utils/event_results", new SourceTextModule(eventResultsSource)],
+    [
+      "$/utils/web_storage",
+      new SourceTextModule(`${globals}\n${webStorageSource}`),
+    ],
   ]);
   await module.link((specifier) => {
     if (!linked.has(specifier)) {

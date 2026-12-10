@@ -10,8 +10,9 @@ and the events the browser applies itself. `utils/transport.js` holds the
 connection to the backend (the socket, hydration, deltas, synced browser
 storage, uploads, cookies). Only an app with state calls into the transport:
 the context module of an app compiled with `rx.App(enable_state=False)` runs
-the local event loop of `utils/runtime.js` instead, so its build leaves the
-transport and socket.io out.
+the local event loop of `utils/local_event_loop.js` instead, so its build leaves
+the transport and socket.io out. `utils/state.js` does not re-export that
+module, so the build of an app with state leaves the local event loop out.
 
 ## How it reaches an app
 
@@ -56,8 +57,10 @@ without it appearing in its arguments. What there is, and where it is pinned:
 
 - **Module-level state in `utils/transport.js`**: the event queue, the session
   token, the id of the page load (sent on every connect, so the backend tells
-  a reconnect from a reload), the socket warmed up before React mounts, the
-  record of sent localStorage values. Every mounted event loop and every drain shares them.
+  a reconnect from a reload), the socket warmed up before React mounts, and the
+  record of sent localStorage values. Every mounted event loop and every drain
+  shares them. `utils/web_storage.js` keeps the in-memory stand-ins used when
+  the browser denies the page localStorage or sessionStorage, for both modules.
   A test that needs a clean copy reloads the module (`vi.resetModules()`, as
   `tests/state_connection.test.js` does). Code that awaits must not assume the
   queue or the socket is as it left them.
@@ -77,9 +80,10 @@ without it appearing in its arguments. What there is, and where it is pinned:
   `eval` would see every module local, but it stops the minifier from mangling
   the chunk that holds it. So a script sees those names and the globals, and
   nothing else. Renaming an export changes what compiled callbacks can call.
-  In an app without state, `runLocalScript` in `utils/runtime.js` passes the
-  exports of that module instead, with `addEvents`, `navigate` and `params`:
-  the exports of `utils/state.js` would keep the transport in the bundle.
+  In an app without state, `runLocalScript` in `utils/local_event_loop.js`
+  passes the exports of `utils/runtime.js` instead, with `addEvents`,
+  `navigate` and `params`: the exports of `utils/state.js` would keep the
+  transport in the bundle.
 - **Globals the runtime reads**: hooks other code installs on `window`
   (`__reflex_otel`, `__reflex`, `__reflex_load`) and the per-app `$/env.json`.
   Each is declared in `types/globals.d.ts`; reading one that is not fails the

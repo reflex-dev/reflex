@@ -63,7 +63,6 @@ const PUBLIC_API = {
     "setClientState",
     "spreadArraysOrObjects",
     "useEventLoop",
-    "useLocalEventLoop",
     "useRegisteredRef",
     "waitForSession",
     "warmUpTransport",
@@ -101,7 +100,6 @@ const PUBLIC_API = {
     "refs",
     "setClientState",
     "spreadArraysOrObjects",
-    "useLocalEventLoop",
     "useRegisteredRef",
   ],
   "$/utils/transport": [
@@ -122,6 +120,7 @@ const PUBLIC_API = {
     "waitForSession",
     "warmUpTransport",
   ],
+  "$/utils/local_event_loop": ["useLocalEventLoop"],
   "$/utils/client_state": [
     "CLIENT_STATE_REF",
     "ClientStateProvider",
