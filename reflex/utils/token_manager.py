@@ -301,7 +301,8 @@ class RedisTokenManager(LocalTokenManager):
         This instance's records are stored again where redis lost them (a
         failover can drop the latest writes), newer records that replaced them
         are adopted, and cached records of other instances are dropped to be
-        refetched on demand.
+        refetched on demand. A redis error ends the subscription, so the next
+        one resyncs again.
         """
         own_records: list[tuple[str, SocketRecord]] = []
         for token, socket_record in list(self.token_to_socket.items()):
@@ -322,37 +323,34 @@ class RedisTokenManager(LocalTokenManager):
                 ex=self.token_expiration,
                 nx=True,
             )
-        try:
-            stored = await pipeline.execute()
-            # A token disconnected meanwhile may have had its record deleted
-            # before it was stored again here, which would bring it back.
-            delete_if_holds = cast(
-                "Callable[..., Coroutine[None, None, bytes | None]]", self.redis.eval
-            )
-            kept: list[tuple[str, bytes]] = []
-            for (token, socket_record), value, was_stored in zip(
-                own_records, values, stored, strict=True
+        stored = await pipeline.execute()
+        # A token disconnected meanwhile may have had its record deleted
+        # before it was stored again here, which would bring it back.
+        delete_if_holds = cast(
+            "Callable[..., Coroutine[None, None, bytes | None]]", self.redis.eval
+        )
+        kept: list[tuple[str, bytes]] = []
+        for (token, socket_record), value, was_stored in zip(
+            own_records, values, stored, strict=True
+        ):
+            if not was_stored:
+                kept.append((token, value))
+            elif self.token_to_socket.get(token) is not socket_record:
+                await delete_if_holds(
+                    _RELEASE_LOCK_SCRIPT, 1, self._get_redis_key(token), value
+                )
+        if kept:
+            # Redis already holds a record: this one, which survived, or a
+            # newer one (a claim by another instance or a relink here),
+            # which is adopted as in _handle_socket_record_del.
+            fetch = self.redis.pipeline(transaction=False)
+            for token, _ in kept:
+                fetch.get(self._get_redis_key(token))
+            for (token, value), record_pkl in zip(
+                kept, await fetch.execute(), strict=True
             ):
-                if not was_stored:
-                    kept.append((token, value))
-                elif self.token_to_socket.get(token) is not socket_record:
-                    await delete_if_holds(
-                        _RELEASE_LOCK_SCRIPT, 1, self._get_redis_key(token), value
-                    )
-            if kept:
-                # Redis already holds a record: this one, which survived, or a
-                # newer one (a claim by another instance or a relink here),
-                # which is adopted as in _handle_socket_record_del.
-                fetch = self.redis.pipeline(transaction=False)
-                for token, _ in kept:
-                    fetch.get(self._get_redis_key(token))
-                for (token, value), record_pkl in zip(
-                    kept, await fetch.execute(), strict=True
-                ):
-                    if record_pkl != value:
-                        self._cache_socket_record(token, record_pkl)
-        except Exception as e:
-            logger.error(f"Redis error restoring socket records: {e}")
+                if record_pkl != value:
+                    self._cache_socket_record(token, record_pkl)
 
     async def _subscribe_socket_record_updates(self) -> None:
         """Subscribe to Redis keyspace notifications for socket record updates."""

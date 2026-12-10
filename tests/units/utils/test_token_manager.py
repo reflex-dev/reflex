@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 from pytest_mock import MockerFixture
 from redis.asyncio.client import PubSub
+from redis.exceptions import ConnectionError as RedisConnectionError
 from reflex_base.event.context import EventContext
 from reflex_base.session import SessionTokenManager
 
@@ -1405,4 +1406,54 @@ async def test_redis_token_manager_resyncs_after_a_lapse_only(
             await asyncio.sleep(0)
         resync.assert_awaited_once_with()
     finally:
+        await manager.close()
+
+
+async def test_redis_token_manager_resync_failure_restarts_the_subscription(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A resync that fails ends the subscription, whose next one resyncs again.
+
+    Its runner restarts it, so records the failover lost are not left missing.
+    """
+    messages: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+    monkeypatch.setattr(
+        redis_pubsub,
+        "pubsub",
+        lambda redis, keyspace_events: FakeSubscription(messages),
+    )
+    redis = mock_redis()
+    manager = RedisTokenManager(redis)
+    record = SocketRecord(instance_id=manager.instance_id, sid="sid-own")
+    manager.token_to_socket["own"] = record
+    manager.sid_to_token["sid-own"] = "own"
+    manager._socket_records_subscribed_before = True
+    pipeline = redis.pipeline
+    error = RedisConnectionError("Connection refused")
+    errors = [error]
+
+    def pipeline_failing_once(transaction: bool = True) -> Any:
+        if errors:
+            return Mock(execute=AsyncMock(side_effect=errors.pop()))
+        return pipeline(transaction)
+
+    monkeypatch.setattr(redis, "pipeline", pipeline_failing_once)
+
+    messages.put_nowait({"type": "psubscribe"})
+    with pytest.raises(RedisConnectionError) as raised:
+        await asyncio.wait_for(manager._subscribe_socket_record_updates(), timeout=1)
+    assert raised.value is error
+    assert redis._internals["keys"] == {}  # pyright: ignore[reportAttributeAccessIssue]
+
+    subscription = asyncio.create_task(manager._subscribe_socket_record_updates())
+    try:
+        messages.put_nowait({"type": "psubscribe"})
+        while not redis._internals["keys"]:  # pyright: ignore[reportAttributeAccessIssue]  # noqa: ASYNC110
+            await asyncio.sleep(0)
+        assert {
+            key: pickle.loads(value)
+            for key, value in redis._internals["keys"].items()  # pyright: ignore[reportAttributeAccessIssue]
+        } == {manager._get_redis_key("own").encode(): record}
+    finally:
+        subscription.cancel()
         await manager.close()
