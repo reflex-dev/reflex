@@ -26,27 +26,26 @@ dependencies = [
   "packaging >=24.2,<27",
   "psutil >=7.0.0,<8.0; sys_platform == 'win32'",
   "python-multipart >=0.0.32,<1.0",
-  "python-engineio >=4.12.0,<5.0",
-  "python-socketio >=5.12.0,<6.0",
+  "python-engineio >=4.13.2,<5.0",
+  "python-socketio >=5.16.2,<6.0",
   "redis >=6.4,<9.0",
   "rich >=13,<16",
   "starlette >=1.3.1",
   "typing_extensions >=4.13.0",
-  "wrapt >=1.17.0,<2.6",
   "reflex-base >= 0.11.1.dev0",
-  "reflex-components-code >= 0.11.0",
-  "reflex-components-core >= 0.11.1.dev0",
-  "reflex-components-dataeditor >= 0.10.1",
-  "reflex-components-gridjs >= 0.10.0",
-  "reflex-components-lucide >= 1.1.2",
-  "reflex-components-markdown >= 0.10.0",
-  "reflex-components-moment >= 0.10.1",
-  "reflex-components-plotly >= 0.10.0",
-  "reflex-components-radix >= 0.11.0",
-  "reflex-components-react-player >= 0.10.0",
-  "reflex-components-recharts >= 0.10.0",
-  "reflex-components-sonner >= 0.10.0",
-  "reflex-hosting-cli >= 0.2.2.post2.dev0",
+  "reflex-components-code >= 0.11.1",
+  "reflex-components-core >= 0.12.0",
+  "reflex-components-dataeditor >= 0.10.2",
+  "reflex-components-gridjs >= 0.10.1",
+  "reflex-components-lucide >= 1.1.3",
+  "reflex-components-markdown >= 0.12.0",
+  "reflex-components-moment >= 0.10.2",
+  "reflex-components-plotly >= 0.11.0",
+  "reflex-components-radix >= 0.12.0",
+  "reflex-components-react-player >= 0.10.1",
+  "reflex-components-recharts >= 0.10.1",
+  "reflex-components-sonner >= 0.10.1",
+  "reflex-hosting-cli >= 0.2.3",
 ]
 
 classifiers = [
@@ -152,7 +151,12 @@ build-backend = "hatchling.build"
 source = "uv-dynamic-versioning"
 
 [tool.uv-dynamic-versioning]
-fallback-version = "0.0.0dev0"
+# strict makes a checkout without tags, such as Dependabot's shallow clone,
+# use the fallback instead of 0.0.1.devN. reflex-enterprise, which docs/app depends
+# on, requires reflex >= 0.9.6, so the fallback must stay at or above that floor for
+# `uv lock` to resolve there.
+fallback-version = "0.11.0.dev0"
+strict = true
 bump = true
 
 [tool.hatch.build]
@@ -326,6 +330,7 @@ asyncio_default_fixture_loop_scope = "function"
 asyncio_mode = "auto"
 markers = [
   "performance: scheduled wall-time, service, memory, lifecycle, or browser benchmark",
+  "ignore_console_error: expected error-level framework logs do not fail the integration test",
 ]
 
 [tool.codespell]
@@ -555,6 +560,7 @@ reflex-components-recharts = false
 reflex-components-sonner = false
 reflex-enterprise = false
 reflex-hosting-cli = false
+xy = false
 pillow = "2026-10-21T00:00:00Z"
 certifi = "2026-10-21T00:00:00Z"
 virtualenv = "2026-10-23T00:00:00Z"
