@@ -609,6 +609,30 @@ def test_buffered_upload_args_file_rejected():
     assert exc_info.value.status_code == 400
 
 
+async def test_buffered_upload_plain_form_field_in_files_returns_400():
+    """A plain form field under 'files' returns 400 without echoing field content."""
+    from types import SimpleNamespace
+
+    from reflex_components_core.core._upload import _upload_buffered_file
+
+    form = FormData([("files", "secret-hello")])
+
+    class _FakeRequest:
+        async def form(self):
+            return form
+
+    with pytest.raises(HTTPException) as exc_info:
+        await _upload_buffered_file(
+            _FakeRequest(),  # type: ignore[arg-type]
+            SimpleNamespace(),  # type: ignore[arg-type]
+            token="tok",
+            handler_name="UploadStateTest.drop_handler",
+            handler_upload_param=("files", list),
+        )
+    assert exc_info.value.status_code == 400
+    assert exc_info.value.detail == "Each files part must be a file."
+
+
 @pytest.mark.parametrize(
     ("filename", "expected"),
     [
