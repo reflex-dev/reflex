@@ -17,7 +17,7 @@ from reflex_build_sdk import (
 )
 from reflex_build_sdk.types import SecurityReviewResult, SecurityViolation
 from reflex_cli.v2.deployments import hosting_cli
-from reflex_cli.v2.scan import _POLL_INTERVAL_SECONDS, _POLL_TIMEOUT_SECONDS
+from reflex_cli.v2.scan import _POLL_INTERVAL_SECONDS, _POLL_TIMEOUT_SECONDS, _zip_app_source
 
 from .utils import api_error, as_click_command, fake_client
 
@@ -50,6 +50,19 @@ def _write_app(directory: Path) -> None:
     skipped = directory / ".web" / "nested"
     skipped.mkdir(parents=True)
     (skipped / "bundle.js").write_text("// build artifact\n")
+
+
+def test_zip_app_source_skips_dotfiles(tmp_path: Path) -> None:
+    """A .env must never reach the archive sent for security review."""
+    (tmp_path / ".env").write_text("SECRET=1\n")
+    hidden_dir = tmp_path / ".secrets"
+    hidden_dir.mkdir()
+    (hidden_dir / "key.py").write_text("KEY = 1\n")
+    (tmp_path / "app.py").write_text("x = 1\n")
+
+    names = zipfile.ZipFile(io.BytesIO(_zip_app_source(tmp_path))).namelist()
+
+    assert names == ["app.py"]
 
 
 def _mock_auth(mocker: MockFixture):

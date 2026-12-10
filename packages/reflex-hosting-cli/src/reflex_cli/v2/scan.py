@@ -65,6 +65,8 @@ def _zip_app_source(directory: Path) -> bytes:
     Args:
         directory: The app root to scan.
 
+    Dotfiles and dot-directories are left out, matching the archives `build._zip` produces.
+
     Returns:
         The zipped source as bytes.
 
@@ -78,9 +80,13 @@ def _zip_app_source(directory: Path) -> bytes:
         for root, dirs, files in os.walk(directory):
             # Prune skip dirs in place so os.walk never descends into them —
             # node_modules/.web alone hold tens of thousands of files.
-            dirs[:] = [name for name in dirs if name not in _SKIP_DIRS]
+            dirs[:] = [name for name in dirs if name not in _SKIP_DIRS and not name.startswith(".")]
             root_path = Path(root)
             for name in files:
+                # Match `build._zip`, which never archives dotfiles: a `.env`
+                # holds secrets that a security review must not receive.
+                if name.startswith("."):
+                    continue
                 path = root_path / name
                 if not path.is_file():
                     continue
