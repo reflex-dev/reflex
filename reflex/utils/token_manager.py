@@ -9,10 +9,11 @@ import logging
 import pickle
 import uuid
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Callable, Coroutine
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, cast
 
+from reflex.istate.manager.redis import _RELEASE_LOCK_SCRIPT as _DELETE_IF_EQUAL_SCRIPT
 from reflex.istate.manager.redis import enable_keyspace_notifications
 from reflex.state import StateUpdate
 from reflex.utils import prerequisites
@@ -470,9 +471,18 @@ class RedisTokenManager(LocalTokenManager):
             # while the delete is in flight.
             await super().disconnect_token(token, sid)
 
-            redis_key = self._get_redis_key(token)
+            # Delete the record only while it is this socket's: a socket that
+            # reconnected from the same page on another instance replaced it.
+            delete_if_unchanged = cast(
+                "Callable[..., Awaitable[bytes | None]]", self.redis.eval
+            )
             try:
-                await self.redis.delete(redis_key)
+                await delete_if_unchanged(
+                    _DELETE_IF_EQUAL_SCRIPT,
+                    1,
+                    self._get_redis_key(token),
+                    pickle.dumps(socket_record),
+                )
             except Exception as e:
                 logger.error(f"Redis error deleting token: {e}")
 

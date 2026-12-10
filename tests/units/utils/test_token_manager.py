@@ -20,6 +20,7 @@ from reflex_base.session import SessionTokenManager
 from reflex import config
 from reflex.app import EventNamespace
 from reflex.istate.data import RouterData
+from reflex.istate.manager.redis import _RELEASE_LOCK_SCRIPT
 from reflex.state import StateUpdate
 from reflex.utils.tasks import ensure_task
 from reflex.utils.token_manager import (
@@ -179,6 +180,30 @@ async def test_reconnect_to_another_instance_keeps_the_token():
         assert second.sid_to_token == {"sid2": "token1"}
         assert first.token_to_socket == {"token1": record}
         assert first.sid_to_token == {"sid2": "token1"}
+    finally:
+        await first.close()
+        await second.close()
+
+
+async def test_late_disconnect_on_the_old_instance_keeps_the_new_record():
+    """The old instance's disconnect leaves the record of the instance that took the token over.
+
+    It handles the disconnect before it hears that the record moved, so its
+    own cached record still names the old socket.
+    """
+    redis = mock_redis()
+    first = RedisTokenManager(redis)
+    second = RedisTokenManager(redis)
+    try:
+        await first.link_token_to_sid("token1", "sid1", page="page1")
+        assert await second.link_token_to_sid("token1", "sid2", page="page1") is None
+        await first.disconnect_token("token1", "sid1")
+
+        record = SocketRecord(instance_id=second.instance_id, sid="sid2", page="page1")
+        stored = await redis.get(second._get_redis_key("token1"))
+        assert pickle.loads(cast("bytes", stored)) == record
+        assert first.token_to_socket == {}
+        assert first.sid_to_token == {}
     finally:
         await first.close()
         await second.close()
@@ -567,16 +592,21 @@ class TestRedisTokenManager:
             mock_redis: Mock Redis client fixture.
         """
         token, sid = "token1", "sid1"
-        manager.token_to_socket[token] = SocketRecord(
+        record = manager.token_to_socket[token] = SocketRecord(
             instance_id=manager.instance_id, sid=sid
         )
         manager.sid_to_token[sid] = token
 
         await manager.disconnect_token(token, sid)
 
-        mock_redis.delete.assert_called_once_with(
-            f"token_manager_socket_record_{token}"
+        # Deleted only while redis still holds this socket's record.
+        mock_redis.eval.assert_called_once_with(
+            _RELEASE_LOCK_SCRIPT,
+            1,
+            f"token_manager_socket_record_{token}",
+            pickle.dumps(record),
         )
+        mock_redis.delete.assert_not_called()
         assert token not in manager.token_to_sid
         assert sid not in manager.sid_to_token
 
@@ -591,6 +621,7 @@ class TestRedisTokenManager:
 
         await manager.disconnect_token(token, sid)
 
+        mock_redis.eval.assert_not_called()
         mock_redis.delete.assert_not_called()
 
     async def test_disconnect_token_clears_local_before_redis_delete(
@@ -598,23 +629,26 @@ class TestRedisTokenManager:
     ):
         """Local mappings are dropped before the redis delete round-trip starts."""
         token, sid = "token1", "sid1"
-        manager.token_to_socket[token] = SocketRecord(
+        record = manager.token_to_socket[token] = SocketRecord(
             instance_id=manager.instance_id, sid=sid
         )
         manager.sid_to_token[sid] = token
 
         cached_at_delete = {}
 
-        def delete(key):
+        def delete(*args):
             cached_at_delete["token"] = token in manager.token_to_socket
             cached_at_delete["sid"] = sid in manager.sid_to_token
 
-        mock_redis.delete.side_effect = delete
+        mock_redis.eval.side_effect = delete
 
         await manager.disconnect_token(token, sid)
 
-        mock_redis.delete.assert_called_once_with(
-            f"token_manager_socket_record_{token}"
+        mock_redis.eval.assert_called_once_with(
+            _RELEASE_LOCK_SCRIPT,
+            1,
+            f"token_manager_socket_record_{token}",
+            pickle.dumps(record),
         )
         assert cached_at_delete == {"token": False, "sid": False}
 
@@ -719,7 +753,7 @@ class TestRedisTokenManager:
             instance_id=manager.instance_id, sid=sid
         )
         manager.sid_to_token[sid] = token
-        mock_redis.delete.side_effect = Exception("Redis delete error")
+        mock_redis.eval.side_effect = Exception("Redis delete error")
 
         await manager.disconnect_token(token, sid)
 
@@ -1365,8 +1399,8 @@ async def test_redis_reconnect_to_another_instance_survives_the_old_disconnect(
 ):
     """A page reconnecting to another instance keeps its token and receives updates.
 
-    The old socket's instance processes its disconnect before it hears that
-    the record moved, deleting the new owner's record; the new owner restores it.
+    The old socket's instance handles its disconnect whether or not it heard
+    that the record moved first, and leaves the new owner's record in place.
 
     Args:
         event_namespace_factory: Factory fixture for EventNamespace instances.
@@ -1385,11 +1419,8 @@ async def test_redis_reconnect_to_another_instance_survives_the_old_disconnect(
         await task
 
     record = SocketRecord(instance_id=manager2.instance_id, sid="sid2", page="page1")
-    key = manager2._get_redis_key("token1")
-    deadline = time.monotonic() + 5
-    while await manager2.redis.get(key) is None and time.monotonic() < deadline:  # noqa: ASYNC110
-        await asyncio.sleep(0.05)
-    assert pickle.loads(cast("bytes", await manager2.redis.get(key))) == record
+    stored = await manager2.redis.get(manager2._get_redis_key("token1"))
+    assert pickle.loads(cast("bytes", stored)) == record
 
     await event_namespace1.emit_update(StateUpdate(), token="token1")
     await _wait_for_call_count_positive(emit2_mock)
