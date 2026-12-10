@@ -314,7 +314,7 @@ test("a connection that cannot be attempted is a connection error, not a rejecti
 });
 
 test.each([
-  200, 403,
+  200, 403, 503,
 ])("a page denied storage and Web Locks holds queued events until its initial session exchange finishes (%s)", async (status) => {
   // What Chromium does for a cross-site iframe with third-party cookies
   // blocked: reading either storage property throws, and a lock request
@@ -370,12 +370,18 @@ test.each([
       await exchanging;
     });
 
+    const attempts = status === 503 ? 3 : 1;
+    for (let attempt = 1; attempt < attempts; attempt++) {
+      expect(sent(socket)).toEqual([]);
+      await act(async () => socket.trigger("session_token", "credential"));
+    }
+
     for (const spy of denied) expect(spy).toHaveBeenCalled();
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(attempts);
     expect(sent(socket)).toEqual([stateful.name]);
     expect(state.getToken()).toBe("tab");
     expect(logged.mock.calls).toEqual(
-      status === 403 ? [["Session request failed: 403."]] : [],
+      status === 200 ? [] : [[`Session request failed: ${status}.`]],
     );
     expect(rejections).toEqual([]);
     expect(loop.connectErrors()).toEqual([]);
