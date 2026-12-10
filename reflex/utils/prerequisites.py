@@ -501,7 +501,8 @@ def get_redis() -> Redis | RedisCluster | None:
 
     The client uses a blocking pool of REFLEX_REDIS_MAX_CONNECTIONS connections,
     so callers wait for a free connection instead of opening more. redis-py's
-    own default pool raises once it holds 100 connections (redis-py 8).
+    own default pool raises once it holds 100 connections (redis-py 8). A
+    cluster client cannot wait for one, so its pools are unbounded.
 
     Returns:
         The asynchronous redis client, a cluster client for a redis+cluster:// URL.

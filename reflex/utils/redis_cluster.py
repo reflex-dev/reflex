@@ -51,8 +51,8 @@ PRIMARY_CHECK_INTERVAL = 1.0
 DEFAULT_CLUSTER_CONNECT_TIMEOUT = 5.0
 
 # redis-py's asynchronous cluster client fails a command beyond 100 connections
-# to a node by default (redis-py 7 and later); the other clients Reflex builds
-# have unbounded pools.
+# to a node by default (redis-py 7 and later). Unlike the blocking pools of the
+# other clients Reflex builds, it cannot wait for a free connection.
 _UNBOUNDED_CONNECTIONS = 2**31
 
 _CLUSTER_URL_EXAMPLE = "redis+cluster://node-0:6379,node-1:6379,node-2:6379"
