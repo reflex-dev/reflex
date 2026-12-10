@@ -276,10 +276,9 @@ class Plugin:
         Runs once per update, where it is sent, on the fields that are sent
         (``delta``, ``events``, ``results``), after the backend is done
         comparing and merging deltas, and at compile time on the initial state
-        as an update with only a ``delta``. An empty field is not sent, so an
-        update may carry only ``events`` or ``results``. Plugins encode in
-        configuration order. A plugin may replace
-        values and add fields of its own, which the decoder from
+        as an update with only a ``delta``. An empty field is not sent, so any
+        of them may be missing. Plugins encode in configuration order. A plugin
+        may replace values and add fields of its own, which the decoder from
         ``get_state_update_decoder`` reverses in the browser. The values are
         not serialized yet (``Event`` objects, models, components), and the
         deprecated ``final`` is passed when set. The update's values may be

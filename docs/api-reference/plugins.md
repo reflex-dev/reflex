@@ -369,8 +369,8 @@ override cannot make the batch commit partially.
 A plugin can change how state updates travel to the browser, for example to
 send an object that several vars hold only once. `encode_state_update` gets the
 fields of each update the backend sends (`delta`, `events`, `results`) and
-returns them encoded. An empty field is not sent, so an update may carry only
-`events` or `results`.
+returns them encoded. An empty field is not sent, so any of them may be
+missing.
 `get_state_update_decoder` names the JavaScript module whose default export
 reverses the encoding in the browser:
 
