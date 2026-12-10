@@ -474,10 +474,25 @@ def update_directory_tree(
         if item.is_dir():
             # Recursively copy subdirectories
             update_directory_tree(item, dest_item, on_copy=on_copy)
-        elif item.is_file() and (
-            not dest_item.exists() or item.stat().st_mtime > dest_item.stat().st_mtime
+        elif (
+            item.is_file()
+            and copy_file_if_newer(item, dest_item)
+            and on_copy is not None
         ):
-            # Copy file if it doesn't exist in the destination or is older than the source
-            shutil.copy2(item, dest_item)
-            if on_copy is not None:
-                on_copy(dest_item)
+            on_copy(dest_item)
+
+
+def copy_file_if_newer(src: Path, dest: Path) -> bool:
+    """Copy a file unless the destination exists and is not older than the source.
+
+    Args:
+        src: The file to copy.
+        dest: The destination file.
+
+    Returns:
+        Whether the file was copied.
+    """
+    if dest.exists() and src.stat().st_mtime <= dest.stat().st_mtime:
+        return False
+    shutil.copy2(src, dest)
+    return True

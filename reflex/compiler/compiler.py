@@ -48,6 +48,7 @@ from reflex_components_core.base.fragment import Fragment
 from reflex_components_radix.plugin import RadixThemesPlugin
 from rich.progress import Progress
 
+from reflex.assets import AssetPathStr, _unlinked_shared_assets
 from reflex.compiler import templates, utils
 from reflex.compiler.plugins import default_page_plugins
 from reflex.compiler.plugins.memoize import MemoizeStatefulPlugin, scope_memo_body_hooks
@@ -403,13 +404,30 @@ def _compile_root_stylesheet(
     failed_to_import_sass = False
     assets_app_path = Path.cwd() / constants.Dirs.APP_ASSETS
 
-    stylesheets_files: list[Path] = []
+    # The path of each stylesheet below the assets directory, and its file.
+    stylesheets_files: list[tuple[Path, Path]] = []
     stylesheets_urls = []
 
     for stylesheet in stylesheets:
         if not utils.is_valid_url(stylesheet):
-            # check if stylesheet provided exists.
-            stylesheet_full_path = assets_app_path / stylesheet.strip("/")
+            # check if stylesheet provided exists. An rx.asset url carries the
+            # frontend_path prefix, which is not part of the file's path, and a
+            # version query, which is dropped: the bundler versions the
+            # compiled stylesheet.
+            url = (
+                stylesheet._raw_path
+                if isinstance(stylesheet, AssetPathStr)
+                else stylesheet
+            )
+            asset_path = url.partition("?")[0].strip("/")
+            stylesheet_full_path = assets_app_path / asset_path
+
+            # A shared asset that could not be symlinked into the assets
+            # directory is read from its source.
+            if (source := _unlinked_shared_assets.get(asset_path)) is not None:
+                _validate_stylesheet(stylesheet_full_path, assets_app_path)
+                stylesheets_files.append((Path(asset_path), Path(source)))
+                continue
 
             if not stylesheet_full_path.exists():
                 msg = f"The stylesheet file {stylesheet_full_path} does not exist."
@@ -426,19 +444,19 @@ def _compile_root_stylesheet(
                         continue
                     # Validate the stylesheet.
                     _validate_stylesheet(file, assets_app_path)
-                    stylesheets_files.append(file)
+                    stylesheets_files.append((file.relative_to(assets_app_path), file))
 
             else:
                 # Validate the stylesheet.
                 _validate_stylesheet(stylesheet_full_path, assets_app_path)
-                stylesheets_files.append(stylesheet_full_path)
+                stylesheets_files.append((Path(asset_path), stylesheet_full_path))
         else:
             stylesheets_urls.append(stylesheet)
 
     sheets.extend(dict.fromkeys(stylesheets_urls))
 
-    for stylesheet in stylesheets_files:
-        target_path = stylesheet.relative_to(assets_app_path).with_suffix(".css")
+    for asset_path, stylesheet in stylesheets_files:
+        target_path = asset_path.with_suffix(".css")
         target = get_web_dir() / constants.Dirs.STYLES / target_path
 
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -1262,6 +1280,19 @@ def _register_plugin_routes(app: App, plugins: Sequence[Plugin]) -> None:
     app._register_plugin_pages(plugins)
 
 
+def _run_post_frontend_compile(app: App) -> None:
+    """Run the plugins' ``post_frontend_compile`` hooks.
+
+    Call once a compile has built and written the whole frontend (every page,
+    the app root with its wraps, and the initial state), and never on a dry run.
+
+    Args:
+        app: The app that was compiled.
+    """
+    for plugin in app._lifecycle_plugins():
+        plugin.post_frontend_compile(app=app)
+
+
 def _read_stateful_pages_marker() -> list[str] | None:
     """Read the routes that create state classes from a previous compile.
 
@@ -1334,7 +1365,6 @@ def compile_app(
             app._compile_page(route, save_page=False)
         if compile_initial_state and app._state is not None:
             utils._compile_initial_state(app._state)
-        app._add_optional_endpoints()
         return False
 
     if constants.Page404.SLUG not in app._unevaluated_pages:
@@ -1372,7 +1402,6 @@ def compile_app(
             utils._compile_initial_state(app._state)
             if derive_libraries and not dry_run:
                 utils._save_bundled_libraries()
-        app._add_optional_endpoints()
         return False
 
     progress = console.progress() if use_rich else console.PoorProgress()
@@ -1429,7 +1458,6 @@ def compile_app(
     app._stateful_pages.update(compile_ctx.stateful_routes)
     if not dry_run:
         app._write_stateful_pages_marker()
-    app._add_optional_endpoints()
     app._validate_var_dependencies()
 
     if config.show_built_with_reflex is None:
@@ -1671,4 +1699,5 @@ def compile_app(
         for output_path, code in output_mapping.items():
             utils.write_file(output_path, code)
 
+    _run_post_frontend_compile(app)
     return True
