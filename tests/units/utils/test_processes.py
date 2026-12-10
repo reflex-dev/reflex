@@ -206,15 +206,34 @@ def test_run_concurrently_context_unblocks_main_thread_on_task_failure():
     the node version check) exits a frontend worker thread while the backend
     blocks the main thread.
     """
-    block = threading.Event()
-    start = time.monotonic()
+    body_entered = threading.Event()
 
-    with pytest.raises(SystemExit), run_concurrently_context(_raise_system_exit):
+    def _fail_once_main_thread_blocks():
+        """Fail only after the main thread has entered its blocking call.
+
+        A task that fails before the main thread blocks is caught by the
+        interpreter's pending-signal check on the way into the call, which
+        hides a signal that cannot wake a thread already blocked in it.
+        """
+        body_entered.wait(timeout=DEFAULT_TIMEOUT)
+        # Lets the main thread get from setting the event into the sleep; the
+        # failure has to be delivered to a blocked thread either way.
+        time.sleep(0.1)
+        _raise_system_exit()
+
+    start = time.monotonic()
+    with (
+        pytest.raises(SystemExit),
+        run_concurrently_context(_fail_once_main_thread_blocks),
+    ):
+        body_entered.set()
         # Simulate the backend blocking the main thread (e.g. granian serve()).
-        block.wait(timeout=10)
+        # A sleep, which the main thread can be interrupted out of on every
+        # platform and Python version, unlike a lock wait on Windows < 3.14.
+        time.sleep(10)
 
     # The failed task must interrupt the main thread well before the body's
-    # own 10s wait expires; 5 seconds leaves headroom on slow CI runners.
+    # own 10s sleep ends; 5 seconds leaves headroom on slow CI runners.
     assert time.monotonic() - start < 5, (
         "task failure did not interrupt the blocked main thread"
     )
