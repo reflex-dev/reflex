@@ -855,17 +855,43 @@ class StateNode(EvenMoreBasicBaseState):
 
         Returns:
             Each state with its instance in the locked tree, this one first.
+
+        Raises:
+            ImmutableStateError: If this state cannot take the place of its
+                instance in the locked tree.
         """
-        twins: list[tuple[StateNode, StateNode]] = [
-            (self, await live_root.get_state(type(self)))  # ty:ignore[invalid-argument-type]
-        ]
-        twins.extend([
-            (kept, await live_root.get_state(type(kept)))
-            for kept in list(ctx.state_locks.fetched.values())
+        live = await live_root.get_state(type(self))  # ty:ignore[invalid-argument-type]
+        if not self._stands_for(live):
+            msg = (
+                f"{type(self).__name__} was linked to a shared state after this "
+                "task got it. Get it again inside `async with self`."
+            )
+            raise ImmutableStateError(msg)
+        twins: list[tuple[StateNode, StateNode]] = [(self, live)]
+        for kept in list(ctx.state_locks.fetched.values()):
             # This state stands for its own class in the locked tree.
-            if type(kept) is not type(self)
-        ])
+            if type(kept) is type(self):
+                continue
+            live = await live_root.get_state(type(kept))
+            # A private copy of a state linked since it was fetched stays out:
+            # it must not overwrite the linked state the locked tree holds.
+            if kept._stands_for(live):
+                twins.append((kept, live))
         return twins
+
+    def _stands_for(self, live: Self) -> bool:
+        """Whether this instance can take the place of its state's instance in a locked tree.
+
+        It takes the values of that instance, and its place until the state
+        is exited.
+
+        Args:
+            live: The instance of this state in the locked tree.
+
+        Returns:
+            True: any instance of a state can stand for another.
+        """
+        return True
 
     async def __aexit__(self, *exc_info: Any) -> None:
         """Release the lock taken by entering the state, emitting the changes made.

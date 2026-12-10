@@ -906,7 +906,7 @@ class Workflow:
             The attempts recorded for this run, or nothing when no history table
             is mapped.
         """
-        from sqlalchemy import desc, select
+        from sqlalchemy import desc
 
         from reflex_workflow.engine import rows
         from reflex_workflow.engine.runtime import current
@@ -914,17 +914,16 @@ class Workflow:
         if ATTEMPTS is None:
             return []
         cls = type(self)
-        stmt = (
-            select(ATTEMPTS)
-            .where(
-                ATTEMPTS.workflow == cls.__tablename__,
-                ATTEMPTS.run == rows.json_pk(rows.pk_of(self)),
+        async with current().store.reading() as tx:
+            return await tx.load(
+                ATTEMPTS,
+                (
+                    ATTEMPTS.workflow == cls.__tablename__,
+                    ATTEMPTS.run == rows.json_pk(rows.pk_of(self)),
+                ),
+                order_by=(desc(ATTEMPTS.id),),
+                limit=limit,
             )
-            .order_by(desc(ATTEMPTS.id))
-            .limit(limit)
-        )
-        async with current().session_factory() as session:
-            return list((await session.execute(stmt)).scalars().all())
 
     def children(self, cls: type[C]) -> RunHandle[C]:
         """Address the runs of one class that this run fanned out to.

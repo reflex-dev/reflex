@@ -657,3 +657,292 @@ def test_a_payload_error_location_never_quotes_a_dict_key():
     )
     assert triggers._location(Order, ("customerId",)) == "customerId"
     assert triggers._location(Order, ("note", "sku")) == "note.sku"
+
+
+# The platform also signs with the app's ML-DSA-65 key. ML-DSA signatures are
+# randomized, so the public key derived from the seed is what is pinned, whole.
+MLDSA_SIGNING_KEY = "whsk_mldsa65_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+MLDSA_PUBLIC_KEY = (
+    "whpk_mldsa65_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"
+    "dmxhfefnEcZak6BshBLxGCgUeAvLoRE8="
+)
+OTHER_MLDSA_SIGNING_KEY = "whsk_mldsa65_ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8="
+
+
+def _mldsa_public_key(signing_key: str = MLDSA_SIGNING_KEY) -> str:
+    return triggers.public_key(signing_key)
+
+
+def _versions(headers: dict[str, str]) -> list[str]:
+    return [part.split(",", 1)[0] for part in headers["webhook-signature"].split(" ")]
+
+
+def test_an_mldsa_signing_key_has_its_pinned_public_key():
+    assert _mldsa_public_key() == MLDSA_PUBLIC_KEY
+    raw = base64.b64decode(MLDSA_PUBLIC_KEY.removeprefix("whpk_mldsa65_"))
+    assert len(raw) == 1952
+
+
+def test_a_delivery_signed_with_both_kinds_verifies_against_either_or_both():
+    headers = triggers.sign(
+        WIRE_BODY, [SIGNING_KEY, MLDSA_SIGNING_KEY], msg_id="dlv_1", timestamp=NOW
+    )
+    assert _versions(headers) == ["v1a", "v1m65"]
+    # The Ed25519 signature is the one an SDK that reads only v1a pins.
+    assert (
+        headers["webhook-signature"].split(" ")[0]
+        == (
+            triggers.sign(WIRE_BODY, SIGNING_KEY, msg_id="dlv_1", timestamp=NOW)[
+                "webhook-signature"
+            ]
+        )
+    )
+    for public_keys in (
+        PUBLIC_KEY,
+        _mldsa_public_key(),
+        [PUBLIC_KEY, _mldsa_public_key()],
+    ):
+        assert triggers.verify(
+            WIRE_BODY, headers, public_keys=public_keys, now=NOW
+        ) == ("dlv_1", NOW)
+
+
+def test_once_an_mldsa_key_is_held_an_ed25519_signature_alone_is_refused():
+    assert (
+        _refusal(WIRE_BODY, WIRE_HEADERS, public_keys=[PUBLIC_KEY, _mldsa_public_key()])
+        == "InvalidSignature: no ML-DSA-65 signature matches"
+    )
+
+
+def test_an_mldsa_signature_alone_does_not_answer_for_the_ed25519_key():
+    headers = triggers.sign(WIRE_BODY, MLDSA_SIGNING_KEY, msg_id="dlv_1", timestamp=NOW)
+    assert (
+        _refusal(WIRE_BODY, headers, public_keys=[PUBLIC_KEY, _mldsa_public_key()])
+        == "InvalidSignature: no signature matches"
+    )
+
+
+@pytest.mark.parametrize(
+    ("signing_keys", "body"),
+    [
+        ([SIGNING_KEY, OTHER_MLDSA_SIGNING_KEY], WIRE_BODY),
+        ([SIGNING_KEY, MLDSA_SIGNING_KEY], WIRE_BODY + b" "),
+    ],
+    ids=["another-mldsa-key", "altered-body"],
+)
+def test_an_mldsa_signature_of_anything_else_is_refused(signing_keys, body):
+    headers = triggers.sign(WIRE_BODY, signing_keys, msg_id="dlv_1", timestamp=NOW)
+    if body != WIRE_BODY:
+        # Re-sign the Ed25519 half over the altered body, so only ML-DSA fails.
+        ed25519 = triggers.sign(body, SIGNING_KEY, msg_id="dlv_1", timestamp=NOW)
+        headers["webhook-signature"] = " ".join([
+            ed25519["webhook-signature"],
+            headers["webhook-signature"].split(" ")[1],
+        ])
+    assert (
+        _refusal(body, headers, public_keys=[PUBLIC_KEY, _mldsa_public_key()])
+        == "InvalidSignature: no ML-DSA-65 signature matches"
+    )
+
+
+def test_old_and_new_mldsa_keys_verify_while_one_rotates(monkeypatch):
+    headers = triggers.sign(
+        WIRE_BODY,
+        [SIGNING_KEY, OTHER_MLDSA_SIGNING_KEY, MLDSA_SIGNING_KEY],
+        msg_id="dlv_1",
+        timestamp=NOW,
+    )
+    assert _versions(headers) == ["v1a", "v1m65", "v1m65"]
+    monkeypatch.setenv(triggers.PUBLIC_KEY_ENV, PUBLIC_KEY)
+    for held in (_mldsa_public_key(), _mldsa_public_key(OTHER_MLDSA_SIGNING_KEY)):
+        monkeypatch.setenv(triggers.MLDSA_PUBLIC_KEY_ENV, held)
+        assert triggers.verify(WIRE_BODY, headers, now=NOW) == ("dlv_1", NOW)
+
+
+def test_the_mldsa_public_key_comes_from_its_own_variable(monkeypatch):
+    monkeypatch.setenv(triggers.PUBLIC_KEY_ENV, PUBLIC_KEY)
+    monkeypatch.setenv(triggers.MLDSA_PUBLIC_KEY_ENV, _mldsa_public_key())
+    assert (
+        _refusal(WIRE_BODY, WIRE_HEADERS)
+        == "InvalidSignature: no ML-DSA-65 signature matches"
+    )
+    headers = triggers.sign(
+        WIRE_BODY, [SIGNING_KEY, MLDSA_SIGNING_KEY], msg_id="dlv_1", timestamp=NOW
+    )
+    assert triggers.parse_delivery(WIRE_BODY, headers, now=NOW).id == "dlv_1"
+    # Without the variable, the Ed25519 signature is all that is asked, as before.
+    monkeypatch.delenv(triggers.MLDSA_PUBLIC_KEY_ENV)
+    assert triggers.verify(WIRE_BODY, WIRE_HEADERS, now=NOW) == ("dlv_7b1f0c1e", NOW)
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "whsk_mldsa65_",
+        "whsk_mldsa65_c2hvcnQ=",
+        "whsk_mldsa65_!!!!",
+        f"{MLDSA_SIGNING_KEY} whsk_mldsa65_!!!!",
+    ],
+)
+def test_an_mldsa_signing_key_that_is_not_a_key_signs_nothing(key):
+    with pytest.raises(ValueError) as raised:
+        triggers.sign(WIRE_BODY, key, msg_id="x")
+    assert str(raised.value) == "a trigger key is not a valid whsk_mldsa65_ key"
+
+
+@pytest.mark.parametrize("key", ["whpk_mldsa65_", "whpk_mldsa65_c2hvcnQ="])
+def test_an_mldsa_public_key_that_is_not_a_key_verifies_nothing(key):
+    assert (
+        _refusal(WIRE_BODY, WIRE_HEADERS, public_keys=[PUBLIC_KEY, key])
+        == "InvalidSignature: a trigger key is not a valid whpk_mldsa65_ key"
+    )
+
+
+def test_a_cryptography_without_mldsa_says_what_to_install(monkeypatch):
+    from cryptography.hazmat.primitives import asymmetric
+
+    monkeypatch.delattr(asymmetric, "mldsa", raising=False)
+    monkeypatch.setitem(
+        sys.modules, "cryptography.hazmat.primitives.asymmetric.mldsa", None
+    )
+    needs = (
+        "ML-DSA-65 trigger signatures need cryptography 48 or later: install"
+        " reflex-build-sdk[triggers]"
+    )
+    with pytest.raises(ImportError) as raised:
+        triggers.sign(WIRE_BODY, MLDSA_SIGNING_KEY, msg_id="x")
+    assert str(raised.value) == needs
+    with pytest.raises(ImportError) as raised:
+        triggers.verify(
+            WIRE_BODY,
+            WIRE_HEADERS,
+            public_keys=[
+                PUBLIC_KEY,
+                "whpk_mldsa65_" + base64.b64encode(bytes(1952)).decode(),
+            ],
+            now=NOW,
+        )
+    assert str(raised.value) == needs
+    # An Ed25519-only app does not need ML-DSA at all.
+    assert triggers.verify(
+        WIRE_BODY, WIRE_HEADERS, public_keys=PUBLIC_KEY, now=NOW
+    ) == ("dlv_7b1f0c1e", NOW)
+
+
+def test_an_app_holding_old_and_new_mldsa_keys_accepts_either_signature():
+    held = [
+        PUBLIC_KEY,
+        _mldsa_public_key(OTHER_MLDSA_SIGNING_KEY),
+        _mldsa_public_key(),
+    ]
+    for mldsa_signing_key in (OTHER_MLDSA_SIGNING_KEY, MLDSA_SIGNING_KEY):
+        headers = triggers.sign(
+            WIRE_BODY,
+            [SIGNING_KEY, mldsa_signing_key],
+            msg_id="dlv_1",
+            timestamp=NOW,
+        )
+        assert _versions(headers) == ["v1a", "v1m65"]
+        assert triggers.verify(WIRE_BODY, headers, public_keys=held, now=NOW) == (
+            "dlv_1",
+            NOW,
+        )
+
+
+def test_with_only_the_mldsa_variable_set_an_mldsa_signature_is_required(
+    monkeypatch,
+):
+    monkeypatch.delenv(triggers.PUBLIC_KEY_ENV, raising=False)
+    monkeypatch.setenv(triggers.MLDSA_PUBLIC_KEY_ENV, _mldsa_public_key())
+    assert (
+        _refusal(WIRE_BODY, WIRE_HEADERS)
+        == "InvalidSignature: no ML-DSA-65 signature matches"
+    )
+    headers = triggers.sign(WIRE_BODY, MLDSA_SIGNING_KEY, msg_id="dlv_1", timestamp=NOW)
+    assert triggers.verify(WIRE_BODY, headers, now=NOW) == ("dlv_1", NOW)
+
+
+def test_an_ed25519_key_in_the_mldsa_variable_is_refused(monkeypatch):
+    other_ed25519 = triggers.public_key(OLD_SIGNING_KEY)
+    monkeypatch.setenv(triggers.PUBLIC_KEY_ENV, PUBLIC_KEY)
+    monkeypatch.setenv(triggers.MLDSA_PUBLIC_KEY_ENV, other_ed25519)
+    # Read by its prefix, it would turn the ML-DSA-65 requirement into a
+    # second Ed25519 one, and a v1a-only delivery would be accepted.
+    assert _refusal(WIRE_BODY, WIRE_HEADERS) == (
+        "InvalidSignature: REFLEX_TRIGGER_MLDSA_PUBLIC_KEY holds a key that is"
+        " not a whpk_mldsa65_ key"
+    )
+
+
+def test_an_mldsa_key_in_the_ed25519_variable_is_refused(monkeypatch):
+    monkeypatch.setenv(triggers.PUBLIC_KEY_ENV, f"{PUBLIC_KEY} {_mldsa_public_key()}")
+    monkeypatch.delenv(triggers.MLDSA_PUBLIC_KEY_ENV, raising=False)
+    assert _refusal(WIRE_BODY, WIRE_HEADERS) == (
+        "InvalidSignature: REFLEX_TRIGGER_PUBLIC_KEY holds a whpk_mldsa65_ key,"
+        " which belongs in REFLEX_TRIGGER_MLDSA_PUBLIC_KEY"
+    )
+
+
+def test_a_cryptography_without_an_mldsa_backend_says_what_to_install(monkeypatch):
+    from cryptography.exceptions import UnsupportedAlgorithm
+
+    class _NoBackend:
+        @classmethod
+        def from_seed_bytes(cls, data: bytes):
+            msg = "ML-DSA-65 is not supported by this backend."
+            raise UnsupportedAlgorithm(msg)
+
+        from_public_bytes = from_seed_bytes
+
+    no_backend: Any = _NoBackend
+    monkeypatch.setattr(
+        triggers, "_mldsa", lambda: triggers._MLDSA(no_backend, no_backend)
+    )
+    needs = (
+        "ML-DSA-65 trigger signatures need cryptography 48 or later: install"
+        " reflex-build-sdk[triggers]"
+    )
+    with pytest.raises(ImportError) as raised:
+        triggers.sign(WIRE_BODY, MLDSA_SIGNING_KEY, msg_id="x")
+    assert str(raised.value) == needs
+    with pytest.raises(ImportError) as raised:
+        triggers.verify(
+            WIRE_BODY,
+            WIRE_HEADERS,
+            public_keys=[PUBLIC_KEY, MLDSA_PUBLIC_KEY],
+            now=NOW,
+        )
+    assert str(raised.value) == needs

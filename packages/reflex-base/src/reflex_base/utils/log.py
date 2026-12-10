@@ -32,7 +32,7 @@ import time
 from collections.abc import Generator
 from pathlib import Path
 from types import FrameType, ModuleType
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from rich.console import Console
 from rich.errors import MarkupError
@@ -44,7 +44,7 @@ from reflex_base.constants.base import Reflex
 from reflex_base.utils.decorator import once
 
 if TYPE_CHECKING:
-    from collections.abc import Hashable
+    from collections.abc import Hashable, Iterator
     from typing import TextIO
 
 # Level between INFO and WARNING for user-facing success messages.
@@ -68,6 +68,16 @@ PACKAGE_LOGGER_NAMES = (
     "reflex_workflow",
 )
 
+# The extra that names a record's event: the OTLP event_name of the record the
+# reflex-otel log bridge exports. Like any other extra, it is also a key of the
+# --json line and an attribute of the exported record.
+EVENT_NAME_EXTRA = "otel.event.name"
+
+# Loggers whose records the terminal sinks show only at --loglevel debug,
+# whatever their level: each writes one record per unit of work, for a log
+# pipeline (which sees it at its own level) more than for a terminal.
+_TERMINAL_DEBUG_LOGGERS = frozenset({"reflex_workflow.attempts"})
+
 # The single logger the reflex sinks attach to; parent of every package logger.
 _REFLEX_LOGGER = logging.getLogger("reflex")
 
@@ -75,6 +85,21 @@ _REFLEX_LOGGER = logging.getLogger("reflex")
 # under the reflex CLI. Read with os.environ so bootstrap stays import-light.
 _MANAGED_ENV_VAR = "REFLEX_MANAGED_LOGGING"
 _RICH_KWARGS_FIELD = "rich_kwargs"
+
+# Fields every stdlib record carries, plus the ones a Formatter adds.
+_STDLIB_FIELDS = frozenset(
+    vars(logging.LogRecord("", logging.NOTSET, "", 0, "", (), None))
+) | {"message", "asctime"}
+# Rendering hints for the terminal sinks, meaningless anywhere else.
+_RENDERING_FIELDS = frozenset({
+    "rich",
+    _RICH_KWARGS_FIELD,
+    "progress",
+    "end",
+    "dedupe",
+    "dedupe_key",
+})
+_NOT_EXTRAS = _STDLIB_FIELDS | _RENDERING_FIELDS
 
 # Consoles for pretty printing (shared with reflex_base.utils.console).
 _console = Console(highlight=False)
@@ -266,15 +291,43 @@ def _write_json(payload: dict, *, stderr: bool):
     stream.flush()
 
 
-class JsonHandler(logging.Handler):
-    """Emit one JSON object per record for machine consumption."""
+def record_extras(record: logging.LogRecord) -> Iterator[tuple[str, Any]]:
+    """Iterate over the extras a record carries for whoever reads it.
 
-    extra_fields = (
-        "feature_name",
-        "deprecation_version",
-        "removal_version",
-        "kind",
-    )
+    Args:
+        record: The log record.
+
+    Yields:
+        Each extra that is set, as a (name, value) pair, leaving out the fields
+        every record has and the terminal sinks' rendering hints.
+    """
+    for key, value in vars(record).items():
+        if key not in _NOT_EXTRAS and value is not None:
+            yield key, value
+
+
+def is_reflex_logger(name: str) -> bool:
+    """Check whether a logger is one of Reflex's own.
+
+    Args:
+        name: The logger's name.
+
+    Returns:
+        Whether it is ``reflex`` or below it, or below one of the package roots
+        reparented under it (:data:`PACKAGE_LOGGER_NAMES`).
+    """
+    root = name.partition(".")[0]
+    return root == "reflex" or root in PACKAGE_LOGGER_NAMES
+
+
+class JsonHandler(logging.Handler):
+    """Emit one JSON object per record for machine consumption.
+
+    A record of one of Reflex's own loggers (:func:`is_reflex_logger`) also
+    carries its extras (:func:`record_extras`) after the canonical keys, which
+    win over an extra of the same name. Records of other loggers routed here,
+    such as Granian's, keep the canonical keys only.
+    """
 
     def emit(self, record: logging.LogRecord):
         """Write a record as a JSON line to stdout or stderr.
@@ -299,10 +352,9 @@ class JsonHandler(logging.Handler):
                 or f"{record.pathname}:{record.lineno}",
                 "pid": record.process,
             }
-            for field in self.extra_fields:
-                value = getattr(record, field, None)
-                if value is not None:
-                    payload[field] = value
+            if is_reflex_logger(record.name):
+                for key, value in record_extras(record):
+                    payload.setdefault(key, value)
             if record.exc_info and record.exc_info[0] is not None:
                 payload["exception"] = _EXC_FORMATTER.formatException(
                     record.exc_info  # pyright: ignore[reportArgumentType]
@@ -446,14 +498,32 @@ def log_file_proxy() -> TextIO:
     return cast("TextIO", _LOG_FILE_PROXY)
 
 
+def _shown_on_terminal(record: logging.LogRecord) -> bool:
+    """Check whether the terminal sinks show a record at the CLI log level.
+
+    Args:
+        record: The log record, which already passed the handler's level.
+
+    Returns:
+        False for a record of a logger in ``_TERMINAL_DEBUG_LOGGERS`` unless the
+        CLI log level is DEBUG or below; True for any other record.
+    """
+    return (
+        record.name not in _TERMINAL_DEBUG_LOGGERS
+        or _log_level.to_logging_level() <= logging.DEBUG
+    )
+
+
 @once
 def _console_handler() -> RichConsoleHandler:
     """Create the rich console handler.
 
     Returns:
-        The handler, with the dedupe filter attached.
+        The handler, with the terminal and dedupe filters attached.
     """
     handler = RichConsoleHandler()
+    # Ahead of the dedupe filter, so a hidden record never marks its key seen.
+    handler.addFilter(_shown_on_terminal)
     handler.addFilter(_dedupe_filter())
     return handler
 
@@ -463,9 +533,10 @@ def _json_handler() -> JsonHandler:
     """Create the JSON-lines handler.
 
     Returns:
-        The handler, with the dedupe filter attached.
+        The handler, with the terminal and dedupe filters attached.
     """
     handler = JsonHandler()
+    handler.addFilter(_shown_on_terminal)
     handler.addFilter(_dedupe_filter())
     return handler
 
@@ -643,6 +714,11 @@ def configure():
     Propagation to the root logger is cut while the sinks are attached, so an
     application-side ``basicConfig`` cannot double-emit reflex records or
     break the ``--json`` only-JSON output contract.
+
+    The terminal sink filters at the CLI log level itself, and the logger
+    passes the lowest level any of its handlers sets, so a handler attached
+    with a lower level of its own (the OpenTelemetry log bridge) receives
+    records the terminal does not print.
     """
     global \
         _active_file_handler, \
@@ -657,7 +733,8 @@ def configure():
         if json_mode
         else (_console_handler(), _json_handler())
     )
-    sink.setLevel(_log_level.to_logging_level())
+    cli_level = _log_level.to_logging_level()
+    sink.setLevel(cli_level)
     full_logging = environment.REFLEX_ENABLE_FULL_LOGGING.get()
     file_handler = _active_file_handler
     if full_logging:
@@ -665,9 +742,6 @@ def configure():
     # addHandler/removeHandler are no-ops when the handler is already in the
     # desired state, so no membership checks are needed here.
     _REFLEX_LOGGER.propagate = False
-    _REFLEX_LOGGER.setLevel(
-        logging.DEBUG if full_logging else _log_level.to_logging_level()
-    )
     _REFLEX_LOGGER.removeHandler(other)
     _REFLEX_LOGGER.addHandler(sink)
     if file_handler is not None:
@@ -675,6 +749,12 @@ def configure():
             _REFLEX_LOGGER.addHandler(file_handler)
         else:
             _REFLEX_LOGGER.removeHandler(file_handler)
+    _REFLEX_LOGGER.setLevel(
+        min([
+            logging.DEBUG if full_logging else cli_level,
+            *(h.level for h in _REFLEX_LOGGER.handlers if h.level > logging.NOTSET),
+        ])
+    )
     _configured = True
     _configured_full_logging = full_logging
     _configured_json_mode = json_mode
