@@ -12,7 +12,6 @@ declare module "$/env.json" {
     PING: string;
     EVENT: string;
     UPLOAD: string;
-    AUTH_CODESPACE: string;
     HEALTH: string;
     TRANSPORT: "websocket" | "polling";
     TEST_MODE: boolean;
