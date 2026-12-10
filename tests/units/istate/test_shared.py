@@ -448,7 +448,9 @@ async def test_reap_unlinks_from_the_shared_state_of_the_link_token(
 ):
     """The reap unlinks a disconnected client from the shared state of its link token.
 
-    The hook's changes reach the clients still linked.
+    The hook's changes reach the clients still linked. An event of the client
+    after its reap, such as one of its background tasks, subscribes it again
+    and schedules another reap.
 
     Args:
         monkeypatch: Restore root metadata changed by defining a shared state.
@@ -494,6 +496,29 @@ async def test_reap_unlinks_from_the_shared_state_of_the_link_token(
     await asyncio.gather(*UPDATE_OTHER_CLIENT_TASKS)
 
     assert [call.kwargs["to"] for call in emit.await_args_list] == ["stays-sid"]
+    async with state_manager.modify_state(
+        PresenceRoom.shared_state_token("lobby")
+    ) as shared_root:
+        room = await shared_root.get_state(PresenceRoom)
+        assert room._linked_from == {"stays"}
+        assert room.present == 1
+
+    monkeypatch.setenv("REFLEX_SHARED_STATE_DISCONNECT_GRACE", "60")
+    sleep = asyncio.sleep
+
+    async def grace_passes(delay: float) -> None:
+        await sleep(0)
+
+    monkeypatch.setattr(asyncio, "sleep", grace_passes)
+    with app.set_contexts():
+        async with app.modify_state(
+            BaseStateToken(ident="gone", cls=PresenceRoom),
+            session_token=SessionToken.SYSTEM,
+        ) as root_state:
+            (await root_state.get_state(PresenceRoom)).present += 1
+    await DISCONNECT_REAP_TASKS["gone"]
+    await asyncio.gather(*UPDATE_OTHER_CLIENT_TASKS)
+
     async with state_manager.modify_state(
         PresenceRoom.shared_state_token("lobby")
     ) as shared_root:

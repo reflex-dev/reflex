@@ -173,7 +173,7 @@ This attribute is only set on the linked state instance returned by `_link_to`. 
 
 A set of client tokens that are currently linked to this shared state instance.
 
-This attribute is updated during `_link_to` and `_unlink` calls, and a client that stays disconnected for `REFLEX_SHARED_STATE_DISCONNECT_GRACE` seconds (default 30, `0` disables it) is removed from it. A client that reconnects later is added back with its next event. When `self.reset()` is called, the state expires on the backend, or a client's own state expired before the client disconnected, `_linked_from` may still contain client tokens that are no longer linked.
+This attribute is updated during `_link_to` and `_unlink` calls, and a client that stays disconnected for `REFLEX_SHARED_STATE_DISCONNECT_GRACE` seconds (default 30, `0` disables it) is removed from it. A client that reconnects later is added back with its next event. An event that adds a client back while it is still disconnected, such as one of its background tasks, gets it removed again after the grace. When `self.reset()` is called, the state expires on the backend, or a client's own state expired before the client disconnected, `_linked_from` may still contain client tokens that are no longer linked.
 
 To clean up data a shared state keeps per client, such as presence, override `_on_subscriber_disconnected`. It runs with the shared state locked, after the client was removed from `_linked_from`, and its changes reach the clients still linked:
 

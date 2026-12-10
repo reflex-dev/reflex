@@ -166,6 +166,26 @@ def schedule_disconnect_reap(app: "App", token: str) -> asyncio.Task | None:
     return task
 
 
+async def _reap_if_disconnected(token: str) -> None:
+    """Schedule a reap for a client that an event subscribed while it is disconnected.
+
+    An event still running after its client left, such as a background task,
+    adds the client back to the shared states its reap already left.
+
+    Args:
+        token: The client token the event added to a shared state's subscribers.
+    """
+    try:
+        app = RegistrationContext.get().app
+    except ReflexRuntimeError:
+        # Without a registered app no client is connected, so none is reaped.
+        return
+    if (event_namespace := app.event_namespace) is None:
+        return
+    if not await event_namespace._token_manager.is_token_connected(token):
+        schedule_disconnect_reap(app, token)
+
+
 async def _read_client_links(
     app: "App", root_cls: type[BaseState], token: str
 ) -> dict[str, str]:
@@ -303,12 +323,15 @@ class SharedStateBaseInternal(State):
 
     # Per-event bookkeeping: neither tracked nor persisted.
     __slots__ = (
+        "_client_subscribed",
         "_exit_stack",
         "_held_locks",
         "_held_locks_lock",
         "_previous_dirty_vars",
     )
     if TYPE_CHECKING:
+        # Whether the event added its client to a shared state's _linked_from.
+        _client_subscribed: bool
         _exit_stack: contextlib.AsyncExitStack | None
         _held_locks: dict[str, dict[type[BaseState], BaseState]] | None
         _held_locks_lock: asyncio.Lock
@@ -324,6 +347,7 @@ class SharedStateBaseInternal(State):
             parent_state: The parent state.
         """
         super()._init_bookkeeping(parent_state)
+        self._client_subscribed = False
         self._exit_stack = None
         self._held_locks = None
         self._held_locks_lock = asyncio.Lock()
@@ -524,6 +548,7 @@ class SharedStateBaseInternal(State):
             holder._held_locks[ident][type(self)] = linked_state
         if self.rx_router_session.client_token not in linked_state._linked_from:
             linked_state._linked_from.add(self.rx_router_session.client_token)
+            holder._client_subscribed = True
         if linked_state._linked_to != token:
             linked_state._linked_to = token
         await holder._exit_stack.enter_async_context(
@@ -578,6 +603,7 @@ class SharedStateBaseInternal(State):
         holder._held_locks = {}
         current_dirty_vars: dict[str, set[str]] = {}
         affected_tokens: set[str] = set()
+        client_subscribed = False
         try:
             # Entered before any lock is taken, so a failure (or a cancellation
             # while waiting on a later linked token's lock) releases the locks
@@ -609,6 +635,7 @@ class SharedStateBaseInternal(State):
                         linked_state.dirty_vars.update(dv)
                         linked_state._mark_dirty()
                 yield None
+                client_subscribed = holder._client_subscribed
                 # Collect dirty vars and other affected clients that need to be updated.
                 for linked_state in self._held_locks_linked_states():
                     if linked_state._previous_dirty_vars is not None:
@@ -645,6 +672,10 @@ class SharedStateBaseInternal(State):
             # held states belong to other clients' trees.
             holder._exit_stack = None
             holder._held_locks = None
+            holder._client_subscribed = False
+
+        if client_subscribed and previous_dirty_vars is None:
+            await _reap_if_disconnected(self.rx_router_session.client_token)
 
         # Only propagate dirty vars when we are not already propagating from
         # another state, and only when some other client is linked: every event
