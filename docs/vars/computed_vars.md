@@ -100,6 +100,31 @@ the default `cache=True`) that only depends on `counter_a`, so it only gets reco
 when `counter_a` changes. Similarly `last_counter_b_update` only depends on `counter_b`,
 and thus is updated only when `counter_b` changes.
 
+## Initial Values
+
+When the app is compiled, Reflex runs the getter of every computed var to get the
+value the page shows until it connects to the backend. If a getter cannot run then,
+for example because it queries a database or reads the logged-in user, pass
+`initial_value` and Reflex compiles that value instead.
+
+```python
+class ProfileState(rx.State):
+    @rx.var(initial_value="Loading...")
+    def display_name(self) -> str:
+        return load_user_from_db().name
+
+    @rx.var
+    def greeting(self) -> str:
+        return f"Hello, {self.display_name}"
+```
+
+A computed var that reads one with an initial value, like `greeting`, is compiled
+from that initial value: its compiled value is `"Hello, Loading..."`. This holds
+for async computed vars too, whether they read sync or async computed vars.
+Its getter must accept the initial value, so give the initial value the getter's
+type. With `initial_value=None`, a getter that calls `self.display_name.upper()`
+fails to compile. Once the page connects, every getter runs on the real values.
+
 ## Async Computed Vars
 
 Async computed vars allow you to use asynchronous operations in your computed vars.

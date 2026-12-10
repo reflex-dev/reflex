@@ -84,6 +84,17 @@ const sent = (socket) =>
 const navigate = () => {};
 const params = { current: {} };
 
+const appConfig = {
+  initialState: { reflex___state____state: {}, other: {} },
+  initialEvents: () => [],
+  onLoadInternalEvent: () => [],
+  on_load_internal_event: "on_load_internal",
+  state_name: "reflex___state____state",
+  exception_state_name: "reflex___state____frontend_event_exception_state",
+  stateSchema: "schema",
+  clientStorage: {},
+};
+
 let state;
 let registry;
 // Sockets connected without an event loop around them, which nothing unmounts.
@@ -99,16 +110,7 @@ beforeEach(async () => {
   // Let the import's speculative transport warmup see an app without state,
   // then give it one: an app with a single substate never connects.
   await Promise.resolve();
-  registry.registerApp({
-    initialState: { reflex___state____state: {}, other: {} },
-    initialEvents: () => [],
-    onLoadInternalEvent: () => [],
-    on_load_internal_event: "on_load_internal",
-    state_name: "reflex___state____state",
-    exception_state_name: "reflex___state____frontend_event_exception_state",
-    stateSchema: "schema",
-    clientStorage: {},
-  });
+  registry.registerApp(appConfig);
 });
 
 afterEach(() => {
@@ -309,4 +311,146 @@ test("a connection that cannot be attempted is a connection error, not a rejecti
   expect(io).not.toHaveBeenCalled();
   expect(loop.connectErrors().at(-1)).toBe(denied);
   await loop.unmount();
+});
+
+test("a page the browser denies storage and the Web Locks API still connects and exchanges its session", async () => {
+  // What Chromium does for a cross-site iframe with third-party cookies
+  // blocked: reading either storage property throws, and a lock request
+  // rejects before its callback runs.
+  const denied = ["localStorage", "sessionStorage"].map((name) =>
+    vi.spyOn(window, name, "get").mockImplementation(() => {
+      throw new DOMException(
+        "Access is denied for this document.",
+        "SecurityError",
+      );
+    }),
+  );
+  const request = vi.fn(() =>
+    Promise.reject(
+      new DOMException("The request was denied.", "SecurityError"),
+    ),
+  );
+  Object.defineProperty(navigator, "locks", {
+    configurable: true,
+    value: { request },
+  });
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(
+    async () =>
+      new Response(
+        JSON.stringify({
+          expires_in: 60,
+          refresh_in: 30,
+          client_token: "tab",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+  );
+  const rejections = [];
+  const record = (reason) => rejections.push(reason);
+  process.on("unhandledRejection", record);
+  let loop;
+  try {
+    loop = await mountEventLoop();
+    const { socket } = loop;
+    // Long enough for a retry at the first backoff, were the denied lock retried.
+    await act(() => new Promise((done) => setTimeout(done, 500)));
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+
+    socket.connected = true;
+    await act(async () => socket.trigger("connect"));
+    await act(async () => socket.trigger("session_token", "credential"));
+    await act(() => new Promise((done) => setTimeout(done, 0)));
+
+    for (const spy of denied) expect(spy).toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(state.getToken()).toBe("tab");
+    expect(rejections).toEqual([]);
+    expect(loop.connectErrors()).toEqual([]);
+  } finally {
+    await loop?.unmount();
+    process.off("unhandledRejection", record);
+    delete navigator.locks;
+  }
+});
+
+test("a failed session exchange is logged once per streak, not reported as a connection error", async () => {
+  // What a reverse proxy that does not forward /_reflex/session answers.
+  const failed = () => new Response("", { status: 405 });
+  // A success that keeps the tab's token, so the socket does not reconnect.
+  const succeeded = () =>
+    new Response(
+      JSON.stringify({ expires_in: 60, refresh_in: 30, client_token: "tab" }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  const fetch = vi
+    .spyOn(window, "fetch")
+    .mockImplementationOnce(async () => failed())
+    .mockImplementationOnce(async () => failed())
+    .mockImplementationOnce(async () => succeeded())
+    .mockImplementationOnce(async () => failed());
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  sessionStorage.setItem("token", "tab");
+  const loop = await mountEventLoop();
+  const { socket } = loop;
+  socket.connected = true;
+  await act(async () => socket.trigger("connect"));
+
+  // The socket works, so the exchange failure must not show as a lost
+  // connection. A failure that repeats is logged once, and a success ends
+  // the streak, so the next failure is logged again.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await act(async () => socket.trigger("session_token", "credential"));
+  }
+
+  // A production page leaves the backend settings to check out of its console.
+  const message = "Session request failed: 405.";
+  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(loop.connectErrors()).toEqual([]);
+  expect(logged.mock.calls).toEqual([[message], [message]]);
+  await loop.unmount();
+});
+
+test("every connect of a page load sends its page id, and a reload sends a new one", async () => {
+  const hydrate = { name: "reflex___state____state.hydrate_and_load" };
+  // The CONNECT auth packet socket.io sends for a newly connected socket.
+  const connectAuth = async () => {
+    registry.registerApp({
+      ...appConfig,
+      initialEvents: () => [{ ...hydrate }],
+    });
+    const socketRef = await connectSocket();
+    return new Promise((resolve) => socketRef.current.auth(resolve));
+  };
+  const first = await connectAuth();
+  const again = await connectAuth();
+  vi.resetModules();
+  state = await import("$/utils/state");
+  registry = await import("$/utils/context-registry");
+  const reloaded = await connectAuth();
+
+  expect(typeof first.page).toBe("string");
+  expect(again.page).toBe(first.page);
+  expect(reloaded.page).not.toBe(first.page);
+  // The tab keeps its client token across the reload.
+  expect(typeof first.token).toBe("string");
+  expect([again.token, reloaded.token]).toEqual([first.token, first.token]);
+  // The page id and token are random; the rest of the packet is not.
+  expect(
+    [first, again, reloaded].map((auth) => ({
+      ...auth,
+      page: "<page>",
+      token: "<token>",
+    })),
+  ).toEqual(
+    Array(3).fill({
+      event: {
+        ...hydrate,
+        router_data: { pathname: "/", asPath: "/" },
+      },
+      state_schema: "schema",
+      token: "<token>",
+      page: "<page>",
+    }),
+  );
 });

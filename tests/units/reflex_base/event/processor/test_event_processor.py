@@ -20,6 +20,7 @@ from pytest_mock import MockerFixture
 from reflex_base import constants, otel
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor import event_processor as processor_module
+from reflex_base.event.processor.browser_calls import ClientToken, RequestId
 from reflex_base.event.processor.event_processor import (
     EventProcessor,
     QueueShutDown,
@@ -28,9 +29,11 @@ from reflex_base.event.processor.event_processor import (
 from reflex_base.event.processor.future import EventFuture
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import SessionToken
+from reflex_base.utils.exceptions import BrowserDisconnectedError
 
 from reflex.event import Event, EventHandler, EventSpec
 from tests.units.conftest import active_tracer
+from tests.units.reflex_base.event.processor.test_browser_calls import grace_expired
 
 # Module-level log so event handlers can record what happened.
 _CALL_LOG: list[dict[str, Any]] = []
@@ -196,6 +199,19 @@ async def _gated_logging_handler(value: str = "default"):
     if gate is not None:
         await gate.wait()
     _CALL_LOG.append({"value": value})
+
+
+async def _gated_error_handler(value: str = "default"):
+    """Wait for the gate named ``value``, then raise.
+
+    Args:
+        value: The name of the gate to wait for.
+
+    Raises:
+        RuntimeError: Always, once the gate opens.
+    """
+    await _GATES[value].wait()
+    raise RuntimeError(value)
 
 
 async def _gated_delta_handler(value: str = "default"):
@@ -406,6 +422,7 @@ background_slow_logging_event = EventHandler(fn=_background_slow_logging_handler
 background_then_normal_event = EventHandler(fn=_background_then_normal_handler)
 error_then_logging_event = EventHandler(fn=_error_then_logging_handler)
 gated_logging_event = EventHandler(fn=_gated_logging_handler)
+gated_error_event = EventHandler(fn=_gated_error_handler)
 gated_delta_event = EventHandler(fn=_gated_delta_handler)
 cancellable_load_event = EventHandler(fn=_cancellable_load_handler)
 resurrecting_load_event = EventHandler(fn=_resurrecting_load_handler)
@@ -448,6 +465,7 @@ def _register_handlers(forked_registration_context: RegistrationContext):
         background_then_normal_event,
         error_then_logging_event,
         gated_logging_event,
+        gated_error_event,
         gated_delta_event,
         cancellable_load_event,
         resurrecting_load_event,
@@ -506,7 +524,7 @@ def _record_root_deltas(ep: EventProcessor) -> list[tuple[str, Mapping[str, Any]
 
     ep.configure()
     assert ep._root_context is not None
-    ep._root_context = dataclasses.replace(ep._root_context, emit_delta_impl=_emit)
+    ep._set_root_context(dataclasses.replace(ep._root_context, emit_delta_impl=_emit))
     return emitted
 
 
@@ -544,6 +562,51 @@ async def test_start_twice(processor: EventProcessor):
             await processor.start()
     finally:
         await processor.stop()
+
+
+async def test_start_attaches_the_root_context_as_system(processor: EventProcessor):
+    """start() attaches the copy of the root context that runs as SessionToken.SYSTEM.
+
+    configure() builds the copy, so every start attaches the same one, and a
+    root context set after configure() gets a copy of its own.
+
+    Args:
+        processor: The event processor fixture.
+    """
+
+    def fields_of(ctx: EventContext) -> dict[str, Any]:
+        """Collect the fields that a context is constructed with.
+
+        Args:
+            ctx: The event context.
+
+        Returns:
+            The value of each constructor field, by name.
+        """
+        return {f.name: getattr(ctx, f.name) for f in dataclasses.fields(ctx) if f.init}
+
+    processor.configure()
+    root = processor._root_context
+    system_root = processor._system_root_context
+    assert root is not None
+    assert system_root is not None
+    assert root.session_token is None
+    assert fields_of(system_root) == {
+        **fields_of(root),
+        "session_token": SessionToken.SYSTEM,
+    }
+    for _ in range(2):
+        async with processor:
+            assert EventContext.get() is system_root
+
+    other = dataclasses.replace(root, emit_delta_impl=None)
+    processor._set_root_context(other)
+    async with processor:
+        assert processor._root_context is other
+        assert fields_of(EventContext.get()) == {
+            **fields_of(other),
+            "session_token": SessionToken.SYSTEM,
+        }
 
 
 async def test_blocking_monitor_starts_only_in_development(
@@ -735,7 +798,7 @@ async def test_processor_reports_blocking_sync_handler(
             "Move blocking I/O to a thread pool or use a non-blocking async API.\n"
             "Stack when the threshold was reached (most recent call last):\n"
             f'  File "{processor_module.__file__}", line N, in _process_event_queue_entry\n'
-            "    return await self._execute_event(\n"
+            "    return await run(entry=entry, registered_handler=registered_handler)\n"
             f'  File "{processor_module.__file__}", line N, in _execute_event\n'
             "    result = registered_handler.handler.fn(**event.payload)\n"
             f'  File "{__file__}", line N, in _blocking_sync_handler\n'
@@ -804,7 +867,7 @@ async def test_processor_reports_blocking_after_handler_returns(
             "Move blocking I/O to a thread pool or use a non-blocking async API.\n"
             "Stack when the threshold was reached (most recent call last):\n"
             f'  File "{processor_module.__file__}", line N, in _process_event_queue_entry\n'
-            "    return await self._execute_event(\n"
+            "    return await run(entry=entry, registered_handler=registered_handler)\n"
             f'  File "{__file__}", line N, in _execute_event\n'
             "    _blocking_sync_handler()\n"
             f'  File "{__file__}", line N, in _blocking_sync_handler\n'
@@ -931,6 +994,65 @@ async def test_cancel_future_before_task_starts(
         future.cancel()
         await asyncio.sleep(0.05)
     assert ep._tasks == {}
+
+
+@pytest.mark.parametrize(
+    ("blocker", "release", "expected_log"),
+    [
+        (gated_logging_event, "open", [{"value": "blocker"}, {"value": "after"}]),
+        (gated_error_event, "open", [{"value": "after"}]),
+        (gated_logging_event, "cancel", [{"value": "after"}]),
+    ],
+    ids=["blocker_finishes", "blocker_raises", "blocker_cancelled"],
+)
+async def test_cancelled_sequential_backlog_does_not_stall_the_token(
+    token: str,
+    blocker: EventHandler,
+    release: str,
+    expected_log: list[dict[str, str]],
+):
+    """A long run of cancelled same-token events is skipped, and the token keeps going.
+
+    The skip runs in the finished task's done callback, so it must not recurse
+    per cancelled entry: a RecursionError there leaves the queue's head stuck
+    and every later event for the token waiting behind it forever. Each way the
+    blocking event can end goes through that callback.
+
+    Args:
+        token: The client token.
+        blocker: The handler of the event the backlog queues behind.
+        release: "open" to open the blocker's gate, "cancel" to cancel it.
+        expected_log: The handler calls the processor must have logged.
+    """
+    _GATES["blocker"] = asyncio.Event()
+    backlog = sys.getrecursionlimit() + 100
+    ep = EventProcessor(
+        backend_exception_handler=lambda ex: None, graceful_shutdown_timeout=2
+    )
+    ep.configure()
+    async with ep:
+        blocker_future = await ep.enqueue(
+            token, Event.from_event_type(blocker("blocker"))[0]
+        )
+        cancelled = [
+            await ep.enqueue(token, Event.from_event_type(logging_event(str(i)))[0])
+            for i in range(backlog)
+        ]
+        await ep.join(timeout=5)
+        for future in cancelled:
+            future.cancel()
+        if release == "open":
+            _GATES["blocker"].set()
+        else:
+            blocker_future.cancel()
+
+        after = await ep.enqueue(
+            token, Event.from_event_type(logging_event("after"))[0]
+        )
+        await asyncio.wait_for(after, timeout=5)
+
+    assert expected_log == _CALL_LOG
+    assert ep._token_queues == {}
 
 
 async def test_cancel_future_cancels_running_task(
@@ -2193,3 +2315,101 @@ async def test_bare_handler_returned_future_is_awaited(
     async with mock_event_processor as ep:
         event_future = await ep.enqueue(token, Event.from_event_type(future_event())[0])
         assert await event_future == 11
+
+
+class _FakeEventNamespace:
+    """Records the updates sent to the clients it reports as connected."""
+
+    def __init__(self, **pages: str):
+        """Connect the given tokens.
+
+        Args:
+            pages: The page load each connected client token connected from.
+        """
+        self.pages = pages
+        self.updates: list[tuple[str, Any]] = []
+        self.sent = asyncio.Event()
+
+    def _page_of(self, token: str) -> str | None:
+        """Get the page load of a connected client.
+
+        Args:
+            token: The client token.
+
+        Returns:
+            The page id, or None when the token is not connected.
+        """
+        return self.pages.get(token)
+
+    async def emit_update(self, update: Any, token: str) -> None:
+        """Record an update sent to a client.
+
+        Args:
+            update: The state update.
+            token: The client token.
+        """
+        self.updates.append((token, update))
+        self.sent.set()
+
+    async def next_rid(self) -> RequestId:
+        """Wait for the next update and return the request id of its event.
+
+        Returns:
+            The request id the event was sent with.
+        """
+        await self.sent.wait()
+        self.sent.clear()
+        return self.updates[-1][1].events[0].payload["rid"]
+
+
+async def test_call_frontend_sends_the_event_and_awaits_its_result(
+    processor: EventProcessor,
+):
+    """The configured call_frontend sends the event with a rid and resolves with the result.
+
+    A call to a tab that is not connected fails at once; a tab disconnecting
+    fails its calls after the processor's grace period; stopping the
+    processor cancels the calls still waiting.
+
+    Args:
+        processor: The event processor fixture.
+    """
+    event = Event(name="_call_script", payload={"javascript_code": "1"})
+    namespace = _FakeEventNamespace(tok="p1")
+    processor.browser_call_grace_period = 0.01
+    processor.configure(event_namespace=namespace)  # pyright: ignore[reportArgumentType]
+    assert processor._root_context is not None
+    call_frontend = processor._root_context.call_frontend_impl
+    assert call_frontend is not None
+
+    async with processor:
+        with pytest.raises(BrowserDisconnectedError) as exc_info:
+            await call_frontend(ClientToken("gone"), event, 1)
+        assert str(exc_info.value) == (
+            "`_call_script` cannot run in the browser tab: the tab is not "
+            "connected to this backend worker, because it was closed, is "
+            "reconnecting, or reconnected to another worker. Catch "
+            "BrowserDisconnectedError where the tab may be gone; with several "
+            "backend workers, route each tab to one worker (sticky sessions)."
+        )
+
+        token = ClientToken("tok")
+        answered = asyncio.create_task(call_frontend(token, event, 1))
+        rid = await namespace.next_rid()
+        assert [(token, update.events) for token, update in namespace.updates] == [
+            ("tok", [dataclasses.replace(event, payload={**event.payload, "rid": rid})])
+        ]
+        processor._browser_calls.resolve(rid, {"json": "[1]"})
+        assert await answered == [1]
+
+        abandoned = asyncio.create_task(call_frontend(token, event, 1))
+        await namespace.next_rid()
+        processor._on_disconnect("tok")
+        with pytest.raises(BrowserDisconnectedError) as exc_info:
+            await abandoned
+        assert str(exc_info.value) == grace_expired(0.01)
+
+        pending = asyncio.create_task(call_frontend(token, event, None))
+        await namespace.next_rid()
+    with pytest.raises(asyncio.CancelledError):
+        await pending
