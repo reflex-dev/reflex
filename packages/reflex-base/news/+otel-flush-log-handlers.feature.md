@@ -1,1 +1,0 @@
-An OpenTelemetry flush (`reflex_base.otel.flush`, which a compile worker runs before it exits) flushes the `reflex` logger's handlers as well as its spans, so reflex-otel's log bridge exports the records its batch still holds.
