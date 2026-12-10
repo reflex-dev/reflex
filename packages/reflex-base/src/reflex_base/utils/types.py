@@ -1188,8 +1188,29 @@ def get_attribute_access_type(
                     prop = descriptor.property
                     if isinstance(prop, Relationship):
                         type_ = prop.mapper.class_
-                        # TODO: check for nullable?
-                        return list[type_] if prop.uselist else type_ | None
+                        if prop.uselist:
+                            return list[type_]
+                        if declares_annotation(cls, name):
+                            try:
+                                hints = get_type_hints(cls)
+                            except Exception:
+                                hints = {}
+                            if name in hints:
+                                hint_type = hints[name]
+                                hint_origin = get_origin(hint_type)
+                                if isinstance(hint_origin, type) and issubclass(
+                                    hint_origin, Mapped
+                                ):
+                                    mapped_args = get_args(hint_type)
+                                    if mapped_args:
+                                        return mapped_args[0]
+                        if (
+                            prop.local_columns
+                            and prop.direction.name == "MANYTOONE"
+                            and all(not col.nullable for col in prop.local_columns)
+                        ):
+                            return type_
+                        return type_ | None
                 if isinstance(attr, AssociationProxyInstance):
                     return list[
                         get_attribute_access_type(

@@ -465,9 +465,36 @@ def test_get_attribute_access_type_sqlalchemy_synonyms() -> None:
     assert get_attribute_access_type(SynonymMember, "nick") is str
     assert get_attribute_access_type(SynonymMember, "remark") == str | None
     assert get_attribute_access_type(SynonymMember, "alias") is str
-    assert get_attribute_access_type(SynonymMember, "author") == SynonymWriter | None
+    assert get_attribute_access_type(SynonymMember, "author") is SynonymWriter
     assert get_attribute_access_type(SynonymMember, "status_size") is int
     assert get_attribute_access_type(SynonymMember, "shout") is str
+
+
+def test_get_attribute_access_type_sqlalchemy_relationship_nullability() -> None:
+    """Non-nullable scalar SQLAlchemy relationships are not typed as Optional."""
+
+    class RelBase(DeclarativeBase):
+        pass
+
+    class RelProfile(RelBase):
+        __tablename__ = "rel_nullability_profile"
+        id: Mapped[int] = mapped_column(primary_key=True)
+        name: Mapped[str]
+
+    class RelUser(RelBase):
+        __tablename__ = "rel_nullability_user"
+        id: Mapped[int] = mapped_column(primary_key=True)
+        profile_id: Mapped[int] = mapped_column(sqlalchemy.ForeignKey(RelProfile.id))
+        profile: Mapped[RelProfile] = relationship(foreign_keys=[profile_id])
+        backup_profile_id: Mapped[int | None] = mapped_column(
+            sqlalchemy.ForeignKey(RelProfile.id)
+        )
+        backup_profile: Mapped[RelProfile | None] = relationship(
+            foreign_keys=[backup_profile_id]
+        )
+
+    assert get_attribute_access_type(RelUser, "profile") is RelProfile
+    assert get_attribute_access_type(RelUser, "backup_profile") == RelProfile | None
 
 
 class UnresolvableRefClass:
