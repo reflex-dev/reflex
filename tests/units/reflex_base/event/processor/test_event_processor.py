@@ -9,7 +9,7 @@ import sys
 import threading
 import time
 import traceback
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Generator, Mapping
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -20,6 +20,7 @@ from pytest_mock import MockerFixture
 from reflex_base import constants, otel
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor import event_processor as processor_module
+from reflex_base.event.processor.browser_calls import ClientToken, RequestId
 from reflex_base.event.processor.event_processor import (
     EventProcessor,
     QueueShutDown,
@@ -27,9 +28,12 @@ from reflex_base.event.processor.event_processor import (
 )
 from reflex_base.event.processor.future import EventFuture
 from reflex_base.registry import RegistrationContext
+from reflex_base.session import SessionToken
+from reflex_base.utils.exceptions import BrowserDisconnectedError
 
 from reflex.event import Event, EventHandler, EventSpec
 from tests.units.conftest import active_tracer
+from tests.units.reflex_base.event.processor.test_browser_calls import grace_expired
 
 # Module-level log so event handlers can record what happened.
 _CALL_LOG: list[dict[str, Any]] = []
@@ -48,14 +52,22 @@ async def _slow_handler(delay: float = 0.5):
     await asyncio.sleep(delay)
 
 
+# Set once the blocking monitor warns. The blocking handlers hold the loop until
+# then, at most _MAX_BLOCK_SECONDS, so a slow runner cannot unblock it first.
+_BLOCKING_REPORTED = threading.Event()
+_MAX_BLOCK_SECONDS = 5
+
+
 def _blocking_sync_handler():
-    """Block the event loop briefly for the detector integration test."""
-    time.sleep(0.12)
+    """Block the event loop in sleeps until the detector reports it."""
+    deadline = time.monotonic() + _MAX_BLOCK_SECONDS
+    while not _BLOCKING_REPORTED.is_set() and time.monotonic() < deadline:
+        time.sleep(0.01)
 
 
 def _blocking_stdlib_handler():
-    """Block the event loop inside a stdlib call for the detector test."""
-    threading.Event().wait(0.12)
+    """Block the event loop inside a stdlib call until the detector reports it."""
+    _BLOCKING_REPORTED.wait(_MAX_BLOCK_SECONDS)
 
 
 async def _error_handler():  # noqa: RUF029
@@ -187,6 +199,19 @@ async def _gated_logging_handler(value: str = "default"):
     if gate is not None:
         await gate.wait()
     _CALL_LOG.append({"value": value})
+
+
+async def _gated_error_handler(value: str = "default"):
+    """Wait for the gate named ``value``, then raise.
+
+    Args:
+        value: The name of the gate to wait for.
+
+    Raises:
+        RuntimeError: Always, once the gate opens.
+    """
+    await _GATES[value].wait()
+    raise RuntimeError(value)
 
 
 async def _gated_delta_handler(value: str = "default"):
@@ -397,6 +422,7 @@ background_slow_logging_event = EventHandler(fn=_background_slow_logging_handler
 background_then_normal_event = EventHandler(fn=_background_then_normal_handler)
 error_then_logging_event = EventHandler(fn=_error_then_logging_handler)
 gated_logging_event = EventHandler(fn=_gated_logging_handler)
+gated_error_event = EventHandler(fn=_gated_error_handler)
 gated_delta_event = EventHandler(fn=_gated_delta_handler)
 cancellable_load_event = EventHandler(fn=_cancellable_load_handler)
 resurrecting_load_event = EventHandler(fn=_resurrecting_load_handler)
@@ -439,6 +465,7 @@ def _register_handlers(forked_registration_context: RegistrationContext):
         background_then_normal_event,
         error_then_logging_event,
         gated_logging_event,
+        gated_error_event,
         gated_delta_event,
         cancellable_load_event,
         resurrecting_load_event,
@@ -497,7 +524,7 @@ def _record_root_deltas(ep: EventProcessor) -> list[tuple[str, Mapping[str, Any]
 
     ep.configure()
     assert ep._root_context is not None
-    ep._root_context = dataclasses.replace(ep._root_context, emit_delta_impl=_emit)
+    ep._set_root_context(dataclasses.replace(ep._root_context, emit_delta_impl=_emit))
     return emitted
 
 
@@ -535,6 +562,51 @@ async def test_start_twice(processor: EventProcessor):
             await processor.start()
     finally:
         await processor.stop()
+
+
+async def test_start_attaches_the_root_context_as_system(processor: EventProcessor):
+    """start() attaches the copy of the root context that runs as SessionToken.SYSTEM.
+
+    configure() builds the copy, so every start attaches the same one, and a
+    root context set after configure() gets a copy of its own.
+
+    Args:
+        processor: The event processor fixture.
+    """
+
+    def fields_of(ctx: EventContext) -> dict[str, Any]:
+        """Collect the fields that a context is constructed with.
+
+        Args:
+            ctx: The event context.
+
+        Returns:
+            The value of each constructor field, by name.
+        """
+        return {f.name: getattr(ctx, f.name) for f in dataclasses.fields(ctx) if f.init}
+
+    processor.configure()
+    root = processor._root_context
+    system_root = processor._system_root_context
+    assert root is not None
+    assert system_root is not None
+    assert root.session_token is None
+    assert fields_of(system_root) == {
+        **fields_of(root),
+        "session_token": SessionToken.SYSTEM,
+    }
+    for _ in range(2):
+        async with processor:
+            assert EventContext.get() is system_root
+
+    other = dataclasses.replace(root, emit_delta_impl=None)
+    processor._set_root_context(other)
+    async with processor:
+        assert processor._root_context is other
+        assert fields_of(EventContext.get()) == {
+            **fields_of(other),
+            "session_token": SessionToken.SYSTEM,
+        }
 
 
 async def test_blocking_monitor_starts_only_in_development(
@@ -660,19 +732,52 @@ async def test_events_are_processed(
     assert _CALL_LOG == [{"value": "hello"}]
 
 
+@pytest.fixture
+def blocking_caplog(
+    caplog: pytest.LogCaptureFixture,
+) -> Generator[pytest.LogCaptureFixture, None, None]:
+    """Capture the blocking monitor's warnings and release the blocking handlers at the first.
+
+    Yields:
+        The log capture fixture.
+    """
+    caplog.set_level(logging.WARNING, logger="reflex_base.event.processor.blocking")
+
+    class _ReleaseOnWarning(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            """Release the blocking handlers.
+
+            Args:
+                record: The log record.
+            """
+            _BLOCKING_REPORTED.set()
+
+    _BLOCKING_REPORTED.clear()
+    handler = _ReleaseOnWarning(level=logging.WARNING)
+    blocking_logger = logging.getLogger("reflex_base.event.processor.blocking")
+    blocking_logger.addHandler(handler)
+    try:
+        yield caplog
+    finally:
+        blocking_logger.removeHandler(handler)
+
+
 async def test_processor_reports_blocking_sync_handler(
     mock_event_processor: EventProcessor,
     token: str,
     monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
+    blocking_caplog: pytest.LogCaptureFixture,
 ):
     """Report blocking handlers executed through the event queue."""
     monkeypatch.setenv("REFLEX_ENV_MODE", constants.Env.DEV.value)
     mock_event_processor.event_loop_blocking_threshold = 0.04
-    caplog.set_level(logging.WARNING, logger="reflex_base.event.processor.blocking")
 
     async with mock_event_processor as ep:
-        await ep.enqueue(token, Event.from_event_type(blocking_sync_event())[0])
+        await ep.enqueue(
+            token,
+            Event.from_event_type(blocking_sync_event())[0],
+            session_token=SessionToken.SYSTEM,
+        )
 
     # The probe that times the block lands up to a polling gap into it, so only
     # the report of a total is checked here; test_blocking checks its length
@@ -681,7 +786,7 @@ async def test_processor_reports_blocking_sync_handler(
         re.sub(
             r"(?<=line )\d+|(?<=\.py:)\d+|(?<=for )\d+\.\d+s", "N", record.getMessage()
         )
-        for record in caplog.records
+        for record in blocking_caplog.records
     ]
     subject = "Event handler _blocking_sync_handler"
     # The stack of the event task ends at the blocking line, without loop frames.
@@ -693,11 +798,11 @@ async def test_processor_reports_blocking_sync_handler(
             "Move blocking I/O to a thread pool or use a non-blocking async API.\n"
             "Stack when the threshold was reached (most recent call last):\n"
             f'  File "{processor_module.__file__}", line N, in _process_event_queue_entry\n'
-            "    return await self._execute_event(\n"
+            "    return await run(entry=entry, registered_handler=registered_handler)\n"
             f'  File "{processor_module.__file__}", line N, in _execute_event\n'
             "    result = registered_handler.handler.fn(**event.payload)\n"
             f'  File "{__file__}", line N, in _blocking_sync_handler\n'
-            "    time.sleep(0.12)"
+            "    time.sleep(0.01)"
         ),
         f"{subject} blocked the event loop for N in total.",
     ]
@@ -707,12 +812,11 @@ async def test_processor_reports_innermost_app_frame(
     mock_event_processor: EventProcessor,
     token: str,
     monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
+    blocking_caplog: pytest.LogCaptureFixture,
 ):
     """Name the app line that called the blocking library code."""
     monkeypatch.setenv("REFLEX_ENV_MODE", constants.Env.DEV.value)
     mock_event_processor.event_loop_blocking_threshold = 0.04
-    caplog.set_level(logging.WARNING, logger="reflex_base.event.processor.blocking")
 
     async with mock_event_processor as ep:
         await ep.enqueue(token, Event.from_event_type(blocking_stdlib_event())[0])
@@ -720,34 +824,57 @@ async def test_processor_reports_innermost_app_frame(
     path = Path(
         "tests", "units", "reflex_base", "event", "processor", "test_event_processor.py"
     )
-    assert f"is blocking the event loop at {path}:" in caplog.text
-    assert "in _blocking_stdlib_handler (threshold" in caplog.text
+    assert f"is blocking the event loop at {path}:" in blocking_caplog.text
+    assert "in _blocking_stdlib_handler (threshold" in blocking_caplog.text
 
 
 async def test_processor_reports_blocking_after_handler_returns(
     mock_event_processor: EventProcessor,
     token: str,
     monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
+    blocking_caplog: pytest.LogCaptureFixture,
 ):
     """Attribute blocking in post-handler processing (e.g. computed vars) to the event."""
     execute_event = EventProcessor._execute_event
 
     async def _execute_event(self: EventProcessor, **kwargs):
         await execute_event(self, **kwargs)
-        time.sleep(0.12)  # noqa: ASYNC251
+        _blocking_sync_handler()
 
     monkeypatch.setenv("REFLEX_ENV_MODE", constants.Env.DEV.value)
     monkeypatch.setattr(EventProcessor, "_execute_event", _execute_event)
     mock_event_processor.event_loop_blocking_threshold = 0.04
-    caplog.set_level(logging.WARNING, logger="reflex_base.event.processor.blocking")
 
     async with mock_event_processor as ep:
-        await ep.enqueue(token, Event.from_event_type(noop_event())[0])
+        await ep.enqueue(
+            token,
+            Event.from_event_type(noop_event())[0],
+            session_token=SessionToken.SYSTEM,
+        )
 
-    assert "_noop_handler" in caplog.text
-    assert "blocked the event loop" in caplog.text
-    assert "time.sleep(0.12)  # noqa: ASYNC251" in caplog.text
+    messages = [
+        re.sub(
+            r"(?<=line )\d+|(?<=\.py:)\d+|(?<=for )\d+\.\d+s", "N", record.getMessage()
+        )
+        for record in blocking_caplog.records
+    ]
+    subject = "Event handler _noop_handler"
+    assert messages == [
+        (
+            f"{subject} is blocking the event loop at "
+            f"{Path(__file__).relative_to(Path.cwd())}:N in _blocking_sync_handler "
+            "(threshold: 0.040s), including state updates such as computed vars. "
+            "Move blocking I/O to a thread pool or use a non-blocking async API.\n"
+            "Stack when the threshold was reached (most recent call last):\n"
+            f'  File "{processor_module.__file__}", line N, in _process_event_queue_entry\n'
+            "    return await run(entry=entry, registered_handler=registered_handler)\n"
+            f'  File "{__file__}", line N, in _execute_event\n'
+            "    _blocking_sync_handler()\n"
+            f'  File "{__file__}", line N, in _blocking_sync_handler\n'
+            "    time.sleep(0.01)"
+        ),
+        f"{subject} blocked the event loop for N in total.",
+    ]
 
 
 async def test_enqueue_returns_future(
@@ -867,6 +994,65 @@ async def test_cancel_future_before_task_starts(
         future.cancel()
         await asyncio.sleep(0.05)
     assert ep._tasks == {}
+
+
+@pytest.mark.parametrize(
+    ("blocker", "release", "expected_log"),
+    [
+        (gated_logging_event, "open", [{"value": "blocker"}, {"value": "after"}]),
+        (gated_error_event, "open", [{"value": "after"}]),
+        (gated_logging_event, "cancel", [{"value": "after"}]),
+    ],
+    ids=["blocker_finishes", "blocker_raises", "blocker_cancelled"],
+)
+async def test_cancelled_sequential_backlog_does_not_stall_the_token(
+    token: str,
+    blocker: EventHandler,
+    release: str,
+    expected_log: list[dict[str, str]],
+):
+    """A long run of cancelled same-token events is skipped, and the token keeps going.
+
+    The skip runs in the finished task's done callback, so it must not recurse
+    per cancelled entry: a RecursionError there leaves the queue's head stuck
+    and every later event for the token waiting behind it forever. Each way the
+    blocking event can end goes through that callback.
+
+    Args:
+        token: The client token.
+        blocker: The handler of the event the backlog queues behind.
+        release: "open" to open the blocker's gate, "cancel" to cancel it.
+        expected_log: The handler calls the processor must have logged.
+    """
+    _GATES["blocker"] = asyncio.Event()
+    backlog = sys.getrecursionlimit() + 100
+    ep = EventProcessor(
+        backend_exception_handler=lambda ex: None, graceful_shutdown_timeout=2
+    )
+    ep.configure()
+    async with ep:
+        blocker_future = await ep.enqueue(
+            token, Event.from_event_type(blocker("blocker"))[0]
+        )
+        cancelled = [
+            await ep.enqueue(token, Event.from_event_type(logging_event(str(i)))[0])
+            for i in range(backlog)
+        ]
+        await ep.join(timeout=5)
+        for future in cancelled:
+            future.cancel()
+        if release == "open":
+            _GATES["blocker"].set()
+        else:
+            blocker_future.cancel()
+
+        after = await ep.enqueue(
+            token, Event.from_event_type(logging_event("after"))[0]
+        )
+        await asyncio.wait_for(after, timeout=5)
+
+    assert expected_log == _CALL_LOG
+    assert ep._token_queues == {}
 
 
 async def test_cancel_future_cancels_running_task(
@@ -1072,6 +1258,26 @@ async def test_stream_delta_yields_single_delta(token: str):
         event = Event.from_event_type(delta_event())[0]
         collected = [d async for d in ep.enqueue_stream_delta(token, event)]
     assert collected == [{"state": {"x": 1}}]
+
+
+async def test_stream_delta_forks_ambient_transaction(mocker: MockerFixture):
+    """A buffered upload must not reuse the root transaction ID.
+
+    Args:
+        mocker: The mock fixture.
+    """
+    ep = EventProcessor(graceful_shutdown_timeout=2).configure()
+    enqueue = mocker.spy(EventProcessor, "enqueue")
+    async with ep:
+        parent = EventContext.get().fork(token="upload")
+        with parent:
+            event = Event.from_event_type(delta_event())[0]
+            assert [d async for d in ep.enqueue_stream_delta("upload", event)]
+        upload_context = enqueue.call_args.kwargs["ev_ctx"]
+        assert ep._root_context is not None
+        assert upload_context.txid != ep._root_context.txid
+        assert upload_context.txid != parent.txid
+        assert upload_context.parent_txid == parent.txid
 
 
 async def test_stream_delta_yields_multiple_deltas(token: str):
@@ -2109,3 +2315,101 @@ async def test_bare_handler_returned_future_is_awaited(
     async with mock_event_processor as ep:
         event_future = await ep.enqueue(token, Event.from_event_type(future_event())[0])
         assert await event_future == 11
+
+
+class _FakeEventNamespace:
+    """Records the updates sent to the clients it reports as connected."""
+
+    def __init__(self, **pages: str):
+        """Connect the given tokens.
+
+        Args:
+            pages: The page load each connected client token connected from.
+        """
+        self.pages = pages
+        self.updates: list[tuple[str, Any]] = []
+        self.sent = asyncio.Event()
+
+    def _page_of(self, token: str) -> str | None:
+        """Get the page load of a connected client.
+
+        Args:
+            token: The client token.
+
+        Returns:
+            The page id, or None when the token is not connected.
+        """
+        return self.pages.get(token)
+
+    async def emit_update(self, update: Any, token: str) -> None:
+        """Record an update sent to a client.
+
+        Args:
+            update: The state update.
+            token: The client token.
+        """
+        self.updates.append((token, update))
+        self.sent.set()
+
+    async def next_rid(self) -> RequestId:
+        """Wait for the next update and return the request id of its event.
+
+        Returns:
+            The request id the event was sent with.
+        """
+        await self.sent.wait()
+        self.sent.clear()
+        return self.updates[-1][1].events[0].payload["rid"]
+
+
+async def test_call_frontend_sends_the_event_and_awaits_its_result(
+    processor: EventProcessor,
+):
+    """The configured call_frontend sends the event with a rid and resolves with the result.
+
+    A call to a tab that is not connected fails at once; a tab disconnecting
+    fails its calls after the processor's grace period; stopping the
+    processor cancels the calls still waiting.
+
+    Args:
+        processor: The event processor fixture.
+    """
+    event = Event(name="_call_script", payload={"javascript_code": "1"})
+    namespace = _FakeEventNamespace(tok="p1")
+    processor.browser_call_grace_period = 0.01
+    processor.configure(event_namespace=namespace)  # pyright: ignore[reportArgumentType]
+    assert processor._root_context is not None
+    call_frontend = processor._root_context.call_frontend_impl
+    assert call_frontend is not None
+
+    async with processor:
+        with pytest.raises(BrowserDisconnectedError) as exc_info:
+            await call_frontend(ClientToken("gone"), event, 1)
+        assert str(exc_info.value) == (
+            "`_call_script` cannot run in the browser tab: the tab is not "
+            "connected to this backend worker, because it was closed, is "
+            "reconnecting, or reconnected to another worker. Catch "
+            "BrowserDisconnectedError where the tab may be gone; with several "
+            "backend workers, route each tab to one worker (sticky sessions)."
+        )
+
+        token = ClientToken("tok")
+        answered = asyncio.create_task(call_frontend(token, event, 1))
+        rid = await namespace.next_rid()
+        assert [(token, update.events) for token, update in namespace.updates] == [
+            ("tok", [dataclasses.replace(event, payload={**event.payload, "rid": rid})])
+        ]
+        processor._browser_calls.resolve(rid, {"json": "[1]"})
+        assert await answered == [1]
+
+        abandoned = asyncio.create_task(call_frontend(token, event, 1))
+        await namespace.next_rid()
+        processor._on_disconnect("tok")
+        with pytest.raises(BrowserDisconnectedError) as exc_info:
+            await abandoned
+        assert str(exc_info.value) == grace_expired(0.01)
+
+        pending = asyncio.create_task(call_frontend(token, event, None))
+        await namespace.next_rid()
+    with pytest.raises(asyncio.CancelledError):
+        await pending
