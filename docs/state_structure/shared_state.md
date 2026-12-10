@@ -173,7 +173,19 @@ This attribute is only set on the linked state instance returned by `_link_to`. 
 
 A set of client tokens that are currently linked to this shared state instance.
 
-This attribute is only updated during `_link_to` and `_unlink` calls. In situations where unlinking occurs otherwise, such as client disconnects, `self.reset()` is called, or state expires on the backend, `_linked_from` may contain stale client tokens that are no longer linked. These can be cleaned periodically by checking if the tokens still exist in `app.event_namespace.token_to_sid`.
+This attribute is updated during `_link_to` and `_unlink` calls, and a client that stays disconnected for `REFLEX_SHARED_STATE_DISCONNECT_GRACE` seconds (default 30, `0` disables it) is removed from it. A client that reconnects later is added back with its next event. When `self.reset()` is called or the state expires on the backend, `_linked_from` may still contain client tokens that are no longer linked.
+
+To clean up data a shared state keeps per client, such as presence, override `_on_subscriber_disconnected`. It runs with the shared state locked, after the client was removed from `_linked_from`, and its changes reach the clients still linked:
+
+```python
+class Lobby(rx.SharedState):
+    _present: dict[str, str] = {}
+    names: list[str] = []
+
+    async def _on_subscriber_disconnected(self, client_token: str) -> None:
+        self._present.pop(client_token, None)
+        self.names = sorted(self._present.values())
+```
 
 ## Guidelines and Best Practices
 
