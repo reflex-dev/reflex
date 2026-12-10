@@ -1,0 +1,349 @@
+---
+tags: AI Builder
+description: Build workflows that run in the background, start them from webhooks and schedules, test them in the preview, and fix events that fail.
+---
+
+# Workflows and Triggers
+
+A **workflow** is a series of steps your app runs in the background. A **trigger** starts it. A trigger is either a URL that another service posts events to, or a schedule that Reflex Build fires for you.
+
+Use them for work that should happen without anyone at a keyboard. For example: when Stripe reports a paid invoice, email a receipt and update the customer's record. Or: every weekday at 9:00 AM, post a summary to Slack.
+
+Workflows are built on the open source [reflex-workflow](/docs/workflows/overview/) library. You don't need to know it to use this feature. Read it when you want to change the code the agent writes.
+
+```md alert info
+# Workflows may not be enabled for your organization yet
+If you don't see **Workflows** in the project sidebar, [contact Reflex](https://reflex.dev/pricing/) to have them turned on.
+```
+
+## How the pieces fit
+
+- A **workflow** is code in one of your apps. It has steps, and each step's result is saved, so a run picks up where it left off after a restart or a failure.
+- An **entry point** is the door into a workflow. It reads an incoming event and starts a run. A workflow needs at least one entry point before a trigger can start it.
+- A **trigger** belongs to the project, not to one app. One trigger can start several workflows, in different apps.
+- An **event** is one request a trigger receives, or one time a schedule fires. Each event is delivered to every workflow attached to the trigger.
+- A **link** is what attaching a workflow to a trigger creates. Each link has its own switch and its own filter.
+- A **run** is one execution of a workflow, started by one event.
+- A **run key** identifies one event at one entry point. The app stores it with the run, so the same event never starts a second run.
+
+```md alert warning
+# A step can run more than once
+A step that is interrupted before its result is saved runs again from the beginning, so it can repeat an outside action such as sending an email. See [Make steps safe to repeat](/docs/workflows/steps/#make-steps-safe-to-repeat).
+```
+
+## Create a workflow
+
+### Ask the agent
+
+Describe the workflow in the builder chat. Say what starts it, what it should do, and what should happen when something fails:
+
+```text
+When Stripe sends an invoice.paid event, look up the customer by email,
+mark their account as paid, and send them a receipt with Resend.
+If the customer doesn't exist, don't retry.
+```
+
+The agent writes the workflow, its steps, and an entry point for the event. After it writes an entry point, a card titled **Start this workflow from a trigger** appears under its reply. Use it to attach one of the project's triggers, or create a new one in place. If you create a trigger there and Reflex Build makes its signing secret, the card shows it. For senders that issue their own secret, such as Stripe and Slack, paste the sender's secret into the trigger instead. See [Secrets](#secrets).
+
+### Use the Create workflow button
+
+Open **Workflows** in the project sidebar and click **Create workflow**. Pick the app to add it to, or choose **In a new app**. The builder opens a new thread with the request started for you. Finish the sentence with what the workflow should do, and send it.
+
+You need permission to start threads in the project, and to edit the app you add the workflow to. To use **In a new app**, you also need permission to create apps. See [Roles and permissions](/docs/ai/organization/roles-and-permissions/).
+
+## The Workflows page
+
+**Workflows** lists every workflow your project's apps define, grouped by app. Each row shows the workflow's status and when it last ran:
+
+| Status | Meaning |
+| --- | --- |
+| **Ready** | Nothing has gone wrong, and it hasn't run yet. |
+| **Healthy** | It has run, and no recent event failed. |
+| **Failed** | One or more events were rejected or failed. Hover for the newest reason, and click to see the events. |
+| **Delayed** | One or more events are still waiting or retrying. |
+| **Paused** | Every trigger attached to it is paused, or its link to that trigger is turned off. |
+| **Not published** | The app has no deployment. Deploy the app to start taking events. |
+
+Open a workflow to see its tabs:
+
+- **Preview** shows the workflow's steps as a canvas of blocks, one per step.
+- **Runs** lists the events its triggers delivered, and the runs they started.
+- **Triggers** lists the triggers that start it. Add or remove them here.
+- **Publishing** shows where the app is deployed.
+- **Settings** shows who made it and lets you rename or delete it.
+
+Renaming or deleting a workflow changes its code, so it opens the builder to make the change. Deleting a workflow stops its triggers from reaching it. Its past runs are kept.
+
+In the builder, a workflow also opens as its own tab next to the app preview, with the same canvas, **Runs**, and **Triggers**.
+
+## Triggers
+
+Triggers live under **Data & integrations**, in **Triggers**. You can also create one from a workflow's **Triggers** tab, or from the agent's card.
+
+Click **New trigger** and pick how events arrive.
+
+### Webhook triggers
+
+A webhook trigger gives you a URL. Paste it into the service that sends events. Pick the sender so Reflex Build checks each request the way that service signs it:
+
+- **Stripe**, **GitHub**, **Slack**, **Shopify**, **Twilio**, **Zoom**, **X**, and **Microsoft Graph**
+- **Standard Webhooks**, for any service that follows the [Standard Webhooks](https://www.standardwebhooks.com/) spec
+- **Bearer token**, where the sender puts a token in the `Authorization` header
+- **Custom HMAC**, where you set the signature header, algorithm, encoding, and what is signed
+- **Basic auth**
+
+Requests that fail the check are refused and start nothing.
+
+#### Secrets
+
+For most senders, Reflex Build makes a signing secret for the trigger.
+
+```md alert warning
+# The signing secret is shown once
+Copy it into the sender right after you create the trigger. If you lose it, use **Rotate secret** to make a new one.
+```
+
+**Rotate secret** is in the trigger's **Settings**. After you rotate, the old secret keeps working for 24 hours, so you have time to update the sender.
+
+Some senders issue their own secret, such as Stripe and Slack. For those, paste the sender's secret into the trigger. Until you do, every request is refused, and the trigger shows **Paste the sender's secret**. When the sender changes its secret, paste the new one. The previous one keeps working for 24 hours.
+
+#### URLs and environments
+
+Each trigger has a URL for production and a separate **Preview endpoint**:
+
+- Events sent to the **production** URL go to your deployed app.
+- Events sent to the **preview** URL go to the builder preview. That is the sandbox of the app's most recently active thread. Point a test sender here to try a workflow before you deploy it.
+- If your app has other deployment environments (stages), each gets a URL of its own.
+
+The preview uses the trigger's secret unless you give it its own with **Give the preview its own secret**. If you replace the preview's own secret, the old one stops working at once. It has no 24-hour grace.
+
+If you send Twilio events, paste the URL exactly as the trigger shows it. Twilio signs the URL itself.
+
+### Schedule triggers
+
+A schedule trigger has no URL and no secret. Reflex Build fires it on a timetable you set:
+
+- Repeat **Every few minutes**, **Every hour**, **Every day**, **Every weekday**, **Every week**, or **Every month**, at the time you pick.
+- Or enter a **Cron expression**. `0 9 * * 1-5` runs on weekdays at 9:00 AM.
+- Pick the **timezone** the time is read in. It defaults to **UTC**.
+
+By default a schedule fires at most once every 15 minutes, so **Every few minutes** needs an interval of 15 or more. Organization admins can lower this limit in the organization's **Policies**, under **Schedule triggers**. Each time a schedule fires it wakes the app and its database, which are billed while they run.
+
+Use **Run now** to fire one occurrence right away. It doesn't change the next scheduled time.
+
+If the platform was down when occurrences were due, they fire once when it comes back, not once each. While a schedule is paused, nothing fires. Occurrences missed while paused are skipped.
+
+### Attach a workflow to a trigger
+
+A trigger only starts workflows you attach to it. Attach them from either side:
+
+- On a workflow's **Triggers** tab, click **Add trigger**. Pick triggers the project already has, or create a new one. If the workflow has several entry points, pick which one the trigger starts.
+- On a trigger's **Workflows** tab, click **Attach workflow**.
+
+Each link has a switch. Turn it off to keep the link without starting the workflow.
+
+You can also choose **Which events start it**. Pick event types, such as `invoice.paid`. A type also takes the types under it, so `issues` takes `issues.opened`.
+
+You can add up to five conditions on the payload. All conditions must hold. Each condition names a field by its JSON pointer path, which starts with `/` and separates each level with another `/`. For example, `/data/object/customer_email` is the customer's email in a Stripe event, and `/repository/full_name` is the repository in a GitHub event. Each condition uses one operator:
+
+| Operator | Holds when the field |
+| --- | --- |
+| `eq` | equals the value |
+| `neq` | doesn't equal the value, or is missing |
+| `in` | equals one of a list of values |
+| `prefix` | is text that starts with the value |
+| `exists` | is present |
+
+An event the filter turns away is recorded as **Filtered** and never wakes the app.
+
+After you change a filter, use **Rerun filtered** to check the last 24 hours of filtered events against the new filter.
+
+### Pause or delete a trigger
+
+In the trigger's **Settings**:
+
+- **Pause trigger** refuses events until you resume it, and keeps the URL. Senders get a `410` response. A paused schedule does not fire.
+- **Delete trigger** removes it for good. Senders get a `404` response, and the workflows it started stop starting.
+
+### Who can see event payloads
+
+By default, only project admins can read an event's payload and headers. Everyone else sees when it arrived and what it started. An admin can let every viewer read payloads with the **Event payloads** switch on the Triggers page. Every payload read is recorded in the project's audit log.
+
+## Test a workflow
+
+You can test a workflow in the builder before you deploy it. Open the workflow's tab and click **Test run**:
+
+1. Pick a trigger that is attached to the workflow.
+2. Pick an entry point, if the trigger is attached to more than one.
+3. Pick an event. **Sample event** is filled in from the fields the entry point's event declares. You can also pick an event the trigger already received, to send it again.
+4. Click **Send test event**.
+
+The event goes to the preview, and the canvas follows the run. Each block shows where its step stands: waiting, running, retrying, done, or failed. A card under the canvas says what the run is doing, and why it stopped if it did.
+
+A test run needs a trigger. If the workflow has none, attach one first. A schedule trigger is tested with **Run now** on the trigger instead. A paused trigger, or a link that is turned off, can't take a test event.
+
+You can also send an event from the trigger's page. Use **Send test event** on a webhook trigger, or **Run now** on a schedule. To send a received event to the preview again, open its actions and pick **Try in preview**.
+
+## Runs and events
+
+### A workflow's runs
+
+A workflow's **Runs** tab has one row per event a trigger delivered to it. Open a row to see:
+
+- When the event was received, which entry point took it, and what happened.
+- The app's answer, the sender's event ID, and the run key.
+- The payload and headers, if you are allowed to see them.
+
+In the builder, the runs panel under the canvas shows each run's state, its current step, when it next wakes, and what it is waiting for. Open a run to see **Step timing**: when each step ran, and for how long. Step timing needs an attempt history table in the app. It records each step attempt whose result was saved; an attempt whose result was discarded, for example because its worker stopped first, leaves no row. To add one, ask the agent:
+
+```text
+Add an attempt history table to the app so each saved workflow step attempt is recorded.
+```
+
+### A trigger's events
+
+A trigger's **Events** tab lists every event it received in the last 30 days. Events are deleted after 30 days. Each event shows an outcome for each workflow it reached:
+
+| Outcome | Meaning |
+| --- | --- |
+| **Started** | The app accepted the event and started a run. |
+| **Duplicate** | The app had already started a run for this event. Nothing new ran. This is normal when an event is sent twice. |
+| **Skipped** | The event wasn't delivered. Either the app chose not to start a run for it, or there was nowhere to send it, such as no running preview. The reason says which. |
+| **Filtered** | The link's filter turned the event away. The app was not woken. |
+| **Invalid** | The app rejected the event, or the request to it was refused. This is final and is not retried. The reason says why. |
+| **Pending** | The event is on its way, or waiting for the app to start. |
+| **Retrying** | Delivery failed for now, and will be tried again. |
+| **Failed** | Delivery kept failing until Reflex Build gave up. |
+| **Not routed** | No workflow was attached to the trigger when the event arrived. |
+
+The trigger list also shows each trigger's health, such as **Receiving**, **Waiting for events**, **No workflows attached**, or **2 need attention**.
+
+### Retries
+
+The app answers each event with one of five answers, and each answer becomes the outcome you see: `STARTED` shows as **Started**, `DUPLICATE` as **Duplicate**, `SKIPPED` as **Skipped**, `INVALID` as **Invalid**, and `ERROR` as **Retrying**, then **Failed** after 24 hours.
+
+Reflex Build retries a delivery, with growing gaps between tries, when:
+
+- The app answers `ERROR`.
+- The app returns a `5xx` or `429` response.
+- The request times out, or the app can't be reached.
+
+It keeps trying for 24 hours from when the event arrived. Then the event is **Failed**.
+
+`STARTED`, `DUPLICATE`, `SKIPPED`, and `INVALID` answers are final. They are never retried on their own.
+
+A sleeping app is woken by the event. An app that someone paused or stopped is different: its status on the app's page reads **Paused** or **Stopped**, and an event does not start it. Its events wait for the app to be started again, for up to 15 minutes, and then fail. This 15-minute wait is separate from the 24-hour retry window.
+
+### Send an event again
+
+To deliver an event again, open it and click **Deliver this event to this workflow again**. You can resend events that ended **Failed**, **Invalid**, **Skipped**, or **Filtered**. An event that is still in progress can't be resent until it settles.
+
+A resent event uses the same run key. If the app already started a run for it, the answer is **Duplicate**.
+
+### Sending limits
+
+Each trigger takes up to 1,200 requests per minute, across all its URLs. Past that, senders get a `429` response. Test events, schedule occurrences, and **Run now** don't count toward the limit.
+
+## Troubleshooting
+
+### The workflow isn't in the trigger's list
+
+The trigger's **Attach workflow** list, and the agent's card, only show workflows that have an **entry point**. A workflow with no entry point can only be started by its app's own code. Its **Triggers** tab says so.
+
+Ask the agent to add one:
+
+```text
+Add a trigger entry point to the OrderSync workflow that starts it from a
+Shopify orders/create event.
+```
+
+Also check the workflow isn't already attached. Workflows that are already attached are not listed.
+
+### The workflow doesn't appear on the Workflows page
+
+The page reads workflows from your apps' code. It updates when the agent finishes, when you save a file in the editor, and when you pull or switch a branch. If you just added a workflow by hand, save the file and reopen the page.
+
+### Every request is refused
+
+- If the trigger shows **Paste the sender's secret**, the sender issues its own secret. Paste it into the trigger's **Settings**.
+- Check that the sender uses the secret from the right trigger. If you rotated it more than 24 hours ago, the old secret no longer works.
+- Check that the sender is pointed at the right URL. Production and preview URLs are different, and the preview may have its own secret.
+- For Twilio, paste the URL exactly as the trigger shows it.
+- A request that fails the secret or signature check gets `401`. Check the secret and the sender you picked for the trigger.
+- A paused trigger answers `410`. Resume it in the trigger's **Settings**.
+- A deleted trigger answers `404`. Create a new trigger and paste its URL into the sender.
+- More than 1,200 requests in a minute get `429`. See [Sending limits](#sending-limits).
+- A payload over 1 MB gets `413`. Have the sender send less, or send only an ID and have the workflow fetch the rest.
+
+### Events show Invalid
+
+Open the event and read the reason. Common ones:
+
+- **the app answered INVALID: …** The app rejected the event. The reason names the fields that failed and how, for example `email: missing; age: int_parsing`. Field values are never shown. The payload doesn't match the event model the entry point expects. Compare the payload to the model, then fix the sender or ask the agent to change the model. Only people who can read payloads see the full reason.
+- **the app declares no entry point named '…'** The entry point was renamed or removed after the trigger was attached. Attach the trigger to the new entry point, or restore the old name.
+- **the production deployment no longer declares the entry point '…': attach one it declares, or deploy code that declares it** The deployed app dropped the entry point. Deploy a version that has it, or attach the trigger to an entry point the app declares. For a stage, the message names the stage instead of `production`.
+- **the app refused the signature: its REFLEX_TRIGGER_PUBLIC_KEY does not match (redeploy, or restart the preview)** The app's trigger key doesn't match. Redeploy the app, or restart the preview.
+- **the app has no /_triggers route (or the preview does not route it to the backend)** The app doesn't receive trigger events. Ask the agent to add an entry point, which sets up what receives them, and redeploy.
+
+After you fix the cause, resend the event.
+
+### Events keep retrying, then fail
+
+Reflex Build retries only answers that might succeed later. If your app answers `ERROR` for a problem that will never go away, such as a missing customer or a bad payload, every event retries for 24 hours and then fails.
+
+Have the app answer `INVALID` with a reason for permanent problems, and `ERROR` only for temporary ones, such as a downstream service being down. Tell the agent which failures should not be retried:
+
+```text
+If the customer in the event doesn't exist, reject the event as invalid
+instead of retrying.
+```
+
+Also check whether the app returns `5xx` errors or times out. These are retried too. The app's logs show why.
+
+### Events show Skipped or wait for the preview
+
+A preview event goes only to the sandbox of the app's most recently active thread. If that sandbox can't start, the event is **Skipped** with the reason. Open the app in the builder and try again.
+
+A production event for an app with no deployment falls back to the preview, if the trigger has no separate preview secret. Unlike a preview event, it does not start the sandbox: it is delivered only while the sandbox is already running, and is **Skipped** otherwise. Deploy the app to take production events. The Workflows page shows **Not published** until you do.
+
+### Events show Duplicate
+
+**Duplicate** means the app already started a run for this event. Senders often send the same event more than once. This is expected, and the run isn't repeated.
+
+If a test run says **No run started: the app answered Duplicate** but you see no run, the app stores the run key in a different form. The app must store the key it is sent, `{event.key}:{event.entry_point}`, exactly as it is. It must not hash or rebuild it. Ask the agent to fix the workflow's key column.
+
+### Events show Filtered
+
+The link's **Which events start it** filter turned the event away. Check the event type and conditions. If the payload has no value at a condition's path, only a `neq` condition passes. After you change the filter, use **Rerun filtered**.
+
+### A test run doesn't show steps
+
+- **Waiting for the preview to start…** The sandbox is starting. Wait a moment.
+- **No row in the workflow's table holds its run key** The run started, but the app stores its run key in another form, so the canvas can't find it. See [Events show Duplicate](#events-show-duplicate).
+- **The app keeps no step history, so only the steps this run was seen on are marked** Ask the agent: "Add an attempt history table to the app so each saved workflow step attempt is recorded." See [Keep an attempt history](/docs/workflows/inspecting-runs/#keep-an-attempt-history).
+- **The workflow changed while it ran** You or the agent edited the workflow during the run. Open **Runs** to see it, or start a new test run.
+- **Link a trigger to test this workflow: a test event reaches an entry point through a trigger.** Attach a trigger to the workflow first.
+- **A schedule is tried with Run now on the trigger.** Open the schedule trigger and click **Run now**.
+- **The trigger is paused.** Resume the trigger in its **Settings**, or pick another one.
+- **This trigger's link to the entry point is off.** Turn the link's switch back on, on the workflow's **Triggers** tab.
+
+### A schedule fires at the wrong time
+
+Schedules read their time in the timezone you picked, which defaults to **UTC**. Open the trigger's settings and set the timezone where the time should apply, for example `America/New_York`.
+
+If saving a schedule fails with **a schedule may fire at most once every 15 minutes: each occurrence wakes the app and its database**, it fires more often than your organization allows. Ask an organization admin to lower the limit, or fire less often.
+
+If a schedule shows **Stopped firing**, open the trigger to see its last error.
+
+### The Workflows page shows Paused
+
+Every trigger attached to the workflow is paused or has its link turned off. Resume a trigger, or turn its link back on.
+
+## Related
+
+- [Workflows overview](/docs/workflows/overview/): the reflex-workflow library behind this feature.
+- [Defining workflows](/docs/workflows/defining-workflows/) and [steps](/docs/workflows/steps/): how the agent's code is organized.
+- [Schedules](/docs/workflows/schedules/): schedules an app runs from its own code.
+- [Inspecting runs](/docs/workflows/inspecting-runs/): read run state and keep an attempt history.
+- [Webhooks](/docs/ai/webhooks/): send events out of your app to another service.
+- [Secrets](/docs/ai/features/secrets/): store the API keys your workflow steps use.
