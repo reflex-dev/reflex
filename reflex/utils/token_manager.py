@@ -615,7 +615,8 @@ class RedisTokenManager(LocalTokenManager):
         failure from an absent record. This instance is authoritative for its
         own sockets: a record claiming this instance without a live local
         link is a stale leftover of a disconnected socket (its delete is
-        still in flight or failed) and is treated as absent.
+        still in flight or failed) and is treated as absent. A token linked
+        here while the read was in flight keeps that newer link.
 
         Args:
             token: The client token.
@@ -623,9 +624,17 @@ class RedisTokenManager(LocalTokenManager):
         Returns:
             The refreshed socket record, or None if the token has no live socket.
         """
+        linked = self.token_to_socket.get(token)
         record_pkl = cast(
             "bytes | None", await self.redis.get(self._get_redis_key(token))
         )
+        if (
+            (current := self.token_to_socket.get(token)) is not linked
+            and current is not None
+            and current.instance_id == self.instance_id
+        ):
+            # The read may predate the link, which wrote its own record since.
+            return current
         if not record_pkl:
             return None
         socket_record = pickle.loads(record_pkl)

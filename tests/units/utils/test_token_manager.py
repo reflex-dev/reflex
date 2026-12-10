@@ -209,6 +209,46 @@ async def test_late_disconnect_on_the_old_instance_keeps_the_new_record():
         await second.close()
 
 
+async def test_refresh_read_before_a_takeover_does_not_undo_it():
+    """A record read before this instance took the token over does not replace its link.
+
+    The instance had cached the old socket's record, and a refresh of it read
+    redis just before the page reconnected here.
+    """
+    redis = mock_redis()
+    first = RedisTokenManager(redis)
+    second = RedisTokenManager(redis)
+    try:
+        await first.link_token_to_sid("token1", "sid1", page="page1")
+        assert await second._get_token_owner("token1", refresh=True) == (
+            first.instance_id
+        )
+        get = redis.get
+        read = asyncio.Event()
+        resume = asyncio.Event()
+
+        async def slow_get(key: str) -> Any:
+            value = await get(key)
+            read.set()
+            await resume.wait()
+            return value
+
+        redis.get = slow_get  # pyright: ignore[reportAttributeAccessIssue]
+        refresh = asyncio.create_task(second._get_token_owner("token1", refresh=True))
+        await read.wait()
+        redis.get = get  # pyright: ignore[reportAttributeAccessIssue]
+        assert await second.link_token_to_sid("token1", "sid2", page="page1") is None
+        resume.set()
+        assert await refresh == second.instance_id
+
+        record = SocketRecord(instance_id=second.instance_id, sid="sid2", page="page1")
+        assert second.token_to_socket == {"token1": record}
+        assert second.sid_to_token == {"sid2": "token1"}
+    finally:
+        await first.close()
+        await second.close()
+
+
 class TestTokenManager:
     """Tests for the TokenManager factory."""
 
