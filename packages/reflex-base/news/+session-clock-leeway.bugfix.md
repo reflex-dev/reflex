@@ -1,0 +1,1 @@
+Backends now accept a browser session credential issued up to a minute ahead of their own clock, so replicas whose clocks differ slightly no longer lose state on reload or reject uploads with 403. A difference of about a minute or more is logged as a backend warning, and the development console names clock skew next to mismatched `REFLEX_SECRET_KEY` values.
