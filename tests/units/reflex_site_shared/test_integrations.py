@@ -28,5 +28,9 @@ def test_integrations_images_link_into_the_configured_assets_dir(
 
     assert url == "/external/integrations_docs/logos/"
     link = tmp_path / "site/assets/external/integrations_docs/logos"
-    assert link.readlink() == Path(integrations_docs.__file__).parent / "images/logos"
+    assert link.is_symlink()
+    assert (
+        link.resolve()
+        == (Path(integrations_docs.__file__).parent / "images/logos").resolve()
+    )
     assert not (tmp_path / "assets").exists()
