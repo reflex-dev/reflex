@@ -10,6 +10,8 @@ Reflex provides utility functions to help with common tasks in your applications
 
 The `run_in_thread` function allows you to run a **non-async** function in a separate thread, which is useful for preventing long-running operations from blocking the UI event queue.
 
+The function runs in a copy of the caller's context. Called inside an event handler, or inside `async with self` in a background task, it can read and write the state that the event holds the lock on. A function started another way, such as with `loop.run_in_executor`, a `ThreadPoolExecutor` or `threading.Thread`, can only read the state. The lock orders events, not the threads one event starts: functions that run in parallel, such as several `rx.run_in_thread` calls under one `asyncio.gather`, must not write the same state, or updates can be lost.
+
 ```python
 async def run_in_thread(func: Callable) -> Any
 ```

@@ -46,6 +46,23 @@ config = rx.Config(
 
 The setting can also be overridden with `REFLEX_EVENT_LOOP_BLOCKING_THRESHOLD`, for example `REFLEX_EVENT_LOOP_BLOCKING_THRESHOLD=0` to turn detection off.
 
+## Awaited Browser Calls
+
+A background event handler can [await the result of a browser script](/docs/api-reference/browser-javascript/#awaiting-results). Two settings bound how long it waits:
+
+```python
+config = rx.Config(
+    app_name="my_app",
+    browser_call_timeout=60.0,
+    browser_call_grace_period=10.0,
+)
+```
+
+- `browser_call_timeout` (default `30.0`): the seconds, more than 0, an awaited call waits for its result before raising `TimeoutError`, or `None` to wait without a limit. A call can override it with `timeout=`.
+- `browser_call_grace_period` (default `5.0`): the seconds an awaited call waits for its tab to reconnect to the same backend worker after a disconnect before raising `BrowserDisconnectedError`; `0` raises it as soon as the tab disconnects. A reloaded page fails its calls as soon as it connects to that worker, if the worker already saw the old page's connection close; see [Awaiting Results](/docs/api-reference/browser-javascript/#awaiting-results) for a connection that dropped without closing.
+
+They can also be set in seconds with `REFLEX_BROWSER_CALL_TIMEOUT` and `REFLEX_BROWSER_CALL_GRACE_PERIOD`. Waiting without a limit is set in `rxconfig.py`. A negative, infinite or NaN value raises `ConfigError` when the app starts.
+
 ## Environment Variables
 
 Any config parameter can be overridden by setting an environment variable with the `REFLEX_` prefix and the parameter name in uppercase. Environment variables take precedence over values set in `rxconfig.py`.
@@ -158,7 +175,7 @@ REFLEX_CORS_ALLOWED_ORIGINS="https://example.com,https://www.example.com" uv run
 By default the frontend is served from the root of its domain and backend routes are mounted at the root of the backend server. Two settings change that, e.g. when the app shares a domain with other services behind a reverse proxy:
 
 - `frontend_path` serves the frontend under a sub-path: `frontend_path="/app"` serves the frontend at `http://localhost:3000/app`.
-- `backend_path` mounts all backend routes under a prefix: `backend_path="/api"` mounts the event WebSocket and the `/ping`, `/_upload`, `/_health`, and `/_all_routes` endpoints under `/api`. The prefix is automatically included in the backend URLs baked into the frontend. Routes are registered at startup, so changing it requires a full `reflex run` restart.
+- `backend_path` mounts all backend routes under a prefix: `backend_path="/api"` mounts the event WebSocket, `/ping`, `/_upload`, `/_health` and the `/_reflex/` routes under `/api`. The prefix is automatically included in the backend URLs baked into the frontend. Routes are registered at startup, so changing it requires a full `reflex run` restart.
 
 Both values are normalized to start with a `/`.
 
@@ -175,7 +192,7 @@ config = rx.Config(
 )
 ```
 
-For example, `trusted_proxy_hops=1` uses the rightmost `X-Forwarded-For` entry; `2` uses the second entry from the right. The entry is normalized to an IP address after dropping any port and IPv6 brackets, and an IPv4-mapped IPv6 address such as `::ffff:203.0.113.7` becomes its IPv4 address; if it is not a valid address, it is ignored and the connection's peer address is used. The same entry of `X-Forwarded-Host` and `X-Forwarded-Proto` is used when the backend checks the origin of a WebSocket connection (see [CORS](#cors)). Proxies usually set these two headers instead of appending to them, so when one has fewer entries than `trusted_proxy_hops`, its leftmost entry is used. The default is `0`. Do not enable forwarded-header trust if untrusted clients can connect directly to the backend or bypass the trusted proxy chain. The setting can also be provided as `REFLEX_TRUSTED_PROXY_HOPS`.
+For example, `trusted_proxy_hops=1` uses the rightmost `X-Forwarded-For` entry; `2` uses the second entry from the right. The entry is normalized to an IP address after dropping any port and IPv6 brackets, and an IPv4-mapped IPv6 address such as `::ffff:203.0.113.7` becomes its IPv4 address; if it is not a valid address, it is ignored and the connection's peer address is used. The same entry of `X-Forwarded-Host` and `X-Forwarded-Proto` is used when the backend checks the origin of a WebSocket connection (see [CORS](#cors)) or of a browser session request, and a trusted `X-Forwarded-Proto: https` also keeps the plain HTTP session cookie from a request with an `http://` origin (see [Browser sessions](/docs/api-routes/sessions/#origins,-cookies,-and-embedding)). Proxies usually set these two headers instead of appending to them, so when one has fewer entries than `trusted_proxy_hops`, its leftmost entry is used. The default is `0`. Do not enable forwarded-header trust if untrusted clients can connect directly to the backend or bypass the trusted proxy chain. The setting can also be provided as `REFLEX_TRUSTED_PROXY_HOPS`.
 
 ## Plugins
 
