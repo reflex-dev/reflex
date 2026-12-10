@@ -1666,7 +1666,6 @@ def test_backend_compile_encodes_the_initial_state_for_the_decoders(
     app = rx.App(_state=WrappedBackendRoot)
     mocker.patch.object(app, "_apply_decorated_pages")
     mocker.patch.object(app, "_should_compile", return_value=False)
-    mocker.patch.object(app, "_add_optional_endpoints")
     mocker.patch.object(prerequisites, "get_backend_dir", return_value=tmp_path)
     if with_stateful_marker:
         (tmp_path / constants.Dirs.STATEFUL_PAGES).write_text("[]", encoding="utf-8")
