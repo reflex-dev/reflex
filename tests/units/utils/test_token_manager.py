@@ -25,6 +25,7 @@ from reflex.utils import redis_pubsub
 from reflex.utils.tasks import ensure_task
 from reflex.utils.token_manager import (
     LocalTokenManager,
+    LostAndFoundRecord,
     RedisTokenManager,
     SocketRecord,
     TokenManager,
@@ -1273,6 +1274,27 @@ async def test_redis_token_manager_enumerates_the_tokens_of_a_cluster():
 
     assert [token async for token in manager.enumerate_tokens()] == ["a", "b"]
     redis.scan.assert_not_called()
+
+
+async def test_redis_token_manager_emits_lost_and_found_through_a_cluster():
+    """A cluster client sends the delta as a PUBLISH command, which every redis-py version has."""
+    from redis.asyncio import RedisCluster
+
+    redis = Mock(spec=RedisCluster)
+    redis.execute_command = AsyncMock(return_value=1)
+    manager = RedisTokenManager(redis)
+    manager.token_to_socket["token"] = SocketRecord(instance_id="other", sid="sid")
+    update = StateUpdate(delta={"state": {"value": 1}})
+
+    assert await manager.emit_lost_and_found("token", update)
+
+    redis.execute_command.assert_awaited_once()
+    command, channel, payload = redis.execute_command.await_args.args
+    assert (command, channel) == (
+        "PUBLISH",
+        f"channel:{manager._get_lost_and_found_key('other')}",
+    )
+    assert pickle.loads(payload) == LostAndFoundRecord(token="token", update=update)
 
 
 async def test_redis_token_manager_resync_socket_records():
