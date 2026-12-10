@@ -1730,16 +1730,18 @@ class BaseState(StateNode, state_root=True):
             for prop_name in self.base_vars
         }
         if initial and include_computed:
+            # Include initial computed vars; hydration leaves out those that raise.
             computed_vars = {
-                # Include initial computed vars.
-                prop_name: (
-                    cv._initial_value
-                    if is_computed_var(cv)
-                    and not isinstance(cv._initial_value, types.Unset)
-                    else self.get_value(prop_name)
-                )
+                prop_name: value
                 for prop_name, cv in self.computed_vars.items()
                 if not cv._backend
+                and (
+                    value := cv._initial_value
+                    if is_computed_var(cv)
+                    and not isinstance(cv._initial_value, types.Unset)
+                    else _computed_value(self, prop_name)
+                )
+                is not _DROP_FROM_DELTA
             }
         elif include_computed:
             # A hydration snapshot leaves out computed vars that raise.
@@ -2230,18 +2232,26 @@ async def _diff_against_initial_state(
 
     Returns:
         The delta with unchanged vars removed for every state whose compiled
-        defaults match the backend's, and left untouched for the others.
+        defaults match the backend's, and left untouched for the others, or
+        for all of them when a default computed var raises.
     """
     cached = _initial_snapshot_cache.get(root_cls)
     if cached is None or cached.n_state_classes != len(all_base_state_classes):
         # No compile happened in this process, or state classes were defined
         # after the last snapshot: compute the defaults the same way.
-        cache_initial_snapshot(
-            root_cls,
-            await _resolve_delta(
+        errors: list[Exception] = []
+        errors_token = _snapshot_errors.set(errors)
+        try:
+            defaults = await _resolve_delta(
                 root_cls(_reflex_internal_init=True).dict(initial=True)
-            ),
-        )
+            )
+        finally:
+            _snapshot_errors.reset(errors_token)
+        if errors:
+            # A default the compiled frontend holds could not be computed here:
+            # send everything, and compute the defaults again next time.
+            return delta
+        cache_initial_snapshot(root_cls, defaults)
         cached = _initial_snapshot_cache[root_cls]
     if len(hashes) != len(cached.hashes) + 1 or hashes[0] != cached.names_digest:
         # The frontend was compiled against a different set of states, or the
