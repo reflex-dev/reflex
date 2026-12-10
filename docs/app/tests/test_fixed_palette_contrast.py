@@ -6,6 +6,13 @@ from pathlib import Path
 
 DOCS = Path(__file__).resolve().parents[2]
 PYTHON_BLOCK = re.compile(r"^```python[^\n]*\n(.*?)^```", re.DOTALL | re.MULTILINE)
+# sRGB values of the CSS named colors the styling guide's demos use.
+NAMED_COLORS = {
+    "black": "#000000",
+    "lightblue": "#ADD8E6",
+    "orange": "#FFA500",
+    "red": "#FF0000",
+}
 
 
 def _trees(path: str) -> list[ast.Module]:
@@ -59,7 +66,14 @@ def test_foreach_swatch_palette_has_normal_text_contrast():
         and isinstance(node.value, str)
         and re.fullmatch(r"#[0-9A-Fa-f]{6}", node.value)
     }
-    assert len(colors) == 6
+    assert colors == {
+        "#CE2C31",
+        "#008573",
+        "#3E63DD",
+        "#AD5700",
+        "#CC4E00",
+        "#8E4EC6",
+    }
     helper = next(
         node
         for tree in trees
@@ -79,3 +93,47 @@ def test_foreach_swatch_palette_has_normal_text_contrast():
         for color in colors
         if _contrast(color, "#FFFFFF") < 4.5
     } == {}
+
+
+def test_contrast_matches_wcag_reference_values():
+    """The helper reproduces the WCAG extremes and a known mid-range pair."""
+    assert _contrast("#000000", "#FFFFFF") == 21.0
+    assert _contrast("#FFFFFF", "#FFFFFF") == 1.0
+    assert round(_contrast("#FF0000", "#000000"), 2) == 5.25
+
+
+def test_styling_layout_fixed_backgrounds_pin_readable_text():
+    """Every named-color box in the styling guide pins black text at 4.5:1 or more."""
+    pairs = []
+    for tree in _trees("styling/layout.md"):
+        calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
+        for call in sorted(calls, key=lambda node: (node.lineno, node.col_offset)):
+            strings = {
+                keyword.arg: keyword.value.value
+                for keyword in call.keywords
+                if isinstance(keyword.value, ast.Constant)
+                and isinstance(keyword.value.value, str)
+            }
+            background = strings.get("bg", strings.get("background_color"))
+            # Theme tokens such as var(--gray-3) adapt; named CSS colors do not.
+            if background is not None and re.fullmatch(r"[a-z]+", background):
+                pairs.append((background, strings.get("color")))
+    assert pairs == [
+        ("red", "black"),
+        ("orange", "black"),
+        ("lightblue", "black"),
+        ("orange", "black"),
+        ("lightblue", "black"),
+    ]
+    ratios = {
+        (background, foreground): round(
+            _contrast(NAMED_COLORS[background], NAMED_COLORS[foreground]), 2
+        )
+        for background, foreground in pairs
+    }
+    assert ratios == {
+        ("red", "black"): 5.25,
+        ("orange", "black"): 10.63,
+        ("lightblue", "black"): 13.74,
+    }
+    assert {pair: ratio for pair, ratio in ratios.items() if ratio < 4.5} == {}
