@@ -41,6 +41,14 @@ def _contrast(first: str, second: str) -> float:
     """
 
     def luminance(color: str) -> float:
+        """Compute the WCAG relative luminance of an opaque sRGB color.
+
+        Args:
+            color: A color in ``#RRGGBB`` form.
+
+        Returns:
+            The luminance, from 0 for black to 1 for white.
+        """
         channels = [int(color[index : index + 2], 16) / 255 for index in (1, 3, 5)]
         linear = [
             value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
