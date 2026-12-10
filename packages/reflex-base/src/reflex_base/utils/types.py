@@ -1190,20 +1190,42 @@ def get_attribute_access_type(
                         type_ = prop.mapper.class_
                         if prop.uselist:
                             return list[type_]
+                        if (
+                            prop.local_columns
+                            and prop.direction.name == "MANYTOONE"
+                            and any(col.nullable for col in prop.local_columns)
+                        ):
+                            return type_ | None
                         if declares_annotation(cls, name):
-                            try:
-                                hints = get_type_hints(cls)
-                            except Exception:
-                                hints = {}
-                            if name in hints:
-                                hint_type = hints[name]
+                            hint_type = None
+                            for base in cls.__mro__:
+                                ann_map = getattr(base, "__annotations__", None)
+                                if isinstance(ann_map, dict) and name in ann_map:
+                                    raw_ann = ann_map[name]
+                                    if isinstance(raw_ann, str):
+                                        mod = sys.modules.get(base.__module__)
+                                        ns = vars(mod) if mod is not None else {}
+                                        try:
+                                            hint_type = eval(raw_ann, ns)
+                                        except Exception:
+                                            hint_type = None
+                                    else:
+                                        hint_type = raw_ann
+                                    break
+                            if hint_type is not None:
                                 hint_origin = get_origin(hint_type)
                                 if isinstance(hint_origin, type) and issubclass(
                                     hint_origin, Mapped
                                 ):
                                     mapped_args = get_args(hint_type)
                                     if mapped_args:
-                                        return mapped_args[0]
+                                        inner = mapped_args[0]
+                                        if inner is type(None) or (
+                                            is_union(inner)
+                                            and type(None) in get_args(inner)
+                                        ):
+                                            return type_ | None
+                                        return type_
                         if (
                             prop.local_columns
                             and prop.direction.name == "MANYTOONE"

@@ -470,31 +470,64 @@ def test_get_attribute_access_type_sqlalchemy_synonyms() -> None:
     assert get_attribute_access_type(SynonymMember, "shout") is str
 
 
+class _RelNullabilityBase(DeclarativeBase):
+    pass
+
+
+class _RelNullabilityProfile(_RelNullabilityBase):
+    __tablename__ = "rel_nullability_profile"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str]
+
+
+class _RelNullabilityUser(_RelNullabilityBase):
+    __tablename__ = "rel_nullability_user"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    profile_id: Mapped[int] = mapped_column(
+        sqlalchemy.ForeignKey(_RelNullabilityProfile.id)
+    )
+    profile: Mapped[_RelNullabilityProfile] = relationship(foreign_keys=[profile_id])
+    optional_on_nonnull_fk: Mapped[_RelNullabilityProfile | None] = relationship(
+        foreign_keys=[profile_id], overlaps="profile"
+    )
+    any_profile: Mapped[Any] = relationship(
+        _RelNullabilityProfile,
+        foreign_keys=[profile_id],
+        overlaps="profile,optional_on_nonnull_fk",
+    )
+    backup_profile_id: Mapped[int | None] = mapped_column(
+        sqlalchemy.ForeignKey(_RelNullabilityProfile.id)
+    )
+    backup_profile: Mapped[_RelNullabilityProfile | None] = relationship(
+        foreign_keys=[backup_profile_id]
+    )
+    nonnull_ann_on_nullable_fk: Mapped[_RelNullabilityProfile] = relationship(
+        foreign_keys=[backup_profile_id], overlaps="backup_profile"
+    )
+
+
 def test_get_attribute_access_type_sqlalchemy_relationship_nullability() -> None:
     """Non-nullable scalar SQLAlchemy relationships are not typed as Optional."""
-
-    class RelBase(DeclarativeBase):
-        pass
-
-    class RelProfile(RelBase):
-        __tablename__ = "rel_nullability_profile"
-        id: Mapped[int] = mapped_column(primary_key=True)
-        name: Mapped[str]
-
-    class RelUser(RelBase):
-        __tablename__ = "rel_nullability_user"
-        id: Mapped[int] = mapped_column(primary_key=True)
-        profile_id: Mapped[int] = mapped_column(sqlalchemy.ForeignKey(RelProfile.id))
-        profile: Mapped[RelProfile] = relationship(foreign_keys=[profile_id])
-        backup_profile_id: Mapped[int | None] = mapped_column(
-            sqlalchemy.ForeignKey(RelProfile.id)
-        )
-        backup_profile: Mapped[RelProfile | None] = relationship(
-            foreign_keys=[backup_profile_id]
-        )
-
-    assert get_attribute_access_type(RelUser, "profile") is RelProfile
-    assert get_attribute_access_type(RelUser, "backup_profile") == RelProfile | None
+    assert (
+        get_attribute_access_type(_RelNullabilityUser, "profile")
+        is _RelNullabilityProfile
+    )
+    assert (
+        get_attribute_access_type(_RelNullabilityUser, "optional_on_nonnull_fk")
+        == _RelNullabilityProfile | None
+    )
+    assert (
+        get_attribute_access_type(_RelNullabilityUser, "any_profile")
+        is _RelNullabilityProfile
+    )
+    assert (
+        get_attribute_access_type(_RelNullabilityUser, "backup_profile")
+        == _RelNullabilityProfile | None
+    )
+    assert (
+        get_attribute_access_type(_RelNullabilityUser, "nonnull_ann_on_nullable_fk")
+        == _RelNullabilityProfile | None
+    )
 
 
 class UnresolvableRefClass:
