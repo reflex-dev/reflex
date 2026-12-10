@@ -1,5 +1,5 @@
 ---
-tags: Developer Tools
+tags: DevTools
 description: Connect your app to GitHub to automate workflows, manage repositories, and integrate developer operations.
 ---
 # GitHub Integration
