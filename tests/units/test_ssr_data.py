@@ -10,6 +10,8 @@ import pytest
 from pytest_mock import MockerFixture
 from reflex_base.event import Event
 from reflex_base.registry import RegistrationContext
+from reflex_base.state.token import BaseStateToken
+from reflex_base.utils.exceptions import SessionAuthorizationError
 from starlette.responses import Response
 
 import reflex as rx
@@ -416,6 +418,39 @@ async def test_ssr_data_on_load_awaits_handlers():
     assert data["state"][AwaitedState.get_full_name()] == {"value_rx_state_": "awaited"}
     assert data["state"][AwaitingState.get_full_name()] == {
         "steps_rx_state_": ["after"]
+    }
+
+
+@pytest.mark.asyncio
+async def test_ssr_data_on_load_cannot_modify_other_clients(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """An on_load handler has no authority over another client's state, as in the live session."""
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "enforce")
+
+    class ScopedState(rx.State):
+        outcome: str = ""
+
+        @rx.event
+        async def load(self):
+            try:
+                async with app.modify_state(
+                    BaseStateToken(ident="other-client", cls=ScopedState)
+                ):
+                    self.outcome = "modified"
+            except SessionAuthorizationError as error:
+                self.outcome = str(error)
+
+    app = App()
+    app._state = ScopedState
+    app._event_namespace = AsyncMock()
+    app.add_page(lambda: rx.text("scoped"), route="/scoped", on_load=ScopedState.load)
+
+    response = await ssr_data(app)(_make_request("/scoped"))
+
+    data = _parse_response(response)
+    assert data["state"][ScopedState.get_full_name()] == {
+        "outcome_rx_state_": "The session does not authorize this client token."
     }
 
 

@@ -2576,7 +2576,11 @@ async def health(_request: Request) -> JSONResponse:
 
 
 async def _run_ssr_on_load(
-    app: App, state: BaseState, router_data: dict[str, Any], path: str
+    app: App,
+    state: BaseState,
+    router_data: dict[str, Any],
+    session: SessionToken,
+    path: str,
 ) -> None:
     """Run on_load events and the backend events they chain on the ephemeral SSR state.
 
@@ -2588,6 +2592,7 @@ async def _run_ssr_on_load(
         app: The app whose page is rendered.
         state: The ephemeral root state instance.
         router_data: The router data of the rendered page.
+        session: The request's session, owning the client token in router_data.
         path: The URL path (for error logging).
     """
     queue = deque(Event.from_event_type(app.get_load_events(path)))
@@ -2598,7 +2603,7 @@ async def _run_ssr_on_load(
 
     ctx = EventContext(
         token=router_data[constants.RouteVar.CLIENT_TOKEN],
-        session_token=SessionToken.SYSTEM,
+        session_token=session,
         state_manager=app.state_manager,
         enqueue_impl=enqueue,
         middleware=app,
@@ -2673,6 +2678,11 @@ def ssr_data(app: App):
         # e.g. route="blog/[slug]", path="/blog/hello-world" => {"slug": "hello-world"}
         params = extract_route_params(page_path, resolved_route)
 
+        # A new session owning only its own client token, as a new tab gets, so
+        # the page's on_load handlers reach no other client's state.
+        sessions = app._session_token_manager
+        session = sessions.create()
+
         # Build router_data dict (same structure as process() uses).
         router_data = {
             constants.RouteVar.PATH: "/" + resolved_route.removeprefix("/"),
@@ -2682,7 +2692,7 @@ def ssr_data(app: App):
                 **dict(urllib.parse.parse_qsl(search, keep_blank_values=True)),
                 **params,
             },
-            constants.RouteVar.CLIENT_TOKEN: "__ssr__",
+            constants.RouteVar.CLIENT_TOKEN: sessions.create_client_token(session),
             constants.RouteVar.SESSION_ID: "__ssr__",
             constants.RouteVar.HEADERS: {
                 "origin": headers.get(
@@ -2700,7 +2710,7 @@ def ssr_data(app: App):
         state.router_data = router_data
         state.router = RouterData.from_router_data(router_data)
 
-        await _run_ssr_on_load(app, state, router_data, path)
+        await _run_ssr_on_load(app, state, router_data, session, path)
 
         # Serialize the full state tree for the frontend, async vars awaited.
         full_state = await _resolve_delta(state.dict())
