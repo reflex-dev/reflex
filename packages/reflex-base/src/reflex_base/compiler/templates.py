@@ -516,8 +516,8 @@ if (typeof window !== "undefined") {
         else ""
     )
 
-    # Without state the app never connects, so nothing here imports
-    # utils/transport.js and the build leaves it out.
+    # Each app imports only its own event loop, and the build leaves the other
+    # out: utils/transport.js with state, utils/local_event_loop.js without.
     if state_name:
         runtime_imports_str = (
             f'import {{ ReflexEvent, refs }} from "$/{constants.Dirs.STATE_PATH}"\n'
@@ -541,7 +541,9 @@ warmUpTransport();
   typeof document === "undefined" ? ServerStateProvider : ClientStateProvider;"""
     else:
         runtime_imports_str = (
-            f'import {{ refs, useLocalEventLoop }} from "$/{constants.Dirs.STATE_PATH}"'
+            f'import {{ refs }} from "$/{constants.Dirs.STATE_PATH}"\n'
+            "import { useLocalEventLoop } "
+            f'from "$/{constants.Dirs.LOCAL_EVENT_LOOP_PATH}"'
         )
         event_loop_str = (
             """  const [addEventsLocal, connectErrors] = useLocalEventLoop()"""

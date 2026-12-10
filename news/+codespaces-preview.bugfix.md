@@ -1,0 +1,1 @@
+In GitHub Codespaces, `reflex run` now defaults to `--env preview` for full-stack apps, serving the whole app on the frontend port so state survives page reloads. The `/auth-codespace` redirect page is removed.

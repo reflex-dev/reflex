@@ -164,7 +164,7 @@ describe("events the transport applies before the frontend ones", () => {
       {
         name: "_download",
         payload: {
-          url: 'getBackendURL(env.UPLOAD) + "/a.png"',
+          url: '(getBackendURL(env.UPLOAD)+"/a.png")',
           filename: "a.png",
         },
       },
