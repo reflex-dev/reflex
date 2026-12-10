@@ -325,7 +325,7 @@ def index() -> rx.Component:
             ),
             rx.form(
                 rx.flex(
-                    rx.input(placeholder="User Name", name="name"),
+                    rx.input(placeholder="User Name", name="name", required=True),
                     rx.input(placeholder="user@reflex.dev", name="email"),
                     rx.flex(
                         rx.alert_dialog.cancel(
