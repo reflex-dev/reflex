@@ -74,12 +74,25 @@ reason = "Caret."
 
 @pytest.fixture
 def allowlist(tmp_path) -> Path:
+    """Write an allowlist of the parity harness to a temporary file.
+
+    Args:
+        tmp_path: The pytest temporary directory.
+
+    Returns:
+        The path of the allowlist.
+    """
     path = tmp_path / "allowlist.toml"
     path.write_text(ALLOWLIST_TEXT, encoding="utf-8")
     return path
 
 
 def test_differences_of_a_page_cover_its_namespaces(allowlist):
+    """A page lists the differences of every namespace of its components.
+
+    Args:
+        allowlist: The path of the allowlist.
+    """
     assert differences_markdown(["rx.ui.text", "rx.ui.text.span"], allowlist) == (
         "- **Props** `form`, `html_for`: Labels.\n- **Events** `on_click`: Span."
     )
@@ -293,12 +306,14 @@ def test_rx_ui_pages_resolve_their_components():
 
 
 def test_library_variant_path():
+    """A variant page's file is the main page's file with the variant's suffix."""
     assert library_variant_path("/docs/library/forms/button.md", "-ui") == (
         "/docs/library/forms/button-ui.md"
     )
 
 
 def test_rx_ui_page_titles_name_the_component():
+    """An rx.ui page is titled after its component's namespace."""
     assert component_title_name(["rx.ui.button", "rx.ui.icon_button"]) == "rx.ui.button"
     assert component_title_name(["rx.ui.dialog.root", "rx.ui.dialog.content"]) == (
         "rx.ui.dialog"
@@ -306,6 +321,11 @@ def test_rx_ui_page_titles_name_the_component():
 
 
 def test_rx_ui_breadcrumbs(monkeypatch):
+    """The breadcrumbs of an rx.ui page end with rx.ui.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+    """
     docpage_module = importlib.import_module("reflex_docs.templates.docpage.docpage")
     monkeypatch.setattr(
         docpage_module,
@@ -339,6 +359,12 @@ def test_rx_ui_breadcrumbs(monkeypatch):
     ],
 )
 def test_variant_pages_select_their_sidebar_entry(url, expected):
+    """A variant page selects the sidebar entry of its main page.
+
+    Args:
+        url: The page's URL.
+        expected: The URL of the sidebar entry it selects.
+    """
     assert normalize_url(url) == expected
 
 
@@ -353,6 +379,12 @@ def test_variant_pages_select_their_sidebar_entry(url, expected):
     ],
 )
 def test_library_variant_suffix(doc, expected):
+    """Only a library doc's variant page has a variant suffix.
+
+    Args:
+        doc: The doc's virtual path.
+        expected: Its variant suffix, or None.
+    """
     from reflex_docs.pages.docs import library_variant_suffix
 
     assert library_variant_suffix(doc) == expected
@@ -505,6 +537,7 @@ def test_every_name_an_rx_ui_page_lists_has_a_reference():
 
 
 def test_ui_api_reference_lists_each_component_in_the_toc():
+    """The rx.ui API reference has a table of contents entry per component."""
     from reflex_components_ui.components.button import Button
     from reflex_components_ui.components.icon_button import IconButton
 
