@@ -44,11 +44,25 @@ reflex run --env prod
 ```
 
 Production mode compiles the app, builds an optimized static frontend, and
-serves it together with the backend (event websocket, `/ping`, `/_upload`)
+serves it together with the backend (event websocket, `/ping`, `/_upload`,
+and the routes under `/_reflex/`)
 from a single server on port `3000`. Pass `--frontend-port` or
 `--backend-port` to listen on a different port. When redis is configured,
 the server runs up to 8 backend workers by default (`2 * cpu_count + 1`, capped at 8).
 When using Granian, set `GRANIAN_WORKERS` to override the default, including to use more workers.
+Granian replaces a worker that dies; if a replaced worker dies again within a few
+seconds, it stops the server. Set `GRANIAN_RESPAWN_FAILED_WORKERS=false` to stop the
+server when any worker dies instead, for example when a process supervisor restarts it.
+Only the worker's exit is logged by default; set `GRANIAN_LOG_LEVEL=info` to see the respawn too.
+
+Set `REFLEX_SECRET_KEY` to the same random value on every backend, and keep it
+across deploys. It signs the browser session cookies. Without it, each
+`reflex run` generates a temporary key, so all browser sessions and their state
+reset on every restart, and servers with different keys reject each other's
+sessions. A backend started another way, for example by an ASGI server that
+runs several workers, generates a key in each worker, so its own workers
+reject each other's sessions. See
+[browser sessions](/docs/api-routes/sessions/#signing-keys).
 
 When using Granian on Linux, backend workers are forked from a supervisor
 process that has already imported the app, so they share its memory instead of
@@ -63,16 +77,23 @@ affects the Uvicorn backend.
 The frontend and backend can also run as separate processes, for example to
 serve the frontend from a CDN and scale the backend independently. The
 frontend-only server only serves static files, so tell it where the backend
-is when compiling the frontend — otherwise it assumes its own port:
+is when compiling the frontend — otherwise it assumes its own port. The
+backend accepts websocket connections only from its own origin and from
+`deploy_url`, so tell it the frontend's public URL, scheme included:
 
 ```bash
-reflex run --env prod --backend-only --backend-port 8000
+REFLEX_DEPLOY_URL=http://localhost:3000 reflex run --env prod --backend-only --backend-port 8000
 REFLEX_API_URL=http://localhost:8000 reflex run --env prod --frontend-only --frontend-port 3000
 ```
 
 Alternatively, put a reverse proxy in front of both processes and route the
-backend routes (`/_event`, `/ping`, `/_upload`, `/_health`) to the backend
-port, as the `Caddyfile`s in the container examples below do.
+backend routes (`/_event`, `/ping`, `/_upload`, `/_health`, and every path
+under `/_reflex/`) to the backend port, as the `Caddyfile`s in the container
+examples below do. Forward the whole `/_reflex/` prefix rather than
+`/_reflex/session` alone: reflex-enterprise already serves routes there, such
+as `/_reflex/cookies/sync`, `/_reflex/auth/token`, `/_reflex/mcp` and
+`/_reflex/event/...`, and a proxy that forwards the prefix needs no change for
+the backend routes that later releases add under it.
 
 Instances of Reflex 0.9 and 0.10 cannot share a state store, whether Redis or
 the disk state manager's directory. A 0.10 instance loads state saved by 0.9,
@@ -84,6 +105,8 @@ clear the store (or point the app at a fresh one) when rolling back.
 ```md alert warning
 # Reverse Proxy and Websockets
 Because the backend uses websockets, some reverse proxy servers, like [nginx](https://nginx.org/en/docs/http/websocket.html) or [apache](https://httpd.apache.org/docs/2.4/mod/mod_proxy.html#protoupgrade), must be configured to pass the `Upgrade` header to allow backend connectivity.
+
+In prod mode the backend accepts a websocket only from the origin named by the request's `Host` header, so the proxy must also pass the original `Host` (nginx rewrites it unless configured with `proxy_set_header Host $http_host;`). A proxy that sends the original host as `X-Forwarded-Host` instead works when the backend trusts it through [`trusted_proxy_hops`](/docs/advanced-onboarding/configuration/#client-ip-behind-proxies), and for browser sessions only when the app is served over HTTPS (see [Sessions](/docs/api-routes/sessions/#origins,-cookies,-and-embedding)). Otherwise set `REFLEX_DEPLOY_URL` on the backend to the public URL, e.g. `REFLEX_DEPLOY_URL=https://app.example.com`.
 ```
 
 ## API URL
@@ -92,11 +115,14 @@ The frontend connects to the backend at `api_url`. When `api_url` points at
 `localhost` (the default), the frontend substitutes the hostname it was loaded
 from, and when the page is served over HTTPS it also drops the port and
 connects to its own origin. So a single-port production deployment behind a
-TLS-terminating proxy needs no `api_url` configuration at all.
+TLS-terminating proxy that keeps the `Host` header needs no `api_url`
+configuration at all.
 
 Set `api_url` explicitly when the backend is reachable at a different address
 than the frontend, for example when the frontend is exported to a static host
-and the backend runs elsewhere:
+and the backend runs elsewhere. The backend then also needs the frontend's
+origin as `deploy_url` (e.g. `REFLEX_DEPLOY_URL=https://example.com` where the
+backend runs) to accept its websocket connections:
 
 ```python
 config = rx.Config(
@@ -113,7 +139,8 @@ time or export time to retain the default for local development.
 If you want to serve the backend behind a reverse proxy at a subpath (e.g.
 nginx routing `/api/*` to Reflex), set `backend_path` on the config instead of
 baking the prefix into `api_url`. Every backend endpoint (event websocket,
-`/ping`, `/_upload`, `/_health`, `/_all_routes`) is mounted under that prefix,
+`/ping`, `/_upload`, `/_health`, and the routes under
+`/_reflex/`) is mounted under that prefix,
 and the frontend baked into the export automatically calls the backend at the
 prefixed URLs — no request rewriting in the proxy is required.
 
@@ -142,6 +169,9 @@ to an accessible backend URL when the frontend is exported.
 REFLEX_API_URL=https://api.example.com reflex export
 ```
 
+Run the backend with `REFLEX_DEPLOY_URL` set to the URL the static frontend is
+served from, as described under [API URL](#api-url).
+
 This will create a `frontend.zip` file with your app's minified HTML,
 Javascript, and CSS build that can be uploaded to your static hosting service.
 
@@ -167,8 +197,8 @@ writing to `.web` are outside this lock, so avoid running them during an
 export.
 
 The export also writes a pre-compressed `.gz` copy of the compressible text
-assets (JS, CSS, HTML, JSON, SVG, and similar), so configure the static host
-to serve those directly where it supports it. Set the
+assets (JS, CSS, HTML, JSON, SVG, and similar) and of WebAssembly modules, so
+configure the static host to serve those directly where it supports it. Set the
 `frontend_compression_formats` config option to also generate `brotli` or
 `zstd` copies.
 

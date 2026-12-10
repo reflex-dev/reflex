@@ -2,6 +2,7 @@
 
 import dataclasses
 import logging
+import os
 import shutil
 import tempfile
 import zipfile
@@ -36,6 +37,28 @@ def create_config(app_name: str):
 
     logger.debug(f"Creating {constants.Config.FILE}")
     constants.Config.FILE.write_text(templates.rxconfig_template(app_name=app_name))
+
+
+def _copy_if_missing(src: Path, dest: Path) -> None:
+    """Copy a file or folder into place, keeping and naming whatever is already there.
+
+    A folder is added to an existing one. Anything else in the way is kept,
+    including a file where the template has a folder.
+
+    Args:
+        src: The file or folder to copy.
+        dest: Where to copy it.
+    """
+    if src.is_dir() and (dest.is_dir() or not os.path.lexists(dest)):
+        dest.mkdir(exist_ok=True)
+        for child in src.iterdir():
+            _copy_if_missing(child, dest / child.name)
+    elif os.path.lexists(dest):
+        logger.warning(
+            f"Kept the existing {dest}; the template's copy was not written."
+        )
+    else:
+        shutil.copy2(src, dest)
 
 
 def initialize_app_directory(
@@ -82,12 +105,22 @@ def initialize_app_directory(
     ]:
         shutil.rmtree(pycache_dir, ignore_errors=True)
 
+    # reflex init made sure nothing has the app's name yet.
+    shutil.copytree(template_dir / template_code_dir_name, app_name)
     for file in template_dir.iterdir():
-        # Copy the file to current directory but keep the name the same.
-        path_ops.cp(str(file), file.name)
+        if file.name == template_code_dir_name or (
+            Path(file.name).exists() and Path(file.name).samefile(app_name)
+        ):
+            # The app's code takes the app's name, as it always has.
+            continue
+        if file.name == constants.Bun.ROOT_LOCKFILE_DIR:
+            # init has just written a lockfile for the bare frontend; the
+            # template's own lockfile is the one that matches its packages.
+            path_ops.cp(str(file), file.name)
+        else:
+            _copy_if_missing(file, Path(file.name))
 
     # Rename the template app to the app name.
-    path_ops.mv(template_code_dir_name, app_name)
     path_ops.mv(
         Path(app_name) / (template_name + constants.Ext.PY),
         Path(app_name) / (app_name + constants.Ext.PY),
@@ -122,7 +155,7 @@ def create_config_init_app_from_remote_template(app_name: str, template_url: str
         SystemExit: If any download, file operations fail or unexpected zip file format.
 
     """
-    import httpx
+    import httpx2
 
     # Create a temp directory for the zip download.
     try:
@@ -131,14 +164,13 @@ def create_config_init_app_from_remote_template(app_name: str, template_url: str
         logger.error(f"Failed to create temp directory for download: {ose}")
         raise SystemExit(1) from None
 
-    # Use httpx GET with redirects to download the zip file.
     zip_file_path: Path = Path(temp_dir) / "template.zip"
     try:
         # Note: following redirects can be risky. We only allow this for reflex built templates at the moment.
         response = net.get(template_url, follow_redirects=True)
         logger.debug(f"Server responded download request: {response}")
         response.raise_for_status()
-    except httpx.HTTPError as he:
+    except httpx2.HTTPError as he:
         logger.error(f"Failed to download the template: {he}")
         raise SystemExit(1) from None
     try:

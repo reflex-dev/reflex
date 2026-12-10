@@ -41,8 +41,13 @@ frontend out of the `app` image, so compose always builds `app` first.
 ## Run Reflex Production Service
 
 ```bash
-DOMAIN=example.com docker compose up
+DOMAIN=example.com REFLEX_SECRET_KEY=<random value> docker compose up
 ```
+
+Generate `REFLEX_SECRET_KEY` once, for example with
+`python -c "import secrets; print(secrets.token_hex(32))"`, and keep it in a
+secret store. Use the same value on every run: without it, all browser sessions
+reset whenever the container restarts.
 
 The app should be available at the specified domain via HTTPS. Certificate
 provisioning will occur automatically and may take a few minutes.

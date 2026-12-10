@@ -1,18 +1,26 @@
 import dataclasses
+import hashlib
 import importlib.util
 import json
 import os
+import re
+import shutil
 import sys
 from pathlib import Path, PureWindowsPath
 
 import pytest
 from pytest_mock import MockerFixture
 from reflex_base import constants
+from reflex_base.components.component import BaseComponent, Component
 from reflex_base.components.dynamic import bundle_library, reset_bundled_libraries
+from reflex_base.components.memo import MEMOS
 from reflex_base.constants.base import LiteralColorMode
 from reflex_base.constants.compiler import PageNames
 from reflex_base.environment import environment
+from reflex_base.plugins import CompileContext, CompilerHooks, PageContext
+from reflex_base.plugins.sitemap import SitemapPlugin
 from reflex_base.registry import RegistrationContext
+from reflex_base.utils.console import PoorProgress
 from reflex_base.utils.exceptions import (
     DynamicRouteArgShadowsStateVarError,
     PageValueError,
@@ -21,15 +29,116 @@ from reflex_base.utils.exceptions import (
 from reflex_base.utils.imports import ImportVar, ParsedImportDict
 from reflex_base.vars.base import Var
 from reflex_base.vars.sequence import LiteralStringVar
-from reflex_components_core.base import Description, document
+from reflex_components_core.base import Description, Image, document
 from reflex_components_core.base.document import Links, Scripts
 from reflex_components_core.el.elements.metadata import Head, Link, Meta
 from reflex_components_core.el.elements.other import Html
 
 import reflex as rx
+from reflex.assets import _unlinked_shared_assets
 from reflex.compiler import compiler, utils
+from reflex.compiler.plugins import default_page_plugins
 from reflex.state import BaseState
 from reflex.utils import prerequisites
+
+
+@pytest.mark.parametrize("with_plugin", [False, True])
+@pytest.mark.usefixtures("clean_registration_context")
+def test_compile_progress_ends_at_its_total(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    with_plugin: bool,
+):
+    """The compile progress bar ends exactly at its total.
+
+    Args:
+        tmp_path: The temporary application directory.
+        monkeypatch: Fixture for selecting the application directory.
+        mocker: Fixture for avoiding frontend dependency installation.
+        with_plugin: Whether a plugin adds its own files to save.
+    """
+    progress_bars: list[PoorProgress] = []
+
+    class RecordingProgress(PoorProgress):
+        """A plain progress bar that keeps every instance for inspection."""
+
+        def __init__(self):
+            """Initialize the progress bar and record it."""
+            super().__init__()
+            progress_bars.append(self)
+
+    monkeypatch.setattr(compiler.console, "PoorProgress", RecordingProgress)
+    monkeypatch.chdir(tmp_path)
+    config = rx.Config(
+        app_name="progress_test", plugins=[SitemapPlugin()] if with_plugin else []
+    )
+    mocker.patch("reflex_base.config._get_config", return_value=config)
+    app = rx.App(enable_state=False)
+    app.add_page(lambda: rx.el.div("hello"), route="index")
+    mocker.patch.object(app, "_get_frontend_packages")
+
+    compiler.compile_app(app, use_rich=False)
+
+    assert len(progress_bars) == 1
+    (task,) = progress_bars[0].tasks.values()
+    assert task["current"] == task["total"]
+
+
+@pytest.mark.parametrize("remove_assets_directory", [False, True])
+@pytest.mark.usefixtures("clean_registration_context")
+def test_compile_removes_deleted_app_assets(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    remove_assets_directory: bool,
+):
+    """Repeated compiles remove deleted app assets while preserving public files.
+
+    Args:
+        tmp_path: The temporary application directory.
+        monkeypatch: Fixture for selecting the application directory.
+        mocker: Fixture for avoiding frontend dependency installation.
+        remove_assets_directory: Whether to remove the entire source directory.
+    """
+    monkeypatch.chdir(tmp_path)
+    config = rx.Config(app_name="asset_test", plugins=[])
+    mocker.patch("reflex_base.config._get_config", return_value=config)
+    app = rx.App(enable_state=False)
+    app.add_page(lambda: rx.el.div("hello"), route="index")
+    mocker.patch.object(app, "_get_frontend_packages")
+    assets = tmp_path / "assets"
+    (assets / "nested").mkdir(parents=True)
+    (assets / "obsolete.txt").write_text("obsolete")
+    (assets / "nested" / "obsolete.txt").write_text("nested obsolete")
+    compiler.compile_app(app, use_rich=False)
+
+    public = prerequisites.get_web_dir() / "public"
+    assert (public / "obsolete.txt").read_text() == "obsolete"
+    assert (public / "nested" / "obsolete.txt").read_text() == "nested obsolete"
+    (public / "plugin.txt").write_text("generated")
+    (public / "nested" / "plugin.txt").write_text("nested generated")
+    if remove_assets_directory:
+        shutil.rmtree(assets)
+    else:
+        (assets / "obsolete.txt").unlink()
+        shutil.rmtree(assets / "nested")
+        (assets / "current.txt").write_text("current")
+
+    manifest = public.parent / utils._ASSET_MANIFEST_FILENAME
+    previous_manifest = manifest.read_bytes()
+    compiler.compile_app(app, dry_run=True, use_rich=False)
+    assert (public / "obsolete.txt").read_text() == "obsolete"
+    assert manifest.read_bytes() == previous_manifest
+
+    compiler.compile_app(app, use_rich=False)
+
+    assert not (public / "obsolete.txt").exists()
+    assert not (public / "nested" / "obsolete.txt").exists()
+    assert (public / "plugin.txt").read_text() == "generated"
+    assert (public / "nested" / "plugin.txt").read_text() == "nested generated"
+    if not remove_assets_directory:
+        assert (public / "current.txt").read_text() == "current"
 
 
 @pytest.mark.parametrize("content", ["", '["index",'])
@@ -431,6 +540,109 @@ def test_compile_stylesheets_no_reset(tmp_path: Path, mocker: MockerFixture):
     )
 
 
+@pytest.mark.parametrize("frontend_path", ["", "/app"])
+def test_compile_stylesheets_versioned_asset(
+    tmp_path: Path, mocker: MockerFixture, frontend_path: str
+):
+    """A stylesheet given as an `rx.asset` url compiles like its plain path.
+
+    The url carries a version query and, when configured, the frontend_path prefix.
+
+    Args:
+        tmp_path: The test directory.
+        mocker: Pytest mocker object.
+        frontend_path: The configured frontend_path.
+    """
+    project = tmp_path / "test_project"
+    project.mkdir()
+
+    assets_dir = project / "assets"
+    assets_dir.mkdir()
+
+    (assets_dir / "style.css").write_text("a {\n\tcolor: red;\n}")
+    mocker.patch("reflex.compiler.compiler.Path.cwd", return_value=project)
+    mocker.patch(
+        "reflex.compiler.compiler.get_web_dir",
+        return_value=project / constants.Dirs.WEB,
+    )
+    mocker.patch(
+        "reflex.compiler.utils.get_web_dir", return_value=project / constants.Dirs.WEB
+    )
+    mocker.patch(
+        "reflex.assets.get_config",
+        return_value=rx.Config(app_name="testing", frontend_path=frontend_path),
+    )
+    stylesheet = rx.asset("style.css")
+    content_hash = hashlib.sha256((assets_dir / "style.css").read_bytes()).hexdigest()
+    assert stylesheet == f"{frontend_path}/style.css?v={content_hash[:8]}"
+
+    _, code = compiler.compile_root_stylesheet(
+        [stylesheet, "/style.css?v=0123abcd"], reset_style=False
+    )
+
+    assert code == "@layer __reflex_base;\n@import url('./style.css');"
+    assert (project / constants.Dirs.WEB / "styles" / "style.css").read_text() == (
+        assets_dir / "style.css"
+    ).read_text()
+
+
+@pytest.mark.parametrize("symlinks", [True, False])
+def test_compile_stylesheets_shared_asset(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    symlinks: bool,
+):
+    """A shared `rx.asset` stylesheet compiles whether or not it could be linked.
+
+    Without symlinks the asset is not in the assets directory, so its source is
+    copied into the build instead.
+
+    Args:
+        tmp_path: The test directory.
+        mocker: Pytest mocker object.
+        monkeypatch: A pytest fixture for patching.
+        symlinks: Whether symlinks can be created.
+    """
+    project = tmp_path / "test_project"
+    (project / "assets").mkdir(parents=True)
+    library = tmp_path / "sheet_lib"
+    library.mkdir()
+    (library / "theme.css").write_text("a {\n\tcolor: red;\n}")
+    (library / "__init__.py").write_text(
+        "import reflex as rx\n"
+        "\n"
+        "def theme():\n"
+        "    return rx.asset('theme.css', shared=True)\n"
+    )
+    spec = importlib.util.spec_from_file_location("sheet_lib", library / "__init__.py")
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.chdir(project)
+    web_dir = project / constants.Dirs.WEB
+    mocker.patch("reflex.compiler.compiler.get_web_dir", return_value=web_dir)
+    mocker.patch("reflex.compiler.utils.get_web_dir", return_value=web_dir)
+    mocker.patch.dict(_unlinked_shared_assets)
+    if not symlinks:
+        mocker.patch.object(
+            Path,
+            "symlink_to",
+            side_effect=OSError(1314, "A required privilege is not held by the client"),
+        )
+    stylesheet = module.theme()
+
+    _, code = compiler.compile_root_stylesheet([stylesheet], reset_style=False)
+
+    assert code == (
+        "@layer __reflex_base;\n@import url('./external/sheet_lib/theme.css');"
+    )
+    assert (
+        web_dir / "styles" / "external" / "sheet_lib" / "theme.css"
+    ).read_text() == "a {\n\tcolor: red;\n}"
+
+
 def test_compile_stylesheets_includes_radix_plugin(
     tmp_path: Path, mocker: MockerFixture
 ):
@@ -654,10 +866,12 @@ def test_compile_app_root_can_defer_optional_window_libraries(mocker):
     )
     with RegistrationContext():
         bundle_library("@radix-ui/themes@3.3.0")
+        bundle_library("constructor")
         _, code = compiler.compile_app_root(rx.el.div("hello"))
 
     assert 'import * as radix_ui_themes from "@radix-ui/themes"' not in code
     assert '() => import("@radix-ui/themes")' in code
+    assert '"constructor": () => import("constructor")' in code
     assert 'import * as React from "react"' in code
     assert 'import * as utils_context from "$/utils/context"' in code
     assert "window.__reflex_load" in code
@@ -722,13 +936,19 @@ def test_compile_contexts_embeds_frontend_state_schema():
 
     schema = SchemaContextRoot._to_frontend_schema()
     assert f'export const stateSchema = "{schema}"' in code
+    on_load_internal_event = (
+        f"{SchemaContextRoot.get_full_name()}.{constants.CompileVars.ON_LOAD_INTERNAL}"
+    )
+    assert f"export const on_load_internal_event = '{on_load_internal_event}'" in code
     start = code.index("registerApp({")
     assert "stateSchema," in code[start : code.index("});", start)]
+    assert "on_load_internal_event," in code[start : code.index("});", start)]
     assert SchemaContextChild.get_full_name() in code
 
     # Without state there is nothing to compare, and nothing to connect with.
     _, code = compiler.compile_contexts(None, None)
     assert "export const stateSchema = null" in code
+    assert "export const on_load_internal_event = undefined" in code
 
 
 @pytest.mark.parametrize(
@@ -870,6 +1090,57 @@ def test_add_meta_drops_empty_description():
     assert not any(isinstance(child, Description) for child in page.children)
 
 
+@pytest.mark.parametrize(
+    ("image", "expected"),
+    [
+        (None, []),
+        ("", []),
+        ("https://example.com/preview.png", ['"https://example.com/preview.png"']),
+    ],
+    ids=["default", "empty", "url"],
+)
+def test_page_og_image(image: str | None, expected: list[str]):
+    """A page gets an og:image tag only for the image it is given.
+
+    Args:
+        image: The image passed to add_page, None to leave it out.
+        expected: The contents of the og:image tags the compiled page has.
+    """
+    app = rx.App()
+    if image is None:
+        app.add_page(rx.el.div("page"), route="/page")
+    else:
+        app.add_page(rx.el.div("page"), route="/page", image=image)
+
+    page = compiler.compile_unevaluated_page("page", app._unevaluated_pages["page"])
+
+    assert [
+        str(child.content)  # pyright: ignore[reportAttributeAccessIssue]
+        for child in page.children
+        if isinstance(child, Image)
+    ] == expected
+
+
+def test_page_og_image_accepts_var():
+    """A page given its og:image as a Var gets the tag with that Var."""
+
+    class OgImageState(rx.State):
+        preview_url: str = "https://example.com/preview.png"
+
+    app = rx.App()
+    app.add_page(
+        rx.el.div("page"),
+        route="/page",
+        image=OgImageState.preview_url,  # pyright: ignore[reportArgumentType]
+    )
+
+    page = compiler.compile_unevaluated_page("page", app._unevaluated_pages["page"])
+
+    images = [child for child in page.children if isinstance(child, Image)]
+    assert len(images) == 1
+    assert images[0].content is OgImageState.preview_url  # pyright: ignore[reportAttributeAccessIssue]
+
+
 @pytest.mark.usefixtures("dev_mode")
 def test_create_document_root_with_scripts():
     # Test with components.
@@ -980,7 +1251,6 @@ def test_compile_registers_plugin_routes_on_backend_early_return(
     mocker.patch.object(app, "_apply_decorated_pages")
     mocker.patch.object(app, "_should_compile", return_value=False)
     compile_page = mocker.patch.object(app, "_compile_page")
-    mocker.patch.object(app, "_add_optional_endpoints")
     mocker.patch.object(prerequisites, "get_backend_dir", return_value=tmp_path)
     mocker.patch.object(compiler, "get_config", return_value=config)
 
@@ -1012,7 +1282,6 @@ def test_backend_compile_evaluates_all_pages_when_marker_missing(
     mocker.patch.object(app, "_apply_decorated_pages")
     mocker.patch.object(app, "_should_compile", return_value=False)
     compile_page = mocker.patch.object(app, "_compile_page")
-    mocker.patch.object(app, "_add_optional_endpoints")
     mocker.patch.object(prerequisites, "get_backend_dir", return_value=tmp_path)
     mocker.patch.object(
         compiler, "get_config", return_value=rx.Config(app_name="testing", plugins=[])
@@ -1027,6 +1296,127 @@ def test_backend_compile_evaluates_all_pages_when_marker_missing(
     assert json.loads((tmp_path / constants.Dirs.STATEFUL_PAGES).read_text()) == []
 
 
+class _EvaluationRecorder(rx.plugins.Plugin):
+    """Records the apps its ``post_frontend_compile`` hook is called with."""
+
+    def __init__(self):
+        """Start with no calls."""
+        self.evaluated: list[rx.App] = []
+
+    def post_frontend_compile(self, **context):
+        """Record the app.
+
+        Args:
+            context: The context for the plugin.
+        """
+        self.evaluated.append(context["app"])
+
+
+@pytest.mark.parametrize(
+    ("stateful_marker", "dry_run"),
+    [(False, False), (False, True), (True, False)],
+    ids=["full-evaluation", "dry-run", "stateful-pages-only"],
+)
+@pytest.mark.usefixtures("clean_registration_context")
+def test_backend_compile_leaves_post_frontend_compile_to_a_frontend_compile(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    stateful_marker: bool,
+    dry_run: bool,
+):
+    """A backend compile builds no app wraps, so it records nothing about them.
+
+    It runs no ``post_frontend_compile``, so the upload marker a frontend compile wrote,
+    which may come from an ``rx.upload`` in an app wrap, survives it.
+
+    Args:
+        tmp_path: The web directory the markers live under.
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+        stateful_marker: Whether an earlier compile left the stateful pages marker.
+        dry_run: Whether the compile is a dry run.
+    """
+    from reflex_components_core.core.upload import Upload
+
+    recorder = _EvaluationRecorder()
+    mocker.patch(
+        "reflex_base.config._get_config",
+        return_value=rx.Config(app_name="testing", plugins=[recorder]),
+    )
+    app = rx.App(enable_state=False)
+    app.add_page(lambda: rx.fragment(), route="index")
+    mocker.patch.object(app, "_apply_decorated_pages")
+    mocker.patch.object(app, "_should_compile", return_value=False)
+    mocker.patch.object(app, "_compile_page")
+    monkeypatch.setenv("REFLEX_WEB_WORKDIR", str(tmp_path))
+    monkeypatch.setattr(Upload, "is_used", False)
+    backend_dir = tmp_path / constants.Dirs.BACKEND
+    backend_dir.mkdir()
+    (backend_dir / constants.Dirs.UPLOAD_IS_USED).touch()
+    if stateful_marker:
+        (backend_dir / constants.Dirs.STATEFUL_PAGES).write_text("[]")
+
+    compiler.compile_app(app, use_rich=False, dry_run=dry_run)
+
+    assert recorder.evaluated == []
+    assert (backend_dir / constants.Dirs.UPLOAD_IS_USED).exists()
+
+
+def test_a_backend_start_that_saw_uploads_serves_them_on_the_next_fast_start(
+    tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+):
+    """A backend with no frontend compile behind it keeps ``/_upload`` across starts.
+
+    The first start evaluates every page and sees the ``rx.upload`` on a page
+    that defines no state. The next start replays only the stateful pages, so it
+    never sees it, and goes by what the first one recorded.
+
+    Args:
+        tmp_path: The web directory the markers live under.
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+    """
+    from reflex_components_core.core.upload import Upload
+    from starlette.routing import Mount, Route
+
+    mocker.patch(
+        "reflex_base.config._get_config",
+        return_value=rx.Config(app_name="testing", plugins=[]),
+    )
+    monkeypatch.setenv("REFLEX_WEB_WORKDIR", str(tmp_path))
+    monkeypatch.setenv("REFLEX_UPLOADED_FILES_DIR", str(tmp_path / "uploaded_files"))
+
+    def start() -> rx.App:
+        """Start a backend that compiles no frontend, as a fresh process would.
+
+        Returns:
+            The started app.
+        """
+        monkeypatch.setattr(Upload, "is_used", False)
+        with RegistrationContext():
+            app = rx.App(enable_state=False)
+            app.add_page(lambda: rx.upload(id="upload"), route="index")
+            mocker.patch.object(app, "_apply_decorated_pages")
+            mocker.patch.object(app, "_should_compile", return_value=False)
+            compiler.compile_app(app, use_rich=False)
+            for plugin in app._lifecycle_plugins():
+                plugin.post_compile(app=app)
+        return app
+
+    start()
+    app = start()
+
+    assert Upload.is_used is False, "the second start replayed the upload page"
+    assert app._api is not None
+    assert [
+        type(route).__name__
+        for route in app._api.routes
+        if isinstance(route, (Mount, Route))
+        and route.path == str(constants.Endpoint.UPLOAD)
+    ] == ["Route", "Mount"]
+
+
 @pytest.mark.usefixtures("clean_registration_context")
 def test_backend_compile_restores_registry_before_initial_state_serialization(
     tmp_path: Path, mocker: MockerFixture
@@ -1039,7 +1429,6 @@ def test_backend_compile_restores_registry_before_initial_state_serialization(
     app = rx.App(_state=BackendState)
     mocker.patch.object(app, "_apply_decorated_pages")
     mocker.patch.object(app, "_should_compile", return_value=False)
-    mocker.patch.object(app, "_add_optional_endpoints")
     mocker.patch.object(prerequisites, "get_backend_dir", return_value=tmp_path)
     mocker.patch.object(
         compiler, "get_config", return_value=rx.Config(app_name="testing", plugins=[])
@@ -1059,6 +1448,269 @@ def test_backend_compile_restores_registry_before_initial_state_serialization(
     assert restore.call_args_list == [mocker.call()]
     assert compile_initial_state.call_args_list == [mocker.call(BackendState)]
     assert calls == ["restore", "initial_state"]
+
+
+@pytest.mark.parametrize("with_stateful_marker", [False, True])
+@pytest.mark.parametrize("with_saved_registry", [False, True])
+@pytest.mark.parametrize("explicit_radix_plugin", [False, True])
+@pytest.mark.usefixtures("clean_registration_context")
+def test_backend_compile_derives_bundled_libraries_without_registry(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    explicit_radix_plugin: bool,
+    with_saved_registry: bool,
+    with_stateful_marker: bool,
+):
+    """Without a saved registry, backend startup derives the frontend's libraries.
+
+    Args:
+        tmp_path: A temporary project directory without a frontend build.
+        monkeypatch: Fixture for redirecting frontend and backend artifact paths.
+        mocker: Fixture for selecting the backend-only compile path.
+        explicit_radix_plugin: Whether rxconfig configures the Radix plugin.
+        with_saved_registry: Whether a previous frontend compile left a registry.
+        with_stateful_marker: Whether a previous start left a stateful-page marker.
+    """
+    monkeypatch.chdir(tmp_path)
+
+    class BackendLibrariesState(rx.State):
+        """State used to exercise backend bundled-library derivation."""
+
+    def radix_page() -> Component:
+        """Render a stateless page that only implicit Radix detection sees.
+
+        Returns:
+            A Radix Themes component.
+        """
+        return rx.text("radix")
+
+    app = rx.App(_state=BackendLibrariesState)
+    app.add_page(radix_page, route="/radix")
+    mocker.patch.object(app, "_apply_decorated_pages")
+    mocker.patch.object(app, "_should_compile", return_value=False)
+    plugins: list[rx.plugins.Plugin] = (
+        [rx.plugins.RadixThemesPlugin()] if explicit_radix_plugin else []
+    )
+    mocker.patch.object(
+        compiler,
+        "get_config",
+        return_value=rx.Config(app_name="testing", plugins=plugins),
+    )
+
+    web_dir = tmp_path / "web"
+    registry_path = web_dir / constants.Dirs.BUNDLED_LIBRARIES
+    if with_saved_registry:
+        registry_path.parent.mkdir(parents=True)
+        registry_path.write_text(json.dumps(["page-library"]), encoding="utf-8")
+    monkeypatch.setattr(utils, "get_web_dir", lambda: web_dir)
+
+    backend_dir = tmp_path / "backend"
+    backend_dir.mkdir()
+    monkeypatch.setattr(prerequisites, "get_backend_dir", lambda: backend_dir)
+    if with_stateful_marker:
+        (backend_dir / constants.Dirs.STATEFUL_PAGES).write_text("[]", encoding="utf-8")
+
+    serialized_libraries: list[list[str]] = []
+
+    def record_libraries(state: type[BaseState]) -> None:
+        """Record the libraries registered when the initial state is serialized.
+
+        Args:
+            state: The state class being serialized.
+        """
+        assert state is BackendLibrariesState
+        serialized_libraries.append(list(RegistrationContext.get().bundled_libraries))
+
+    mocker.patch.object(utils, "_compile_initial_state", side_effect=record_libraries)
+
+    assert compiler.compile_app(app, use_rich=False) is False
+
+    [libraries] = serialized_libraries
+    if with_saved_registry:
+        # The registry of a frontend compile is the frontend's exact library set.
+        assert "page-library" in libraries
+        assert json.loads(registry_path.read_text()) == ["page-library"]
+    else:
+        assert "@radix-ui/themes" in libraries
+        # The derived set is saved so later starts restore it.
+        assert json.loads(registry_path.read_text()) == libraries
+
+
+def _compile_backend_only_app(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    plugins: list[rx.plugins.Plugin],
+) -> list[str]:
+    """Run a backend-only compile with no registry over two Radix pages.
+
+    Args:
+        tmp_path: A temporary project directory without a frontend build.
+        monkeypatch: Fixture for redirecting frontend and backend artifact paths.
+        mocker: Fixture for selecting the backend-only compile path.
+        plugins: The plugins configured in rxconfig.
+
+    Returns:
+        The routes of the app, in evaluation order.
+    """
+    monkeypatch.chdir(tmp_path)
+
+    class BackendWalkState(rx.State):
+        """State used to exercise backend page walks."""
+
+    def radix_page() -> Component:
+        """Render a page with a Radix Themes component.
+
+        Returns:
+            A Radix Themes component.
+        """
+        return rx.text("radix")
+
+    app = rx.App(_state=BackendWalkState)
+    app.add_page(radix_page, route="/radix")
+    app.add_page(radix_page, route="/radix-2")
+    mocker.patch.object(app, "_apply_decorated_pages")
+    mocker.patch.object(app, "_should_compile", return_value=False)
+    mocker.patch.object(
+        compiler,
+        "get_config",
+        return_value=rx.Config(app_name="testing", plugins=plugins),
+    )
+    monkeypatch.setattr(utils, "get_web_dir", lambda: tmp_path / "web")
+    monkeypatch.setattr(prerequisites, "get_backend_dir", lambda: tmp_path / "backend")
+    mocker.patch.object(utils, "_compile_initial_state")
+
+    assert compiler.compile_app(app, use_rich=False) is False
+    return list(app._unevaluated_pages)
+
+
+@pytest.mark.parametrize(
+    ("explicit_radix_plugin", "expected_walks"),
+    [(True, 0), (False, 1)],
+)
+@pytest.mark.usefixtures("clean_registration_context")
+def test_backend_compile_stops_walking_pages_once_no_hook_can_bundle(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    explicit_radix_plugin: bool,
+    expected_walks: int,
+):
+    """Skip page traversal once an enabled Radix plugin is the only component hook.
+
+    Args:
+        tmp_path: A temporary project directory without a frontend build.
+        monkeypatch: Fixture for redirecting frontend and backend artifact paths.
+        mocker: Fixture for selecting the backend-only compile path.
+        explicit_radix_plugin: Whether rxconfig configures the Radix plugin.
+        expected_walks: The number of page trees traversed.
+    """
+    compile_component = mocker.spy(CompilerHooks, "compile_component")
+    plugins: list[rx.plugins.Plugin] = (
+        [rx.plugins.RadixThemesPlugin()] if explicit_radix_plugin else []
+    )
+
+    _compile_backend_only_app(tmp_path, monkeypatch, mocker, plugins)
+
+    assert compile_component.call_count == expected_walks
+    assert "@radix-ui/themes" in RegistrationContext.get().bundled_libraries
+
+
+@pytest.mark.usefixtures("clean_registration_context")
+def test_backend_compile_runs_radix_plugin_subclass_hooks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """Keep an enabled Radix plugin subclass and its own hooks in the backend walk.
+
+    Args:
+        tmp_path: A temporary project directory without a frontend build.
+        monkeypatch: Fixture for redirecting frontend and backend artifact paths.
+        mocker: Fixture for selecting the backend-only compile path.
+    """
+    compiled_routes: list[str] = []
+
+    class RecordingRadixPlugin(rx.plugins.RadixThemesPlugin):
+        """A Radix plugin subclass with its own page hook."""
+
+        def compile_page(self, page_ctx: PageContext, /, **kwargs) -> None:
+            """Record the compiled route.
+
+            Args:
+                page_ctx: The page being compiled.
+                kwargs: The compile hook context.
+            """
+            super().compile_page(page_ctx, **kwargs)
+            compiled_routes.append(page_ctx.route)
+
+    routes = _compile_backend_only_app(
+        tmp_path, monkeypatch, mocker, [RecordingRadixPlugin()]
+    )
+
+    assert compiled_routes == routes
+
+
+@pytest.mark.usefixtures("clean_registration_context")
+def test_backend_compile_gives_page_hooks_the_compile_view(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """Page hooks see the replaced root and every page, as in a frontend compile.
+
+    Args:
+        tmp_path: A temporary project directory without a frontend build.
+        monkeypatch: Fixture for redirecting frontend and backend artifact paths.
+        mocker: Fixture for selecting the backend-only compile path.
+    """
+    replacements: dict[str, Component] = {}
+    page_roots: dict[str, BaseComponent] = {}
+    page_routes: dict[str, list[str]] = {}
+
+    class RootReplacingPlugin(rx.plugins.Plugin):
+        """Replace each page root and record what the page hook sees."""
+
+        def enter_component(
+            self,
+            comp: BaseComponent,
+            /,
+            *,
+            page_context: PageContext,
+            compile_context: CompileContext,
+            in_prop_tree: bool = False,
+        ) -> Component | None:
+            """Wrap the page root once.
+
+            Args:
+                comp: The component being compiled.
+                page_context: The page being compiled.
+                compile_context: The compile run.
+                in_prop_tree: Whether the component is in a prop subtree.
+
+            Returns:
+                The replacement root, or None for other components.
+            """
+            if page_context.route in replacements:
+                return None
+            replacements[page_context.route] = rx.box(comp)
+            return replacements[page_context.route]
+
+        def compile_page(self, page_ctx: PageContext, /, **kwargs) -> None:
+            """Record the page root and the pages of the compile run.
+
+            Args:
+                page_ctx: The page being compiled.
+                kwargs: The compile hook context.
+            """
+            page_roots[page_ctx.route] = page_ctx.root_component
+            page_routes[page_ctx.route] = [
+                page.route for page in kwargs["compile_context"].pages
+            ]
+
+    routes = _compile_backend_only_app(
+        tmp_path, monkeypatch, mocker, [RootReplacingPlugin()]
+    )
+
+    assert page_roots == replacements
+    assert page_routes == dict.fromkeys(routes, routes)
 
 
 @pytest.mark.usefixtures("clean_registration_context")
@@ -1954,3 +2606,71 @@ def test_compile_app_resolves_show_built_with_reflex(
     assert get_user_tier.called is (
         compile_context == constants.CompileContext.DEPLOY and configured is None
     )
+
+
+class _RefsDecl(rx.Fragment):
+    """A wrapped component whose custom code declares its own ``refs``."""
+
+    def add_custom_code(self) -> list[str]:
+        """Declare a module-level ``refs`` binding.
+
+        Returns:
+            The declaration.
+        """
+        return ["const refs = {};"]
+
+
+_IMPORTS_REFS = re.compile(
+    r'^import\s*\{[^}]*\brefs\b[^}]*\}\s*from\s*"\$/utils/state"', re.MULTILINE
+)
+
+
+@pytest.mark.parametrize("auto_memoize", [True, False])
+def test_custom_code_may_declare_refs(auto_memoize: bool):
+    """Custom code may declare its own module-level ``refs``.
+
+    No page or memo module imports ``refs`` unless a var asks for it, so a
+    module never binds the name twice. Code that reads ``refs[...]`` without
+    the import resolves the ``globalThis.refs`` that state.js publishes.
+
+    Args:
+        auto_memoize: Whether stateful components are auto-memoized.
+    """
+
+    @rx.memo
+    def refs_decl_memo() -> rx.Component:
+        return _RefsDecl.create()
+
+    def page() -> Component:
+        return rx.el.div(
+            rx.el.input(id="target"),
+            rx.el.button(on_click=rx.console_log("clicked")),
+            _RefsDecl.create(),
+            refs_decl_memo(),
+        )
+
+    page_ctx = PageContext(name="page", route="/page", root_component=page())
+    hooks = CompilerHooks(plugins=default_page_plugins(auto_memoize=auto_memoize))
+    compile_ctx = CompileContext(pages=[], hooks=hooks)
+    with compile_ctx, page_ctx:
+        page_ctx.root_component = hooks.compile_component(
+            page_ctx.root_component,
+            page_context=page_ctx,
+            compile_context=compile_ctx,
+        )
+        hooks.compile_page(page_ctx, compile_context=compile_ctx)
+        _, page_code = compiler.compile_page_from_context(page_ctx)
+        memo_files, _ = compiler.compile_memo_components((
+            *compile_ctx.auto_memo_components.values(),
+            next(d for d in MEMOS.values() if d.python_name == "refs_decl_memo"),
+        ))
+
+    modules = [
+        page_code,
+        compiler._compile_page(page(), "/page"),
+        *(code for _, code in memo_files),
+    ]
+    assert "const refs = {};" in page_code
+    assert any("const refs = {};" in code for _, code in memo_files)
+    for code in modules:
+        assert not _IMPORTS_REFS.search(code), code

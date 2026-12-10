@@ -5,11 +5,20 @@ import vm from "node:vm";
 
 const source = await readFile(
   new URL(
-    "../../../packages/reflex-base/src/reflex_base/.templates/web/utils/state.js",
+    "../../../packages/reflex-frontend/src/utils/state.js",
     import.meta.url,
   ),
   "utf8",
 );
+// Dependency-free, so evaluated for real rather than stubbed.
+const eventResultsSource = await readFile(
+  new URL(
+    "../../../packages/reflex-frontend/src/utils/event_results.js",
+    import.meta.url,
+  ),
+  "utf8",
+);
+const tokenKey = "reflex:ws://localhost:8000/_event:token";
 
 /** Evaluate the actual frontend module with controlled transport and browser APIs. */
 async function setup({
@@ -18,7 +27,11 @@ async function setup({
   disabled = false,
   hidden = false,
   storedToken = "original-token",
+  deferNamespaceConnect = false,
+  deferConnectAck = false,
+  stateName = "root",
   clientStorage = {},
+  initialState = { root: {}, child: {} },
   dropConnects = 0,
   dropReason = "transport close",
   maxPayload = 1_000_000,
@@ -30,24 +43,35 @@ async function setup({
   const sockets = [];
   const microtasks = [];
   const timers = new Map();
+  const sessionTimers = new Map();
   const firstHydrates = [];
+  const onLoadInternalEvent = `${stateName}.test_on_load_internal`;
   const updates = [];
   const consoleErrors = [];
   let connectErrors = [];
   const errorUpdates = [];
   const window = new EventTarget();
   window.location = new URL("http://localhost:3000/page?query=value");
-  const storage = new Map(storedToken ? [["token", storedToken]] : []);
+  const storage = new Map(storedToken ? [[tokenKey, storedToken]] : []);
   window.sessionStorage = {
     getItem: (key) => storage.get(key),
     setItem: (key, value) => storage.set(key, value),
   };
   const localStorage = {
-    items: new Map(),
+    // A tab with a saved token has a session cookie that is not yet due.
+    items: new Map(
+      storedToken
+        ? [[tokenKey.replace(/token$/, "expires_at"), Date.now() + 3600000]]
+        : [],
+    ),
     getItem(key) {
       return this.items.get(key) ?? null;
     },
+    setItem(key, value) {
+      this.items.set(key, String(value));
+    },
   };
+  window.localStorage = localStorage;
   const document = new EventTarget();
   document.cookie = disabled ? "backend-enabled=false" : "";
   document.visibilityState = hidden ? "hidden" : "visible";
@@ -62,21 +86,26 @@ async function setup({
     ...(browser ? { window, document } : {}),
     queueMicrotask: (fn) => microtasks.push(fn),
     setTimeout: (fn, ms) => {
-      timers.set(fn, ms);
+      // The session refresh waits about an hour here; these tests count the
+      // timers of the connection lifecycle, which are far shorter.
+      (ms > 60000 ? sessionTimers : timers).set(fn, ms);
       return fn;
     },
-    clearTimeout: (fn) => timers.delete(fn),
+    clearTimeout: (fn) => timers.delete(fn) || sessionTimers.delete(fn),
   });
   window.setTimeout = context.setTimeout;
   window.clearTimeout = context.clearTimeout;
 
   function io(url, opts) {
+    // The token rides in the CONNECT auth payload, never in the socket URL.
+    assert.equal(opts.query, undefined);
     const handlers = new Map();
     const socket = {
       handlers,
       connected: false,
       namespaceConnects: 0,
       disconnects: 0,
+      events: [],
       // Like socket.io-client: the URL path names the namespace.
       nsp: new URL(url).pathname,
       // Engine.IO frames of the CONNECT packets sent to the server.
@@ -107,6 +136,7 @@ async function setup({
       on(name, handler) {
         handlers.set(name, handler);
       },
+      emit() {},
       connect() {
         // A ready transport can deliver these synchronously on namespace connect.
         for (const name of [
@@ -118,30 +148,45 @@ async function setup({
         ]) {
           assert.ok(handlers.has(name), `missing handler: ${name}`);
         }
-        // Like Manager._packet: the server receives the frames the encoder returns.
-        const frames = this.io.encoder.encode({
-          type: 0,
-          nsp: this.nsp,
-          data: this.auth,
-        });
-        if (frames.length === 0) {
-          return;
-        }
-        this.frames.push(...frames.map((frame) => `4${frame}`));
-        this.namespaceConnects++;
-        if (this.namespaceConnects <= dropConnects) {
-          // The transport closes before the CONNECT is acknowledged. A
-          // transport error reports connect_error before the disconnect.
-          if (dropReason === "transport error") {
-            handlers.get("connect_error")(new Error("xhr post error"));
+        this.finishNamespaceConnect = () => {
+          if (typeof this.auth === "function") {
+            this.auth((auth) => {
+              this.auth = auth;
+            });
           }
-          handlers.get("disconnect")(dropReason);
-          return;
-        }
-        this.connected = true;
-        handlers.get("connect")();
-        handlers.get("new_token")("assigned-token");
-        handlers.get("event")({ delta: { child: { count: 7 } } });
+          // Like Manager._packet: encode the auth callback's resolved payload.
+          const frames = this.io.encoder.encode({
+            type: 0,
+            nsp: this.nsp,
+            data: this.auth,
+          });
+          if (frames.length === 0) {
+            return;
+          }
+          this.frames.push(...frames.map((frame) => `4${frame}`));
+          this.namespaceConnects++;
+          if (this.namespaceConnects <= dropConnects) {
+            // The transport closes before the CONNECT is acknowledged. A
+            // transport error reports connect_error before the disconnect.
+            if (dropReason === "transport error") {
+              handlers.get("connect_error")(new Error("xhr post error"));
+            }
+            handlers.get("disconnect")(dropReason);
+            return;
+          }
+          this.finishConnectAck = () => {
+            this.connected = true;
+            const connected = handlers.get("connect")();
+            handlers.get("new_token")("assigned-token");
+            handlers.get("event")({ delta: { child: { count: 7 } } });
+            return connected;
+          };
+          if (!deferConnectAck) this.finishConnectAck();
+        };
+        if (!deferNamespaceConnect) this.finishNamespaceConnect();
+      },
+      emit(name, event) {
+        this.events.push({ name, event });
       },
       disconnect() {
         this.disconnects++;
@@ -182,13 +227,22 @@ async function setup({
                 : { name: "root.hydrate_and_load" },
           ];
         },
-        initialState: stateful ? { root: {}, child: {} } : {},
+        initialState: stateful ? initialState : {},
         onLoadInternalEvent() {},
-        state_name: "root",
+        on_load_internal_event: onLoadInternalEvent,
+        state_name: stateName,
+        stateSchema: { version: "test" },
         clientStorage,
         exception_state_name: "exception",
       },
       eventLoop: { addEvents() {}, connectErrors: [] },
+    },
+    "$/utils/client_state": {
+      CLIENT_STATE_REF: "__client_state",
+      getClientState: () => undefined,
+      // Published on `refs` when the module loads, so it has to answer.
+      getClientStore: () => ({}),
+      setClientState: () => {},
     },
     "$/utils/helpers/json": { parseJson: JSON.parse },
     "$/utils/helpers/debounce": { default() {} },
@@ -206,6 +260,11 @@ async function setup({
     },
   });
   await module.link((name) => {
+    // state.js imports itself to hand its exports to server-provided scripts.
+    if (name === "$/utils/state") return module;
+    if (name === "$/utils/event_results") {
+      return new vm.SourceTextModule(eventResultsSource, { context });
+    }
     assert.ok(imports[name], `unexpected import: ${name}`);
     return new vm.SyntheticModule(
       Object.keys(imports[name]),
@@ -222,6 +281,7 @@ async function setup({
     sockets,
     timers,
     firstHydrates,
+    onLoadInternalEvent,
     window,
     localStorage,
     socket,
@@ -244,7 +304,7 @@ async function setup({
         { child: (delta) => updates.push(delta.count) },
         transports,
         (update) => errorUpdates.push(update),
-        {},
+        clientStorage,
         () => {},
         { current: {} },
       ),
@@ -265,8 +325,125 @@ test("warm the transport without hydrating, then reuse it with every handler att
   assert.deepEqual(app.updates, [7]);
   assert.deepEqual(app.firstHydrates, [true]);
   assert.equal(app.timers.size, 0);
-  assert.equal(app.window.sessionStorage.getItem("token"), "assigned-token");
+  assert.equal(app.window.sessionStorage.getItem(tokenKey), "assigned-token");
   assert.equal(app.socket.current.auth.event.router_data.pathname, "/page");
+  assert.deepEqual(app.socket.current.auth.state_schema, { version: "test" });
+});
+
+test("connection auth uses the route current when the namespace connects", async () => {
+  const app = await setup({ deferNamespaceConnect: true });
+  app.flush();
+  await app.connect();
+  assert.equal(app.socket.current.namespaceConnects, 0);
+  app.window.location = new URL("http://localhost:3000/other?query=value");
+  app.socket.current.finishNamespaceConnect();
+  assert.equal(app.socket.current.namespaceConnects, 1);
+  assert.equal(app.socket.current.auth.event.router_data.pathname, "/other");
+  assert.equal(
+    app.socket.current.auth.event.router_data.asPath,
+    "/other?query=value",
+  );
+});
+
+test("queued on_load is kept when navigation follows auth capture", async () => {
+  const stateName = "reflex___state____root";
+  const app = await setup({ deferConnectAck: true, stateName });
+  app.flush();
+  await app.connect();
+  const socket = app.socket.current;
+  assert.equal(socket.namespaceConnects, 1);
+  assert.equal(socket.auth.event.router_data.asPath, "/page?query=value");
+
+  app.window.location = new URL("http://localhost:3000/other?query=value");
+  const onLoadEvent = { name: app.onLoadInternalEvent, payload: {} };
+  await app.module.namespace.queueEvents(
+    [onLoadEvent],
+    app.socket,
+    false,
+    () => {},
+    { current: {} },
+  );
+  assert.equal(app.module.namespace.isStateful(), true);
+
+  await socket.finishConnectAck();
+
+  assert.deepEqual(JSON.parse(JSON.stringify(socket.events)), [
+    {
+      name: "event",
+      event: {
+        ...onLoadEvent,
+        router_data: {
+          pathname: "/other",
+          asPath: "/other?query=value",
+          query: { query: "value" },
+        },
+      },
+    },
+  ]);
+});
+
+test("queued on_loads for a newer route are sent once, after the last storage update", async () => {
+  const stateName = "reflex___state____root";
+  const app = await setup({ deferConnectAck: true, stateName });
+  app.flush();
+  await app.connect();
+  const socket = app.socket.current;
+
+  // Each navigation queues the browser storage it read, then its on_load.
+  app.window.location = new URL("http://localhost:3000/other?query=value");
+  const onLoadEvent = { name: app.onLoadInternalEvent, payload: {} };
+  const storageEvent = (value) => ({
+    name: `${stateName}.update_vars_internal_state.update_vars_internal`,
+    payload: { vars: { "root.token": value } },
+  });
+  await app.module.namespace.queueEvents(
+    [storageEvent("first"), { ...onLoadEvent }],
+    app.socket,
+    false,
+    () => {},
+    { current: {} },
+  );
+  await app.module.namespace.queueEvents(
+    [storageEvent("second"), { ...onLoadEvent }],
+    app.socket,
+    false,
+    () => {},
+    { current: {} },
+  );
+  await socket.finishConnectAck();
+
+  const router_data = {
+    pathname: "/other",
+    asPath: "/other?query=value",
+    query: { query: "value" },
+  };
+  assert.deepEqual(JSON.parse(JSON.stringify(socket.events)), [
+    { name: "event", event: { ...storageEvent("first"), router_data } },
+    { name: "event", event: { ...storageEvent("second"), router_data } },
+    { name: "event", event: { ...onLoadEvent, router_data } },
+  ]);
+});
+
+test("queued on_load is discarded when only the hash changes after auth capture", async () => {
+  const stateName = "reflex___state____root";
+  const app = await setup({ deferConnectAck: true, stateName });
+  app.window.location = new URL("http://localhost:3000/other?query=value#top");
+  app.flush();
+  await app.connect();
+  const socket = app.socket.current;
+
+  app.window.location = new URL("http://localhost:3000/other?query=value");
+  const onLoadEvent = { name: app.onLoadInternalEvent, payload: {} };
+  await app.module.namespace.queueEvents(
+    [onLoadEvent],
+    app.socket,
+    false,
+    () => {},
+    { current: {} },
+  );
+  await socket.finishConnectAck();
+
+  assert.deepEqual(JSON.parse(JSON.stringify(socket.events)), []);
 });
 
 test("the size check encodes a CONNECT packet once and leaves other packets alone", async () => {
@@ -292,6 +469,10 @@ const frameSize = (frame, transport) =>
   transport === "websocket"
     ? [...frame].length
     : new TextEncoder().encode(frame).byteLength;
+
+/** Replace the random page id each loaded app sends, so frames of two apps compare. */
+const withPlaceholderPage = (frame) =>
+  frame.replace(/"page":"[^"]+"/, '"page":"<page>"');
 
 /** Connect an app whose first hydrate carries the payload, with the given server limit. */
 async function connectWith(transport, firstPayload, maxPayload, options = {}) {
@@ -320,7 +501,9 @@ for (const transport of ["websocket", "polling"]) {
 
     const fits = await connectWith(transport, payload, size, options);
     assert.equal(fits.socket.current.namespaceConnects, 1);
-    assert.deepEqual(fits.socket.current.frames, [frame]);
+    assert.deepEqual(fits.socket.current.frames.map(withPlaceholderPage), [
+      withPlaceholderPage(frame),
+    ]);
     assert.equal(fits.connectErrors.length, 0);
 
     const app = await connectWith(transport, payload, size - 1, options);
@@ -404,14 +587,11 @@ test("an oversized full hydrate on reconnect is reported, not retried", async ()
   assert.match(app.connectErrors[0].message, /exceeds/);
 });
 
-test("a new session's token is saved only once the mounted app connects", async () => {
+test("a cold session stores only the token assigned by the server", async () => {
   const app = await setup({ storedToken: null });
   app.flush();
-  const warm = app.sockets[0];
-  const token = warm.io.opts.query.token;
-  assert.ok(token);
-  // Waiting for the token in session storage must mean the app has mounted.
-  assert.equal(app.window.sessionStorage.getItem("token"), undefined);
+  assert.equal(app.sockets.length, 0);
+  assert.equal(app.window.sessionStorage.getItem(tokenKey), undefined);
   const saved = [];
   const setItem = app.window.sessionStorage.setItem;
   app.window.sessionStorage.setItem = (key, value) => {
@@ -419,19 +599,20 @@ test("a new session's token is saved only once the mounted app connects", async 
     setItem(key, value);
   };
   await app.connect();
-  assert.equal(app.socket.current, warm);
-  assert.deepEqual(saved, [token, "assigned-token"]);
+  assert.equal(app.socket.current.auth.token, "");
+  assert.deepEqual(saved, ["assigned-token"]);
 });
 
-test("a warm transport carrying another session's token is replaced", async () => {
+test("a warm transport is kept when the tab's token changes", async () => {
   const app = await setup();
   app.flush();
   const warm = app.sockets[0];
-  app.window.sessionStorage.setItem("token", "replaced-token");
+  app.window.sessionStorage.setItem(tokenKey, "replaced-token");
   await app.connect();
-  assert.equal(warm.disconnects, 1);
-  assert.equal(app.sockets.length, 2);
-  assert.equal(app.socket.current.io.opts.query.token, "replaced-token");
+  assert.equal(warm.disconnects, 0);
+  assert.equal(app.sockets.length, 1);
+  assert.equal(app.socket.current, warm);
+  assert.equal(app.socket.current.auth.token, "replaced-token");
 });
 
 test("reconnect uses the assigned token and requests a full hydrate", async () => {
@@ -441,7 +622,7 @@ test("reconnect uses the assigned token and requests a full hydrate", async () =
   app.socket.current.connected = false;
   app.socket.current.reconnect();
   assert.equal(app.sockets.length, 1);
-  assert.equal(app.socket.current.io.opts.query.token, "assigned-token");
+  assert.equal(app.socket.current.auth.token, "assigned-token");
   assert.deepEqual(app.firstHydrates, [true, false]);
   assert.equal(app.socket.current.namespaceConnects, 2);
 });
@@ -548,14 +729,16 @@ test("hot reload before the microtask runs prevents speculative setup", async ()
   assert.equal(app.sockets.length, 0);
 });
 
-test("blocked session storage does not throw from speculative setup", async () => {
+test("blocked session storage rejects the connect, not speculative setup", async () => {
   const app = await setup();
   app.window.sessionStorage.getItem = () => {
     throw new Error("storage blocked");
   };
+  // The warmed transport carries no token, so it never reads session storage.
   app.flush();
-  assert.equal(app.sockets.length, 0);
-  await assert.rejects(app.connect(), /storage blocked/);
+  assert.equal(app.sockets.length, 1);
+  await assert.rejects(app.connect(), new Error("storage blocked"));
+  assert.equal(app.sockets[0].namespaceConnects, 0);
 });
 
 test("a caller selecting another transport gets its requested configuration", async () => {
@@ -581,7 +764,7 @@ for (const config of [
 }
 
 /** Run `useEventLoop` once with minimal hooks, keeping the effects it registers. */
-async function mountEventLoop(clientStorage = {}) {
+async function mountEventLoop(clientStorage = {}, initialState) {
   const effects = [];
   const sent = [];
   const emitted = {
@@ -591,6 +774,7 @@ async function mountEventLoop(clientStorage = {}) {
   let refs = 0;
   const harness = await setup({
     clientStorage,
+    initialState,
     react: {
       useCallback: (fn) => fn,
       useEffect: (fn) => effects.push(fn),
@@ -693,12 +877,14 @@ test("a storage event syncs every synced var that shares the storage name", asyn
 test("storage names that are Object.prototype properties sync like any other", async () => {
   const clientStorage = {
     local_storage: {
-      first: { name: "constructor", sync: true },
-      second: { name: "constructor", sync: true },
-      third: { name: "__proto__", sync: true },
+      "root.first": { name: "constructor", sync: true },
+      "root.second": { name: "constructor", sync: true },
+      "root.third": { name: "__proto__", sync: true },
     },
   };
-  const { harness, effects, sent } = await mountEventLoop(clientStorage);
+  const { harness, effects, sent } = await mountEventLoop(clientStorage, {
+    root: { first: "", second: "", third: "third default" },
+  });
   assert.doesNotThrow(() => {
     for (const effect of effects) effect();
   });
@@ -717,10 +903,132 @@ test("storage names that are Object.prototype properties sync like any other", a
   assert.equal(updates.length, 2, JSON.stringify(sent));
   assert.equal(
     JSON.stringify(updates[0].payload.vars),
-    JSON.stringify({ first: "stored", second: "stored" }),
+    JSON.stringify({ "root.first": "stored", "root.second": "stored" }),
+  );
+  // A name with no stored value syncs its var's default.
+  assert.equal(
+    JSON.stringify(updates[1].payload.vars),
+    JSON.stringify({ "root.third": "third default" }),
+  );
+});
+
+test("clearing localStorage syncs every synced var's own default", async () => {
+  const { harness, effects, sent } = await mountEventLoop(
+    {
+      local_storage: {
+        "root.first": { name: "shared", sync: true },
+        "root.second": { name: "shared", sync: true },
+        "root.other": { sync: true },
+        "root.unsynced": { name: "shared" },
+      },
+    },
+    {
+      root: {
+        first: "first default",
+        second: "second default",
+        other: "other default",
+        unsynced: "unsynced default",
+      },
+    },
+  );
+  effects.forEach((effect) => effect());
+  const event = new Event("storage");
+  event.key = null;
+  event.storageArea = harness.localStorage;
+  harness.window.dispatchEvent(event);
+  await new Promise((resolve) => setImmediate(resolve));
+  const updates = sent.filter((event) =>
+    event.name.endsWith("update_vars_internal"),
+  );
+  assert.equal(updates.length, 2, JSON.stringify(sent));
+  // Vars that share a name each get their own default, as a page load gives.
+  assert.equal(
+    JSON.stringify(updates[0].payload.vars),
+    JSON.stringify({
+      "root.first": "first default",
+      "root.second": "second default",
+    }),
   );
   assert.equal(
     JSON.stringify(updates[1].payload.vars),
-    JSON.stringify({ third: null }),
+    JSON.stringify({ "root.other": "other default" }),
   );
+});
+
+test("a sessionStorage clear does not sync localStorage vars", async () => {
+  const { harness, effects, sent } = await mountEventLoop({
+    local_storage: { first: { sync: true } },
+  });
+  effects.forEach((effect) => effect());
+  const event = new Event("storage");
+  event.key = null;
+  event.storageArea = harness.window.sessionStorage;
+  harness.window.dispatchEvent(event);
+  assert.equal(sent.length, 0);
+});
+
+test("clearing localStorage without synced vars queues no updates", async () => {
+  const { harness, effects, sent } = await mountEventLoop({
+    local_storage: { unsynced: { name: "unused" } },
+  });
+  for (const effect of effects) effect();
+  const event = new Event("storage");
+  event.key = null;
+  event.storageArea = harness.localStorage;
+  harness.window.dispatchEvent(event);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(sent.length, 0);
+});
+
+/** Send the sync event of a synced storage name, as another tab's change queues it. */
+async function sendStorageSync(app, key, state_keys) {
+  const sent = [];
+  app.socket.current.emit = (name, payload) => sent.push(payload);
+  const { applyEvent, ReflexEvent } = app.module.namespace;
+  await applyEvent(
+    ReflexEvent("_sync_local_storage", { key, state_keys }),
+    app.socket.current,
+    () => {},
+    {},
+  );
+  return sent;
+}
+
+/** Set up a connected app with one synced var stored under "shared". */
+async function connectSyncedStorage(defaultValue) {
+  const app = await setup({
+    clientStorage: {
+      local_storage: { "child.value": { name: "shared", sync: true } },
+    },
+    initialState: { root: {}, child: { value: defaultValue } },
+  });
+  app.flush();
+  await app.connect();
+  return app;
+}
+
+for (const defaultValue of ["", "light"]) {
+  test(`a removed synced key sends its default ${JSON.stringify(defaultValue)} and the echo leaves storage empty`, async () => {
+    const app = await connectSyncedStorage(defaultValue);
+    const sent = await sendStorageSync(app, "shared", ["child.value"]);
+    assert.equal(
+      JSON.stringify(sent.map((event) => event.payload.vars)),
+      JSON.stringify([{ "child.value": defaultValue }]),
+    );
+    // The backend stores the default and echoes it back.
+    app.socket.current.handlers.get("event")({
+      delta: { child: { value: defaultValue } },
+    });
+    assert.equal(app.localStorage.getItem("shared"), null);
+  });
+}
+
+test("a backend value that differs from the sent default is still written", async () => {
+  const app = await connectSyncedStorage("light");
+  await sendStorageSync(app, "shared", ["child.value"]);
+  // A get_delta override can replace the value; the browser stores its result.
+  app.socket.current.handlers.get("event")({
+    delta: { child: { value: "server" } },
+  });
+  assert.equal(app.localStorage.getItem("shared"), "server");
 });

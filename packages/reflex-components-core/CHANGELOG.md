@@ -1,3 +1,58 @@
+## v0.12.0 (2026-12-10)
+
+### Breaking Changes
+
+- File uploads carry the browser session cookie, and an upload for a client token that the session does not own returns HTTP 403. Keep the default `enforce` mode: `REFLEX_SESSION_TOKEN_MODE=warn` or `off` turns the rejection off and is only an escape hatch. See the [browser session guide](https://reflex.dev/docs/api-routes/sessions/) for configuration and migration. ([#7364](https://github.com/reflex-dev/reflex/issues/7364))
+- Form `on_submit` now builds `form_data` only from each control's `name`, as deprecated in 0.10.1: a control's `id` no longer adds a field, and no longer replaces the value submitted under a `name` equal to it. Give every submitted control a `name`, e.g. `rx.input(id="email")` becomes `rx.input(id="email", name="email")`. Compiling a form whose submit handler takes the form data still warns about each value-bearing control that has a static `id` but no `name`. ([#7540](https://github.com/reflex-dev/reflex/issues/7540))
+- `rx.html` now sanitizes HTML that depends on state with DOMPurify in the browser, removing scripts, event handlers, iframes and other markup that can run code, as well as `<style>` elements and `style` attributes, since state may hold user input. Literal HTML written in the app still renders as is. To keep rendering trusted dynamic HTML unchanged, pass `sanitize=False`, e.g. `rx.html(State.trusted_html, sanitize=False)`; `sanitize=True` sanitizes literal HTML too. ([#8185](https://github.com/reflex-dev/reflex/issues/8185))
+
+### Features
+
+- File uploads now carry the browser session cookie, and with `REFLEX_SESSION_TOKEN_MODE=enforce` an upload for a client token that the session does not own returns HTTP 403. ([#7362](https://github.com/reflex-dev/reflex/issues/7362))
+- `rx.el.img`, `rx.el.link`, `rx.el.script` and `rx.script` take `fetch_priority` (`"high"`, `"low"` or `"auto"`), rendered as the `fetchpriority` attribute, and `rx.el.source` takes the `width` and `height` of its image in pixels. Since `width` and `height` on `rx.el.img` stay CSS, give the fallback image of a picture its size as attributes with `custom_attrs={"width": 800, "height": 400}`. ([#8051](https://github.com/reflex-dev/reflex/issues/8051))
+
+### Bug Fixes
+
+- Ship a `py.typed` marker so type checkers such as mypy read the package's bundled `.pyi` stubs instead of treating it as untyped. ([#7710](https://github.com/reflex-dev/reflex/issues/7710))
+- A control rendered by `rx.form.control` inside a named `rx.form.field` now counts as submitting under the field's `name`, so compiling the form no longer warns that it is only submitted by its `id`, and the name fills a required field of a `TypedDict` submit handler. ([#7724](https://github.com/reflex-dev/reflex/issues/7724))
+- `rx.match` now matches a set case by set equality, so `rx.match(State.tags, ({"c", "d"}, ...))` no longer depends on the order in which the server sent the set. Matches without a set compile as before. ([#7890](https://github.com/reflex-dev/reflex/issues/7890))
+- `rx.window_event_listener` registers its handler again whenever the handler changes, so a handler that reads state or client state no longer keeps the values from the first render. ([#7941](https://github.com/reflex-dev/reflex/issues/7941))
+- An object or boolean Var rendered as a child now brings along the hooks and imports of its `to_string()`, so a Var type with its own string form no longer breaks the page. ([#7944](https://github.com/reflex-dev/reflex/issues/7944))
+- `rx.foreach` validates and names its render function's parameters by the positional ones only, so a bound method, a keyword-only parameter or `**kwargs` no longer counts as the index parameter. ([#7957](https://github.com/reflex-dev/reflex/issues/7957))
+- Upload filenames are now sanitized for Windows: a drive letter can no longer survive behind a leading `./` or `../` segment, colons and control characters become `_`, and Win32 device names such as `CON` or `NUL.txt` get a `_` prefix. ([#8181](https://github.com/reflex-dev/reflex/issues/8181))
+
+### Documentation
+
+- Fix a doubled word in the `x2` and `y2` prop descriptions of `rx.el.line`. ([#7930](https://github.com/reflex-dev/reflex/issues/7930))
+- Fix the docstrings of `rx.el.h2` through `rx.el.h6`, which all described the h1 element. ([#7979](https://github.com/reflex-dev/reflex/issues/7979))
+
+
+## v0.11.0 (2026-11-11)
+
+### Deprecations
+
+- Removal of form controls submitting their value under their `id` is postponed from 0.11 to 0.12; give each control a `name` before then. ([#7789](https://github.com/reflex-dev/reflex/issues/7789))
+
+### Bug Fixes
+
+- `rx.foreach` over a string now iterates Unicode code points, so a character such as an emoji is no longer split into lone surrogates. ([#7548](https://github.com/reflex-dev/reflex/issues/7548))
+- `rx.match` is now typed as returning a `Component` when its cases return components and a `Var` when they return values, so a function returning it can be annotated with either. ([#7750](https://github.com/reflex-dev/reflex/issues/7750))
+- An upload handler that raises now gets an HTTP 500 when no update was streamed yet, or ends the stream with an `{"error": ...}` frame that `rx.upload_files` reports, instead of a truncated response that looked successful. The backend exception handler receives the full traceback, and the server no longer logs the exception twice. ([#7808](https://github.com/reflex-dev/reflex/issues/7808))
+
+
+## v0.10.1 (2026-10-26)
+
+### Deprecations
+
+- Submitting a form control's value under its `id` is deprecated and will be removed in 0.11; form data will then hold only what each control submits under its `name`. Compiling a form whose `on_submit` handler takes the form data now warns about each value-bearing control that has a static `id` but no `name`; give it a `name`, e.g. `rx.input(id="email")` becomes `rx.input(id="email", name="email")`. A control whose `id` differs from its `name` also stops adding a field keyed by its `id`, and a checkbox or switch whose `id` equals its `name` submits `"on"` or nothing instead of `True` or `False`; read it as a `bool` field of a `TypedDict` to keep a bool. See the [form docs](https://reflex.dev/docs/library/forms/form/) for details. ([#7386](https://github.com/reflex-dev/reflex/issues/7386))
+
+### Bug Fixes
+
+- Forms now see the `name` of a controlled input (one with `value` and `on_change`), so a `TypedDict` submit handler requiring that field no longer fails to compile. ([#7386](https://github.com/reflex-dev/reflex/issues/7386))
+- The default connection toast shows a hydration size error at once and keeps it open until the user closes it. ([#7551](https://github.com/reflex-dev/reflex/issues/7551))
+- `window_event_listener` and `clipboard` hooks now render in declaration order with the rest of the component's hooks instead of being moved after them. ([#7586](https://github.com/reflex-dev/reflex/issues/7586))
+
+
 ## v0.10.0 (2026-10-08)
 
 ### Breaking Changes

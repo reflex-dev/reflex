@@ -25,6 +25,44 @@ config = rx.Config(
 
 See the [config reference](/docs/api-reference/config/) for all the parameters available.
 
+## Event Loop Blocking Detection
+
+In development, Reflex warns when an event handler blocks the asyncio event loop near or beyond `event_loop_blocking_threshold` seconds (default `0.2`). The warning appears as soon as the threshold is reached, so a handler that never returns is reported too. It names the handler and the innermost line of your app's code in the blocking stack, then shows the stack as it was when the threshold was reached, which is one sample and not necessarily the slowest part. It recommends moving blocking I/O to a thread pool or using a non-blocking async API. When the loop responds again, a second line reports the total duration, which includes the state updates after the handler, such as computed vars.
+
+Some blocking is reported differently:
+
+- **First import of a module.** The warning names the module that the import statement imports and the line of your app that imports it, and leaves Python's import machinery out of the stack. It suggests importing the module at the top of a module, or loading it in a thread first from an async handler.
+- **Task with no event.** A task that processes no event, such as a task your app starts, is reported by its task name.
+- **Handler from an installed package.** A handler from an installed package, with none of your app's code in the blocking stack, is reported once per process. The warning names the package and shows the stack from the handler on.
+
+Background events still run on the event loop and do not make synchronous blocking code non-blocking. Detection is always off in production. Set the threshold to `0` to turn it off in development:
+
+```python
+config = rx.Config(
+    app_name="my_app_name",
+    event_loop_blocking_threshold=0,
+)
+```
+
+The setting can also be overridden with `REFLEX_EVENT_LOOP_BLOCKING_THRESHOLD`, for example `REFLEX_EVENT_LOOP_BLOCKING_THRESHOLD=0` to turn detection off.
+
+## Awaited Browser Calls
+
+A background event handler can [await the result of a browser script](/docs/api-reference/browser-javascript/#awaiting-results). Two settings bound how long it waits:
+
+```python
+config = rx.Config(
+    app_name="my_app",
+    browser_call_timeout=60.0,
+    browser_call_grace_period=10.0,
+)
+```
+
+- `browser_call_timeout` (default `30.0`): the seconds, more than 0, an awaited call waits for its result before raising `TimeoutError`, or `None` to wait without a limit. A call can override it with `timeout=`.
+- `browser_call_grace_period` (default `5.0`): the seconds an awaited call waits for its tab to reconnect to the same backend worker after a disconnect before raising `BrowserDisconnectedError`; `0` raises it as soon as the tab disconnects. A reloaded page fails its calls as soon as it connects to that worker, if the worker already saw the old page's connection close; see [Awaiting Results](/docs/api-reference/browser-javascript/#awaiting-results) for a connection that dropped without closing.
+
+They can also be set in seconds with `REFLEX_BROWSER_CALL_TIMEOUT` and `REFLEX_BROWSER_CALL_GRACE_PERIOD`. Waiting without a limit is set in `rxconfig.py`. A negative, infinite or NaN value raises `ConfigError` when the app starts.
+
 ## Environment Variables
 
 Any config parameter can be overridden by setting an environment variable with the `REFLEX_` prefix and the parameter name in uppercase. Environment variables take precedence over values set in `rxconfig.py`.
@@ -36,6 +74,30 @@ REFLEX_FRONTEND_PORT=3001 uv run reflex run
 ```
 
 The [config reference](/docs/api-reference/config/) lists the environment variable corresponding to each config parameter. Reflex also honors additional environment variables that are not config parameters — see [environment variables](/docs/api-reference/environment-variables/) for those.
+
+## HTTP clients and certificates
+
+Reflex and its hosting CLI use [HTTPX2](https://pydantic.dev/docs/httpx2/) for HTTP requests. HTTPS verification uses the operating system's certificate store. Set `SSL_CERT_FILE` or `SSL_CERT_DIR` to use a custom CA bundle or certificate directory. Downloads continue to honor `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, and `NO_PROXY`.
+
+Reflex no longer installs the original `httpx` package as a runtime dependency. For application code that you want to migrate, declare HTTPX2 in your own dependencies:
+
+```bash
+uv add "httpx2>=2.15.1,<3.0"
+```
+
+Then change your imports:
+
+```python
+import httpx2 as httpx
+```
+
+If your application or an SDK still uses the original `httpx`, keep it as an explicit dependency. Installing `sniffio` also avoids repeated failed imports in `httpcore` when handling async requests:
+
+```bash
+uv add httpx sniffio
+```
+
+The two clients can coexist, but their request, response, and exception classes are distinct. Pass an SDK the client type it expects, and catch exceptions from the matching package. See the [HTTPX2 migration guide](https://pydantic.dev/docs/httpx2/get-started/migration/).
 
 ## Command Line Arguments
 
@@ -83,11 +145,15 @@ The imported module must still define `app` at module level.
 - `frontend_port` (default `3000`) and `backend_port` (default `8000`) control which ports the frontend and backend listen on. In dev mode, if a port is taken, the next available port is used.
 - `backend_host` (default `0.0.0.0`) is the address the backend server binds to.
 - `api_url` (default `http://localhost:8000`) is the URL the user's **browser** uses to reach the backend. You typically don't need to set it: when `api_url` points at localhost, the frontend substitutes the domain the app was served from, so a backend reachable at the same address as the frontend (e.g. behind a reverse proxy or load balancer) is found automatically. Set `api_url` only when the backend is listening on a different address than the frontend, e.g. `https://api.example.com`.
-- `deploy_url` (default `http://localhost:3000`) is the public URL where the **frontend** is hosted. Reflex uses it wherever an absolute frontend URL is needed — most notably for the links in the generated `sitemap.xml`. It is also the origin browsers will present when connecting to the backend, which matters for CORS (below).
+- `deploy_url` (unset by default) is the public URL where the **frontend** is hosted when it is served from a different origin than the backend. Reflex uses it wherever an absolute frontend URL is needed — most notably for the links in the generated `sitemap.xml`, which fall back to `http://localhost:<frontend_port>` when it is unset (`config.frontend_url` exposes that resolved value). It is also the origin browsers will present when connecting to the backend, which matters for CORS (below).
 
 ## CORS
 
-The backend only accepts cross-origin requests from origins listed in `cors_allowed_origins`. The default, `["*"]`, allows any origin — convenient in development, but in production restrict it to the origins your frontend is actually served from (typically the origin of `deploy_url`):
+For HTTP endpoints, the backend only accepts cross-origin requests from origins listed in `cors_allowed_origins`. By default any origin is allowed in dev mode. In prod mode the backend serves the frontend from its own origin, so by default it sends no CORS headers (same-origin requests need none) unless `deploy_url` is set, in which case that origin is allowed.
+
+The WebSocket connection follows the same settings, but because the backend must recognize its own origin itself, it checks WebSocket handshakes separately. In prod mode, unless `cors_allowed_origins` is set explicitly, it accepts the host named by the request's `Host` header, over http or https, plus the origin of `deploy_url` when set; a TLS-terminating proxy that keeps `Host` needs no further configuration. `X-Forwarded-Host` and `X-Forwarded-Proto` are honored only when [`trusted_proxy_hops`](#client-ip-behind-proxies) is set; a trusted `X-Forwarded-Proto: https` then also rejects pages served over plain http. A frontend served from a different origin than the backend therefore needs `REFLEX_DEPLOY_URL` set on the **backend** to the frontend's public URL, scheme included (e.g. `REFLEX_DEPLOY_URL=https://app.example.com`). So does a reverse proxy that rewrites `Host`, unless it sends the original host as `X-Forwarded-Host` and `trusted_proxy_hops` is set (e.g. Azure Front Door). The first time a worker refuses a WebSocket connection, it logs a warning naming the rejected origin.
+
+Set `cors_allowed_origins` explicitly when the frontend is reachable from several origins, or to `["*"]` to allow any origin in production:
 
 ```python
 config = rx.Config(
@@ -109,7 +175,7 @@ REFLEX_CORS_ALLOWED_ORIGINS="https://example.com,https://www.example.com" uv run
 By default the frontend is served from the root of its domain and backend routes are mounted at the root of the backend server. Two settings change that, e.g. when the app shares a domain with other services behind a reverse proxy:
 
 - `frontend_path` serves the frontend under a sub-path: `frontend_path="/app"` serves the frontend at `http://localhost:3000/app`.
-- `backend_path` mounts all backend routes under a prefix: `backend_path="/api"` mounts the event WebSocket and the `/ping`, `/_upload`, `/_health`, and `/_all_routes` endpoints under `/api`. The prefix is automatically included in the backend URLs baked into the frontend. Routes are registered at startup, so changing it requires a full `reflex run` restart.
+- `backend_path` mounts all backend routes under a prefix: `backend_path="/api"` mounts the event WebSocket, `/ping`, `/_upload`, `/_health` and the `/_reflex/` routes under `/api`. The prefix is automatically included in the backend URLs baked into the frontend. Routes are registered at startup, so changing it requires a full `reflex run` restart.
 
 Both values are normalized to start with a `/`.
 
@@ -126,7 +192,7 @@ config = rx.Config(
 )
 ```
 
-For example, `trusted_proxy_hops=1` uses the rightmost `X-Forwarded-For` entry; `2` uses the second entry from the right. The default is `0`. Do not enable forwarded-header trust if untrusted clients can connect directly to the backend or bypass the trusted proxy chain. The setting can also be provided as `REFLEX_TRUSTED_PROXY_HOPS`.
+For example, `trusted_proxy_hops=1` uses the rightmost `X-Forwarded-For` entry; `2` uses the second entry from the right. The entry is normalized to an IP address after dropping any port and IPv6 brackets, and an IPv4-mapped IPv6 address such as `::ffff:203.0.113.7` becomes its IPv4 address; if it is not a valid address, it is ignored and the connection's peer address is used. The same entry of `X-Forwarded-Host` and `X-Forwarded-Proto` is used when the backend checks the origin of a WebSocket connection (see [CORS](#cors)) or of a browser session request, and a trusted `X-Forwarded-Proto: https` also keeps the plain HTTP session cookie from a request with an `http://` origin (see [Browser sessions](/docs/api-routes/sessions/#origins,-cookies,-and-embedding)). Proxies usually set these two headers instead of appending to them, so when one has fewer entries than `trusted_proxy_hops`, its leftmost entry is used. The default is `0`. Do not enable forwarded-header trust if untrusted clients can connect directly to the backend or bypass the trusted proxy chain. The setting can also be provided as `REFLEX_TRUSTED_PROXY_HOPS`.
 
 ## Plugins
 
@@ -178,6 +244,22 @@ This option targets Reflex's supported React 19 runtime and runs in both develop
 The compiler adds build time and memory overhead. Runtime performance depends on the workload: it can avoid repeated calculations during unrelated state updates, but list-heavy updates can become slower. Measure your application's interactions before enabling it in production.
 
 Restart `reflex run` after changing the flag, and rebuild production output. Disabling the flag removes the compiler transform and its optional build dependencies on the next frontend install, unless another component or plugin requires those dependencies.
+
+### Letting React Compiler replace auto-memoization
+
+By default, Reflex wraps each stateful component in a generated memo component. With `react_compiler=True`, you can turn this off and let React Compiler memoize whole pages instead:
+
+```python
+config = rx.Config(
+    app_name="my_app_name",
+    react_compiler=True,
+    auto_memoize=False,
+)
+```
+
+This also shortens Python compilation. React Compiler skips any component it cannot prove safe, such as a custom component whose hook code modifies values during render. Without auto-memoization, a skipped page re-renders completely on every state change, so measure your pages before turning `auto_memoize` off.
+
+Setting both `auto_memoize=False` and `react_compiler=False` logs a warning because page memoization is disabled. Enable one of these options for normal use.
 
 ## Customizable App Data Directory
 
