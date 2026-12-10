@@ -29,6 +29,11 @@ import {
 } from "$/utils/event_results";
 import { parseJson } from "$/utils/helpers/json";
 import {
+  localStore,
+  sessionStorageDenied,
+  sessionStore,
+} from "$/utils/helpers/storage";
+import {
   ReflexEvent,
   applyEventActions,
   encodeFormDataArgs,
@@ -106,8 +111,8 @@ export const getToken = () => {
   }
   if (typeof window !== "undefined") {
     token =
-      window.sessionStorage.getItem(clientTokenStorageKey()) ||
-      window.sessionStorage.getItem(LEGACY_TOKEN_STORAGE_KEY) ||
+      sessionStore().getItem(clientTokenStorageKey()) ||
+      sessionStore().getItem(LEGACY_TOKEN_STORAGE_KEY) ||
       "";
   }
   return token || "";
@@ -126,7 +131,7 @@ const sessionRefreshStorageKey = () => `${sessionStorageKey()}:expires_at`;
 /** Store only the non-secret tab routing token in JavaScript-accessible storage. */
 const setToken = (value) => {
   token = value;
-  window.sessionStorage.setItem(clientTokenStorageKey(), value);
+  sessionStore().setItem(clientTokenStorageKey(), value);
 };
 
 /** Wait until credentialed HTTP calls can use the initial session cookie. */
@@ -429,10 +434,7 @@ if (typeof window !== "undefined") {
     try {
       // A cold transport would capture cookies before the shared session lock.
       if (
-        !(
-          Number(window.localStorage.getItem(sessionRefreshStorageKey())) >
-          Date.now()
-        )
+        !(Number(localStore().getItem(sessionRefreshStorageKey())) > Date.now())
       ) {
         return;
       }
@@ -470,7 +472,7 @@ if (import.meta.hot) {
  * @returns The update_vars_internal event.
  */
 const syncLocalStorageEvent = ({ key, state_keys }) => {
-  const value = localStorage.getItem(key);
+  const value = localStore().getItem(key);
   return ReflexEvent(`${app.state_name}.${UPDATE_VARS_INTERNAL}`, {
     vars: Object.fromEntries(
       state_keys.map((state_key) => [
@@ -570,7 +572,7 @@ const sendEvent = (event, socket, params) => {
  * Reload the page for a new version of the app, restarting the reload cooldown.
  */
 const reloadForNewVersion = () => {
-  window.sessionStorage.setItem(LAST_RELOADED_KEY, Date.now().toString());
+  sessionStore().setItem(LAST_RELOADED_KEY, Date.now().toString());
   window.location.reload();
 };
 
@@ -609,7 +611,8 @@ const showNewVersionBanner = () => {
  * In prod the page reloads once per cooldown window. A mismatch inside the
  * window means the reload landed on the same skew (a cached bundle, or several
  * backend versions behind one load balancer), so a banner with a reload button
- * shows instead and the page never loops. The app can take over first: a
+ * shows instead and the page never loops. A page the browser denies
+ * sessionStorage cannot remember a reload, so it always shows the banner. The app can take over first: a
  * listener on the window's STATE_MISMATCH_WINDOW_EVENT that calls
  * preventDefault() skips both. In dev a backend hot reload can reconnect
  * before Vite serves the rebuilt bundle, so it only warns.
@@ -635,8 +638,12 @@ const handleStateMismatch = (info) => {
     return;
   }
   const last_reload =
-    parseInt(window.sessionStorage.getItem(LAST_RELOADED_KEY), 10) || 0;
-  if (Date.now() - last_reload > info.reload_cooldown_ms) {
+    parseInt(sessionStore().getItem(LAST_RELOADED_KEY), 10) || 0;
+  // A page without sessionStorage forgets the reload, so it would loop.
+  if (
+    !sessionStorageDenied() &&
+    Date.now() - last_reload > info.reload_cooldown_ms
+  ) {
     reloadForNewVersion();
     return;
   }
@@ -741,7 +748,7 @@ export const connect = async (
   // Ask for a new credential once the wait has passed. A browser runs a timer
   // over 2**31 - 1 ms with no delay, so the wait is capped.
   const scheduleSessionRefresh = (
-    wait = Number(window.localStorage.getItem(sessionRefreshStorageKey())) -
+    wait = Number(localStore().getItem(sessionRefreshStorageKey())) -
       Date.now(),
   ) => {
     window.clearTimeout(sessionTimer);
@@ -840,24 +847,27 @@ export const connect = async (
       const key = sessionStorageKey();
       if (
         window.navigator?.locks &&
-        !(
-          Number(window.localStorage.getItem(sessionRefreshStorageKey())) >
-          Date.now()
-        )
+        !(Number(localStore().getItem(sessionRefreshStorageKey())) > Date.now())
       ) {
         // Only cold tabs wait. The first socket hydrates while its in-band
         // credential becomes a cookie; the next tab then shares that cookie.
+        let granted = false;
         window.navigator.locks
           .request(
             `${key}:session`,
             () =>
               new Promise((resolve) => {
+                granted = true;
                 finishBootstrap = resolve;
                 start();
               }),
           )
           .catch((error) => {
-            if (socket.current === current) retryConnect(error);
+            if (socket.current !== current) return;
+            // A browser that denies the page storage denies it the lock too,
+            // before the callback runs: connect without waiting for other tabs.
+            if (granted) retryConnect(error);
+            else start();
           });
       } else {
         start();
@@ -1127,7 +1137,7 @@ export const connect = async (
         (session.refresh_in ?? session.expires_in / 2) * 1000;
       sessionRejected = false;
       try {
-        window.localStorage.setItem(
+        localStore().setItem(
           sessionRefreshStorageKey(),
           String(Date.now() + refreshDelay),
         );
@@ -1146,7 +1156,7 @@ export const connect = async (
       }
     } catch (error) {
       if (sessionController !== controller) return;
-      window.localStorage.removeItem(sessionRefreshStorageKey());
+      localStore().removeItem(sessionRefreshStorageKey());
       if (error.status === 403) {
         // The backend does not trust this page's origin, so a retry gets the
         // same answer. The socket works without the cookie: release HTTP calls.
@@ -1219,7 +1229,7 @@ export const hydrateClientStorage = (client_storage) => {
   if (client_storage.local_storage && typeof window !== "undefined") {
     for (const state_key in client_storage.local_storage) {
       const options = client_storage.local_storage[state_key];
-      const local_storage_value = localStorage.getItem(
+      const local_storage_value = localStore().getItem(
         options.name || state_key,
       );
       if (local_storage_value !== null) {
@@ -1230,7 +1240,7 @@ export const hydrateClientStorage = (client_storage) => {
   if (client_storage.session_storage && typeof window !== "undefined") {
     for (const state_key in client_storage.session_storage) {
       const session_options = client_storage.session_storage[state_key];
-      const session_storage_value = sessionStorage.getItem(
+      const session_storage_value = sessionStore().getItem(
         session_options.name || state_key,
       );
       if (session_storage_value != null) {
@@ -1335,9 +1345,9 @@ const applyClientStorageDelta = (client_storage, delta) => {
         if (
           !echo ||
           (last?.writes > echo.writes &&
-            localStorage.getItem(name) === last.value)
+            localStore().getItem(name) === last.value)
         ) {
-          localStorage.setItem(name, value);
+          localStore().setItem(name, value);
           lastLocalStorageWrites[name] = {
             value,
             writes: ++localStorageWrites,
@@ -1349,7 +1359,7 @@ const applyClientStorageDelta = (client_storage, delta) => {
         typeof window !== "undefined"
       ) {
         const session_options = client_storage.session_storage[state_key];
-        sessionStorage.setItem(session_options.name || state_key, value);
+        sessionStore().setItem(session_options.name || state_key, value);
       }
     }
   }
@@ -1555,7 +1565,7 @@ export const useEventLoop = (
     // e is StorageEvent
     const handleStorage = (e) => {
       // Session storage changes in same-origin frames raise storage events too.
-      if (e.storageArea !== localStorage) {
+      if (e.storageArea !== localStore()) {
         return;
       }
       // A clear() event has no key and affects every synced storage name.

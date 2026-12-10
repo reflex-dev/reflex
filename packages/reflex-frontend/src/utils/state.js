@@ -24,6 +24,7 @@ import {
 } from "$/utils/client_state";
 import debounce from "$/utils/helpers/debounce";
 import throttle from "$/utils/helpers/throttle";
+import { localStore, sessionStore } from "$/utils/helpers/storage";
 import { uploadFiles } from "$/utils/helpers/upload";
 import { refs, useRegisteredRef } from "$/utils/refs";
 
@@ -685,7 +686,7 @@ export const applyEvent = async (event, socket, navigate, params) => {
   }
 
   if (event.name === "_clear_local_storage") {
-    localStorage.clear();
+    localStore().clear();
     void queueEventIfSocketExists(
       app.initialEvents(),
       socket,
@@ -696,7 +697,7 @@ export const applyEvent = async (event, socket, navigate, params) => {
   }
 
   if (event.name === "_remove_local_storage") {
-    localStorage.removeItem(event.payload.key);
+    localStore().removeItem(event.payload.key);
     void queueEventIfSocketExists(
       app.initialEvents(),
       socket,
@@ -707,7 +708,7 @@ export const applyEvent = async (event, socket, navigate, params) => {
   }
 
   if (event.name === "_clear_session_storage") {
-    sessionStorage.clear();
+    sessionStore().clear();
     void queueEventIfSocketExists(
       app.initialEvents(),
       socket,
@@ -718,7 +719,7 @@ export const applyEvent = async (event, socket, navigate, params) => {
   }
 
   if (event.name === "_remove_session_storage") {
-    sessionStorage.removeItem(event.payload.key);
+    sessionStore().removeItem(event.payload.key);
     void queueEventIfSocketExists(
       app.initialEvents(),
       socket,

@@ -6,9 +6,17 @@ import vm from "node:vm";
 // The modules under test: an app with state loads the connection in
 // utils/socket.js, which reaches the event queue in utils/state.js, and that
 // the registry of refs in utils/refs.js. The result streams of
-// utils/event_results.js are dependency-free, so evaluated for real too.
+// utils/event_results.js and the web storage of utils/helpers/storage.js are
+// dependency-free, so evaluated for real too.
 const sources = {};
-for (const name of ["state", "event_loop", "socket", "refs", "event_results"]) {
+for (const name of [
+  "state",
+  "event_loop",
+  "socket",
+  "refs",
+  "event_results",
+  "helpers/storage",
+]) {
   sources[`$/utils/${name}`] = await readFile(
     new URL(
       `../../../packages/reflex-frontend/src/utils/${name}.js`,

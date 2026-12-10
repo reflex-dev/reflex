@@ -577,6 +577,29 @@ describe("client storage", () => {
   test("hydrateClientStorage sends nothing for an app without client storage", () => {
     expect(hydrateClientStorage({})).toEqual({});
   });
+
+  test("hydrateClientStorage sends no stored values when the browser denies storage", () => {
+    // What Chromium does for a cross-site iframe with third-party cookies blocked.
+    const denied = ["localStorage", "sessionStorage"].map((name) =>
+      vi.spyOn(window, name, "get").mockImplementation(() => {
+        throw new DOMException(
+          "Access is denied for this document.",
+          "SecurityError",
+        );
+      }),
+    );
+    try {
+      expect(
+        hydrateClientStorage({
+          local_storage: { "state.local": {} },
+          session_storage: { "state.session": {} },
+        }),
+      ).toEqual({});
+      for (const spy of denied) expect(spy).toHaveBeenCalled();
+    } finally {
+      for (const spy of denied) spy.mockRestore();
+    }
+  });
 });
 
 describe("applyDelta", () => {

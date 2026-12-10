@@ -127,7 +127,6 @@ from reflex.session_middleware import (
 )
 from reflex.state import BaseState, State, StateUpdate, all_base_state_classes
 from reflex.utils import (
-    codespaces,
     exceptions,
     format,
     js_runtimes,
@@ -307,7 +306,6 @@ def default_overlay_component() -> Component:
                 if get_compile_context() == constants.CompileContext.DEPLOY
                 else []
             ),
-            *codespaces.codespaces_auto_redirect(),
         )
 
     return Fragment.create(memo(default_overlay_components)())
@@ -1423,18 +1421,6 @@ class App(MiddlewareMixin, LifespanMixin):
         if (upload_plugin := UploadPlugin.create_implicit()) is not None:
             plugins.insert(0, upload_plugin)
         return plugins
-
-    def _add_optional_endpoints(self):
-        """Add optional api endpoints (codespaces auth)."""
-        if not self._api:
-            return
-        config = get_config()
-        if codespaces.is_running_in_codespaces():
-            self._api.add_route(
-                config.prepend_backend_path(str(constants.Endpoint.AUTH_CODESPACE)),
-                codespaces.auth_codespace,
-                methods=["GET"],
-            )
 
     @staticmethod
     def _cors_options() -> dict[str, Any] | None:

@@ -48,10 +48,13 @@ without it appearing in its arguments. What there is, and where it is pinned:
 - **Module-level state**: the event queue (`utils/event_loop.js`), and in
   `utils/socket.js` the session token, the id of the page load (sent on every
   connect, so the backend tells a reconnect from a reload), the socket warmed
-  up before React mounts and the record of sent localStorage values. Every mounted event loop
-  and every drain shares them. A test that needs a clean copy reloads the
-  modules (`vi.resetModules()`, as `tests/state_connection.test.js` does).
-  Code that awaits must not assume the queue or the socket is as it left them.
+  up before React mounts and the record of sent localStorage values; in
+  `utils/helpers/storage.js`, the in-memory stand-ins used when the browser
+  denies the page localStorage or sessionStorage, which `utils/state.js` and
+  `utils/socket.js` share. Every mounted event loop and every drain shares
+  them. A test that needs a clean copy reloads the modules
+  (`vi.resetModules()`, as `tests/state_connection.test.js` does). Code that
+  awaits must not assume the queue or the socket is as it left them.
 - **Work done on import**: `utils/refs.js` creates the registry of refs, which
   a compiled page imports for the ref of an element with an id without the
   rest of the runtime. `utils/state.js` publishes the client state store on
