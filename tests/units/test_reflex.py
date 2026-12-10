@@ -1837,3 +1837,30 @@ def test_backend_only_startup_does_not_lock_frontend(
     )
     if runner_name == "_run_preview":
         patched_production_startup["mount_frontend"].assert_called_once_with(False)
+
+
+def test_run_short_secret_key_exits_without_traceback(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A short REFLEX_SECRET_KEY reports a console error and exits 1."""
+    monkeypatch.setenv("REFLEX_SECRET_KEY", "short-key")
+    errors: list[str] = []
+    monkeypatch.setattr(reflex.console, "error", errors.append)
+    monkeypatch.setattr(
+        reflex,
+        "get_config",
+        lambda: SimpleNamespace(
+            backend_host="127.0.0.1",
+            app_name="app",
+            frontend_port=3000,
+            backend_port=8000,
+        ),
+    )
+
+    with pytest.raises(click.exceptions.Exit) as exc_info:
+        reflex._run(env=constants.Env.PROD)
+
+    assert exc_info.value.exit_code == 1
+    assert len(errors) == 1
+    assert "REFLEX_SECRET_KEY keys must each be at least 32 bytes" in errors[0]
+    assert 'python -c "import secrets; print(secrets.token_hex(32))"' in errors[0]
