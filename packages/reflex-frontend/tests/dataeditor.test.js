@@ -48,13 +48,13 @@ describe("unsupported DataEditor column types", () => {
 
 describe("dropdown DataEditor cells", () => {
   test.each([
-    [0, [0, 1], "0", ["0", "1"]],
-    [false, [false, true], "false", ["false", "true"]],
-    ["", ["", "a"], "", ["", "a"]],
-    ["a", ["a", "b"], "a", ["a", "b"]],
-    [null, ["a", "b"], "", ["a", "b"]],
-    [undefined, ["a", "b"], "", ["a", "b"]],
-  ])("preserves %j as %j", (value, allowedValues, expectedValue, expectedAllowedValues) => {
+    [0, "0", [0, 1], ["0", "1"]],
+    [false, "false", [false, true], ["false", "true"]],
+    ["", "", ["", "a"], ["", "a"]],
+    ["a", "a", ["a", "b"], ["a", "b"]],
+    [null, "", ["a", "b"], ["a", "b"]],
+    [undefined, "", ["a", "b"], ["a", "b"]],
+  ])("displays %j as %j", (value, expectedValue, allowedValues, expectedAllowedValues) => {
     const cell = formatCell(value, {
       type: "dropdown",
       allowedValues,
