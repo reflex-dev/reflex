@@ -221,7 +221,7 @@ You can call `wake` as often as you like. At most eight callers wait at once; an
 
 A workflow table is a queue: every step updates its run's row, and Postgres keeps the old version of the row until no open transaction could still read it. A transaction left open on the same database can stop that cleanup, even one that never touches a workflow table: one that has written anything does, and so does any that still holds a snapshot, such as a running query or a `REPEATABLE READ` transaction. Old row versions then pile up, and every worker has to step over them each time it claims work.
 
-The cost grows with the work finished since the transaction opened. In one measurement, a claim that took 2 ms took 17 ms once 250,000 runs had finished behind a single open transaction. Workers slow down gradually and by the same amount, with nothing in their logs to say why. Claims recover shortly after the transaction ends, once Postgres has cleaned up the old versions.
+The cost grows with the work finished since the transaction opened, so the longer it stays open on a busy queue, the slower every claim gets. Workers slow down gradually and by the same amount, with nothing in their logs to say why. Claims recover shortly after the transaction ends, once Postgres has cleaned up the old versions.
 
 The usual causes are:
 
@@ -242,7 +242,8 @@ To see what is holding cleanup back now, list the sessions holding the oldest tr
 ```sql
 SELECT pid, state, now() - xact_start AS open_for, left(query, 80) AS query
 FROM pg_stat_activity
-WHERE backend_xid IS NOT NULL OR backend_xmin IS NOT NULL
+WHERE (backend_xid IS NOT NULL OR backend_xmin IS NOT NULL)
+  AND pid <> pg_backend_pid()
 ORDER BY greatest(age(backend_xid), age(backend_xmin)) DESC
 LIMIT 5;
 ```
