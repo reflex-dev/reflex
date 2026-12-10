@@ -2833,3 +2833,40 @@ async def test_lock_subscription_lapse(monkeypatch: pytest.MonkeyPatch):
         manager._local_leases.clear()
         lease.cancel()
         await manager.close()
+
+
+@pytest.mark.parametrize(
+    ("other_instances", "broken"), [((), False), (("other-instance",), True)]
+)
+async def test_lock_contention_from_other_instances_breaks_the_lease(
+    other_instances: tuple[str, ...], broken: bool
+):
+    """A contender breaks the lease only if it is another instance.
+
+    This instance's own waiter can register after the lease began, when it
+    looked for the lease before; the lease serves it.
+
+    Args:
+        other_instances: The other instances waiting for the lock.
+        broken: Whether the lease is broken.
+    """
+    manager = StateManagerRedis(redis=mock_redis())
+    manager._oplock_enabled = True
+    lease = asyncio.create_task(asyncio.Event().wait())
+    manager._local_leases["token"] = lease
+    manager._cached_states_locks["token"] = _CachedStateLock(manager, "token")
+    for instance_id in (manager._instance_id, *other_instances):
+        await manager.redis.sadd(b"token_lock_waiters", instance_id)
+    try:
+        await manager._handle_lock_contention({
+            "type": "pmessage",
+            "pattern": b"__keyspace@0__:*_lock_waiters",
+            "channel": b"__keyspace@0__:token_lock_waiters",
+            "data": b"sadd",
+        })
+
+        assert bool(lease.cancelling()) is broken
+    finally:
+        manager._local_leases.clear()
+        lease.cancel()
+        await manager.close()

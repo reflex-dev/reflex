@@ -1072,14 +1072,19 @@ class StateManagerRedis(StateManager):
         """
         # Opportunistic lock contention notification.
         waiters_key = message["channel"].split(b":", 1)[1]
-        token = self._lock_ident(waiters_key[: -len(b"_waiters")])
+        lock_key = waiters_key[: -len(b"_waiters")]
+        token = self._lock_ident(lock_key)
         if (
             message["data"] == b"sadd"
             and (state_lock := self._cached_states_locks.get(token)) is not None
         ):
             # Cancel the lease break task to force a lock reacquisition.
             async with state_lock:
-                if (lease_task := await self._get_local_lease(token)) is not None:
+                # This instance's own waiters, which may register after the
+                # lease began, are served by the lease.
+                if (
+                    lease_task := await self._get_local_lease(token)
+                ) is not None and await self._n_lock_contenders(lock_key) > 0:
                     lease_task.cancel()
                     if self._debug_enabled:
                         logger.debug(
