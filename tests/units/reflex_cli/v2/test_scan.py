@@ -131,8 +131,10 @@ def test_scan_zip_excludes_dotfiles(mocker: MockFixture, tmp_path: Path):
 
     client.api.security_reviews.submit.side_effect = capture
 
-    runner.invoke(hosting_cli, ["scan", str(tmp_path)])
+    result = runner.invoke(hosting_cli, ["scan", str(tmp_path)])
 
+    # _RESULT has findings, so the scan exits non-zero.
+    assert result.exit_code == 1, result.output
     with zipfile.ZipFile(io.BytesIO(submitted[0])) as archive:
         assert sorted(archive.namelist()) == ["app.py", "pkg/mod.py"]
 

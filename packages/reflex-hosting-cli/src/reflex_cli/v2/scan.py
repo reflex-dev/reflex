@@ -20,16 +20,10 @@ from reflex_cli.utils.output import interactive_option, json_option, print_json
 logger = logging.getLogger(__name__)
 
 # Directory names whose contents are dependencies or build artifacts, never
-# app source. Mirrors the server-side code-map loader so the upload stays
-# small instead of shipping bytes the reviewer will discard.
+# app source, so the upload stays small instead of shipping bytes the reviewer
+# will discard. Hidden directories such as .git, .venv and .web are skipped by
+# the dotfile rule in _zip_app_source.
 _SKIP_DIRS = frozenset({
-    ".git",
-    ".mypy_cache",
-    ".next",
-    ".pytest_cache",
-    ".ruff_cache",
-    ".venv",
-    ".web",
     "__pycache__",
     "build",
     "dist",
