@@ -177,8 +177,9 @@ async def _reap_if_disconnected(token: str) -> None:
     """
     try:
         app = RegistrationContext.get().app
-    except ReflexRuntimeError:
-        # Without a registered app no client is connected, so none is reaped.
+    except (LookupError, ReflexRuntimeError):
+        # Without a registration context or a registered app no client is
+        # connected, so none is reaped.
         return
     if (event_namespace := app.event_namespace) is None:
         return

@@ -34,6 +34,7 @@ from reflex.istate.shared import (
     _do_update_other_tokens,
     _patch_state,
     _reap_disconnected_client,
+    _reap_if_disconnected,
     schedule_disconnect_reap,
 )
 from reflex.state import BaseState, State
@@ -296,6 +297,19 @@ async def test_reap_unsubscribes_links_read_before_or_after_grace(
     assert modified_tokens == ["reflex-shared/room-token"]
     assert shared._linked_from == {"other"}
     shared._on_subscriber_disconnected.assert_awaited_once_with("gone")
+
+
+@pytest.mark.parametrize("error", [LookupError, ReflexRuntimeError])
+async def test_reap_if_disconnected_without_an_app(error: type[Exception]):
+    """Without a registration context or a registered app no reap is scheduled.
+
+    Args:
+        error: What looking up the registered app raises.
+    """
+    with patch("reflex_base.registry.RegistrationContext.get", side_effect=error):
+        await _reap_if_disconnected("gone")
+
+    assert not DISCONNECT_REAP_TASKS
 
 
 @pytest.mark.parametrize("grace", ["0", "-1"])
