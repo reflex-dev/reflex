@@ -199,6 +199,7 @@ class BaseClient:
         authenticated: bool,
         form: Mapping[str, str] | None = None,
         extra_headers: Mapping[str, str] | None = None,
+        from_root: bool = False,
     ) -> Request:
         """Build an API request.
 
@@ -213,6 +214,8 @@ class BaseClient:
             form: A form-encoded body, sent instead of ``json``.
             extra_headers: Headers to send beside the ones every request carries,
                 which win over these.
+            from_root: Whether ``path`` is relative to the Reflex Build URL itself
+                rather than to ``/api/v1/``, for the OpenID Connect endpoints.
 
         Returns:
             The request, carrying a fresh ``X-Request-ID``.
@@ -233,7 +236,7 @@ class BaseClient:
                 msg = "No Reflex Build access token: pass token= or set REFLEX_ACCESS_TOKEN."
                 raise MissingTokenError(msg)
             headers["X-API-TOKEN"] = self._token
-        url = self._api_url + path
+        url = f"{self._base_url}/{path}" if from_root else self._api_url + path
         if params:
             query = urlencode(
                 {

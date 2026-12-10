@@ -9,19 +9,47 @@ import asyncio
 import collections
 import contextlib
 import datetime
+import functools
 import inspect
 import json
+import logging
+import math
+import operator
 import os
+import re
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+import zoneinfo
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from typing import Any
+from unittest.mock import ANY
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import DateTime, String, func, insert, literal, select, update
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    LargeBinary,
+    String,
+    delete,
+    func,
+    insert,
+    literal,
+    select,
+    text,
+    update,
+)
 from sqlalchemy import event as sa_event
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy import inspect as sa_inspect
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_scoped_session,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.orm.exc import DetachedInstanceError
 
 URL = os.environ.get("REFLEX_TEST_POSTGRES", "")
 if not URL:
@@ -33,6 +61,9 @@ ASYNC_URL = URL.replace("postgresql://", "postgresql+psycopg://", 1)
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
 import psycopg  # noqa: E402
+import reflex_workflow  # noqa: E402
+from opentelemetry.sdk.metrics import MeterProvider  # noqa: E402
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader  # noqa: E402
 from reflex_workflow import (  # noqa: E402
     AttemptLog,
     Cron,
@@ -43,12 +74,14 @@ from reflex_workflow import (  # noqa: E402
     every,
     fan_out,
     model,
+    otel,
     run_workflows,
     step,
     wait_for,
     wake_in,
 )
 from reflex_workflow.engine import (  # noqa: E402
+    backlog,
     claim,
     execute,
     notify,
@@ -56,7 +89,11 @@ from reflex_workflow.engine import (  # noqa: E402
     runner,
     runtime,
 )
-from reflex_workflow.model import REGISTRY  # noqa: E402
+from reflex_workflow.model import REGISTRY, as_call  # noqa: E402
+
+from tests.units.conftest import metric_points  # noqa: E402
+
+from .psycopg_database import PsycopgDatabase  # noqa: E402
 
 LEASE = datetime.timedelta(seconds=2)
 MINUTE = datetime.timedelta(minutes=1)
@@ -138,6 +175,43 @@ class Flaky(Base, Workflow):
             msg = "provider timed out"
             raise ConnectionError(msg)
         self.status = "done"
+
+
+# Held shut by the metrics test, so its step is seen while it runs.
+MEASURED_GATE = asyncio.Event()
+
+
+class Measured(Base, Workflow):
+    """A step that waits on a gate, fails once, then succeeds."""
+
+    __tablename__ = "wf_test_measured"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String, unique=True)
+    status: Mapped[str] = mapped_column(String, default="new")
+
+    @step(retries=1, backoff=datetime.timedelta(milliseconds=100))
+    async def call(self):
+        """Wait for the gate, then fail the first attempt and pass the second."""
+        await MEASURED_GATE.wait()
+        EVENTS.append(f"measured:{self.key}")
+        if EVENTS.count(f"measured:{self.key}") < 2:
+            msg = "provider timed out"
+            raise ConnectionError(msg)
+        self.status = "done"
+
+
+class Counted(Base, Workflow):
+    """Rows written straight into the table for the rows gauge; no worker runs it."""
+
+    __tablename__ = "wf_test_counted"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String, unique=True)
+
+    @step
+    async def go(self):
+        """Never run."""
 
 
 class Doomed(Base, Workflow):
@@ -257,6 +331,7 @@ class ReviewSteps(Workflow):
         pause_s: float = 0,
         expire_pause_s: float = 0,
         arm: bool = True,
+        hold: bool = False,
     ):
         """Arm a wait for a decision.
 
@@ -265,11 +340,15 @@ class ReviewSteps(Workflow):
             pause_s: Seconds to stall before arming the wait.
             expire_pause_s: Seconds the expiry itself takes.
             arm: Whether to wait at all, rather than stopping.
+            hold: Whether to stay in the step until the test opens ``HOLDING``.
 
         Returns:
             The wait for a decision, or None when the run just stops.
         """
         await asyncio.sleep(pause_s)
+        if hold:
+            EVENTS.append(f"holding:{self.key}")
+            await HOLDING.wait()
         if not arm:
             self.status = "withdrawn"
             return None
@@ -323,6 +402,39 @@ class RaceReview(Base, ReviewSteps):
     __tablename__ = "wf_test_race_review"
 
 
+class Fumbled(Base, Workflow):
+    """A run whose decision fails once before it takes, driven step by step."""
+
+    __tablename__ = "wf_test_fumbled"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String, unique=True)
+    status: Mapped[str] = mapped_column(String, default="new")
+
+    @step
+    async def submit(self):
+        """Wait for a decision.
+
+        Returns:
+            The wait.
+        """
+        self.status = "waiting"
+        return wait_for(Fumbled.decide)
+
+    @step(retries=1, backoff=datetime.timedelta(milliseconds=1))
+    async def decide(self, decision: str):
+        """Fail the first attempt, then record the decision.
+
+        Args:
+            decision: The decision.
+        """
+        EVENTS.append(f"fumble:{self.key}")
+        if EVENTS.count(f"fumble:{self.key}") < 2:
+            msg = "flaked"
+            raise ConnectionError(msg)
+        self.status = f"decided:{decision}"
+
+
 class Ticker(Base, Workflow):
     """A step that repeats on a fixed interval until it has run enough."""
 
@@ -359,6 +471,40 @@ def unschedulable(now: datetime.datetime) -> datetime.datetime:
     """
     msg = "no idea when"
     raise RuntimeError(msg)
+
+
+def in_los_angeles(now: datetime.datetime) -> datetime.datetime:
+    """Stand in for a schedule that answers in a timezone other than UTC.
+
+    Args:
+        now: The current time.
+
+    Returns:
+        An hour from now, on Los Angeles time.
+    """
+    return (now + datetime.timedelta(hours=1)).astimezone(
+        zoneinfo.ZoneInfo("America/Los_Angeles")
+    )
+
+
+def as_text(now: datetime.datetime) -> str:
+    """Stand in for a schedule that answers with a string the database casts.
+
+    Args:
+        now: The current time.
+
+    Returns:
+        An hour from now, in ISO 8601.
+    """
+    return (now + datetime.timedelta(hours=1)).isoformat()
+
+
+def as_nothing(now: datetime.datetime) -> None:
+    """Stand in for a schedule that answers with no time at all.
+
+    Args:
+        now: The current time.
+    """
 
 
 class Noted(Base, Workflow):
@@ -398,6 +544,12 @@ class Repeating(Base, Workflow):
         self.ticks += 1
         if mode == "cron":
             return every(Repeating.tick("cron"), Cron("0 * * * *"))
+        if mode == "zoned":
+            return every(Repeating.tick("zoned"), in_los_angeles)
+        if mode == "text":
+            return every(Repeating.tick("text"), as_text)  # pyright: ignore[reportArgumentType]
+        if mode == "nothing":
+            return every(Repeating.tick("nothing"), as_nothing)  # pyright: ignore[reportArgumentType]
         if mode == "broken":
             return every(Repeating.tick("broken"), unschedulable)
         return every(Repeating.tick("interval"), datetime.timedelta(minutes=1))
@@ -733,6 +885,42 @@ class Parting(Base, Workflow):
         self.status = "done"
 
 
+class Claimant(Base, Workflow):
+    """A step a test claims and executes by hand; no worker runs it."""
+
+    __tablename__ = "wf_test_claimant"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    status: Mapped[str] = mapped_column(String, default="new")
+
+    @step
+    async def work(self):
+        """Record that the step ran."""
+        self.status = "done"
+
+
+async def only_claimant(
+    factory: async_sessionmaker[AsyncSession], **values: object
+) -> None:
+    """Leave one due Claimant row, so the test's claim takes that one.
+
+    Args:
+        factory: Session factory.
+        **values: Columns to write beyond a due step.
+    """
+    async with factory() as session, session.begin():
+        await session.execute(delete(Claimant))
+        await session.execute(
+            insert(Claimant).values(**{
+                "next_step": "work",
+                "wake_at": func.now(),
+                "attempts": 0,
+                "wf_version": 0,
+                **values,
+            })
+        )
+
+
 class Budgeted(Base, Workflow):
     """A rate-limited workflow a test claims by hand; three starts an hour."""
 
@@ -763,6 +951,116 @@ class Deferring(Base, Workflow):
     async def work(self):
         """Add to the deferred column."""
         self.notes += "worked"
+
+
+class Order(Base, Workflow):
+    """A run whose step reads collections its relationships load; not run by the fixture's worker."""
+
+    __tablename__ = "wf_test_order"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String, unique=True)
+    total: Mapped[int] = mapped_column(default=0)
+    tagged: Mapped[int] = mapped_column(default=0)
+    lines: Mapped[list[OrderLine]] = relationship(
+        lazy="selectin", order_by="OrderLine.id"
+    )
+    tags: Mapped[list[OrderTag]] = relationship(lazy="joined")
+    notes: Mapped[list[OrderNote]] = relationship()
+
+    @step
+    async def add_up(self):
+        """Total the lines and count the tags."""
+        self.total = sum(line.amount for line in self.lines)
+        self.tagged = len(self.tags)
+
+
+class OrderLine(Base):
+    """A line of an order, loaded by a second select."""
+
+    __tablename__ = "wf_test_order_line"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("wf_test_order.id"))
+    amount: Mapped[int]
+
+
+class OrderTag(Base):
+    """A tag of an order, loaded by a join in the order's own select."""
+
+    __tablename__ = "wf_test_order_tag"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("wf_test_order.id"))
+    name: Mapped[str] = mapped_column(String)
+
+
+class OrderNote(Base):
+    """A note of an order, which nothing loads until it is read."""
+
+    __tablename__ = "wf_test_order_note"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("wf_test_order.id"))
+
+
+class Animal(Base, Workflow):
+    """A run whose rows load as the subclass their kind names; not run by the fixture's worker."""
+
+    __tablename__ = "wf_test_animal"
+    __mapper_args__ = {
+        "polymorphic_on": "kind",
+        "polymorphic_identity": "animal",
+    }
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String, unique=True)
+    kind: Mapped[str] = mapped_column(String)
+    said: Mapped[str] = mapped_column(String, default="")
+
+    def sound(self) -> str:
+        """Say what an animal says.
+
+        Returns:
+            The sound.
+        """
+        return "..."
+
+    @step
+    async def speak(self):
+        """Record the sound this row's class makes."""
+        self.said = self.sound()
+
+
+class Dog(Animal):
+    """An animal stored in the same table."""
+
+    __mapper_args__ = {"polymorphic_identity": "dog"}
+
+    def sound(self) -> str:
+        """Say what a dog says.
+
+        Returns:
+            The sound.
+        """
+        return "woof"
+
+
+class Stamp(Base, Workflow):
+    """A step that reads and writes a bytes column."""
+
+    __tablename__ = "wf_test_stamp"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String, unique=True)
+    status: Mapped[str] = mapped_column(String, default="new")
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+
+    @step
+    async def stamp(self):
+        """Append a byte."""
+        self.data += b"!"
+        self.status = "done"
 
 
 class Cramped(Base, Workflow):
@@ -827,6 +1125,9 @@ class Joined(Base, Workflow):
 
 # Held shut while a test needs its step to still be running at shutdown.
 LINGERING = asyncio.Event()
+
+# Held shut while a test acts on a run whose submit step is still running.
+HOLDING = asyncio.Event()
 
 
 class Lingering(Base, Workflow):
@@ -969,8 +1270,10 @@ def slot_at(start: datetime.datetime, minute: int) -> datetime.datetime:
 
 WORKFLOWS = [
     Chain,
+    Stamp,
     Delayed,
     Flaky,
+    Measured,
     Doomed,
     Approval,
     Slow,
@@ -991,9 +1294,37 @@ WORKFLOWS = [
 ]
 
 
-@pytest_asyncio.fixture(scope="module", loop_scope="module")
-async def session_factory() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+# The session factory the tests read and write the tables through, whichever
+# way the engine itself runs.
+SESSIONS: list[async_sessionmaker[AsyncSession]] = []
+
+
+def sessions() -> async_sessionmaker[AsyncSession]:
+    """Return the session factory the tests reach the tables through.
+
+    Returns:
+        The factory.
+    """
+    return SESSIONS[-1]
+
+
+def on_sessions_only() -> None:
+    """Skip a test that watches what the engine sends through SQLAlchemy."""
+    if not isinstance(runtime.current().database, async_sessionmaker):
+        pytest.skip("watches SQLAlchemy's cursor events, which a Database skips")
+
+
+@pytest_asyncio.fixture(
+    scope="module", loop_scope="module", params=["on_sessions", "on_database"]
+)
+async def session_factory(request) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     """Fresh tables and a running worker.
+
+    Every test runs twice: once with the engine on a SQLAlchemy session factory,
+    and once on a ``Database`` running its statements through psycopg itself.
+
+    Args:
+        request: Which of the two this run is.
 
     Yields:
         A session factory for the test database.
@@ -1003,8 +1334,10 @@ async def session_factory() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(engine, expire_on_commit=False)
+    database = PsycopgDatabase(URL) if request.param == "on_database" else None
+    SESSIONS.append(factory)
     async with run_workflows(
-        factory,
+        database or factory,
         workflows=WORKFLOWS,
         poll_interval=datetime.timedelta(milliseconds=100),
         # A row written straight into the table announces nothing, so this is
@@ -1013,6 +1346,9 @@ async def session_factory() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
         lease=LEASE,
     ):
         yield factory
+    SESSIONS.remove(factory)
+    if database is not None:
+        await database.close()
     await engine.dispose()
 
 
@@ -1065,6 +1401,7 @@ def status_is(
         Chain
         | Delayed
         | Flaky
+        | Measured
         | Doomed
         | Approval
         | Slow
@@ -1078,6 +1415,7 @@ def status_is(
         | Rendered
         | Piece
         | Ticket
+        | Stamp
     ],
     key: str,
     status: str,
@@ -1294,7 +1632,12 @@ async def test_competing_workers_run_each_step_once(session_factory):
     assert all(EVENTS.count(f"race:{key}") == 1 for key in keys)
 
 
-async def test_a_worker_whose_lease_was_taken_over_cannot_commit(session_factory):
+@pytest.mark.parametrize("release_fails", [False, True])
+async def test_a_worker_whose_lease_was_taken_over_cannot_commit(
+    session_factory, monkeypatch, release_fails
+):
+    for gate in GATES.values():
+        gate.clear()
     key = uuid.uuid4().hex
     rt = runtime.current()
     async with session_factory() as session, session.begin():
@@ -1328,9 +1671,23 @@ async def test_a_worker_whose_lease_was_taken_over_cannot_commit(session_factory
     )
     await wait_until(lambda: EVENTS.count(f"gated-start:{key}") == 2)
 
+    # Giving the lease back can fail too, and the attempt is still settled.
+    failed: list[str] = []
+    release = execute.release
+
+    async def release_once_failing(*args, **kwargs) -> None:
+        if release_fails and not failed:
+            failed.append(key)
+            msg = "connection lost"
+            raise ConnectionError(msg)
+        await release(*args, **kwargs)
+
+    monkeypatch.setattr(execute, "release", release_once_failing)
+
     # The stale worker resumes and tries to commit first; it must lose.
     GATES[1].set()
     assert await stale == "fenced"
+    assert failed == ([key] if release_fails else [])
     GATES[2].set()
     assert await fresh == "ok"
     assert await status_is(Gated, key, "done:2")()
@@ -1482,6 +1839,9 @@ async def claim_row(
         | Joined
         | Leaf
         | Lingering
+        | Order
+        | Animal
+        | Fumbled
     ],
     pk: list[int],
 ) -> claim.Claimed:
@@ -1501,7 +1861,7 @@ async def claim_row(
         .returning(cls.wf_version, cls.claimed_until)
         .execution_options(synchronize_session=False)
     )
-    async with runtime.current().session_factory() as session, session.begin():
+    async with sessions()() as session, session.begin():
         version, until = (await session.execute(stmt)).one()
     assert until is not None
     return claim.Claimed(pk, version, until)
@@ -1509,7 +1869,15 @@ async def claim_row(
 
 async def pk_of(
     cls: type[
-        RaceReview | Repeating | Batch | Parked | Piece | Joined | Leaf | Lingering
+        RaceReview
+        | Repeating
+        | Batch
+        | Parked
+        | Piece
+        | Joined
+        | Leaf
+        | Lingering
+        | Fumbled
     ],
     key: str,
 ) -> list[int]:
@@ -1528,7 +1896,9 @@ async def pk_of(
 
 
 async def step_row(
-    cls: type[RaceReview | Repeating | Batch | Parked | Piece | Joined | Leaf],
+    cls: type[
+        RaceReview | Repeating | Batch | Parked | Piece | Joined | Leaf | Fumbled
+    ],
     pk: list[int],
 ) -> str:
     """Claim and run one step of a row.
@@ -1543,6 +1913,160 @@ async def step_row(
     taken = await claim_row(cls, pk)
     return await execute.execute(
         runtime.current(), cls, pk, taken.version, execute.Lease(taken.until)
+    )
+
+
+# Every attribute an attempt record can carry.
+_ATTEMPT_ATTRIBUTES = (
+    otel.ATTR_TABLE,
+    otel.ATTR_STEP,
+    otel.ATTR_ATTEMPT,
+    otel.ATTR_LANE,
+    otel.ATTR_OUTCOME,
+    otel.ATTR_ERROR_TYPE,
+)
+
+
+def attempt_records(
+    caplog: pytest.LogCaptureFixture, table: str
+) -> list[tuple[str, int, str, dict, str]]:
+    """The attempt records the engine wrote for a table's runs.
+
+    Args:
+        caplog: The captured records.
+        table: The workflow's table name.
+
+    Returns:
+        Each record's logger, level, message, attributes and event name.
+    """
+    return [
+        (
+            record.name,
+            record.levelno,
+            record.getMessage(),
+            {
+                key: getattr(record, key)
+                for key in _ATTEMPT_ATTRIBUTES
+                if hasattr(record, key)
+            },
+            getattr(record, otel.EVENT_NAME_KEY),
+        )
+        for record in caplog.records
+        if record.name == "reflex_workflow.attempts"
+        and getattr(record, otel.ATTR_TABLE) == table
+    ]
+
+
+# Fields every record has, plus the one a Formatter adds.
+_STANDARD_FIELDS = {
+    *vars(logging.LogRecord("", logging.NOTSET, "", 0, "", (), None)),
+    "message",
+}
+
+
+def _landed_and_records(
+    caplog: pytest.LogCaptureFixture, exporter
+) -> tuple[list, list]:
+    """Collect the landed attempts' span attributes and their records' extras.
+
+    Args:
+        caplog: The captured records.
+        exporter: The span exporter.
+
+    Returns:
+        The attributes of each landed attempt's span, and the extras of each
+        attempt record of the same tables, without the event name.
+    """
+    landed = [
+        dict(span.attributes)
+        for span in exporter.get_finished_spans()
+        if span.attributes is not None
+        and span.attributes.get(otel.ATTR_OUTCOME) in ("ok", "retry", "failed")
+    ]
+    tables = {attributes[otel.ATTR_TABLE] for attributes in landed}
+    records = [
+        {
+            k: v
+            for k, v in vars(record).items()
+            if k not in _STANDARD_FIELDS and k != otel.EVENT_NAME_KEY
+        }
+        for record in caplog.records
+        if record.name == "reflex_workflow.attempts"
+        and getattr(record, otel.ATTR_TABLE) in tables
+    ]
+    return landed, records
+
+
+async def assert_records_match_spans(
+    caplog: pytest.LogCaptureFixture, exporter
+) -> None:
+    """Check each landed attempt's record carries exactly its span's attributes.
+
+    A record is written inside its span, just before the span ends, so this
+    waits for the two counts to agree before comparing.
+
+    Args:
+        caplog: The captured records.
+        exporter: The span exporter.
+    """
+    await wait_until(
+        lambda: (
+            len(_landed_and_records(caplog, exporter)[0])
+            == len(_landed_and_records(caplog, exporter)[1])
+        )
+    )
+    landed, records = _landed_and_records(caplog, exporter)
+
+    def order(attributes: dict) -> str:
+        """Sort key for an attribute dict.
+
+        Args:
+            attributes: A span's attributes or a record's extras.
+
+        Returns:
+            The dict as canonical JSON.
+        """
+        return json.dumps(attributes, sort_keys=True, default=str)
+
+    assert landed
+    assert sorted(records, key=order) == sorted(landed, key=order)
+    assert all(
+        record.name != "reflex_workflow.attempts"
+        or getattr(record, otel.EVENT_NAME_KEY) == otel.ATTEMPT_EVENT_NAME
+        for record in caplog.records
+    )
+
+
+def attempt_record(
+    table: str, step: str, attempt: int, outcome: str, error_type: str | None = None
+) -> tuple[str, int, str, dict, str]:
+    """The record an attempt in the default lane is expected to write.
+
+    Args:
+        table: The workflow's table name.
+        step: The step's name.
+        attempt: Which attempt it was.
+        outcome: How it ended.
+        error_type: The type of what failed it, if anything did.
+
+    Returns:
+        The logger, level, message, fields and event name.
+    """
+    fields = {
+        "reflex.workflow.table": table,
+        "reflex.workflow.step": step,
+        "reflex.workflow.attempt": attempt,
+        "reflex.workflow.lane": "default",
+        "reflex.workflow.outcome": outcome,
+    }
+    if error_type is not None:
+        fields["error.type"] = error_type
+    return (
+        "reflex_workflow.attempts",
+        logging.INFO,
+        f"{table}.{step} attempt {attempt}: {outcome}",
+        fields,
+        "reflex.workflow.attempt",
     )
 
 
@@ -1576,6 +2100,53 @@ async def test_one_delivery_reaches_waiting_and_unstarted_runs_alike(session_fac
     assert held is not None
     assert held.pending_event is not None
     assert held.pending_event["step"] == "decide"
+
+
+async def test_a_wait_whose_event_is_already_held_is_traced_as_running_it(
+    session_factory,
+):
+    answered, unanswered = uuid.uuid4().hex, uuid.uuid4().hex
+    await RaceReview(key=answered).start(RaceReview.submit())
+    await RaceReview(key=unanswered).start(RaceReview.submit())
+    # Held: the event arrives before the step that arms its wait has run.
+    assert (
+        await RaceReview.by(RaceReview.key == answered).deliver(
+            RaceReview.decide("approve")
+        )
+        == 1
+    )
+
+    with tracing() as (exporter, _):
+        await arm_wait(answered)
+        await arm_wait(unanswered)
+
+    spans = {
+        span.attributes[otel.ATTR_NEXT_KIND]: span.attributes
+        for span in exporter.get_finished_spans()
+        if span.attributes is not None
+    }
+    transition = {
+        k: v
+        for k, v in spans["step"].items()
+        if ".next." in k or k.endswith(".wait.step")
+    }
+    # The row is due now, and its claim runs the step the event carries.
+    assert transition == {
+        otel.ATTR_NEXT_KIND: "step",
+        otel.ATTR_NEXT_STEP: "decide",
+        otel.ATTR_WAIT_STEP: "decide",
+    }
+    row = await RaceReview.by(RaceReview.key == answered).get()
+    assert row is not None
+    assert row.wake_at is not None
+    assert row.wake_at <= datetime.datetime.now(datetime.UTC)
+    assert await step_row(RaceReview, await pk_of(RaceReview, answered)) == "ok"
+    row = await RaceReview.by(RaceReview.key == answered).get()
+    assert row is not None
+    assert row.status == "decided:approve:manager"
+    # With nothing held, the wait is a wait, timing out into its timeout step.
+    assert spans["wait"][otel.ATTR_NEXT_STEP] == "expire"
+    assert spans["wait"][otel.ATTR_NEXT_DELAY] == pytest.approx(60)
 
 
 async def test_an_event_no_wait_takes_is_discarded_when_the_run_moves_on(
@@ -1650,7 +2221,7 @@ async def insert_repeating(key: str, mode: str, due: datetime.timedelta) -> list
     Returns:
         The row's primary key.
     """
-    async with runtime.current().session_factory() as session, session.begin():
+    async with sessions()() as session, session.begin():
         await session.execute(
             insert(Repeating).values(
                 key=key,
@@ -1689,7 +2260,8 @@ async def test_an_interval_keeps_its_grid_and_skips_what_was_missed(session_fact
 async def test_a_cron_schedule_sets_the_next_time_it_names(session_factory):
     key = uuid.uuid4().hex
     pk = await insert_repeating(key, "cron", datetime.timedelta(seconds=1))
-    assert await step_row(Repeating, pk) == "ok"
+    with tracing() as (exporter, _):
+        assert await step_row(Repeating, pk) == "ok"
 
     row = await Repeating.by(Repeating.key == key).get()
     assert row is not None
@@ -1698,13 +2270,78 @@ async def test_a_cron_schedule_sets_the_next_time_it_names(session_factory):
     now = datetime.datetime.now(datetime.UTC)
     assert (wake_at.minute, wake_at.second) == (0, 0)
     assert now < wake_at <= now + datetime.timedelta(hours=1)
+    # The span names the schedule and the time it worked out.
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes is not None
+    assert {
+        k: v for k, v in span.attributes.items() if ".next." in k or ".schedule." in k
+    } == {
+        "reflex.workflow.next.kind": "repeat",
+        "reflex.workflow.next.step": "tick",
+        "reflex.workflow.next.at": wake_at.isoformat(),
+        "reflex.workflow.schedule.kind": "cron",
+        "reflex.workflow.schedule.expression": "0 * * * *",
+    }
+    at = span.attributes["reflex.workflow.next.at"]
+    assert isinstance(at, str)
+    assert datetime.datetime.fromisoformat(at) == row.wake_at
 
 
-async def test_a_schedule_that_cannot_say_when_stops_the_run(session_factory):
+async def test_a_zoned_schedule_records_its_next_time_in_utc(session_factory):
+    key = uuid.uuid4().hex
+    pk = await insert_repeating(key, "zoned", datetime.timedelta(seconds=1))
+    with tracing() as (exporter, _):
+        assert await step_row(Repeating, pk) == "ok"
+
+    row = await Repeating.by(Repeating.key == key).get()
+    assert row is not None
+    assert row.wake_at is not None
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes is not None
+    at = span.attributes["reflex.workflow.next.at"]
+    assert at == row.wake_at.astimezone(datetime.UTC).isoformat()
+    assert isinstance(at, str)
+
+
+@pytest.mark.parametrize("mode", ["text", "nothing"])
+async def test_a_schedule_answering_with_no_datetime_still_commits_under_tracing(
+    session_factory, mode
+):
+    key = uuid.uuid4().hex
+    pk = await insert_repeating(key, mode, datetime.timedelta(seconds=1))
+    with tracing() as (exporter, _):
+        assert await step_row(Repeating, pk) == "ok"
+
+    row = await Repeating.by(Repeating.key == key).get()
+    assert row is not None
+    assert row.ticks == 1
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes is not None
+    assert span.attributes["reflex.workflow.outcome"] == "ok"
+    assert span.attributes["reflex.workflow.next.kind"] == "repeat"
+    assert span.attributes["reflex.workflow.schedule.kind"] == "custom"
+    if mode == "text":
+        assert row.wake_at is not None
+        at = span.attributes["reflex.workflow.next.at"]
+        assert isinstance(at, str)
+        assert datetime.datetime.fromisoformat(at) == row.wake_at
+    else:
+        assert row.wake_at is None
+        assert "reflex.workflow.next.at" not in span.attributes
+
+
+async def test_a_schedule_that_cannot_say_when_stops_the_run(session_factory, caplog):
     key = uuid.uuid4().hex
     pk = await insert_repeating(key, "broken", datetime.timedelta(seconds=1))
-    with tracing() as (exporter, _):
+    with (
+        tracing() as (exporter, _),
+        caplog.at_level(logging.INFO, logger="reflex_workflow.attempts"),
+    ):
         assert await step_row(Repeating, pk) == "failed"
+    # The attempt's record carries the same type as its span.
+    assert attempt_records(caplog, "wf_test_repeating") == [
+        attempt_record("wf_test_repeating", "tick", 1, "failed", "RuntimeError")
+    ]
 
     row = await Repeating.by(Repeating.key == key).get()
     assert row is not None
@@ -1715,9 +2352,10 @@ async def test_a_schedule_that_cannot_say_when_stops_the_run(session_factory):
     assert span.attributes is not None
     assert span.attributes["reflex.workflow.outcome"] == "failed"
     assert span.attributes["error.type"] == "RuntimeError"
+    assert span.attributes["reflex.workflow.next.kind"] == "stop"
     assert [event.name for event in span.events] == ["exception"]
     # The attempt's history says why, as the row does.
-    async with runtime.current().session_factory() as session:
+    async with sessions()() as session:
         latest = (
             await session.execute(
                 select(WorkflowAttempt)
@@ -2556,7 +3194,9 @@ async def test_history_records_a_run_that_gave_up(session_factory):
     assert all(a.error == "ValueError: card declined" for a in history)
 
 
-async def test_an_attempt_whose_commit_was_refused_is_not_recorded(session_factory):
+async def test_an_attempt_whose_commit_was_refused_is_not_recorded(
+    session_factory, caplog
+):
     key = uuid.uuid4().hex
     rt = runtime.current()
     await RaceReview(key=key).start(RaceReview.submit(pause_s=0.5))
@@ -2564,19 +3204,30 @@ async def test_an_attempt_whose_commit_was_refused_is_not_recorded(session_facto
 
     # The row is taken over while the step runs, so its commit is refused.
     claimed = await claim_row(RaceReview, pk)
-    running = asyncio.create_task(
-        execute.execute(
-            rt, RaceReview, pk, claimed.version, execute.Lease(claimed.until)
+    with (
+        caplog.at_level(logging.INFO, logger="reflex_workflow.attempts"),
+        tracing() as (exporter, _),
+    ):
+        running = asyncio.create_task(
+            execute.execute(
+                rt, RaceReview, pk, claimed.version, execute.Lease(claimed.until)
+            )
         )
-    )
-    await asyncio.sleep(0.2)
-    await claim_row(RaceReview, pk)
-    assert await running == "fenced"
+        await asyncio.sleep(0.2)
+        await claim_row(RaceReview, pk)
+        assert await running == "fenced"
+    # Nothing of the attempt landed, so it writes no attempt record either.
+    assert attempt_records(caplog, "wf_test_race_review") == []
 
     row = await RaceReview.by(RaceReview.key == key).get()
     assert row is not None
     # It ran, but nothing it did was kept, so there is nothing to record.
     assert await row.history() == []
+    # Nor does its span say what it asked for, since that did not stand.
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes is not None
+    assert span.attributes["reflex.workflow.outcome"] == "fenced"
+    assert [k for k in span.attributes if ".next." in k] == []
 
 
 async def test_history_is_only_written_when_a_table_is_mapped(
@@ -2723,19 +3374,23 @@ async def test_an_event_held_while_a_step_ran_is_dropped_when_nothing_can_take_i
     session_factory,
 ):
     ending, elsewhere = uuid.uuid4().hex, uuid.uuid4().hex
-    await RaceReview(key=ending).start(RaceReview.submit(pause_s=0.5, arm=False))
-    await RaceReview(key=elsewhere).start(RaceReview.submit(pause_s=0.5))
+    await RaceReview(key=ending).start(RaceReview.submit(arm=False, hold=True))
+    await RaceReview(key=elsewhere).start(RaceReview.submit(hold=True))
 
     for key, event in (
         (ending, RaceReview.decide("approve")),
         (elsewhere, RaceReview.expire()),
     ):
+        HOLDING.clear()
         running = asyncio.create_task(
             step_row(RaceReview, await pk_of(RaceReview, key))
         )
-        await asyncio.sleep(0.2)
-        # Lands while the step runs, after it read the row.
-        assert await RaceReview.by(RaceReview.key == key).deliver(event) == 1
+        try:
+            await wait_until(lambda key=key: f"holding:{key}" in EVENTS)
+            # Lands while the step runs, after it read the row.
+            assert await RaceReview.by(RaceReview.key == key).deliver(event) == 1
+        finally:
+            HOLDING.set()
         assert await running == "ok"
         row = await RaceReview.by(RaceReview.key == key).get()
         assert row is not None
@@ -2830,6 +3485,114 @@ async def test_a_step_can_use_a_deferred_column(session_factory):
     assert notes == "worked"
 
 
+async def test_a_step_reads_the_rows_relationships_load(session_factory):
+    key = uuid.uuid4().hex
+    await Order(key=key).start(Order.add_up)
+    handle = Order.by(Order.key == key)
+    started = await handle.get()
+    assert started is not None
+    async with session_factory() as session, session.begin():
+        session.add_all([
+            OrderLine(order_id=started.id, amount=2),
+            OrderLine(order_id=started.id, amount=3),
+            OrderTag(order_id=started.id, name="red"),
+            OrderTag(order_id=started.id, name="blue"),
+            OrderNote(order_id=started.id),
+        ])
+    taken = await claim_row(Order, [started.id])
+    assert (
+        await execute.execute(
+            runtime.current(),
+            Order,
+            [started.id],
+            taken.version,
+            execute.Lease(taken.until),
+        )
+        == "ok"
+    )
+
+    row = await handle.get()
+    assert row is not None
+    assert (row.total, row.tagged) == (5, 2)
+    assert [line.amount for line in row.lines] == [2, 3]
+    with pytest.raises(DetachedInstanceError) as raised:
+        _ = row.notes
+    assert re.sub(r"0x[0-9a-f]+|/e/\d+/", "*", str(raised.value)) == (
+        "Parent instance <Order at *> is not bound to a Session; lazy load "
+        "operation of attribute 'notes' cannot proceed (Background on this "
+        "error at: https://sqlalche.me*bhk3)"
+    )
+    # Known by its key, so a session it is added to updates the row rather
+    # than inserting it again.
+    state = sa_inspect(row)
+    assert (state.detached, state.identity) == (True, (started.id,))
+    async with session_factory() as session, session.begin():
+        session.add(row)
+        row.total = 6
+    assert [found.total for found in await handle.all()] == [6]
+
+
+async def test_a_row_loads_as_the_subclass_its_kind_names(session_factory):
+    key = uuid.uuid4().hex
+    await Dog(key=key).start(Dog.speak)
+    handle = Animal.by(Animal.key == key)
+    started = await handle.get()
+    assert type(started) is Dog
+    taken = await claim_row(Animal, [started.id])
+    assert (
+        await execute.execute(
+            runtime.current(),
+            Animal,
+            [started.id],
+            taken.version,
+            execute.Lease(taken.until),
+        )
+        == "ok"
+    )
+
+    row = await handle.get()
+    assert row is not None
+    assert (type(row), row.kind, row.said) == (Dog, "dog", "woof")
+
+
+async def test_a_run_started_on_a_sqlalchemy_connection_is_announced(session_factory):
+    key = uuid.uuid4().hex
+    engine = session_factory.kw["bind"]
+    async with engine.begin() as connection:
+        started = await reflex_workflow.execute(
+            connection, reflex_workflow.insertion(Chain(key=key), as_call(Chain.first))
+        )
+        await reflex_workflow.announce(connection, Chain.__tablename__)
+    assert len(started.all()) == 1
+    await wait_until(status_is(Chain, key, "done"))
+
+
+async def test_a_run_started_on_a_scoped_session_is_announced(session_factory):
+    key = uuid.uuid4().hex
+    scoped = async_scoped_session(session_factory, asyncio.current_task)
+    try:
+        started = await reflex_workflow.execute(
+            scoped, reflex_workflow.insertion(Chain(key=key), as_call(Chain.first))
+        )
+        await reflex_workflow.announce(scoped, Chain.__tablename__)
+        await scoped.commit()
+    finally:
+        await scoped.remove()
+    assert len(started.all()) == 1
+    await wait_until(status_is(Chain, key, "done"))
+
+
+async def test_a_step_reads_and_writes_bytes(session_factory):
+    key = uuid.uuid4().hex
+    await Stamp(key=key, data=b"\x00\x01").start(Stamp.stamp)
+
+    await wait_until(status_is(Stamp, key, "done"))
+
+    row = await Stamp.by(Stamp.key == key).get()
+    assert row is not None
+    assert row.data == b"\x00\x01!"
+
+
 async def test_a_fan_out_announces_its_children(session_factory):
     key = uuid.uuid4().hex
     heard: list[str] = []
@@ -2899,7 +3662,7 @@ async def test_run_workflows_refuses_settings_that_cannot_work(
     session_factory, settings: dict[str, object]
 ):
     with pytest.raises(ValueError, match="must be"):
-        async with run_workflows(session_factory, workflows=[Parting], **settings):  # pyright: ignore[reportArgumentType]
+        async with run_workflows(session_factory, workflows=[Parting], **settings):  # pyright: ignore[reportCallIssue, reportArgumentType]
             pass
 
 
@@ -3014,10 +3777,10 @@ async def test_a_child_that_does_not_name_its_fan_out_counts_toward_none(
 
 
 async def test_a_commit_that_cannot_land_counts_as_the_attempt_failing(
-    session_factory,
+    session_factory, caplog
 ):
     key = uuid.uuid4().hex
-    await Cramped(key=key).start(Cramped.work)
+    caplog.set_level(logging.INFO, logger="reflex_workflow.attempts")
 
     async def gave_up() -> bool:
         """Tell whether the run has stopped trying.
@@ -3028,19 +3791,47 @@ async def test_a_commit_that_cannot_land_counts_as_the_attempt_failing(
         row = await Cramped.by(Cramped.key == key).get()
         return row is not None and row.next_step is None and row.last_error is not None
 
-    await wait_until(gave_up)
+    with tracing() as (exporter, _):
+        await Cramped(key=key).start(Cramped.work)
+        await wait_until(gave_up)
+    # Each span records the failure that was written in place of the commit.
+    assert sorted(
+        (
+            span.attributes["reflex.workflow.attempt"],
+            span.attributes["reflex.workflow.next.kind"],
+            span.attributes.get("reflex.workflow.next.delay"),
+        )
+        for span in exporter.get_finished_spans()
+        if span.name == "wf_test_cramped.work" and span.attributes is not None
+    ) == [(1, "retry", 0.05), (2, "stop", None)]
     row = await Cramped.by(Cramped.key == key).get()
     assert row is not None
     # Counted, so the step's own retry limit applies to it: without that the row
     # keeps its schedule and runs the body again after every lease, for good.
     assert EVENTS.count(f"cramped:{key}") == 2
     assert row.attempts == 2
-    assert "DataError" in (row.last_error or "")
+    # What the driver raised, which SQLAlchemy wraps and a Database passes on.
+    truncated = "value too long for type character varying(4)"
+    refused = (
+        f"DataError: (psycopg.errors.StringDataRightTruncation) {truncated}"
+        if isinstance(runtime.current().database, async_sessionmaker)
+        else f"StringDataRightTruncation: {truncated}"
+    )
+    # SQLAlchemy's lines after the first are the statement, its values and a link.
+    assert (row.last_error or "").split("\n")[0] == refused
     # The commit was rolled back, so none of the step's own work was kept.
     assert row.label == ""
     assert [(a.attempt, a.outcome) for a in await row.history()] == [
         (2, "failed"),
         (1, "retry"),
+    ]
+    # Each failure the engine wrote in its place is an attempt record, written
+    # just after the history row landed.
+    refused_type = refused.partition(":")[0]
+    await wait_until(lambda: len(attempt_records(caplog, "wf_test_cramped")) == 2)
+    assert attempt_records(caplog, "wf_test_cramped") == [
+        attempt_record("wf_test_cramped", "work", 1, "retry", refused_type),
+        attempt_record("wf_test_cramped", "work", 2, "failed", refused_type),
     ]
 
 
@@ -3308,7 +4099,7 @@ async def stopped_mid_step(*keys: str) -> runner.Runner:
     LINGERING.clear()
     # The rows an earlier test left behind are claimable again, and would take
     # the slots this one is watching; park them so the worker sees only these.
-    async with runtime.current().session_factory() as session, session.begin():
+    async with sessions()() as session, session.begin():
         await session.execute(
             update(Lingering)
             .values(next_step=None, wake_at=None)
@@ -3335,9 +4126,182 @@ async def test_a_step_cancelled_on_the_way_out_gives_its_row_back(session_factor
 
     row = await Lingering.by(Lingering.key == key).get()
     assert row is not None
-    # Free for the next worker at once, rather than after a lease nobody holds.
-    assert row.claimed_until is None
+    # Free for the next worker at once, rather than after a lease nobody holds:
+    # ended rather than cleared, so the next claim can tell the step repeats.
+    async with sessions()() as session:
+        now = (await session.execute(select(func.now()))).scalar_one()
+    assert row.claimed_until is not None
+    assert row.claimed_until <= now
     assert row.next_step == "work"
+
+
+async def test_the_claim_after_a_step_cancelled_on_the_way_out_is_reclaimed(
+    session_factory,
+):
+    key = uuid.uuid4().hex
+    worker = await stopped_mid_step(key)
+    await worker.drain(datetime.timedelta(milliseconds=100))
+    row = await Lingering.by(Lingering.key == key).get()
+    assert row is not None
+    assert row.wake_at is not None
+    assert row.claimed_until is not None
+    ended = row.claimed_until
+
+    async with sessions()() as session:
+        before = (await session.execute(select(func.clock_timestamp()))).scalar_one()
+    [taken] = await claim.claim(runtime.current(), Lingering, 1)
+    async with sessions()() as session:
+        after = (await session.execute(select(func.clock_timestamp()))).scalar_one()
+    assert taken.pk == await pk_of(Lingering, key)
+    # The cancelled attempt never committed, so this one has its number.
+    assert taken.reclaimed is True
+    # Counted from when the lease was given back, not from the row's wake_at:
+    # the cancelled step's run is not time the row sat unheld.
+    assert ended > row.wake_at
+    assert taken.late is not None
+    assert before - ended <= taken.late <= after - ended
+
+
+@pytest.mark.parametrize("moved_by", ["cancel", "run"])
+async def test_a_row_moved_on_mid_step_is_not_reclaimed_after_a_drain(
+    session_factory, moved_by
+):
+    key = uuid.uuid4().hex
+    worker = await stopped_mid_step(key)
+    # Moved on while its step runs, which leaves the step's lease in place.
+    if moved_by == "cancel":
+        assert await Lingering.by(Lingering.key == key).cancel() == 1
+    else:
+        assert await Lingering.by(Lingering.key == key).run(Lingering.work) == 1
+    await worker.drain(datetime.timedelta(milliseconds=100))
+    row = await Lingering.by(Lingering.key == key).get()
+    assert row is not None
+    # Cleared rather than ended: the cancelled step is not this row's to repeat.
+    assert row.claimed_until is None
+    if moved_by == "cancel":
+        assert row.next_step is None
+        assert await Lingering.by(Lingering.key == key).run(Lingering.work) == 1
+
+    [taken] = await claim.claim(runtime.current(), Lingering, 1)
+    assert taken.pk == await pk_of(Lingering, key)
+    assert taken.reclaimed is False
+
+
+@pytest.mark.parametrize("moved_by", ["run", "deliver", "restart", "cancel"])
+async def test_a_row_moved_on_after_a_drain_drops_the_ended_lease(
+    session_factory, moved_by
+):
+    key = uuid.uuid4().hex
+    worker = await stopped_mid_step(key)
+    await worker.drain(datetime.timedelta(milliseconds=100))
+    rows_ = Lingering.by(Lingering.key == key)
+    # The shapes a drained row takes before it is moved on: waiting on an
+    # event, or finished by a cancel whose lease ran out before the drain.
+    if moved_by == "deliver":
+        async with sessions()() as session, session.begin():
+            await session.execute(
+                update(Lingering)
+                .where(Lingering.key == key)
+                .values(
+                    waiting_for="work",
+                    wake_at=func.now() + datetime.timedelta(hours=1),
+                )
+            )
+    elif moved_by == "restart":
+        async with sessions()() as session, session.begin():
+            await session.execute(
+                update(Lingering)
+                .where(Lingering.key == key)
+                .values(next_step=None, wake_at=None)
+            )
+    row = await rows_.get()
+    assert row is not None
+    assert row.claimed_until is not None
+
+    if moved_by == "run":
+        assert await rows_.run(Lingering.work) == 1
+    elif moved_by == "cancel":
+        assert await rows_.cancel() == 1
+    else:
+        assert (
+            await rows_.deliver(as_call(Lingering.work), restart=moved_by == "restart")
+            == 1
+        )
+
+    row = await rows_.get()
+    assert row is not None
+    # The step the ended lease covered was replaced, so the lease goes with it,
+    # and a finished row leaves the lease index.
+    assert row.claimed_until is None
+    if moved_by == "cancel":
+        return
+    [taken] = await claim.claim(runtime.current(), Lingering, 1)
+    assert taken.pk == await pk_of(Lingering, key)
+    assert taken.reclaimed is False
+
+
+async def test_a_lease_ended_while_a_run_waits_on_the_row_is_dropped(
+    session_factory,
+):
+    key = uuid.uuid4().hex
+    async with sessions()() as session, session.begin():
+        await session.execute(
+            update(Lingering)
+            .values(next_step=None, wake_at=None)
+            .execution_options(synchronize_session=False)
+        )
+    await Lingering(key=key).start(Lingering.work)
+    handle = Lingering.by(Lingering.key == key)
+
+    # A drain that commits while the run waits for the row: the lease it ends
+    # is later than the run's transaction began.
+    holder = create_async_engine(ASYNC_URL)
+    async with holder.connect() as held:
+        await held.execute(
+            select(Lingering.id).where(Lingering.key == key).with_for_update()
+        )
+        running = asyncio.create_task(handle.run(Lingering.work))
+
+        async def blocked() -> bool:
+            async with sessions()() as session:
+                waiting = await session.execute(
+                    text(
+                        "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = "
+                        "'Lock' AND query ILIKE '%UPDATE wf_test_lingering %'"
+                    )
+                )
+                return waiting.first() is not None
+
+        await wait_until(blocked)
+        await held.execute(
+            update(Lingering)
+            .where(Lingering.key == key)
+            .values(claimed_until=func.clock_timestamp())
+        )
+        await held.commit()
+    await holder.dispose()
+    assert await running == 1
+
+    row = await handle.get()
+    assert row is not None
+    assert row.claimed_until is None
+    [taken] = await claim.claim(runtime.current(), Lingering, 1)
+    assert taken.pk == await pk_of(Lingering, key)
+    assert taken.reclaimed is False
+
+
+async def test_a_live_lease_survives_a_run(session_factory):
+    key = uuid.uuid4().hex
+    worker = await stopped_mid_step(key)
+    try:
+        assert await Lingering.by(Lingering.key == key).run(Lingering.work) == 1
+        row = await Lingering.by(Lingering.key == key).get()
+        assert row is not None
+        # Still held by the running step, so the new one does not run beside it.
+        assert row.claimed_until is not None
+        assert await claim.claim(runtime.current(), Lingering, 1) == []
+    finally:
+        await worker.drain(datetime.timedelta(milliseconds=100))
 
 
 async def test_a_lease_taken_over_by_another_worker_is_not_given_back(session_factory):
@@ -3421,7 +4385,7 @@ async def test_a_row_the_database_refuses_does_not_strand_the_others(
     real = runner.release
     refused: list[str] = []
 
-    async def refuse_the_first(runtime_, cls, pk, held):
+    async def refuse_the_first(runtime_, cls, pk, held, **kwargs):
         """Fail the first lease handed back, and give the rest back for real.
 
         Args:
@@ -3429,6 +4393,7 @@ async def test_a_row_the_database_refuses_does_not_strand_the_others(
             cls: The workflow class.
             pk: The row's primary key values.
             held: The lease the step held.
+            **kwargs: How it is given back.
 
         Raises:
             RuntimeError: For the first row, standing in for a refused write.
@@ -3437,15 +4402,23 @@ async def test_a_row_the_database_refuses_does_not_strand_the_others(
         if len(refused) == 1:
             msg = "the database would not take it back"
             raise RuntimeError(msg)
-        await real(runtime_, cls, pk, held)
+        await real(runtime_, cls, pk, held, **kwargs)
 
     monkeypatch.setattr(runner, "release", refuse_the_first)
     await worker.drain(datetime.timedelta(milliseconds=50))
 
     rows_back = await Lingering.by(Lingering.key.in_(keys)).all()
+    async with sessions()() as session:
+        now = (await session.execute(select(func.now()))).scalar_one()
     # Every row was tried, and the two that could be given back were.
     assert len(refused) == 3
-    assert sum(row.claimed_until is None for row in rows_back) == 2
+    assert (
+        sum(
+            row.claimed_until is not None and row.claimed_until <= now
+            for row in rows_back
+        )
+        == 2
+    )
 
 
 async def test_cancel_stops_a_run_where_it_stands(session_factory):
@@ -3556,12 +4529,13 @@ async def test_a_lease_running_out_is_what_an_idle_worker_waits_for(session_fact
     await Resting.by().cancel()
     assert await claim.next_due(rt, [Resting], only) is None
 
+    key = uuid.uuid4().hex
     async with session_factory() as session, session.begin():
         # Claimed by a worker that may be gone, and long overdue by its own
         # wake_at: the lease is when to find out, not the wake_at underneath it.
         await session.execute(
             insert(Resting).values(
-                key=uuid.uuid4().hex,
+                key=key,
                 next_step="rest",
                 wake_at=func.now() - datetime.timedelta(hours=1),
                 claimed_until=func.now() + datetime.timedelta(hours=3),
@@ -3575,6 +4549,11 @@ async def test_a_lease_running_out_is_what_an_idle_worker_waits_for(session_fact
         assert away is not None
         # Waiting for the lease rather than asking after a row it cannot take.
         assert datetime.timedelta(hours=2) < away.away < datetime.timedelta(hours=4)
+        # Unless the lease is this worker's own: it renews that itself, so the
+        # row never comes due for it.
+        row = await Resting.by(Resting.key == key).get()
+        assert row is not None
+        assert await claim.next_due(rt, [Resting], only, {Resting: [[row.id]]}) is None
     finally:
         await Resting.by().cancel()
 
@@ -4048,6 +5027,8 @@ async def test_a_table_that_cannot_be_asked_does_not_decide_the_wait(session_fac
     finally:
         await Resting.by(Resting.key == key).cancel()
         REGISTRY.pop(Absent.__tablename__, None)
+        # Or the next run of this module would create the table it lacks.
+        Base.metadata.remove(Base.metadata.tables[Absent.__tablename__])
 
 
 async def test_a_database_that_answers_nothing_is_not_nothing_being_due(
@@ -4097,6 +5078,8 @@ async def test_a_database_that_answers_nothing_is_not_nothing_being_due(
         assert await worker.until_something_is_due() == pytest.approx(0.02)
     finally:
         REGISTRY.pop(Missing.__tablename__, None)
+        # Or the next run of this module would create the table it lacks.
+        Base.metadata.remove(Base.metadata.tables[Missing.__tablename__])
 
 
 async def test_cancel_leaves_a_step_already_running_its_lease(session_factory):
@@ -4148,7 +5131,8 @@ async def test_no_run_is_cancelled_without_its_parent_being_told(session_factory
 
     arriving = f"{watched}-late"
     sent = []
-    bind = runtime.current().session_factory.kw["bind"]
+    on_sessions_only()
+    bind = sessions().kw["bind"]
 
     def arrive(conn, cursor, statement, *args):
         """Commit a matching run on another connection as the cancel runs.
@@ -4371,7 +5355,8 @@ async def test_cancel_reads_its_rows_under_a_lock(session_factory):
     assert await step_row(Joined, await pk_of(Joined, key)) == "ok"
 
     statements: list[str] = []
-    bind = runtime.current().session_factory.kw["bind"]
+    on_sessions_only()
+    bind = sessions().kw["bind"]
 
     def record(conn, cursor, statement, *args):
         """Keep every statement the cancel sends.
@@ -4581,7 +5566,9 @@ async def test_a_listener_that_drops_wakes_the_worker_it_was_listening_for():
     rt.listening.set()
     try:
         # It cannot connect, so it is deaf from the start.
-        assert (await notify.listen_once(rt, frozenset(), sessions)).again
+        assert (
+            await notify.listen_once(rt, frozenset(), notify.session_ear(sessions))
+        ).again
     finally:
         await nowhere.dispose()
 
@@ -4641,13 +5628,13 @@ async def test_a_listener_that_was_up_starts_from_the_short_wait_again(
     # Up, up, then never again: the first two broke a connection that worked.
     heard = iter([True, True, False, False, False])
 
-    async def attempt(_runtime, _tables, _sessions):
+    async def attempt(_runtime, _tables, _ear):
         """Stand in for an attempt that ended a particular way.
 
         Args:
             _runtime: The running engine.
             _tables: The tables to wake for.
-            _sessions: Where the connection comes from.
+            _ear: Opens the listening connection.
 
         Returns:
             How the attempt ended.
@@ -4735,25 +5722,34 @@ async def test_a_listener_that_keeps_failing_wakes_the_worker_once():
     rt = runtime.Runtime(sessions, asyncio.Event(), LEASE)
     try:
         # It was never listening, so nothing was decided on the strength of it.
-        assert (await notify.listen_once(rt, frozenset(), sessions)).again
+        assert (
+            await notify.listen_once(rt, frozenset(), notify.session_ear(sessions))
+        ).again
         assert not rt.wake.is_set()
 
         rt.listening.set()
-        assert (await notify.listen_once(rt, frozenset(), sessions)).again
+        assert (
+            await notify.listen_once(rt, frozenset(), notify.session_ear(sessions))
+        ).again
         assert rt.wake.is_set()
 
         # Retrying while still deaf: the worker is already polling, and waking
         # it every second is the traffic a long poll interval exists to avoid.
         rt.wake.clear()
-        assert (await notify.listen_once(rt, frozenset(), sessions)).again
+        assert (
+            await notify.listen_once(rt, frozenset(), notify.session_ear(sessions))
+        ).again
         assert not rt.wake.is_set()
     finally:
         await nowhere.dispose()
 
 
 @contextlib.contextmanager
-def tracing():
+def tracing(identifiers: bool = False):
     """Enable the engine's trace points against an in-memory exporter.
+
+    Args:
+        identifiers: Whether spans record run, parent and event keys.
 
     Yields:
         The exporter and the provider the spans go through.
@@ -4763,22 +5759,126 @@ def tracing():
     from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
         InMemorySpanExporter,
     )
-    from reflex_workflow import otel
 
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
-    otel.enable(tracer_provider=provider)
+    otel.enable(tracer_provider=provider, identifiers=identifiers)
     try:
         yield exporter, provider
     finally:
         otel.disable()
 
 
+async def test_each_landed_attempt_writes_one_log_record(session_factory, caplog):
+    """A retried step writes one log record per attempt that lands, with its fields and event name."""
+    key = uuid.uuid4().hex
+    with caplog.at_level(logging.INFO, logger="reflex_workflow.attempts"):
+        assert await Flaky(key=key).start(Flaky.call)
+        await wait_until(status_is(Flaky, key, "done"), timeout=5)
+        # Written just after each commit lands, so the last can trail the row.
+        await wait_until(lambda: len(attempt_records(caplog, "wf_test_flaky")) == 3)
+    assert attempt_records(caplog, "wf_test_flaky") == [
+        attempt_record("wf_test_flaky", "call", 1, "retry", "ConnectionError"),
+        attempt_record("wf_test_flaky", "call", 2, "retry", "ConnectionError"),
+        attempt_record("wf_test_flaky", "call", 3, "ok"),
+    ]
+
+
+class _SpanIds(logging.Handler):
+    """Keep each record's message with the ids of the span current as it is written."""
+
+    def __init__(self):
+        """Create the handler with nothing kept."""
+        super().__init__()
+        self.seen: list[tuple[str, int, int]] = []
+
+    def emit(self, record: logging.LogRecord):
+        """Keep a record's message and the current span's ids.
+
+        Args:
+            record: The log record.
+        """
+        from opentelemetry import trace
+
+        context = trace.get_current_span().get_span_context()
+        self.seen.append((record.getMessage(), context.trace_id, context.span_id))
+
+
+async def test_the_attempt_record_carries_the_attempt_spans_ids(session_factory):
+    """With tracing on, the attempt record is written inside the attempt's span."""
+    key = uuid.uuid4().hex
+    await RaceReview(key=key).start(RaceReview.submit())
+    pk = await pk_of(RaceReview, key)
+    handler = _SpanIds()
+    level = otel.attempt_logger.level
+    otel.attempt_logger.addHandler(handler)
+    otel.attempt_logger.setLevel(logging.INFO)
+    try:
+        with tracing() as (exporter, _):
+            assert await step_row(RaceReview, pk) == "ok"
+    finally:
+        otel.attempt_logger.removeHandler(handler)
+        otel.attempt_logger.setLevel(level)
+    (span,) = [
+        span
+        for span in exporter.get_finished_spans()
+        if span.name == "wf_test_race_review.submit"
+    ]
+    context = span.get_span_context()
+    assert context is not None
+    assert context.is_valid
+    assert handler.seen == [
+        ("wf_test_race_review.submit attempt 1: ok", context.trace_id, context.span_id)
+    ]
+
+
+async def test_an_attempt_record_that_cannot_be_written_leaves_the_attempt_landed(
+    session_factory, caplog
+):
+    """A logging filter that raises on the attempt record is logged; the step still succeeds."""
+    key = uuid.uuid4().hex
+    await RaceReview(key=key).start(RaceReview.submit())
+    pk = await pk_of(RaceReview, key)
+
+    def refuse(record: logging.LogRecord) -> bool:
+        """Raise on any record, as a broken filter would.
+
+        Args:
+            record: The record being filtered.
+
+        Raises:
+            RuntimeError: Always.
+        """
+        msg = "filter broke"
+        raise RuntimeError(msg)
+
+    otel.attempt_logger.addFilter(refuse)
+    try:
+        with caplog.at_level(logging.INFO, logger="reflex_workflow"):
+            assert await step_row(RaceReview, pk) == "ok"
+    finally:
+        otel.attempt_logger.removeFilter(refuse)
+    assert [
+        (record.levelno, record.getMessage())
+        for record in caplog.records
+        if record.name == otel.logger.name
+    ] == [
+        (
+            logging.ERROR,
+            "reflex_workflow could not record attempt 1 of wf_test_race_review.submit",
+        )
+    ]
+    row = await RaceReview.by(RaceReview.key == key).get()
+    assert row is not None
+    assert [(a.step, a.attempt, a.outcome) for a in await row.history()] == [
+        ("submit", 1, "ok")
+    ]
+
+
 async def test_steps_are_traced_as_linked_root_spans(session_factory):
     from opentelemetry import trace
     from opentelemetry.trace import SpanKind, StatusCode
-    from reflex_workflow import otel
 
     def span_ids(context):
         return context.trace_id, context.span_id
@@ -4802,11 +5902,20 @@ async def test_steps_are_traced_as_linked_root_spans(session_factory):
     assert len(first) == len(second) == 1
     assert {span.kind for span in first + second} == {SpanKind.CONSUMER}
     assert {span.parent for span in first + second} == {None}
-    # Each step links to what scheduled it: the handler, then the step before.
-    assert linked_to(first[0]) == [span_ids(handler.get_span_context())]
+    # Each step links to what scheduled it: the start the handler made, then
+    # the step before.
+    (chain_start,) = spans[f"start {Chain.__tablename__}"]
+    (flaky_start,) = spans[f"start {Flaky.__tablename__}"]
+    assert chain_start.parent is not None
+    assert chain_start.parent.span_id == handler.get_span_context().span_id
+    assert linked_to(first[0]) == [span_ids(chain_start.get_span_context())]
     assert linked_to(second[0]) == [span_ids(first[0].get_span_context())]
     assert first[0].attributes[otel.ATTR_OUTCOME] == "ok"
     assert first[0].attributes[otel.ATTR_ATTEMPT] == 1
+    # Each span says what the attempt scheduled next.
+    assert first[0].attributes[otel.ATTR_NEXT_KIND] == "step"
+    assert first[0].attributes[otel.ATTR_NEXT_STEP] == "second"
+    assert second[0].attributes[otel.ATTR_NEXT_KIND] == "stop"
     # The traceparent travels in next_args and never reaches the step.
     row = await Chain.by(Chain.key == chain_key).get()
     assert row is not None
@@ -4825,6 +5934,1052 @@ async def test_steps_are_traced_as_linked_root_spans(session_factory):
         StatusCode.UNSET,
     ]
     assert attempts[0].attributes[otel.ATTR_ERROR_TYPE] == "ConnectionError"
-    # A retry links to the attempt that failed, not back to the handler.
+    assert [
+        (
+            s.attributes[otel.ATTR_NEXT_KIND],
+            s.attributes.get(otel.ATTR_NEXT_DELAY),
+        )
+        for s in attempts
+    ] == [("retry", 0.2), ("retry", 0.4), ("stop", None)]
+    assert linked_to(attempts[0]) == [span_ids(flaky_start.get_span_context())]
+    # A retry links to the attempt that failed, not back to the start.
     assert linked_to(attempts[1]) == [span_ids(attempts[0].get_span_context())]
     assert linked_to(attempts[2]) == [span_ids(attempts[1].get_span_context())]
+
+
+@pytest.fixture
+def workflow_metrics() -> Iterator[InMemoryMetricReader]:
+    """Turn the engine's telemetry on against an in-memory metric reader.
+
+    Yields:
+        The reader.
+    """
+    reader = InMemoryMetricReader()
+    otel.enable(meter_provider=MeterProvider(metric_readers=[reader]))
+    try:
+        yield reader
+    finally:
+        otel.disable()
+
+
+async def test_each_attempt_is_measured_and_counted_while_it_runs(
+    session_factory, workflow_metrics: InMemoryMetricReader
+):
+    key = uuid.uuid4().hex
+    MEASURED_GATE.clear()
+    table = Measured.__tablename__
+    counted = {otel.ATTR_TABLE: table, otel.ATTR_LANE: "default"}
+
+    def active() -> list[int]:
+        return [
+            point.value
+            for point in metric_points(
+                workflow_metrics, otel.METRIC_STEP_ACTIVE, otel.INSTRUMENTATION_NAME
+            )
+            if dict(point.attributes) == counted
+        ]
+
+    await Measured(key=key).start(Measured.call)
+    try:
+        await wait_until(lambda: active() == [1])
+    finally:
+        MEASURED_GATE.set()
+    await wait_until(status_is(Measured, key, "done"))
+    await wait_until(lambda: active() == [0])
+    attempts = sorted(
+        (
+            dict(point.attributes)
+            for point in metric_points(
+                workflow_metrics, otel.METRIC_STEP_DURATION, otel.INSTRUMENTATION_NAME
+            )
+            if point.attributes[otel.ATTR_TABLE] == table
+            for _ in range(point.count)
+        ),
+        key=operator.itemgetter(otel.ATTR_OUTCOME),
+    )
+    assert attempts == [
+        {
+            otel.ATTR_TABLE: table,
+            otel.ATTR_STEP: "call",
+            otel.ATTR_LANE: "default",
+            otel.ATTR_OUTCOME: "ok",
+        },
+        {
+            otel.ATTR_TABLE: table,
+            otel.ATTR_STEP: "call",
+            otel.ATTR_LANE: "default",
+            otel.ATTR_OUTCOME: "retry",
+            otel.ATTR_ERROR_TYPE: "ConnectionError",
+        },
+    ]
+
+
+async def test_next_due_reports_what_the_worker_last_learned(
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
+):
+    answer: list[claim.Due | None] = [None]
+
+    async def next_due(*args) -> claim.Due | None:
+        await asyncio.sleep(0)
+        return answer[0]
+
+    # Every worker in the process asks through this, the shared one too, so
+    # whichever of them reported last reported the same answer.
+    monkeypatch.setattr(runner, "next_due", next_due)
+    worker = runner.Runner(
+        runtime.current(),
+        [Measured],
+        max_concurrency=1,
+        poll_interval=datetime.timedelta(milliseconds=100),
+    )
+    await worker.until_something_is_due()
+    assert (
+        metric_points(workflow_metrics, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME)
+        == []
+    )
+    at = datetime.datetime.now(datetime.UTC) + MINUTE
+    answer[0] = claim.Due(at, MINUTE)
+    await worker.until_something_is_due()
+    (point,) = metric_points(
+        workflow_metrics, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME
+    )
+    assert 59 < point.value <= 60
+    # Only what this worker says: the shared one keeps reporting its own.
+    told: list[datetime.timedelta | None] = []
+    monkeypatch.setattr(
+        otel,
+        "set_next_due",
+        lambda reporter, away: told.append(away) if reporter is worker else None,
+    )
+    await worker.drain(datetime.timedelta(seconds=1))
+    assert told == [None]
+
+
+def plan_nodes(plan: dict) -> list[str]:
+    """List every node of an EXPLAIN plan with the relation it reads, if any.
+
+    Args:
+        plan: One node of an EXPLAIN (FORMAT JSON) plan.
+
+    Returns:
+        Each node's type, with its relation when it reads one.
+    """
+    nodes = [" on ".join(filter(None, (plan["Node Type"], plan.get("Relation Name"))))]
+    for node in plan.get("Plans", ()):
+        nodes += plan_nodes(node)
+    return nodes
+
+
+async def test_the_run_count_gauge_counts_each_unfinished_run_in_one_state(
+    session_factory, workflow_metrics: InMemoryMetricReader
+):
+    now = datetime.datetime.now(datetime.UTC)
+    hour = datetime.timedelta(hours=1)
+    held = {"step": "go", "args": {}, "key": None}
+    unfinished = [
+        # Due on time.
+        {"next_step": "go", "wake_at": now - MINUTE},
+        # Waiting, with its answer held: due.
+        {"waiting_for": "go", "pending_event": held},
+        # Due later.
+        {"next_step": "go", "wake_at": now + hour},
+        # Waiting with no answer yet, until a deadline, and with none.
+        {"waiting_for": "go", "wake_at": now + hour},
+        {"waiting_for": "go"},
+        # Running: leased, so not due although its time has come.
+        {"next_step": "go", "wake_at": now - MINUTE, "claimed_until": now + hour},
+        # No wake time: parked until its children finish.
+        {"next_step": "go"},
+    ]
+    # Finished runs, which count as nothing whatever else they say.
+    finished = [
+        {"wake_at": now + hour, "claimed_until": now + hour, "pending_event": held},
+        {},
+    ]
+    async with sessions()() as session, session.begin():
+        await session.execute(
+            insert(Counted),
+            [
+                {"key": f"row-{i}", "attempts": 0, "wf_version": 0} | columns
+                for i, columns in enumerate(unfinished + finished)
+            ],
+        )
+        # Many finished runs and few unfinished ones: a table that has been
+        # running for a while.
+        await session.execute(
+            insert(Counted).from_select(
+                ["key", "attempts", "wf_version"],
+                select(
+                    literal("done-").op("||")(func.generate_series(1, 5000)),
+                    literal(0),
+                    literal(0),
+                ),
+            )
+        )
+        await session.execute(text(f"ANALYZE {Counted.__tablename__}"))
+    expected = {"running": 1, "due": 2, "waiting": 2, "scheduled": 1, "parked": 1}
+    assert await backlog.count_runs(runtime.current(), Counted) == expected
+    assert sum(expected.values()) == len(unfinished)
+
+    # With that few unfinished, the count finds them through the indexes rather
+    # than reading the finished ones. With many unfinished it scans the table,
+    # which the README says.
+    query = str(
+        backlog.counting(Counted).compile(
+            dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
+        )
+    )
+    async with sessions()() as session:
+        ((plan,),) = (
+            await session.execute(text(f"EXPLAIN (FORMAT JSON) {query}"))
+        ).all()
+    nodes = plan_nodes(plan[0]["Plan"])
+    assert f"Seq Scan on {Counted.__tablename__}" not in nodes, nodes
+
+    worker = runner.Runner(
+        runtime.current(),
+        [Counted],
+        max_concurrency=1,
+        poll_interval=datetime.timedelta(milliseconds=100),
+    )
+    worker.sample_runs()
+    assert worker.sampling is not None
+    await worker.sampling
+    sampled = {
+        point.attributes[otel.ATTR_RUN_STATE]: point.value
+        for point in metric_points(
+            workflow_metrics, otel.METRIC_RUN_COUNT, otel.INSTRUMENTATION_NAME
+        )
+        if point.attributes[otel.ATTR_TABLE] == Counted.__tablename__
+    }
+    assert sampled == expected
+    otel.forget_run_counts(Counted.__tablename__)
+
+
+async def test_a_worker_counts_runs_once_per_idle_interval_or_soon_after_a_step(
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
+):
+    counted: list[list[type[Workflow]]] = []
+    hold = asyncio.Event()
+    hold.set()
+
+    async def sample_runs(runtime, workflows, budget) -> None:
+        workflows = list(workflows)
+        # The shared worker counts its own tables through this too.
+        if not set(workflows) <= {Counted, Resting, Lingering}:
+            return
+        counted.append(workflows)
+        await hold.wait()
+
+    async def sample(worker: runner.Runner) -> None:
+        worker.sample_runs()
+        if worker.sampling is not None:
+            await worker.sampling
+
+    monkeypatch.setattr(runner, "sample_runs", sample_runs)
+    worker = runner.Runner(
+        runtime.current(),
+        [Counted],
+        max_concurrency=1,
+        poll_interval=datetime.timedelta(milliseconds=100),
+        max_idle_interval=MINUTE,
+    )
+    await sample(worker)
+    await sample(worker)
+    assert counted == [[Counted]]
+    assert worker.sampled is not None
+    worker.sampled -= MINUTE.total_seconds()
+    await sample(worker)
+    await sample(worker)
+    assert counted == [[Counted], [Counted]]
+    # A step started or finished since: counted again RESAMPLE_AFTER on, rather
+    # than after the idle interval, and the sleep says so.
+    resample = runner.RESAMPLE_AFTER.total_seconds()
+    worker.unsampled = True
+    await sample(worker)
+    assert counted == [[Counted], [Counted]]
+    assert resample - 1 < worker.until_resample() <= resample
+    worker.sampled -= resample
+    assert worker.until_resample() == 0
+    await sample(worker)
+    assert counted == [[Counted], [Counted], [Counted]]
+    assert worker.until_resample() == math.inf
+
+    # A count still going is never joined by another, nor slept for; as it ends
+    # it wakes the loop if a step has ended since it started.
+    hold.clear()
+    worker.sampled -= MINUTE.total_seconds()
+    worker.sample_runs()
+    going = worker.sampling
+    assert going is not None
+    await asyncio.sleep(0)
+    worker.unsampled = True
+    worker.sampled -= MINUTE.total_seconds()
+    worker.sample_runs()
+    assert worker.sampling is going
+    assert worker.until_resample() == math.inf
+    runtime.current().wake.clear()
+    hold.set()
+    await going
+    assert worker.sampling is None
+    assert runtime.current().wake.is_set()
+    assert len(counted) == 4
+
+    # Each count starts from the next table, so a slow one cannot always spend
+    # the budget of the ones after it.
+    counted.clear()
+    tables = runner.Runner(
+        runtime.current(),
+        [Counted, Resting, Lingering],
+        max_concurrency=1,
+        poll_interval=datetime.timedelta(milliseconds=100),
+        max_idle_interval=MINUTE,
+    )
+    for _ in range(3):
+        tables.sampled = None
+        await sample(tables)
+    assert [order[0] for order in counted] == [Resting, Lingering, Counted]
+    assert all(
+        sorted(map(id, order)) == sorted(map(id, counted[0])) for order in counted
+    )
+
+
+async def insert_due_counted(prefix: str, count: int) -> None:
+    """Replace the counted table's runs with ``count`` due now.
+
+    Args:
+        prefix: What their keys start with.
+        count: How many.
+    """
+    async with sessions()() as session, session.begin():
+        await session.execute(delete(Counted))
+        await session.execute(
+            insert(Counted),
+            [
+                {
+                    "key": f"{prefix}-{i}",
+                    "next_step": "go",
+                    "wake_at": datetime.datetime.now(datetime.UTC) - MINUTE,
+                    "attempts": 0,
+                    "wf_version": 0,
+                }
+                for i in range(count)
+            ],
+        )
+
+
+async def test_the_run_count_gauge_is_fresh_when_a_worker_sleeps_after_a_burst(
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
+):
+    await insert_due_counted("burst", 40)
+
+    def gauge() -> dict[str, int]:
+        return {
+            point.attributes[otel.ATTR_RUN_STATE]: point.value
+            for point in metric_points(
+                workflow_metrics, otel.METRIC_RUN_COUNT, otel.INSTRUMENTATION_NAME
+            )
+            if point.attributes[otel.ATTR_TABLE] == Counted.__tablename__
+        }
+
+    monkeypatch.setattr(runner, "RESAMPLE_AFTER", datetime.timedelta(milliseconds=100))
+    # Sleeps for a minute once idle: a gauge sampled only once per that would
+    # still read the burst mid-way when the wait below gives up.
+    worker = runner.Runner(
+        runtime.current(),
+        [Counted],
+        max_concurrency=4,
+        poll_interval=datetime.timedelta(milliseconds=100),
+        max_idle_interval=MINUTE,
+    )
+    otel.set_run_counts(Resting.__tablename__, {"due": 1})
+    loop = asyncio.create_task(worker.loop())
+    try:
+        await wait_until(
+            lambda: gauge().get("due") == 0 and gauge().get("running") == 0,
+            timeout=10,
+        )
+    finally:
+        await stop_workers([worker], [loop])
+    assert await backlog.count_runs(runtime.current(), Counted) == dict.fromkeys(
+        otel.RUN_STATES, 0
+    )
+    # A stopped worker reports no count, rather than its last one for good,
+    # and leaves another worker's alone.
+    assert gauge() == {}
+    assert otel._run_counts.get(Resting.__tablename__) == {"due": 1}
+    otel.forget_run_counts(Resting.__tablename__)
+
+
+async def test_a_count_that_never_ends_holds_up_no_claim(
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
+):
+    await insert_due_counted("blocked", 10)
+    started = asyncio.Event()
+    stopped: list[bool] = []
+
+    async def sample_runs(runtime, workflows, budget) -> None:
+        # The shared worker counts its own tables through this too.
+        if Counted not in workflows:
+            return
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            stopped.append(True)
+            raise
+
+    monkeypatch.setattr(runner, "sample_runs", sample_runs)
+    worker = runner.Runner(
+        runtime.current(),
+        [Counted],
+        max_concurrency=2,
+        poll_interval=datetime.timedelta(milliseconds=100),
+        max_idle_interval=MINUTE,
+    )
+    loop = asyncio.create_task(worker.loop())
+    try:
+        await asyncio.wait_for(started.wait(), 10)
+
+        async def drained() -> bool:
+            counts = await backlog.count_runs(runtime.current(), Counted)
+            return counts == dict.fromkeys(otel.RUN_STATES, 0)
+
+        await wait_until(drained, timeout=10)
+    finally:
+        await stop_workers([worker], [loop])
+    # Stopped with the worker, not left counting.
+    assert stopped == [True]
+    assert worker.sampling is None
+
+
+async def test_a_count_blocked_on_the_only_connection_holds_up_no_claim_for_long(
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
+):
+    await insert_due_counted("starved", 3)
+    budget = datetime.timedelta(milliseconds=300)
+    held: list[float] = []
+
+    async def count_runs(runtime_, cls, deadline=None) -> dict[str, int]:
+        # Takes the pool's only connection, as the real count does, then never
+        # answers: whatever the claims need is held until the budget runs out.
+        async with runtime_.store.reading() as tx:
+            await tx.execute(select(literal(1)))
+            began = time.monotonic()
+            try:
+                await asyncio.sleep(3600)
+            finally:
+                held.append(time.monotonic() - began)
+        return dict.fromkeys(otel.RUN_STATES, 0)
+
+    monkeypatch.setattr(backlog, "count_runs", count_runs)
+    monkeypatch.setattr(runner, "SAMPLE_BUDGET", budget)
+    narrow = create_async_engine(ASYNC_URL, pool_size=1, max_overflow=0)
+    worker = runner.Runner(
+        runtime.Runtime(
+            async_sessionmaker(narrow, expire_on_commit=False), asyncio.Event(), LEASE
+        ),
+        [Counted],
+        max_concurrency=1,
+        poll_interval=datetime.timedelta(milliseconds=100),
+        max_idle_interval=MINUTE,
+    )
+    loop = asyncio.create_task(worker.loop())
+    try:
+
+        async def claimed_all() -> bool:
+            async with sessions()() as session:
+                left = await session.scalar(
+                    select(func.count()).where(Counted.next_step.is_not(None))
+                )
+            return left == 0
+
+        await wait_until(claimed_all, timeout=15)
+    finally:
+        await stop_workers([worker], [loop])
+        await narrow.dispose()
+    # The count held the connection, and gave it back when the budget ran out.
+    assert held
+    assert all(seconds < budget.total_seconds() + 1 for seconds in held), held
+    assert otel._run_counts.get(Counted.__tablename__) is None
+
+    # Never more than a third of the lease either: a lease is renewed every third
+    # of it, so a renewal that waits out a count still lands before it lapses.
+    monkeypatch.setattr(runner, "SAMPLE_BUDGET", datetime.timedelta(hours=1))
+    short = runner.Runner(
+        runtime.Runtime(
+            async_sessionmaker(narrow, expire_on_commit=False),
+            asyncio.Event(),
+            datetime.timedelta(seconds=3),
+        ),
+        [Counted],
+        max_concurrency=1,
+        poll_interval=datetime.timedelta(milliseconds=100),
+    )
+    assert short._sample_budget() == datetime.timedelta(seconds=1)
+
+
+async def test_a_table_that_cannot_be_counted_drops_out_of_the_run_count_gauge(
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch, caplog
+):
+    # Tables the shared worker does not run, so only this test counts them.
+    failing, stuck, last = Counted, Resting, Lingering
+
+    broken = {failing}
+
+    async def count_runs(runtime, cls, deadline=None) -> dict[str, int]:
+        if cls in broken:
+            msg = "table gone"
+            raise ConnectionError(msg)
+        if cls is stuck:
+            await asyncio.sleep(30)
+        return dict.fromkeys(otel.RUN_STATES, 1)
+
+    def tables() -> set[str]:
+        return {
+            point.attributes[otel.ATTR_TABLE]
+            for point in metric_points(
+                workflow_metrics, otel.METRIC_RUN_COUNT, otel.INSTRUMENTATION_NAME
+            )
+        } & {cls.__tablename__ for cls in (failing, stuck, last)}
+
+    for cls in (failing, stuck, last):
+        otel.set_run_counts(cls.__tablename__, dict.fromkeys(otel.RUN_STATES, 7))
+
+    def warning(cls: type[Workflow]) -> str:
+        return (
+            f"reflex_workflow could not count the runs of {cls.__qualname__}, which "
+            "is left out of the run count gauge until it can be counted"
+        )
+
+    def warned() -> list[str]:
+        # Only these tables': the shared worker counts its own beside the test.
+        ours = {warning(cls) for cls in (failing, stuck, last)}
+        records = [
+            record.getMessage()
+            for record in caplog.records
+            if record.name == backlog.__name__
+            and record.levelno == logging.WARNING
+            and record.getMessage() in ours
+        ]
+        caplog.clear()
+        return records
+
+    monkeypatch.setattr(backlog, "count_runs", count_runs)
+    monkeypatch.setattr(backlog, "_failing", set())
+    caplog.set_level(logging.DEBUG, logger=backlog.__name__)
+    began = time.monotonic()
+    await backlog.sample_runs(
+        runtime.current(), [failing, stuck, last], datetime.timedelta(milliseconds=200)
+    )
+    assert time.monotonic() - began < 2
+    # Not their last counts, for good: the failing one, the one past the budget,
+    # and the one the budget ran out before, which is not a failure of its own.
+    assert tables() == set()
+    assert warned() == [warning(failing), warning(stuck)]
+    await backlog.sample_runs(
+        runtime.current(), [last, failing], datetime.timedelta(milliseconds=200)
+    )
+    assert tables() == {last.__tablename__}
+    # Once per table while it keeps failing.
+    assert warned() == []
+    broken.clear()
+    await backlog.sample_runs(
+        runtime.current(), [failing], datetime.timedelta(milliseconds=200)
+    )
+    assert tables() == {last.__tablename__, failing.__tablename__}
+    assert warned() == []
+    broken.add(failing)
+    await backlog.sample_runs(
+        runtime.current(), [failing], datetime.timedelta(milliseconds=200)
+    )
+    # Counted since its last failure, so a new one warns again.
+    assert tables() == {last.__tablename__}
+    assert warned() == [warning(failing)]
+    otel.forget_run_counts(last.__tablename__)
+
+
+async def test_the_database_stops_a_count_before_its_budget_and_keeps_the_connection(
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
+):
+    slow = select(func.pg_sleep(30), *(literal(0) for _ in otel.RUN_STATES[1:]))
+    monkeypatch.setattr(backlog, "counting", lambda cls: slow)
+    narrow = create_async_engine(ASYNC_URL, pool_size=1, max_overflow=0)
+    connects: list[object] = []
+    sa_event.listen(narrow.sync_engine, "connect", lambda *_: connects.append(1))
+    alone = runtime.Runtime(
+        async_sessionmaker(narrow, expire_on_commit=False), asyncio.Event(), LEASE
+    )
+    try:
+        loop = asyncio.get_running_loop()
+        began = time.monotonic()
+        # No asyncio timeout here: only the server's can end it.
+        with pytest.raises(Exception) as caught:
+            await backlog.count_runs(alone, Counted, loop.time() + 0.5)
+        # SQLAlchemy wraps the driver's error on a session, a Database does not.
+        cancelled = getattr(caught.value, "orig", caught.value)
+        assert isinstance(cancelled, psycopg.errors.QueryCanceled)
+        assert str(cancelled) == "canceling statement due to statement timeout"
+        assert time.monotonic() - began < 5
+        async with alone.store.reading() as tx:
+            assert (await tx.execute(select(literal(1)))).scalar_one() == 1
+        # The same connection, given back whole rather than thrown away.
+        assert len(connects) == 1
+    finally:
+        await narrow.dispose()
+
+
+async def test_a_draining_worker_leaves_the_counts_of_a_table_a_sibling_still_runs(
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
+):
+    async def sample_runs(runtime_, workflows, budget) -> None:
+        await asyncio.sleep(0)
+        for cls in workflows:
+            otel.set_run_counts(cls.__tablename__, dict.fromkeys(otel.RUN_STATES, 0))
+
+    def counted() -> set[str]:
+        return set(otel._run_counts) & {Resting.__tablename__, Lingering.__tablename__}
+
+    monkeypatch.setattr(runner, "sample_runs", sample_runs)
+    first, second = (
+        runner.Runner(
+            runtime.current(),
+            tables,
+            max_concurrency=1,
+            poll_interval=datetime.timedelta(milliseconds=100),
+            max_idle_interval=MINUTE,
+        )
+        for tables in ([Resting, Lingering], [Resting])
+    )
+    loops = [asyncio.create_task(worker.loop()) for worker in (first, second)]
+    try:
+        await wait_until(
+            lambda: counted() == {Resting.__tablename__, Lingering.__tablename__}
+        )
+        await stop_workers([first], loops[:1])
+        assert counted() == {Resting.__tablename__}
+    finally:
+        await stop_workers([first, second], loops)
+    assert counted() == set()
+
+
+async def test_next_due_is_absent_while_the_database_cannot_say(
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
+):
+    answer: list[claim.Due | None] = [None]
+
+    async def next_due(*args) -> claim.Due | None:
+        await asyncio.sleep(0)
+        if answer[0] is None:
+            msg = "database away"
+            raise ConnectionError(msg)
+        return answer[0]
+
+    monkeypatch.setattr(runner, "next_due", next_due)
+    worker = runner.Runner(
+        runtime.current(),
+        [Measured],
+        max_concurrency=1,
+        poll_interval=datetime.timedelta(milliseconds=100),
+    )
+    answer[0] = claim.Due(datetime.datetime.now(datetime.UTC) + MINUTE, MINUTE)
+    await worker.until_something_is_due()
+    assert (
+        len(
+            metric_points(
+                workflow_metrics, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME
+            )
+        )
+        == 1
+    )
+    # Not the last answer counting down to zero, which reads as work due now.
+    answer[0] = None
+    await worker.until_something_is_due()
+    assert (
+        metric_points(workflow_metrics, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME)
+        == []
+    )
+
+
+async def test_a_step_cancelled_on_the_way_out_is_still_measured(
+    session_factory, workflow_metrics: InMemoryMetricReader
+):
+    worker = await stopped_mid_step(uuid.uuid4().hex)
+    await worker.drain(datetime.timedelta(milliseconds=100))
+    (point,) = [
+        point
+        for point in metric_points(
+            workflow_metrics, otel.METRIC_STEP_DURATION, otel.INSTRUMENTATION_NAME
+        )
+        if point.attributes[otel.ATTR_TABLE] == Lingering.__tablename__
+    ]
+    assert point.count == 1
+    assert dict(point.attributes) == {
+        otel.ATTR_TABLE: Lingering.__tablename__,
+        otel.ATTR_STEP: "work",
+        otel.ATTR_LANE: "default",
+        otel.ATTR_OUTCOME: "cancelled",
+        otel.ATTR_ERROR_TYPE: "CancelledError",
+    }
+
+
+async def test_an_attempt_whose_giving_up_raises_is_still_measured(
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
+):
+    key = uuid.uuid4().hex
+
+    async def abandon(*args, **kwargs) -> str:
+        await asyncio.sleep(0)
+        msg = "database away"
+        raise ConnectionError(msg)
+
+    monkeypatch.setattr(execute, "abandon", abandon)
+    await Cramped(key=key).start(Cramped.work)
+    try:
+
+        def measured() -> list:
+            return [
+                point
+                for point in metric_points(
+                    workflow_metrics,
+                    otel.METRIC_STEP_DURATION,
+                    otel.INSTRUMENTATION_NAME,
+                )
+                if point.attributes[otel.ATTR_TABLE] == Cramped.__tablename__
+            ]
+
+        await wait_until(lambda: bool(measured()))
+        # Retried only once the lease the failed give-up kept runs out.
+        (point,) = measured()
+        assert point.count == 1
+        # Under what stopped the commit, which is what failed the attempt,
+        # rather than what went wrong giving it up afterwards: SQLAlchemy's
+        # wrapper of the driver's error, or psycopg's own.
+        refused = (
+            "DataError"
+            if isinstance(runtime.current().database, async_sessionmaker)
+            else "StringDataRightTruncation"
+        )
+        assert dict(point.attributes) == {
+            otel.ATTR_TABLE: Cramped.__tablename__,
+            otel.ATTR_STEP: "work",
+            otel.ATTR_LANE: "default",
+            otel.ATTR_OUTCOME: "failed",
+            otel.ATTR_ERROR_TYPE: refused,
+        }
+    finally:
+        monkeypatch.undo()
+        await Cramped.by(Cramped.key == key).cancel()
+
+
+async def test_an_attempt_failed_by_its_schedule_is_measured_with_its_error(
+    session_factory, workflow_metrics: InMemoryMetricReader
+):
+    pk = await insert_repeating(
+        uuid.uuid4().hex, "broken", datetime.timedelta(seconds=1)
+    )
+    assert await step_row(Repeating, pk) == "failed"
+    (point,) = [
+        point
+        for point in metric_points(
+            workflow_metrics, otel.METRIC_STEP_DURATION, otel.INSTRUMENTATION_NAME
+        )
+        if point.attributes[otel.ATTR_TABLE] == Repeating.__tablename__
+    ]
+    assert point.count == 1
+    assert dict(point.attributes) == {
+        otel.ATTR_TABLE: Repeating.__tablename__,
+        otel.ATTR_STEP: "tick",
+        otel.ATTR_LANE: "default",
+        otel.ATTR_OUTCOME: "failed",
+        otel.ATTR_ERROR_TYPE: "RuntimeError",
+    }
+
+
+async def test_claims_are_counted_by_what_became_of_them(session_factory):
+    from opentelemetry.sdk.metrics import MeterProvider
+    from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
+    from reflex_workflow import otel
+
+    rt = runtime.current()
+    await only_claimant(
+        session_factory, wake_at=func.now() - datetime.timedelta(seconds=3)
+    )
+    exporter = InMemorySpanExporter()
+    tracer_provider = TracerProvider()
+    tracer_provider.add_span_processor(SimpleSpanProcessor(exporter))
+    reader = InMemoryMetricReader()
+    otel.enable(
+        tracer_provider=tracer_provider,
+        meter_provider=MeterProvider(metric_readers=[reader]),
+    )
+    try:
+        [taken] = await claim.claim(rt, Claimant, 1)
+        held = execute.Lease(taken.until)
+        assert (
+            await execute.execute(
+                rt, Claimant, taken.pk, taken.version, held, late=taken.late
+            )
+            == "ok"
+        )
+        # The same claim again, after its step committed and moved the row on.
+        assert await execute.execute(rt, Claimant, taken.pk, taken.version) == "stale"
+        assert await execute.execute(rt, Claimant, [-1], 1) == "missing"
+    finally:
+        otel.disable()
+
+    counts = {
+        point.attributes[otel.ATTR_RESULT]: point.value
+        for point in metric_points(
+            reader, otel.METRIC_CLAIMS, otel.INSTRUMENTATION_NAME
+        )
+        if point.attributes[otel.ATTR_TABLE] == Claimant.__tablename__
+    }
+    assert counts == {"executed": 1, "stale": 1, "missing": 1}
+    [span] = [
+        span
+        for span in exporter.get_finished_spans()
+        if span.name == f"{Claimant.__tablename__}.work"
+    ]
+    assert span.attributes is not None
+    assert taken.late is not None
+    assert span.attributes[otel.ATTR_CLAIM_DELAY] == taken.late.total_seconds()
+
+
+async def test_an_attempt_after_an_expired_lease_is_marked_reclaimed(session_factory):
+    from reflex_workflow import otel
+
+    rt = runtime.current()
+    # Left by a worker that died mid-step.
+    await only_claimant(
+        session_factory, claimed_until=func.now() - datetime.timedelta(seconds=1)
+    )
+    with tracing() as (exporter, _):
+        [taken] = await claim.claim(rt, Claimant, 1)
+        assert taken.reclaimed
+        outcome = await execute.execute(
+            rt,
+            Claimant,
+            taken.pk,
+            taken.version,
+            execute.Lease(taken.until),
+            reclaimed=taken.reclaimed,
+        )
+    assert outcome == "ok"
+    [span] = [
+        span
+        for span in exporter.get_finished_spans()
+        if span.name == f"{Claimant.__tablename__}.work"
+    ]
+    assert span.attributes is not None
+    assert span.attributes[otel.ATTR_RECLAIMED] is True
+
+
+async def test_spans_name_their_run_parent_and_event_when_asked(
+    session_factory, caplog
+):
+    applied, held, batch = uuid.uuid4().hex, uuid.uuid4().hex, uuid.uuid4().hex
+    await RaceReview(key=applied).start(RaceReview.submit())
+    await RaceReview(key=held).start(RaceReview.submit())
+    applied_pk = await arm_wait(applied)
+    held_pk = await pk_of(RaceReview, held)
+    with (
+        tracing(identifiers=True) as (exporter, _),
+        caplog.at_level(logging.INFO, logger="reflex_workflow.attempts"),
+    ):
+        # One event reaches a run already waiting; the other is held until the
+        # run arms its wait, and the claim takes it from there.
+        assert (
+            await RaceReview.by(RaceReview.key == applied).deliver(
+                RaceReview.decide("approve"), key="evt-applied"
+            )
+            == 1
+        )
+        assert (
+            await RaceReview.by(RaceReview.key == held).deliver(
+                RaceReview.decide("approve"), key="evt-held"
+            )
+            == 1
+        )
+        assert await step_row(RaceReview, applied_pk) == "ok"
+        assert await step_row(RaceReview, held_pk) == "ok"
+        assert await step_row(RaceReview, held_pk) == "ok"
+        await Batch(key=batch, size=2).start(Batch.split())
+        await wait_until(status_is(Batch, batch, "reported"))
+    spans: dict[str, list] = {}
+    for span in exporter.get_finished_spans():
+        spans.setdefault(span.name, []).append(span)
+
+    def identifiers(span) -> dict[str, object]:
+        return {
+            k: v
+            for k, v in (span.attributes or {}).items()
+            if k in ("reflex.workflow.run", "reflex.workflow.event.key")
+            or k.startswith("reflex.workflow.parent.")
+        }
+
+    assert sorted(
+        (identifiers(span) for span in spans["wf_test_race_review.decide"]),
+        key=str,
+    ) == sorted(
+        [
+            {
+                "reflex.workflow.run": json.dumps(applied_pk),
+                "reflex.workflow.event.key": "evt-applied",
+            },
+            {
+                "reflex.workflow.run": json.dumps(held_pk),
+                "reflex.workflow.event.key": "evt-held",
+            },
+        ],
+        key=str,
+    )
+    (submit,) = spans["wf_test_race_review.submit"]
+    assert identifiers(submit) == {"reflex.workflow.run": json.dumps(held_pk)}
+    # Each attempt's record carries what its span ends with: identifiers and
+    # transitions (a wait, a fan-out, its join) included.
+    await assert_records_match_spans(caplog, exporter)
+    # The step never sees the key it was delivered with.
+    row = await RaceReview.by(RaceReview.key == applied).get()
+    assert row is not None
+    assert row.status == "decided:approve:manager"
+
+    parent = await pk_of(Batch, batch)
+    (split,) = spans["wf_test_batch.split"]
+    assert identifiers(split) == {"reflex.workflow.run": json.dumps(parent)}
+    items = await Batch.by(Batch.key == batch).get()
+    assert items is not None
+    children = sorted(item.id for item in await items.children(Item).all())
+    assert len(children) == 2
+    assert sorted(
+        (identifiers(span) for span in spans["wf_test_item.work"]), key=str
+    ) == sorted(
+        (
+            {
+                "reflex.workflow.run": json.dumps([child_id]),
+                "reflex.workflow.parent.table": "wf_test_batch",
+                "reflex.workflow.parent.run": json.dumps(parent),
+            }
+            for child_id in children
+        ),
+        key=str,
+    )
+
+
+@pytest.mark.parametrize("deliverer", ["untraced", "traced", "identifying"])
+@pytest.mark.parametrize("held", [False, True])
+async def test_the_event_key_reaches_the_workers_span_only_as_the_deliverer_allows(
+    session_factory, deliverer, held
+):
+    key = uuid.uuid4().hex
+    await RaceReview(key=key).start(RaceReview.submit())
+    pk = await pk_of(RaceReview, key)
+    if not held:
+        await arm_wait(key)
+    contexts = {
+        "untraced": contextlib.nullcontext,
+        "traced": tracing,
+        "identifying": functools.partial(tracing, identifiers=True),
+    }
+    with contexts[deliverer]():
+        assert (
+            await RaceReview.by(RaceReview.key == key).deliver(
+                RaceReview.decide("approve"), key="evt-1"
+            )
+            == 1
+        )
+    row = await RaceReview.by(RaceReview.key == key).get()
+    assert row is not None
+    stamped = not held and deliverer == "identifying"
+    # A held event waits in pending_events and leaves the stored arguments
+    # alone; an applied one stores the step's, with the deliverer's trace
+    # context when it traces, and the key only when it records identifiers.
+    expected: dict[str, Any] = {"args": [], "kwargs": {}}
+    if not held:
+        expected["args"] = ["approve"]
+        if deliverer != "untraced":
+            expected[otel.TRACE_KEY] = ANY
+    if stamped:
+        expected[otel.EVENT_KEY] = "evt-1"
+    assert row.next_args == expected
+    with tracing(identifiers=True) as (exporter, _):
+        if held:
+            assert await step_row(RaceReview, pk) == "ok"
+        assert await step_row(RaceReview, pk) == "ok"
+    (span,) = [
+        span
+        for span in exporter.get_finished_spans()
+        if span.name == "wf_test_race_review.decide"
+    ]
+    assert span.attributes is not None
+    # A held event is named by the claim that takes it, whoever delivered it.
+    assert span.attributes.get("reflex.workflow.event.key") == (
+        "evt-1" if held or stamped else None
+    )
+    row = await RaceReview.by(RaceReview.key == key).get()
+    assert row is not None
+    assert row.status == "decided:approve:manager"
+    assert row.recent_event_keys == ["evt-1"]
+    # A resend is still refused.
+    assert (
+        await RaceReview.by(RaceReview.key == key).deliver(
+            RaceReview.decide("approve"), key="evt-1"
+        )
+        == 0
+    )
+
+
+async def test_a_retried_event_step_keeps_naming_its_event(session_factory, caplog):
+    applied, held = uuid.uuid4().hex, uuid.uuid4().hex
+    await Fumbled(key=applied).start(Fumbled.submit())
+    await Fumbled(key=held).start(Fumbled.submit())
+    applied_pk = await pk_of(Fumbled, applied)
+    held_pk = await pk_of(Fumbled, held)
+    assert await step_row(Fumbled, applied_pk) == "ok"
+    with (
+        tracing(identifiers=True) as (exporter, _),
+        caplog.at_level(logging.INFO, logger="reflex_workflow.attempts"),
+    ):
+        # One event reaches the run already waiting; the other is held until
+        # its run arms the wait, and the claim takes it from there.
+        assert (
+            await Fumbled.by(Fumbled.key == applied).deliver(
+                Fumbled.decide("approve"), key="evt-applied"
+            )
+            == 1
+        )
+        assert (
+            await Fumbled.by(Fumbled.key == held).deliver(
+                Fumbled.decide("approve"), key="evt-held"
+            )
+            == 1
+        )
+        assert await step_row(Fumbled, held_pk) == "ok"
+        for pk in (applied_pk, held_pk):
+            assert await step_row(Fumbled, pk) == "retry"
+            assert await step_row(Fumbled, pk) == "ok"
+    decided = sorted(
+        (
+            span.attributes["reflex.workflow.run"],
+            span.attributes["reflex.workflow.attempt"],
+            span.attributes.get("reflex.workflow.event.key"),
+        )
+        for span in exporter.get_finished_spans()
+        if span.name == "wf_test_fumbled.decide" and span.attributes is not None
+    )
+    assert decided == sorted(
+        (json.dumps(pk), attempt, key)
+        for pk, key in ((applied_pk, "evt-applied"), (held_pk, "evt-held"))
+        for attempt in (1, 2)
+    )
+    # A retry's record names its event and its backoff, as its span does.
+    await assert_records_match_spans(caplog, exporter)
+    for key in (applied, held):
+        row = await Fumbled.by(Fumbled.key == key).get()
+        assert row is not None
+        assert row.status == "decided:approve"
