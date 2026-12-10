@@ -4,6 +4,7 @@ import logging
 import signal
 import socket
 import subprocess
+import sys
 import threading
 import time
 from contextlib import closing
@@ -199,6 +200,17 @@ def _raise_system_exit():
     raise SystemExit(1)
 
 
+def _block_main_thread():
+    """Block the calling thread in a sleep, as the backend's server loop does.
+
+    The sleep is this function's only call, so a thread whose innermost Python
+    frame is this one is in, or a few instructions from, the blocking call. A
+    sleep can be interrupted on every platform and Python version, unlike a
+    lock wait on Windows before Python 3.14.
+    """
+    time.sleep(10)
+
+
 def test_run_concurrently_context_unblocks_main_thread_on_task_failure():
     """A task raising SystemExit interrupts a blocked with-body and propagates.
 
@@ -206,19 +218,26 @@ def test_run_concurrently_context_unblocks_main_thread_on_task_failure():
     the node version check) exits a frontend worker thread while the backend
     blocks the main thread.
     """
-    body_entered = threading.Event()
+    main_ident = threading.main_thread().ident
+    assert main_ident is not None
+
+    def _main_thread_is_blocking() -> bool:
+        """Report whether the main thread has reached its blocking call.
+
+        Returns:
+            Whether the main thread's innermost frame is `_block_main_thread`.
+        """
+        frame = sys._current_frames().get(main_ident)
+        return frame is not None and frame.f_code is _block_main_thread.__code__
 
     def _fail_once_main_thread_blocks():
-        """Fail only after the main thread has entered its blocking call.
+        """Fail only once the main thread has reached its blocking call.
 
-        A task that fails before the main thread blocks is caught by the
-        interpreter's pending-signal check on the way into the call, which
-        hides a signal that cannot wake a thread already blocked in it.
+        A task that fails earlier is caught by the interpreter's pending-signal
+        check on the way into the call, which hides a wake-up that cannot
+        reach a thread already blocked in it.
         """
-        body_entered.wait(timeout=DEFAULT_TIMEOUT)
-        # Lets the main thread get from setting the event into the sleep; the
-        # failure has to be delivered to a blocked thread either way.
-        time.sleep(0.1)
+        assert AppHarness._poll_for(_main_thread_is_blocking, step=0.01)
         _raise_system_exit()
 
     start = time.monotonic()
@@ -226,11 +245,8 @@ def test_run_concurrently_context_unblocks_main_thread_on_task_failure():
         pytest.raises(SystemExit),
         run_concurrently_context(_fail_once_main_thread_blocks),
     ):
-        body_entered.set()
         # Simulate the backend blocking the main thread (e.g. granian serve()).
-        # A sleep, which the main thread can be interrupted out of on every
-        # platform and Python version, unlike a lock wait on Windows < 3.14.
-        time.sleep(10)
+        _block_main_thread()
 
     # The failed task must interrupt the main thread well before the body's
     # own 10s sleep ends; 5 seconds leaves headroom on slow CI runners.
