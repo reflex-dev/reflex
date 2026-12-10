@@ -1,0 +1,4 @@
+<!doctype html><html><head><title>xcmp outer</title></head><body><h3>Outer HTTPS page embedding https://@MACHOST@/?auto=2&beacon=xcmp</h3>
+<iframe src="https://@MACHOST@/?auto=2&beacon=xcmp" width="900" height="600"></iframe>
+<script>navigator.sendBeacon(location.origin + '/__beacon', JSON.stringify({tag: 'xcmp-outer', t: 'outer-load', href: location.href}));</script>
+</body></html>

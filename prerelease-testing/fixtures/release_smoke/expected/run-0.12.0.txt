@@ -1,0 +1,65 @@
+
+######## 17:28:39 fresh install: dev, prod, export
+fresh-dev: up after 2s
+RESULT fresh-dev: 9/9 pass
+fresh-prod: up after 6s
+RESULT fresh-prod: 9/9 pass
+fresh-export: up after 2s
+RESULT fresh-export: 9/9 pass
+
+######## 17:29:09 upgrade from the previous final (pip install -U reflex)
+fromprev-before-dev: up after 10s
+RESULT fromprev-before-dev: 9/9 pass
+[rs-from-prev] after: reflex==0.12.0 reflex-base==0.12.0 reflex-build-sdk==0.1.3 reflex-components-code==0.11.1 reflex-components-core==0.12.0 reflex-components-dataeditor==0.10.2 reflex-components-gridjs==0.10.1 reflex-components-lucide==1.1.3 reflex-components-markdown==0.12.0 reflex-components-moment==0.10.2 reflex-components-plotly==0.11.0 reflex-components-radix==0.12.0 reflex-components-react-player==0.10.1 reflex-components-recharts==0.10.1 reflex-components-sonner==0.10.1 reflex-hosting-cli==0.2.3  | pip check: No broken requirements found. 
+fromprev-upgraded-dev: up after 4s
+RESULT fromprev-upgraded-dev: 9/9 pass
+fromprev-upgraded-prod: up after 6s
+RESULT fromprev-upgraded-prod: 9/9 pass
+
+######## 17:29:51 upgrade from the last alpha (pip install -U reflex)
+fromalpha-before-dev: up after 2s
+RESULT fromalpha-before-dev: 9/9 pass
+[rs-from-alpha] after: reflex==0.12.0 reflex-base==0.12.0 reflex-build-sdk==0.1.7 reflex-components-code==0.11.1 reflex-components-core==0.12.0 reflex-components-dataeditor==0.10.2 reflex-components-gridjs==0.10.1 reflex-components-lucide==1.1.3 reflex-components-markdown==0.12.0 reflex-components-moment==0.10.2 reflex-components-plotly==0.11.0 reflex-components-radix==0.12.0 reflex-components-react-player==0.10.1 reflex-components-recharts==0.10.1 reflex-components-sonner==0.10.1 reflex-hosting-cli==0.2.7  | pip check: No broken requirements found. 
+fromalpha-upgraded-dev: up after 2s
+RESULT fromalpha-upgraded-dev: 9/9 pass
+fromalpha-upgraded-prod: up after 6s
+RESULT fromalpha-upgraded-prod: 9/9 pass
+
+######## 17:30:29 the previous final, installed today
+prevtoday-prod: up after 6s
+RESULT prevtoday-prod: 9/9 pass
+
+######## 17:30:39 downstream: xy (prod single port 3710) and reflex-enterprise AG Grid (dev 3711/8711, CI=true)
+xy: up after 6s
+[PASS] scatter (@rxy.data) canvas present [[600, 300], [524, 248], [600, 300]]
+[PASS] figure (@rxy.figure) canvas present [[600, 240], [524, 158], [600, 240]]
+[PASS] event updates state 
+[PASS] scatter re-rendered after event 22c1a8ec0c22 -> 79ee75e469b4
+[PASS] figure re-rendered after event 265c0bfd42a1 -> e628550fe3ef
+[PASS] on_point_hover reaches state {"x":-1.2997152730341506,"y":-0.8639070735943113,"x_kind":"float","y_kind":"float","color_value":1.5606393634547744}
+[PASS] charts after navigate away/back 1000
+[PASS] reload keeps state + chart 1
+page_errors: []
+bad: []
+entgrid: up after 4s
+[PASS] bump ws 
+[PASS] bg ticker 
+[PASS] state grid headers on / ['Make', 'Price']
+[PASS] /model rows rendered rows=20 first=['Friend 00', 'Friend 01', 'Friend 02', 'Friend 03'] loading_markers=0
+[PASS] /ssrm rows rendered rows=20 first=['Friend 00', 'Friend 01', 'Friend 02', 'Friend 03'] loading_markers=0
+[PASS] /coldefs direct load headers ['Make', 'Price']
+[PASS] /coldefs reload headers ['Make', 'Price']
+bad_responses: []
+page_errors: []
+
+######## 17:31:39 summary
+fresh-dev 9 / 9 page errors 0 bad responses 0 console 0
+fresh-export 9 / 9 page errors 0 bad responses 0 console 0
+fresh-prod 9 / 9 page errors 0 bad responses 0 console 0
+fromalpha-before-dev 9 / 9 page errors 0 bad responses 0 console 0
+fromalpha-upgraded-dev 9 / 9 page errors 0 bad responses 0 console 0
+fromalpha-upgraded-prod 9 / 9 page errors 0 bad responses 0 console 0
+fromprev-before-dev 9 / 9 page errors 0 bad responses 0 console 0
+fromprev-upgraded-dev 9 / 9 page errors 0 bad responses 0 console 0
+fromprev-upgraded-prod 9 / 9 page errors 0 bad responses 0 console 0
+prevtoday-prod 9 / 9 page errors 0 bad responses 0 console 0

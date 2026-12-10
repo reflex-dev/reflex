@@ -1,0 +1,36 @@
+=== reflex 0.12.0, CPython 3.14.6 -X thread_inherit_context=0
+{
+ "lifespan to_thread": "ok",
+ "lifespan create_task": "ok",
+ "lifespan plain thread": "rejected",
+ "no session, default executor (worker from lifespan to_thread)": "rejected",
+ "A, pool (creates worker)": "rejected",
+ "B, pool worker from A, A's token": "rejected",
+ "A, plain thread": "rejected",
+ "A, thread with copy_context": "ok",
+ "A, to_thread": "ok"
+}
+=== reflex 0.12.0, CPython 3.14.6 -X thread_inherit_context=1
+{
+ "lifespan to_thread": "ok",
+ "lifespan create_task": "ok",
+ "lifespan plain thread": "rejected",
+ "no session, default executor (worker from lifespan to_thread)": "rejected",
+ "A, pool (creates worker)": "rejected",
+ "B, pool worker from A, A's token": "rejected",
+ "A, plain thread": "rejected",
+ "A, thread with copy_context": "ok",
+ "A, to_thread": "ok"
+}
+=== reflex 0.12.0, CPython 3.14.6t 
+{
+ "lifespan to_thread": "ok",
+ "lifespan create_task": "ok",
+ "lifespan plain thread": "rejected",
+ "no session, default executor (worker from lifespan to_thread)": "rejected",
+ "A, pool (creates worker)": "rejected",
+ "B, pool worker from A, A's token": "rejected",
+ "A, plain thread": "rejected",
+ "A, thread with copy_context": "ok",
+ "A, to_thread": "ok"
+}

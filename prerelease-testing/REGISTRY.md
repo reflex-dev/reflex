@@ -666,8 +666,11 @@ Recorded by the campaigns about their own tooling; relevant to anyone reusing th
   hostnames set through `--host-resolver-rules` get reset by the agent proxy. curl needs `--noproxy '*'`.
 - `--prerelease=allow` pulls whatever is newest: httpx 1.0.dev (new API) and redis 8.2.1b2 broke venvs. Pin `httpx<1`
   and `redis==8.2.0`, or pin the alpha packages explicitly with `--prerelease=explicit`.
-- Never `pkill -f "reflex run"` without scoping: it also kills the servers of agents running beside you. Start servers in
-  their own process group and stop them by pid file (`fixtures/sessions/bin/srv_start.sh`).
+- Never `pkill -f "reflex run"` without scoping: it also kills the servers of agents running beside you. Start each
+  server in its own session and stop that session (`fixtures/sessions/bin/srv_start.sh`, `srv_stop.sh`). Let the
+  session leader record its own pid (`setsid bash -c 'echo $$ > pidfile; exec reflex ...'`): `$!` after `setsid` can
+  name a parent that already exited when `setsid` had to fork (it did under the agent's background runner), and a
+  stop by that pid then misses the server.
 - #8176 (`strict = true` dynamic versioning): a shallow clone builds reflex as `0.11.0.dev0` even with tags. Unshallow
   the clone, or set `UV_DYNAMIC_VERSIONING_BYPASS` for a local build. Release workflows use `fetch-depth: 0`.
 - `check_wheel_sources.py` (the skill script) still reports false FAILs since #7794 moved the frontend to
@@ -722,4 +725,4 @@ as a positive control first.
 | 24 | STATE-46, STATE-47, STATE-48 | Writes from `rx.run_in_thread` / `asyncio.to_thread` succeed, raw threads are refused with the documented message; 1000 concurrent events and a 240-member SharedState room on Redis with the default pool; unlocked `get_state` of a linked SharedState in a background task raises | Lock ownership via contextvars, the Redis pool default, SharedState linking (#8209, #8212, #8213) | state_managers |
 | 25 | HYD-17, SESS-10 | Safari and Firefox session matrix on a Mac, first party and in same-site / cross-site iframes, plain HTTP and HTTPS, behind the Host-rewriting proxy; storage denied | Browser cookie partitioning and storage policies change with browser releases | webkit |
 | 26 | PKG-05, PKG-17 | After the final: stock pip (no `--pre`) fresh install, `-U` from the previous final and from the last alpha (`--uploaded-prior-to`), `reflex==<previous final>` today, `reflex[db]`: all finals, `pip check` clean, app 9/9 in dev, prod and export | Sibling floors written by the release waves | release_smoke |
-| 27 | ENT-42, ENT-43, TP-10 | Current reflex-enterprise (AG Grid ModelWrapper + SSRM, Add dialog) and xy (`xy[reflex]` prod charts) on the new reflex | Downstream packages depend on session cookies and router data | release_smoke |
+| 27 | ENT-42, TP-10 | Current reflex-enterprise (AG Grid state grid, ModelWrapper and SSRM rows) and xy (`xy[reflex]` prod charts) on the new reflex. ENT-43 (the Add dialog) has no fixture yet: re-check it by hand with the repro in its row | Downstream packages depend on session cookies and router data | release_smoke |

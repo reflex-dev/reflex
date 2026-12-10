@@ -1,0 +1,10 @@
+skew -5
+  clicks {'before': 1, 'expected': 6, 'shown': '6', 'lost': 0} | reload {'expected': 6, 'got': '6', 'token_same': True} | nav {'other': '6', 'home': '6'} | statuses {'200': 1} | non2xx []
+  replica2 skew warnings: 0 | replica2 Traceback: 0
+skew -30
+  clicks {'before': 1, 'expected': 6, 'shown': '6', 'lost': 0} | reload {'expected': 6, 'got': '6', 'token_same': True} | nav {'other': '6', 'home': '6'} | statuses {'200': 1} | non2xx []
+  replica2 skew warnings: 0 | replica2 Traceback: 0
+skew -90
+  clicks {'before': 0, 'expected': 5, 'shown': '5', 'lost': 0} | reload {'expected': 5, 'got': '0', 'token_same': False} | nav {'other': '0', 'home': '0'} | statuses {'200': 9, '401': 1} | non2xx [['POST', '_reflex/session', 401]]
+  replica2 skew warnings: 1 | replica2 Traceback: 0
+Warning: Rejected a session credential issued 90 seconds ahead of this backend's

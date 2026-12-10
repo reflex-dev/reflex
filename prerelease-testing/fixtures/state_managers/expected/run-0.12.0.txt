@@ -1,0 +1,270 @@
+reflex 0.12.0 | reflex-base 0.12.0 | redis-py 8.2.0
+== t0.py: import asyncio, h, reflex as rx
+  [memory rc=0] memory 11 4
+  [disk rc=0] disk 11 4
+  [redis rc=0] redis 11 4
+== t1_self_modify.py: H1: app.modify_state for the handler's own token from inside an event handler.
+  [memory rc=0] memory DEADLOCK (timeout 4s)
+  [disk rc=0] disk DEADLOCK (timeout 4s)
+  [redis rc=0] redis DEADLOCK (timeout 4s)
+== t2_abba.py: H2: two SharedState classes linked to two tokens in opposite order by two clients -> ABBA deadlock.
+  [memory rc=0] linked
+  [memory rc=0] memory OK no deadlock
+  [disk rc=0] linked
+  [disk rc=0] disk OK no deadlock
+  [redis rc=0] linked
+  [redis rc=0] redis OK no deadlock
+== t3_linked_from.py: H3: SharedState._linked_from never forgets disconnected clients -> per-event fan-out grows forever.
+  [memory rc=0] 2000 joins took 19.1s; is_token_connected calls so far 2001000
+  [memory rc=0] memory: ONE event by the only connected client -> fan-out tasks=0, is_token_connected calls=2000, handler 11 ms, total 11 ms
+  [memory rc=0] len(_linked_from) = 2001 pickled shared state bytes = 84153
+  [disk rc=0] 2000 joins took 20.9s; is_token_connected calls so far 2001000
+  [disk rc=0] disk: ONE event by the only connected client -> fan-out tasks=0, is_token_connected calls=2000, handler 13 ms, total 13 ms
+  [disk rc=0] len(_linked_from) = 2001 pickled shared state bytes = 84153
+  [redis rc=0] 2000 joins took 22.4s; is_token_connected calls so far 2001000
+  [redis rc=0] redis: ONE event by the only connected client -> fan-out tasks=0, is_token_connected calls=2000, handler 16 ms, total 16 ms
+  [redis rc=0] len(_linked_from) = 2001 pickled shared state bytes = 84153
+== t4_bg.py: Background-task scenarios across managers.
+  [memory rc=0] memory a_fetch_outside: -> (1, 1, [])
+  [memory rc=0] memory b_fetch_inside_reuse: -> (1, 2, [])
+  [memory rc=0] memory c_proxy_outside: -> (1, 0, [1])
+  [memory rc=0] memory d: 5 bg x20 + 50 inc (expect n=150): -> (150, 0, [])
+  [memory rc=0] memory f: gather 3x10 in one bg (expect n=30): -> (30, 0, [])
+  [disk rc=0] disk   a_fetch_outside: -> (1, 1, [])
+  [disk rc=0] disk   b_fetch_inside_reuse: -> (1, 2, [])
+  [disk rc=0] disk   c_proxy_outside: -> (1, 0, [1])
+  [disk rc=0] disk   d: 5 bg x20 + 50 inc (expect n=150): -> (150, 0, [])
+  [disk rc=0] disk   f: gather 3x10 in one bg (expect n=30): -> (30, 0, [])
+  [redis rc=0] redis  a_fetch_outside: -> (1, 1, [])
+  [redis rc=0] redis  b_fetch_inside_reuse: EXC ImmutableStateError: Other is read-only outside of the event that holds its lock. Use `async with self` to modify state.
+  [redis rc=0] redis  c_proxy_outside: -> (1, 0, [])
+  [redis rc=0] redis  d: 5 bg x20 + 50 inc (expect n=150): -> (150, 0, [])
+  [redis rc=0] redis  f: gather 3x10 in one bg (expect n=30): -> (30, 0, [])
+== t5_proxy.py: Mutable values captured outside `async with self` and mutated inside, in a background task.
+  [memory rc=0] memory own_outside       : no error; stored S.items=[1] Other.items=[]; deltas sent to client=[{'items_rx_state_': []}, {'items_rx_state_': [1]}]
+  [memory rc=0] memory own_first_block   : no error; stored S.items=[1, 2] Other.items=[]; deltas sent to client=[{'items_rx_state_': []}, {'items_rx_state_': [1, 2]}, {'items_rx_state_': [1, 2]}]
+  [memory rc=0] memory other_outside     : no error; stored S.items=[] Other.items=[1]; deltas sent to client=[{'items_rx_state_': [1]}, {'items_rx_state_': [1]}]
+  [memory rc=0] memory other_first_block : no error; stored S.items=[] Other.items=[1, 2]; deltas sent to client=[{'items_rx_state_': [1, 2]}, {'items_rx_state_': [1, 2]}, {'items_rx_state_': [1, 2]}]
+  [disk rc=0] disk   own_outside       : no error; stored S.items=[1] Other.items=[]; deltas sent to client=[{'items_rx_state_': [1]}, {'items_rx_state_': [1]}]
+  [disk rc=0] disk   own_first_block   : no error; stored S.items=[1, 2] Other.items=[]; deltas sent to client=[{'items_rx_state_': [1, 2]}, {'items_rx_state_': [1, 2]}, {'items_rx_state_': [1, 2]}]
+  [disk rc=0] disk   other_outside     : no error; stored S.items=[] Other.items=[1]; deltas sent to client=[{'items_rx_state_': []}, {'items_rx_state_': [1]}]
+  [disk rc=0] disk   other_first_block : no error; stored S.items=[] Other.items=[1, 2]; deltas sent to client=[{'items_rx_state_': []}, {'items_rx_state_': [1, 2]}, {'items_rx_state_': [1, 2]}]
+  [redis rc=0] redis  own_outside       : no error; stored S.items=[] Other.items=[]; deltas sent to client=[{'items_rx_state_': [1]}, {'items_rx_state_': []}]
+  [redis rc=0] redis  own_first_block   : no error; stored S.items=[1] Other.items=[]; deltas sent to client=[{'items_rx_state_': []}, {'items_rx_state_': [1, 2]}, {'items_rx_state_': [1]}]
+  [redis rc=0] redis  other_outside     : no error; stored S.items=[] Other.items=[]; deltas sent to client=[{'items_rx_state_': []}, {'items_rx_state_': []}]
+  [redis rc=0] redis  other_first_block : raised ImmutableStateError: Other is read-only outside of the event that holds its lock. Use `async with self` to modify state.; stored S.items=[] Other.items=[1]; deltas sent to client=[{'items_rx_state_': []}, {'items_rx_state_': [
+== t6_partial_expiry.py: H6: under Redis each substate key has its own TTL, refreshed only when that substate is written.
+  [memory rc=0] memory t=0.5s clicks=1 Auth.user seen by handler='alice'
+  [memory rc=0] memory t=1.0s clicks=2 Auth.user seen by handler='alice'
+  [memory rc=0] memory t=1.5s clicks=3 Auth.user seen by handler='alice'
+  [memory rc=0] memory t=2.0s clicks=4 Auth.user seen by handler='alice'
+  [memory rc=0] memory t=2.5s clicks=5 Auth.user seen by handler='alice'
+  [memory rc=0] memory t=3.0s clicks=6 Auth.user seen by handler='alice'
+  [memory rc=0] memory t=3.5s clicks=7 Auth.user seen by handler='alice'
+  [memory rc=0] memory t=4.0s clicks=8 Auth.user seen by handler='alice'
+  [memory rc=0] memory t=4.5s clicks=9 Auth.user seen by handler='alice'
+  [memory rc=0] memory t=5.0s clicks=10 Auth.user seen by handler='alice'
+  [memory rc=0] memory t=5.5s clicks=11 Auth.user seen by handler='alice'
+  [memory rc=0] memory t=6.0s clicks=12 Auth.user seen by handler='alice'
+  [disk rc=0] disk   t=0.5s clicks=1 Auth.user seen by handler='alice'
+  [disk rc=0] disk   t=1.0s clicks=2 Auth.user seen by handler='alice'
+  [disk rc=0] disk   t=1.5s clicks=3 Auth.user seen by handler='alice'
+  [disk rc=0] disk   t=2.0s clicks=4 Auth.user seen by handler='alice'
+  [disk rc=0] disk   t=2.5s clicks=5 Auth.user seen by handler='alice'
+  [disk rc=0] disk   t=3.0s clicks=6 Auth.user seen by handler='alice'
+  [disk rc=0] disk   t=3.5s clicks=7 Auth.user seen by handler='alice'
+  [disk rc=0] disk   t=4.0s clicks=8 Auth.user seen by handler='alice'
+  [disk rc=0] disk   t=4.5s clicks=9 Auth.user seen by handler='alice'
+  [disk rc=0] disk   t=5.0s clicks=10 Auth.user seen by handler='alice'
+  [disk rc=0] disk   t=5.5s clicks=11 Auth.user seen by handler='alice'
+  [disk rc=0] disk   t=6.0s clicks=12 Auth.user seen by handler='alice'
+  [redis rc=0] redis  t=0.5s clicks=1 Auth.user seen by handler='alice'
+  [redis rc=0] redis  t=1.0s clicks=2 Auth.user seen by handler='alice'
+  [redis rc=0] redis  t=1.5s clicks=3 Auth.user seen by handler='alice'
+  [redis rc=0] redis  t=2.0s clicks=4 Auth.user seen by handler='alice'
+  [redis rc=0] redis  t=2.5s clicks=5 Auth.user seen by handler='alice'
+  [redis rc=0] redis  t=3.0s clicks=6 Auth.user seen by handler=''
+  [redis rc=0] redis  t=3.5s clicks=7 Auth.user seen by handler=''
+  [redis rc=0] redis  t=4.0s clicks=8 Auth.user seen by handler=''
+  [redis rc=0] redis  t=4.5s clicks=9 Auth.user seen by handler=''
+  [redis rc=0] redis  t=5.0s clicks=10 Auth.user seen by handler=''
+  [redis rc=0] redis  t=5.5s clicks=11 Auth.user seen by handler=''
+  [redis rc=0] redis  t=6.0s clicks=12 Auth.user seen by handler=''
+== t7_pickle.py: H7: unpicklable backend var: how is it reported, and what is lost, per manager.
+  [memory rc=0] memory open(): no error raised to the event
+  [memory rc=0] memory deltas to client: [[1], [101], [102]]
+  [memory rc=0] memory after restart n = 0
+  [disk rc=0] disk   open(): no error raised to the event
+  [disk rc=0] disk   deltas to client: [[1], [101], [102]]
+  [disk rc=0] disk   after restart n = 0
+  [redis rc=0] redis  open(): raised StateSerializationError: Failed to serialize state reflex___state____state.__main_____s due to unpicklable object. This state will not be persisted. Pickle error: cannot pickl
+  [redis rc=0] redis  deltas to client: [[0], [1], [101]]
+  [redis rc=0] redis  after restart n = 1
+== t8_shared.py: Shared state link/unlink round trip, direct shared token access, weird tokens.
+  [memory rc=0] memory c1 setx(5) private           ok   private(c1)=5 private(c2)=0 shared(R)=0
+  [memory rc=0] memory c1 link R                    ok   private(c1)=5 private(c2)=0 shared(R)=0
+  [memory rc=0] memory c1 setx(7) (linked)          ok   private(c1)=5 private(c2)=0 shared(R)=7
+  [memory rc=0] memory c2 link R                    ok   private(c1)=5 private(c2)=0 shared(R)=7
+  [memory rc=0] memory c2 inc (linked)              ok   private(c1)=5 private(c2)=0 shared(R)=8
+  [memory rc=0] memory c1 peek via other state      ok   private(c1)=5 private(c2)=0 shared(R)=8
+  [memory rc=0] memory c1 unlink                    ok   private(c1)=5 private(c2)=0 shared(R)=8
+  [memory rc=0] memory c1 inc (private again)       ok   private(c1)=6 private(c2)=0 shared(R)=8
+  [memory rc=0] memory c2 inc (still linked)        ok   private(c1)=6 private(c2)=0 shared(R)=9
+  [memory rc=0] memory c1 link R again              ok   private(c1)=6 private(c2)=0 shared(R)=9
+  [memory rc=0] memory c1 inc (linked)              ok   private(c1)=6 private(c2)=0 shared(R)=10
+  [memory rc=0] memory c1 link R2 (switch)          ok   private(c1)=6 private(c2)=0 shared(R)=10
+  [disk rc=0] disk   c1 setx(5) private           ok   private(c1)=5 private(c2)=0 shared(R)=0
+  [disk rc=0] disk   c1 link R                    ok   private(c1)=5 private(c2)=0 shared(R)=0
+  [disk rc=0] disk   c1 setx(7) (linked)          ok   private(c1)=5 private(c2)=0 shared(R)=7
+  [disk rc=0] disk   c2 link R                    ok   private(c1)=5 private(c2)=0 shared(R)=7
+  [disk rc=0] disk   c2 inc (linked)              ok   private(c1)=5 private(c2)=0 shared(R)=8
+  [disk rc=0] disk   c1 peek via other state      ok   private(c1)=5 private(c2)=0 shared(R)=8
+  [disk rc=0] disk   c1 unlink                    ok   private(c1)=5 private(c2)=0 shared(R)=8
+  [disk rc=0] disk   c1 inc (private again)       ok   private(c1)=6 private(c2)=0 shared(R)=8
+  [disk rc=0] disk   c2 inc (still linked)        ok   private(c1)=6 private(c2)=0 shared(R)=9
+  [disk rc=0] disk   c1 link R again              ok   private(c1)=6 private(c2)=0 shared(R)=9
+  [disk rc=0] disk   c1 inc (linked)              ok   private(c1)=6 private(c2)=0 shared(R)=10
+  [disk rc=0] disk   c1 link R2 (switch)          ok   private(c1)=6 private(c2)=0 shared(R)=10
+  [redis rc=0] redis  c1 setx(5) private           ok   private(c1)=5 private(c2)=0 shared(R)=0
+  [redis rc=0] redis  c1 link R                    ok   private(c1)=5 private(c2)=0 shared(R)=0
+  [redis rc=0] redis  c1 setx(7) (linked)          ok   private(c1)=5 private(c2)=0 shared(R)=7
+  [redis rc=0] redis  c2 link R                    ok   private(c1)=5 private(c2)=0 shared(R)=7
+  [redis rc=0] redis  c2 inc (linked)              ok   private(c1)=5 private(c2)=0 shared(R)=8
+  [redis rc=0] redis  c1 peek via other state      ok   private(c1)=5 private(c2)=0 shared(R)=8
+  [redis rc=0] redis  c1 unlink                    ok   private(c1)=5 private(c2)=0 shared(R)=8
+  [redis rc=0] redis  c1 inc (private again)       ok   private(c1)=6 private(c2)=0 shared(R)=8
+  [redis rc=0] redis  c2 inc (still linked)        ok   private(c1)=6 private(c2)=0 shared(R)=9
+  [redis rc=0] redis  c1 link R again              ok   private(c1)=6 private(c2)=0 shared(R)=9
+  [redis rc=0] redis  c1 inc (linked)              ok   private(c1)=6 private(c2)=0 shared(R)=10
+  [redis rc=0] redis  c1 link R2 (switch)          ok   private(c1)=6 private(c2)=0 shared(R)=10
+== t9_shared_bg.py: Background tasks on linked shared states.
+  [memory rc=0] memory c1 link R                      ok   private(c1)=0 private(c2)=0 shared(R)=0 seen=[]
+  [memory rc=0] memory c2 link R                      ok   private(c1)=0 private(c2)=0 shared(R)=0 seen=[]
+  [memory rc=0] memory c1 bg_inc x3 (expect R=3)      ok   private(c1)=0 private(c2)=0 shared(R)=3 seen=[]
+  [memory rc=0] memory c2 bg_inc x3 (expect R=6)      ok   private(c1)=0 private(c2)=0 shared(R)=6 seen=[]
+  [memory rc=0] memory c1 Plain.bg_other (R=26)       RAISED ImmutableStateError: Room is linked to a shared state, which a background task can only get inside `async with self`. private(c1)=0 private(c2)=0 shared(R)=16 seen=[16]
+  [memory rc=0] memory 6 bg x3 + 20 inc + 1 (R=16+39=55) ok   private(c1)=0 private(c2)=0 shared(R)=55 seen=[16]
+  [disk rc=0] disk   c1 link R                      ok   private(c1)=0 private(c2)=0 shared(R)=0 seen=[]
+  [disk rc=0] disk   c2 link R                      ok   private(c1)=0 private(c2)=0 shared(R)=0 seen=[]
+  [disk rc=0] disk   c1 bg_inc x3 (expect R=3)      ok   private(c1)=0 private(c2)=0 shared(R)=3 seen=[]
+  [disk rc=0] disk   c2 bg_inc x3 (expect R=6)      ok   private(c1)=0 private(c2)=0 shared(R)=6 seen=[]
+  [disk rc=0] disk   c1 Plain.bg_other (R=26)       RAISED ImmutableStateError: Room is linked to a shared state, which a background task can only get inside `async with self`. private(c1)=0 private(c2)=0 shared(R)=16 seen=[16]
+  [disk rc=0] disk   6 bg x3 + 20 inc + 1 (R=16+39=55) ok   private(c1)=0 private(c2)=0 shared(R)=55 seen=[16]
+  [redis rc=0] redis  c1 link R                      ok   private(c1)=0 private(c2)=0 shared(R)=0 seen=[]
+  [redis rc=0] redis  c2 link R                      ok   private(c1)=0 private(c2)=0 shared(R)=0 seen=[]
+  [redis rc=0] redis  c1 bg_inc x3 (expect R=3)      ok   private(c1)=0 private(c2)=0 shared(R)=3 seen=[]
+  [redis rc=0] redis  c2 bg_inc x3 (expect R=6)      ok   private(c1)=0 private(c2)=0 shared(R)=6 seen=[]
+  [redis rc=0] redis  c1 Plain.bg_other (R=26)       RAISED ImmutableStateError: Room is linked to a shared state, which a background task can only get inside `async with self`. private(c1)=0 private(c2)=0 shared(R)=16 seen=[16]
+  [redis rc=0] redis  6 bg x3 + 20 inc + 1 (R=16+39=55) ok   private(c1)=0 private(c2)=0 shared(R)=55 seen=[16]
+== t10_shared_private_clobber.py: H10: a background task that fetches a linked SharedState outside the lock and enters `async with self`
+  [memory rc=0] memory c1 setx(5) private         ok  | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=0 _linked_to='' _linked_from=[]
+  [memory rc=0] memory c1 link R                  ok  | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=0 _linked_to='R' _linked_from=['c1']
+  [memory rc=0] memory c2 link R                  ok  | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=0 _linked_to='R' _linked_from=['c1', 'c2']
+  [memory rc=0] memory c2 setx(99) in R           ok  | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=99 _linked_to='R' _linked_from=['c1', 'c2']
+  [memory rc=0] memory c1 Plain.bg                RAISED ImmutableStateError: Room is linked to a shared state, which a background task can only get inside `async with self`. | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=99 _linked_to='R' _linked_from=['c1', '
+  [memory rc=0] memory c1 unlink                  ok  | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=99 _linked_to='R' _linked_from=['c2']
+  [memory rc=0] memory c1 link R again            ok  | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=99 _linked_to='R' _linked_from=['c1', 'c2']
+  [memory rc=0] memory c1 inc (should hit R)      ok  | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=100 _linked_to='R' _linked_from=['c1', 'c2']
+  [memory rc=0] memory 40 concurrent inc + 1      ok  | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=141 _linked_to='R' _linked_from=['c1', 'c2']
+  [disk rc=0] disk   c1 setx(5) private         ok  | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=0 _linked_to='' _linked_from=[]
+  [disk rc=0] disk   c1 link R                  ok  | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=0 _linked_to='R' _linked_from=['c1']
+  [disk rc=0] disk   c2 link R                  ok  | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=0 _linked_to='R' _linked_from=['c1', 'c2']
+  [disk rc=0] disk   c2 setx(99) in R           ok  | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=99 _linked_to='R' _linked_from=['c1', 'c2']
+  [disk rc=0] disk   c1 Plain.bg                RAISED ImmutableStateError: Room is linked to a shared state, which a background task can only get inside `async with self`. | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=99 _linked_to='R' _linked_from=['c1', '
+  [disk rc=0] disk   c1 unlink                  ok  | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=99 _linked_to='R' _linked_from=['c2']
+  [disk rc=0] disk   c1 link R again            ok  | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=99 _linked_to='R' _linked_from=['c1', 'c2']
+  [disk rc=0] disk   c1 inc (should hit R)      ok  | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=100 _linked_to='R' _linked_from=['c1', 'c2']
+  [disk rc=0] disk   40 concurrent inc + 1      ok  | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=141 _linked_to='R' _linked_from=['c1', 'c2']
+  [redis rc=0] redis  c1 setx(5) private         ok  | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=0 _linked_to='' _linked_from=[]
+  [redis rc=0] redis  c1 link R                  ok  | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=0 _linked_to='R' _linked_from=['c1']
+  [redis rc=0] redis  c2 link R                  ok  | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=0 _linked_to='R' _linked_from=['c1', 'c2']
+  [redis rc=0] redis  c2 setx(99) in R           ok  | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=99 _linked_to='R' _linked_from=['c1', 'c2']
+  [redis rc=0] redis  c1 Plain.bg                RAISED ImmutableStateError: Room is linked to a shared state, which a background task can only get inside `async with self`. | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=99 _linked_to='R' _linked_from=['c1', '
+  [redis rc=0] redis  c1 unlink                  ok  | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=99 _linked_to='R' _linked_from=['c2']
+  [redis rc=0] redis  c1 link R again            ok  | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=99 _linked_to='R' _linked_from=['c1', 'c2']
+  [redis rc=0] redis  c1 inc (should hit R)      ok  | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=100 _linked_to='R' _linked_from=['c1', 'c2']
+  [redis rc=0] redis  40 concurrent inc + 1      ok  | c1 private: x=5 _linked_to='' _linked_from=[] | shared R: x=141 _linked_to='R' _linked_from=['c1', 'c2']
+== t11_shared_bg_read.py: H11: background task reading a linked SharedState outside `async with self`.
+  [memory rc=0] memory c1 setx(5) private     ok | c1 private tree: Room.x=5 _linked_to='' read_outside=-1 read_inside=-1 | shared R x=Room.x=0
+  [memory rc=0] memory c1 link R              ok | c1 private tree: Room.x=5 _linked_to='' read_outside=-1 read_inside=-1 | shared R x=Room.x=0
+  [memory rc=0] memory c1 setx(99) in R       ok | c1 private tree: Room.x=5 _linked_to='' read_outside=-1 read_inside=-1 | shared R x=Room.x=99
+  [memory rc=0] memory c1 Plain.bg            RAISED ImmutableStateError: Room is linked to a shared state, which a background task can only get inside `async with self`. | c1 private tree: Room.x=5 _linked_to='' read_outside=-1 read_inside=-1 | shared R x=Room.x=99
+  [memory rc=0] memory c1 inc (linked)        ok | c1 private tree: Room.x=5 _linked_to='' read_outside=-1 read_inside=-1 | shared R x=Room.x=100
+  [memory rc=0] memory c1 unlink              ok | c1 private tree: Room.x=5 _linked_to='' read_outside=-1 read_inside=-1 | shared R x=Room.x=100
+  [memory rc=0] memory c1 inc (private)       ok | c1 private tree: Room.x=6 _linked_to='' read_outside=-1 read_inside=-1 | shared R x=Room.x=100
+  [disk rc=0] disk   c1 setx(5) private     ok | c1 private tree: Room.x=5 _linked_to='' read_outside=-1 read_inside=-1 | shared R x=Room.x=0
+  [disk rc=0] disk   c1 link R              ok | c1 private tree: Room.x=5 _linked_to='' read_outside=-1 read_inside=-1 | shared R x=Room.x=0
+  [disk rc=0] disk   c1 setx(99) in R       ok | c1 private tree: Room.x=5 _linked_to='' read_outside=-1 read_inside=-1 | shared R x=Room.x=99
+  [disk rc=0] disk   c1 Plain.bg            RAISED ImmutableStateError: Room is linked to a shared state, which a background task can only get inside `async with self`. | c1 private tree: Room.x=5 _linked_to='' read_outside=-1 read_inside=-1 | shared R x=Room.x=99
+  [disk rc=0] disk   c1 inc (linked)        ok | c1 private tree: Room.x=5 _linked_to='' read_outside=-1 read_inside=-1 | shared R x=Room.x=100
+  [disk rc=0] disk   c1 unlink              ok | c1 private tree: Room.x=5 _linked_to='' read_outside=-1 read_inside=-1 | shared R x=Room.x=100
+  [disk rc=0] disk   c1 inc (private)       ok | c1 private tree: Room.x=6 _linked_to='' read_outside=-1 read_inside=-1 | shared R x=Room.x=100
+  [redis rc=0] redis  c1 setx(5) private     ok | c1 private tree: Room.x=5 _linked_to='' read_outside=-1 read_inside=-1 | shared R x=Room.x=0
+  [redis rc=0] redis  c1 link R              ok | c1 private tree: Room.x=5 _linked_to='' read_outside=-1 read_inside=-1 | shared R x=Room.x=0
+  [redis rc=0] redis  c1 setx(99) in R       ok | c1 private tree: Room.x=5 _linked_to='' read_outside=-1 read_inside=-1 | shared R x=Room.x=99
+  [redis rc=0] redis  c1 Plain.bg            RAISED ImmutableStateError: Room is linked to a shared state, which a background task can only get inside `async with self`. | c1 private tree: Room.x=5 _linked_to='' read_outside=-1 read_inside=-1 | shared R x=Room.x=99
+  [redis rc=0] redis  c1 inc (linked)        ok | c1 private tree: Room.x=5 _linked_to='' read_outside=-1 read_inside=-1 | shared R x=Room.x=100
+  [redis rc=0] redis  c1 unlink              ok | c1 private tree: Room.x=5 _linked_to='' read_outside=-1 read_inside=-1 | shared R x=Room.x=100
+  [redis rc=0] redis  c1 inc (private)       ok | c1 private tree: Room.x=6 _linked_to='' read_outside=-1 read_inside=-1 | shared R x=Room.x=100
+== t12_disk_partial.py: H12: disk manager purges the file of a substate that an ACTIVE token only reads; a restart then
+  [disk rc=0] live process, after 6 s of activity: user='alice' n=12
+  [disk rc=0] state files on disk: 1
+  [disk rc=0] after restart (new manager, same dir): user='' n=12
+== t13_fanout.py: H13: shared-state fan-out cost/lock pressure with N connected clients in one room.
+  [memory rc=0] memory: N=200 one event: handler 106 ms, all clients updated after 106 ms, updates=200 errors=0
+  [memory rc=0] Task 'Task-14960' is blocking the event loop (threshold: 0.200s). Move blocking I/O to a thread pool or use a non-blocking async API.
+  [memory rc=0] Stack when the threshold was reached (most recent call last):
+  [memory rc=0] Task 'Task-14960' blocked the event loop for 3.192s in total.
+  [memory rc=0] memory: burst of 20 events from 20 clients: handlers done 2.2s, fan-out drained 2.2s, handler errors=[](0), fan-out errors=0 [], msgs stored=21/21
+  [disk rc=0] disk: N=200 one event: handler 102 ms, all clients updated after 102 ms, updates=200 errors=0
+  [disk rc=0] disk: burst of 20 events from 20 clients: handlers done 2.2s, fan-out drained 2.2s, handler errors=[](0), fan-out errors=0 [], msgs stored=21/21
+  [redis rc=0] redis: N=200 one event: handler 51 ms, all clients updated after 458 ms, updates=200 errors=0
+  [redis rc=0] Lock for token c176_reflex___state____state.reflex___istate___shared____shared_state_base_internal was held too long time_taken=1.004s, use `@rx.event(background=True)` decorator for long-running tasks.
+  [redis rc=0] Lock for token c148_reflex___state____state.reflex___istate___shared____shared_state_base_internal was held too long time_taken=1.006s, use `@rx.event(background=True)` decorator for long-running tasks.
+  [redis rc=0] Lock for token c96_reflex___state____state.reflex___istate___shared____shared_state_base_internal was held too long time_taken=1.008s, use `@rx.event(background=True)` decorator for long-running tasks.
+  [redis rc=0] Lock for token c139_reflex___state____state.reflex___istate___shared____shared_state_base_internal was held too long time_taken=1.01s, use `@rx.event(background=True)` decorator for long-running tasks.
+  [redis rc=0] Lock for token c87_reflex___state____state.reflex___istate___shared____shared_state_base_internal was held too long time_taken=1.011s, use `@rx.event(background=True)` decorator for long-running tasks.
+  [redis rc=0] Lock for token c26_reflex___state____state.reflex___istate___shared____shared_state_base_internal was held too long time_taken=1.013s, use `@rx.event(background=True)` decorator for long-running tasks.
+  [redis rc=0] Lock for token c56_reflex___state____state.reflex___istate___shared____shared_state_base_internal was held too long time_taken=1.015s, use `@rx.event(background=True)` decorator for long-running tasks.
+  [redis rc=0] Lock for token c136_reflex___state____state.reflex___istate___shared____shared_state_base_internal was held too long time_taken=1.017s, use `@rx.event(background=True)` decorator for long-running tasks.
+  [redis rc=0] Lock for token c67_reflex___state____state.reflex___istate___shared____shared_state_base_internal was held too long time_taken=1.012s, use `@rx.event(background=True)` decorator for long-running tasks.
+  [redis rc=0] Lock for token c23_reflex___state____state.reflex___istate___shared____shared_state_base_internal was held too long time_taken=1.014s, use `@rx.event(background=True)` decorator for long-running tasks.
+  [redis rc=0] redis: burst of 20 events from 20 clients: handlers done 0.8s, fan-out drained 11.1s, handler errors=[](0), fan-out errors=0 [], msgs stored=21/21
+== t14b_redis_pool_paced.py: H14b: same as t14 but paced arrivals, and a shared-state room with >100 members.
+  [redis rc=0] redis-py 8.2.0: 1000 first events from 1000 clients arriving at 500/s: {'ok': 1000}
+  [redis rc=0] redis-py 8.2.0: 1000 first events from 1000 clients arriving at 2000/s: {'ok': 1000}
+  [redis rc=0] redis-py 8.2.0: 1000 first events from 1000 clients arriving at 5000/s: {'ok': 1000}
+  [redis rc=0] room with 90 members (+earlier ones), one message: clients that received the update=90, fan-out failures=0 []
+  [redis rc=0] room with 150 members (+earlier ones), one message: clients that received the update=240, fan-out failures=0 []
+== t14_redis_pool.py: H14: redis-py >= 8.0 caps the default async pool at 100 connections (was 2**31). Reflex's default
+  [redis rc=0] redis-py 8.2.0 manager StateManagerRedis pool BlockingConnectionPool max_connections 50
+  [redis rc=0] 400 clients, one event each, concurrently: {'ok': 400}
+== t15_executor.py: H15: regular (non-background) handler that offloads a blocking method writing state vars to a thread.
+  [memory rc=0] memory via_to_thread          ok
+  [memory rc=0] memory via_run_in_executor    RAISED ImmutableStateError: S is read-only outside the event that holds its lock. If this runs in a worker thread, start it with `rx.run_in_thread` or `asynci
+  [memory rc=0] memory via_pool               RAISED ImmutableStateError: S is read-only outside the event that holds its lock. If this runs in a worker thread, start it with `rx.run_in_thread` or `asynci
+  [memory rc=0] memory via_rx_run_in_thread   ok
+  [memory rc=0] memory bg_write_in_thread     ok
+  [memory rc=0] memory bg_read_in_thread      ok
+  [disk rc=0] disk   via_to_thread          ok
+  [disk rc=0] disk   via_run_in_executor    RAISED ImmutableStateError: S is read-only outside the event that holds its lock. If this runs in a worker thread, start it with `rx.run_in_thread` or `asynci
+  [disk rc=0] disk   via_pool               RAISED ImmutableStateError: S is read-only outside the event that holds its lock. If this runs in a worker thread, start it with `rx.run_in_thread` or `asynci
+  [disk rc=0] disk   via_rx_run_in_thread   ok
+  [disk rc=0] disk   bg_write_in_thread     ok
+  [disk rc=0] disk   bg_read_in_thread      ok
+  [redis rc=0] redis  via_to_thread          ok
+  [redis rc=0] redis  via_run_in_executor    RAISED ImmutableStateError: S is read-only outside the event that holds its lock. If this runs in a worker thread, start it with `rx.run_in_thread` or `asynci
+  [redis rc=0] redis  via_pool               RAISED ImmutableStateError: S is read-only outside the event that holds its lock. If this runs in a worker thread, start it with `rx.run_in_thread` or `asynci
+  [redis rc=0] redis  via_rx_run_in_thread   ok
+  [redis rc=0] redis  bg_write_in_thread     ok
+  [redis rc=0] redis  bg_read_in_thread      ok
+== t16_shared_legacy_token.py: H16: pre-0.12 way of modifying a shared state from server code silently writes to an orphan state.
+  [memory rc=0] 0.11-style token: error=None warnings=0, shared lobby x=0, updates sent to c1=0
+  [memory rc=0] shared_state_token: shared lobby x=43, updates sent to c1=1
+  [memory rc=0] fork as client token: SessionAuthorizationError No session authorizes this client token: the code runs outside any request or event, such as in a plain thread or an executor, or its request has no valid session cookie. Pass the session that owns the client tok
+  [disk rc=0] 0.11-style token: error=None warnings=0, shared lobby x=0, updates sent to c1=0
+  [disk rc=0] shared_state_token: shared lobby x=43, updates sent to c1=1
+  [disk rc=0] fork as client token: SessionAuthorizationError No session authorizes this client token: the code runs outside any request or event, such as in a plain thread or an executor, or its request has no valid session cookie. Pass the session that owns the client tok
+  [redis rc=0] 0.11-style token: error=None warnings=0, shared lobby x=0, updates sent to c1=0
+  [redis rc=0] shared_state_token: shared lobby x=-1, updates sent to c1=1
+  [redis rc=0] fork as client token: SessionAuthorizationError No session authorizes this client token: the code runs outside any request or event, such as in a plain thread or an executor, or its request has no valid session cookie. Pass the session that owns the client tok
