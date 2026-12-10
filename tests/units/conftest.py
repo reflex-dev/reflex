@@ -16,6 +16,7 @@ from unittest import mock
 
 import pytest
 import pytest_asyncio
+import reflex_base.config
 from opentelemetry import trace
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
@@ -45,19 +46,68 @@ from .states.upload import SubUploadState, UploadState
 
 @pytest.fixture(autouse=True)
 def _isolate_app_in_context() -> Generator[None, None, None]:
-    """Reset the App slot on the active RegistrationContext between tests.
+    """Reset the App and Config slots on the active context between tests.
 
-    A RegistrationContext can only host one App instance, but unit tests
-    repeatedly instantiate `rx.App`, so we clear `_app` around each test
-    while keeping other registrations shared (matching prior behavior).
+    Unit tests repeatedly instantiate `rx.App` with different mocked configs.
+    Keep class registrations shared, but do not let an earlier test's App or
+    Config leak into the next one.
 
     Yields:
         None.
     """
     ctx = RegistrationContext.ensure_context()
     object.__setattr__(ctx, "_app", None)
+    object.__setattr__(ctx, "_config", None)
     yield
     object.__setattr__(ctx, "_app", None)
+    object.__setattr__(ctx, "_config", None)
+
+
+@pytest.fixture
+def clean_config_modules() -> Generator[None, None, None]:
+    """Drop the modules and dep records a real rxconfig load leaves behind.
+
+    Yields:
+        None, once the module table is clean.
+    """
+    names = (
+        "rxconfig",
+        "side_module",
+        "chdir_dep_module",
+        "reload_dep_module",
+        "shared_helper",
+        "config_reload_state_module",
+        "failing_dep_module",
+        "kept_helper",
+        "failed_only_helper",
+        "initial_dep_module",
+        "later_dep_module",
+    )
+    try:
+        yield
+    finally:
+        for name in names:
+            sys.modules.pop(name, None)
+        reflex_base.config._config_module_deps.clear()
+        reflex_base.config._config_module_deps_root = None
+        reflex_base.config._loaded_config_module = None
+
+
+@pytest.fixture(autouse=True)
+def _session_token_compatibility_mode() -> Generator[None, None, None]:
+    """Run unit tests in the session mode that allows tokens without a session.
+
+    Most unit tests address state with a plain token and no browser session,
+    which the default enforce mode rejects. Tests of session ownership set the
+    mode that they cover. The patch is local to this fixture: the shared
+    ``monkeypatch`` fixture here would change the teardown order of every test.
+
+    Yields:
+        Control while the mode is set.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("REFLEX_SESSION_TOKEN_MODE", "warn")
+        yield
 
 
 @pytest.fixture(autouse=True)
@@ -476,7 +526,7 @@ def mock_event_processor(
     Returns:
         An un-started event processor with a mock root context.
     """
-    mock_event_processor_obj._root_context = mock_root_event_context
+    mock_event_processor_obj._set_root_context(mock_root_event_context)
     return mock_event_processor_obj
 
 
@@ -505,7 +555,7 @@ def mock_base_state_event_processor(
     Returns:
         An un-started event processor with a mock root context.
     """
-    mock_base_state_event_processor_obj._root_context = mock_root_event_context
+    mock_base_state_event_processor_obj._set_root_context(mock_root_event_context)
     return mock_base_state_event_processor_obj
 
 
@@ -550,13 +600,29 @@ def forked_registration_context() -> Generator[RegistrationContext, None, None]:
     """Fork the registration context and attach it.
 
     Sets the forked context as the current registration context for the duration
-    of the test, then resets it afterwards.
+    of the test, then resets it afterwards. A state defined in the fork also
+    registers its dependencies on the classes of the states it reads, which
+    outlive the fork, so their dependency tracking is restored as well.
 
     Yields:
         The forked RegistrationContext.
     """
-    with RegistrationContext.get().fork() as ctx:
+    context = RegistrationContext.get()
+    tracking = [
+        (
+            state,
+            {var: set(deps) for var, deps in state._var_dependencies.items()},
+            set(state._potentially_dirty_states),
+            set(state._always_dirty_substates),
+        )
+        for state in context.base_states.values()
+    ]
+    with context.fork() as ctx:
         yield ctx
+    for state, var_dependencies, potentially_dirty, always_dirty in tracking:
+        state._var_dependencies = var_dependencies
+        state._potentially_dirty_states = potentially_dirty
+        state._always_dirty_substates = always_dirty
 
 
 @pytest.fixture
@@ -646,22 +712,27 @@ def active_tracer() -> trace.Tracer:
     return otel._tracer
 
 
-def metric_points(reader: InMemoryMetricReader, name: str) -> list:
+def metric_points(
+    reader: InMemoryMetricReader, name: str, scope: str | None = None
+) -> list:
     """Collect the data points recorded for one metric.
 
     Args:
         reader: The in-memory reader to collect from.
         name: The metric name.
+        scope: The instrumentation scope (meter) to read it from; any when None.
 
     Returns:
-        The data points, in recording order.
+        The data points, in recording order; none when nothing was recorded.
     """
     data = reader.get_metrics_data()
-    assert data is not None
+    if data is None:
+        return []
     return [
         point
         for rm in data.resource_metrics
         for sm in rm.scope_metrics
+        if scope is None or sm.scope.name == scope
         for metric in sm.metrics
         if metric.name == name
         for point in metric.data.data_points

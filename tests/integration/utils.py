@@ -12,6 +12,17 @@ from playwright.sync_api import Page, expect
 
 from reflex.testing import DEFAULT_TIMEOUT
 
+# JavaScript for the client token of a tab. The frontend keeps it in
+# sessionStorage under a key that is scoped to the backend URL.
+CLIENT_TOKEN_KEY_JS = (
+    "Object.keys(sessionStorage).find((key) => key.endsWith(':token'))"
+)
+CLIENT_TOKEN_JS = f"sessionStorage.getItem({CLIENT_TOKEN_KEY_JS})"
+# JavaScript for the localStorage key of the time when the session is next renewed.
+SESSION_REFRESH_KEY_JS = (
+    "Object.keys(localStorage).find((key) => key.endsWith(':expires_at'))"
+)
+
 
 def request_raw(
     url: str,
@@ -39,6 +50,39 @@ def request_raw(
     status = response.status
     conn.close()
     return status, response_headers, body
+
+
+def assert_loopback_session_cookies(page: Page, cookie_name: str) -> str:
+    """Assert the session cookies of a page served over plain HTTP from a loopback host.
+
+    Such a page gets the Secure __Host- cookie and, for Safari, which drops that
+    cookie there, a plain one with the same value. Page scripts can read neither.
+
+    Args:
+        page: The browser page.
+        cookie_name: The app's session cookie name, without the __Host- prefix.
+
+    Returns:
+        The session credential that both cookies hold.
+    """
+    cookies = sorted(
+        (
+            cookie.get("name", ""),
+            cookie.get("value", ""),
+            cookie.get("httpOnly"),
+            cookie.get("secure"),
+            cookie.get("sameSite"),
+        )
+        for cookie in page.context.cookies()
+        if cookie_name in cookie.get("name", "")
+    )
+    value = cookies[0][1] if cookies else ""
+    assert cookies == [
+        (f"__Host-{cookie_name}", value, True, True, "None"),
+        (cookie_name, value, True, False, "Lax"),
+    ]
+    assert value not in page.evaluate("document.cookie")
+    return value
 
 
 @contextmanager

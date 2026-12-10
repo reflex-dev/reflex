@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import functools
+from collections.abc import Sequence
+
 import reflex as rx
 from reflex_site_shared.components.docs_shell import (
     docs_sidebar_category as sidebar_category,
@@ -11,6 +14,8 @@ from reflex_site_shared.components.docs_shell import (
     docs_sidebar_section,
 )
 from reflex_site_shared.components.docs_shell import docs_sidebar_leaf as sidebar_leaf
+
+from reflex_docs import sections
 
 from .sidebar_items.ai import (
     agent_toolkit_items,
@@ -28,7 +33,7 @@ from .sidebar_items.enterprise import (
 from .sidebar_items.learn import backend, frontend, hosting, learn, workflows
 from .sidebar_items.recipes import recipes
 from .sidebar_items.reference import api_reference, changelog_items
-from .state import SideBarBase, SideBarItem
+from .state import SideBarBase, SideBarItem, SideBarSection
 
 Scrollable_SideBar = """
 function scrollToActiveSidebarLink() {
@@ -139,7 +144,8 @@ def sidebar_item_comp(
         return rx.el.li(
             sidebar_link(
                 rx.el.p(
-                    item.names, class_name="m-0 text-sm font-[475] text-foreground"
+                    item.names,
+                    class_name="docs-sidebar-group-label m-0 text-sm font-[475] text-foreground",
                 ),
                 href=child.link,
                 aria_current=rx.cond(url == child.link, "page", "false"),
@@ -230,7 +236,32 @@ def get_prev_next(url):
     return None, None
 
 
-def filter_out_non_sidebar_items(items: list[SideBarBase]) -> list[SideBarItem]:
+@functools.cache
+def _labels_by_route() -> dict[str, str]:
+    """Map each sidebar link, without slashes, to its first sidebar label.
+
+    Returns:
+        The label of each linked page.
+    """
+    labels: dict[str, str] = {}
+    for item in flat_items:
+        labels.setdefault(item.link.strip("/"), item.names)
+    return labels
+
+
+def sidebar_label(url: str) -> str | None:
+    """Get the sidebar label of a docs page.
+
+    Args:
+        url: The page's app-relative route.
+
+    Returns:
+        The label the sidebar shows for the page, or None if it has no entry.
+    """
+    return _labels_by_route().get(url.strip("/"))
+
+
+def filter_out_non_sidebar_items(items: Sequence[SideBarBase]) -> list[SideBarItem]:
     """Filter out non-sidebar items making sure only SideBarItems are present.
 
     Args:
@@ -245,13 +276,31 @@ def filter_out_non_sidebar_items(items: list[SideBarBase]) -> list[SideBarItem]:
 def create_sidebar_section(
     section_title: str,
     section_url: str,
-    items: list[SideBarItem],
+    items: Sequence[SideBarBase],
     index: rx.vars.ArrayVar[list[int]],
     url: rx.vars.StringVar[str],
     connected_line: bool = False,
     guide_margin_class: str = "ml-[2.5rem]",
 ) -> rx.Component:
-    """Render a titled section of the sidebar."""
+    """Render a titled section of the sidebar.
+
+    A SideBarSection among the items stands for the section's landing page: it
+    gets no row of its own, so the heading is marked as the current page there.
+
+    Args:
+        section_title: The section heading.
+        section_url: The section's landing route.
+        items: The section's items.
+        index: The path of open groups leading to the current page.
+        url: The normalized route of the current page.
+        connected_line: Whether to draw the shared vertical guide.
+        guide_margin_class: Indentation aligned with the section guide.
+
+    Returns:
+        The sidebar section.
+    """
+    landing = next((item for item in items if isinstance(item, SideBarSection)), None)
+    items = filter_out_non_sidebar_items(items)
     return docs_sidebar_section(
         section_title,
         section_url,
@@ -266,6 +315,7 @@ def create_sidebar_section(
             for item_index, item in enumerate(items)
         ),
         connected_line=connected_line,
+        active=url == landing.link if landing is not None else False,
     )
 
 
@@ -289,6 +339,7 @@ def normalize_url(url: str | None) -> str:
 @rx.memo
 def sidebar_comp(
     url: rx.vars.StringVar[str],
+    section: rx.vars.StringVar[str],
     learn_index: rx.vars.ArrayVar[list[int]],
     component_lib_index: rx.vars.ArrayVar[list[int]],
     frontend_index: rx.vars.ArrayVar[list[int]],
@@ -313,17 +364,17 @@ def sidebar_comp(
     The function is decorated with ``rx.memo`` so the rendered tree compiles
     to a single React component that receives the runtime ``url`` and per-section
     indices as props. ``url`` is expected to be pre-normalized by the caller
-    (see ``sidebar`` below).
+    (see ``sidebar`` below), which also computes the route's ``section`` (see
+    ``reflex_docs.sections``).
     """
     from reflex_docs.pages.docs import ai_builder as ai_builder_pages
-    from reflex_docs.pages.docs import enterprise, getting_started, state, ui
-    from reflex_docs.pages.docs import hosting as hosting_page
+    from reflex_docs.pages.docs import cloud, enterprise, getting_started, state, ui
     from reflex_docs.pages.docs import workflows as workflows_pages
     from reflex_docs.pages.docs.library import library
     from reflex_docs.pages.docs.recipes_overview import overview
 
-    is_docs_hosting = url.startswith("/hosting/")
-    is_docs_ai_builder = url.startswith("/ai/")
+    is_docs_hosting = section == sections.CLOUD
+    is_docs_ai_builder = section == sections.AI
     is_ai_mcp_or_skills = (
         url.startswith("/ai/integrations/agent-toolkit/")
         | url.startswith("/ai/integrations/skills/")
@@ -331,24 +382,15 @@ def sidebar_comp(
         | url.startswith("/ai/integrations/mcp")
     )
 
-    is_library = url.contains("library") | url.contains("/mcp-")
-    is_api_reference = url.contains("api-reference") | url.startswith("/changelog/")
-    is_enterprise = url.contains("enterprise")
-    is_default_docs = ~is_library & ~is_api_reference & ~is_enterprise
+    is_library = section == sections.COMPONENTS
+    is_api_reference = section == sections.API_REFERENCE
+    is_enterprise = section == sections.ENTERPRISE
+    is_default_docs = section == sections.FRAMEWORK
 
-    hosting_categories = rx.el.ul(
-        sidebar_category(
-            "Cloud",
-            hosting_page.deploy_quick_start.path,
-            None,
-            True,
-        ),
-        class_name="flex flex-col items-start gap-2 w-full list-none",
-    )
     hosting_content = rx.el.ul(
         create_sidebar_section(
             "Cloud",
-            hosting_page.deploy_quick_start.path,
+            cloud.overview.path,
             hosting,
             hosting_index,
             url,
@@ -423,7 +465,7 @@ def sidebar_comp(
 
     docs_categories = rx.el.ul(
         sidebar_category(
-            "Learn",
+            "Framework",
             getting_started.introduction.path,
             "graduation-cap",
             is_default_docs,
@@ -438,13 +480,13 @@ def sidebar_comp(
             "API Reference",
             api_reference[0].link,
             "book-text",
-            ~is_library & is_api_reference,
+            is_api_reference,
         ),
         sidebar_category(
             "Enterprise",
             enterprise.overview.path,
             "building-2",
-            ~is_library & ~is_api_reference & is_enterprise,
+            is_enterprise,
         ),
         class_name="flex flex-col items-start gap-2 w-full list-none",
     )
@@ -519,21 +561,21 @@ def sidebar_comp(
         create_sidebar_section(
             "User Interface",
             ui.overview.path,
-            filter_out_non_sidebar_items(frontend),
+            frontend,
             frontend_index,
             url,
         ),
         create_sidebar_section(
             "State",
             state.overview.path,
-            filter_out_non_sidebar_items(backend),
+            backend,
             backend_index,
             url,
         ),
         create_sidebar_section(
             "Workflows",
             workflows_pages.overview.path,
-            filter_out_non_sidebar_items(workflows),
+            workflows,
             workflows_index,
             url,
         ),
@@ -562,7 +604,7 @@ def sidebar_comp(
 
     categories = rx.cond(
         is_docs_hosting,
-        hosting_categories,
+        rx.fragment(),
         rx.cond(is_docs_ai_builder, ai_builder_categories, docs_categories),
     )
     content = rx.cond(
@@ -597,6 +639,7 @@ def sidebar(url=None, width: str = "100%") -> rx.Component:
     return rx.box(
         sidebar_comp(
             url=normalized_url,
+            section=sections.docs_section(normalized_url),
             learn_index=calculate_index(learn, normalized_url),
             component_lib_index=calculate_index(component_lib, normalized_url),
             frontend_index=calculate_index(frontend, normalized_url),
