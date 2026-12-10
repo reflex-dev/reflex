@@ -1657,6 +1657,47 @@ def test_run_rejects_a_port_flag_for_the_side_that_does_not_run(
     assert result.output == f"{message}\n"
 
 
+@pytest.mark.usefixtures("run_cli_env")
+@pytest.mark.parametrize(
+    ("argv", "secret_key"),
+    [
+        ([], "short-key-31-bytes-xxxxxxxxxxxx"),
+        (["--env", "prod"], "short-key-31-bytes-xxxxxxxxxxxx"),
+        (["--backend-only"], f"{'a' * 64},short"),
+    ],
+)
+def test_run_reports_a_short_secret_key_without_a_traceback(
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    argv: list[str],
+    secret_key: str,
+):
+    """A REFLEX_SECRET_KEY entry under 32 bytes is a one-line error and exit 1.
+
+    Args:
+        mocker: The pytest-mock fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        argv: Extra ``reflex run`` arguments.
+        secret_key: The configured key ring.
+    """
+    config = mocker.patch.object(reflex, "get_config").return_value
+    config.frontend_port = 3653
+    config.backend_port = 3653
+    monkeypatch.setenv(environment.REFLEX_SECRET_KEY.name, secret_key)
+    monkeypatch.delenv(environment.REFLEX_ENV_MODE.name, raising=False)
+    output_system_info = mocker.patch("reflex.utils.exec.output_system_info")
+
+    result = click.testing.CliRunner().invoke(reflex.cli, ["run", *argv])
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert result.output == (
+        "REFLEX_SECRET_KEY keys must each be at least 32 bytes. Generate one with:\n"
+        'python -c "import secrets; print(secrets.token_hex(32))"\n'
+    )
+    output_system_info.assert_not_called()
+
+
 @pytest.mark.parametrize(
     "args", [["init"], ["migrate"], ["makemigrations"], ["status"]]
 )
