@@ -3,15 +3,24 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import datetime
 import logging
-from collections.abc import Collection
-from typing import NamedTuple
+from collections.abc import AsyncIterator, Callable, Collection
+from typing import NamedTuple, TypeAlias
 
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import (
+    AsyncConnection,
+    AsyncEngine,
+    AsyncSession,
+    async_scoped_session,
+    async_sessionmaker,
+)
 from sqlalchemy.pool import QueuePool
 
+from reflex_workflow.engine import database
+from reflex_workflow.engine.database import Connection, Database, Listening, Transaction
 from reflex_workflow.engine.runtime import Runtime
 
 logger = logging.getLogger(__name__)
@@ -25,17 +34,80 @@ RECONNECT = datetime.timedelta(seconds=1)
 MAX_RECONNECT = datetime.timedelta(seconds=30)
 
 
-async def announce(session: AsyncSession, table: str) -> None:
+async def announce(
+    connection: AsyncSession
+    | async_scoped_session[AsyncSession]
+    | AsyncConnection
+    | Connection
+    | Transaction,
+    table: str,
+) -> None:
     """Say that a table has work ready, when this transaction commits.
 
     Postgres holds the notification until commit and drops it if the transaction
     rolls back, so a run that was never written is never announced.
 
     Args:
-        session: The transaction doing the writing.
+        connection: The transaction doing the writing: a SQLAlchemy session or
+            connection, or a ``Database``'s connection.
         table: The table that now has work.
     """
-    await session.execute(select(func.pg_notify(CHANNEL, table)))
+    await database.execute(connection, select(func.pg_notify(CHANNEL, table)))
+
+
+class CannotListenError(Exception):
+    """Raised by an ear whose connection has no way to hear notifications."""
+
+
+# Opens a connection listening on CHANNEL, yielding each payload it hears.
+Ear: TypeAlias = Callable[
+    [], contextlib.AbstractAsyncContextManager[AsyncIterator[str]]
+]
+
+
+def session_ear(sessions: async_sessionmaker[AsyncSession]) -> Ear:
+    """Listen on a connection of a SQLAlchemy session factory.
+
+    Args:
+        sessions: Where the listening connection comes from.
+
+    Returns:
+        The ear.
+    """
+
+    @contextlib.asynccontextmanager
+    async def ear() -> AsyncIterator[AsyncIterator[str]]:
+        async with sessions() as session:
+            connection = await session.connection(
+                execution_options={"isolation_level": "AUTOCOMMIT"}
+            )
+            await connection.exec_driver_sql(f"LISTEN {CHANNEL}")
+            raw = await connection.get_raw_connection()
+            driver = raw.driver_connection
+            notifies = getattr(driver, "notifies", None)
+            if notifies is None:
+                msg = f"reflex_workflow cannot listen with {type(driver).__name__}"
+                raise CannotListenError(msg)
+
+            async def payloads() -> AsyncIterator[str]:
+                async for notice in notifies():
+                    yield notice.payload
+
+            yield payloads()
+
+    return ear
+
+
+def database_ear(listening: Listening) -> Ear:
+    """Listen through a ``Database`` that can hold a ``LISTEN`` itself.
+
+    Args:
+        listening: The database.
+
+    Returns:
+        The ear.
+    """
+    return lambda: listening.listen(CHANNEL)
 
 
 class Attempt(NamedTuple):
@@ -53,44 +125,30 @@ class Attempt(NamedTuple):
     heard: bool
 
 
-async def listen_once(
-    runtime: Runtime,
-    tables: frozenset[str],
-    sessions: async_sessionmaker[AsyncSession],
-) -> Attempt:
+async def listen_once(runtime: Runtime, tables: frozenset[str], ear: Ear) -> Attempt:
     """Listen on one connection until it breaks, waking the worker as it goes.
 
     Args:
         runtime: The running engine, whose wake event this sets.
         tables: The tables to wake for; empty wakes for everything.
-        sessions: Where the listening connection comes from.
+        ear: Opens the listening connection.
 
     Returns:
         How the attempt ended.
     """
     heard = False
     try:
-        async with sessions() as session:
-            connection = await session.connection(
-                execution_options={"isolation_level": "AUTOCOMMIT"}
-            )
-            await connection.exec_driver_sql(f"LISTEN {CHANNEL}")
-            raw = await connection.get_raw_connection()
-            driver = raw.driver_connection
-            notifies = getattr(driver, "notifies", None)
-            if notifies is None:
-                logger.info(
-                    "reflex_workflow cannot listen with %s; workers will poll",
-                    type(driver).__name__,
-                )
-                return Attempt(False, heard)
+        async with ear() as payloads:
             heard = True
             runtime.listening.set()
-            async for notice in notifies():
-                if not tables or notice.payload in tables:
+            async for payload in payloads:
+                if not tables or payload in tables:
                     runtime.wake.set()
     except asyncio.CancelledError:
         raise
+    except CannotListenError as err:
+        logger.info("%s; workers will poll", err)
+        return Attempt(False, heard)
     except Exception:
         logger.exception("reflex_workflow lost its listening connection")
     finally:
@@ -107,7 +165,7 @@ async def listen_once(
     return Attempt(True, heard)
 
 
-def can_spare_a_connection(runtime: Runtime) -> bool:
+def can_spare_a_connection(sessions: async_sessionmaker[AsyncSession]) -> bool:
     """Tell whether the pool can hold a connection open to listen on.
 
     Listening keeps one connection for as long as the worker runs. A pool that
@@ -115,12 +173,14 @@ def can_spare_a_connection(runtime: Runtime) -> bool:
     waiting on it forever.
 
     Args:
-        runtime: The running engine.
+        sessions: The session factory the steps run on.
 
     Returns:
         Whether the pool has room for the listener and the work beside it.
     """
-    bind = runtime.session_factory.kw.get("bind")
+    # A scoped session keeps its settings on the factory it wraps.
+    factory = getattr(sessions, "session_factory", sessions)
+    bind = factory.kw.get("bind")
     pool = getattr(getattr(bind, "sync_engine", None), "pool", None)
     if not isinstance(pool, QueuePool):
         return True
@@ -152,10 +212,17 @@ async def wake_on_notify(
         backoff_cap: The longest to wait between attempts once they keep
             failing.
     """
-    sessions = runtime.session_factory
+    ear: Ear
     if listen_engine is not None:
-        sessions = async_sessionmaker(listen_engine, expire_on_commit=False)
-    elif not can_spare_a_connection(runtime):
+        ear = session_ear(async_sessionmaker(listen_engine, expire_on_commit=False))
+    elif isinstance(runtime.database, Listening):
+        ear = database_ear(runtime.database)
+    elif isinstance(runtime.database, Database):
+        logger.info("reflex_workflow's database has no listen(); workers will poll")
+        return
+    elif can_spare_a_connection(runtime.database):
+        ear = session_ear(runtime.database)
+    else:
         logger.info(
             "reflex_workflow's connection pool has no room to listen; workers will poll"
         )
@@ -171,7 +238,7 @@ async def wake_on_notify(
     # is the cheaper of the two.
     first = min(RECONNECT, backoff_cap)
     wait = first
-    while (attempt := await listen_once(runtime, wanted, sessions)).again:
+    while (attempt := await listen_once(runtime, wanted, ear)).again:
         await asyncio.sleep(wait.total_seconds())
         # A connection that was up and then broke starts from the short wait
         # again: what it says about the next attempt is nothing. The long wait

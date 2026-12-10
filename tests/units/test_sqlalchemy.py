@@ -1,7 +1,6 @@
 import pytest
+from reflex_base.state.proxy import MutableProxy
 from reflex_base.utils.serializers import serializer
-
-from reflex.istate.proxy import MutableProxy
 
 pytest.importorskip("sqlalchemy")
 pytest.importorskip("sqlmodel")

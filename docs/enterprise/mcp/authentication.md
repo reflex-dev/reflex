@@ -17,6 +17,13 @@ address its own dedicated session — never a browser session, never another
 agent's — and the number of sessions a client can create is bounded by rate
 limits.
 
+With Reflex 0.12.0 or later and reflex-enterprise v0.9.14 or later, each
+bearer token's session is a [signed Reflex session](/docs/api-routes/sessions/)
+that owns its client token. Every state read, write, event and upload is
+checked against that session, so a bearer token can reach only its own client
+token. Every backend needs the same `REFLEX_SECRET_KEY`; see
+[Signing key](/docs/enterprise/mcp/deployment/#signing-key).
+
 Tokens come from one of two places. When both are available the client picks.
 
 ## Anonymous sessions
