@@ -1,0 +1,1 @@
+A production app behind a reverse proxy that rewrites `Host` and sends the original host as `X-Forwarded-Host`, such as Azure Front Door or nginx with `proxy_set_header X-Forwarded-Host $host;`, now keeps its session when `trusted_proxy_hops` is set: the session endpoint no longer answers 403, so state survives a reload and uploads work.

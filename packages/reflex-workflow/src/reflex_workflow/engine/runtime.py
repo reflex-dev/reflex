@@ -8,6 +8,8 @@ import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from reflex_workflow.engine.database import Database, Store, store_for
+
 
 class Settled:
     """Counts the passes a worker made without claiming anything.
@@ -55,7 +57,8 @@ class Runtime:
     """What a worker needs to run steps.
 
     Attributes:
-        session_factory: Session factory for the database with the workflow tables.
+        database: The database with the workflow tables: a SQLAlchemy session
+            factory, or a ``Database`` running the engine on another driver.
         wake: Set to make the worker look for due rows now.
         lease: How long a claim lasts without renewal.
         listening: Set while this worker is hearing what other processes write.
@@ -64,13 +67,38 @@ class Runtime:
             had planned was planned without that.
         settled: Counts the passes that found nothing to claim, so a caller can
             wait for the worker to have caught up rather than guess at it.
+        store: Where the engine opens its transactions on ``database``.
     """
 
-    session_factory: async_sessionmaker[AsyncSession]
+    database: Database | async_sessionmaker[AsyncSession]
     wake: asyncio.Event
     lease: datetime.timedelta
     listening: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
     settled: Settled = dataclasses.field(default_factory=Settled)
+    store: Store = dataclasses.field(init=False)
+
+    def __post_init__(self) -> None:
+        """Pick where transactions open, for the database given."""
+        object.__setattr__(self, "store", store_for(self.database))
+
+    @property
+    def session_factory(self) -> async_sessionmaker[AsyncSession]:
+        """The SQLAlchemy session factory the engine runs on.
+
+        Returns:
+            The factory given to ``run_workflows`` or ``connect_workflows``.
+
+        Raises:
+            TypeError: If the engine runs on a ``Database`` instead, whose
+                connections the application reaches through its own driver.
+        """
+        if isinstance(self.database, Database):
+            msg = (
+                "reflex_workflow runs on a Database here, not a SQLAlchemy "
+                "session factory; use the application's own connections."
+            )
+            raise TypeError(msg)
+        return self.database
 
 
 _current: Runtime | None = None
