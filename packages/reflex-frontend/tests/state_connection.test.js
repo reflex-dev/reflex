@@ -275,13 +275,16 @@ test.each([
     auth = value;
   });
 
-  expect(auth).toEqual({
+  // The page id and token are random; the rest of the packet is not.
+  expect({ ...auth, page: "<page>", token: "<token>" }).toEqual({
     event: {
       name: "reflex___state____state.hydrate_and_load",
       ...(payload && { payload }),
       router_data: { pathname: "/", asPath: "/" },
     },
     state_schema: "schema",
+    token: "<token>",
+    page: "<page>",
   });
 });
 
