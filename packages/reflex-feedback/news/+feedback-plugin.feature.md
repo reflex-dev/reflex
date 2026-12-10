@@ -1,6 +1,7 @@
 First release. `reflex-feedback` adds a button to every page of a Reflex app that records the tab, lets the user pin comments to parts of the page, and passes the recording to a background event handler in the state of the tab that sent it. See [FeedbackPlugin](https://reflex.dev/docs/api-reference/plugins/#feedbackplugin).
 
 ```python
+import reflex as rx
 from reflex_feedback import FeedbackPlugin
 
 config = rx.Config(

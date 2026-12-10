@@ -15,7 +15,9 @@
     "types": [],
     "skipLibCheck": true,
     "paths": {
-      "$/utils/feedback": ["../reflex-feedback/src/reflex_feedback/feedback.js"],
+      "$/utils/feedback": [
+        "../reflex-feedback/src/reflex_feedback/feedback.js"
+      ],
       "$/*": ["./src/*"],
       // An add-on module lives outside this package: resolve its packages here.
       "react": ["./node_modules/@types/react"]

@@ -38,6 +38,8 @@ this repository's checkout, where the workspace installs it.
 receives each submission:
 
 ```python
+from reflex_feedback import FeedbackPlugin
+
 FeedbackPlugin(on_feedback_received="feedback.feedback.ReviewState.receive_feedback")
 ```
 
