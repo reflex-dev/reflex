@@ -116,6 +116,8 @@ A span carries these attributes:
 | `reflex.workflow.attempt` | Which attempt of that step it was, starting at 1. |
 | `reflex.workflow.lane` | The step's [lane](/docs/workflows/concurrency/#route-steps-to-dedicated-workers), if it has one. |
 | `reflex.workflow.outcome` | `ok`, `retry`, or `failed`, as in the attempt history, or `fenced` if the result was discarded because the run had moved on. |
+| `reflex.workflow.claim.delay` | Seconds the row had been due with no worker holding it before this claim: from the later of its due time and the end of the lease the claim replaced. A row claimed for an event it held reads 0. |
+| `reflex.workflow.reclaimed` | `true` when the claim took the row over from a lease whose step did not finish: the worker died, overran its lease, or cancelled the step while shutting down. The step usually runs again under the same attempt number, though a `run`, `deliver`, or `cancel` while that lease was still live can also set it on a step's first run. |
 | `error.type` | The exception's type, for an attempt that raised. |
 | `reflex.workflow.next.kind` | What the attempt left the run to do next: `step` (runs now), `wake` (runs after a delay), `wait` (for an event), `repeat` (on a schedule), `fan_out` (waits for children), `retry`, or `stop`. A wait whose event was already held is `step`, since the run is due at once and runs the event's step. |
 | `reflex.workflow.next.step` | The step that runs next: the one returned, the event's step for a wait that already has its event, the timeout step of a wait, the step that joins a fan-out, or the step being retried. |
@@ -130,6 +132,8 @@ A span carries these attributes:
 | `reflex.workflow.event.key` | The key of the event the attempt runs, when it was delivered with one, with identifiers on. |
 
 The `next.*`, `wait.step`, `schedule.*` and `children` attributes are recorded once the attempt's result has been committed, so a `fenced` attempt has none of them. An attempt that raised also records the exception on its span, and a `retry` or `failed` outcome marks the span as an error. Unlike the attempt history, spans also cover attempts whose result was discarded. Step arguments and row columns are never recorded, beyond what an exception's message quotes, unless you turn on identifiers with `ReflexInstrumentor().instrument(workflow_identifiers=True)` or `OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS=true`, which adds the `run`, `parent.*` and `event.key` attributes above. With identifiers on in the process that calls `deliver`, an event applied to a waiting run keeps its key with the step's stored arguments, so the worker's span can name it.
+
+Workers also record the `reflex.workflow.claim.delay` histogram (seconds, by `reflex.workflow.table`) and the `reflex.workflow.claims` counter, by `reflex.workflow.table` and `reflex.workflow.result`: `executed` when the claimed step started, `stale` when the row moved on after the claim (a `run`, `deliver` or `cancel`, or another worker reclaiming it after the lease expired), or `missing` when the row was deleted.
 
 ## Trace and count starts, deliveries and cancels
 

@@ -13,6 +13,22 @@ import { ColorModeContext, app } from "$/utils/context-registry";
 
 const allowedModes = ["light", "dark", "system"];
 
+/**
+ * The page's localStorage, or null when the browser denies it.
+ *
+ * Reading `localStorage` throws a SecurityError when the browser blocks site
+ * storage, as Chromium does for a cross-site iframe when third-party cookies
+ * are blocked. The color mode then applies to the page without being saved.
+ * @returns {Storage | null}
+ */
+const themeStorage = () => {
+  try {
+    return localStorage;
+  } catch {
+    return null;
+  }
+};
+
 const ThemeContext = createContext({
   theme: "system",
   resolvedTheme: "light",
@@ -56,19 +72,19 @@ export function ThemeProvider({ children, defaultTheme = "system" }) {
     firstRender.current = false;
 
     if (app.isDevMode) {
-      const lastCompiledTheme = localStorage.getItem("last_compiled_theme");
+      const lastCompiledTheme = themeStorage()?.getItem("last_compiled_theme");
       if (lastCompiledTheme !== app.defaultColorMode) {
         // on app startup, make sure the application color mode is persisted correctly.
         setColorMode(app.defaultColorMode);
-        localStorage.setItem("last_compiled_theme", app.defaultColorMode);
-        localStorage.setItem("theme", app.defaultColorMode);
+        themeStorage()?.setItem("last_compiled_theme", app.defaultColorMode);
+        themeStorage()?.setItem("theme", app.defaultColorMode);
         setIsInitialized(true);
         return;
       }
     }
 
     // Load saved theme from localStorage
-    const savedTheme = localStorage.getItem("theme") || defaultTheme;
+    const savedTheme = themeStorage()?.getItem("theme") || defaultTheme;
     setColorMode(savedTheme);
     setIsInitialized(true);
   });
@@ -95,9 +111,10 @@ export function ThemeProvider({ children, defaultTheme = "system" }) {
   // Skip saving only if theme key already exists and we haven't initialized yet
   // biome-ignore lint/correctness/useExhaustiveDependencies: initializing is not a theme change, and must not write
   useEffect(() => {
-    const existingTheme = localStorage.getItem("theme");
+    const storage = themeStorage();
+    const existingTheme = storage?.getItem("theme") ?? null;
     if (!isInitialized && existingTheme !== null) return;
-    localStorage.setItem("theme", theme);
+    storage?.setItem("theme", theme);
   }, [theme]);
 
   useEffect(() => {
