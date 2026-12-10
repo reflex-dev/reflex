@@ -18,11 +18,11 @@ import sys
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, NamedTuple, TypedDict
+from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict
 
 import click
 from reflex_base import constants
-from reflex_base.config import get_config, has_app_config
+from reflex_base.config import _uses_pyproject_config, get_config, has_app_config
 from reflex_base.constants.base import LogLevel
 from reflex_base.environment import environment
 from reflex_base.telemetry_context import CompileTrigger
@@ -34,6 +34,9 @@ from reflex_base.utils.process_tree import stop_process_tree
 from reflex.utils import path_ops
 from reflex.utils.misc import get_module_path
 from reflex.utils.prerequisites import get_web_dir
+
+if TYPE_CHECKING:
+    from watchfiles import Change as WatchChange
 
 logger = logging.getLogger(__name__)
 
@@ -821,6 +824,7 @@ def run_granian_backend(host: str, port: int, loglevel: LogLevel):
     from granian.net import SocketSpec  # pyright: ignore[reportPrivateImportUsage]
     from granian.server import Server as Granian
     from reflex_base.environment import _load_dotenv_from_env
+    from watchfiles import DefaultFilter
 
     class ParentBoundGranian(Granian):  # pyright: ignore[reportGeneralTypeIssues]
         """Granian server that binds the listen socket in the supervisor.
@@ -960,6 +964,24 @@ def run_granian_backend(host: str, port: int, loglevel: LogLevel):
     reset_dev_backend_reload_marker()
     environment.REFLEX_DEV_BACKEND_RELOAD_ACTIVE.set(True)
 
+    project_root = Path.cwd().resolve()
+    pyproject = project_root / constants.PyprojectToml.FILE
+
+    class PyprojectReloadFilter(DefaultFilter):
+        """Watch the active pyproject.toml while ignoring other TOML files."""
+
+        def __call__(self, change: WatchChange, path: str) -> bool:
+            """Apply the default rules to files other than the active config.
+
+            Args:
+                change: The kind of filesystem change.
+                path: The path reported by watchfiles.
+
+            Returns:
+                Whether the change should trigger a worker reload.
+            """
+            return Path(path) == pyproject or super().__call__(change, path)
+
     granian_app = ParentBoundGranian(
         target=get_app_instance_from_file(),
         factory=True,
@@ -972,6 +994,9 @@ def run_granian_backend(host: str, port: int, loglevel: LogLevel):
         reload_paths=get_reload_paths(),
         reload_ignore_worker_failure=True,
         reload_ignore_patterns=HOTRELOAD_IGNORE_PATTERNS,
+        reload_filter=PyprojectReloadFilter
+        if _uses_pyproject_config(project_root)
+        else None,
         reload_tick=100,
         workers_kill_timeout=2,
     )

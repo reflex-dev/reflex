@@ -84,6 +84,7 @@ def _app(
             ]
         ),
         manager=manager,
+        trusted_proxy_hops=trusted_proxy_hops,
     )
 
 
@@ -227,8 +228,8 @@ def test_exchange_rejects_untrusted_origin(
     warning = (
         f"Refused a browser session to the page at {origin!r}, whose origin "
         "the backend does not trust, so the page loses its state on every "
-        "reload. Add the origin to deploy_url or cors_allowed_origins. This "
-        "warning is logged once per worker."
+        "reload and every reconnect. Add the origin to deploy_url or "
+        "cors_allowed_origins. This warning is logged once per worker."
     )
     assert caplog.messages == ([] if origin is None else [warning])
 
@@ -799,6 +800,46 @@ def test_only_the_session_endpoint_refreshes_the_cookie(
         assert refreshed.authorizes(token)
 
 
+def test_session_endpoint_renews_a_cookie_from_a_faster_clock(
+    manager: SessionTokenManager, mocker: MockerFixture
+):
+    """A replica whose clock is behind keeps the session that a peer issued.
+
+    Args:
+        manager: The session manager.
+        mocker: Mock fixture.
+    """
+    now = mocker.patch("reflex_base.session.time.time", return_value=1030)
+    session = manager.create()
+    token = manager.create_client_token(session)
+    cookie_name = f"__Host-{manager.cookie_name}"
+    cookie = manager.encode(session)
+    now.return_value = 1000
+    with TestClient(_app(manager), base_url="https://api.test") as client:
+        response = client.post(
+            "/_reflex/session",
+            json={},
+            headers={"cookie": f"{cookie_name}={cookie}", "reflex-client-token": token},
+        )
+        assert response.json() == {
+            "token_type": "cookie",
+            "expires_in": 100,
+            "refresh_in": 50,
+            "client_token": token,
+        }
+        assert response.headers["set-cookie"] == (
+            f"{cookie_name}={response.cookies[cookie_name]}; Path=/; Max-Age=100; "
+            "HttpOnly; SameSite=None; Secure; Partitioned"
+        )
+        refreshed = manager.decode(response.cookies[cookie_name])
+        assert refreshed is not None
+        assert (refreshed.id, refreshed.issued_at, refreshed.expires_at) == (
+            session.id,
+            1030,
+            1130,
+        )
+
+
 _PLAIN_HTTP_WARNING = (
     "Session cookies for the page at 'http://192.0.2.2:3000' are not Secure, "
     "because the page is served over plain HTTP, where browsers drop Secure "
@@ -811,14 +852,15 @@ _PLAIN_HTTP_WARNING = (
     ("base_url", "headers", "cookies"),
     [
         # A plain HTTP page gets both cookies and the browser keeps what it can,
-        # whatever scheme the backend or a proxy in front of it uses.
+        # also behind a proxy whose X-Forwarded-Proto Reflex does not trust.
         ("http://192.0.2.2:3000", {"Origin": "http://192.0.2.2:3000"}, "both"),
         (
             "http://internal-proxy",
             {"Origin": "http://192.0.2.2:3000", "X-Forwarded-Proto": "https"},
             "both",
         ),
-        ("https://api.test", {"Origin": "http://192.0.2.2:3000"}, "both"),
+        # A request that arrived over https is not a plain HTTP page's.
+        ("https://api.test", {"Origin": "http://192.0.2.2:3000"}, "secure"),
         # Safari refuses Secure cookies over plain HTTP even on local hosts.
         ("http://localhost:8000", {"Origin": "http://localhost:3000"}, "both"),
         ("http://app.localhost:8000", {"Origin": "http://app.localhost:3000"}, "both"),
@@ -957,25 +999,131 @@ def test_transport_selects_session_cookie(
     assert caplog.messages == ([_PLAIN_HTTP_WARNING] if warned else [])
 
 
-@pytest.mark.asyncio
-async def test_plain_http_websocket_reads_plain_cookie(manager: SessionTokenManager):
-    """The event WebSocket of a plain HTTP page authenticates with its cookie.
+@pytest.mark.parametrize(
+    ("base_url", "forwarded_proto", "trusted_proxy_hops"),
+    [
+        ("https://api.test", (), 0),
+        ("http://internal-proxy", ("https",), 1),
+        # Repeated header lines join, and the trusted proxy's entry is the last.
+        ("http://internal-proxy", ("http", "https"), 1),
+        ("http://internal-proxy", ("WSS",), 1),
+    ],
+)
+def test_https_request_ignores_plain_http_origin(
+    manager: SessionTokenManager,
+    caplog: pytest.LogCaptureFixture,
+    base_url: str,
+    forwarded_proto: tuple[str, ...],
+    trusted_proxy_hops: int,
+):
+    """A request that arrived over https never counts as a plain HTTP page's.
+
+    Any client can send an http Origin. When the backend or a trusted proxy
+    received the request over https, the plain cookie authenticates nothing,
+    the session endpoint sets only the Secure cookie, and the worker keeps its
+    plain HTTP warning for a page really served over plain HTTP.
 
     Args:
         manager: The session manager.
+        caplog: Captured log fixture.
+        base_url: The URL that the backend receives the request on.
+        forwarded_proto: The X-Forwarded-Proto header lines.
+        trusted_proxy_hops: The number of trusted reverse proxies.
+    """
+    plain = manager.create()
+    cookie = f"{manager.cookie_name}={manager.encode(plain)}"
+    headers = [
+        ("Origin", "http://attacker.invalid"),
+        *(("X-Forwarded-Proto", value) for value in forwarded_proto),
+    ]
+    app = _app(manager, trusted_proxy_hops=trusted_proxy_hops)
+    with TestClient(app, base_url=base_url) as client:
+        inspected = client.get("/", headers=[*headers, ("cookie", cookie)])
+        response = client.post("/_reflex/session", json={}, headers=headers)
+    with TestClient(app, base_url="http://192.0.2.2:3000") as client:
+        genuine = client.get(
+            "/", headers={"Origin": "http://192.0.2.2:3000", "cookie": cookie}
+        )
+    [set_cookie] = response.headers.get_list("set-cookie")
+    credential = set_cookie.partition("=")[2].partition(";")[0]
+    assert manager.decode(credential) is not None
+    assert set_cookie == (
+        f"__Host-{manager.cookie_name}={credential}; Path=/; Max-Age=100; HttpOnly; "
+        "SameSite=None; Secure; Partitioned"
+    )
+    assert inspected.json() == {"cookies": [], "session": None}
+    assert genuine.json() == {"cookies": [], "session": plain.id}
+    assert caplog.messages == [_PLAIN_HTTP_WARNING]
+
+
+@pytest.mark.parametrize("forwarded_proto", [("http",), ("https", "http")])
+def test_trusted_plain_http_proxy_keeps_plain_cookie(
+    manager: SessionTokenManager,
+    caplog: pytest.LogCaptureFixture,
+    forwarded_proto: tuple[str, ...],
+):
+    """A plain HTTP page behind a trusted proxy that reports http keeps its session.
+
+    The trusted proxy's entry is the last one, so an https entry that a client
+    sent left of it changes nothing.
+
+    Args:
+        manager: The session manager.
+        caplog: Captured log fixture.
+        forwarded_proto: The X-Forwarded-Proto header lines.
+    """
+    headers = [
+        ("Origin", "http://192.0.2.2:3000"),
+        *(("X-Forwarded-Proto", value) for value in forwarded_proto),
+    ]
+    app = _app(manager, trusted_proxy_hops=1)
+    with TestClient(app, base_url="http://internal-proxy") as client:
+        response = client.post("/_reflex/session", json={}, headers=headers)
+        set_cookies = response.headers.get_list("set-cookie")
+        cookie = set_cookies[-1].partition(";")[0]
+        client.cookies.clear()
+        reload = client.get("/", headers=[*headers, ("cookie", cookie)])
+    credential = cookie.partition("=")[2]
+    session = manager.decode(credential)
+    assert session is not None
+    assert set_cookies == [
+        (
+            f"__Host-{manager.cookie_name}={credential}; Path=/; Max-Age=100; "
+            "HttpOnly; SameSite=None; Secure; Partitioned"
+        ),
+        f"{manager.cookie_name}={credential}; Path=/; Max-Age=100; HttpOnly; SameSite=Lax",
+    ]
+    assert reload.json() == {"cookies": [], "session": session.id}
+    assert caplog.messages == [_PLAIN_HTTP_WARNING]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("scheme", "plain_http"), [("ws", True), ("wss", False)])
+async def test_websocket_plain_cookie_follows_scheme(
+    manager: SessionTokenManager, scheme: str, plain_http: bool
+):
+    """The event WebSocket of a plain HTTP page authenticates with its plain cookie.
+
+    A handshake that arrived over wss is not a plain HTTP page's, whatever its
+    Origin says, so the plain cookie authenticates nothing there.
+
+    Args:
+        manager: The session manager.
+        scheme: The scheme that the handshake arrived over.
+        plain_http: Whether the plain cookie is expected to authenticate.
     """
     session = manager.create()
     app = AsyncMock()
     scope: Scope = {
         "type": "websocket",
-        "scheme": "ws",
+        "scheme": scheme,
         "headers": [
             (b"origin", b"http://192.0.2.2:3000"),
             (b"cookie", f"{manager.cookie_name}={manager.encode(session)}".encode()),
         ],
     }
     await SessionMiddleware(app, manager)(scope, AsyncMock(), AsyncMock())
-    assert scope["reflex.session"].id == session.id
+    assert scope["reflex.session"] == (session if plain_http else None)
     assert scope["headers"] == [(b"origin", b"http://192.0.2.2:3000")]
 
 

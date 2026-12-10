@@ -1204,6 +1204,35 @@ def test_pyproject_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         assert reflex_base.config.reload_config().api_url == "http://localhost:8765"
 
 
+def test_pyproject_profile_from_base_env_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The base dotenv file selects the profile on the first config load."""
+    monkeypatch.setenv("REFLEX_PROFILE", "")
+    monkeypatch.delenv("REFLEX_PROFILE")
+    (tmp_path / ".env").write_text("REFLEX_PROFILE=preview\n")
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.reflex]\napp_name = "demo"\nenv_file = ".env"\nbackend_port = 8123\n'
+        "[tool.reflex.profiles.preview]\nbackend_port = 8456\n"
+    )
+
+    assert reflex_base.config._get_config(tmp_path).backend_port == 8456
+
+
+def test_pyproject_environment_replaces_missing_plugin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """An environment replacement wins even when the TOML plugin is unavailable."""
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.reflex]\napp_name = "demo"\nplugins = ["missing_plugin.Plugin"]\n'
+    )
+    monkeypatch.setenv("REFLEX_PLUGINS", "reflex_base.plugins.sitemap.SitemapPlugin")
+
+    config = reflex_base.config._get_config(tmp_path)
+
+    assert [type(plugin) for plugin in config.plugins] == [SitemapPlugin]
+
+
 @pytest.mark.parametrize(
     ("source", "message"),
     [

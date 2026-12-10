@@ -28,7 +28,6 @@ from reflex_base.environment import (
     _load_dotenv_from_files,
     _paths_from_env_files,
     interpret_env_var_value,
-    interpret_plugin_class_env,
 )
 from reflex_base.environment import env_var as env_var
 from reflex_base.environment import environment as environment
@@ -903,8 +902,12 @@ class Config(BaseConfig):
         Returns:
             The updated config values.
         """
-        if self.env_file:
-            _load_dotenv_from_files(_paths_from_env_files(self.env_file))
+        load = _config_load.get()
+        if self.env_file and (load is None or self.env_file != load.loaded_env_file):
+            files = _paths_from_env_files(self.env_file)
+            if load is not None and load.pyproject_root is not None:
+                files = [load.pyproject_root / path for path in files]
+            _load_dotenv_from_files(files)
 
         updated_values = {}
         # Iterate over the fields.
@@ -957,22 +960,13 @@ class Config(BaseConfig):
         if "api_url" not in self._non_default_attributes and "backend_port" in kwargs:
             self.api_url = f"http://localhost:{kwargs['backend_port']}"
 
-        if "api_url" not in self._non_default_attributes:
-            # If running in Github Codespaces, override API_URL
-            codespace_name = os.getenv("CODESPACE_NAME")
-            github_codespaces_port_forwarding_domain = os.getenv(
-                "GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN"
-            )
-            # If running on Replit.com interactively, override API_URL to ensure we maintain the backend_port
-            replit_dev_domain = os.getenv("REPLIT_DEV_DOMAIN")
-            backend_port = kwargs.get("backend_port", self.backend_port)
-            if codespace_name and github_codespaces_port_forwarding_domain:
-                self.api_url = (
-                    f"https://{codespace_name}-{kwargs.get('backend_port', self.backend_port)}"
-                    f".{github_codespaces_port_forwarding_domain}"
-                )
-            elif replit_dev_domain and backend_port:
-                self.api_url = f"https://{replit_dev_domain}:{backend_port}"
+        if (
+            "api_url" not in self._non_default_attributes
+            and (replit_dev_domain := os.getenv("REPLIT_DEV_DOMAIN"))
+            and (backend_port := kwargs.get("backend_port", self.backend_port))
+        ):
+            # On Replit.com interactively, keep the backend_port in API_URL.
+            self.api_url = f"https://{replit_dev_domain}:{backend_port}"
 
     def _set_persistent(self, **kwargs):
         """Set values in this config and in the environment so they persist into subprocess.
@@ -1089,9 +1083,11 @@ _load_config_lock = threading.RLock()
 
 @dataclasses.dataclass
 class _ConfigLoad:
-    """An in-progress rxconfig.py import, holding its Config once constructed."""
+    """An in-progress project config load."""
 
     config: Config | None = None
+    pyproject_root: Path | None = None
+    loaded_env_file: str | None = None
 
 
 # Set for the duration of _get_config() so States defined inside rxconfig.py see
@@ -1214,11 +1210,27 @@ def has_app_config() -> bool:
     )
 
 
-def _config_from_pyproject(project_root: Path) -> Config:
+def _uses_pyproject_config(project_root: Path) -> bool:
+    """Check whether the project loads its configuration from TOML.
+
+    Args:
+        project_root: Directory containing the project.
+
+    Returns:
+        Whether the TOML table exists and no Python config takes precedence.
+    """
+    return (
+        PathFinder.find_spec(constants.Config.MODULE, [str(project_root)]) is None
+        and _pyproject_settings(project_root) is not None
+    )
+
+
+def _config_from_pyproject(project_root: Path, load: _ConfigLoad) -> Config:
     """Build a config from TOML, applying the selected profile before env overrides.
 
     Args:
         project_root: Directory containing the project.
+        load: State shared with the Config constructor.
 
     Returns:
         The configured app, or the default config if no Reflex table exists.
@@ -1233,6 +1245,12 @@ def _config_from_pyproject(project_root: Path) -> Config:
     if not isinstance(profiles, dict):
         msg = "[tool.reflex.profiles] must be a table in pyproject.toml."
         raise ConfigError(msg)
+    load.pyproject_root = project_root
+    if isinstance(env_file := settings.get("env_file"), str) and env_file:
+        _load_dotenv_from_files([
+            project_root / path for path in _paths_from_env_files(env_file)
+        ])
+        load.loaded_env_file = env_file
     if profile := environment.REFLEX_PROFILE.get():
         if profile not in profiles:
             msg = f"No Reflex profile {profile!r} in pyproject.toml."
@@ -1257,7 +1275,9 @@ def _config_from_pyproject(project_root: Path) -> Config:
             ):
                 msg = f"[tool.reflex].{name} must be an array of plugin import paths."
                 raise ConfigError(msg)
-            settings[name] = [interpret_plugin_class_env(v, name) for v in value]
+            settings[name] = [
+                interpret_env_var_value(path, type[Plugin], name) for path in value
+            ]
         elif name in ("loglevel", "state_manager_mode", "bun_path"):
             if not isinstance(value, str):
                 msg = f"[tool.reflex].{name} must be a string."
@@ -1297,7 +1317,8 @@ def _get_config(project_root: Path | None = None) -> Config:
         # which removal by value could confuse with caller-owned ones.
         cwd = str(project_root)
         sys.path.insert(0, cwd)
-        load_token = _config_load.set(_ConfigLoad())
+        load = _ConfigLoad()
+        load_token = _config_load.set(load)
         try:
             # Never cache rxconfig itself — each load goes to disk so different
             # RegistrationContexts hold independent Config instances.
@@ -1321,7 +1342,7 @@ def _get_config(project_root: Path | None = None) -> Config:
             with _record_imports() as recorder:
                 try:
                     if PathFinder.find_spec(constants.Config.MODULE, [cwd]) is None:
-                        return _config_from_pyproject(project_root)
+                        return _config_from_pyproject(project_root, load)
                     rxconfig = importlib.import_module(constants.Config.MODULE)
                     _loaded_config_module = rxconfig
                 finally:
