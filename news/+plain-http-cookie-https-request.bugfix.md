@@ -1,0 +1,1 @@
+A request that reaches the backend over HTTPS, directly or through a proxy trusted through `trusted_proxy_hops`, no longer gets or reads the plain-HTTP session cookie when its `Origin` header says `http://`. So a client that forges that header no longer uses up the once-per-worker plain-HTTP warning before a real plain-HTTP page can trigger it.

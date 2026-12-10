@@ -1,0 +1,1 @@
+A background task that got an `rx.SharedState` before the client linked it no longer overwrites the client's private copy with the shared values when it enters `async with self`; entering that stale instance directly with `async with` now raises `ImmutableStateError`, asking to get it again inside `async with self`.
