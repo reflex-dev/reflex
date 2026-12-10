@@ -419,7 +419,7 @@ class _SyncSentinelManagedSSLConnection(
     """A synchronous TLS connection to the master that reconnects through the Sentinels."""
 
 
-class _SentinelConnectionPool(SentinelConnectionPool):
+class _SentinelConnectionPool(SentinelConnectionPool, BlockingConnectionPool):
     """A Sentinel connection pool that keeps track of the master while in use.
 
     redis-py's pool asks the Sentinels only when it opens a connection, so its
@@ -428,6 +428,10 @@ class _SentinelConnectionPool(SentinelConnectionPool):
     is in use, this pool asks the Sentinels in the background once per
     MASTER_CHECK_INTERVAL, unless another lookup just did, and moves its
     connections when they name a new master.
+
+    At its cap it waits for a free connection: redis-py has a blocking pool and
+    a Sentinel pool but no pool that is both, and the blocking pool only adds
+    waiting to taking and returning a connection.
     """
 
     _master_check: asyncio.Task[None] | None = None
@@ -536,15 +540,6 @@ class _SentinelConnectionPool(SentinelConnectionPool):
         )
 
 
-class _BlockingSentinelConnectionPool(_SentinelConnectionPool, BlockingConnectionPool):
-    """A Sentinel connection pool that waits for a free connection at its cap.
-
-    redis-py has a blocking pool and a Sentinel pool but no pool that is both;
-    the blocking pool only adds waiting to taking and returning a connection,
-    which the Sentinel pool leaves alone.
-    """
-
-
 class _SyncSentinelConnectionPool(SyncSentinelConnectionPool):
     """A Sentinel connection pool that closes the connections to the Sentinels with its own."""
 
@@ -561,7 +556,7 @@ class _SyncSentinelConnectionPool(SyncSentinelConnectionPool):
 
 
 def create_sentinel_client(
-    url: str, kwargs: dict[str, Any], pool_limits: tuple[int, float] | None
+    url: str, kwargs: dict[str, Any], pool_limits: tuple[int, float]
 ) -> Redis:
     """Create an asynchronous client for the master a Sentinel URL names.
 
@@ -571,8 +566,7 @@ def create_sentinel_client(
     Args:
         url: The Sentinel URL.
         kwargs: Connection options, which options in the URL override.
-        pool_limits: The max connections and the time to wait for a free one,
-            or None for an unbounded pool.
+        pool_limits: The max connections and the time to wait for a free one.
 
     Returns:
         The client.
@@ -591,16 +585,10 @@ def create_sentinel_client(
         if connection_kwargs.pop("ssl", False)
         else _SentinelManagedConnection
     )
-    if pool_limits is None:
-        return sentinel.master_for(
-            parsed.service_name,
-            connection_pool_class=_SentinelConnectionPool,
-            **connection_kwargs,
-        )
     max_connections, timeout = pool_limits
     return sentinel.master_for(
         parsed.service_name,
-        connection_pool_class=_BlockingSentinelConnectionPool,
+        connection_pool_class=_SentinelConnectionPool,
         max_connections=max_connections,
         timeout=timeout,
         **connection_kwargs,

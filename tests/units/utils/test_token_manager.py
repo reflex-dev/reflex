@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 from pytest_mock import MockerFixture
 from redis.asyncio.client import PubSub
+from redis.exceptions import ConnectionError as RedisConnectionError
 from reflex_base.event.context import EventContext
 from reflex_base.session import SessionTokenManager
 
@@ -1424,5 +1425,70 @@ async def test_redis_token_manager_resyncs_after_a_lapse_only(
         while not resync.await_count:  # noqa: ASYNC110
             await asyncio.sleep(0)
         resync.assert_awaited_once_with()
+    finally:
+        await manager.close()
+
+
+async def test_redis_token_manager_resync_failure_restarts_the_subscription(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    """A resync that fails ends the subscription, and its task subscribes again.
+
+    The next subscription resyncs again, so records the failover lost are not
+    left missing.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+        caplog: The pytest log capture fixture.
+    """
+    messages: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+    subscriptions: list[FakeSubscription] = []
+
+    def subscribe(redis: Any, keyspace_events: str) -> FakeSubscription:
+        subscriptions.append(FakeSubscription(messages))
+        return subscriptions[-1]
+
+    monkeypatch.setattr(redis_pubsub, "pubsub", subscribe)
+    redis = mock_redis()
+    manager = RedisTokenManager(redis)
+    record = SocketRecord(instance_id=manager.instance_id, sid="sid-own")
+    manager.token_to_socket["own"] = record
+    manager.sid_to_token["sid-own"] = "own"
+    manager._socket_records_subscribed_before = True
+    pipeline = redis.pipeline
+    errors = [RedisConnectionError("Connection refused")]
+
+    def pipeline_failing_once(transaction: bool = True) -> Any:
+        if errors:
+            return Mock(execute=AsyncMock(side_effect=errors.pop()))
+        return pipeline(transaction)
+
+    monkeypatch.setattr(redis, "pipeline", pipeline_failing_once)
+    keys = redis._internals["keys"]  # pyright: ignore[reportAttributeAccessIssue]
+
+    async def restored() -> None:
+        while not keys:  # noqa: ASYNC110
+            await asyncio.sleep(0.01)
+
+    # The first subscription's resync fails, the one its task starts next succeeds.
+    messages.put_nowait({"type": "psubscribe"})
+    messages.put_nowait({"type": "psubscribe"})
+    try:
+        manager._ensure_socket_record_task()
+        await asyncio.wait_for(restored(), timeout=5)
+
+        assert {key: pickle.loads(value) for key, value in keys.items()} == {
+            manager._get_redis_key("own").encode(): record
+        }
+        assert len(subscriptions) == 2
+        assert manager._socket_record_task is not None
+        assert not manager._socket_record_task.done()
+        assert [
+            record.getMessage()
+            for record in caplog.records
+            if record.name.startswith("reflex.utils.")
+        ] == [
+            "_subscribe_socket_record_updates: task error suppressed: Connection refused"
+        ]
     finally:
         await manager.close()

@@ -3097,10 +3097,10 @@ def test_redis_clients_have_no_socket_timeout(
     redis_url: str, monkeypatch: pytest.MonkeyPatch
 ):
     """Every client is built without a socket timeout, which loses cancels on 3.11 (#7026)."""
-    unbounded = prerequisites.get_redis()
+    default = prerequisites.get_redis()
     monkeypatch.setenv("REFLEX_REDIS_MAX_CONNECTIONS", "3")
     capped = prerequisites.get_redis()
-    for client in (unbounded, capped, prerequisites.get_redis_sync()):
+    for client in (default, capped, prerequisites.get_redis_sync()):
         assert isinstance(client, (Redis, RedisSync))
         assert client.connection_pool.connection_kwargs["socket_timeout"] is None
 
@@ -3163,14 +3163,66 @@ async def test_redis_client_cancel_mid_send_always_ends_task():
         await close_client(redis)
 
 
-def test_get_redis_pool_unbounded_by_default(redis_url: str):
-    """Without a cap, get_redis keeps redis-py's default pool."""
+def test_get_redis_pool_bounded_and_blocking_by_default(redis_url: str):
+    """Without settings, get_redis waits on a bounded pool instead of raising.
+
+    redis-py 8 caps its default pool at 100 connections and raises
+    MaxConnectionsError past that, so a burst of events failed.
+    """
     from redis.asyncio import BlockingConnectionPool
 
     redis = prerequisites.get_redis()
 
     assert isinstance(redis, Redis)
-    assert not isinstance(redis.connection_pool, BlockingConnectionPool)
+    pool = redis.connection_pool
+    assert isinstance(pool, BlockingConnectionPool)
+    assert pool.max_connections == 50
+    assert pool.timeout == 2
+
+
+def test_get_redis_default_pool_wait_fits_a_short_state_lock(
+    redis_url: str, monkeypatch: pytest.MonkeyPatch
+):
+    """The default pool wait shrinks under a state lock shorter than it.
+
+    Args:
+        redis_url: The redis url fixture.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    from redis.asyncio import BlockingConnectionPool
+
+    config = Config(app_name="test", redis_lock_expiration=1000)
+    monkeypatch.setattr(prerequisites, "get_config", lambda: config)
+
+    redis = prerequisites.get_redis()
+
+    assert isinstance(redis, Redis)
+    pool = redis.connection_pool
+    assert isinstance(pool, BlockingConnectionPool)
+    assert pool.timeout == pytest.approx(0.5)
+
+
+def test_get_redis_explicit_pool_timeout_is_not_shrunk(
+    redis_url: str, monkeypatch: pytest.MonkeyPatch
+):
+    """An explicit pool wait is kept as set, if shorter than the state lock.
+
+    Args:
+        redis_url: The redis url fixture.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    from redis.asyncio import BlockingConnectionPool
+
+    config = Config(app_name="test", redis_lock_expiration=2000)
+    monkeypatch.setattr(prerequisites, "get_config", lambda: config)
+    monkeypatch.setenv("REFLEX_REDIS_POOL_TIMEOUT", "1.5")
+
+    redis = prerequisites.get_redis()
+
+    assert isinstance(redis, Redis)
+    pool = redis.connection_pool
+    assert isinstance(pool, BlockingConnectionPool)
+    assert pool.timeout == pytest.approx(1.5)
 
 
 def test_get_redis_max_connections(redis_url: str, monkeypatch: pytest.MonkeyPatch):
@@ -3218,7 +3270,6 @@ def test_get_redis_sentinel(monkeypatch: pytest.MonkeyPatch):
     from redis.exceptions import RedisError
 
     from reflex.utils.redis_client import (
-        _BlockingSentinelConnectionPool,
         _SentinelConnectionPool,
         _SyncSentinelConnectionPool,
     )
@@ -3227,23 +3278,21 @@ def test_get_redis_sentinel(monkeypatch: pytest.MonkeyPatch):
         prerequisites, "parse_redis_url", lambda: "redis+sentinel://s1/mymaster"
     )
     monkeypatch.delenv("REFLEX_REDIS_MAX_CONNECTIONS", raising=False)
-    unbounded = prerequisites.get_redis()
+    default = prerequisites.get_redis()
     monkeypatch.setenv("REFLEX_REDIS_MAX_CONNECTIONS", "3")
     monkeypatch.setenv("REFLEX_REDIS_POOL_TIMEOUT", "5")
     capped = prerequisites.get_redis()
     sync = prerequisites.get_redis_sync()
 
-    assert isinstance(unbounded, Redis)
+    assert isinstance(default, Redis)
     assert isinstance(capped, Redis)
     assert isinstance(sync, RedisSync)
-    assert type(unbounded.connection_pool) is _SentinelConnectionPool
-    assert type(capped.connection_pool) is _BlockingSentinelConnectionPool
-    assert (capped.connection_pool.max_connections, capped.connection_pool.timeout) == (
-        3,
-        5,
-    )
+    for client, limits in ((default, (50, 2)), (capped, (3, 5))):
+        pool = client.connection_pool
+        assert type(pool) is _SentinelConnectionPool
+        assert (pool.max_connections, pool.timeout) == limits
     assert type(sync.connection_pool) is _SyncSentinelConnectionPool
-    for client in (unbounded, capped, sync):
+    for client in (default, capped, sync):
         kwargs = client.connection_pool.connection_kwargs
         assert kwargs["socket_timeout"] is None
         assert kwargs["retry_on_error"] == [RedisError]
