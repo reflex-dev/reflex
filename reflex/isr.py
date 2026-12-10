@@ -27,6 +27,7 @@ import contextlib
 import dataclasses
 import hmac
 import json
+import logging
 import os
 import time
 import traceback
@@ -42,10 +43,12 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
-from reflex.utils import console, prerequisites
+from reflex.utils import prerequisites
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
+
+logger = logging.getLogger(__name__)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -613,7 +616,7 @@ class ISRManager:
         try:
             result = await self.renderer(path)
         except Exception:
-            console.warn(f"ISR render failed for {path}: {traceback.format_exc()}")
+            logger.warning(f"ISR render failed for {path}: {traceback.format_exc()}")
             return None
         if result is None:
             return None
@@ -730,11 +733,13 @@ class HttpRenderer:
         try:
             resp = await self._get_client().post(self._url, json={"path": path})
             if resp.status_code != 200:
-                console.warn(f"ISR render tier returned {resp.status_code} for {path}")
+                logger.warning(
+                    f"ISR render tier returned {resp.status_code} for {path}"
+                )
                 return None
             data = resp.json()
         except Exception as exc:
-            console.warn(f"ISR render tier request failed for {path}: {exc}")
+            logger.warning(f"ISR render tier request failed for {path}: {exc}")
             return None
 
         html = data.get("html")
@@ -784,7 +789,7 @@ def get_cache() -> ISRCache:
     redis = prerequisites.get_redis()
     if redis is not None:
         return RedisISRCache(redis)
-    console.warn(
+    logger.warning(
         "ISR: no redis_url configured; using an in-memory cache that is NOT "
         "shared across workers. Set redis_url for multi-worker deployments."
     )
