@@ -5,6 +5,7 @@ import contextlib
 import contextvars
 import dataclasses
 import functools
+import gc
 import importlib
 import io
 import json
@@ -19,7 +20,7 @@ import threading
 import traceback
 import unittest.mock
 import uuid
-from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
+from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine, Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext as does_not_raise
 from pathlib import Path
@@ -47,7 +48,7 @@ from reflex_base.event.processor.browser_calls import ClientToken, PageId, Reque
 from reflex_base.event.processor.event_processor import QueueShutDown
 from reflex_base.plugins import CompileContext, CompilerHooks, PageContext, Plugin
 from reflex_base.registry import RegistrationContext
-from reflex_base.session import SessionToken, SessionTokenManager
+from reflex_base.session import SHARED_TOKEN_PREFIX, SessionToken, SessionTokenManager
 from reflex_base.state.token import BaseStateToken
 from reflex_base.style import Style
 from reflex_base.utils import exceptions, format, memo_paths
@@ -76,11 +77,13 @@ import reflex as rx
 from reflex import constants
 from reflex._upload import upload
 from reflex.app import (
+    _DEFERRED_FULL_COLLECTION_THRESHOLD,
     App,
     ComponentCallable,
     EventNamespace,
     _cors_allowed_origins,
     _decode_asgi_headers,
+    _defer_full_collections,
     _DrainOversizedBodyMiddleware,
     _RootMiddleware,
     _sio_dumps,
@@ -5006,6 +5009,151 @@ async def test_modify_state_session_authorization(
         assert EventContext.get() is root
 
 
+NO_SESSION_ERROR = (
+    "No session authorizes this client token: the code runs outside any "
+    "request or event, such as in a plain thread or an executor, or its "
+    "request has no valid session cookie. Pass the session that owns the "
+    "client token as session_token, or SessionToken.SYSTEM for trusted "
+    "server-side work."
+)
+
+
+def run_outside_any_context(coro: Coroutine[Any, Any, Any]) -> asyncio.Task:
+    """Run a coroutine in an empty contextvars scope.
+
+    A plain thread, an executor, a worker script, or ``loop.call_soon_threadsafe``
+    from another thread runs its coroutine in such a scope.
+
+    Args:
+        coro: The coroutine to run.
+
+    Returns:
+        The task running it.
+    """
+    return asyncio.create_task(coro, context=contextvars.Context())
+
+
+async def test_modify_state_outside_request_or_event_has_no_session(
+    monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """Code outside any request or event reaches client state only when it names a session.
+
+    A plain thread, an executor, or ``loop.call_soon_threadsafe`` from another
+    thread schedules its coroutine in an empty contextvars scope, as the tasks
+    below are. There, ``app.modify_state`` and event enqueueing fall back to the
+    event processor's root context, which has no session, so enforcement
+    rejects a client token. The context that started the processor, where the
+    server runs its lifespan tasks, runs as ``SessionToken.SYSTEM``.
+
+    Args:
+        monkeypatch: Environment fixture.
+        mocker: Mock fixture.
+    """
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "enforce")
+    app = App(_state=EmptyState)
+    app._state_manager = StateManagerMemory()
+    app._event_namespace = AsyncMock()
+    manager = SessionTokenManager("outside", secrets=(b"s" * 32,))
+    token = BaseStateToken(
+        ident=manager.create_client_token(manager.create()), cls=EmptyState
+    )
+    processor = app._event_processor = EventProcessor()
+    processor.configure(state_manager=app.state_manager)
+    modify = mocker.spy(app.state_manager, "modify_state_with_links")
+
+    async def session_in_modify_state(**kwargs: Any) -> SessionToken | None:
+        """Enter ``app.modify_state`` for the client token.
+
+        Args:
+            **kwargs: The arguments passed to ``app.modify_state``.
+
+        Returns:
+            The session of the event context inside the block.
+        """
+        async with app.modify_state(token, **kwargs):
+            return EventContext.get().session_token
+
+    async with processor:
+        assert await session_in_modify_state() is SessionToken.SYSTEM
+        assert modify.call_count == 1
+
+        with pytest.raises(exceptions.SessionAuthorizationError) as error:
+            await run_outside_any_context(session_in_modify_state())
+        assert str(error.value) == NO_SESSION_ERROR
+        with pytest.raises(exceptions.SessionAuthorizationError) as error:
+            await run_outside_any_context(
+                processor.enqueue(token.ident, Event(name="noop"))
+            )
+        assert str(error.value) == NO_SESSION_ERROR
+        assert modify.call_count == 1
+
+        assert (
+            await run_outside_any_context(
+                session_in_modify_state(session_token=SessionToken.SYSTEM)
+            )
+            is SessionToken.SYSTEM
+        )
+        assert modify.call_count == 2
+
+
+async def test_modify_state_without_event_processor_needs_a_session(
+    monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """A process that never started the server checks the session too.
+
+    Without an event processor there is no context to fork, so
+    ``app.modify_state`` checks the session itself, before it loads the state.
+
+    Args:
+        monkeypatch: Environment fixture.
+        mocker: Mock fixture.
+    """
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "enforce")
+    app = App(_state=EmptyState)
+    app._state_manager = StateManagerMemory()
+    app._event_namespace = AsyncMock()
+    assert app._event_processor is None
+    manager = SessionTokenManager("no-processor", secrets=(b"s" * 32,))
+    session = manager.create()
+    token = BaseStateToken(ident=manager.create_client_token(session), cls=EmptyState)
+    modify = mocker.spy(app.state_manager, "modify_state_with_links")
+
+    async def modify_state(**kwargs: Any) -> None:
+        """Enter ``app.modify_state`` for the client token.
+
+        Args:
+            **kwargs: The arguments passed to ``app.modify_state``.
+        """
+        async with app.modify_state(token, **kwargs):
+            pass
+
+    async def rejection(**kwargs: Any) -> str:
+        """Enter ``app.modify_state`` and return the rejection.
+
+        Args:
+            **kwargs: The arguments passed to ``app.modify_state``.
+
+        Returns:
+            The message of the SessionAuthorizationError.
+        """
+        with pytest.raises(exceptions.SessionAuthorizationError) as error:
+            await modify_state(**kwargs)
+        return str(error.value)
+
+    assert await run_outside_any_context(rejection()) == NO_SESSION_ERROR
+    assert (
+        await run_outside_any_context(rejection(session_token=None)) == NO_SESSION_ERROR
+    )
+    assert (
+        await run_outside_any_context(rejection(session_token=manager.create()))
+        == "The session does not authorize this client token."
+    )
+    modify.assert_not_called()
+    await run_outside_any_context(modify_state(session_token=session))
+    await run_outside_any_context(modify_state(session_token=SessionToken.SYSTEM))
+    assert modify.call_count == 2
+
+
 async def test_modify_state_emits_only_to_connected_tokens(
     monkeypatch: pytest.MonkeyPatch,
     clean_registration_context: RegistrationContext,
@@ -5014,8 +5162,8 @@ async def test_modify_state_emits_only_to_connected_tokens(
     """Modify state emits only to tokens that a browser connected with.
 
     A shared state token has no socket: its linked clients get the update
-    through the shared state fan-out. A browser token that another client links
-    to, or whose state expired while it stayed connected, still gets the emit.
+    through the shared state fan-out. A browser token whose state expired while
+    it stayed connected still gets the emit.
     Modify state logs no warning for a token without a socket, while a regular
     emit to a browser that disconnected still does.
 
@@ -5045,15 +5193,17 @@ async def test_modify_state_emits_only_to_connected_tokens(
     event_namespace._token_manager = LocalTokenManager()
     emit = event_namespace.emit = AsyncMock()
     with app.set_contexts():
-        for token in ("client", "target", "expired", "gone"):
+        for token in ("client", "expired", "gone"):
             await event_namespace.link_token_to_sid(f"{token}-sid", token)
     await event_namespace._token_manager.disconnect_token("gone", "gone-sid")
 
-    async def modify(token: str, count: int | None = None, link: str = "") -> list:
+    async def modify(
+        token: str | BaseStateToken, count: int | None = None, link: str = ""
+    ) -> list:
         """Modify the counter of a token and wait for the shared state fan-out.
 
         Args:
-            token: The token to modify.
+            token: The client token, or the state token of a shared state, to modify.
             count: The count to set, if any.
             link: The token to link the counter to, if any.
 
@@ -5061,9 +5211,11 @@ async def test_modify_state_emits_only_to_connected_tokens(
             The socket ids the updates were emitted to.
         """
         emit.reset_mock()
-        async with app.modify_state(
-            BaseStateToken(ident=token, cls=CounterState)
-        ) as root_state:
+        # Only trusted server code reaches a shared state by its state token.
+        session_token = SessionToken.SYSTEM
+        if isinstance(token, str):
+            token, session_token = BaseStateToken(ident=token, cls=CounterState), None
+        async with app.modify_state(token, session_token=session_token) as root_state:
             counter = await root_state.get_state(CounterState)
             if link:
                 await counter._link_to(link)
@@ -5088,14 +5240,11 @@ async def test_modify_state_emits_only_to_connected_tokens(
         assert await modify("client", link="shared") == ["client-sid"]
         assert await modify("client", count=1) == ["client-sid"]
         # The shared token gets no emit; its linked client gets the fan-out.
-        assert await modify("shared", count=2) == ["client-sid"]
+        shared = CounterState.shared_state_token("shared")
+        assert await modify(shared, count=2) == ["client-sid"]
         # A shared token that no client linked to yet has no socket either.
-        assert await modify("unlinked", count=3) == []
+        assert await modify(CounterState.shared_state_token("unlinked"), count=3) == []
 
-        # A browser token that another client links to is still connected.
-        await modify("target", count=4)
-        await modify("client", link="target")
-        assert await modify("target", count=5) == ["target-sid", "client-sid"]
         # A connected browser whose state expired still gets the emit.
         state_manager._purge_token(BaseStateToken(ident="expired", cls=State))
         assert await modify("expired", count=6) == ["expired-sid"]
@@ -5249,6 +5398,86 @@ def test_compile_reports_exception_and_reraises(
     assert len(compile_calls) == 1
     payload = compile_calls[0].kwargs["properties"]
     assert payload["exception"] == {"type": "_BoomError"}
+
+
+@pytest.mark.parametrize("fails", [False, True])
+@pytest.mark.parametrize("incremental", [False, True])
+def test_compile_defers_full_collections(
+    compilable_app: tuple[App, Path],
+    mocker: MockerFixture,
+    fails: bool,
+    incremental: bool,
+):
+    """A compile runs without automatic full collections and restores them after.
+
+    The incremental collector of CPython 3.14.0 to 3.14.4 paces its old generation
+    by threshold1 instead of threshold2, and reports no threshold2 at all, so the
+    test checks the thresholds set rather than the ones read back.
+    """
+    app, web_dir = compilable_app
+    mocker.patch("reflex.utils.prerequisites.get_web_dir", return_value=web_dir)
+    mocker.patch("reflex.app._INCREMENTAL_GC", incremental)
+    original = gc.get_threshold()
+    threshold0, threshold1, threshold2 = original
+    set_threshold = gc.set_threshold
+    calls = []
+
+    def record(*thresholds: int) -> None:
+        calls.append(thresholds)
+        set_threshold(*thresholds)
+
+    mocker.patch("reflex.app.gc.set_threshold", side_effect=record)
+    seen = []
+
+    def compile_app(*args, **kwargs) -> bool:
+        seen.append(list(calls))
+        if fails:
+            raise RuntimeError
+        return True
+
+    mocker.patch("reflex.compiler.compiler.compile_app", side_effect=compile_app)
+
+    with pytest.raises(RuntimeError) if fails else contextlib.nullcontext():
+        app._compile()
+
+    deferred = _DEFERRED_FULL_COLLECTION_THRESHOLD
+    expected = (
+        (threshold0, deferred, threshold2)
+        if incremental
+        else (threshold0, threshold1, deferred)
+    )
+    assert seen == [[expected]]
+    assert calls == [expected, original]
+    assert gc.get_threshold() == original
+
+
+def test_overlapping_compiles_restore_the_thresholds_once(mocker: MockerFixture):
+    """Compiles that overlap in threads defer once and restore once, when the last leaves."""
+    mocker.patch("reflex.app._INCREMENTAL_GC", False)
+    original = gc.get_threshold()
+    threshold0, threshold1, _ = original
+    set_threshold = gc.set_threshold
+    calls = []
+
+    def record(*thresholds: int) -> None:
+        calls.append(thresholds)
+        set_threshold(*thresholds)
+
+    mocker.patch("reflex.app.gc.set_threshold", side_effect=record)
+    first = _defer_full_collections()
+    second = _defer_full_collections()
+    deferred = (threshold0, threshold1, _DEFERRED_FULL_COLLECTION_THRESHOLD)
+
+    first.__enter__()
+    second.__enter__()
+    try:
+        first.__exit__(None, None, None)
+        assert calls == [deferred]
+    finally:
+        second.__exit__(None, None, None)
+
+    assert calls == [deferred, original]
+    assert gc.get_threshold() == original
 
 
 def test_compile_skips_telemetry_when_compile_app_short_circuits(
@@ -6506,7 +6735,7 @@ async def test_on_event_falls_back_to_environ_without_connect(
 
 @pytest.mark.parametrize("mode", ["off", "warn", "enforce"])
 @pytest.mark.parametrize("cookie", ["missing", "invalid", "valid"])
-@pytest.mark.parametrize("client", ["missing", "bound", "foreign"])
+@pytest.mark.parametrize("client", ["missing", "bound", "foreign", "shared"])
 async def test_connect_session_authorization(
     event_namespace_with_processor_mock: EventNamespace,
     monkeypatch: pytest.MonkeyPatch,
@@ -6516,6 +6745,9 @@ async def test_connect_session_authorization(
     client: str,
 ):
     """Connection tokens are replaced before state access when enforcement requires it.
+
+    A token in the namespace of shared states is replaced in every mode, so a
+    client never connects to the state of a shared token.
 
     Args:
         event_namespace_with_processor_mock: The connected namespace fixture.
@@ -6529,13 +6761,14 @@ async def test_connect_session_authorization(
     namespace = event_namespace_with_processor_mock
     manager = namespace.app._session_token_manager
     browser_session = manager.create()
-    incoming = (
-        ""
-        if client == "missing"
-        else manager.create_client_token(
+    if client == "missing":
+        incoming = ""
+    elif client == "shared":
+        incoming = f"{SHARED_TOKEN_PREFIX}lobby"
+    else:
+        incoming = manager.create_client_token(
             browser_session if client == "bound" else manager.create()
         )
-    )
     state = Mock(router_data={})
     accesses = []
 
@@ -6575,14 +6808,12 @@ async def test_connect_session_authorization(
         """Pass the validated handshake into Socket.IO."""
         await namespace.on_connect("sid", {"asgi.scope": scope}, {"token": incoming})
 
-    await SessionMiddleware(connect, manager, "https://api.test")(
-        scope, AsyncMock(), AsyncMock()
-    )
+    await SessionMiddleware(connect, manager)(scope, AsyncMock(), AsyncMock())
     emitted = {
         call.args[0]: call.args[1]
         for call in cast(AsyncMock, namespace.emit).call_args_list
     }
-    replacement_expected = not incoming or (
+    replacement_expected = client in ("missing", "shared") or (
         mode == "enforce" and (cookie != "valid" or client != "bound")
     )
     assert ("new_token" in emitted) is replacement_expected
@@ -6803,16 +7034,18 @@ async def test_session_refresh_sends_credential_only_without_a_valid_cookie(
     assert "sid" not in namespace._sessions
 
 
-@pytest.mark.parametrize("mode", ["warn", "enforce"])
-async def test_shared_state_link_to_client_token_needs_its_session(
+@pytest.mark.parametrize("mode", ["off", "warn", "enforce"])
+async def test_shared_state_link_never_reaches_client_state(
     monkeypatch: pytest.MonkeyPatch,
     clean_registration_context: RegistrationContext,
     mode: str,
 ):
-    """A shared state link cannot reach the state of another session's client.
+    """A shared state link reaches the shared state of its token, never a client's.
 
-    A link to a client token reads and writes that client's instance of the
-    shared state, so enforcement applies the session check to the link.
+    Shared states are stored apart from client states, so a link to a client
+    token, signed, a legacy UUID or any other string a client used, gets an
+    empty shared state of that name and leaves the client's state alone.
+    Tokens that differ only by encoding stay apart.
 
     Args:
         monkeypatch: Environment fixture; restores root metadata.
@@ -6842,39 +7075,46 @@ async def test_shared_state_link_to_client_token_needs_its_session(
     )
     app._event_namespace = AsyncMock()
     manager = SessionTokenManager("link", secrets=(b"s" * 32,))
-    victim_session, attacker_session = manager.create(), manager.create()
-    victim = manager.create_client_token(victim_session)
+    attacker_session = manager.create()
     attacker = manager.create_client_token(attacker_session)
-    second_tab = manager.create_client_token(attacker_session)
+    # A signed client token, the UUID token of an older Reflex or of the off
+    # mode, and a token that a client chose under warn or off.
+    victims = (
+        manager.create_client_token(manager.create()),
+        str(uuid.uuid4()),
+        "lobby",
+    )
+    for victim in victims:
+        async with app.modify_state(
+            BaseStateToken(ident=victim, cls=DraftState),
+            session_token=SessionToken.SYSTEM,
+        ) as root_state:
+            (await root_state.get_state(DraftState)).draft = "secret"
+    targets = (*victims, "room_1", "room%5F1", "r" * 300)
 
-    async def link(target: str) -> None:
-        """Link the attacker's shared state to a target, as its own session.
-
-        Args:
-            target: The token to link to.
-        """
+    for target in targets:
         async with app.modify_state(
             BaseStateToken(ident=attacker, cls=DraftState),
             session_token=attacker_session,
         ) as root_state:
-            await (await root_state.get_state(DraftState))._link_to(target)
+            linked = await (await root_state.get_state(DraftState))._link_to(target)
+            assert linked.draft == ""
+            assert linked._linked_to == target
+            linked.draft = f"written to {target}"
 
-    await link("room")
-    await link(second_tab)
-    if mode == "enforce":
-        with pytest.raises(exceptions.SessionAuthorizationError) as error:
-            await link(victim)
-        assert str(error.value) == "The session does not authorize this client token."
-        # The rejected link leaves the earlier link in place.
+    for victim in victims:
         async with app.modify_state(
-            BaseStateToken(ident=second_tab, cls=DraftState),
-            session_token=attacker_session,
+            BaseStateToken(ident=victim, cls=DraftState),
+            session_token=SessionToken.SYSTEM,
         ) as root_state:
-            linked = await root_state.get_state(DraftState)
-            # The test client has no socket, so its router token is empty.
-            assert linked._linked_from == {""}
-    else:
-        await link(victim)
+            assert (await root_state.get_state(DraftState)).draft == "secret"
+    for target in targets:
+        async with app.modify_state(
+            DraftState.shared_state_token(target), session_token=SessionToken.SYSTEM
+        ) as root_state:
+            assert (
+                await root_state.get_state(DraftState)
+            ).draft == f"written to {target}"
     await asyncio.gather(*UPDATE_OTHER_CLIENT_TASKS)
 
 
@@ -8346,6 +8586,102 @@ def test_socketio_prod_default_accepts_own_host_behind_tls_proxy(
     """
     app = _socket_app(mocker, monkeypatch, trusted_proxy_hops=hops)
     assert _socket_accepts(app, origin, host, *headers) is accepted
+
+
+@pytest.mark.parametrize(
+    ("hops", "origin", "fetch_site", "status"),
+    [
+        (1, "https://app.example.com", "same-origin", 200),
+        (0, "https://app.example.com", "same-origin", 403),
+        # Wildcard CORS lets a page on another origin set X-Forwarded-Host on
+        # its fetch, which the browser marks cross-site.
+        (1, "https://evil.example", "cross-site", 403),
+    ],
+)
+def test_session_exchange_reads_trusted_forwarded_host(
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    hops: int,
+    origin: str,
+    fetch_site: str,
+    status: int,
+):
+    """The app's session endpoint reads X-Forwarded-Host through trusted_proxy_hops.
+
+    A proxy that rewrites Host sends the page's host as X-Forwarded-Host, here
+    the host of the page's own Origin.
+
+    Args:
+        mocker: The pytest mocker fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        hops: The configured trusted_proxy_hops.
+        origin: The Origin header of the exchange.
+        fetch_site: The Sec-Fetch-Site header that the browser sends.
+        status: The expected response status.
+    """
+    monkeypatch.setenv("REFLEX_ENV_MODE", "prod")
+    app = _socket_app(
+        mocker, monkeypatch, trusted_proxy_hops=hops, cors_allowed_origins=["*"]
+    )
+    mocker.patch.object(app, "_compile")
+    manager = app._session_token_manager
+    with TestClient(app(), base_url="http://origin.internal:8000") as client:
+        response = client.post(
+            "/_reflex/session",
+            json={"session_token": manager.encode(manager.create(), exchange=True)},
+            headers={
+                "Origin": origin,
+                "X-Forwarded-Host": origin.partition("://")[2],
+                "Sec-Fetch-Site": fetch_site,
+            },
+        )
+    assert response.status_code == status
+
+
+@pytest.mark.parametrize(("hops", "plain_cookie"), [(0, True), (1, False)])
+def test_session_cookies_read_trusted_forwarded_proto(
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    hops: int,
+    plain_cookie: bool,
+):
+    """The app's session middleware reads X-Forwarded-Proto through trusted_proxy_hops.
+
+    A request with an http Origin gets the plain cookie as well only when no
+    trusted proxy reports that it arrived over https.
+
+    Args:
+        mocker: The pytest mocker fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        hops: The configured trusted_proxy_hops.
+        plain_cookie: Whether the plain cookie is expected as well.
+    """
+    monkeypatch.setenv("REFLEX_ENV_MODE", "prod")
+    app = _socket_app(mocker, monkeypatch, trusted_proxy_hops=hops)
+    mocker.patch.object(app, "_compile")
+    manager = app._session_token_manager
+    with TestClient(app(), base_url="http://origin.internal:8000") as client:
+        response = client.post(
+            "/_reflex/session",
+            json={},
+            headers={"Origin": "http://192.0.2.2:3000", "X-Forwarded-Proto": "https"},
+        )
+    set_cookies = response.headers.get_list("set-cookie")
+    credential = set_cookies[0].partition("=")[2].partition(";")[0]
+    session = manager.decode(credential)
+    assert session is not None
+    attributes = f"Path=/; Max-Age={session.expires_at - session.issued_at}; HttpOnly"
+    expected = [
+        (
+            f"__Host-{manager.cookie_name}={credential}; {attributes}; "
+            "SameSite=None; Secure; Partitioned"
+        )
+    ]
+    if plain_cookie:
+        expected.append(
+            f"{manager.cookie_name}={credential}; {attributes}; SameSite=Lax"
+        )
+    assert set_cookies == expected
 
 
 @pytest.mark.parametrize(

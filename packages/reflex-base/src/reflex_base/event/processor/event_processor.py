@@ -187,8 +187,9 @@ class EventProcessor:
 
         _queue: The asyncio queue for events to be processed.
         _queue_task: The task responsible for processing the event queue.
-        _root_context: The root event context to use for events enqueued without an explicit context.
-        _attached_root_context_token: The context variable token for the attached root context, used to reset the context variable on shutdown.
+        _root_context: The root event context to use for events enqueued without an explicit context. It has no session.
+        _system_root_context: The root event context as SessionToken.SYSTEM, which start() attaches to the context that starts the processor.
+        _attached_root_context_token: The context variable token for the context that start() attached, used to reset the context variable on shutdown.
         _tasks: A mapping of active transaction ids to their corresponding event handler tasks, used for tracking and cancellation on shutdown.
     """
 
@@ -205,6 +206,9 @@ class EventProcessor:
     )
     _queue_task: asyncio.Task | None = dataclasses.field(default=None, init=False)
     _root_context: EventContext | None = dataclasses.field(default=None, init=False)
+    _system_root_context: EventContext | None = dataclasses.field(
+        default=None, init=False
+    )
     _attached_root_context_token: Token | None = dataclasses.field(
         default=None, init=False
     )
@@ -368,21 +372,40 @@ class EventProcessor:
             # For testing use cases, default to a new in-memory state manager if one is not provided.
             state_manager = StateManagerMemory()
 
-        self._root_context = EventContext(
-            token="",
-            session_token=SessionToken.SYSTEM,
-            # Belongs to no event: the events forked from it are top-level.
-            txid="",
-            parent_txid=None,
-            state_manager=state_manager,
-            enqueue_impl=self.enqueue_many,
-            emit_delta_impl=emit_delta_impl,
-            emit_event_impl=emit_event_impl,
-            emit_result_impl=emit_result_impl,
-            call_frontend_impl=call_frontend_impl,
-            middleware=self.middleware,
+        self._set_root_context(
+            EventContext(
+                token="",
+                # Code outside any request or event falls back to this context. It
+                # has no session, so it reaches a client's state only with a
+                # session that it passes.
+                session_token=None,
+                # Belongs to no event: the events forked from it are top-level.
+                txid="",
+                parent_txid=None,
+                state_manager=state_manager,
+                enqueue_impl=self.enqueue_many,
+                emit_delta_impl=emit_delta_impl,
+                emit_event_impl=emit_event_impl,
+                emit_result_impl=emit_result_impl,
+                call_frontend_impl=call_frontend_impl,
+                middleware=self.middleware,
+            )
         )
         return self
+
+    def _set_root_context(self, root: EventContext) -> None:
+        """Set the root context and its copy as SessionToken.SYSTEM, which start() attaches.
+
+        Replace the root context only through here, so that the copy matches it.
+        Building the copy here means that starting the processor builds no context.
+
+        Args:
+            root: The root event context.
+        """
+        self._root_context = root
+        self._system_root_context = dataclasses.replace(
+            root, session_token=SessionToken.SYSTEM
+        )
 
     async def __aenter__(self) -> Self:
         """Enter the event processor context manager.
@@ -398,8 +421,12 @@ class EventProcessor:
         await self.stop()
 
     async def start(self) -> None:
-        """Start the event processor."""
-        if self._root_context is None:
+        """Start the event processor.
+
+        The context that starts the processor, and the tasks it starts later,
+        such as the server's lifespan tasks, run as ``SessionToken.SYSTEM``.
+        """
+        if (system_root_context := self._system_root_context) is None:
             msg = "Event processor is not configured, call .configure(...) first."
             raise RuntimeError(msg)
         if self._queue is not None:
@@ -408,7 +435,7 @@ class EventProcessor:
         if self._attached_root_context_token is not None:
             msg = "EventProcessor context cannot be nested."
             raise RuntimeError(msg)
-        self._attached_root_context_token = EventContext.set(self._root_context)
+        self._attached_root_context_token = EventContext.set(system_root_context)
         self._queue = asyncio.Queue()
         if (
             self.event_loop_blocking_threshold
