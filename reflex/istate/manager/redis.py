@@ -15,6 +15,7 @@ from redis import ResponseError
 from redis.asyncio import Redis
 from reflex_base.config import get_config
 from reflex_base.environment import environment, oplock_hold_time
+from reflex_base.state.token import TOKEN_TYPE, BaseStateToken, StateToken
 from reflex_base.utils.exceptions import (
     EnvironmentVarValueError,
     InvalidLockWarningThresholdError,
@@ -29,8 +30,8 @@ from reflex.istate.manager import (
     _default_token_expiration,
     _dev_hot_reload_active,
     _drop_cached_var_values,
+    _save_after_failure,
 )
-from reflex.istate.manager.token import TOKEN_TYPE, BaseStateToken, StateToken
 from reflex.state import BaseState
 from reflex.utils.tasks import ensure_task
 
@@ -189,6 +190,45 @@ return redis.call('PTTL', KEYS[1])
 """
 
 
+@dataclasses.dataclass(eq=False, slots=True)
+class _CachedStateLock:
+    """A local oplock mutex that unregisters itself once its lease and users are gone.
+
+    Waiters count as users, since a release can wake a waiter before it takes
+    the lock. Entering counts the user before its first await, so a lock taken
+    from the registry stays registered.
+    """
+
+    manager: "StateManagerRedis"
+    lock_key: str
+    lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock)
+    users: int = 0
+
+    async def __aenter__(self) -> None:
+        """Wait for and take the lock."""
+        self.users += 1
+        try:
+            await self.lock.acquire()
+        except BaseException:
+            self._leave()
+            raise
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        """Release the lock.
+
+        Args:
+            exc_info: The exception raised in the block, if any.
+        """
+        self.lock.release()
+        self._leave()
+
+    def _leave(self) -> None:
+        """Drop one user, and unregister the lock once no user or lease is left."""
+        self.users -= 1
+        if self.users == 0 and self.lock_key not in self.manager._local_leases:
+            del self.manager._cached_states_locks[self.lock_key]
+
+
 @dataclasses.dataclass
 class StateManagerRedis(StateManager):
     """A state manager that stores states in redis."""
@@ -229,7 +269,7 @@ class StateManagerRedis(StateManager):
     # Whether keyspace notifications have been enabled.
     _redis_notify_keyspace_events_enabled: bool = dataclasses.field(default=False)
 
-    # The mutex ensures the dict of mutexes is updated exclusively
+    # Protects updates to the Redis lock waiter registry.
     _state_manager_lock: asyncio.Lock = dataclasses.field(
         default_factory=asyncio.Lock, init=False
     )
@@ -241,7 +281,8 @@ class StateManagerRedis(StateManager):
 
     # Cached states
     _cached_states: dict[str, Any] = dataclasses.field(default_factory=dict, init=False)
-    _cached_states_locks: dict[str, asyncio.Lock] = dataclasses.field(
+    # A registered lease keeps the lock of its token registered.
+    _cached_states_locks: dict[str, _CachedStateLock] = dataclasses.field(
         default_factory=dict, init=False
     )
 
@@ -474,6 +515,16 @@ class StateManagerRedis(StateManager):
             redis_states,
             strict=True,
         ):
+            parent_name, _dot, name = state_cls.get_full_name().rpartition(".")
+            if (parent := flat_state_tree.get(parent_name)) is not None and (
+                attached := parent.substates.get(name)
+            ) is not None:
+                # Another task attached the state while this one was reading:
+                # a background task may fetch a state of a tree it shares
+                # without the lock. The attached one may hold writes that are
+                # not saved yet, so it stays.
+                flat_state_tree[state_cls.get_full_name()] = attached
+                continue
             state = None
 
             if redis_state is not None:
@@ -642,14 +693,9 @@ class StateManagerRedis(StateManager):
             yield state
         except (Exception, asyncio.CancelledError):
             # A handler may already have yielded these writes to the client.
-            save = asyncio.create_task(
+            await _save_after_failure(
                 self.set_state(token, state, lock_id=lock_id, **context)
             )
-            # Keep the lock until the save finishes, even during shutdown.
-            while not save.done():
-                with contextlib.suppress(asyncio.CancelledError):
-                    await asyncio.shield(save)
-            save.result()
             raise
         await self.set_state(token, state, lock_id=lock_id, **context)
 
@@ -792,11 +838,8 @@ class StateManagerRedis(StateManager):
         """
         lock_key = token.lock_key
         # Opportunistically reuse existing lock.
-        if (
-            lock_key in self._local_leases
-            and (state_lock := self._cached_states_locks.get(lock_key)) is not None
-        ):
-            async with state_lock:
+        if lock_key in self._local_leases:
+            async with self._cached_states_locks[lock_key]:
                 if await self._get_local_lease(lock_key) is not None:
                     if (cached_state := self._cached_states.get(lock_key)) is not None:
                         if isinstance(token, BaseStateToken):
@@ -884,12 +927,11 @@ class StateManagerRedis(StateManager):
             # Until it is, update without a lease rather than wait for it.
             return None
 
-        # Now we might need to create a new lock.
+        # No await between creating the lock and entering it, which registers its user.
         if (state_lock := self._cached_states_locks.get(lock_key)) is None:
-            async with self._state_manager_lock:
-                if (state_lock := self._cached_states_locks.get(lock_key)) is None:
-                    state_lock = self._cached_states_locks[lock_key] = asyncio.Lock()
-
+            state_lock = self._cached_states_locks[lock_key] = _CachedStateLock(
+                self, lock_key
+            )
         async with state_lock:
             # Create the task now if one didn't sneak past us.
             if (
@@ -1491,16 +1533,13 @@ class _Lease:
         """
         manager = self.manager
         lock_key = self.token.lock_key
-        if (state_lock := manager._cached_states_locks.get(lock_key)) is None:
-            # If we lost the lock, we can't write the state, something went wrong.
-            logger.warning(f"State lock for {lock_key} missing while finalizing lease.")
-            return
         # Whoever holds or waits for the cached state goes before the flush, and
         # the write takes its time as well, so keep the lock alive meanwhile: it
         # could expire under them, and the flush would then drop their changes.
         keep_alive = asyncio.create_task(self.keep_lock_alive())
         try:
-            async with state_lock:
+            # Only this write-back unregisters the lease, so its lock is registered.
+            async with manager._cached_states_locks[lock_key]:
                 # Write the state to redis while no one else can modify the
                 # cached copy. A lease cancelled before it started can flush
                 # after the next lease took over, whose copy is not its to write.
@@ -1523,7 +1562,6 @@ class _Lease:
                         current_lease := manager._local_leases.get(lock_key)
                     ) is self.task:
                         manager._local_leases.pop(lock_key, None)
-                        # TODO: clean up the cached states locks periodically
                     elif manager._debug_enabled:
                         logger.debug(
                             f"{SMR} [{time.monotonic() - start:.3f}] {lock_key} lease breaker {self.lock_id.decode()} cleanup of task={self.task!r} found different task in _local_leases {current_lease=}."

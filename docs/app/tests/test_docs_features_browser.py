@@ -181,7 +181,7 @@ def test_enterprise_sidebar_links_match_group_color(page: Page, width: int):
         ("/ai/overview/best-practices/", "docs/ai_builder/overview/best_practices.md"),
         ("/enterprise/components/", "docs/enterprise/components.md"),
         ("/changelog/", "CHANGELOG.md"),
-        ("/overview/", "docs/app/reflex_docs/pages/docs/cloud.py"),
+        ("/hosting/overview/", "docs/app/reflex_docs/pages/docs/cloud.py"),
     ],
 )
 def test_edit_page_navigates_to_source(page: Page, path: str, source: str):
@@ -386,7 +386,8 @@ def test_single_page_sidebar_link_has_selected_background(page: Page, width: int
 
 def test_sidebar_click_preserves_scroll_position(page: Page):
     """Selecting a visible page must not recenter the scrollable sidebar."""
-    page.set_viewport_size({"width": 1440, "height": 700})
+    # Tall enough that Webhooks is visible with the sidebar scrolled to the top.
+    page.set_viewport_size({"width": 1440, "height": 1000})
     page.goto(f"{PREVIEW_URL}/docs/ai/files/", wait_until="networkidle")
     sidebar = page.locator("#sidebar-container")
     target = sidebar.get_by_role("link", name="Webhooks", exact=True)
@@ -479,3 +480,24 @@ def test_prop_type_chips_stay_inside_their_column(page: Page, width: int):
             .map(chip => chip.textContent);
     }""")
     assert overflow == []
+
+
+@pytest.mark.parametrize("focus", ["summary", "link"])
+def test_escape_closes_mobile_menu(page: Page, focus: str):
+    """Escape closes the open mobile menu from its toggle or a link inside it.
+
+    Focus returns to the toggle, since a focused link would otherwise be hidden.
+    """
+    page.set_viewport_size({"width": 390, "height": 900})
+    page.goto(f"{PREVIEW_URL}/docs/")
+    menu = page.locator("details.docs-navbar-menu")
+    toggle = menu.locator("summary")
+    toggle.click()
+    expect(menu).to_have_attribute("open", "")
+    if focus == "link":
+        menu.get_by_role("link", name="Framework").focus()
+    else:
+        toggle.focus()
+    page.keyboard.press("Escape")
+    expect(menu).not_to_have_attribute("open", "")
+    expect(toggle).to_be_focused()

@@ -102,6 +102,63 @@ async with run_workflows(
 
 If the database suspends itself when idle, don't do this. See the next section.
 
+## Run on your own database driver
+
+The engine runs on a SQLAlchemy session factory by default. An application whose connections SQLAlchemy can't drive, or that wants the engine on the pool it already has, passes a `Database` instead. A `Database` is any object with a `transaction()` method that yields a connection with one method, `execute(sql, params)`:
+
+```python
+import contextlib
+
+import psycopg_pool
+
+from reflex_workflow import run_workflows
+
+
+class PoolDatabase:
+    def __init__(self, pool: psycopg_pool.AsyncConnectionPool):
+        self.pool = pool
+
+    @contextlib.asynccontextmanager
+    async def transaction(self):
+        async with self.pool.connection() as conn, conn.transaction():
+            yield PoolConnection(conn)
+
+
+class PoolConnection:
+    def __init__(self, conn):
+        self.conn = conn
+
+    async def execute(self, sql, params):
+        cursor = await self.conn.execute(sql, params)
+        return await cursor.fetchall() if cursor.description else []
+
+
+async with run_workflows(PoolDatabase(pool)):
+    yield
+```
+
+The engine still builds every statement with SQLAlchemy against your mapped tables, then compiles it for the connection:
+
+- `sql` is PostgreSQL text with psycopg's `%(name)s` placeholders. A bind the server cannot type from where it stands carries a cast, so a driver that sends strings untyped still lets the server type them.
+- `params` holds Python values the way psycopg adapts them. JSON, JSONB, and hstore values arrive as their text. Range columns are the exception: they arrive as psycopg's `Range`, so a model with one needs psycopg installed.
+- `execute` returns every row as a sequence of column values, in the order the statement names them, or nothing when the statement returns no rows. Return values the way psycopg does: decoded JSON, `uuid.UUID`, and `datetime`. Hstore may come back as its text or as a `dict`.
+- `transaction()` commits when the block ends and rolls back if it raises. Errors pass through unchanged. A unique violation is recognized by the error's `sqlstate` attribute of `"23505"`, which is how `start(first, key=...)` tells a duplicate run apart from a clash.
+
+Workers hear about new work through `LISTEN` only if the `Database` also has a `listen(channel)` method: an async context manager that is listening once entered and yields each notification's payload. Without one, workers poll, waiting up to `max_idle_interval` for work another process writes.
+
+To start a run in the same transaction as your own writes, build its statement with `insertion` and run it on the connection you hold, then announce it so listening workers pick it up at commit; workers without `listen(channel)` find it on their next poll:
+
+```python
+from reflex_workflow import announce, as_call, execute, insertion
+
+async with database.transaction() as conn:
+    ...  # your own statements on conn
+    if (await execute(conn, insertion(order, as_call(Order.fulfill)))).first():
+        await announce(conn, Order.__tablename__)
+```
+
+`execute` and `announce` take a SQLAlchemy `AsyncSession` or `AsyncConnection` too.
+
 ## Databases that suspend when idle
 
 Serverless Postgres services such as Neon suspend the database when nothing is connected, and charge for the time it is running. A held `LISTEN` connection counts as activity, so a listening worker keeps the database running for nothing.
