@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 
 import pytest
 from PIL import Image
-from playwright.sync_api import Page, Playwright, expect
+from playwright.sync_api import Dialog, Page, Playwright, expect
 from reflex_feedback import FeedbackMetadata
 
 import reflex as rx
@@ -22,6 +22,32 @@ CAPTURE_ARGS = [
     "--use-fake-ui-for-media-stream",
     "--use-fake-device-for-media-stream",
 ]
+
+# How many chunks of video the browser has kept.
+SAVED_CHUNKS = """() => new Promise((resolve) => {
+    const request = indexedDB.open("reflex-feedback");
+    request.onsuccess = () => {
+        const count = request.result
+            .transaction("chunks")
+            .objectStore("chunks")
+            .count();
+        count.onsuccess = () => resolve(count.result);
+    };
+})"""
+
+
+def _wait_for_saved_chunks(page: Page, count: int):
+    """Wait for the browser to have kept some chunks of video.
+
+    Args:
+        page: The recording page.
+        count: The chunks to wait for.
+    """
+    for _ in range(50):
+        if page.evaluate(SAVED_CHUNKS) >= count:
+            return
+        page.wait_for_timeout(100)
+    pytest.fail(f"The browser kept fewer than {count} chunks of video.")
 
 
 def FeedbackApp():
@@ -220,6 +246,33 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
     expect(page.locator(".rxfb-comment").first).to_be_hidden()
     expect(page.locator(".rxfb-comment").nth(1)).to_be_hidden()
 
+    # Reloading ends the tab's capture, so the browser asks first. The reloaded
+    # page keeps the recording and its comments, and continuing it records a
+    # second video.
+    dialogs: list[str] = []
+
+    def accept(dialog: Dialog):
+        dialogs.append(dialog.type)
+        dialog.accept()
+
+    page.on("dialog", accept)
+    # The browser keeps the video a second at a time: wait for the first.
+    _wait_for_saved_chunks(page, 1)
+    page.reload()
+
+    assert dialogs == ["beforeunload"]
+    expect(toolbar).to_contain_text("Reloading the page paused the recording.")
+    expect(launcher).to_be_hidden()
+    expect(page.locator(".rxfb-comment")).to_have_count(2)
+    expect(
+        page.get_by_role("textbox", name="Comment 2", include_hidden=True)
+    ).to_have_value("Empty space")
+    page.get_by_role("button", name="Continue recording").click()
+    expect(page.get_by_role("button", name="Add comment")).to_be_visible()
+    # A video is sent once it has recorded a chunk.
+    saved = page.evaluate(SAVED_CHUNKS)
+    _wait_for_saved_chunks(page, saved + 1)
+
     page.get_by_role("button", name="Stop").click()
     expect(page.get_by_text("Thanks! Your feedback was sent.")).to_be_visible(
         timeout=20_000
@@ -233,17 +286,26 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
     metadata_type, metadata, artifacts, token, name, read_only = received[0]
     assert metadata_type is FeedbackMetadata
     assert (token, name, read_only) == (client_token.inner_text(), "Ada", True)
+    assert [name for name, _, _ in artifacts] == [
+        "video-1.webm",
+        "video-2.webm",
+        "comment-1.webp",
+        "comment-2.webp",
+    ]
     (
         (video_name, video, video_type),
+        (resumed_name, resumed, resumed_type),
         (frame_name, frame, frame_type),
         (second_name, second_frame, second_type),
     ) = artifacts
-    # A WebM (EBML) video, and WebP images.
-    assert (video_name, video_type, video[:4]) == (
-        "video.webm",
-        "video/webm",
-        b"\x1a\x45\xdf\xa3",
-    )
+    # WebM (EBML) videos, before and after the reload, and WebP images.
+    assert [
+        (video_name, video_type, video[:4]),
+        (resumed_name, resumed_type, resumed[:4]),
+    ] == [
+        ("video-1.webm", "video/webm", b"\x1a\x45\xdf\xa3"),
+        ("video-2.webm", "video/webm", b"\x1a\x45\xdf\xa3"),
+    ]
     assert (frame_name, frame_type, frame[:4], frame[8:12]) == (
         "comment-1.webp",
         "image/webp",
@@ -275,8 +337,13 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
     comment, second = metadata["comments"]
     frame_record, second_record = comment["frame"], second["frame"]
     navigated_ms = metadata["navigations"][1]["time_ms"]
+    # The reloaded page's URL, as the server answers it, is noted when
+    # recording continues.
+    reloaded_ms = metadata["navigations"][2]["time_ms"]
+    first_video, second_video = metadata["recordings"]
     # The second note is left by following the link, so its frame is taken as
-    # the page changes, at the time it was left.
+    # the page changes, at the time it was left. The first video ends at the
+    # reload, within a second (a chunk) of it, and the second starts after it.
     assert (
         0
         < comment["time_ms"]
@@ -284,7 +351,12 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
         < second["time_ms"]
         <= second_record["time_ms"]
         <= navigated_ms
-        < metadata["duration_ms"]
+        < first_video["duration_ms"]
+        < second_video["time_ms"]
+        <= reloaded_ms
+    )
+    assert (
+        metadata["duration_ms"] == second_video["time_ms"] + second_video["duration_ms"]
     )
     assert metadata == {
         "id": metadata["id"],
@@ -298,16 +370,30 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
             "viewport": {"width": 1200, "height": 800},
             "device_pixel_ratio": 1,
         },
-        "recording": {
-            "filename": "video.webm",
-            "mime_type": "video/webm;codecs=vp8,opus",
-            "size": len(video),
-            "microphone": True,
-            "tab_audio": True,
-        },
+        "recordings": [
+            {
+                "filename": "video-1.webm",
+                "time_ms": 0,
+                "duration_ms": first_video["duration_ms"],
+                "mime_type": "video/webm;codecs=vp8,opus",
+                "size": len(video),
+                "microphone": True,
+                "tab_audio": True,
+            },
+            {
+                "filename": "video-2.webm",
+                "time_ms": second_video["time_ms"],
+                "duration_ms": second_video["duration_ms"],
+                "mime_type": "video/webm;codecs=vp8,opus",
+                "size": len(resumed),
+                "microphone": True,
+                "tab_audio": True,
+            },
+        ],
         "navigations": [
             {"time_ms": 0, "url": f"{base}/"},
             {"time_ms": navigated_ms, "url": f"{base}/other"},
+            {"time_ms": reloaded_ms, "url": f"{base}/other/"},
         ],
         "comments": [
             {

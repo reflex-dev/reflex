@@ -3,7 +3,8 @@
 Every page gets a "Feedback" button. It records the current tab, with the
 user's microphone when they allow it, while a toolbar lets them draw boxes over
 the page and write a note for each. When they stop, the browser POSTs one
-multipart form to the app's backend: ``metadata`` (JSON), ``video``, and
+multipart form to the app's backend: ``metadata`` (JSON), ``video-<n>`` for
+each video (one per capture of the tab, as a reload ends a capture), and
 ``frame-<comment id>`` for each comment's frame. The request carries the
 session cookie and the tab's ``Reflex-Client-Token``, so only a session that
 owns the tab can send it, and the backend dispatches the submission to the
@@ -52,11 +53,11 @@ FEEDBACK_ENDPOINT = "/_reflex/feedback"
 # The environment variable naming the handler when the plugin is given none.
 HANDLER_ENV_VAR = "REFLEX_FEEDBACK_HANDLER"
 MAX_METADATA_SIZE = 1 << 20
-# The form fields: the metadata, the video, and each comment's frame.
+# The form fields: the metadata, each video, and each comment's frame.
 METADATA_FIELD = "metadata"
-VIDEO_FIELD = "video"
+VIDEO_FIELD_PREFIX = "video-"
 FRAME_FIELD_PREFIX = "frame-"
-# The most files a submission may hold: the video and a frame for each comment.
+# The most files a submission may hold: the videos and a frame for each comment.
 _MAX_FILES = 1000
 # Wraps every page, just inside the app's providers.
 _WRAP_KEY = (1, "FeedbackLauncher")
@@ -331,7 +332,10 @@ def _endpoint(
             # metadata.
             expected: dict[
                 str, tuple[dict[str, str], FeedbackRecording | FeedbackFrame]
-            ] = {VIDEO_FIELD: (VIDEO_TYPES, metadata.recording)}
+            ] = {
+                f"{VIDEO_FIELD_PREFIX}{number}": (VIDEO_TYPES, recording)
+                for number, recording in enumerate(metadata.recordings, 1)
+            }
             for comment in metadata.comments:
                 if comment.frame is not None:
                     expected[f"{FRAME_FIELD_PREFIX}{comment.id}"] = (

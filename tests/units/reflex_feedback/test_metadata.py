@@ -77,16 +77,18 @@ def test_built_from_browser_json():
     )
     assert first.frame is not None
     assert (first.frame.time_ms, first.frame.size, second.frame) == (2000, 4, None)
-    assert (metadata.recording.mime_type, metadata.recording.tab_audio) == (
+    first_video, second_video = metadata.recordings
+    assert (first_video.time_ms, first_video.mime_type, second_video.time_ms) == (
+        0,
         "video/webm;codecs=vp8,opus",
-        False,
+        45000,
     )
     assert (
         metadata.id,
         metadata.received_at,
-        metadata.recording.filename,
+        second_video.filename,
         first.frame.filename,
-    ) == (SUBMISSION_ID, RECEIVED_AT, "video.webm", "comment-1.webp")
+    ) == (SUBMISSION_ID, RECEIVED_AT, "video-2.webm", "comment-1.webp")
     assert metadata == FeedbackMetadata(**_metadata())
 
 
@@ -109,14 +111,33 @@ def test_built_from_browser_json():
             "Invalid isoformat string: 'yesterday'",
         ),
         (
-            _metadata(recording={**METADATA["recording"], "filename": "../video.webm"}),
+            _metadata(
+                recordings=[
+                    {**METADATA["recordings"][0], "filename": "../video-1.webm"}
+                ]
+            ),
             ValueError,
-            "FeedbackRecording.filename must be video with one of ['mp4', 'webm'], not '../video.webm'.",
+            "FeedbackMetadata.recordings[0].filename must be video-1 with one of ['mp4', 'webm'], not '../video-1.webm'.",
         ),
         (
-            _metadata(recording={**METADATA["recording"], "filename": "video.gif"}),
+            _metadata(
+                recordings=[
+                    METADATA["recordings"][0],
+                    {**METADATA["recordings"][1], "filename": "video-2.gif"},
+                ]
+            ),
             ValueError,
-            "FeedbackRecording.filename must be video with one of ['mp4', 'webm'], not 'video.gif'.",
+            "FeedbackMetadata.recordings[1].filename must be video-2 with one of ['mp4', 'webm'], not 'video-2.gif'.",
+        ),
+        (
+            _metadata(recordings=[METADATA["recordings"][1]]),
+            ValueError,
+            "FeedbackMetadata.recordings[0].filename must be video-1 with one of ['mp4', 'webm'], not 'video-2.webm'.",
+        ),
+        (
+            _metadata(recordings=[]),
+            ValueError,
+            "FeedbackMetadata.recordings must not be empty.",
         ),
         (
             _metadata(comments=[_comment(id=2)]),
@@ -139,9 +160,9 @@ def test_built_from_browser_json():
             "FeedbackMetadata.duration_ms must be int, not 1.5.",
         ),
         (
-            _metadata(recording=None),
+            _metadata(recordings=None),
             TypeError,
-            "FeedbackMetadata.recording must be FeedbackRecording, not None.",
+            "FeedbackMetadata.recordings must be tuple, not None.",
         ),
         (
             _metadata(comments={}),

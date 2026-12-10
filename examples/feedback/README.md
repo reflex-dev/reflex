@@ -9,6 +9,11 @@ comment**, which draws a box over part of the page with a note attached, and
 (10 minutes by default), when the recording stops and is sent on its own. The
 recording keeps going as the user moves between pages.
 
+Reloading the page ends the browser's recording of the tab, so the browser asks
+before the page reloads. If the user reloads anyway, the recording is kept: the
+reloaded page offers to continue it, which records another video for the same
+submission, or to send it as it is.
+
 The toolbar's microphone button shows whether the user can be heard. When the
 microphone is blocked or unavailable, the button reads **Muted**, explains why
 on hover, and asks for the microphone again when clicked. Once the microphone
@@ -18,7 +23,7 @@ at all, the toolbar says why.
 
 When the user finishes adding or editing a comment, the plugin captures a frame
 of the recording that shows the box and the note. The frame is sent with the
-video, so a timeline of the comments can be built without extracting frames
+videos, so a timeline of the comments can be built without extracting frames
 from the video.
 
 ```bash
@@ -52,7 +57,7 @@ config = rx.Config(
 ```
 
 `ReviewState.receive_feedback` in `feedback/feedback.py` saves the metadata,
-the video and the frames in a folder under the upload directory
+the videos and the frames in a folder under the upload directory
 (`feedback/store.py`). It runs in the state of the tab that sent the feedback,
 so it then adds the submission to that tab's list, which updates right away.
 

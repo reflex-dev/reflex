@@ -6,11 +6,20 @@
  * The plugin wraps the app in `FeedbackLauncher`, the button that starts a
  * recording, and puts its settings in `env.json` as `FEEDBACK`. The recording UI
  * is plain DOM appended to the body, so navigating between pages keeps it.
+ *
+ * Reloading the page ends the tab's capture. The recording is kept in the
+ * browser as it is made, so the reloaded page offers to continue it, as another
+ * video of the same submission, or to send it.
  */
 
 import env from "$/env.json";
 import { getBackendURL, getToken, waitForSession } from "$/utils/state";
-import { createElement, Fragment, useSyncExternalStore } from "react";
+import {
+  createElement,
+  Fragment,
+  useEffect,
+  useSyncExternalStore,
+} from "react";
 
 /**
  * @typedef {object} Frame
@@ -37,27 +46,44 @@ import { createElement, Fragment, useSyncExternalStore } from "react";
  */
 
 /**
- * @typedef {ReturnType<typeof buildUi>} Ui
+ * A video of the tab. A recording has one for each time the tab was captured:
+ * reloading the page ends a capture, and continuing the recording starts the
+ * next.
+ * @typedef {object} Part
+ * @property {number} timeMs When it started, from the start of the recording.
+ * @property {number} durationMs
+ * @property {string} mimeType
+ * @property {boolean} microphone Whether the user's microphone was recorded.
+ * @property {boolean} tabAudio Whether the tab's sound was recorded.
+ * @property {Blob[]} chunks
  */
 
 /**
- * A recording in progress.
- * @typedef {object} Session
+ * The tab being captured, and what records it.
+ * @typedef {object} Capture
  * @property {MediaStream} display The captured tab.
  * @property {MediaStream | null} mic
- * @property {boolean} micUsed Whether the microphone was ever recorded.
  * @property {string} micProblem Why the microphone is off, when it is.
  * @property {Promise<void> | null} micRequest The request for the microphone,
  *   while the browser asks for it.
  * @property {AudioContext} audioContext
  * @property {MediaStreamAudioDestinationNode} mix Every audio source, mixed into
  *   the recording's one audio track.
- * @property {boolean} tabAudio Whether the tab's sound is recorded.
  * @property {MediaRecorder} recorder
- * @property {Blob[]} chunks
  * @property {HTMLVideoElement} preview Plays the capture, for frames to be drawn from.
+ * @property {Part} part The video it records.
  * @property {number} startedAt
- * @property {number} limitMs
+ */
+
+/**
+ * The comments and videos the user is making, kept in the browser across
+ * reloads; and its toolbar.
+ * @typedef {object} Session
+ * @property {string} id Names the recording where it is kept.
+ * @property {Capture | null} capture The tab's capture, while recording.
+ * @property {Part[]} parts
+ * @property {number} startedAt
+ * @property {number} limitMs The longest the videos may run together.
  * @property {number} limitTimer
  * @property {Comment[]} comments
  * @property {number} nextId
@@ -65,10 +91,41 @@ import { createElement, Fragment, useSyncExternalStore } from "react";
  * @property {string} title The title of the page the recording started on.
  * @property {{width: number, height: number}} viewport
  * @property {boolean} stopping
+ * @property {boolean} sent Whether the backend received the recording.
  * @property {() => void} unwatch Stops following the page.
  * @property {number} shownSeconds The seconds the clock shows.
  * @property {(() => void) | null} cancelDrawing Leaves drawing mode, while in it.
  * @property {Ui} ui
+ */
+
+/**
+ * What is kept of a session: everything but its blobs, which are kept apart.
+ * @typedef {object} SavedState
+ * @property {number} startedAt
+ * @property {string} title
+ * @property {{width: number, height: number}} viewport
+ * @property {{time_ms: number, url: string}[]} navigations
+ * @property {number} nextId
+ * @property {boolean} stopped Whether the user had stopped the recording.
+ * @property {Omit<Part, "chunks">[]} parts
+ * @property {SavedComment[]} comments
+ */
+
+/**
+ * @typedef {object} SavedComment
+ * @property {number} id
+ * @property {string} url
+ * @property {string} selector
+ * @property {{x: number, y: number}} offset
+ * @property {{width: number, height: number}} size
+ * @property {Record<string, unknown>} record
+ * @property {string} text
+ * @property {string | null} capturedText
+ * @property {(Record<string, unknown> & {filename: string}) | null} frame
+ */
+
+/**
+ * @typedef {ReturnType<typeof buildUi>} Ui
  */
 
 // VP8 before VP9: encoding VP9 takes about half again the CPU, which the page
@@ -180,9 +237,24 @@ const STYLES = `
 .rxfb-remove { border: 0; background: none; color: #64748b; cursor: pointer; font-size: 16px; line-height: 1; padding: 2px; }
 `;
 
+// The tab's sessionStorage names the recording it is making, which IndexedDB
+// holds: both outlive a reload, and the name is the tab's own.
+const STORAGE_KEY = "reflex-feedback";
+const DB_NAME = "reflex-feedback";
+const DB_STORES = ["recordings", "chunks", "frames"];
+// A recording left behind, as by closing its tab, is deleted after a day.
+const STALE_MS = 24 * 60 * 60 * 1000;
+// Too little left of the time limit to continue the recording.
+const MIN_CONTINUE_MS = 1000;
+
 /** @type {Session | null} */
 let session = null;
 let starting = false;
+// Set while a recording the tab kept across a reload is read back, so the
+// launcher does not flash before the toolbar returns.
+let restoring = savedId() !== null;
+// Whether a launcher has begun bringing back the kept recording: once per page.
+let restoreStarted = false;
 // Cleared once asking for the tab with its sound fails, so later recordings on
 // the page ask for video only.
 let withTabAudio = true;
@@ -214,18 +286,24 @@ function supported() {
 
 /** @returns {boolean} Whether the launcher is shown: not while recording. */
 function launcherShown() {
-  return !session && !starting && supported();
+  return !session && !starting && !restoring && supported();
 }
 
 /**
  * The app, and a button that starts recording feedback on it.
  *
  * The button is not rendered on the server or in browsers that cannot record
- * a tab, and hides while a recording is in progress.
+ * a tab, and hides while a recording is in progress. Once mounted, it brings
+ * back a recording the tab was making before the page reloaded.
  * @param {{children?: import("react").ReactNode}} props
  */
 export function FeedbackLauncher({ children }) {
   const shown = useSyncExternalStore(subscribe, launcherShown, () => false);
+  useEffect(() => {
+    if (restoreStarted) return;
+    restoreStarted = true;
+    void restoreFeedback();
+  }, []);
   return createElement(
     Fragment,
     null,
@@ -258,11 +336,34 @@ export function FeedbackLauncher({ children }) {
  * @returns {Promise<void>}
  */
 export async function startFeedback() {
-  if (session || starting || !supported()) return;
+  if (session || starting || restoring || !supported()) return;
   starting = true;
   changed();
   try {
-    session = await createSession();
+    const display = await requestDisplay(startFeedback, showNotice);
+    if (!display) return;
+    // Here rather than on every page load, so the database is only opened
+    // for the users who record.
+    void deleteStale();
+    const s = createSession(crypto.randomUUID(), {
+      startedAt: Date.now(),
+      title: document.title,
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      navigations: [{ time_ms: 0, url: location.href }],
+      nextId: 1,
+      stopped: false,
+      parts: [],
+      comments: [],
+    });
+    session = s;
+    try {
+      startCapture(s, display);
+    } catch (err) {
+      console.error("Feedback recording could not start:", err);
+      for (const track of display.getTracks()) track.stop();
+      teardown(s);
+      showNotice(`Recording could not start: ${err}`);
+    }
   } finally {
     starting = false;
     changed();
@@ -270,7 +371,7 @@ export async function startFeedback() {
 }
 
 /**
- * Stop the recording in progress and submit it.
+ * Stop the recording in progress, or the one the page kept, and submit it.
  * @returns {Promise<void>}
  */
 export async function stopFeedback() {
@@ -282,23 +383,123 @@ export async function stopFeedback() {
   for (const comment of s.comments) {
     comment.input.readOnly = true;
     // A note still being edited has not had its frame taken.
-    if (comment.input.value !== comment.capturedText) captureFrame(s, comment);
+    if (s.capture && comment.input.value !== comment.capturedText)
+      captureFrame(s, comment);
   }
   setStatus(s, "Finishing…", []);
   await Promise.all(s.comments.map((comment) => comment.capturing));
-  const blob = await finishRecording(s);
-  await submit(s, blob, describe(s, blob));
+  await finishCapture(s);
+  save(s);
+  await submit(s);
 }
 
 /**
- * Acquire the media streams and start recording.
- * @returns {Promise<Session | null>} The recording, or null when it did not start.
+ * Bring back the recording the tab was making before the page reloaded, with
+ * its comments, and offer to continue or send it.
+ * @returns {Promise<void>}
  */
-async function createSession() {
-  const config = env.FEEDBACK;
-  let display;
+async function restoreFeedback() {
+  const id = savedId();
+  if (!id) return;
   try {
-    display = await navigator.mediaDevices.getDisplayMedia(
+    const saved = await load(id);
+    if (!saved || session) {
+      if (!saved) forgetId();
+      return;
+    }
+    const s = createSession(id, saved.state, saved.chunks, saved.frames);
+    session = s;
+    offerToResume(s, saved.state.stopped ? "stopped" : "reloaded");
+  } finally {
+    restoring = false;
+    changed();
+  }
+}
+
+/**
+ * Record the tab again, as the next video of a recording the page kept.
+ * @param {Session} s
+ * @returns {Promise<void>}
+ */
+async function continueFeedback(s) {
+  if (s.capture || s.stopping || starting) return;
+  starting = true;
+  setStatus(s, "Pick this tab to continue…", []);
+  let reported = false;
+  try {
+    const display = await requestDisplay(
+      () => continueFeedback(s),
+      (message, actions = []) => {
+        reported = true;
+        setStatus(s, message, [...actions, ...resumeButtons(s, "reloaded")]);
+      },
+    );
+    if (!display) {
+      if (!reported) offerToResume(s, "reloaded");
+      return;
+    }
+    try {
+      startCapture(s, display);
+    } catch (err) {
+      console.error("Feedback recording could not continue:", err);
+      for (const track of display.getTracks()) track.stop();
+      setStatus(s, `Recording could not continue: ${err}`, [
+        ...resumeButtons(s, "reloaded"),
+      ]);
+    }
+  } finally {
+    starting = false;
+  }
+}
+
+/**
+ * Show what the page kept of a recording, and what can be done with it.
+ * @param {Session} s
+ * @param {"reloaded" | "stopped"} why The recording was paused by a reload, or
+ *   had been stopped.
+ */
+function offerToResume(s, why) {
+  for (const comment of s.comments) comment.input.readOnly = true;
+  setStatus(
+    s,
+    why === "stopped"
+      ? "Your feedback was not sent before the page reloaded."
+      : "Reloading the page paused the recording.",
+    resumeButtons(s, why),
+  );
+}
+
+/**
+ * The buttons offered for a recording the page kept.
+ * @param {Session} s
+ * @param {"reloaded" | "stopped"} why
+ * @returns {HTMLButtonElement[]}
+ */
+function resumeButtons(s, why) {
+  const buttons = [];
+  if (why === "reloaded" && s.limitMs - recordedMs(s) >= MIN_CONTINUE_MS) {
+    buttons.push(
+      button("Continue recording", "", () => void continueFeedback(s)),
+    );
+  }
+  if (recordedParts(s).length) {
+    buttons.push(button("Send", "", () => void stopFeedback()));
+  }
+  buttons.push(button("Discard", "rxfb-danger", () => teardown(s)));
+  return buttons;
+}
+
+/**
+ * Ask the browser for the current tab.
+ * @param {() => void} retry Asks again, for the button offered when the tab's
+ *   sound could not be recorded.
+ * @param {(message: string, actions?: HTMLButtonElement[]) => void} report
+ *   Tells the user why recording did not start.
+ * @returns {Promise<MediaStream | null>} The tab, or null when it was not shared.
+ */
+async function requestDisplay(retry, report) {
+  try {
+    return await navigator.mediaDevices.getDisplayMedia(
       withTabAudio ? DISPLAY_OPTIONS : VIDEO_ONLY_OPTIONS,
     );
   } catch (err) {
@@ -312,12 +513,12 @@ async function createSession() {
       // again without sound takes another one.
       console.warn("Recording the tab with its sound failed:", err);
       withTabAudio = false;
-      showNotice(`Recording the tab with its sound failed (${name || err}).`, [
-        button("Record without sound", "", () => void startFeedback()),
+      report(`Recording the tab with its sound failed (${name || err}).`, [
+        button("Record without sound", "", () => void retry()),
       ]);
     } else {
       console.error("Feedback recording could not start:", err);
-      showNotice(
+      report(
         name === "NotFoundError"
           ? "Your browser found nothing it may record. On macOS, allow it under System Settings → Privacy & Security → Screen & System Audio Recording, then restart the browser."
           : `Recording could not start: ${err}`,
@@ -325,23 +526,87 @@ async function createSession() {
     }
     return null;
   }
-  try {
-    return startRecording(display, config);
-  } catch (err) {
-    console.error("Feedback recording could not start:", err);
-    for (const track of display.getTracks()) track.stop();
-    showNotice(`Recording could not start: ${err}`);
-    return null;
-  }
 }
 
 /**
- * Start recording a captured tab, with the toolbar to comment and stop.
- * @param {MediaStream} display The captured tab.
- * @param {typeof env.FEEDBACK} config
+ * Create a session with its toolbar, from a new or kept recording.
+ * @param {string} id
+ * @param {SavedState} state
+ * @param {Blob[][]} [chunks] Each kept video's chunks.
+ * @param {Map<number, Blob>} [frames] Each kept comment's frame.
  * @returns {Session}
  */
-function startRecording(display, config) {
+function createSession(id, state, chunks = [], frames = new Map()) {
+  /** @type {Session} */
+  const s = {
+    id,
+    capture: null,
+    parts: state.parts.map((part, i) => ({ ...part, chunks: chunks[i] ?? [] })),
+    startedAt: state.startedAt,
+    limitMs: env.FEEDBACK.max_duration * 1000,
+    limitTimer: 0,
+    comments: [],
+    nextId: state.nextId,
+    navigations: state.navigations,
+    title: state.title,
+    viewport: state.viewport,
+    stopping: false,
+    sent: false,
+    unwatch: () => {},
+    shownSeconds: -1,
+    cancelDrawing: null,
+    ui: buildUi(),
+  };
+  s.ui.add.addEventListener("click", () =>
+    s.cancelDrawing ? endDrawing(s) : beginDrawing(s),
+  );
+  s.ui.stop.addEventListener("click", () => void stopFeedback());
+  s.ui.mic.addEventListener("click", () => void toggleMic(s));
+  for (const saved of state.comments) {
+    const blob = frames.get(saved.id);
+    const comment = showComment(s, {
+      id: saved.id,
+      // Not in the page, so the comment finds its anchor by its selector.
+      anchor: element("div"),
+      url: saved.url,
+      selector: saved.selector,
+      offset: saved.offset,
+      size: saved.size,
+      record: saved.record,
+    });
+    comment.input.value = saved.text;
+    comment.capturedText = saved.capturedText;
+    comment.frame = blob && saved.frame ? { blob, record: saved.frame } : null;
+  }
+  try {
+    sessionStorage.setItem(STORAGE_KEY, id);
+  } catch (err) {
+    console.warn("The feedback recording will not outlive a reload:", err);
+  }
+  window.addEventListener("beforeunload", warnBeforeUnload);
+  s.unwatch = watch(s);
+  return s;
+}
+
+/**
+ * Ask before leaving the page while the tab is being recorded: the capture
+ * ends with the page.
+ * @param {BeforeUnloadEvent} event
+ */
+function warnBeforeUnload(event) {
+  if (!session?.capture || session.stopping) return;
+  event.preventDefault();
+  // Older browsers ask only when this is set.
+  event.returnValue = "";
+}
+
+/**
+ * Start recording a captured tab, as the session's next video.
+ * @param {Session} s
+ * @param {MediaStream} display The captured tab.
+ */
+function startCapture(s, display) {
+  const config = env.FEEDBACK;
   // Every audio source goes through one mix, so the recording has a single
   // audio track from the start and the microphone can join or mute later.
   const audioContext = new AudioContext();
@@ -360,50 +625,50 @@ function startRecording(display, config) {
     stream,
     mimeType ? { mimeType } : undefined,
   );
-  /** @type {Blob[]} */
-  const chunks = [];
-  recorder.addEventListener("dataavailable", (event) => {
-    if (event.data.size) chunks.push(event.data);
-  });
   // Plays the captured tab off-screen, for comments' frames to be drawn from.
   const preview = document.createElement("video");
   preview.muted = true;
   preview.srcObject = new MediaStream(display.getVideoTracks());
   void preview.play();
-
-  /** @type {Session} */
-  const s = {
+  const startedAt = Date.now();
+  // The recording starts with its first video.
+  if (!s.parts.length) s.startedAt = startedAt;
+  /** @type {Part} */
+  const part = {
+    timeMs: startedAt - s.startedAt,
+    durationMs: 0,
+    mimeType: recorder.mimeType || mimeType || "video/webm",
+    microphone: false,
+    tabAudio: display.getAudioTracks().length > 0,
+    chunks: [],
+  };
+  /** @type {Capture} */
+  const c = {
     display,
     mic: null,
-    micUsed: false,
     micProblem: "",
     micRequest: null,
     audioContext,
     mix,
-    tabAudio: display.getAudioTracks().length > 0,
     recorder,
-    chunks,
     preview,
-    startedAt: Date.now(),
-    limitMs: config.max_duration * 1000,
-    limitTimer: 0,
-    comments: [],
-    nextId: 1,
-    navigations: [{ time_ms: 0, url: location.href }],
-    title: document.title,
-    viewport: { width: window.innerWidth, height: window.innerHeight },
-    stopping: false,
-    unwatch: () => {},
-    shownSeconds: -1,
-    cancelDrawing: null,
-    ui: buildUi(),
+    part,
+    startedAt,
   };
-  s.ui.add.addEventListener("click", () =>
-    s.cancelDrawing ? endDrawing(s) : beginDrawing(s),
-  );
-  s.ui.stop.addEventListener("click", () => void stopFeedback());
+  const index = s.parts.length;
+  // Each chunk is kept as it arrives, so a reload loses at most a second.
+  recorder.addEventListener("dataavailable", (event) => {
+    if (!event.data.size) return;
+    part.mimeType = event.data.type || part.mimeType;
+    part.chunks.push(event.data);
+    part.durationMs = Date.now() - c.startedAt;
+    saveChunk(s, index, part.chunks.length - 1, event.data);
+    save(s);
+  });
+  s.parts.push(part);
+  s.capture = c;
+  showControls(s);
   s.ui.mic.hidden = !config.microphone;
-  s.ui.mic.addEventListener("click", () => void toggleMic(s));
   renderMic(s);
   // Starting the mix may need the user's gesture, which started the recording.
   void audioContext.resume();
@@ -411,14 +676,17 @@ function startRecording(display, config) {
   // which joins the mix once allowed.
   if (config.microphone) void enableMic(s);
   // A timer rather than the frame loop, which pauses while the tab is hidden.
-  s.limitTimer = window.setTimeout(() => void stopFeedback(), s.limitMs);
+  s.limitTimer = window.setTimeout(
+    () => void stopFeedback(),
+    s.limitMs - recordedMs(s),
+  );
   // The browser's own "Stop sharing" button ends the track.
-  display
-    .getVideoTracks()[0]
-    .addEventListener("ended", () => void stopFeedback());
+  display.getVideoTracks()[0].addEventListener("ended", () => {
+    if (s.capture === c) void stopFeedback();
+  });
   recorder.start(1000);
-  s.unwatch = watch(s);
-  return s;
+  noteNavigation(s);
+  save(s);
 }
 
 /**
@@ -427,36 +695,39 @@ function startRecording(display, config) {
  * @returns {Promise<void>}
  */
 function enableMic(s) {
-  s.micRequest ??= requestMic(s).finally(() => {
-    s.micRequest = null;
+  const c = s.capture;
+  if (!c) return Promise.resolve();
+  c.micRequest ??= requestMic(s, c).finally(() => {
+    c.micRequest = null;
   });
-  return s.micRequest;
+  return c.micRequest;
 }
 
 /**
- * Ask for the microphone and add it to the recording's audio.
+ * Ask for the microphone and add it to the capture's audio.
  * @param {Session} s
+ * @param {Capture} c
  */
-async function requestMic(s) {
+async function requestMic(s, c) {
   try {
     const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
-    if (s.stopping) {
+    if (s.capture !== c || s.stopping) {
       for (const track of mic.getTracks()) track.stop();
       return;
     }
-    s.audioContext.createMediaStreamSource(mic).connect(s.mix);
-    s.mic = mic;
-    s.micUsed = true;
-    s.micProblem = "";
+    c.audioContext.createMediaStreamSource(mic).connect(c.mix);
+    c.mic = mic;
+    c.part.microphone = true;
+    c.micProblem = "";
   } catch (err) {
     console.info("Recording without the microphone:", err);
-    s.micProblem =
+    c.micProblem =
       err instanceof DOMException && err.name === "NotAllowedError"
         ? "Microphone blocked. Allow it in the browser (and on macOS, System Settings → Privacy & Security → Microphone), then click to retry."
         : "No microphone available. Click to retry.";
   }
   // Starting the mix may need the user's gesture; most calls come from one.
-  void s.audioContext.resume();
+  void c.audioContext.resume();
   renderMic(s);
 }
 
@@ -465,7 +736,7 @@ async function requestMic(s) {
  * @param {Session} s
  */
 async function toggleMic(s) {
-  const track = s.mic?.getAudioTracks()[0];
+  const track = s.capture?.mic?.getAudioTracks()[0];
   if (!track) {
     await enableMic(s);
     return;
@@ -479,15 +750,16 @@ async function toggleMic(s) {
  * @param {Session} s
  */
 function renderMic(s) {
-  const heard = s.mic?.getAudioTracks()[0]?.enabled ?? false;
+  const c = s.capture;
+  const heard = c?.mic?.getAudioTracks()[0]?.enabled ?? false;
   const { mic } = s.ui;
   mic.classList.toggle("rxfb-muted", !heard);
   mic.innerHTML = heard ? MIC_ICON : `${MIC_OFF_ICON}<span>Muted</span>`;
   const label = heard
     ? "Mute microphone"
-    : s.mic
+    : c?.mic
       ? "Unmute microphone"
-      : s.micProblem || "Turn on the microphone";
+      : c?.micProblem || "Turn on the microphone";
   mic.title = label;
   mic.setAttribute("aria-label", label);
   mic.setAttribute("aria-pressed", String(!heard));
@@ -512,10 +784,9 @@ function buildUi() {
   const add = button("Add comment");
   add.setAttribute("aria-pressed", "false");
   const stop = button("Stop", "rxfb-danger");
+  const dot = element("span", "rxfb-dot");
   const clock = element("span");
   clock.title = "Time left";
-  status.append(element("span", "rxfb-dot"), clock);
-  actions.append(mic, add, stop);
   toolbar.append(status, actions);
   root.append(layer, surface, toolbar);
   document.body.append(root);
@@ -525,12 +796,27 @@ function buildUi() {
     surface,
     toolbar,
     status,
+    dot,
     clock,
     actions,
     mic,
     add,
     stop,
   };
+}
+
+/**
+ * Show the recording's clock and controls in the toolbar, and let the user
+ * edit their notes.
+ * @param {Session} s
+ */
+function showControls(s) {
+  const { ui } = s;
+  ui.status.replaceChildren(ui.dot, ui.clock);
+  ui.actions.replaceChildren(ui.mic, ui.add, ui.stop);
+  for (const comment of s.comments) comment.input.readOnly = false;
+  s.shownSeconds = -1;
+  updateClock(s);
 }
 
 /**
@@ -588,12 +874,12 @@ function watch(s) {
 }
 
 /**
- * Show the time left, unless the recording is stopping.
+ * Show the time left, while recording.
  * @param {Session} s
  */
 function updateClock(s) {
-  if (s.stopping) return;
-  const seconds = Math.ceil(Math.max(0, s.limitMs - elapsed(s)) / 1000);
+  if (!s.capture || s.stopping) return;
+  const seconds = Math.ceil(Math.max(0, s.limitMs - recordedMs(s)) / 1000);
   if (seconds === s.shownSeconds) return;
   s.shownSeconds = seconds;
   s.ui.clock.textContent = formatClock(seconds);
@@ -605,7 +891,7 @@ function updateClock(s) {
  * @param {Session} s
  */
 function noteNavigation(s) {
-  if (s.stopping) return;
+  if (!s.capture || s.stopping) return;
   const last = s.navigations[s.navigations.length - 1];
   if (last.url !== location.href) {
     s.navigations.push({ time_ms: elapsed(s), url: location.href });
@@ -743,28 +1029,9 @@ function addComment(s, rect) {
   const anchor = findAnchor(rect, s.ui.root);
   const anchorRect = anchor.getBoundingClientRect();
   const id = s.nextId++;
-  const el = element("div", "rxfb-comment");
-  el.style.width = `${rect.width}px`;
-  el.style.height = `${rect.height}px`;
-  const badge = element("span", "rxfb-badge");
-  badge.textContent = String(id);
-  const note = element("div", "rxfb-note");
-  const input = document.createElement("textarea");
-  input.placeholder = "What should we know about this?";
-  input.setAttribute("aria-label", `Comment ${id}`);
-  const remove = element("button", "rxfb-remove");
-  remove.type = "button";
-  remove.textContent = "×";
-  remove.title = "Remove comment";
-  remove.setAttribute("aria-label", `Remove comment ${id}`);
-  note.append(input, remove);
-  el.append(badge, note);
-  s.ui.layer.append(el);
-
   const url = location.href;
   const selector = cssPath(anchor);
-  /** @type {Comment} */
-  const comment = {
+  const comment = showComment(s, {
     id,
     anchor,
     url,
@@ -788,6 +1055,39 @@ function addComment(s, rect) {
         y: Math.round(rect.top - anchorRect.top),
       },
     },
+  });
+  comment.input.focus();
+  save(s);
+}
+
+/**
+ * Show a comment's box and note over the page.
+ * @param {Session} s
+ * @param {Pick<Comment, "id" | "anchor" | "url" | "selector" | "offset" | "size" | "record">} fields
+ * @returns {Comment}
+ */
+function showComment(s, fields) {
+  const { id, size } = fields;
+  const el = element("div", "rxfb-comment");
+  el.style.width = `${size.width}px`;
+  el.style.height = `${size.height}px`;
+  const badge = element("span", "rxfb-badge");
+  badge.textContent = String(id);
+  const note = element("div", "rxfb-note");
+  const input = document.createElement("textarea");
+  input.placeholder = "What should we know about this?";
+  input.setAttribute("aria-label", `Comment ${id}`);
+  const remove = element("button", "rxfb-remove");
+  remove.type = "button";
+  remove.textContent = "×";
+  remove.title = "Remove comment";
+  remove.setAttribute("aria-label", `Remove comment ${id}`);
+  note.append(input, remove);
+  el.append(badge, note);
+  s.ui.layer.append(el);
+  /** @type {Comment} */
+  const comment = {
+    ...fields,
     el,
     input,
     placed: "",
@@ -798,17 +1098,18 @@ function addComment(s, rect) {
   };
   // Leaving the note is when the user is done adding or editing it.
   input.addEventListener("blur", () => {
-    if (!s.stopping && input.value !== comment.capturedText)
+    if (s.capture && !s.stopping && input.value !== comment.capturedText)
       captureFrame(s, comment);
   });
   remove.addEventListener("click", () => {
-    if (s.stopping) return;
+    if (!s.capture || s.stopping) return;
     s.comments.splice(s.comments.indexOf(comment), 1);
     el.remove();
+    save(s);
   });
   s.comments.push(comment);
   placeAll([comment]);
-  input.focus();
+  return comment;
 }
 
 /**
@@ -820,19 +1121,20 @@ function addComment(s, rect) {
  * @param {Comment} comment
  */
 function captureFrame(s, comment) {
+  const { preview } = /** @type {Capture} */ (s.capture);
   const text = comment.input.value;
   const timeMs = elapsed(s);
   const url = location.href;
   comment.capturedText = text;
   // The stream's frame now, kept for when the page changes before it catches
   // up: leaving the note by following a link navigates during the wait.
-  const early = drawFrame(s.preview);
-  const settled = streamCaughtUp(s.preview);
+  const early = drawFrame(preview);
+  const settled = streamCaughtUp(preview);
   // Chained, so an earlier capture that finishes later cannot win.
   comment.capturing = comment.capturing.then(async () => {
     await settled;
     const canvas =
-      location.href === url ? (drawFrame(s.preview) ?? early) : early;
+      location.href === url ? (drawFrame(preview) ?? early) : early;
     const image = canvas && (await encodeFrame(canvas));
     if (image) {
       const { blob, width, height } = image;
@@ -848,7 +1150,9 @@ function captureFrame(s, comment) {
           filename: `comment-${comment.id}.${FRAME_EXTENSIONS[blob.type]}`,
         },
       };
+      saveFrame(s, comment.id, blob);
     }
+    save(s);
   });
 }
 
@@ -964,12 +1268,15 @@ function cssPath(el) {
 }
 
 /**
- * Stop the recorder and release the camera, microphone and audio graph.
+ * Stop recording the tab, if it is, and release the tab, the microphone and
+ * the audio graph.
  * @param {Session} s
- * @returns {Promise<Blob>} The recording.
+ * @returns {Promise<void>}
  */
-async function finishRecording(s) {
-  const { recorder } = s;
+async function finishCapture(s) {
+  const c = s.capture;
+  if (!c) return;
+  const { recorder } = c;
   if (recorder.state !== "inactive") {
     const stopped = new Promise((resolve) =>
       recorder.addEventListener("stop", resolve, { once: true }),
@@ -977,22 +1284,60 @@ async function finishRecording(s) {
     recorder.stop();
     await stopped;
   }
-  for (const stream of [s.display, s.mic]) {
+  c.part.durationMs = Date.now() - c.startedAt;
+  releaseCapture(c);
+  s.capture = null;
+}
+
+/**
+ * Stop a capture's tracks and audio graph.
+ * @param {Capture} c
+ */
+function releaseCapture(c) {
+  for (const stream of [c.display, c.mic]) {
     for (const track of stream?.getTracks() ?? []) track.stop();
   }
-  void s.audioContext.close();
-  return new Blob(s.chunks, { type: recorder.mimeType || "video/webm" });
+  void c.audioContext.close();
+  c.preview.srcObject = null;
+}
+
+/**
+ * The videos that recorded anything: a capture ended by a reload within its
+ * first second has none.
+ * @param {Session} s
+ * @returns {Part[]}
+ */
+function recordedParts(s) {
+  return s.parts.filter((part) => part.chunks.length);
+}
+
+/**
+ * @param {Session} s
+ * @returns {number} How long the videos run together, the one being recorded
+ *   up to now.
+ */
+function recordedMs(s) {
+  let total = 0;
+  for (const part of s.parts) {
+    total +=
+      part === s.capture?.part
+        ? Date.now() - s.capture.startedAt
+        : part.durationMs;
+  }
+  return total;
 }
 
 /**
  * The metadata POSTed to the feedback endpoint.
  * @param {Session} s
- * @param {Blob} blob
+ * @param {Part[]} parts The videos sent.
+ * @param {Blob[]} videos
  */
-function describe(s, blob) {
+function describe(s, parts, videos) {
+  const last = parts[parts.length - 1];
   return {
     started_at: new Date(s.startedAt).toISOString(),
-    duration_ms: elapsed(s),
+    duration_ms: last.timeMs + last.durationMs,
     page: {
       url: s.navigations[0].url,
       title: s.title,
@@ -1000,13 +1345,15 @@ function describe(s, blob) {
       viewport: s.viewport,
       device_pixel_ratio: window.devicePixelRatio,
     },
-    recording: {
-      mime_type: blob.type,
-      size: blob.size,
-      microphone: s.micUsed,
-      tab_audio: s.tabAudio,
-      filename: `video.${extension(blob)}`,
-    },
+    recordings: parts.map((part, i) => ({
+      time_ms: part.timeMs,
+      duration_ms: part.durationMs,
+      mime_type: videos[i].type,
+      size: videos[i].size,
+      microphone: part.microphone,
+      tab_audio: part.tabAudio,
+      filename: `video-${i + 1}.${extension(videos[i].type)}`,
+    })),
     navigations: s.navigations,
     comments: s.comments.map((comment) => ({
       ...comment.record,
@@ -1019,41 +1366,54 @@ function describe(s, blob) {
 /**
  * Send the recording to the app's backend.
  *
- * On failure the toolbar offers to retry, to save the video locally or to
- * discard it, so the user's feedback is not lost.
+ * On failure the toolbar offers to retry, to save the videos locally or to
+ * discard them, so the user's feedback is not lost.
  * @param {Session} s
- * @param {Blob} blob
- * @param {ReturnType<typeof describe>} metadata
  */
-async function submit(s, blob, metadata) {
+async function submit(s) {
+  const parts = recordedParts(s);
+  if (!parts.length) {
+    setStatus(s, "Nothing was recorded.", [
+      button("Close", "", () => teardown(s)),
+    ]);
+    return;
+  }
+  const videos = parts.map(
+    (part) => new Blob(part.chunks, { type: part.mimeType }),
+  );
+  const metadata = describe(s, parts, videos);
   setStatus(s, "Uploading…", []);
   try {
-    await send(s, blob, metadata);
+    await send(s, videos, metadata);
   } catch (err) {
     console.error("Feedback upload failed:", err);
     setStatus(s, "Upload failed.", [
-      button("Retry", "", () => void submit(s, blob, metadata)),
-      button("Save video", "", () => saveVideo(blob)),
+      button("Retry", "", () => void submit(s)),
+      button("Save video", "", () => saveVideos(videos)),
       button("Discard", "rxfb-danger", () => teardown(s)),
     ]);
     return;
   }
+  s.sent = true;
+  void forget(s.id);
   setStatus(s, "Thanks! Your feedback was sent.", []);
   setTimeout(() => teardown(s), DONE_DELAY_MS);
 }
 
 /**
- * POST the metadata, the video and the frames to the backend in one form,
+ * POST the metadata, the videos and the frames to the backend in one form,
  * with the session cookie and the tab's client token.
  * @param {Session} s
- * @param {Blob} blob The video.
+ * @param {Blob[]} videos
  * @param {ReturnType<typeof describe>} metadata
  */
-async function send(s, blob, metadata) {
+async function send(s, videos, metadata) {
   await waitForSession();
   const form = new FormData();
   form.append("metadata", JSON.stringify(metadata));
-  form.append("video", blob, metadata.recording.filename);
+  metadata.recordings.forEach((recording, i) => {
+    form.append(`video-${i + 1}`, videos[i], recording.filename);
+  });
   for (const comment of s.comments) {
     if (!comment.frame) continue;
     const { blob: image, record } = comment.frame;
@@ -1072,16 +1432,270 @@ async function send(s, blob, metadata) {
 }
 
 /**
- * Download the recording, when it could not be uploaded.
- * @param {Blob} blob
+ * Download the videos, when they could not be uploaded.
+ * @param {Blob[]} videos
  */
-function saveVideo(blob) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `feedback-${new Date().toISOString().replace(/[:.]/g, "-")}.${extension(blob)}`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+function saveVideos(videos) {
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  videos.forEach((video, i) => {
+    const url = URL.createObjectURL(video);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `feedback-${stamp}-${i + 1}.${extension(video.type)}`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  });
+}
+
+/**
+ * Remove the feedback UI, forget the session and delete what the page kept
+ * of it.
+ * @param {Session} s
+ */
+function teardown(s) {
+  s.unwatch();
+  clearTimeout(s.limitTimer);
+  if (s.capture) releaseCapture(s.capture);
+  s.capture = null;
+  s.ui.root.remove();
+  if (!s.sent) void forget(s.id);
+  if (session === s) {
+    session = null;
+    window.removeEventListener("beforeunload", warnBeforeUnload);
+    changed();
+  }
+}
+
+/**
+ * @param {Session} s
+ * @returns {number} Milliseconds since the recording started.
+ */
+function elapsed(s) {
+  return Date.now() - s.startedAt;
+}
+
+/** @returns {string | null} The recording the tab was making, if any. */
+function savedId() {
+  try {
+    return sessionStorage.getItem(STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** Forget the recording the tab was making. */
+function forgetId() {
+  try {
+    sessionStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Nothing was kept.
+  }
+}
+
+/** @type {Promise<IDBDatabase | null> | null} */
+let database = null;
+
+/**
+ * Open the database recordings are kept in.
+ * @returns {Promise<IDBDatabase | null>} The database, or null where the
+ *   browser keeps none, as in some private windows.
+ */
+function openDatabase() {
+  database ??= new Promise((resolve) => {
+    if (typeof indexedDB === "undefined") {
+      resolve(null);
+      return;
+    }
+    const request = indexedDB.open(DB_NAME, 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      // A recording's state by its id; its videos' chunks by [id, video,
+      // chunk]; and its comments' frames by [id, comment].
+      db.createObjectStore("recordings", { keyPath: "id" });
+      db.createObjectStore("chunks");
+      db.createObjectStore("frames");
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => {
+      console.warn(
+        "The feedback recording will not outlive a reload:",
+        request.error,
+      );
+      resolve(null);
+    };
+  });
+  return database;
+}
+
+/**
+ * Run a transaction on the recordings' stores.
+ * @param {IDBTransactionMode} mode
+ * @param {(stores: Record<string, IDBObjectStore>) => void} body Makes the
+ *   transaction's requests.
+ * @returns {Promise<boolean>} Whether it completed.
+ */
+async function transact(mode, body) {
+  const db = await openDatabase();
+  if (!db) return false;
+  return new Promise((resolve) => {
+    try {
+      const transaction = db.transaction(DB_STORES, mode);
+      transaction.oncomplete = () => resolve(true);
+      transaction.onerror = transaction.onabort = () => {
+        console.warn(
+          "Keeping the feedback recording failed:",
+          transaction.error,
+        );
+        resolve(false);
+      };
+      body(
+        Object.fromEntries(
+          DB_STORES.map((name) => [name, transaction.objectStore(name)]),
+        ),
+      );
+    } catch (err) {
+      console.warn("Keeping the feedback recording failed:", err);
+      resolve(false);
+    }
+  });
+}
+
+/**
+ * The keys of a recording's chunks or frames.
+ * @param {string} id
+ * @returns {IDBKeyRange}
+ */
+function keysOf(id) {
+  // An array key sorts after every number, so [id, []] follows [id, ...].
+  return IDBKeyRange.bound([id], [id, []]);
+}
+
+/**
+ * Keep a session's state, while it is the tab's and not yet sent.
+ * @param {Session} s
+ */
+function save(s) {
+  if (session !== s || s.sent) return;
+  /** @type {SavedState} */
+  const state = {
+    startedAt: s.startedAt,
+    title: s.title,
+    viewport: s.viewport,
+    navigations: s.navigations,
+    nextId: s.nextId,
+    stopped: s.stopping,
+    parts: s.parts.map(({ chunks, ...part }) => part),
+    comments: s.comments.map((comment) => ({
+      id: comment.id,
+      url: comment.url,
+      selector: comment.selector,
+      offset: comment.offset,
+      size: comment.size,
+      record: comment.record,
+      text: comment.input.value,
+      capturedText: comment.capturedText,
+      frame: comment.frame?.record ?? null,
+    })),
+  };
+  void transact("readwrite", (stores) =>
+    stores.recordings.put({ id: s.id, updatedAt: Date.now(), state }),
+  );
+}
+
+/**
+ * Keep a chunk of a session's video.
+ * @param {Session} s
+ * @param {number} part The video's index.
+ * @param {number} index The chunk's index.
+ * @param {Blob} chunk
+ */
+function saveChunk(s, part, index, chunk) {
+  if (session !== s || s.sent) return;
+  void transact("readwrite", (stores) =>
+    stores.chunks.put(chunk, [s.id, part, index]),
+  );
+}
+
+/**
+ * Keep a comment's frame.
+ * @param {Session} s
+ * @param {number} commentId
+ * @param {Blob} frame
+ */
+function saveFrame(s, commentId, frame) {
+  if (session !== s || s.sent) return;
+  void transact("readwrite", (stores) =>
+    stores.frames.put(frame, [s.id, commentId]),
+  );
+}
+
+/**
+ * Read back a kept recording.
+ * @param {string} id
+ * @returns {Promise<{state: SavedState, chunks: Blob[][], frames: Map<number, Blob>} | null>}
+ */
+async function load(id) {
+  /** @type {Record<string, IDBRequest>} */
+  const requests = {};
+  const done = await transact("readonly", (stores) => {
+    requests.recording = stores.recordings.get(id);
+    requests.chunks = stores.chunks.getAll(keysOf(id));
+    requests.chunkKeys = stores.chunks.getAllKeys(keysOf(id));
+    requests.frames = stores.frames.getAll(keysOf(id));
+    requests.frameKeys = stores.frames.getAllKeys(keysOf(id));
+  });
+  const recording = done ? requests.recording.result : undefined;
+  if (!recording) return null;
+  /** @type {Blob[][]} */
+  const chunks = recording.state.parts.map(() => []);
+  requests.chunkKeys.result.forEach(
+    (/** @type {[string, number, number]} */ key, i) => {
+      chunks[key[1]]?.push(requests.chunks.result[i]);
+    },
+  );
+  const frames = new Map(
+    requests.frameKeys.result.map(
+      (/** @type {[string, number]} */ key, /** @type {number} */ i) => [
+        key[1],
+        requests.frames.result[i],
+      ],
+    ),
+  );
+  return { state: recording.state, chunks, frames };
+}
+
+/**
+ * Delete a kept recording, and the tab's name for it.
+ * @param {string} id
+ * @returns {Promise<void>}
+ */
+async function forget(id) {
+  if (savedId() === id) forgetId();
+  await transact("readwrite", (stores) => {
+    stores.recordings.delete(id);
+    stores.chunks.delete(keysOf(id));
+    stores.frames.delete(keysOf(id));
+  });
+}
+
+/**
+ * Delete the recordings no tab has kept for a day, as those of closed tabs.
+ * @returns {Promise<void>}
+ */
+async function deleteStale() {
+  /** @type {IDBRequest | null} */
+  let request = null;
+  if (
+    !(await transact("readonly", (stores) => {
+      request = stores.recordings.getAll();
+    }))
+  ) {
+    return;
+  }
+  const cutoff = Date.now() - STALE_MS;
+  for (const recording of request?.result ?? []) {
+    if (recording.updatedAt < cutoff) await forget(recording.id);
+  }
 }
 
 /**
@@ -1123,28 +1737,6 @@ function showNotice(message, actions = []) {
 }
 
 /**
- * Remove the feedback UI and forget the session.
- * @param {Session} s
- */
-function teardown(s) {
-  s.unwatch();
-  s.preview.srcObject = null;
-  s.ui.root.remove();
-  if (session === s) {
-    session = null;
-    changed();
-  }
-}
-
-/**
- * @param {Session} s
- * @returns {number} Milliseconds since the recording started.
- */
-function elapsed(s) {
-  return Date.now() - s.startedAt;
-}
-
-/**
  * @param {number} seconds
  * @returns {string} `m:ss`
  */
@@ -1153,11 +1745,11 @@ function formatClock(seconds) {
 }
 
 /**
- * @param {Blob} blob
- * @returns {string} The file extension for the recording's container.
+ * @param {string} mimeType A video's type.
+ * @returns {string} The file extension for the video's container.
  */
-function extension(blob) {
-  return blob.type.startsWith("video/mp4") ? "mp4" : "webm";
+function extension(mimeType) {
+  return mimeType.startsWith("video/mp4") ? "mp4" : "webm";
 }
 
 /**

@@ -37,13 +37,27 @@ METADATA = {
         "viewport": {"width": 1200, "height": 800},
         "device_pixel_ratio": 2,
     },
-    "recording": {
-        "mime_type": "video/webm;codecs=vp8,opus",
-        "size": 5,
-        "microphone": True,
-        "tab_audio": False,
-        "filename": "video.webm",
-    },
+    # A reload ended the first capture, and the user continued recording.
+    "recordings": [
+        {
+            "time_ms": 0,
+            "duration_ms": 40000,
+            "mime_type": "video/webm;codecs=vp8,opus",
+            "size": 5,
+            "microphone": True,
+            "tab_audio": False,
+            "filename": "video-1.webm",
+        },
+        {
+            "time_ms": 45000,
+            "duration_ms": 30000,
+            "mime_type": "video/webm;codecs=vp8,opus",
+            "size": 6,
+            "microphone": False,
+            "tab_audio": False,
+            "filename": "video-2.webm",
+        },
+    ],
     "navigations": [{"time_ms": 0, "url": "http://localhost:3000/"}],
     "comments": [
         {
@@ -77,9 +91,10 @@ METADATA = {
     ],
 }
 BODY = json.dumps(METADATA)
-VIDEO = ("video.webm", b"video", "video/webm;codecs=vp8,opus")
+VIDEO = ("video-1.webm", b"video", "video/webm;codecs=vp8,opus")
+SECOND_VIDEO = ("video-2.webm", b"second", "video/webm;codecs=vp8,opus")
 FRAME = ("comment-1.webp", b"webp", "image/webp")
-FILES = [("video", VIDEO), ("frame-1", FRAME)]
+FILES = [("video-1", VIDEO), ("video-2", SECOND_VIDEO), ("frame-1", FRAME)]
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -337,7 +352,8 @@ def test_submission_dispatched_to_handler(backend: _Backend, body: str):
             FeedbackMetadata,
             expected,
             [
-                ("video.webm", b"video", "video/webm"),
+                ("video-1.webm", b"video", "video/webm"),
+                ("video-2.webm", b"second", "video/webm"),
                 ("comment-1.webp", b"webp", "image/webp"),
             ],
             backend.session,
@@ -368,7 +384,8 @@ def test_submission_requires_session_owning_token(
     [
         "not json",
         "[]",
-        json.dumps({**METADATA, "recording": None}),
+        json.dumps({**METADATA, "recordings": None}),
+        json.dumps({**METADATA, "recordings": []}),
         json.dumps({**METADATA, "comments": {}}),
         json.dumps({**METADATA, "comments": [{"id": "1", "frame": None}]}),
         json.dumps({**METADATA, "comments": [{"id": True, "frame": None}]}),
@@ -376,7 +393,9 @@ def test_submission_requires_session_owning_token(
         json.dumps({**METADATA, "comments": [{"id": 1, "frame": "x"}]}),
         json.dumps({
             **METADATA,
-            "recording": {**METADATA["recording"], "filename": "../video.webm"},
+            "recordings": [
+                {**METADATA["recordings"][0], "filename": "../video-1.webm"}
+            ],
         }),
     ],
 )
@@ -391,9 +410,10 @@ def test_submission_rejects_malformed_metadata(backend: _Backend, body: str):
 @pytest.mark.parametrize(
     "files",
     [
-        [("video", VIDEO)],
+        [("video-1", VIDEO), ("frame-1", FRAME)],
         [*FILES, ("frame-2", FRAME)],
-        [*FILES, ("video", VIDEO)],
+        [*FILES, ("video-1", VIDEO)],
+        [*FILES, ("video-3", VIDEO)],
     ],
 )
 def test_submission_requires_declared_files(
@@ -402,7 +422,9 @@ def test_submission_requires_declared_files(
     """The submission holds the video and exactly the frames the metadata declares."""
     response = backend.send(files)
     assert response.status_code == 400
-    assert response.json() == {"detail": "Expected the files ['frame-1', 'video']."}
+    assert response.json() == {
+        "detail": "Expected the files ['frame-1', 'video-1', 'video-2']."
+    }
     assert backend.enqueued == []
 
 
@@ -410,16 +432,28 @@ def test_submission_requires_declared_files(
     ("files", "detail"),
     [
         (
-            [("video", ("v.gif", b"x", "image/gif")), ("frame-1", FRAME)],
-            "video must be one of ['video/mp4', 'video/webm'].",
+            [
+                ("video-1", ("v.gif", b"x", "image/gif")),
+                ("video-2", SECOND_VIDEO),
+                ("frame-1", FRAME),
+            ],
+            "video-1 must be one of ['video/mp4', 'video/webm'].",
         ),
         (
-            [("video", VIDEO), ("frame-1", ("f.png", b"x", "image/png"))],
+            [
+                ("video-1", VIDEO),
+                ("video-2", SECOND_VIDEO),
+                ("frame-1", ("f.png", b"x", "image/png")),
+            ],
             "frame-1 must be one of ['image/jpeg', 'image/webp'].",
         ),
         (
-            [("video", ("video.mp4", b"x", "video/mp4")), ("frame-1", FRAME)],
-            "video must have the type of video.webm.",
+            [
+                ("video-1", VIDEO),
+                ("video-2", ("video-2.mp4", b"x", "video/mp4")),
+                ("frame-1", FRAME),
+            ],
+            "video-2 must have the type of video-2.webm.",
         ),
     ],
 )

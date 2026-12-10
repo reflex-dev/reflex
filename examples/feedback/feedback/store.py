@@ -38,7 +38,8 @@ class Submission:
     page_url: str
     duration: str
     microphone: bool
-    video_path: str
+    # One video for each time the tab was captured: a reload ends a capture.
+    video_paths: list[str]
     comments: list[Comment]
 
 
@@ -116,8 +117,10 @@ def _submission(folder: Path, metadata: dict[str, Any]) -> Submission:
         received_at=metadata["received_at"],
         page_url=metadata["page"]["url"],
         duration=_clock(metadata["duration_ms"]),
-        microphone=metadata["recording"]["microphone"],
-        video_path=_upload_path(folder, metadata["recording"]["filename"]),
+        microphone=any(video["microphone"] for video in metadata["recordings"]),
+        video_paths=[
+            _upload_path(folder, video["filename"]) for video in metadata["recordings"]
+        ],
         comments=[
             Comment(
                 number=comment["id"],

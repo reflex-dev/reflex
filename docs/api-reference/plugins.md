@@ -204,7 +204,7 @@ These plugins come in packages of their own: install the package to use one.
 pip install reflex-feedback
 ```
 
-The `FeedbackPlugin` adds a **Feedback** button to the corner of every page. It records the current tab, with the user's microphone if they allow it. While recording, a toolbar lets the user draw boxes over parts of the page and write a note for each. Navigating between pages keeps the recording going. When the user stops, the browser sends the recording to the app's backend, which passes it to your `on_feedback_received` event handler.
+The `FeedbackPlugin` adds a **Feedback** button to the corner of every page. It records the current tab, with the user's microphone if they allow it. While recording, a toolbar lets the user draw boxes over parts of the page and write a note for each. Navigating between pages keeps the recording going. Reloading the page ends the browser's capture of the tab, so the browser asks first; if the user reloads anyway, the recording is kept in the browser, and the reloaded page offers to continue it or send it. When the user stops, the browser sends the recording to the app's backend, which passes it to your `on_feedback_received` event handler.
 
 The handler is a background event handler of a state, taking `metadata: FeedbackMetadata` and `artifacts: Sequence[FeedbackArtifact]`. It runs in the state of the tab that sent the feedback, so `self.router.session.client_token` identifies the tab and other states, such as the one that knows who is signed in, are a `get_state` away:
 
@@ -263,18 +263,18 @@ config = rx.Config(
 
 As in any background event handler, the state is read-only until the handler enters it with `async with self:`, and the changes reach the tab when the block ends.
 
-`FeedbackMetadata` is a frozen dataclass describing the submission: the `page`, the `recording`, the `navigations` the user made, and each of the `comments`, with its text, its box and the CSS selector of the element the box was drawn on. Times are in milliseconds from the start of the video. The metadata checks every field as it is built, and the backend refuses a submission that does not match. The backend sets `id`, a new hex uuid, and `received_at`. The `filename` of the `recording` and of each comment's `frame` names the matching artifact. The artifacts are the video (`video.webm`, or `video.mp4` in Safari) and an image of the tab for each comment (`comment-<id>.webp`, or `.jpg` in Safari), taken when the user finished writing it.
+`FeedbackMetadata` is a frozen dataclass describing the submission: the `page`, the `recordings`, the `navigations` the user made, and each of the `comments`, with its text, its box and the CSS selector of the element the box was drawn on. Times are in milliseconds from the start of the recording. `recordings` has a video for each time the tab was captured: one, unless the user reloaded the page and continued, and each video's `time_ms` and `duration_ms` place it on that timeline. The metadata checks every field as it is built, and the backend refuses a submission that does not match. The backend sets `id`, a new hex uuid, and `received_at`. The `filename` of each recording and of each comment's `frame` names the matching artifact. The artifacts are the videos (`video-1.webm`, `video-2.webm` and so on, or `.mp4` in Safari) and an image of the tab for each comment (`comment-<id>.webp`, or `.jpg` in Safari), taken when the user finished writing it.
 
 Each artifact's `file` is a temporary file: the backend keeps up to 1 MiB of it in memory and the rest on disk, and deletes it when the handler returns. Reading it blocks, so copy a large file in a thread (`asyncio.to_thread`) or hand it to a client that streams it, as above.
 
-Only a tab with a session of the app can send feedback. The browser posts the metadata, the video and the images in one multipart form, with the session cookie and the tab's client token, and the backend refuses a token the session does not own. The browser waits for the handler to finish: if it raises, the user is offered a retry or a download of the video.
+Only a tab with a session of the app can send feedback. The browser posts the metadata, the videos and the images in one multipart form, with the session cookie and the tab's client token, and the backend refuses a token the session does not own. The browser waits for the handler to finish: if it raises, the user is offered a retry or a download of the videos.
 
 Like any event handler, the feedback handler can also be called by a tab over its socket, without going through the backend's endpoint. The metadata is checked just the same: metadata that fails is passed on as a plain dict, so reading its fields raises `AttributeError`. Metadata that passes always has an `id` of 32 hex digits and the plugin's own file names, safe to use in a storage path, but the tab chose the `id`, and its artifacts are plain dicts rather than files. A handler that stores submissions by `id` should refuse to overwrite one.
 
 | Option | Default | |
 | --- | --- | --- |
 | `on_feedback_received` | `REFLEX_FEEDBACK_HANDLER` | The background event handler that receives each submission, or its import path. |
-| `max_duration` | `600` | Seconds after which the recording stops and is sent. The toolbar counts down. |
+| `max_duration` | `600` | Seconds of video after which the recording stops and is sent. The toolbar counts down. |
 | `microphone` | `True` | Whether to ask for the microphone. |
 | `max_upload_size` | 512 MiB | The largest submission the backend accepts. |
 

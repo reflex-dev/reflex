@@ -185,23 +185,23 @@ class FeedbackPage(_Record):
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class FeedbackRecording(_Record):
-    """The recorded video."""
+    """A video of the tab.
 
+    A submission has one for each time the tab was captured: reloading the
+    page ends a capture, and continuing the recording starts the next.
+    """
+
+    # When it started, from the start of the recording.
+    time_ms: int
+    duration_ms: int
     mime_type: str
     size: int
     # Whether the user's microphone was recorded.
     microphone: bool
     # Whether the tab's own sound was recorded.
     tab_audio: bool
-    # The artifact holding the video: video.<extension>.
+    # The artifact holding the video: video-<number>.<extension>, from 1.
     filename: str
-
-    def __post_init__(self):
-        """Check the fields, and that the file name is the video's."""
-        super().__post_init__()
-        _check_filename(
-            "FeedbackRecording.filename", self.filename, "video", VIDEO_TYPES
-        )
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -223,7 +223,7 @@ class FeedbackMetadata(_Record):
     started_at: str
     duration_ms: int
     page: FeedbackPage
-    recording: FeedbackRecording
+    recordings: tuple[FeedbackRecording, ...]
     navigations: tuple[FeedbackNavigation, ...]
     comments: tuple[FeedbackComment, ...]
     # A hex uuid4, set by the backend.
@@ -232,13 +232,23 @@ class FeedbackMetadata(_Record):
     received_at: str
 
     def __post_init__(self):
-        """Check the fields: a hex id, an aware time and distinct comment ids.
+        """Check the fields: a hex id, an aware time, numbered videos and distinct comment ids.
 
         Raises:
-            ValueError: When a field is not in its format, or two comments
-                share an id.
+            ValueError: When a field is not in its format, there is no video,
+                or two comments share an id.
         """
         super().__post_init__()
+        if not self.recordings:
+            msg = "FeedbackMetadata.recordings must not be empty."
+            raise ValueError(msg)
+        for number, recording in enumerate(self.recordings, 1):
+            _check_filename(
+                f"FeedbackMetadata.recordings[{number - 1}].filename",
+                recording.filename,
+                f"video-{number}",
+                VIDEO_TYPES,
+            )
         if not _ID.fullmatch(self.id):
             msg = f"FeedbackMetadata.id must be 32 hex digits, not {self.id!r}."
             raise ValueError(msg)

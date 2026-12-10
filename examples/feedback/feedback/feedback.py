@@ -43,7 +43,7 @@ class ReviewState(rx.State):
 
         Args:
             metadata: The submission.
-            artifacts: The video and the comments' frames.
+            artifacts: The videos and the comments' frames.
         """
         submission = await asyncio.to_thread(store.save, metadata, artifacts)
         async with self:
@@ -125,7 +125,9 @@ def index() -> rx.Component:
             'Press "Feedback" in the corner, choose this tab, and allow the '
             'microphone if you want to narrate. Use "Add comment" to draw a box '
             'over part of the page and describe it, then press "Stop" to submit. '
-            "The recording keeps going as you move between pages."
+            "The recording keeps going as you move between pages. Reloading "
+            "the page pauses it: continue after the reload, and the submission "
+            "gets a video for each part."
         ),
         rx.button(f"Clicked {DemoState.count} times", on_click=DemoState.increment),
         rx.grid(
@@ -158,15 +160,14 @@ def submission_card(submission: rx.vars.ObjectVar[store.Submission]) -> rx.Compo
                 align="center",
                 wrap="wrap",
             ),
-            rx.cond(
-                submission.video_path,
-                rx.video(
-                    src=rx.get_upload_url(submission.video_path),
+            rx.foreach(
+                submission.video_paths,
+                lambda path: rx.video(
+                    src=rx.get_upload_url(path),
                     controls=True,
                     width="100%",
                     height="auto",
                 ),
-                rx.callout("The video has not been uploaded.", color_scheme="amber"),
             ),
             rx.foreach(
                 submission.comments,
