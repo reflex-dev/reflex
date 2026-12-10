@@ -10,6 +10,7 @@ from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.el import elements
 
 from reflex_components_radix.themes.base import (
+    RadixThemesCloseComponent,
     RadixThemesComponent,
     RadixThemesTriggerComponent,
 )
@@ -80,7 +81,7 @@ class AlertDialogDescription(RadixThemesComponent):
     tag = "AlertDialog.Description"
 
 
-class AlertDialogAction(RadixThemesTriggerComponent):
+class AlertDialogAction(RadixThemesCloseComponent):
     """Wraps the control that will close the dialog. This should be distinguished
     visually from the Cancel control.
     """
@@ -88,7 +89,7 @@ class AlertDialogAction(RadixThemesTriggerComponent):
     tag = "AlertDialog.Action"
 
 
-class AlertDialogCancel(RadixThemesTriggerComponent):
+class AlertDialogCancel(RadixThemesCloseComponent):
     """Wraps the control that will close the dialog. This should be distinguished
     visually from the Action control.
     """

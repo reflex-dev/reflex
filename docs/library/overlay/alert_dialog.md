@@ -294,6 +294,8 @@ The UI has:
 - Input fields for name and email
 - Submit and Cancel buttons
 
+The Submit button is wrapped in `rx.alert_dialog.action`, so it submits the form and then closes the alert dialog. If the form fails validation, it is not submitted and the alert dialog stays open.
+
 ```python demo exec
 class State(rx.State):
     current_user: dict[str, str] = {}

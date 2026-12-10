@@ -8,6 +8,7 @@ from reflex_base.components.component import Component, field
 from reflex_base.components.tags import CommonTag
 from reflex_base.utils.imports import ImportDict, ImportVar
 from reflex_base.vars.base import Var
+from reflex_base.vars.function import FunctionStringVar
 from reflex_components_core.core.breakpoints import Responsive
 
 LiteralAlign = Literal["start", "center", "end", "baseline", "stretch"]
@@ -161,6 +162,74 @@ class RadixThemesTriggerComponent(RadixThemesComponent):
                 children = (Flex.create(*children),)
                 break
         return super().create(*children, **props)
+
+
+SUBMIT_BEFORE_CLOSE_JS = """
+const submitFormBeforeClose = (onClick) => (event) => {
+    onClick?.(event);
+    const submitter = event.target.closest("button, input");
+    if (event.nativeEvent.defaultPrevented || submitter?.type !== "submit" || !submitter.form) {
+        return;
+    }
+    let submitted = false;
+    const onSubmit = () => {
+        submitted = true;
+    };
+    submitter.form.addEventListener("submit", onSubmit);
+    try {
+        submitter.form.requestSubmit(submitter);
+    } finally {
+        submitter.form.removeEventListener("submit", onSubmit);
+    }
+    if (submitted) {
+        // Cancel only the browser's own submission, which would find the form
+        // already unmounted. React's event keeps defaultPrevented false, so
+        // Radix still closes the overlay.
+        event.nativeEvent.preventDefault();
+    } else {
+        // Keep an invalid form open with its validation message.
+        event.preventDefault();
+    }
+}
+"""
+
+_SUBMIT_FORM_BEFORE_CLOSE = FunctionStringVar.create("submitFormBeforeClose")
+
+
+class RadixThemesCloseComponent(RadixThemesTriggerComponent):
+    """Base class for controls that close an overlay, such as Dialog.Close.
+
+    The control closes its overlay from its click handler, which unmounts the
+    overlay content before the browser submits a form in it, unless an exit
+    animation delays the unmount. A submit button inside the control therefore
+    submits its form from the click handler, before the close, and the overlay
+    closes only when the form was submitted.
+    """
+
+    def add_custom_code(self) -> list[str]:
+        """Define the click handler that submits the form before closing.
+
+        Returns:
+            The module-level JS for the handler.
+        """
+        return [SUBMIT_BEFORE_CLOSE_JS]
+
+    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
+        """Render the control with its click handler wrapped to submit the form first.
+
+        Args:
+            props: The props to render (if None, then use get_props).
+
+        Returns:
+            The tag to render.
+        """
+        tag = super()._render(props)
+        on_click = tag.props.get("onClick")
+        return tag.add_props(
+            on_click=_SUBMIT_FORM_BEFORE_CLOSE.call(
+                *(() if on_click is None else (on_click,))
+            )
+        )
 
 
 class Theme(RadixThemesComponent):
