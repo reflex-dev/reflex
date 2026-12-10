@@ -1,1 +1,1 @@
-`reflex.plugins` re-exports `PostCompileContext`, `PostBuildContext` and `PageDefinition`, the types of the `post_compile`, `post_build` and compiler hooks, so a plugin no longer imports them from `reflex_base`.
+`reflex.plugins` re-exports `PostCompileContext`, `PostBuildContext`, `PostFrontendCompileContext` and `PageDefinition`, the types of the `post_compile`, `post_build`, `post_frontend_compile` and compiler hooks, so a plugin no longer imports them from `reflex_base`.
