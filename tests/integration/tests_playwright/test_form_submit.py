@@ -56,7 +56,7 @@ def FormSubmitName(
             namespace.trigger(rx.button(f"Open {close_component}")),
             namespace.content(
                 namespace.title("Dialog Form"),
-                rx.form.root(
+                eval(form_component)(
                     rx.input(name="dialog_input", required=True),
                     getattr(namespace, close_component)(
                         rx.button(f"Submit {close_component}", type="submit"),
