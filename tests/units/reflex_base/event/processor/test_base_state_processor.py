@@ -273,7 +273,7 @@ def real_base_state_processor(
         emit_delta_impl=emit_delta_impl,
         emit_event_impl=emit_event_impl,
     )
-    _real_base_state_processor_obj._root_context = root_ctx
+    _real_base_state_processor_obj._set_root_context(root_ctx)
 
     return _real_base_state_processor_obj
 
@@ -297,8 +297,8 @@ def wired_app(
     assert root_ctx is not None
     app._state_manager = root_ctx.state_manager
     # As ``configure`` does: events pass through the app's middleware.
-    real_base_state_processor._root_context = dataclasses.replace(
-        root_ctx, middleware=app
+    real_base_state_processor._set_root_context(
+        dataclasses.replace(root_ctx, middleware=app)
     )
     return app
 
@@ -710,8 +710,11 @@ async def test_background_yield_inside_context_flushes_delta_before_event(
     async def record_event(tok: str, *events: Event) -> None:  # noqa: RUF029
         timeline.append(("event", tuple(ev.name for ev in events)))
 
-    object.__setattr__(root_ctx, "emit_delta_impl", record_delta)
-    object.__setattr__(root_ctx, "emit_event_impl", record_event)
+    real_base_state_processor._set_root_context(
+        dataclasses.replace(
+            root_ctx, emit_delta_impl=record_delta, emit_event_impl=record_event
+        )
+    )
 
     class BgYieldOrderState(State):
         marker: str = ""
@@ -3449,8 +3452,8 @@ async def test_disconnect_during_inline_hydration(
 
     processor = real_base_state_processor
     assert processor._root_context is not None
-    processor._root_context = dataclasses.replace(
-        processor._root_context, emit_delta_impl=pause_emit
+    processor._set_root_context(
+        dataclasses.replace(processor._root_context, emit_delta_impl=pause_emit)
     )
     wired_app.add_page(
         lambda: rx.text("load"), route="/", on_load=InlineHydrationState.load
@@ -3887,8 +3890,10 @@ async def test_hydrate_cleans_storage_when_correction_emit_fails(
         emitted_deltas.append((client_token, delta))
 
     assert real_base_state_processor._root_context is not None
-    real_base_state_processor._root_context = dataclasses.replace(
-        real_base_state_processor._root_context, emit_delta_impl=failing_emit
+    real_base_state_processor._set_root_context(
+        dataclasses.replace(
+            real_base_state_processor._root_context, emit_delta_impl=failing_emit
+        )
     )
     real_base_state_processor.backend_exception_handler = handled.append
     wired_app.add_page(lambda: rx.text(StorageState.value), route="/")
@@ -5751,8 +5756,10 @@ def wire_log(
             log.append(("delta", delta))
         log.extend(("result", record) for record in results)
 
-    real_base_state_processor._root_context = dataclasses.replace(
-        root, emit_delta_impl=emit_delta_impl, emit_result_impl=emit_result_impl
+    real_base_state_processor._set_root_context(
+        dataclasses.replace(
+            root, emit_delta_impl=emit_delta_impl, emit_result_impl=emit_result_impl
+        )
     )
     return log
 
@@ -5920,8 +5927,10 @@ async def test_request_that_chains_completes_with_its_final_delta(
     ) -> None:
         messages.append((delta, results))
 
-    real_base_state_processor._root_context = dataclasses.replace(
-        root, emit_delta_impl=emit_delta_impl, emit_result_impl=emit_result_impl
+    real_base_state_processor._set_root_context(
+        dataclasses.replace(
+            root, emit_delta_impl=emit_delta_impl, emit_result_impl=emit_result_impl
+        )
     )
     async with real_base_state_processor as processor:
         future = await processor.enqueue(
@@ -6460,8 +6469,8 @@ async def test_request_cancelled_while_sending_its_completion_still_completes(
 
     root = real_base_state_processor._root_context
     assert root is not None
-    real_base_state_processor._root_context = dataclasses.replace(
-        root, emit_result_impl=emit_result_impl
+    real_base_state_processor._set_root_context(
+        dataclasses.replace(root, emit_result_impl=emit_result_impl)
     )
 
     class AnswerState(State):
@@ -6752,8 +6761,10 @@ def _record_browser_calls(
         return results[len(calls) - 1]
 
     assert processor._root_context is not None
-    processor._root_context = dataclasses.replace(
-        processor._root_context, call_frontend_impl=call_frontend_impl
+    processor._set_root_context(
+        dataclasses.replace(
+            processor._root_context, call_frontend_impl=call_frontend_impl
+        )
     )
     return calls
 
