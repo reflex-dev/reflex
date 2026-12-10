@@ -16,6 +16,7 @@ const runtimeSource = await readUtil("runtime");
 const transportSource = await readUtil("transport");
 // Dependency-free, so evaluated for real rather than stubbed.
 const eventResultsSource = await readUtil("event_results");
+const webStorageSource = await readUtil("web_storage");
 const tokenKey = "reflex:ws://localhost:8000/_event:token";
 
 /** Evaluate the actual frontend modules with controlled transport and browser APIs. */
@@ -267,6 +268,10 @@ async function setup({
     [
       "$/utils/event_results",
       new vm.SourceTextModule(eventResultsSource, { context }),
+    ],
+    [
+      "$/utils/web_storage",
+      new vm.SourceTextModule(webStorageSource, { context }),
     ],
   ]);
   const link = (name) => {

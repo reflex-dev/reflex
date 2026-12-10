@@ -23,6 +23,7 @@ import {
 } from "$/utils/event_results";
 import debounce from "$/utils/helpers/debounce";
 import throttle from "$/utils/helpers/throttle";
+import { localStore, sessionStore } from "$/utils/web_storage";
 
 // What `ClientStateVar.global_value` and `global_set` compile to, exported so
 // the server-provided scripts runScript evaluates can call them too.
@@ -109,6 +110,46 @@ function urlFrom(string) {
   } catch {
     return undefined;
   }
+}
+
+// Schemes that run code in the page when navigated to.
+const SCRIPT_SCHEMES = ["javascript:", "vbscript:"];
+// A redirect also refuses data: urls, which render attacker content; a
+// download needs them for inline data.
+const BLOCKED_SCHEMES = {
+  _redirect: new Set([...SCRIPT_SCHEMES, "data:"]),
+  _download: new Set(SCRIPT_SCHEMES),
+};
+
+// A relative url takes the scheme of the http(s) page it resolves against,
+// which no event refuses, and http and https bases parse a url alike, so this
+// base gives the verdict the page's own would without reading the document.
+const RELATIVE_URL_BASE = "http://relative.invalid/";
+
+/**
+ * Check whether an event may navigate to a url, logging when it may not.
+ *
+ * Resolves the url as the browser will, so a relative path keeps the page's
+ * scheme and a url that still fails to parse is refused: the browser cannot
+ * navigate to it either, and its scheme cannot be read.
+ * @param {string} eventName The event navigating, a key of BLOCKED_SCHEMES.
+ * @param {string} string The url the event navigates to.
+ *
+ * @returns {boolean} True when the url is invalid or has a scheme the event refuses.
+ */
+function isBlockedUrl(eventName, string) {
+  let protocol;
+  try {
+    ({ protocol } = new URL(string, RELATIVE_URL_BASE));
+  } catch {
+    console.error(`Blocked ${eventName} with an invalid url.`);
+    return true;
+  }
+  if (BLOCKED_SCHEMES[eventName].has(protocol)) {
+    console.error(`Blocked ${eventName} with a ${protocol} url.`);
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -231,6 +272,9 @@ const frontendEvents = {
     if ((event.payload.path ?? undefined) === undefined) {
       return;
     }
+    if (isBlockedUrl(event.name, event.payload.path)) {
+      return;
+    }
     if (event.payload.external) {
       window.open(
         event.payload.path,
@@ -261,6 +305,9 @@ const frontendEvents = {
     const a = document.createElement("a");
     a.hidden = true;
     a.href = event.payload.url;
+    if (isBlockedUrl(event.name, a.href)) {
+      return;
+    }
     a.download = event.payload.filename;
     // iOS WebKit ignores the download attribute of data: urls and only shows
     // the file, so save inline data through a blob: url instead. A data: url
@@ -345,22 +392,22 @@ const frontendEvents = {
   },
 
   _clear_local_storage: () => {
-    localStorage.clear();
+    localStore().clear();
     return true;
   },
 
   _remove_local_storage: (event) => {
-    localStorage.removeItem(event.payload.key);
+    localStore().removeItem(event.payload.key);
     return true;
   },
 
   _clear_session_storage: () => {
-    sessionStorage.clear();
+    sessionStore().clear();
     return true;
   },
 
   _remove_session_storage: (event) => {
-    sessionStorage.removeItem(event.payload.key);
+    sessionStore().removeItem(event.payload.key);
     return true;
   },
 };
