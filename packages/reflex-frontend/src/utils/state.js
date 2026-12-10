@@ -1063,7 +1063,8 @@ const showError = (title, description, id) => {
  *
  * The server drops a transport whose frame exceeds the limit its handshake
  * announced, without a word to either side, and the event would be lost. One
- * over it is logged, shown to the user and reported to the backend instead.
+ * over it is logged, shown to the user and, unless it is such a report
+ * itself, reported to the backend instead.
  * @param event The event as it is sent.
  * @param socket The connected socket that sends it.
  */
@@ -1088,7 +1089,11 @@ const checkEventSize = (event, socket) => {
       : "Send less data at once, or contact the website administrator.",
     "event_too_large",
   );
-  window.onerror?.(error.message, null, null, null, error);
+  // A report of this error that is itself too large would report itself
+  // again, forever.
+  if (event.name !== `${app.exception_state_name}.handle_frontend_exception`) {
+    window.onerror?.(error.message, null, null, null, error);
+  }
   throw error;
 };
 

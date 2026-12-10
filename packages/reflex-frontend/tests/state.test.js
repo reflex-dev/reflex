@@ -912,6 +912,24 @@ describe("events too large for the backend", () => {
     ]);
   });
 
+  test("a frontend exception report too large to send is not reported again", async () => {
+    app.exception_state_name = "state.exception";
+    const report = {
+      name: "state.exception.handle_frontend_exception",
+      payload: { info: "too long" },
+      router_data: { pathname: "/" },
+    };
+    try {
+      const sent = applyEvent(report, connectedSocket(10), null, null);
+      await expect(sent).rejects.toBeInstanceOf(RangeError);
+    } finally {
+      delete app.exception_state_name;
+    }
+    expect(console.error).toHaveBeenCalledTimes(1);
+    expect(refs.__toast.error).toHaveBeenCalledTimes(1);
+    expect(onerror).not.toHaveBeenCalled();
+  });
+
   test("in production the toast leaves the backend setting out, and without a toast provider an alert shows it", async () => {
     app.isDevMode = false;
     delete refs.__toast;

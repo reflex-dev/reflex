@@ -463,7 +463,7 @@ The dropzone treats any click inside `rx.upload` / `rx.upload.root` as a request
 
 A form's `on_submit` event never includes the files of an upload component. When an upload component lives inside a form, trigger the upload from a separate button with `type="button"` (or from the dropzone's `on_drop` trigger) using `rx.upload_files()`, and handle the remaining form fields in `on_submit` as usual.
 
-A plain file input with a `name`, such as `rx.el.input(type="file", name="doc")`, does submit its file's contents to `on_submit`, as `bytes` without the file name. The whole submission travels in one websocket message, which the backend limits to `REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE` bytes (1 MB by default). The browser does not send a larger submission: it shows an error and reports it to the backend as a frontend exception, which the default handler logs. Use `rx.upload` for files of any size.
+A plain file input with a `name`, such as `rx.el.input(type="file", name="doc")`, does submit its file's contents to `on_submit`, as `bytes` without the file name. The other fields travel in one websocket message and each file in a message of its own, and the backend limits each message to `REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE` bytes (1 MB by default); with the `polling` transport the limit applies to them together, with each file base64-encoded. The browser does not send a submission over the limit: it shows an error and reports it to the backend as a frontend exception, which the default handler logs. Use `rx.upload` for files of any size.
 
 ### Saving the File
 
