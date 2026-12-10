@@ -2795,7 +2795,7 @@ class EventNamespace(AsyncNamespace):
             if token:
                 # The boot event records the new sid and token under its state lock.
                 new_token = await self.link_token_to_sid(
-                    sid, token, update_state=boot_event is None
+                    sid, token, page=page, update_state=boot_event is None
                 )
                 if (processor := self.app._event_processor) is not None:
                     # A tab that reloaded or left the page stopped its scripts;
@@ -3271,13 +3271,15 @@ class EventNamespace(AsyncNamespace):
         self.app.event_processor._browser_calls.resolve(RequestId(rid), data)
 
     async def link_token_to_sid(
-        self, sid: str, token: str, *, update_state: bool = True
+        self, sid: str, token: str, *, page: str = "", update_state: bool = True
     ) -> str | None:
         """Link a token to a session id.
 
         Args:
             sid: The Socket.IO session id.
             token: The client token.
+            page: The page load the socket connects from. A socket from the
+                page load that holds the token reconnected and keeps it.
             update_state: Whether to record the new sid and token on the state
                 now. The connect skips it when the CONNECT packet carries the
                 boot event, which records them as the connection's first event
@@ -3303,12 +3305,15 @@ class EventNamespace(AsyncNamespace):
                 new_token = await self._token_manager.link_token_to_sid(
                     token,
                     sid,
+                    page=page,
                     token_factory=functools.partial(
                         self.app._session_token_manager.create_client_token, session
                     ),
                 )
         else:
-            new_token = await self._token_manager.link_token_to_sid(token, sid)
+            new_token = await self._token_manager.link_token_to_sid(
+                token, sid, page=page
+            )
 
         if new_token:
             # Duplicate detected, emit new token to client

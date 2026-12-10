@@ -6559,12 +6559,12 @@ async def test_refused_reconnects_do_not_extend_the_grace_period():
 
 
 @pytest.mark.asyncio
-async def test_a_tab_reconnecting_under_a_new_token_keeps_its_browser_calls():
-    """A tab whose old socket lingers half-open reconnects under a new token; reaping the old socket does not fail its calls.
+async def test_a_tab_reconnecting_before_its_old_socket_disconnects_keeps_its_browser_calls():
+    """A tab whose old socket lingers half-open reconnects under its token; reaping the old socket does not fail its calls.
 
-    The server still links the token to the old socket, so the reconnect of
-    the same page load is given a new token, and the old socket disconnects
-    only when its pings time out.
+    The server still links the token to the old socket, which disconnects only
+    when its pings time out. The reconnect of the same page load takes the
+    token over.
     """
     namespace, processor = _namespace_with_browser_calls()
     processor.browser_call_grace_period = 0
@@ -6572,8 +6572,9 @@ async def test_a_tab_reconnecting_under_a_new_token_keeps_its_browser_calls():
         await namespace.on_connect("sid1", {}, {"token": "tok", "page": "p1"})
         call, rid = await _start_browser_call(namespace, processor)
         await namespace.on_connect("sid2", {}, {"token": "tok", "page": "p1"})
-        assert namespace.sid_to_token["sid2"] != "tok"
-        await _disconnect(namespace, "sid1")
+        assert namespace.sid_to_token == {"sid2": "tok"}
+        # The old socket no longer holds the token: nothing to unlink.
+        assert namespace.on_disconnect("sid1") is None
         await asyncio.sleep(0)
         assert not call.done()
         await namespace.on_result("sid2", {"rid": rid, "json": b"1"})
@@ -7421,7 +7422,7 @@ async def test_on_connect_processes_boot_event_from_auth(
         "new_sid", {}, {"event": boot_event, "token": "abc"}
     )
     event_namespace._token_manager.link_token_to_sid.assert_awaited_once_with(
-        "abc", "new_sid", token_factory=unittest.mock.ANY
+        "abc", "new_sid", page="", token_factory=unittest.mock.ANY
     )
     event_namespace.on_event.assert_awaited_once_with("new_sid", boot_event)
     modify_state.assert_not_called()
@@ -7486,7 +7487,10 @@ async def test_on_connect_reads_token_from_auth_payload(
         ["session_token"] if kept else ["new_token", "session_token"]
     )
     event_namespace._token_manager.link_token_to_sid.assert_awaited_once_with(
-        "abc" if kept else issued[0], "new_sid", token_factory=unittest.mock.ANY
+        "abc" if kept else issued[0],
+        "new_sid",
+        page="",
+        token_factory=unittest.mock.ANY,
     )
 
 

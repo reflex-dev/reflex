@@ -39,10 +39,35 @@ def _get_new_token() -> str:
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class SocketRecord:
-    """Record for a connected socket client."""
+    """Record for a connected socket client.
+
+    Attributes:
+        instance_id: The app instance the socket is connected to.
+        sid: The Socket.IO session id.
+        page: The page load the socket connected from, or empty when unknown.
+    """
 
     instance_id: str
     sid: str
+    # A class-level default, so records pickled before the field existed load.
+    page: str = ""
+
+
+def _is_reconnect(socket_record: SocketRecord, page: str) -> bool:
+    """Whether a socket connecting from a page load replaces a linked socket.
+
+    Each page load has one socket at a time, so a new socket from the same page
+    load means the linked socket is gone, even if its disconnect has not arrived
+    yet. Another page load with the token is a duplicated tab.
+
+    Args:
+        socket_record: The record of the socket linked to the token.
+        page: The page load of the connecting socket.
+
+    Returns:
+        True if the connecting socket comes from the linked socket's page load.
+    """
+    return bool(page) and page == socket_record.page
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -102,13 +127,22 @@ class TokenManager(ABC):
 
     @abstractmethod
     async def link_token_to_sid(
-        self, token: str, sid: str, *, token_factory: Callable[[], str] = _get_new_token
+        self,
+        token: str,
+        sid: str,
+        *,
+        page: str = "",
+        token_factory: Callable[[], str] = _get_new_token,
     ) -> str | None:
         """Link a token to a session ID.
+
+        A socket from the page load that holds the token reconnected and takes
+        the token over; a socket from another page load is a duplicate tab.
 
         Args:
             token: The client token.
             sid: The Socket.IO session ID.
+            page: The page load the socket connects from.
             token_factory: Create a replacement token when a duplicate tab connects.
 
         Returns:
@@ -163,35 +197,38 @@ class LocalTokenManager(TokenManager):
         super().__init__()
 
     async def link_token_to_sid(
-        self, token: str, sid: str, *, token_factory: Callable[[], str] = _get_new_token
+        self,
+        token: str,
+        sid: str,
+        *,
+        page: str = "",
+        token_factory: Callable[[], str] = _get_new_token,
     ) -> str | None:
         """Link a token to a session ID.
 
         Args:
             token: The client token.
             sid: The Socket.IO session ID.
+            page: The page load the socket connects from.
             token_factory: Create a replacement token when a duplicate tab connects.
 
         Returns:
             New token if duplicate detected and new token generated, None otherwise.
         """
-        # Check if token is already mapped to a different SID (duplicate tab)
+        new_token = None
         if (
             socket_record := self.token_to_socket.get(token)
         ) is not None and sid != socket_record.sid:
-            new_token = token_factory()
-            self.token_to_socket[new_token] = SocketRecord(
-                instance_id=self.instance_id, sid=sid
-            )
-            self.sid_to_token[sid] = new_token
-            return new_token
-
-        # Normal case - link token to SID
+            if _is_reconnect(socket_record, page):
+                # The old socket's late disconnect must not unlink the token.
+                self.sid_to_token.pop(socket_record.sid, None)
+            else:
+                token = new_token = token_factory()
         self.token_to_socket[token] = SocketRecord(
-            instance_id=self.instance_id, sid=sid
+            instance_id=self.instance_id, sid=sid, page=page
         )
         self.sid_to_token[sid] = token
-        return None
+        return new_token
 
     async def disconnect_token(self, token: str, sid: str) -> None:
         """Clean up token mapping when client disconnects.
@@ -200,8 +237,11 @@ class LocalTokenManager(TokenManager):
             token: The client token.
             sid: The Socket.IO session ID.
         """
-        # Clean up both mappings
-        self.token_to_socket.pop(token, None)
+        # A socket that reconnected from the same page took the token over.
+        if (
+            socket_record := self.token_to_socket.get(token)
+        ) is not None and socket_record.sid == sid:
+            del self.token_to_socket[token]
         self.sid_to_token.pop(sid, None)
 
     async def close(self) -> None:
@@ -326,13 +366,19 @@ class RedisTokenManager(LocalTokenManager):
         )
 
     async def link_token_to_sid(
-        self, token: str, sid: str, *, token_factory: Callable[[], str] = _get_new_token
+        self,
+        token: str,
+        sid: str,
+        *,
+        page: str = "",
+        token_factory: Callable[[], str] = _get_new_token,
     ) -> str | None:
         """Link a token to a session ID with Redis-based duplicate detection.
 
         Args:
             token: The client token.
             sid: The Socket.IO session ID.
+            page: The page load the socket connects from.
             token_factory: Create a replacement token when a duplicate tab connects.
 
         Returns:
@@ -351,21 +397,28 @@ class RedisTokenManager(LocalTokenManager):
         redis_key = self._get_redis_key(token)
 
         try:
-            token_exists_in_redis = await self.redis.exists(redis_key)
+            existing_pkl = cast("bytes | None", await self.redis.get(redis_key))
         except Exception as e:
             logger.error(f"Redis error checking token existence: {e}")
             return await super().link_token_to_sid(
-                token, sid, token_factory=token_factory
+                token, sid, page=page, token_factory=token_factory
             )
 
         new_token = None
-        if token_exists_in_redis:
-            # Duplicate exists somewhere - generate new token
-            token = new_token = token_factory()
+        if existing_pkl:
+            existing: SocketRecord = pickle.loads(existing_pkl)
+            if _is_reconnect(existing, page):
+                # The old socket's late disconnect must not unlink the token.
+                # Its instance, if another one, drops it on the record's update.
+                if self.sid_to_token.get(existing.sid) == token:
+                    del self.sid_to_token[existing.sid]
+            else:
+                # Duplicate exists somewhere - generate new token
+                token = new_token = token_factory()
 
         # Store in local dicts
         socket_record = self.token_to_socket[token] = SocketRecord(
-            instance_id=self.instance_id, sid=sid
+            instance_id=self.instance_id, sid=sid, page=page
         )
         self.sid_to_token[sid] = token
 
