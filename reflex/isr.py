@@ -389,6 +389,9 @@ class RedisISRCache:
             redis: An async Redis client.
         """
         self._redis = redis
+        # redis-py types EVAL arguments and its reply as str; these scripts take
+        # bytes and numbers and reply with an integer.
+        self._eval = cast("Callable[..., Awaitable[int]]", redis.eval)
 
     async def get(self, key: str) -> CachedPage | None:
         """Get a cached page.
@@ -400,9 +403,9 @@ class RedisISRCache:
             The cached page, or None.
         """
         # A page's fields are stored together, so they are all set or all missing.
-        stored = cast(
-            "tuple[bytes, bytes] | tuple[None, None]",
-            await self._redis.hmget(self._PAGE_PREFIX + key, "html", "meta"),
+        stored = await cast(
+            "Awaitable[tuple[bytes, bytes] | tuple[None, None]]",
+            self._redis.hmget(self._PAGE_PREFIX + key, ["html", "meta"]),
         )
         return CachedPage.from_stored(*stored) if stored[0] is not None else None
 
@@ -431,7 +434,7 @@ class RedisISRCache:
         """
         # Keep stale entries around for SWR: TTL = revalidate window + 24h grace.
         ttl = int(page.revalidate) + 86400 if page.revalidate > 0 else 0
-        stored = await self._redis.eval(  # pyright: ignore[reportGeneralTypeIssues]
+        stored = await self._eval(
             _SET_PAGE_SCRIPT,
             2 + len(page.tags),
             self._EPOCH_KEY,
@@ -480,7 +483,7 @@ class RedisISRCache:
             key: The cache key.
             token: The owner token returned by :meth:`acquire_lock`.
         """
-        await self._redis.eval(_RELEASE_LOCK_SCRIPT, 1, self._LOCK_PREFIX + key, token)  # pyright: ignore[reportGeneralTypeIssues]
+        await self._eval(_RELEASE_LOCK_SCRIPT, 1, self._LOCK_PREFIX + key, token)
 
     async def invalidate_tag(self, tag: str) -> int:
         """Delete all pages carrying ``tag``.
@@ -491,7 +494,7 @@ class RedisISRCache:
         Returns:
             The number of pages removed.
         """
-        return await self._redis.eval(  # pyright: ignore[reportGeneralTypeIssues]
+        return await self._eval(
             _INVALIDATE_TAG_SCRIPT,
             2,
             self._EPOCH_KEY,
