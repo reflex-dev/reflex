@@ -1,1 +1,1 @@
-Document that `cors_allowed_origins=["*"]` does not permit cross-origin session exchange; the backend's own origin and other explicitly configured origins remain trusted.
+`cors_allowed_origins=["*"]` does not give another origin a browser session. List the host origins of an `EmbedPlugin` explicitly; see the [browser sessions guide](https://reflex.dev/docs/api-routes/sessions/#origins,-cookies,-and-embedding).
