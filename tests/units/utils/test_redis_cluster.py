@@ -585,6 +585,35 @@ async def test_cluster_client_watches_while_commands_are_in_flight(
     assert client._primary_watch is watch
 
 
+async def test_cluster_client_watches_a_command_right_after_a_watch_ended(
+    watched: tuple[_RedisCluster, mock.Mock], monkeypatch: pytest.MonkeyPatch
+):
+    """A command within an interval of the last check gets a watch, which checks once the interval is over."""
+    client, _ = watched
+    monkeypatch.setattr(redis_cluster, "PRIMARY_CHECK_INTERVAL", 0.2)
+    monkeypatch.setattr(RedisCluster, "execute_command", mock.AsyncMock())
+    checks = mock.AsyncMock()
+    monkeypatch.setattr(client, "_check_primaries", checks)
+    await client.execute_command("GET", "key")
+    ended = client._primary_watch
+    assert ended is not None
+    await asyncio.wait_for(ended, timeout=1)
+
+    node = client.nodes_manager.startup_nodes["b:2"]
+    _waited_on(node)
+    await client.execute_command("GET", "key")
+    watch = client._primary_watch
+
+    assert watch is not None
+    assert watch is not ended
+    assert checks.await_count == 1
+    async with asyncio.timeout(1):
+        while checks.await_count < 2:  # noqa: ASYNC110
+            await asyncio.sleep(0.01)
+    node._free.append(node._connections[0])
+    await asyncio.wait_for(watch, timeout=1)
+
+
 async def test_cluster_client_close_stops_the_watch(
     watched: tuple[_RedisCluster, mock.Mock], monkeypatch: pytest.MonkeyPatch
 ):

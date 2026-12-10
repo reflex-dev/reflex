@@ -178,7 +178,7 @@ class _RedisCluster(RedisCluster):
     _primary_checked_at: float = float("-inf")
 
     async def execute_command(self, *args: Any, **kwargs: Any) -> Any:
-        """Run a command, watching the primaries in the background if due.
+        """Run a command, watching the primaries in the background.
 
         redis-py's cluster client retries a failed command at once, without
         the backoff of its retry policy, so its retries are over long before
@@ -192,7 +192,7 @@ class _RedisCluster(RedisCluster):
         Returns:
             The command's reply.
         """
-        self._watch_primaries_if_due()
+        self._ensure_primary_watch()
         retry = copy.copy(self.retry)
         # SlotNotCoveredError, which redis-py retries too, is no RedisError.
         retry.update_supported_errors(self.ERRORS_ALLOW_RETRY)  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
@@ -213,10 +213,10 @@ class _RedisCluster(RedisCluster):
         if type(error) not in self.ERRORS_ALLOW_RETRY:
             raise error
         # redis-py closes the client on some of these errors, which stops the watch.
-        self._watch_primaries_if_due()
+        self._ensure_primary_watch()
 
     def pipeline(self, *args: Any, **kwargs: Any) -> ClusterPipeline:
-        """Create a pipeline, watching the primaries in the background if due.
+        """Create a pipeline, watching the primaries in the background.
 
         Args:
             args: The arguments of the cluster client's pipeline.
@@ -225,36 +225,37 @@ class _RedisCluster(RedisCluster):
         Returns:
             The pipeline.
         """
-        self._watch_primaries_if_due()
+        self._ensure_primary_watch()
         return super().pipeline(*args, **kwargs)
 
-    def _watch_primaries_if_due(self) -> None:
-        """Start watching the primaries unless that is under way or was recently."""
+    def _ensure_primary_watch(self) -> None:
+        """Start watching the primaries unless that is under way."""
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
-        if loop.time() - self._primary_checked_at < PRIMARY_CHECK_INTERVAL or (
-            self._primary_watch is not None
-            and not self._primary_watch.done()
-            and self._primary_watch.get_loop() is loop
+        if (
+            self._primary_watch is None
+            or self._primary_watch.done()
+            or self._primary_watch.get_loop() is not loop
         ):
-            return
-        self._primary_checked_at = loop.time()
-        self._primary_watch = loop.create_task(self._watch_primaries())
+            self._primary_watch = loop.create_task(self._watch_primaries())
 
     async def _watch_primaries(self) -> None:
         """Check the primaries once per PRIMARY_CHECK_INTERVAL while commands are in flight.
 
-        A command that hangs starts no further checks itself.
+        A command that hangs starts no further checks itself. A watch started
+        within an interval of the previous one's last check waits out the rest.
         """
         loop = asyncio.get_running_loop()
         while True:
+            await asyncio.sleep(
+                self._primary_checked_at + PRIMARY_CHECK_INTERVAL - loop.time()
+            )
             self._primary_checked_at = loop.time()
             await self._check_primaries()
             if not self._waited_on_nodes():
                 return
-            await asyncio.sleep(PRIMARY_CHECK_INTERVAL)
 
     def _waited_on_nodes(self) -> dict[Address, list[ClusterNode]]:
         """Get the nodes with commands in flight.
