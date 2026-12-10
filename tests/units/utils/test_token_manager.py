@@ -5,7 +5,7 @@ import functools
 import pickle
 import time
 import unittest.mock
-from collections.abc import Callable, Generator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from functools import partial
 from typing import Any, cast
@@ -183,6 +183,28 @@ async def test_reconnect_to_another_instance_keeps_the_token():
     finally:
         await first.close()
         await second.close()
+
+
+async def test_disconnect_deletes_a_refreshed_record():
+    """A disconnect deletes the socket's record after a refresh replaced the local copy.
+
+    The copy read back from redis is equal to the stored record, but need not
+    pickle to the same bytes.
+    """
+    redis = mock_redis()
+    manager = RedisTokenManager(redis)
+    try:
+        await manager.link_token_to_sid("token1", "sid", page="page1")
+        assert await manager._get_token_owner("token1", refresh=True) == (
+            manager.instance_id
+        )
+        await manager.disconnect_token("token1", "sid")
+
+        assert await redis.get(manager._get_redis_key("token1")) is None
+        assert manager.token_to_socket == {}
+        assert manager.sid_to_token == {}
+    finally:
+        await manager.close()
 
 
 async def test_late_disconnect_on_the_old_instance_keeps_the_new_record():
@@ -632,19 +654,19 @@ class TestRedisTokenManager:
             mock_redis: Mock Redis client fixture.
         """
         token, sid = "token1", "sid1"
-        record = manager.token_to_socket[token] = SocketRecord(
+        manager.token_to_socket[token] = SocketRecord(
             instance_id=manager.instance_id, sid=sid
         )
         manager.sid_to_token[sid] = token
+        stored = mock_redis.get.return_value = pickle.dumps(
+            SocketRecord(instance_id=manager.instance_id, sid=sid)
+        )
 
         await manager.disconnect_token(token, sid)
 
-        # Deleted only while redis still holds this socket's record.
+        # Deleted only while redis still holds the record it read.
         mock_redis.eval.assert_called_once_with(
-            _RELEASE_LOCK_SCRIPT,
-            1,
-            f"token_manager_socket_record_{token}",
-            pickle.dumps(record),
+            _RELEASE_LOCK_SCRIPT, 1, f"token_manager_socket_record_{token}", stored
         )
         mock_redis.delete.assert_not_called()
         assert token not in manager.token_to_sid
@@ -669,10 +691,13 @@ class TestRedisTokenManager:
     ):
         """Local mappings are dropped before the redis delete round-trip starts."""
         token, sid = "token1", "sid1"
-        record = manager.token_to_socket[token] = SocketRecord(
+        manager.token_to_socket[token] = SocketRecord(
             instance_id=manager.instance_id, sid=sid
         )
         manager.sid_to_token[sid] = token
+        stored = mock_redis.get.return_value = pickle.dumps(
+            SocketRecord(instance_id=manager.instance_id, sid=sid)
+        )
 
         cached_at_delete = {}
 
@@ -685,10 +710,7 @@ class TestRedisTokenManager:
         await manager.disconnect_token(token, sid)
 
         mock_redis.eval.assert_called_once_with(
-            _RELEASE_LOCK_SCRIPT,
-            1,
-            f"token_manager_socket_record_{token}",
-            pickle.dumps(record),
+            _RELEASE_LOCK_SCRIPT, 1, f"token_manager_socket_record_{token}", stored
         )
         assert cached_at_delete == {"token": False, "sid": False}
 
@@ -793,10 +815,14 @@ class TestRedisTokenManager:
             instance_id=manager.instance_id, sid=sid
         )
         manager.sid_to_token[sid] = token
+        mock_redis.get.return_value = pickle.dumps(
+            SocketRecord(instance_id=manager.instance_id, sid=sid)
+        )
         mock_redis.eval.side_effect = Exception("Redis delete error")
 
         await manager.disconnect_token(token, sid)
 
+        mock_redis.eval.assert_called_once()
         assert token not in manager.token_to_sid
         assert sid not in manager.sid_to_token
 
@@ -985,9 +1011,9 @@ def session_environ() -> dict[str, Any]:
 
 
 @pytest.fixture
-def event_namespace_factory(
+async def event_namespace_factory(
     attached_mock_event_context: EventContext,
-) -> Generator[Callable[[], EventNamespace], None, None]:
+) -> AsyncGenerator[Callable[[], EventNamespace], None]:
     """Create namespaces with validated browser sessions and an active context.
 
     Args:
@@ -1014,8 +1040,9 @@ def event_namespace_factory(
 
     yield new_event_namespace
 
+    # In the test's event loop, which the redis client is bound to.
     for obj in created_objs:
-        asyncio.run(obj._token_manager.disconnect_all())
+        await obj._token_manager.disconnect_all()
 
 
 @pytest.mark.usefixtures("redis_url")

@@ -473,16 +473,18 @@ class RedisTokenManager(LocalTokenManager):
 
             # Delete the record only while it is this socket's: a socket that
             # reconnected from the same page on another instance replaced it.
+            # Equal records need not pickle to the same bytes, so the delete
+            # compares against the bytes read.
+            redis_key = self._get_redis_key(token)
             delete_if_unchanged = cast(
                 "Callable[..., Awaitable[bytes | None]]", self.redis.eval
             )
             try:
-                await delete_if_unchanged(
-                    _DELETE_IF_EQUAL_SCRIPT,
-                    1,
-                    self._get_redis_key(token),
-                    pickle.dumps(socket_record),
-                )
+                stored = cast("bytes | None", await self.redis.get(redis_key))
+                if stored and pickle.loads(stored) == socket_record:
+                    await delete_if_unchanged(
+                        _DELETE_IF_EQUAL_SCRIPT, 1, redis_key, stored
+                    )
             except Exception as e:
                 logger.error(f"Redis error deleting token: {e}")
 
