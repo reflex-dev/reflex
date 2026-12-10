@@ -328,11 +328,11 @@ def test_navigate_between_posts(pages_url: str, page: Page):
     assert [url for url in requests if urlsplit(url).path.endswith(".data")] == []
 
 
-@pytest.mark.usefixtures("ssr_blog_app")
-def test_ssr_data_endpoint(frontend_path: str):
+def test_ssr_data_endpoint(ssr_blog_app: AppHarnessSSR, frontend_path: str):
     """The /_ssr_data backend endpoint should return serialized state.
 
     Args:
+        ssr_blog_app: The running SSR blog app harness.
         frontend_path: The frontend_path the app is served below.
     """
     api_url = rx.config.get_config().api_url
@@ -344,26 +344,13 @@ def test_ssr_data_endpoint(frontend_path: str):
     )
     assert resp.status_code == 200
 
-    data = resp.json()
-    assert "state" in data
-    state = data["state"]
-    # The state is a nested dict: top-level keys are substate paths like
-    # "reflex___state____state.ssrblogapp___ssrblogapp____blog_state".
-    # Var names are mangled with a suffix (e.g. "title" → "title_rx_state_").
-    # Find the BlogState substate and verify blog data is present.
-    blog_state = None
-    for key, value in state.items():
-        if "blog_state" in key and isinstance(value, dict):
-            blog_state = value
-            break
-    assert blog_state is not None, (
-        f"BlogState substate not found in: {list(state.keys())}"
-    )
-    # Check that the title field is set (may be mangled with a suffix).
-    title_values = [v for k, v in blog_state.items() if k.startswith("title")]
-    assert any(v == "Hello World" for v in title_values), (
-        f"Expected 'Hello World' in title fields: {blog_state}"
-    )
+    state = resp.json()["state"]
+    assert state[ssr_blog_app.get_full_state_name(["_blog_state"])] == {
+        "title_rx_state_": "Hello World",
+        "content_rx_state_": "First post content for SSR testing.",
+        "author_rx_state_": "Test Author",
+        "not_found_rx_state_": False,
+    }
 
 
 def test_not_found_post(pages_url: str, page: Page):

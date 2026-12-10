@@ -10,6 +10,7 @@ import pytest
 from pytest_mock import MockerFixture
 from reflex_base.event import Event
 from reflex_base.registry import RegistrationContext
+from reflex_base.session import is_client_token
 from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.exceptions import SessionAuthorizationError
 from starlette.responses import Response
@@ -105,16 +106,7 @@ async def test_ssr_data_basic_state():
 
     assert response.status_code == 200
     data = _parse_response(response)
-    assert data["state"] is not None
-
-    # The root State should be present.
-    root_name = rx.State.get_full_name()
-    assert root_name in data["state"]
-
-    # The user's substate should also be present with the default value.
-    substate_name = BasicState.get_full_name()
-    assert substate_name in data["state"]
-    assert data["state"][substate_name]["title_rx_state_"] == "default"
+    assert data["state"][BasicState.get_full_name()] == {"title_rx_state_": "default"}
 
 
 @pytest.mark.asyncio
@@ -134,9 +126,14 @@ async def test_ssr_data_dynamic_route_params():
     assert response.status_code == 200
     data = _parse_response(response)
     root_name = rx.State.get_full_name()
-    page = data["state"][root_name]["rx_router_page_rx_state_"]
-    assert page["params"] == {"slug": "hello-world"}
-    assert page["raw_path"] == "/blog/hello-world"
+    assert data["state"][root_name]["rx_router_page_rx_state_"] == {
+        "host": "http://localhost",
+        "path": "/blog/[slug]",
+        "raw_path": "/blog/hello-world",
+        "full_path": "http://localhost/blog/[slug]",
+        "full_raw_path": "http://localhost/blog/hello-world",
+        "params": {"slug": "hello-world"},
+    }
 
 
 @pytest.mark.asyncio
@@ -157,12 +154,15 @@ async def test_ssr_data_query_params():
 
     data = _parse_response(response)
     page = data["state"][rx.State.get_full_name()]["rx_router_page_rx_state_"]
-    assert page["params"] == {
-        "q": "reflex",
-        "utm_source": "feed",
-        "slug": "hello-world",
+    raw_path = "/blog/hello-world?q=reflex&utm-source=feed&slug=other"
+    assert page == {
+        "host": "http://localhost",
+        "path": "/blog/[slug]",
+        "raw_path": raw_path,
+        "full_path": "http://localhost/blog/[slug]",
+        "full_raw_path": f"http://localhost{raw_path}",
+        "params": {"q": "reflex", "utm_source": "feed", "slug": "hello-world"},
     }
-    assert page["raw_path"] == "/blog/hello-world?q=reflex&utm-source=feed&slug=other"
 
 
 @pytest.mark.asyncio
@@ -183,9 +183,14 @@ async def test_ssr_data_frontend_path(mocker: MockerFixture):
 
     data = _parse_response(response)
     page = data["state"][rx.State.get_full_name()]["rx_router_page_rx_state_"]
-    assert page["path"] == "/blog/[slug]"
-    assert page["params"] == {"slug": "hello-world"}
-    assert page["raw_path"] == "/app/blog/hello-world"
+    assert page == {
+        "host": "http://localhost",
+        "path": "/blog/[slug]",
+        "raw_path": "/app/blog/hello-world",
+        "full_path": "http://localhost/blog/[slug]",
+        "full_raw_path": "http://localhost/app/blog/hello-world",
+        "params": {"slug": "hello-world"},
+    }
 
 
 @pytest.mark.asyncio
@@ -212,8 +217,7 @@ async def test_ssr_data_on_load_runs():
 
     assert response.status_code == 200
     data = _parse_response(response)
-    substate_name = LoadState.get_full_name()
-    assert data["state"][substate_name]["title_rx_state_"] == "loaded"
+    assert data["state"][LoadState.get_full_name()] == {"title_rx_state_": "loaded"}
 
 
 @pytest.mark.asyncio
@@ -240,8 +244,9 @@ async def test_ssr_data_async_on_load():
 
     assert response.status_code == 200
     data = _parse_response(response)
-    substate_name = AsyncLoadState.get_full_name()
-    assert data["state"][substate_name]["message_rx_state_"] == "async-loaded"
+    assert data["state"][AsyncLoadState.get_full_name()] == {
+        "message_rx_state_": "async-loaded"
+    }
 
 
 @pytest.mark.asyncio
@@ -511,9 +516,8 @@ async def test_ssr_data_on_load_error_graceful():
 
     assert response.status_code == 200
     data = _parse_response(response)
-    substate_name = ErrorState.get_full_name()
     # State should still be returned with original defaults.
-    assert data["state"][substate_name]["value_rx_state_"] == "untouched"
+    assert data["state"][ErrorState.get_full_name()] == {"value_rx_state_": "untouched"}
 
 
 @pytest.mark.asyncio
@@ -537,8 +541,21 @@ async def test_ssr_data_headers_forwarded():
     assert response.status_code == 200
     data = _parse_response(response)
     root_name = rx.State.get_full_name()
-    headers = data["state"][root_name]["rx_router_headers_rx_state_"]
-    assert headers["user_agent"] == "Googlebot"
+    assert data["state"][root_name]["rx_router_headers_rx_state_"] == {
+        "host": "",
+        "origin": "https://example.com",
+        "upgrade": "",
+        "connection": "",
+        "pragma": "",
+        "cache_control": "",
+        "user_agent": "Googlebot",
+        "sec_websocket_version": "",
+        "sec_websocket_key": "",
+        "sec_websocket_extensions": "",
+        "accept_encoding": "",
+        "accept_language": "",
+        "raw_headers": {"origin": "https://example.com", "user-agent": "Googlebot"},
+    }
 
 
 @pytest.mark.asyncio
@@ -557,8 +574,16 @@ async def test_ssr_data_unknown_route():
 
     assert response.status_code == 200
     data = _parse_response(response)
-    # Should still return valid state (the 404 handler path).
-    assert data["state"] is not None
+    root = data["state"][rx.State.get_full_name()]
+    assert root["rx_router_route_id_rx_state_"] == "/404"
+    assert root["rx_router_page_rx_state_"] == {
+        "host": "http://localhost",
+        "path": "/404",
+        "raw_path": "/this/does/not/exist",
+        "full_path": "http://localhost/404",
+        "full_raw_path": "http://localhost/this/does/not/exist",
+        "params": {},
+    }
 
 
 @pytest.mark.asyncio
@@ -596,6 +621,11 @@ async def test_ssr_data_client_ip():
 
     assert response.status_code == 200
     data = _parse_response(response)
-    root_name = rx.State.get_full_name()
-    session = data["state"][root_name]["rx_router_session_rx_state_"]
-    assert session["client_ip"] == "10.0.0.42"
+    session = data["state"][rx.State.get_full_name()]["rx_router_session_rx_state_"]
+    # Each request gets a new client token.
+    assert is_client_token(session["client_token"])
+    assert {**session, "client_token": "<token>"} == {
+        "client_token": "<token>",
+        "client_ip": "10.0.0.42",
+        "session_id": "__ssr__",
+    }
