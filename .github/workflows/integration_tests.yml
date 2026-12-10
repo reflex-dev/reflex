@@ -41,7 +41,6 @@ jobs:
       pull-requests: read
     outputs:
       run: ${{ steps.filter.outputs.changed }}
-      docs: ${{ steps.docs.outputs.changed }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -51,16 +50,6 @@ jobs:
         with:
           paths-ignore: |
             **/*.md
-      # Markdown the docs site builds into pages, which the reflex-docs job's
-      # link and published-SEO checks cover even when nothing else changed.
-      - uses: ./.github/actions/changed_paths
-        id: docs
-        with:
-          paths: |
-            docs/**
-            packages/integrations-docs/**
-            packages/*/CHANGELOG.md
-            CHANGELOG.md
 
   example-counter-and-nba-proxy:
     needs: changes
@@ -137,8 +126,7 @@ jobs:
           uv run bash scripts/integration.sh ./reflex-examples/nba-proxy dev
 
   reflex-docs:
-    needs: changes
-    if: needs.changes.outputs.run == 'true' || needs.changes.outputs.docs == 'true'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     strategy:
       fail-fast: false
       matrix:
