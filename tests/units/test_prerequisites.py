@@ -3249,7 +3249,6 @@ def test_get_redis_sentinel(monkeypatch: pytest.MonkeyPatch):
     from redis.exceptions import RedisError
 
     from reflex.utils.redis_client import (
-        _BlockingSentinelConnectionPool,
         _SentinelConnectionPool,
         _SyncSentinelConnectionPool,
     )
@@ -3258,23 +3257,21 @@ def test_get_redis_sentinel(monkeypatch: pytest.MonkeyPatch):
         prerequisites, "parse_redis_url", lambda: "redis+sentinel://s1/mymaster"
     )
     monkeypatch.delenv("REFLEX_REDIS_MAX_CONNECTIONS", raising=False)
-    unbounded = prerequisites.get_redis()
+    default = prerequisites.get_redis()
     monkeypatch.setenv("REFLEX_REDIS_MAX_CONNECTIONS", "3")
     monkeypatch.setenv("REFLEX_REDIS_POOL_TIMEOUT", "5")
     capped = prerequisites.get_redis()
     sync = prerequisites.get_redis_sync()
 
-    assert unbounded is not None
+    assert default is not None
     assert capped is not None
     assert sync is not None
-    assert type(unbounded.connection_pool) is _SentinelConnectionPool
-    assert type(capped.connection_pool) is _BlockingSentinelConnectionPool
-    assert (capped.connection_pool.max_connections, capped.connection_pool.timeout) == (
-        3,
-        5,
-    )
+    for client, limits in ((default, (50, 2)), (capped, (3, 5))):
+        pool = client.connection_pool
+        assert type(pool) is _SentinelConnectionPool
+        assert (pool.max_connections, pool.timeout) == limits
     assert type(sync.connection_pool) is _SyncSentinelConnectionPool
-    for client in (unbounded, capped, sync):
+    for client in (default, capped, sync):
         kwargs = client.connection_pool.connection_kwargs
         assert kwargs["socket_timeout"] is None
         assert kwargs["retry_on_error"] == [RedisError]

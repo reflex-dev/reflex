@@ -534,7 +534,9 @@ async def _failover_under_load(
             managers = []
             for _ in range(3):
                 manager = StateManagerRedis(
-                    redis=create_sentinel_client(URL, kwargs, None)
+                    redis=create_sentinel_client(
+                        URL, kwargs, prerequisites._redis_pool_limits()
+                    )
                 )
                 open_managers.push_async_callback(manager.close)
                 manager._oplock_enabled = oplock
@@ -580,7 +582,9 @@ async def _failover_under_load(
 
         verifier = StateManagerRedis(
             redis=create_sentinel_client(
-                URL, prerequisites._redis_client_kwargs(), None
+                URL,
+                prerequisites._redis_client_kwargs(),
+                prerequisites._redis_pool_limits(),
             )
         )
         try:
