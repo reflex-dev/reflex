@@ -1561,7 +1561,6 @@ def test_compile_registers_plugin_routes_on_backend_early_return(
     mocker.patch.object(app, "_apply_decorated_pages")
     mocker.patch.object(app, "_should_compile", return_value=False)
     compile_page = mocker.patch.object(app, "_compile_page")
-    mocker.patch.object(app, "_add_optional_endpoints")
     mocker.patch.object(prerequisites, "get_backend_dir", return_value=tmp_path)
     mocker.patch.object(compiler, "get_config", return_value=config)
 
@@ -1593,7 +1592,6 @@ def test_backend_compile_evaluates_all_pages_when_marker_missing(
     mocker.patch.object(app, "_apply_decorated_pages")
     mocker.patch.object(app, "_should_compile", return_value=False)
     compile_page = mocker.patch.object(app, "_compile_page")
-    mocker.patch.object(app, "_add_optional_endpoints")
     mocker.patch.object(prerequisites, "get_backend_dir", return_value=tmp_path)
     mocker.patch.object(
         compiler, "get_config", return_value=rx.Config(app_name="testing", plugins=[])
@@ -1741,7 +1739,6 @@ def test_backend_compile_restores_registry_before_initial_state_serialization(
     app = rx.App(_state=BackendState)
     mocker.patch.object(app, "_apply_decorated_pages")
     mocker.patch.object(app, "_should_compile", return_value=False)
-    mocker.patch.object(app, "_add_optional_endpoints")
     mocker.patch.object(prerequisites, "get_backend_dir", return_value=tmp_path)
     mocker.patch.object(
         compiler, "get_config", return_value=rx.Config(app_name="testing", plugins=[])
@@ -1802,7 +1799,6 @@ def test_backend_compile_derives_bundled_libraries_without_registry(
     app.add_page(radix_page, route="/radix")
     mocker.patch.object(app, "_apply_decorated_pages")
     mocker.patch.object(app, "_should_compile", return_value=False)
-    mocker.patch.object(app, "_add_optional_endpoints")
     plugins: list[rx.plugins.Plugin] = (
         [rx.plugins.RadixThemesPlugin()] if explicit_radix_plugin else []
     )
@@ -1886,7 +1882,6 @@ def _compile_backend_only_app(
     app.add_page(radix_page, route="/radix-2", stylesheets=["/radix.css"])
     mocker.patch.object(app, "_apply_decorated_pages")
     mocker.patch.object(app, "_should_compile", return_value=False)
-    mocker.patch.object(app, "_add_optional_endpoints")
     mocker.patch.object(
         compiler,
         "get_config",

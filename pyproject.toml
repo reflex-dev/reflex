@@ -151,7 +151,12 @@ build-backend = "hatchling.build"
 source = "uv-dynamic-versioning"
 
 [tool.uv-dynamic-versioning]
-fallback-version = "0.0.0dev0"
+# strict makes a checkout without tags, such as Dependabot's shallow clone,
+# use the fallback instead of 0.0.1.devN. reflex-enterprise, which docs/app depends
+# on, requires reflex >= 0.9.6, so the fallback must stay at or above that floor for
+# `uv lock` to resolve there.
+fallback-version = "0.11.0.dev0"
+strict = true
 bump = true
 
 [tool.hatch.build]
@@ -555,6 +560,7 @@ reflex-components-recharts = false
 reflex-components-sonner = false
 reflex-enterprise = false
 reflex-hosting-cli = false
+xy = false
 pillow = "2026-10-21T00:00:00Z"
 certifi = "2026-10-21T00:00:00Z"
 virtualenv = "2026-10-23T00:00:00Z"
