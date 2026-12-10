@@ -45,6 +45,7 @@ def LinkedStylesheetApp():
     from pathlib import Path
 
     import reflex as rx
+    from reflex.constants import Dirs
 
     # The font and image next to the package's stylesheets are not linked
     # themselves. Above Vite's 4 KiB inline limit, the build emits them as files.
@@ -60,7 +61,9 @@ def LinkedStylesheetApp():
     (package / "css" / "page.css").write_text(
         ".hero { background-image: url(../images/y.png); }"
     )
-    external = Path.cwd() / "assets" / "external" / "site_package" / "css"
+    external = (
+        Path.cwd() / Dirs.APP_ASSETS / Dirs.EXTERNAL_APP_ASSETS / "site_package" / "css"
+    )
     external.mkdir(parents=True, exist_ok=True)
     for name in ("site.css", "page.css"):
         if not (external / name).is_symlink():
