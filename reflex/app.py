@@ -2738,6 +2738,17 @@ class EventNamespace(AsyncNamespace):
                 waiting for the connect acknowledgement round trip.
         """
         query_params = urllib.parse.parse_qs(environ.get("QUERY_STRING", ""))
+        boot_event = frontend_schema = None
+        token = ""
+        page = PageId("")
+        if isinstance(auth, dict):
+            boot_event = auth.get(constants.CompileVars.CONNECT_AUTH_EVENT)
+            frontend_schema = auth.get(constants.CompileVars.CONNECT_AUTH_STATE_SCHEMA)
+            if isinstance(
+                client_token := auth.get(constants.CompileVars.CONNECT_AUTH_TOKEN), str
+            ):
+                token = client_token
+            page = PageId(auth.get(constants.CompileVars.CONNECT_AUTH_PAGE, ""))
         # Per-SID state goes in before the first await: a disconnect landing
         # during one would otherwise clean up first and leave it behind. A
         # connect that raises keeps its socket, so on_disconnect still runs.
@@ -2747,6 +2758,7 @@ class EventNamespace(AsyncNamespace):
         # Headers, client IP, and session id cannot change for the lifetime of
         # the connection; compute them once instead of on every event.
         self._static_router_data[sid] = self._build_static_router_data(sid, environ)
+        self._sid_pages[sid] = page
         client_scheme = next(iter(query_params.get("scheme", [])), "")
         server_scheme = scheme_digest()
         if scheme_mismatch := client_scheme != server_scheme:
@@ -2760,17 +2772,6 @@ class EventNamespace(AsyncNamespace):
             # instances before link_token_to_sid stores the socket record.
             await self._token_manager.ensure_lost_and_found_subscribed(self.emit_update)
 
-        boot_event = frontend_schema = None
-        token = ""
-        page = PageId("")
-        if isinstance(auth, dict):
-            boot_event = auth.get(constants.CompileVars.CONNECT_AUTH_EVENT)
-            frontend_schema = auth.get(constants.CompileVars.CONNECT_AUTH_STATE_SCHEMA)
-            if isinstance(
-                client_token := auth.get(constants.CompileVars.CONNECT_AUTH_TOKEN), str
-            ):
-                token = client_token
-            page = PageId(auth.get(constants.CompileVars.CONNECT_AUTH_PAGE, ""))
         # A frontend compiled for another state tree is told so before it
         # hydrates; an older frontend sends no hash and is left alone. The
         # backend hash is cached on the state class, so this is one lookup.
@@ -2857,8 +2858,6 @@ class EventNamespace(AsyncNamespace):
                     {"frontend": client_scheme, "backend": server_scheme},
                     to=sid,
                 )
-
-            self._sid_pages[sid] = page
 
             if boot_event is not None:
                 await self.on_event(sid, boot_event)

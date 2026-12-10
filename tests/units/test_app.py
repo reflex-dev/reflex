@@ -8021,6 +8021,7 @@ async def test_disconnect_during_scheme_mismatch_notice_leaves_no_sid_state(
     ns.emit.assert_awaited_once()
     assert "sid1" not in ns._scheme_mismatch_sids
     assert "sid1" not in ns._static_router_data
+    assert "sid1" not in ns._sid_pages
     await ns._token_manager.disconnect_all()
 
 
@@ -8054,6 +8055,7 @@ async def test_failed_connect_is_undone_by_disconnect(
 
     assert "sid1" not in ns._scheme_mismatch_sids
     assert "sid1" not in ns._static_router_data
+    assert "sid1" not in ns._sid_pages
     (point,) = metric_points(otel_metrics, otel.METRIC_WEBSOCKET_CONNECTIONS)
     assert point.value == 0
     await ns._token_manager.disconnect_all()
