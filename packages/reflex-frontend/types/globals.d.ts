@@ -12,9 +12,7 @@ declare module "$/env.json" {
     PING: string;
     EVENT: string;
     UPLOAD: string;
-    AUTH_CODESPACE: string;
     HEALTH: string;
-    ALL_ROUTES: string;
     TRANSPORT: "websocket" | "polling";
     /** Whether events ride Socket.IO (over TRANSPORT) instead of the plain WebSocket. */
     SOCKETIO: boolean;

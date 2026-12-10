@@ -22,6 +22,7 @@ export async function createQueueRuntime(
     env,
     browser,
     initialState = {},
+    isDevMode = false,
   } = {},
 ) {
   const unused = () => {
@@ -35,6 +36,7 @@ export async function createQueueRuntime(
       },
     ],
     initialState,
+    isDevMode,
     onLoadInternalEvent: unused,
     state_name: "test_state",
     exception_state_name: "test_exception_state",

@@ -7,6 +7,7 @@ import contextlib
 import copy
 import dataclasses
 import functools
+import gc
 import importlib
 import inspect
 import json
@@ -15,6 +16,7 @@ import operator
 import os
 import sys
 import tempfile
+import threading
 import time
 import traceback
 import urllib.parse
@@ -24,6 +26,7 @@ from collections.abc import (
     Collection,
     Coroutine,
     Iterable,
+    Iterator,
     Mapping,
     Sequence,
 )
@@ -46,7 +49,7 @@ from reflex_base.event import (
     event_sequence,
     noop,
 )
-from reflex_base.event.context import EventContext
+from reflex_base.event.context import EventContext, _authorize_server_access
 from reflex_base.event.processor import BaseStateEventProcessor, EventProcessor
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import SessionToken, SessionTokenManager
@@ -87,12 +90,7 @@ from reflex.app_mixins import AppMixin, LifespanMixin, MiddlewareMixin
 from reflex.channels import Channel
 from reflex.compiler import compiler
 from reflex.compiler.compiler import readable_name_from_component
-from reflex.event_namespace import (
-    BaseEventNamespace,
-    WebsocketEventNamespace,
-    _clip,
-    _trusted_forwarded_value,
-)
+from reflex.event_namespace import BaseEventNamespace, WebsocketEventNamespace
 from reflex.istate.manager import StateManager, StateModificationContext
 from reflex.route import (
     get_route_args,
@@ -100,14 +98,17 @@ from reflex.route import (
     verify_route_validity,
 )
 from reflex.session_middleware import (
+    _DEFAULT_PORTS,
     SessionMiddleware,
+    _clip,
+    _origin_matches_request,
+    _request_hosts,
     session_authorization_error,
     session_endpoint,
     trusted_session_origins,
 )
 from reflex.state import BaseState, State, StateUpdate, all_base_state_classes
 from reflex.utils import (
-    codespaces,
     exceptions,
     format,
     js_runtimes,
@@ -281,7 +282,6 @@ def default_overlay_component() -> Component:
                 if get_compile_context() == constants.CompileContext.DEPLOY
                 else []
             ),
-            *codespaces.codespaces_auto_redirect(),
         )
 
     return Fragment.create(memo(default_overlay_components)())
@@ -458,9 +458,6 @@ def _is_location_specifier(specifier: str) -> bool:
     )
 
 
-_DEFAULT_PORTS = {"http": 80, "https": 443}
-
-
 def _cors_origins_explicit(config: Config) -> bool:
     """Whether ``cors_allowed_origins`` was set in rxconfig.py or the environment.
 
@@ -555,63 +552,6 @@ def _get_typed_annotation(annotation: Any, globalns: dict[str, Any]) -> Any:
     return annotation
 
 
-def _host_authority(host: str, default_port: int) -> tuple[str | None, int] | None:
-    """Split a ``Host`` header value into a lowercase hostname and a port.
-
-    Args:
-        host: The header value; only its first comma-separated entry is used.
-        default_port: The port to assume when the value names none.
-
-    Returns:
-        The (hostname, port) pair, or None when the value is malformed.
-    """
-    try:
-        parts = urllib.parse.urlsplit(f"//{host.partition(',')[0].strip()}")
-        port = parts.port
-    except ValueError:
-        return None
-    return parts.hostname, port or default_port
-
-
-def _origin_matches_request(
-    origin: str, hosts: Iterable[str | None], forwarded_proto: str | None
-) -> bool:
-    """Whether a browser ``Origin`` names the host the request was sent to.
-
-    An https origin matches a request that arrived over plain http, since a
-    TLS-terminating proxy need not send ``X-Forwarded-Proto``, but an http
-    origin never matches a request that a trusted proxy reports as https.
-
-    Args:
-        origin: The request's ``Origin`` header.
-        hosts: The request's ``Host`` header and any trusted forwarded host.
-        forwarded_proto: The trusted ``X-Forwarded-Proto`` entry, if any.
-
-    Returns:
-        Whether the origin is the request's own origin.
-    """
-    try:
-        parts = urllib.parse.urlsplit(origin)
-        port = parts.port
-    except ValueError:
-        return False
-    default_port = _DEFAULT_PORTS.get(parts.scheme)
-    # A browser serializes an origin as scheme://host[:port], nothing more.
-    if (
-        default_port is None
-        or not parts.hostname
-        or "@" in parts.netloc
-        or origin != f"{parts.scheme}://{parts.netloc}"
-    ):
-        return False
-    if parts.scheme == "http" and (forwarded_proto or "").lower() in ("https", "wss"):
-        return False
-    authority = (parts.hostname, port or default_port)
-    return any(
-        _host_authority(host, default_port) == authority for host in hosts if host
-    )
-
-
 class _SocketOriginCheck:
     """Decide which browser origins may open the event websocket.
 
@@ -688,11 +628,9 @@ class _SocketOriginCheck:
             )
             return False
         hops = self._trusted_proxy_hops
-        hosts = (
-            host,
-            _trusted_forwarded_value(forwarded_host or "", hops, appended=False),
+        hosts, trusted_proto = _request_hosts(
+            host, forwarded_host, forwarded_proto, hops
         )
-        trusted_proto = _trusted_forwarded_value(forwarded_proto, hops, appended=False)
         if _origin_matches_request(origin, hosts, trusted_proto):
             return True
         if self._warned:
@@ -776,6 +714,54 @@ def _socket_cors_allowed_origins() -> list[str] | _SocketOriginCheck:
         same_origin=not _cors_origins_explicit(config),
         trusted_proxy_hops=config.trusted_proxy_hops,
     )
+
+
+# Above any count a compile reaches, so no automatic full collection starts.
+_DEFERRED_FULL_COLLECTION_THRESHOLD = 1 << 30
+# CPython 3.14.0 to 3.14.4 collect the old generation incrementally: they ignore
+# threshold2 and pace the old generation's increments by threshold1.
+_INCREMENTAL_GC = (3, 14) <= sys.version_info[:3] < (3, 14, 5)
+# The thresholds are process-wide and compiles can overlap in threads, so only
+# the first block to enter defers and only the last to leave restores.
+_deferral_lock = threading.Lock()
+_deferral_depth = 0
+_thresholds_before_deferral = gc.get_threshold()
+
+
+@contextlib.contextmanager
+def _defer_full_collections() -> Iterator[None]:
+    """Hold back the cyclic GC's automatic full collections for the block.
+
+    A compile keeps every page's component tree alive until it returns, so each
+    full collection during it walks a heap that only grows. Young collections
+    still free the short-lived cycles, and the first full collection after the
+    block walks the compiled app once.
+
+    Yields:
+        None.
+    """
+    global _deferral_depth, _thresholds_before_deferral
+
+    with _deferral_lock:
+        if not _deferral_depth:
+            _thresholds_before_deferral = gc.get_threshold()
+            threshold0, threshold1, threshold2 = _thresholds_before_deferral
+            if _INCREMENTAL_GC:
+                gc.set_threshold(
+                    threshold0, _DEFERRED_FULL_COLLECTION_THRESHOLD, threshold2
+                )
+            else:
+                gc.set_threshold(
+                    threshold0, threshold1, _DEFERRED_FULL_COLLECTION_THRESHOLD
+                )
+        _deferral_depth += 1
+    try:
+        yield
+    finally:
+        with _deferral_lock:
+            _deferral_depth -= 1
+            if not _deferral_depth:
+                gc.set_threshold(*_thresholds_before_deferral)
 
 
 @dataclasses.dataclass()
@@ -1169,12 +1155,16 @@ class App(MiddlewareMixin, LifespanMixin):
         """Set Reflex contexts needed for state and event processing.
 
         Pushes RegistrationContext and EventContext into the current
-        contextvars scope, but only if they are not already set.
+        contextvars scope, but only if they are not already set. The
+        EventContext pushed here has no session: pass one to reach the state
+        of a client.
 
         Can be used as a context manager::
 
             with app.set_contexts():
-                async with app.modify_state(token) as state:
+                async with app.modify_state(
+                    token, session_token=SessionToken.SYSTEM
+                ) as state:
                     ...
 
         Returns:
@@ -1259,8 +1249,6 @@ class App(MiddlewareMixin, LifespanMixin):
             # must fail hard rather than pretend to serve a frontend.
             build.build()
 
-        config = get_config()
-
         for plugin in self._lifecycle_plugins():
             plugin.post_compile(app=self)
 
@@ -1315,7 +1303,9 @@ class App(MiddlewareMixin, LifespanMixin):
 
         cors_options = App._cors_options()
         asgi_app = SessionMiddleware(
-            asgi_app, manager=self._session_token_manager, api_url=config.api_url
+            asgi_app,
+            manager=self._session_token_manager,
+            trusted_proxy_hops=get_config().trusted_proxy_hops,
         )
         top_asgi_app = _RootMiddleware(
             # Covers the routes a callable transformer adds and the 500 responses
@@ -1377,8 +1367,8 @@ class App(MiddlewareMixin, LifespanMixin):
         return await session_endpoint(
             request,
             manager=self._session_token_manager,
-            api_url=config.api_url,
             allowed_origins=trusted_session_origins(config),
+            trusted_proxy_hops=config.trusted_proxy_hops,
         )
 
     @staticmethod
@@ -1394,20 +1384,6 @@ class App(MiddlewareMixin, LifespanMixin):
         if (upload_plugin := UploadPlugin.create_implicit()) is not None:
             plugins.insert(0, upload_plugin)
         return plugins
-
-    def _add_optional_endpoints(self):
-        """Add optional api endpoints (codespaces auth, all routes)."""
-        if not self._api:
-            return
-        config = get_config()
-        if codespaces.is_running_in_codespaces():
-            self._api.add_route(
-                config.prepend_backend_path(str(constants.Endpoint.AUTH_CODESPACE)),
-                codespaces.auth_codespace,
-                methods=["GET"],
-            )
-        if environment.REFLEX_ADD_ALL_ROUTES_ENDPOINT.get():
-            self.add_all_routes_endpoint()
 
     @staticmethod
     def _cors_options() -> dict[str, Any] | None:
@@ -2212,8 +2188,13 @@ class App(MiddlewareMixin, LifespanMixin):
         """
         from reflex_base.utils.deterministic_hash import clear_hash_caches
 
-        # One record of client state declarations spans the whole compile.
-        with otel.compile_span(trigger, dry_run), _collect_declarations():
+        # One record of client state declarations spans the whole compile. Full
+        # collections come back only once everything else has exited.
+        with (
+            _defer_full_collections(),
+            otel.compile_span(trigger, dry_run),
+            _collect_declarations(),
+        ):
             ctx = TelemetryContext.start(trigger=trigger)
             try:
                 if ctx is None:
@@ -2288,21 +2269,6 @@ class App(MiddlewareMixin, LifespanMixin):
             tmp_marker.unlink(missing_ok=True)
             raise
 
-    def add_all_routes_endpoint(self):
-        """Add an endpoint to the app that returns all the routes."""
-        if not self._api:
-            return
-
-        def all_routes(_request: Request) -> Response:
-            return JSONResponse(list(self._unevaluated_pages.keys()))
-
-        config = get_config()
-        self._api.add_route(
-            config.prepend_backend_path(str(constants.Endpoint.ALL_ROUTES)),
-            all_routes,
-            methods=["GET"],
-        )
-
     @overload
     @deprecated("pass token as rx.BaseStateToken instead of str")
     def modify_state(
@@ -2344,7 +2310,10 @@ class App(MiddlewareMixin, LifespanMixin):
                 is not supported.
             background: Whether the modification is happening in a background task.
             previous_dirty_vars: Vars that are considered dirty from a previous operation.
-            session_token: The session authorizing access, or omitted to inherit the current context.
+            session_token: The session authorizing access. Omitted, the session
+                of the current request or event applies. Code outside any request
+                or event, such as a plain thread or an executor, has no session,
+                except the lifespan tasks, which run as ``SessionToken.SYSTEM``.
 
         Yields:
             The state to modify.
@@ -2373,6 +2342,12 @@ class App(MiddlewareMixin, LifespanMixin):
                     token=token.ident, session_token=session_token
                 )
             except LookupError:
+                # Without an event processor there is no context to fork, so
+                # check the session here, as a fork would.
+                _authorize_server_access(
+                    None if session_token is dataclasses.MISSING else session_token,
+                    token.ident,
+                )
                 modify_state = self.state_manager.modify_state_with_links
             else:
                 reset_token = EventContext.set(forked_context)

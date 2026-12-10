@@ -167,11 +167,11 @@ class BaseConfig:
         frontend_port: The port to run the frontend on. NOTE: When running in dev mode, the next available port will be used if this is taken.
         frontend_path: The path to run the frontend on. For example, "/app" will run the frontend on http://localhost:3000/app
         backend_port: The port to run the backend on. NOTE: When running in dev mode, the next available port will be used if this is taken.
-        backend_path: The path prefix for backend routes. For example, "/api" mounts the event websocket, /ping, /_upload, /_health, and /_all_routes under /api, and is automatically included in URLs baked into the frontend. Changing this requires a full `reflex run` restart — routes are registered at startup.
+        backend_path: The path prefix for backend routes. For example, "/api" mounts the event websocket, /ping, /_upload, and /_health under /api, and is automatically included in URLs baked into the frontend. Changing this requires a full `reflex run` restart — routes are registered at startup.
         api_url: The backend url the frontend will connect to. Only needs to be set when the backend is listening on a different address than the frontend.
         deploy_url: The public url the frontend is hosted on, when it differs from the backend origin. Unset by default: in prod mode the backend then serves the frontend from its own origin, and frontend_url falls back to http://localhost:<frontend_port>.
         backend_host: The url the backend will be hosted on.
-        trusted_proxy_hops: Number of trusted reverse proxies used to resolve client IPs from X-Forwarded-For, and the host and scheme of event websocket requests from X-Forwarded-Host and X-Forwarded-Proto. Defaults to 0, which ignores these headers.
+        trusted_proxy_hops: Number of trusted reverse proxies used to resolve client IPs from X-Forwarded-For, and the host and scheme of event websocket and session requests from X-Forwarded-Host and X-Forwarded-Proto. Defaults to 0, which ignores these headers.
         db_url: The database url used by rx.Model.
         async_db_url: The async database url used by rx.Model.
         redis_url: The redis url.
@@ -968,22 +968,13 @@ class Config(BaseConfig):
         if "api_url" not in self._non_default_attributes and "backend_port" in kwargs:
             self.api_url = f"http://localhost:{kwargs['backend_port']}"
 
-        if "api_url" not in self._non_default_attributes:
-            # If running in Github Codespaces, override API_URL
-            codespace_name = os.getenv("CODESPACE_NAME")
-            github_codespaces_port_forwarding_domain = os.getenv(
-                "GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN"
-            )
-            # If running on Replit.com interactively, override API_URL to ensure we maintain the backend_port
-            replit_dev_domain = os.getenv("REPLIT_DEV_DOMAIN")
-            backend_port = kwargs.get("backend_port", self.backend_port)
-            if codespace_name and github_codespaces_port_forwarding_domain:
-                self.api_url = (
-                    f"https://{codespace_name}-{kwargs.get('backend_port', self.backend_port)}"
-                    f".{github_codespaces_port_forwarding_domain}"
-                )
-            elif replit_dev_domain and backend_port:
-                self.api_url = f"https://{replit_dev_domain}:{backend_port}"
+        if (
+            "api_url" not in self._non_default_attributes
+            and (replit_dev_domain := os.getenv("REPLIT_DEV_DOMAIN"))
+            and (backend_port := kwargs.get("backend_port", self.backend_port))
+        ):
+            # On Replit.com interactively, keep the backend_port in API_URL.
+            self.api_url = f"https://{replit_dev_domain}:{backend_port}"
 
     def _set_persistent(self, **kwargs):
         """Set values in this config and in the environment so they persist into subprocess.

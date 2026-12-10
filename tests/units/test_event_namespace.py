@@ -25,6 +25,7 @@ from reflex_base.config import get_config
 from reflex_base.constants import Templates
 from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
+from reflex_base.session import SHARED_TOKEN_PREFIX
 from starlette.routing import WebSocketRoute
 
 from reflex import event_namespace
@@ -855,7 +856,7 @@ async def serve_behind_session_middleware(
         """Serve the websocket whose scope the middleware validated."""
         await namespace.handle_websocket(websocket)  # pyright: ignore[reportArgumentType]
 
-    await SessionMiddleware(endpoint, manager, "https://api.test")(
+    await SessionMiddleware(endpoint, manager)(
         websocket.scope, AsyncMock(), AsyncMock()
     )
 
@@ -865,7 +866,7 @@ async def serve_behind_session_middleware(
     "mode", ["off", "warn", "enforce", pytest.param(None, id="default")]
 )
 @pytest.mark.parametrize("cookie", ["missing", "invalid", "valid"])
-@pytest.mark.parametrize("client", ["missing", "bound", "foreign"])
+@pytest.mark.parametrize("client", ["missing", "bound", "foreign", "shared"])
 async def test_connect_session_authorization(
     namespace: WebsocketEventNamespace,
     namespace_app: Mock,
@@ -879,7 +880,9 @@ async def test_connect_session_authorization(
 
     Before the handshake, the client gets a token its session owns when it
     sent none or when enforcement rejects its own, and a credential to
-    exchange for the cookie when it has no valid one.
+    exchange for the cookie when it has no valid one. A token in the namespace
+    of shared states is replaced in every mode, so a client never connects to
+    the state of a shared token.
 
     Args:
         namespace: The namespace.
@@ -897,13 +900,14 @@ async def test_connect_session_authorization(
         monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", mode)
     manager = namespace_app._session_token_manager
     browser_session = manager.create()
-    incoming = (
-        ""
-        if client == "missing"
-        else manager.create_client_token(
+    if client == "missing":
+        incoming = ""
+    elif client == "shared":
+        incoming = f"{SHARED_TOKEN_PREFIX}lobby"
+    else:
+        incoming = manager.create_client_token(
             browser_session if client == "bound" else manager.create()
         )
-    )
     accesses = []
 
     @contextlib.asynccontextmanager
@@ -946,7 +950,7 @@ async def test_connect_session_authorization(
     )
     await _drain_tasks()
 
-    replacement_expected = not incoming or (
+    replacement_expected = client in ("missing", "shared") or (
         mode == "enforce" and (cookie != "valid" or client != "bound")
     )
     credential_expected = mode != "off" and cookie != "valid"

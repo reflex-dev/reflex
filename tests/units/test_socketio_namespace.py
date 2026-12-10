@@ -19,7 +19,7 @@ from reflex_base.event.context import EventContext
 from reflex_base.event.processor import EventProcessor
 from reflex_base.event.processor.browser_calls import ClientToken, PageId, RequestId
 from reflex_base.registry import RegistrationContext
-from reflex_base.session import SessionTokenManager
+from reflex_base.session import SHARED_TOKEN_PREFIX, SessionTokenManager
 from reflex_base.state.token import BaseStateToken
 from reflex_base.utils import exceptions, format
 from socketio import ASGIApp as EngineIOApp
@@ -1462,7 +1462,7 @@ async def test_link_token_to_sid_updates_a_state_an_earlier_event_held(
     "mode", ["off", "warn", "enforce", pytest.param(None, id="default")]
 )
 @pytest.mark.parametrize("cookie", ["missing", "invalid", "valid"])
-@pytest.mark.parametrize("client", ["missing", "bound", "foreign"])
+@pytest.mark.parametrize("client", ["missing", "bound", "foreign", "shared"])
 async def test_connect_session_authorization(
     event_namespace_with_processor_mock: EventNamespace,
     monkeypatch: pytest.MonkeyPatch,
@@ -1472,6 +1472,9 @@ async def test_connect_session_authorization(
     client: str,
 ):
     """Connection tokens are replaced before state access when enforcement requires it.
+
+    A token in the namespace of shared states is replaced in every mode, so a
+    client never connects to the state of a shared token.
 
     Args:
         event_namespace_with_processor_mock: The connected namespace fixture.
@@ -1489,13 +1492,14 @@ async def test_connect_session_authorization(
     namespace = event_namespace_with_processor_mock
     manager = namespace.app._session_token_manager
     browser_session = manager.create()
-    incoming = (
-        ""
-        if client == "missing"
-        else manager.create_client_token(
+    if client == "missing":
+        incoming = ""
+    elif client == "shared":
+        incoming = f"{SHARED_TOKEN_PREFIX}lobby"
+    else:
+        incoming = manager.create_client_token(
             browser_session if client == "bound" else manager.create()
         )
-    )
     state = Mock(router_data={})
     accesses = []
 
@@ -1535,14 +1539,12 @@ async def test_connect_session_authorization(
         """Pass the validated handshake into Socket.IO."""
         await namespace.on_connect("sid", {"asgi.scope": scope}, {"token": incoming})
 
-    await SessionMiddleware(connect, manager, "https://api.test")(
-        scope, AsyncMock(), AsyncMock()
-    )
+    await SessionMiddleware(connect, manager)(scope, AsyncMock(), AsyncMock())
     emitted = {
         call.args[0]: call.args[1]
         for call in cast(AsyncMock, namespace.emit).call_args_list
     }
-    replacement_expected = not incoming or (
+    replacement_expected = client in ("missing", "shared") or (
         mode == "enforce" and (cookie != "valid" or client != "bound")
     )
     assert ("new_token" in emitted) is replacement_expected
