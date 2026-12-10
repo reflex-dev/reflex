@@ -896,15 +896,15 @@ export class ReflexWebSocket extends LocalEmitter {
    * Send an event to the backend, buffering while disconnected.
    * @param event The event name.
    * @param data The event payload.
+   * @throws {Error} When the frame is over the backend's limit; it is not sent.
    */
   emit(event, data) {
     const frame = stringifyFrame([event, data]);
     const limit = this._maxMessageSize;
     if (exceedsMessageLimit(frame, limit)) {
       // The backend closes the connection over an oversized frame, losing
-      // every update in flight with it; drop this one message instead.
-      report(oversizedEventError(data?.name ?? event, frame, limit));
-      return;
+      // every update in flight with it; refuse this one message instead.
+      throw oversizedEventError(data?.name ?? event, frame, limit);
     }
     this._send(frame);
   }

@@ -452,14 +452,22 @@ test("shared buffers are sent whole", async () => {
   assert.equal(buffers[0].byteLength, 8);
 });
 
-test("an oversized event is dropped instead of costing the socket", async () => {
+test("an oversized event is refused instead of costing the socket", async () => {
   const app = await setup();
   const socket = connectTransport(app, { max_message_size: 100 });
   const before = socket.sent.length;
-  app.transport.emit("event", { blob: "x".repeat(200) });
+  // Thrown, so the dispatch that sent it fails instead of waiting for results.
+  assert.throws(
+    () =>
+      app.transport.emit("event", { name: "state.big", blob: "x".repeat(200) }),
+    {
+      message:
+        'Message "state.big" is 240 bytes, over the 100 the backend accepts (REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE); it was not sent.',
+      event: "state.big",
+    },
+  );
   assert.equal(socket.sent.length, before);
-  assert.equal(app.reported.length, 1);
-  assert.match(app.reported[0].message, /over the 100/);
+  assert.deepEqual(app.reported, []);
   app.transport.emit("event", { small: true });
   assert.equal(socket.sent.length, before + 1);
 });
