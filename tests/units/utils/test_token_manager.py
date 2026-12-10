@@ -1397,8 +1397,9 @@ async def test_redis_token_manager_lost_and_found_lapse(
         manager._lost_and_found_wait_deadline = 0.0
 
         messages.put_nowait({"type": "punsubscribe"})
-        while manager._lost_and_found_subscribed.is_set():  # noqa: ASYNC110
-            await asyncio.sleep(0)
+        async with asyncio.timeout(1):
+            while manager._lost_and_found_subscribed.is_set():  # noqa: ASYNC110
+                await asyncio.sleep(0)
         connect = asyncio.create_task(
             manager.ensure_lost_and_found_subscribed(AsyncMock())
         )
@@ -1438,14 +1439,16 @@ async def test_redis_token_manager_resyncs_after_a_lapse_only(
     try:
         manager._ensure_socket_record_task()
         messages.put_nowait({"type": "psubscribe"})
-        while not manager._socket_records_subscribed_before:  # noqa: ASYNC110
-            await asyncio.sleep(0)
+        async with asyncio.timeout(1):
+            while not manager._socket_records_subscribed_before:  # noqa: ASYNC110
+                await asyncio.sleep(0)
         resync.assert_not_awaited()
 
         messages.put_nowait({"type": "punsubscribe"})
         messages.put_nowait({"type": "psubscribe"})
-        while not resync.await_count:  # noqa: ASYNC110
-            await asyncio.sleep(0)
+        async with asyncio.timeout(1):
+            while not resync.await_count:  # noqa: ASYNC110
+                await asyncio.sleep(0)
         resync.assert_awaited_once_with()
     finally:
         await manager.close()

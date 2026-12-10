@@ -2824,6 +2824,11 @@ async def test_lock_subscription_lapse(monkeypatch: pytest.MonkeyPatch):
             await asyncio.wait({lease}, timeout=1)
             assert lease.cancelled()
             assert not manager._lock_updates_subscribed.is_set()
+
+            waiter.clear()
+            subscription.messages.put_nowait({"type": "psubscribe"})
+            await asyncio.wait_for(manager._lock_updates_subscribed.wait(), timeout=1)
+            assert waiter.is_set()
     finally:
         manager._local_leases.clear()
         lease.cancel()

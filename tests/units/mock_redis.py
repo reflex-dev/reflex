@@ -378,8 +378,8 @@ async def real_redis() -> AsyncGenerator[Redis | RedisCluster | None]:
                     event_log_on_update.set()
 
     log_events_task = asyncio.create_task(log_events())
-    await pubsub_ready.wait()
     try:
+        await asyncio.wait_for(pubsub_ready.wait(), timeout=10)
         yield redis
     finally:
         log_events_task.cancel()
