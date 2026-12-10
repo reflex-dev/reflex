@@ -76,11 +76,18 @@ def _zip_app_source(directory: Path) -> bytes:
     file_count = 0
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         for root, dirs, files in os.walk(directory):
-            # Prune skip dirs in place so os.walk never descends into them —
-            # node_modules/.web alone hold tens of thousands of files.
-            dirs[:] = [name for name in dirs if name not in _SKIP_DIRS]
+            # Prune skip and hidden dirs in place so os.walk never descends into
+            # them — node_modules/.web alone hold tens of thousands of files.
+            dirs[:] = [
+                name
+                for name in dirs
+                if name not in _SKIP_DIRS and not name.startswith(".")
+            ]
             root_path = Path(root)
             for name in files:
+                # Hidden files such as .env hold secrets; build._zip skips them too.
+                if name.startswith("."):
+                    continue
                 path = root_path / name
                 if not path.is_file():
                     continue
