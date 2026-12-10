@@ -591,8 +591,13 @@ async def test_cluster_rejects_mixed_patterns(monkeypatch: pytest.MonkeyPatch):
         await pubsub.psubscribe(KEYSPACE, "channel*")
         messages = pubsub.listen()
 
-        with pytest.raises(ValueError, match="cannot mix keyspace notifications"):
+        with pytest.raises(ValueError) as error:
             await _next(messages)
+
+    assert str(error.value) == (
+        "A cluster subscription cannot mix keyspace notifications, which "
+        "each node publishes, with other channels, which one node does."
+    )
 
 
 async def test_cluster_waits_for_a_topology(monkeypatch: pytest.MonkeyPatch):

@@ -3342,8 +3342,14 @@ def test_get_redis_cluster_rejects_max_connections(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(prerequisites, "parse_redis_url", lambda: "redis+cluster://n1")
     monkeypatch.setenv("REFLEX_REDIS_MAX_CONNECTIONS", "3")
 
-    with pytest.raises(EnvironmentVarValueError, match="REFLEX_REDIS_MAX_CONNECTIONS"):
+    with pytest.raises(EnvironmentVarValueError) as error:
         prerequisites.get_redis()
+
+    assert str(error.value) == (
+        "REFLEX_REDIS_MAX_CONNECTIONS is not supported with a redis+cluster:// "
+        "URL: the cluster client fails commands beyond its cap instead of "
+        "waiting for a free connection."
+    )
 
 
 @pytest.mark.parametrize(

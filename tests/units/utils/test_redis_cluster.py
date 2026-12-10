@@ -176,8 +176,13 @@ def test_hash_tag_puts_keys_in_one_slot():
 
 def test_hash_tag_rejects_an_empty_token():
     """An empty tag would not keep the keys of a token in one slot."""
-    with pytest.raises(ValueError, match="must not be empty"):
+    with pytest.raises(ValueError) as error:
         hash_tag("")
+
+    assert (
+        str(error.value)
+        == "A token must not be empty to keep its keys in one cluster slot."
+    )
 
 
 def _cluster_manager() -> StateManagerRedis:
@@ -434,12 +439,21 @@ async def test_discover_topology_raises_without_an_answer(
 ):
     """Without a node that describes the cluster, it raises a connection error."""
     monkeypatch.setattr(redis_cluster, "TOPOLOGY_QUERY_TIMEOUT", 0.05)
+    # The nodes are asked in random order; in order of their names here.
+    monkeypatch.setattr(
+        redis_cluster.random, "shuffle", lambda nodes: nodes.sort(key=lambda n: n.name)
+    )
     cluster = _fake_cluster(
         monkeypatch, {"a:1": RedisConnectionError("refused"), "b:2": []}
     )
 
-    with pytest.raises(RedisConnectionError, match="No cluster node described"):
+    with pytest.raises(RedisConnectionError) as error:
         await discover_topology(cluster)
+
+    assert str(error.value) == (
+        "No cluster node described the cluster: a:1 - ConnectionError: refused, "
+        "b:2 - no slots assigned"
+    )
 
 
 def _connection() -> mock.Mock:
