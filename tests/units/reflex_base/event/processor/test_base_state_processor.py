@@ -58,6 +58,7 @@ from reflex.state import (
     OnLoadInternalState,
     State,
     StateUpdate,
+    _initial_snapshot_cache,
     _override_base_method,
     state_snapshot_hashes,
 )
@@ -3037,6 +3038,94 @@ async def test_hydrate_and_load_diffs_against_compiled_defaults(
         await future.wait_all()
     snapshot = emitted_deltas[0][1]
     assert "loads" + FIELD_MARKER in snapshot[CookieState.get_full_name()]
+
+
+async def test_hydrate_and_load_survives_var_raising_on_uncached_defaults(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
+    emitted_events: list[tuple[str, tuple[Event, ...]]],
+    token: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A var raising while a backend that did not compile computes the defaults does not stop hydration.
+
+    The full snapshot is sent instead of a diff, and the defaults are computed
+    again on the next hydrate.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: List to capture emitted deltas.
+        emitted_events: List to capture emitted events.
+        token: The client token.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    service = {"up": True}
+
+    class ServiceState(State):
+        loads: int = 0
+
+        @event
+        def on_load_handler(self):
+            self.loads += 1
+
+        @rx.var
+        def status(self) -> str:
+            if not service["up"]:
+                msg = "service down"
+                raise ConnectionError(msg)
+            return "up"
+
+    wired_app.add_page(
+        lambda: rx.text(ServiceState.loads),
+        route="/",
+        on_load=ServiceState.on_load_handler,
+    )
+    wired_app._compile_page("index")
+    hashes = state_snapshot_hashes(compile_state(State))
+    # The backend runs in a process that did not compile the frontend.
+    monkeypatch.delitem(_initial_snapshot_cache, State)
+    errors: list[Exception] = []
+    real_base_state_processor.backend_exception_handler = errors.append
+    wired_app.backend_exception_handler = errors.append
+    boot = _boot_event(
+        Event.from_event_type(State.hydrate_and_load())[0].name,  # pyright: ignore[reportCallIssue]
+        {"hashes": hashes},
+    )
+    service["up"] = False
+    async with real_base_state_processor as processor:
+        await _send(processor, token, boot)
+
+    assert [(type(e), e.args) for e in errors] == [(ConnectionError, ("service down",))]
+    state_name = State.get_full_name()
+    hydrated_key = CompileVars.IS_HYDRATED + FIELD_MARKER
+    snapshot = emitted_deltas[0][1]
+    # Sent in full: without the defaults nothing can be left out.
+    assert snapshot[ServiceState.get_full_name()] == {"loads" + FIELD_MARKER: 0}
+    assert snapshot[state_name][hydrated_key] is False
+    assert [d for _, d in emitted_deltas[1:]] == [
+        {state_name: {hydrated_key: False}},
+        {ServiceState.get_full_name(): {"loads" + FIELD_MARKER: 1}},
+        {state_name: {hydrated_key: True}},
+    ]
+    assert emitted_events == []
+    assert State not in _initial_snapshot_cache
+
+    service["up"] = True
+    errors.clear()
+    emitted_deltas.clear()
+    async with real_base_state_processor as processor:
+        await _send(processor, token, boot)
+
+    assert errors == []
+    # The defaults are computed now, so only what differs from them is sent.
+    assert emitted_deltas[0][1][ServiceState.get_full_name()] == {
+        "loads" + FIELD_MARKER: 1
+    }
+    assert _initial_snapshot_cache[State].hashes == dict(
+        zip(sorted(compile_state(State)), hashes[1:], strict=True)
+    )
 
 
 async def test_hydrate_keeps_storage_write_guard_for_mismatched_substate(
