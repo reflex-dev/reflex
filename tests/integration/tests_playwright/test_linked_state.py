@@ -235,12 +235,10 @@ def LinkedStateApp():
     async def set_counter_api(shared_token: str, value: int):
         from reflex_base.session import SessionToken
 
-        from reflex.istate.manager.token import BaseStateToken
-
         # A shared token belongs to no browser session, so this trusted route
         # names its authority.
         async with app.modify_state(
-            BaseStateToken(ident=shared_token, cls=SharedState),
+            SharedState.shared_state_token(shared_token),
             session_token=SessionToken.SYSTEM,
         ) as state:
             shared = await state.get_state(SharedState)
@@ -635,3 +633,40 @@ def test_linked_state_propagates_with_minified_state_names(
         expect(counter_1).to_have_text("1")
     finally:
         context.close()
+
+
+def test_over_length_tokens_link_their_own_rooms(
+    linked_state: AppHarness, tab_factory: Callable[[], Page]
+):
+    """Tokens past 256 characters that share their first 256 link separate rooms.
+
+    Such a token is stored under its first 256 characters and a hash of the
+    whole token, so a link, an API update and the fan-out all reach the room of
+    the exact token the pages opened.
+
+    Args:
+        linked_state: harness for the shared-state app.
+        tab_factory: factory that creates pages sharing local storage.
+    """
+    prefix = f"long_{uuid.uuid4()}-".ljust(256, "x")
+    token_a, token_b = f"{prefix}a", f"{prefix}b"
+    page_a1 = _open_linked_page(linked_state, tab_factory, token_a)
+    page_a2 = _open_linked_page(linked_state, tab_factory, token_a)
+    page_b = _open_linked_page(linked_state, tab_factory, token_b)
+
+    response = httpx2.get(f"{get_config().api_url}/api/set-counter/{token_a}/42")
+    assert response.status_code == 200
+    for page in (page_a1, page_a2):
+        expect(page.locator("#counter-button")).to_have_text("42")
+        expect(page.locator("#shared-note")).to_have_text("counter set to 42")
+    page_a1.locator("#counter-button").click()
+    for page in (page_a1, page_a2):
+        expect(page.locator("#counter-button")).to_have_text("43")
+
+    response = httpx2.get(f"{get_config().api_url}/api/set-counter/{token_b}/7")
+    assert response.status_code == 200
+    expect(page_b.locator("#counter-button")).to_have_text("7")
+    expect(page_b.locator("#shared-note")).to_have_text("counter set to 7")
+    for page in (page_a1, page_a2):
+        expect(page.locator("#counter-button")).to_have_text("43")
+        expect(page.locator("#shared-note")).to_have_text("counter set to 42")

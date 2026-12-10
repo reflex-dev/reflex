@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import gc
 import logging
 import os
 import select
@@ -812,10 +813,11 @@ def _run(
 @click.option(
     "--env",
     type=click.Choice([e.value for e in constants.Env], case_sensitive=False),
-    default=constants.Env.DEV.value,
+    default=None,
     help=(
         "The environment to run the app in. 'preview' hot reloads like 'dev' but "
-        "serves a freshly built, un-minified frontend bundle instead of the Vite dev server."
+        "serves a freshly built, un-minified frontend bundle instead of the Vite dev server. "
+        "Defaults to 'dev', or 'preview' in GitHub Codespaces."
     ),
 )
 @click.option(
@@ -855,7 +857,7 @@ def _run(
     default=False,
 )
 def run(
-    env: LITERAL_ENV,
+    env: LITERAL_ENV | None,
     frontend_only: bool,
     backend_only: bool,
     frontend_port: int | None,
@@ -909,6 +911,22 @@ def run(
     if running_mode.has_backend():
         backend_port = backend_port or config.backend_port
 
+    if env is None:
+        env = constants.Env.DEV.value
+        if (
+            running_mode == constants.RunningMode.FULLSTACK
+            and os.environ.get("CODESPACES") == "true"
+        ):
+            # Codespaces forwards each port on its own origin behind GitHub
+            # sign-in, which the browser cannot pass for the backend's port on
+            # a cross-origin request, so serve the app on one port.
+            logger.info(
+                "Running in preview mode on one port: in GitHub Codespaces "
+                "the page cannot reach a separately forwarded backend port."
+            )
+            env = constants.Env.PREVIEW.value
+            backend_port = None
+
     _run(
         env=constants.Env(env),
         running_mode=running_mode,
@@ -916,6 +934,18 @@ def run(
         backend_port=backend_port,
         backend_host=backend_host,
     )
+
+
+def _skip_exit_collections() -> None:
+    """Keep the interpreter's collections at exit off the compiled app.
+
+    The compiled pages stay alive until the process ends, and the full
+    collections the interpreter runs while it shuts down walk all of them again,
+    which for an app with many pages takes as long as the compile. Only for
+    commands that exit right after, whether they succeeded or not: a long-lived
+    process must not keep garbage frozen.
+    """
+    gc.freeze()
 
 
 @cli.command()
@@ -943,7 +973,12 @@ def compile(dry: bool, rich: bool):
         _init(name=get_config().app_name)
     reload_config()
     starting_time = time.monotonic()
-    prerequisites.get_compiled_app(dry_run=dry, use_rich=rich, trigger="cli_compile")
+    try:
+        prerequisites.get_compiled_app(
+            dry_run=dry, use_rich=rich, trigger="cli_compile"
+        )
+    finally:
+        _skip_exit_collections()
     elapsed_time = time.monotonic() - starting_time
     logger.log(log.SUCCESS, f"App compiled successfully in {elapsed_time:.3f} seconds.")
 
@@ -1033,17 +1068,20 @@ def export(
     if running_mode.has_frontend() and prerequisites.needs_reinit():
         _init(name=config.app_name)
 
-    export_utils.export(
-        zipping=zip,
-        frontend=running_mode.has_frontend(),
-        backend=running_mode.has_backend(),
-        zip_dest_dir=zip_dest_dir,
-        upload_db_file=upload_db_file,
-        env=constants.Env.DEV if env == constants.Env.DEV else constants.Env.PROD,
-        loglevel=config.loglevel.subprocess_level(),
-        backend_excluded_dirs=backend_excluded_dirs,
-        prerender_routes=ssr,
-    )
+    try:
+        export_utils.export(
+            zipping=zip,
+            frontend=running_mode.has_frontend(),
+            backend=running_mode.has_backend(),
+            zip_dest_dir=zip_dest_dir,
+            upload_db_file=upload_db_file,
+            env=constants.Env.DEV if env == constants.Env.DEV else constants.Env.PROD,
+            loglevel=config.loglevel.subprocess_level(),
+            backend_excluded_dirs=backend_excluded_dirs,
+            prerender_routes=ssr,
+        )
+    finally:
+        _skip_exit_collections()
 
 
 @cli.command()

@@ -21,6 +21,7 @@ export async function createQueueRuntime(
     env,
     browser,
     initialState = {},
+    isDevMode = false,
   } = {},
 ) {
   const unused = () => {
@@ -34,6 +35,7 @@ export async function createQueueRuntime(
       },
     ],
     initialState,
+    isDevMode,
     onLoadInternalEvent: unused,
     main_state_name: "reflex___state",
   };
