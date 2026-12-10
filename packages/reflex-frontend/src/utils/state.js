@@ -1525,7 +1525,10 @@ export const queueEvents = async (
  */
 export const processEvent = async (socket, navigate, params) => {
   // A connected socket can dispatch without inspecting the queued event types.
-  if (!socket?.connected && isStateful()) {
+  if (
+    socket?.waitingForInitialSession ||
+    (!socket?.connected && isStateful())
+  ) {
     return;
   }
 
@@ -1707,6 +1710,7 @@ export const connect = async (
   cancelWarmup();
   socket.current.wait_connect = false;
   let firstConnect = true;
+  let hasConnected = false;
   let finishBootstrap;
   let reconnectingSession = false;
   let sessionTimer;
@@ -1905,11 +1909,13 @@ export const connect = async (
 
   // Once the socket is open, hydrate the page.
   socket.current.on("connect", async () => {
+    hasConnected = true;
     if (reconnectingSession) {
       reconnectingSession = false;
       if (!sessionController) finishSessionExchange();
     }
     if (!sessionController) {
+      currentSocket.waitingForInitialSession = false;
       releaseBootstrap();
       // The backend can trust this origin after a restart with new settings.
       sessionRejected = false;
@@ -2082,6 +2088,12 @@ export const connect = async (
   socket.current.on(SESSION_REFRESH_EVENT, requestSessionRefresh);
   socket.current.on("session_token", async (sessionCredential) => {
     if (sessionController) return;
+    // Socket.IO delivers the buffered credential before "connect". Without
+    // the cold-start lock, another tab may set the cookie before our exchange.
+    // Hold queued events until we know which socket will keep their state.
+    if (!hasConnected && !finishBootstrap && sessionCredential) {
+      currentSocket.waitingForInitialSession = true;
+    }
     // The connection opened to adopt the cookie's session got a credential
     // for a new session, so its backend did not accept the cookie, for
     // example a replica with another key or a clock about a minute or more
@@ -2178,6 +2190,14 @@ export const connect = async (
       if (sessionController === controller) {
         sessionController = undefined;
         releaseBootstrap();
+        // A moved connection drains on its replacement's "connect". On this
+        // socket, resume when the exchange settles or gives up holding uploads.
+        if (currentSocket.waitingForInitialSession && !resolveSession) {
+          currentSocket.waitingForInitialSession = false;
+          await processEvent(currentSocket, navigate, params).catch((error) =>
+            console.error("Error dispatching events:", error),
+          );
+        }
       }
     }
   });
