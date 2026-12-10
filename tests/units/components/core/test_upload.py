@@ -2,6 +2,7 @@ import asyncio
 import io
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
 
@@ -24,6 +25,7 @@ from reflex_components_core.core._upload import (
     _buffered_upload_args,
     _decode_event_args,
     _sanitize_upload_filename,
+    _upload_buffered_file,
     _upload_file_from_starlette,
     _UploadChunkMultipartParser,
     upload,
@@ -611,14 +613,15 @@ def test_buffered_upload_args_file_rejected():
 
 async def test_buffered_upload_plain_form_field_in_files_returns_400():
     """A plain form field under 'files' returns 400 without echoing field content."""
-    from types import SimpleNamespace
-
-    from reflex_components_core.core._upload import _upload_buffered_file
-
     form = FormData([("files", "secret-hello")])
 
     class _FakeRequest:
         async def form(self):
+            """Return the prepared form data.
+
+            Returns:
+                The form data containing the plain text field.
+            """
             return form
 
     with pytest.raises(HTTPException) as exc_info:
