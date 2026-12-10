@@ -1,3 +1,11 @@
+## v0.10.2 (2026-12-09)
+
+### Bug Fixes
+
+- Ship a `py.typed` marker so type checkers such as mypy read the package's bundled `.pyi` stubs instead of treating it as untyped. ([#7710](https://github.com/reflex-dev/reflex/issues/7710))
+- Pressing Delete in an `rx.data_editor` with `on_delete` bound now clears the selected cells instead of throwing a `TypeError` in the browser; the handler still receives the deleted selection. ([#7884](https://github.com/reflex-dev/reflex/issues/7884))
+
+
 ## v0.10.1 (2026-10-26)
 
 ### Bug Fixes
