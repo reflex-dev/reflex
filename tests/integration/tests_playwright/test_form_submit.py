@@ -2,6 +2,7 @@
 
 import functools
 import json
+import re
 from collections.abc import Generator
 
 import pytest
@@ -185,3 +186,61 @@ def test_submit(page: Page, form_submit: AppHarness):
 
     # submitting the form should NOT change the url (preventDefault on_submit event)
     expect(page).to_have_url(prev_url)
+
+
+@pytest.mark.ignore_console_error
+def test_submit_over_message_limit(
+    page: Page, form_submit: AppHarness, caplog: pytest.LogCaptureFixture
+):
+    """A submission too large for one message is shown and logged, not sent.
+
+    Args:
+        page: Playwright page.
+        form_submit: harness for FormSubmit app
+        caplog: pytest log capture fixture.
+    """
+    assert form_submit.frontend_url is not None
+    assert form_submit.app_module is not None
+    state_name = form_submit.app_module.FormState.get_full_name()
+    page.goto(form_submit.frontend_url)
+    expect(page.locator("#token")).not_to_have_value("", timeout=15_000)
+    # The file rides the event as a websocket frame of its own.
+    page.locator('input[type="file"]').set_input_files({
+        "name": "big.bin",
+        "mimeType": "application/octet-stream",
+        "buffer": b"x" * 2_000_000,
+    })
+    page.get_by_role("button", name="Submit", exact=True).click()
+
+    def too_large(handler: str) -> str:
+        return (
+            f"The event {state_name}.{handler} is too large to send (2000000 of "
+            "the 1000000 bytes the backend accepts in one message). Send less "
+            "data, upload files with rx.upload, or raise "
+            "REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE on the backend."
+        )
+
+    # Both handlers' events are rejected; the second replaces the first's toast.
+    toast = page.locator("[data-sonner-toast]")
+    expect(toast).to_have_count(1)
+    expect(toast).to_have_text(
+        "The data is too large to send." + too_large("form_submit_all")
+    )
+
+    def reported() -> list[str]:
+        # The browser's stack trace differs by run: keep only its first line.
+        return [
+            re.sub(r"(\n    at .*)+", "\n    at <stack>", record.getMessage())
+            for record in caplog.records
+            if record.name == "reflex.app"
+        ]
+
+    expected = [
+        f"[Reflex Frontend Exception]\n RangeError: {too_large(handler)}\n"
+        f"RangeError: {too_large(handler)}\n    at <stack>\n"
+        for handler in ("form_submit", "form_submit_all")
+    ]
+    assert AppHarness._poll_for(lambda: reported() == expected), reported()
+    # Neither handler ran.
+    expect(page.locator("#form-data")).to_have_text("{}")
+    expect(page.locator("#tags")).to_have_text("[]")

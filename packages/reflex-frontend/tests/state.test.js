@@ -9,6 +9,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { app } from "$/utils/context-registry";
 import {
   applyDelta,
   applyEvent,
@@ -45,6 +46,8 @@ import {
   refs,
   spreadArraysOrObjects,
 } from "$/utils/state";
+
+import { connectedSocket, realSocket } from "./fixtures/sockets";
 
 const clearCookies = () => {
   for (const cookie of document.cookie.split("; ")) {
@@ -787,6 +790,137 @@ describe("events", () => {
       ["text/plain;charset=us-ascii", "hello"],
       ["text/plain;charset=utf-8", "hé"],
       ["text/csv", "a,b"],
+    ]);
+  });
+});
+
+describe("events too large for the backend", () => {
+  const MESSAGE_TOO_LARGE = (size, max) =>
+    `The event state.handler is too large to send (${size} of the ${max} bytes the backend accepts in one message). Send less data, upload files with rx.upload, or raise REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE on the backend.`;
+  // An event with router data already set, so its message is the same on
+  // every run.
+  const event = (value) => ({
+    name: "state.handler",
+    payload: { value },
+    router_data: { pathname: "/" },
+  });
+  // The text frame the event's message is sent in, with its Engine.IO type.
+  const textFrame = (socket, value) => {
+    const [text] = socket.io.encoder.encode({
+      type: 2,
+      nsp: socket.nsp,
+      data: ["event", event(value)],
+    });
+    return `4${text}`;
+  };
+  const base64Length = (size) => 4 * Math.ceil(size / 3);
+  let onerror;
+  let alert;
+  beforeEach(() => {
+    onerror = window.onerror = vi.fn();
+    alert = window.alert = vi.fn();
+    refs.__toast = { error: vi.fn() };
+    app.isDevMode = true;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    window.onerror = null;
+    delete refs.__toast;
+    delete app.isDevMode;
+    vi.restoreAllMocks();
+  });
+
+  // Sends the event over the real socket and returns the frames the backend
+  // received (one, or two with a binary attachment), or the error the send
+  // rejected with.
+  const send = async (transport, maxPayload, value) => {
+    const { socket, received } = await realSocket(transport, maxPayload);
+    try {
+      await applyEvent(event(value), socket, null, null);
+      const frames = typeof value === "string" ? 1 : 2;
+      await vi.waitFor(() => expect(received.length).toBe(frames));
+      return { received: [...received] };
+    } catch (error) {
+      expect(socket.emit).not.toHaveBeenCalled();
+      expect(received).toEqual([]);
+      return { error };
+    } finally {
+      socket.disconnect();
+    }
+  };
+
+  test.each([
+    ["websocket"],
+    ["polling"],
+  ])("over %s, sends an event of text at the limit and rejects one a byte over it", async (transport) => {
+    const frame = textFrame(connectedSocket(), "x".repeat(100));
+    const max = frame.length;
+    expect(await send(transport, max, "x".repeat(100))).toEqual({
+      received: [frame],
+    });
+    const { error } = await send(transport, max, "x".repeat(101));
+    expect(error).toBeInstanceOf(RangeError);
+    expect(error.message).toBe(MESSAGE_TOO_LARGE(max + 1, max));
+  });
+
+  test("over websocket, measures each binary attachment as its own frame", async () => {
+    // A form's file input sends its File as a binary attachment.
+    const text = textFrame(connectedSocket(), new Uint8Array(1)).length;
+    const max = text + 10;
+    const { received } = await send("websocket", max, new Uint8Array(max));
+    expect(received.map((frame) => frame.byteLength ?? frame.length)).toEqual([
+      text,
+      max,
+    ]);
+    const { error } = await send("websocket", max, new Uint8Array(max + 1));
+    expect(error.message).toBe(MESSAGE_TOO_LARGE(max + 1, max));
+  });
+
+  test("over polling, measures the request body carrying the message and its base64 attachments", async () => {
+    const text = textFrame(connectedSocket(), new Uint8Array(1)).length;
+    // The separator, the marker and the base64 of 30 bytes follow the text.
+    const max = text + 2 + base64Length(30);
+    const { received } = await send("polling", max, new Uint8Array(30));
+    expect(received.join("\x1e").length).toBe(max);
+    const { error } = await send("polling", max, new Uint8Array(31));
+    expect(error.message).toBe(
+      MESSAGE_TOO_LARGE(text + 2 + base64Length(31), max),
+    );
+  });
+
+  test("a rejected event is logged, shown and reported to the backend", async () => {
+    const socket = connectedSocket(10);
+    const size = textFrame(socket, "too long").length;
+    const sent = applyEvent(event("too long"), socket, null, null);
+    await expect(sent).rejects.toThrow(MESSAGE_TOO_LARGE(size, 10));
+    const error = await sent.catch((e) => e);
+    expect(socket.emit).not.toHaveBeenCalled();
+    expect(console.error.mock.calls).toEqual([[error.message]]);
+    expect(refs.__toast.error.mock.calls).toEqual([
+      [
+        "The data is too large to send.",
+        {
+          description: error.message,
+          position: "top-center",
+          id: "event_too_large",
+        },
+      ],
+    ]);
+    expect(alert).not.toHaveBeenCalled();
+    expect(onerror.mock.calls).toEqual([
+      [error.message, null, null, null, error],
+    ]);
+  });
+
+  test("in production the toast leaves the backend setting out, and without a toast provider an alert shows it", async () => {
+    app.isDevMode = false;
+    delete refs.__toast;
+    const sent = applyEvent(event("too long"), connectedSocket(10), null, null);
+    await expect(sent).rejects.toBeInstanceOf(RangeError);
+    expect(alert.mock.calls).toEqual([
+      [
+        "The data is too large to send. Send less data at once, or contact the website administrator.",
+      ],
     ]);
   });
 });

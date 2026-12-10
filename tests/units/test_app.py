@@ -9126,19 +9126,35 @@ async def test_drain_oversized_body_middleware_drains_and_rejects_oversized_post
     await _polling_handshake(app)
 
 
-async def test_drain_oversized_body_middleware_answers_post_without_parked_poll():
+async def test_drain_oversized_body_middleware_answers_post_without_parked_poll(
+    caplog: pytest.LogCaptureFixture,
+):
     """The oversized POST is answered even when no poll is in flight.
 
-    The rejection must not wait for a poll to consume the session CLOSE packet.
+    The rejection must not wait for a poll to consume the session CLOSE packet,
+    and it is logged, since neither engine.io nor the client says anything.
+
+    Args:
+        caplog: pytest log capture fixture.
     """
     socket_app, eio = _polling_engine_app(max_size=100)
     app = _DrainOversizedBodyMiddleware(socket_app, eio)
     query = await _polling_handshake(app)
 
-    status, response_body, consumed = await _oversized_post(app, query)
+    with caplog.at_level(logging.WARNING, logger="reflex.app"):
+        status, response_body, consumed = await _oversized_post(app, query)
     assert status == 400
     assert response_body == b'"Bad Request"'
     assert consumed == 1000
+    assert [(r.levelno, r.getMessage()) for r in caplog.records] == [
+        (
+            logging.WARNING,
+            (
+                "Rejected a 1000 byte polling request from a client, over the 100 bytes "
+                "REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE allows; its connection is closed."
+            ),
+        )
+    ]
 
     # A later poll learns the session is gone instead of the POST hanging.
     poll_status, _, _ = await asyncio.wait_for(
