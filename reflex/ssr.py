@@ -15,6 +15,7 @@ Everything here is a no-op unless ``config.ssr_mode`` is not ``OFF``.
 from __future__ import annotations
 
 import inspect
+import logging
 import traceback
 from collections import deque
 from typing import TYPE_CHECKING, Any
@@ -30,12 +31,14 @@ from reflex.event import Event
 from reflex.istate.data import RouterData
 from reflex.route import extract_route_params
 from reflex.state import BaseState, State
-from reflex.utils import console, format
+from reflex.utils import format
 
 if TYPE_CHECKING:
     from starlette.requests import Request
 
     from reflex.app import App
+
+logger = logging.getLogger(__name__)
 
 # Sentinel token/session id used for the stateless SSR render.
 SSR_TOKEN = "__ssr__"
@@ -125,13 +128,16 @@ async def _run_on_load_event(state: BaseState, event: Event) -> list[Event]:
     ]
 
 
-async def _run_on_load_events(app: App, state: BaseState, path: str) -> None:
+async def _run_on_load_events(app: App, state: BaseState, path: str) -> bool:
     """Run the route's on_load handlers and the backend events they chain.
 
     Args:
         app: The app to get load events from.
         state: The ephemeral root state instance.
         path: The URL path (for error logging).
+
+    Returns:
+        False if a handler raised, which stops the remaining ones.
     """
     queue = deque(
         Event.from_event_type(app.get_load_events(path), router_data=state.router_data)
@@ -140,9 +146,11 @@ async def _run_on_load_events(app: App, state: BaseState, path: str) -> None:
         try:
             queue.extend(await _run_on_load_event(state, queue.popleft()))
         except Exception:
-            console.warn(
+            logger.warning(
                 f"SSR on_load handler failed for {path}: {traceback.format_exc()}"
             )
+            return False
+    return True
 
 
 def ssr_data(app: App):
@@ -165,7 +173,8 @@ def ssr_data(app: App):
             request: The Starlette request object.
 
         Returns:
-            Response with the serialized state as JSON.
+            Response with the serialized state as JSON, or a 500 if an on_load
+            handler raised.
         """
         body = await request.json()
         path = body.get("path", "/")
@@ -194,7 +203,10 @@ def ssr_data(app: App):
         state.router_data = router_data
         state.router = RouterData.from_router_data(router_data)
 
-        await _run_on_load_events(app, state, path)
+        # Partial state must not be rendered: the loader falls back to the
+        # defaults under an error status, which the ISR render tier never caches.
+        if not await _run_on_load_events(app, state, path):
+            return Response(status_code=500)
 
         # Async computed vars are awaited, as a hydrate sends them.
         json_str = format.json_dumps({"state": await _resolve_delta(state.dict())})

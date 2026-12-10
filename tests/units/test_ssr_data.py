@@ -489,19 +489,24 @@ async def test_ssr_data_async_on_load():
 
 
 @pytest.mark.asyncio
-async def test_ssr_data_on_load_error_graceful():
-    """If on_load raises, the endpoint returns state with defaults (no crash)."""
+async def test_ssr_data_on_load_error_fails():
+    """If on_load raises, the endpoint fails instead of returning partial state.
+
+    The loader then renders without SSR state under an error status, which the
+    ISR render tier does not cache.
+    """
 
     class ErrorState(rx.State):
         value: str = "untouched"
 
         @rx.event
         def bad_handler(self):
-            """Always fail.
+            """Change the state, then fail.
 
             Raises:
                 RuntimeError: Always.
             """
+            self.value = "partial"
             msg = "boom"
             raise RuntimeError(msg)
 
@@ -513,14 +518,9 @@ async def test_ssr_data_on_load_error_graceful():
         on_load=ErrorState.bad_handler,
     )
 
-    handler = ssr_data(app)
-    response = await handler(_make_request("/error"))
+    response = await ssr_data(app)(_make_request("/error"))
 
-    assert response.status_code == 200
-    data = _parse_response(response)
-    substate_name = ErrorState.get_full_name()
-    # State should still be returned with original defaults.
-    assert data["state"][substate_name]["value_rx_state_"] == "untouched"
+    assert (response.status_code, response.body) == (500, b"")
 
 
 @pytest.mark.asyncio
