@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import io
 import re
 from collections.abc import Generator
 from datetime import UTC, datetime
 
 import pytest
+from PIL import Image
 from playwright.sync_api import Page, Playwright, expect
 from reflex_feedback import FeedbackMetadata
 
@@ -202,10 +204,21 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
     assert box is not None
     assert (box["x"] - moved["x"], box["y"] - moved["y"]) == (10, 10)
 
-    # The recording carries on across client-side navigation.
+    # A box over empty space is anchored to an element every page keeps.
+    page.get_by_role("button", name="Add comment").click()
+    page.mouse.move(900, 500)
+    page.mouse.down()
+    page.mouse.move(1000, 550, steps=5)
+    page.mouse.up()
+    page.get_by_role("textbox", name="Comment 2").fill("Empty space")
+
+    # The recording carries on across client-side navigation, which leaving the
+    # second note starts, while the comments stay on the page they were made on.
     page.get_by_role("link", name="Other page").click()
     expect(page.locator("#other")).to_be_visible()
     expect(toolbar).to_be_visible()
+    expect(page.locator(".rxfb-comment").first).to_be_hidden()
+    expect(page.locator(".rxfb-comment").nth(1)).to_be_hidden()
 
     page.get_by_role("button", name="Stop").click()
     expect(page.get_by_text("Thanks! Your feedback was sent.")).to_be_visible(
@@ -220,8 +233,12 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
     metadata_type, metadata, artifacts, token, name, read_only = received[0]
     assert metadata_type is FeedbackMetadata
     assert (token, name, read_only) == (client_token.inner_text(), "Ada", True)
-    (video_name, video, video_type), (frame_name, frame, frame_type) = artifacts
-    # A WebM (EBML) video, and a WebP image.
+    (
+        (video_name, video, video_type),
+        (frame_name, frame, frame_type),
+        (second_name, second_frame, second_type),
+    ) = artifacts
+    # A WebM (EBML) video, and WebP images.
     assert (video_name, video_type, video[:4]) == (
         "video.webm",
         "video/webm",
@@ -233,6 +250,19 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
         b"RIFF",
         b"WEBP",
     )
+    assert (second_name, second_type, second_frame[:4], second_frame[8:12]) == (
+        "comment-2.webp",
+        "image/webp",
+        b"RIFF",
+        b"WEBP",
+    )
+    # Its frame shows the page the note was left on: the top edge of its box,
+    # orange, where the next page is blank. The image is lossy, so the colour is
+    # checked by its channels rather than exactly.
+    image = Image.open(io.BytesIO(second_frame)).convert("RGB")
+    row = image.crop((920, 500, 981, 501)).tobytes()
+    edge = [tuple(row[x * 3 : x * 3 + 3]) for x in (0, 30, 60)]
+    assert [red - blue > 100 for red, _, blue in edge] == [True, True, True], edge
     # Ids, times and sizes vary between runs: they are taken from what was
     # received, and checked for their form or against each other.
     assert re.fullmatch(r"[0-9a-f]{32}", metadata["id"])
@@ -242,14 +272,18 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
         == UTC
     )
     base = frontend_url.rstrip("/")
-    comment = metadata["comments"][0]
-    frame_record = comment["frame"]
+    comment, second = metadata["comments"]
+    frame_record, second_record = comment["frame"], second["frame"]
     navigated_ms = metadata["navigations"][1]["time_ms"]
+    # The second note is left by following the link, so its frame is taken as
+    # the page changes, at the time it was left.
     assert (
         0
         < comment["time_ms"]
         <= frame_record["time_ms"]
-        < navigated_ms
+        < second["time_ms"]
+        <= second_record["time_ms"]
+        <= navigated_ms
         < metadata["duration_ms"]
     )
     assert metadata == {
@@ -298,6 +332,24 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
                     "mime_type": "image/webp",
                     "size": len(frame),
                 },
-            }
+            },
+            {
+                "id": 2,
+                "time_ms": second["time_ms"],
+                "text": "Empty space",
+                "url": f"{base}/",
+                "rect": {"x": 900, "y": 500, "width": 100, "height": 50},
+                "viewport": {"width": 1200, "height": 800},
+                "anchor": {"selector": "body > div:nth-of-type(1)", "x": 900, "y": 500},
+                "frame": {
+                    "filename": "comment-2.webp",
+                    "time_ms": second_record["time_ms"],
+                    "text": "Empty space",
+                    "width": 1200,
+                    "height": 800,
+                    "mime_type": "image/webp",
+                    "size": len(second_frame),
+                },
+            },
         ],
     }

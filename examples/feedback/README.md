@@ -38,9 +38,17 @@ this repository's checkout, where the workspace installs it.
 receives each submission:
 
 ```python
+import reflex as rx
 from reflex_feedback import FeedbackPlugin
 
-FeedbackPlugin(on_feedback_received="feedback.feedback.ReviewState.receive_feedback")
+config = rx.Config(
+    app_name="feedback",
+    plugins=[
+        FeedbackPlugin(
+            on_feedback_received="feedback.feedback.ReviewState.receive_feedback"
+        ),
+    ],
+)
 ```
 
 `ReviewState.receive_feedback` in `feedback/feedback.py` saves the metadata,

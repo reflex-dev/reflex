@@ -645,14 +645,17 @@ function placeAll(comments) {
 }
 
 /**
- * Whether a comment's anchor is in the page, finding it again by its selector
- * when the user is back on the comment's page after the page replaced it.
+ * Whether the user is on a comment's page and its anchor is in the page,
+ * finding the anchor again by its selector when the page replaced it.
+ *
+ * An anchor every page keeps, such as the body, stays connected on other
+ * pages, so the page is checked first.
  * @param {Comment} comment
  * @returns {boolean}
  */
 function anchored(comment) {
-  if (comment.anchor.isConnected) return true;
   if (location.href !== comment.url) return false;
+  if (comment.anchor.isConnected) return true;
   const found = document.querySelector(comment.selector);
   if (!(found instanceof HTMLElement)) return false;
   comment.anchor = found;
@@ -819,12 +822,18 @@ function addComment(s, rect) {
 function captureFrame(s, comment) {
   const text = comment.input.value;
   const timeMs = elapsed(s);
+  const url = location.href;
   comment.capturedText = text;
+  // The stream's frame now, kept for when the page changes before it catches
+  // up: leaving the note by following a link navigates during the wait.
+  const early = drawFrame(s.preview);
   const settled = streamCaughtUp(s.preview);
   // Chained, so an earlier capture that finishes later cannot win.
   comment.capturing = comment.capturing.then(async () => {
     await settled;
-    const image = await grabFrame(s.preview);
+    const canvas =
+      location.href === url ? (drawFrame(s.preview) ?? early) : early;
+    const image = canvas && (await encodeFrame(canvas));
     if (image) {
       const { blob, width, height } = image;
       comment.frame = {
@@ -863,12 +872,12 @@ function streamCaughtUp(preview) {
 }
 
 /**
- * Encode the preview's current frame as an image.
+ * Draw the preview's current frame on a canvas.
  * @param {HTMLVideoElement} preview
- * @returns {Promise<{blob: Blob, width: number, height: number} | null>}
- *   The image, or null when the stream has no frame yet.
+ * @returns {HTMLCanvasElement | null} The frame, or null when the stream has
+ *   no frame yet.
  */
-async function grabFrame(preview) {
+function drawFrame(preview) {
   if (!preview.videoWidth) return null;
   const scale = Math.min(1, FRAME_MAX_WIDTH / preview.videoWidth);
   const canvas = element("canvas");
@@ -877,6 +886,16 @@ async function grabFrame(preview) {
   canvas
     .getContext("2d")
     ?.drawImage(preview, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+/**
+ * Encode a frame as an image.
+ * @param {HTMLCanvasElement} canvas
+ * @returns {Promise<{blob: Blob, width: number, height: number} | null>}
+ *   The image, or null when the browser encodes none of the frame types.
+ */
+async function encodeFrame(canvas) {
   for (const type of FRAME_TYPES) {
     /** @type {Blob | null} */
     const blob = await new Promise((resolve) =>
