@@ -1,28 +1,9 @@
-## v0.12.0a6 (2026-12-09)
-
-No significant changes.
-
-
-## v0.12.0a5 (2026-12-09)
+## v0.12.0 (2026-12-09)
 
 ### Breaking Changes
 
-- Scripts passed to `rx.call_script` and `rx.call_function` no longer see the imports of `utils/state.js`, so names such as `env`, `Cookies`, `io` and `useEffect` raise `ReferenceError`, and `event` is the browser's `window.event` instead of the Reflex event. They still see every export of `utils/state.js` (such as `ReflexEvent`, `refs` and `queueEvents`), plus `addEvents`, `socket`, `navigate`, `params`, `token` and the browser globals. ([#8194](https://github.com/reflex-dev/reflex/issues/8194))
-- Remove `Endpoint.AUTH_CODESPACE` and the `AUTH_CODESPACE` entry in the compiled `env.json`. In GitHub Codespaces, `api_url` is no longer rewritten to the backend port's forwarded URL. A plain `reflex run` there runs in preview mode on one port and doesn't need it. `reflex run --env dev` connects only with `REFLEX_API_URL` set to the backend port's forwarded URL, such as `https://$CODESPACE_NAME-8000.$GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN`, and the page loses its state on every reload. ([#8214](https://github.com/reflex-dev/reflex/issues/8214))
-
-### Bug Fixes
-
-- A page the browser denies site storage, such as an app embedded in a cross-site iframe while third-party cookies are blocked, now renders and connects instead of showing "Application Error" or never connecting. The color mode, the client token (`router.session.client_token`), the session refresh time and `rx.LocalStorage` and `rx.SessionStorage` values are kept in memory for the life of the page, so a reload there starts a new session. ([#8195](https://github.com/reflex-dev/reflex/issues/8195))
-- Writing a state with no event context, as from a worker thread that did not copy the event's context, now raises an `ImmutableStateError` that names `rx.run_in_thread` and `asyncio.to_thread`, instead of suggesting `async with self`, which sync code in a thread cannot use. ([#8209](https://github.com/reflex-dev/reflex/issues/8209))
-- Backends now accept a browser session credential issued up to a minute ahead of their own clock, so replicas whose clocks differ slightly no longer lose state on reload or reject uploads with 403. A difference of about a minute or more is logged as a backend warning, and the development console names clock skew next to mismatched `REFLEX_SECRET_KEY` values. ([#8210](https://github.com/reflex-dev/reflex/issues/8210))
-- `REFLEX_REDIS_MAX_CONNECTIONS` now defaults to 50 instead of an unbounded pool, which redis-py 8 caps at 100 and then raises. ([#8212](https://github.com/reflex-dev/reflex/issues/8212))
-- A background task that got an `rx.SharedState` before the client linked it no longer overwrites the client's private copy with the shared values when it enters `async with self`; entering that stale instance directly with `async with` now raises `ImmutableStateError`, asking to get it again inside `async with self`. ([#8213](https://github.com/reflex-dev/reflex/issues/8213))
-
-
-## v0.12.0a4 (2026-12-08)
-
-### Breaking Changes
-
+- Session ownership is enforced by default. State access needs the browser session that owns the client token: `app.modify_state` and event enqueueing raise `SessionAuthorizationError` for a token that the session does not own, and unauthorized uploads return HTTP 403. Trusted server-side code passes `session_token=SessionToken.SYSTEM`. A tab that presents an unowned token gets a new token and fresh state. Keep the default: `REFLEX_SESSION_TOKEN_MODE=warn` or `off` turns this protection off and is only an escape hatch for a deployment that breaks before its code is fixed. Before you deploy, set `REFLEX_SECRET_KEY` on every backend and route `/_reflex/session` to the backend in your reverse proxy: without them, state resets on each restart or reload. See the [browser sessions guide](https://reflex.dev/docs/api-routes/sessions/). ([#7364](https://github.com/reflex-dev/reflex/issues/7364))
+- `on_submit` handlers annotated `dict` (or not annotated) now receive a field name ending in `[]`, such as the `range[]` a two-thumb `rx.slider(name="range")` submits, as the list of its values (`["20", "80"]`) instead of its last value (`"80"`). Read `form_data["range[]"][-1]` for the last value, or annotate the form data as `rx.form.FormData`, whose `form_data["range[]"]` is the last value and `getlist("range[]")` every value. ([#7540](https://github.com/reflex-dev/reflex/issues/7540))
 - Remove the private `reflex_base.plugins._ScreenshotPlugin`, the `REFLEX_ADD_ALL_ROUTES_ENDPOINT` environment variable, `constants.Endpoint.ALL_ROUTES` and the `ALL_ROUTES` key of the compiled `env.json`. ([#8182](https://github.com/reflex-dev/reflex/issues/8182))
 - `rx.download` returned from a backend event handler only downloads an upload url built from `rx.get_upload_url(...)` with string concatenation, `+` or an f-string. One built with other operations, such as `.lower()`, is refused with an error in the browser console. Apply the operation to the file name in Python instead: ([#8183](https://github.com/reflex-dev/reflex/issues/8183))
 
@@ -32,44 +13,8 @@ No significant changes.
   # After
   return rx.download(url=rx.get_upload_url(name.lower()))
   ```
-
-### Bug Fixes
-
-- Client tokens that start with `reflex-shared/`, the prefix of shared state tokens, are now replaced on connect and rejected by `authorize` in every `REFLEX_SESSION_TOKEN_MODE`, so a client can never open a shared state as its own. `SessionToken.SYSTEM` still reaches a shared state by its token, for trusted server code. ([#8180](https://github.com/reflex-dev/reflex/issues/8180))
-- `rx.redirect` refuses `javascript:`, `vbscript:` and `data:` urls, and `rx.download` refuses `javascript:` and `vbscript:` urls and no longer evaluates its url as JavaScript, so passing a user-supplied url to either can no longer run script in the app's page. A refused url logs an error in the browser console instead of navigating. ([#8183](https://github.com/reflex-dev/reflex/issues/8183))
-
-### Documentation
-
-- The `trusted_proxy_hops` setting's description now says that the session endpoint also reads `X-Forwarded-Host` and `X-Forwarded-Proto` through it. ([#8186](https://github.com/reflex-dev/reflex/issues/8186))
-
-
-## v0.12.0a3 (2026-12-08)
-
-### Bug Fixes
-
-- Stop a tab from reconnecting in a tight loop when the backend that takes its socket cannot verify the session cookie that another backend signed, as with replicas that use different `REFLEX_SECRET_KEY` values or a rolling key change. The tab now reconnects once, then keeps the session of its connection. A production page's browser console no longer names backend settings when a session request fails: it logs the failure alone, such as `Session request failed: 405.`, while development pages keep the hints and the backend log names a key or origin problem. ([#8166](https://github.com/reflex-dev/reflex/issues/8166))
-- On Python builds where a new thread inherits its starter's context (free-threaded 3.14t, or `PYTHON_THREAD_INHERIT_CONTEXT=1`), a thread or an executor's worker thread that starts during a request or a lifespan task no longer keeps that session or `SessionToken.SYSTEM`: code in it has no session, as on other builds. `asyncio.to_thread` and `threading.Thread(context=contextvars.copy_context())` keep the session. ([#8170](https://github.com/reflex-dev/reflex/issues/8170))
-
-
-## v0.12.0a2 (2026-12-07)
-
-### Features
-
-- An OpenTelemetry flush (`reflex_base.otel.flush`, which a compile worker runs before it exits) flushes the `reflex` logger's handlers as well as its spans, so reflex-otel's log bridge exports the records its batch still holds. ([#8115](https://github.com/reflex-dev/reflex/issues/8115))
-- Under the reflex CLI the `reflex` logger passes the lowest level any of its handlers sets, while the terminal sink filters at the CLI log level itself, so a handler attached with a lower level of its own (such as the reflex-otel log bridge, which lowers the logger when it attaches) receives records the terminal does not print. Other handlers count only when attached before Reflex configures logging, such as in `rxconfig.py`, not later in the app module, and the logger's handlers without a level of their own then receive those records too. ([#8115](https://github.com/reflex-dev/reflex/issues/8115))
-- `--json` log lines of Reflex's own loggers (the `reflex` logger and the packages under it, such as `reflex_workflow` and `reflex_otel`) include the record's extras as keys of their own, the standard keys winning over an extra of the same name; lines of other loggers routed to the `--json` sink, such as Granian's, keep the standard keys only. The terminal and `--json` sinks show records of the `reflex_workflow.attempts` logger only at `--loglevel debug`. ([#8117](https://github.com/reflex-dev/reflex/issues/8117))
-
-### Bug Fixes
-
-- The event processor's root context, which code outside any request or event falls back to, has no session instead of `SessionToken.SYSTEM`, so it no longer authorizes every client token. Only the context that starts the processor, where the server runs its lifespan tasks, runs as `SYSTEM`. `SessionAuthorizationError` for a missing session now says how to pass one. ([#8141](https://github.com/reflex-dev/reflex/issues/8141))
-
-
-## v0.12.0a1 (2026-12-04)
-
-### Breaking Changes
-
-- Session ownership is enforced by default. State access needs the browser session that owns the client token: `app.modify_state` and event enqueueing raise `SessionAuthorizationError` for a token that the session does not own, and unauthorized uploads return HTTP 403. Trusted server-side code passes `session_token=SessionToken.SYSTEM`. A tab that presents an unowned token gets a new token and fresh state. Keep the default: `REFLEX_SESSION_TOKEN_MODE=warn` or `off` turns this protection off and is only an escape hatch for a deployment that breaks before its code is fixed. Before you deploy, set `REFLEX_SECRET_KEY` on every backend and route `/_reflex/session` to the backend in your reverse proxy: without them, state resets on each restart or reload. See the [browser sessions guide](https://reflex.dev/docs/api-routes/sessions/). ([#7364](https://github.com/reflex-dev/reflex/issues/7364))
-- `on_submit` handlers annotated `dict` (or not annotated) now receive a field name ending in `[]`, such as the `range[]` a two-thumb `rx.slider(name="range")` submits, as the list of its values (`["20", "80"]`) instead of its last value (`"80"`). Read `form_data["range[]"][-1]` for the last value, or annotate the form data as `rx.form.FormData`, whose `form_data["range[]"]` is the last value and `getlist("range[]")` every value. ([#7540](https://github.com/reflex-dev/reflex/issues/7540))
+- Scripts passed to `rx.call_script` and `rx.call_function` no longer see the imports of `utils/state.js`, so names such as `env`, `Cookies`, `io` and `useEffect` raise `ReferenceError`, and `event` is the browser's `window.event` instead of the Reflex event. They still see every export of `utils/state.js` (such as `ReflexEvent`, `refs` and `queueEvents`), plus `addEvents`, `socket`, `navigate`, `params`, `token` and the browser globals. ([#8194](https://github.com/reflex-dev/reflex/issues/8194))
+- Remove `Endpoint.AUTH_CODESPACE` and the `AUTH_CODESPACE` entry in the compiled `env.json`. In GitHub Codespaces, `api_url` is no longer rewritten to the backend port's forwarded URL. A plain `reflex run` there runs in preview mode on one port and doesn't need it. `reflex run --env dev` connects only with `REFLEX_API_URL` set to the backend port's forwarded URL, such as `https://$CODESPACE_NAME-8000.$GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN`, and the page loses its state on every reload. ([#8214](https://github.com/reflex-dev/reflex/issues/8214))
 
 ### Deprecations
 
@@ -87,6 +32,9 @@ No significant changes.
 - JSON log records (`REFLEX_LOG_JSON=true`) emitted inside an OpenTelemetry span now also include `trace_flags`, the span's W3C trace flags as two hex digits, so a record from an unsampled span can be told apart from one that was sampled. ([#7734](https://github.com/reflex-dev/reflex/issues/7734))
 - `console.deprecate()` no longer requires `reason` or `deprecation_version`; when either is empty, it is left out of the warning. ([#8079](https://github.com/reflex-dev/reflex/issues/8079))
 - Add the `Plugin.post_frontend_compile` hook. It runs once a compile has written the whole frontend, and never on a dry run. A plugin can save there what only the full compile sees, and read it in `post_compile` on a backend start that skips the frontend compile. See [Plugin Architecture](https://reflex.dev/docs/api-reference/plugins/#plugin-architecture). ([#8090](https://github.com/reflex-dev/reflex/issues/8090))
+- An OpenTelemetry flush (`reflex_base.otel.flush`, which a compile worker runs before it exits) flushes the `reflex` logger's handlers as well as its spans, so reflex-otel's log bridge exports the records its batch still holds. ([#8115](https://github.com/reflex-dev/reflex/issues/8115))
+- Under the reflex CLI the `reflex` logger passes the lowest level any of its handlers sets, while the terminal sink filters at the CLI log level itself, so a handler attached with a lower level of its own (such as the reflex-otel log bridge, which lowers the logger when it attaches) receives records the terminal does not print. Other handlers count only when attached before Reflex configures logging, such as in `rxconfig.py`, not later in the app module, and the logger's handlers without a level of their own then receive those records too. ([#8115](https://github.com/reflex-dev/reflex/issues/8115))
+- `--json` log lines of Reflex's own loggers (the `reflex` logger and the packages under it, such as `reflex_workflow` and `reflex_otel`) include the record's extras as keys of their own, the standard keys winning over an extra of the same name; lines of other loggers routed to the `--json` sink, such as Granian's, keep the standard keys only. The terminal and `--json` sinks show records of the `reflex_workflow.attempts` logger only at `--loglevel debug`. ([#8117](https://github.com/reflex-dev/reflex/issues/8117))
 
 ### Bug Fixes
 
@@ -138,6 +86,16 @@ No significant changes.
 - `StringVar.capitalize()` now capitalizes like Python's `str.capitalize()`: the first character takes its titlecase form, so `"ǆemal"` renders as `ǅemal` and `"ßa"` as `Ssa` instead of `Ǆemal` and `SSa`, a first character outside the BMP is capitalized whole, and a final capital sigma lower-cases to `ς` as it does in Python. ([#8071](https://github.com/reflex-dev/reflex/issues/8071))
 - Bumped react-router to 8.5.3, which fixes a denial of service in server-side route discovery (GHSA-2rq8-3rm6-2w8f) and a prototype pollution in its turbo-stream deserializer (GHSA-qhgm-jj2j-75wj). ([#8080](https://github.com/reflex-dev/reflex/issues/8080))
 - Apps now override `ws` to 8.23.0, the transitive dependency of `socket.io-client` that is vulnerable to a pong-flood memory exhaustion (GHSA-37g9-w4hg-h9qr) up to 8.22.x. ([#8086](https://github.com/reflex-dev/reflex/issues/8086))
+- The event processor's root context, which code outside any request or event falls back to, has no session instead of `SessionToken.SYSTEM`, so it no longer authorizes every client token. Only the context that starts the processor, where the server runs its lifespan tasks, runs as `SYSTEM`. `SessionAuthorizationError` for a missing session now says how to pass one. ([#8141](https://github.com/reflex-dev/reflex/issues/8141))
+- Stop a tab from reconnecting in a tight loop when the backend that takes its socket cannot verify the session cookie that another backend signed, as with replicas that use different `REFLEX_SECRET_KEY` values or a rolling key change. The tab now reconnects once, then keeps the session of its connection. A production page's browser console no longer names backend settings when a session request fails: it logs the failure alone, such as `Session request failed: 405.`, while development pages keep the hints and the backend log names a key or origin problem. ([#8166](https://github.com/reflex-dev/reflex/issues/8166))
+- On Python builds where a new thread inherits its starter's context (free-threaded 3.14t, or `PYTHON_THREAD_INHERIT_CONTEXT=1`), a thread or an executor's worker thread that starts during a request or a lifespan task no longer keeps that session or `SessionToken.SYSTEM`: code in it has no session, as on other builds. `asyncio.to_thread` and `threading.Thread(context=contextvars.copy_context())` keep the session. ([#8170](https://github.com/reflex-dev/reflex/issues/8170))
+- Client tokens that start with `reflex-shared/`, the prefix of shared state tokens, are now replaced on connect and rejected by `authorize` in every `REFLEX_SESSION_TOKEN_MODE`, so a client can never open a shared state as its own. `SessionToken.SYSTEM` still reaches a shared state by its token, for trusted server code. ([#8180](https://github.com/reflex-dev/reflex/issues/8180))
+- `rx.redirect` refuses `javascript:`, `vbscript:` and `data:` urls, and `rx.download` refuses `javascript:` and `vbscript:` urls and no longer evaluates its url as JavaScript, so passing a user-supplied url to either can no longer run script in the app's page. A refused url logs an error in the browser console instead of navigating. ([#8183](https://github.com/reflex-dev/reflex/issues/8183))
+- A page the browser denies site storage, such as an app embedded in a cross-site iframe while third-party cookies are blocked, now renders and connects instead of showing "Application Error" or never connecting. The color mode, the client token (`router.session.client_token`), the session refresh time and `rx.LocalStorage` and `rx.SessionStorage` values are kept in memory for the life of the page, so a reload there starts a new session. ([#8195](https://github.com/reflex-dev/reflex/issues/8195))
+- Writing a state with no event context, as from a worker thread that did not copy the event's context, now raises an `ImmutableStateError` that names `rx.run_in_thread` and `asyncio.to_thread`, instead of suggesting `async with self`, which sync code in a thread cannot use. ([#8209](https://github.com/reflex-dev/reflex/issues/8209))
+- Backends now accept a browser session credential issued up to a minute ahead of their own clock, so replicas whose clocks differ slightly no longer lose state on reload or reject uploads with 403. A difference of about a minute or more is logged as a backend warning, and the development console names clock skew next to mismatched `REFLEX_SECRET_KEY` values. ([#8210](https://github.com/reflex-dev/reflex/issues/8210))
+- `REFLEX_REDIS_MAX_CONNECTIONS` now defaults to 50 instead of an unbounded pool, which redis-py 8 caps at 100 and then raises. ([#8212](https://github.com/reflex-dev/reflex/issues/8212))
+- A background task that got an `rx.SharedState` before the client linked it no longer overwrites the client's private copy with the shared values when it enters `async with self`; entering that stale instance directly with `async with` now raises `ImmutableStateError`, asking to get it again inside `async with self`. ([#8213](https://github.com/reflex-dev/reflex/issues/8213))
 
 ### Performance
 
@@ -146,6 +104,10 @@ No significant changes.
 - Validating a list, set, tuple or dict assigned to a state var is faster: items whose type is exactly the declared item type no longer go through the full type check one by one. ([#7878](https://github.com/reflex-dev/reflex/issues/7878))
 - Production builds now also pre-compress WebAssembly (`.wasm`) modules, writing the same sidecars as for the text assets in every `frontend_compression_formats` format, so hosts that serve the sidecars send them compressed. ([#7987](https://github.com/reflex-dev/reflex/issues/7987))
 - Cache the serializer lookup for up to 4096 types instead of 128, so apps that serialize between 129 and 4096 distinct types no longer repeat the lookup on every state delta. ([#8074](https://github.com/reflex-dev/reflex/issues/8074))
+
+### Documentation
+
+- The `trusted_proxy_hops` setting's description now says that the session endpoint also reads `X-Forwarded-Host` and `X-Forwarded-Proto` through it. ([#8186](https://github.com/reflex-dev/reflex/issues/8186))
 
 ### Miscellaneous
 
