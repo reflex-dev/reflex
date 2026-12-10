@@ -4355,26 +4355,53 @@ async def test_a_preempted_claim_gives_its_lease_back_on_a_pool_of_one(
 
 
 async def test_giving_rows_back_holds_shutdown_up_by_the_same_bound_either_way(
-    session_factory, monkeypatch
+    session_factory, monkeypatch, caplog
 ):
     keys = [uuid.uuid4().hex for _ in range(5)]
     worker = await stopped_mid_step(*keys)
+    loop = asyncio.get_running_loop()
+    held: list[float] = []
 
     async def never(*args, **kwargs) -> None:
-        """Stand in for a database that has stopped answering."""
-        await asyncio.sleep(3600)
+        """Stand in for a database that has stopped answering.
+
+        Records, on the loop's clock, how long the row was waited on before
+        the give-back was abandoned.
+
+        Args:
+            *args: The row being given back.
+            **kwargs: How it is given back.
+        """
+        started = loop.time()
+        try:
+            await asyncio.sleep(3600)
+        finally:
+            held.append(loop.time() - started)
 
     budget = datetime.timedelta(milliseconds=200)
     monkeypatch.setattr(runner, "release", never)
     monkeypatch.setattr(runner, "GIVE_BACK", budget)
 
-    started = time.monotonic()
-    await worker.drain(datetime.timedelta(milliseconds=50))
-    took = time.monotonic() - started
+    # Bounds a regression that waits on the hung row instead of failing the
+    # test by hanging it; the 3600 s stand-in is what it would wait for.
+    await asyncio.wait_for(worker.drain(datetime.timedelta(milliseconds=50)), 30)
 
-    # One budget for all five, not one each: the rows left over wait out
-    # their leases rather than holding shutdown open a row at a time.
-    assert took < (budget * 3).total_seconds()
+    # One budget for all five, not one each: the first row the database never
+    # answers uses up the budget, and the four after it are not tried and wait
+    # out their leases rather than holding shutdown open a row at a time.
+    # Counting the rows tried pins that without racing wall-clock time, which a
+    # stalled loop (a GC pause, a busy CI runner) stretches past any bound.
+    assert len(held) == 1
+    # The row was waited on for the whole budget before it was given up on.
+    # The loop may fire a timer up to its clock's resolution early.
+    assert (
+        held[0] >= budget.total_seconds() - time.get_clock_info("monotonic").resolution
+    )
+    assert [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == runner.__name__
+    ] == ["reflex_workflow ran out of time giving back 5 lease(s)"]
 
 
 async def test_a_row_the_database_refuses_does_not_strand_the_others(
