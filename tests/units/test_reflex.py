@@ -293,6 +293,105 @@ def test_run_exports_secret_key_before_backend_starts(
     assert (generated_key in os.environ) is generated
 
 
+@pytest.mark.parametrize(
+    ("codespaces", "args", "expected"),
+    [
+        # A Codespace forwards each port on its own origin behind GitHub
+        # sign-in, so the default run serves everything on the frontend port.
+        (
+            "true",
+            [],
+            {
+                "env": constants.Env.PREVIEW,
+                "running_mode": constants.RunningMode.FULLSTACK,
+                "frontend_port": None,
+                "backend_port": None,
+            },
+        ),
+        (
+            "true",
+            ["--frontend-port", "3001"],
+            {
+                "env": constants.Env.PREVIEW,
+                "running_mode": constants.RunningMode.FULLSTACK,
+                "frontend_port": 3001,
+                "backend_port": None,
+            },
+        ),
+        # An explicit --env dev keeps the Vite dev server.
+        (
+            "true",
+            ["--env", "dev"],
+            {
+                "env": constants.Env.DEV,
+                "running_mode": constants.RunningMode.FULLSTACK,
+                "frontend_port": None,
+                "backend_port": 8001,
+            },
+        ),
+        # A split frontend/backend run is a deliberate setup.
+        (
+            "true",
+            ["--backend-only"],
+            {
+                "env": constants.Env.DEV,
+                "running_mode": constants.RunningMode.BACKEND_ONLY,
+                "frontend_port": None,
+                "backend_port": 8001,
+            },
+        ),
+        (
+            None,
+            [],
+            {
+                "env": constants.Env.DEV,
+                "running_mode": constants.RunningMode.FULLSTACK,
+                "frontend_port": None,
+                "backend_port": 8001,
+            },
+        ),
+    ],
+)
+def test_run_defaults_to_preview_in_codespaces(
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    codespaces: str | None,
+    args: list[str],
+    expected: dict,
+):
+    """In GitHub Codespaces, a full-stack run without --env runs in preview mode.
+
+    Args:
+        mocker: The pytest-mock fixture.
+        monkeypatch: The environment override fixture.
+        codespaces: The value of the CODESPACES environment variable, if set.
+        args: The arguments passed to ``reflex run``.
+        expected: The keyword arguments ``_run`` is called with.
+    """
+    for name in (
+        "CODESPACES",
+        environment.REFLEX_BACKEND_ONLY.name,
+        environment.REFLEX_FRONTEND_ONLY.name,
+        environment.REFLEX_FRONTEND_PORT.name,
+        environment.REFLEX_BACKEND_PORT.name,
+        environment.REFLEX_COMPILE_CONTEXT.name,
+    ):
+        monkeypatch.setenv(name, "unset")
+        monkeypatch.delenv(name)
+    if codespaces is not None:
+        monkeypatch.setenv("CODESPACES", codespaces)
+    config = mocker.patch.object(reflex, "get_config").return_value
+    config.frontend_port = None
+    config.backend_port = 8001
+    config.backend_host = "0.0.0.0"
+    run = mocker.patch.object(reflex, "_run")
+
+    result = click.testing.CliRunner().invoke(reflex.cli, ["run", *args])
+
+    assert result.exit_code == 0, result.output
+    run.assert_called_once_with(**expected, backend_host="0.0.0.0")
+
+
 @pytest.mark.parametrize("fails", [False, True])
 @pytest.mark.parametrize(
     ("command", "target"),
