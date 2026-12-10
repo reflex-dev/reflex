@@ -502,6 +502,36 @@ Attempt spans are trace roots, so there is no sampled parent for a ratio sampler
 outright. Workers whose spans feed anything that reconstructs runs from them should run
 with `OTEL_TRACES_SAMPLER=always_on`.
 
+Each attempt whose result landed (`ok`, `retry` or `failed`; a fenced attempt left nothing)
+is also one `INFO` record on the `reflex_workflow.attempts` logger, with or without
+tracing, for consumers that read an event stream rather than spans:
+
+```text
+expense.submit attempt 2: retry
+```
+
+The record's extras are the attributes the attempt's span ends with, built once for both:
+`reflex.workflow.table`, `.step`, `.attempt`, `.lane`, `.outcome`, `error.type` on a
+failure, the `reflex.workflow.next.*` attributes above, the claim's delay and a takeover
+when the span has them, and with identifiers on, the run, parent and event key. `otel.event.name` is `reflex.workflow.attempt`. A handler that exports a record's
+extras as attributes, such as the `reflex-otel` log bridge or the OpenTelemetry SDK's own
+`LoggingHandler`, exports the same attributes either way; only the bridge also makes
+`reflex.workflow.attempt` the OTLP record's event name. The bridge exports `INFO` whatever
+the CLI log level, while the reflex CLI's terminal (and its `--json` lines, where the
+attributes and the event name are keys of the line) shows this logger's records only at
+`--loglevel debug`: a plain `reflex run` prints no line per attempt.
+
+Outside the reflex CLI it is an ordinary `INFO` record for the application's logging, so
+`logging.basicConfig(level=logging.INFO)` prints a line per attempt. To keep it off a
+handler without stopping its export, add a filter to that handler, such as
+`handler.addFilter(lambda record: record.name != "reflex_workflow.attempts")`. To stop the
+record altogether, set `logging.getLogger("reflex_workflow.attempts").setLevel(logging.WARNING)`;
+that stops the export too.
+
+With tracing on it is written inside the attempt's span, so a bridged record also carries
+the span's trace and span ids. Identifiers follow the same opt-in as the spans: off, the
+record names no run, only the table, step and attempt.
+
 Each `start`, `run`, `deliver` and `cancel` is a span of its own, inside the caller's
 span, named after the OpenTelemetry messaging conventions as `<operation> <table>`, such
 as `start invoice`. A step is the message: `start`, `run` and `deliver` schedule one and
@@ -522,6 +552,59 @@ The `reflex.workflow.operations` counter counts every call by `messaging.operati
 `reflex.workflow.result`: `started` or `exists`, `matched` or `none`, `accepted` or
 `refused`, or `error` for a call that raised, which also carries `error.type`. Divide the
 `error` count by the total for an error rate.
+
+The same switch turns on metrics, on the `reflex_workflow` meter:
+
+| Metric | Type | Unit | Attributes |
+| --- | --- | --- | --- |
+| `reflex.workflow.step.duration` | histogram, buckets up to 3600 s | `s` | `reflex.workflow.table`, `reflex.workflow.step`, `reflex.workflow.lane`, `reflex.workflow.outcome`, `error.type` |
+| `reflex.workflow.step.active` | up-down counter | `{step}` | `reflex.workflow.table`, `reflex.workflow.lane` |
+| `reflex.workflow.next_due` | gauge | `s` | none |
+| `reflex.workflow.run.count` | gauge | `{run}` | `reflex.workflow.table`, `reflex.workflow.run.state` |
+
+`step.duration` has one point per attempt, from the step starting to its commit, under the
+outcome it ended with (`ok`, `retry`, `failed` or `fenced`, or `cancelled` for one stopped
+by the worker shutting down). `step.active` counts the step attempts this process is
+running. `next_due` is how long until the soonest run a worker in this process could take
+comes due, as of the last time each worker asked the database; a worker with nothing
+scheduled, or whose database could not say, leaves it to the others, and it is absent when
+none has an answer. A run a worker is itself running is not one it could take.
+
+`run.count` counts each table's unfinished runs by state, each run in the first that fits:
+`running` (leased), `due` (claimable now), `waiting` (on an event, possibly until a
+deadline), `scheduled` (waking later) and `parked` (no wake time: waiting for its
+children). The states partition the unfinished runs, so summing over `run.state` gives
+them all; finished runs are not counted. Every worker that runs a table reports the whole
+table, so combine instances with `max` (or take any one), never `sum`, which counts the
+table once per worker.
+
+The count reads every unfinished run, so its cost grows with them, not with the finished
+ones. Where most runs are finished Postgres finds the unfinished ones through the
+`next_step` and `waiting_for` indexes (about 0.3 ms for 1,000 unfinished among 300,000
+finished); where many are unfinished it scans the table (about 40 ms with 300,000 of
+each). That is paid per table, per worker, per count, and the count is rare: once per
+`max_idle_interval`, or ten seconds after the last count when a step started or finished
+since (ten seconds clamped to at least `poll_interval` and at most `max_idle_interval`), and only in a pass that claims anyway. That second case wakes a worker: one that
+goes idle after running steps, with no count since, sleeps at most until that delay after
+the last count, then makes one more pass (a claim and a count) before it sleeps until
+something is due or `max_idle_interval`. A database that suspends when idle stays awake
+that much longer after each burst of work, and only while telemetry is enabled; a worker
+that has stayed idle is never woken for a count. It runs beside the worker loop rather than in it, and stops after five
+seconds, or a third of the `lease` if that is shorter, waiting for a connection included,
+starting from a different table each time; the database stops a count that runs too long
+itself, so the connection goes back to the pool rather than being dropped. It shares the
+worker's connection pool, so on a pool with no connection to spare a slow count holds up a
+claim or a lease renewal by at most that long, which still renews a lease before it
+lapses; a table it did not reach, or could not count, drops out of the gauge until it is
+counted again. Reading the gauge returns the last count. A stopped worker reports no
+counts for the tables no other worker in the same process still runs.
+
+A worker exporting through the batch span processor keeps at most
+`OTEL_BSP_MAX_QUEUE_SIZE` spans (2048 by default) between exports, every
+`OTEL_BSP_SCHEDULE_DELAY` milliseconds (5000 by default), and drops what does not fit. A
+busy worker can run past that between two exports: raise the queue size, or lower the
+delay. On the way out the worker exports whatever it has before `run_workflows` returns,
+waiting at most five seconds for the exporters.
 
 ## Running
 

@@ -6,7 +6,6 @@ from reflex_base.utils import lazy_loader
 
 if TYPE_CHECKING:
     from . import (
-        _screenshot,
         base,
         compiler,
         embed,
@@ -15,7 +14,6 @@ if TYPE_CHECKING:
         tailwind_v3,
         tailwind_v4,
     )
-    from ._screenshot import ScreenshotPlugin as _ScreenshotPlugin
     from .base import (
         CommonContext,
         ExpandRoutesContext,
@@ -59,7 +57,6 @@ if TYPE_CHECKING:
         "SitemapPlugin",
         "TailwindV3Plugin",
         "TailwindV4Plugin",
-        "_ScreenshotPlugin",
         "embed",
         "get_plugin",
         "sitemap",
@@ -68,7 +65,6 @@ if TYPE_CHECKING:
     ]
 
 _SUBMODULES: set[str] = {
-    "_screenshot",
     "base",
     "compiler",
     "embed",
@@ -79,7 +75,6 @@ _SUBMODULES: set[str] = {
 }
 
 _SUBMOD_ATTRS: lazy_loader.SubmodAttrsType = {
-    "_screenshot": [("ScreenshotPlugin", "_ScreenshotPlugin")],
     "base": [
         "CommonContext",
         "ExpandRoutesContext",
@@ -114,5 +109,5 @@ if not TYPE_CHECKING:
     __all__ = [
         name
         for name in _lazy_all
-        if name not in {"_screenshot", "base", "compiler", "shared_tailwind"}
+        if name not in {"base", "compiler", "shared_tailwind"}
     ]
