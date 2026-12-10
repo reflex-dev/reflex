@@ -4360,25 +4360,40 @@ async def test_giving_rows_back_holds_shutdown_up_by_the_same_bound_either_way(
     keys = [uuid.uuid4().hex for _ in range(5)]
     worker = await stopped_mid_step(*keys)
     loop = asyncio.get_running_loop()
-    held: list[float] = []
+    began: list[float] = []
+    abandoned: list[float] = []
+    give_back = runner.Runner._give_back
+
+    async def timed_give_back(self, holding) -> None:
+        """Note, on the loop's clock, when the give-back began.
+
+        Taken before the give-back sets its deadline, so a stall between the
+        two (a GC pause, or the separate task Python 3.11's `wait_for` starts)
+        counts toward the time measured rather than hiding from it.
+
+        Args:
+            self: The worker.
+            holding: The rows to give back.
+        """
+        began.append(loop.time())
+        await give_back(self, holding)
 
     async def never(*args, **kwargs) -> None:
         """Stand in for a database that has stopped answering.
 
-        Records, on the loop's clock, how long the row was waited on before
-        the give-back was abandoned.
+        Notes, on the loop's clock, when the row was given up on.
 
         Args:
             *args: The row being given back.
             **kwargs: How it is given back.
         """
-        started = loop.time()
         try:
             await asyncio.sleep(3600)
         finally:
-            held.append(loop.time() - started)
+            abandoned.append(loop.time())
 
     budget = datetime.timedelta(milliseconds=200)
+    monkeypatch.setattr(runner.Runner, "_give_back", timed_give_back)
     monkeypatch.setattr(runner, "release", never)
     monkeypatch.setattr(runner, "GIVE_BACK", budget)
 
@@ -4391,11 +4406,12 @@ async def test_giving_rows_back_holds_shutdown_up_by_the_same_bound_either_way(
     # out their leases rather than holding shutdown open a row at a time.
     # Counting the rows tried pins that without racing wall-clock time, which a
     # stalled loop (a GC pause, a busy CI runner) stretches past any bound.
-    assert len(held) == 1
-    # The row was waited on for the whole budget before it was given up on.
+    assert len(began) == 1
+    assert len(abandoned) == 1
+    # The give-back held on for the whole budget before giving the row up.
     # The loop may fire a timer up to its clock's resolution early.
-    assert (
-        held[0] >= budget.total_seconds() - time.get_clock_info("monotonic").resolution
+    assert abandoned[0] - began[0] >= (
+        budget.total_seconds() - time.get_clock_info("monotonic").resolution
     )
     assert [
         record.getMessage()
