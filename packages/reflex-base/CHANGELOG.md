@@ -1,3 +1,8 @@
+## v0.12.0a6 (2026-12-09)
+
+No significant changes.
+
+
 ## v0.12.0a5 (2026-12-09)
 
 ### Breaking Changes
