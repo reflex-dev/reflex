@@ -30,7 +30,7 @@ def StatelessApp():
             rx.link("Home", href="/", id="home-link"),
         )
 
-    assets = Path.cwd() / "assets"
+    assets = Path.cwd() / rx.constants.Dirs.APP_ASSETS
     assets.mkdir(exist_ok=True)
     (assets / "app.css").write_text(".page-styled { color: rgb(255, 0, 0); }")
     (assets / "styled.css").write_text(".page-styled { color: rgb(0, 0, 255); }")
