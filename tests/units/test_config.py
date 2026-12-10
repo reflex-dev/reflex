@@ -361,10 +361,9 @@ def test_update_from_env_rejects_unknown_ssr_mode(
         monkeypatch: The pytest monkeypatch object.
     """
     monkeypatch.setenv("REFLEX_SSR_MODE", "bot_only")
-    with pytest.raises(
-        EnvironmentVarValueError, match="Invalid enum value: 'bot_only' for ssr_mode"
-    ):
+    with pytest.raises(EnvironmentVarValueError) as err:
         rx.Config(**base_config_values)
+    assert str(err.value) == "Invalid enum value: 'bot_only' for ssr_mode"
 
 
 def test_update_from_env_path(
