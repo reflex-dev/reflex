@@ -67,7 +67,7 @@ To check a connection before you build, open **Data & integrations → Connectio
 1. Connect Zoom as a shared account with **Read meetings and receive bookings**.
 2. In your app's workflows, add a trigger and choose **Zoom bookings**.
 
-When someone books or cancels on your Zoom Scheduler page, Zoom notifies Reflex Build and the workflow runs. The trigger needs no URL or secret of its own. See [Workflows](/docs/ai/features/workflows/).
+When someone books or cancels on your Zoom Scheduler page, Zoom notifies Reflex Build and the workflow runs. The trigger needs no URL or secret of its own. It is different from the **Zoom** webhook trigger, which receives events from a Zoom app of your own and needs that app's URL and Secret Token. See [Workflows](/docs/ai/features/workflows/).
 
 ## Removing the App
 
