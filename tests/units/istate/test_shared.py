@@ -70,22 +70,22 @@ def redis_manager(mock_redis):
 def _mock_app(
     token_manager, links: dict[str, dict[str, str]] | None = None
 ) -> tuple[Mock, list[str]]:
-    """Create a mock app recording the tokens passed to modify_state.
+    """Create a mock app recording the tokens whose modify_state finished.
 
     Args:
         token_manager: The token manager of the app's event namespace.
         links: The links of each client's root state, by client token.
 
     Returns:
-        The mock app and the list collecting modified token idents.
+        The mock app and the list collecting the idents of finished updates.
     """
     modified_tokens: list[str] = []
 
     @asynccontextmanager
     async def modify_state(token, previous_dirty_vars=None, *, session_token):
         assert session_token is SessionToken.SYSTEM
-        modified_tokens.append(token.ident)
         yield Mock(_reflex_internal_links=(links or {}).get(token.ident, {}))
+        modified_tokens.append(token.ident)
 
     app = Mock()
     app.modify_state = modify_state
@@ -588,8 +588,9 @@ async def test_send_to_linked_clients(
     """An event sends frontend events to the other clients linked to a token.
 
     The events ride the fan-out of the event, also when it changes nothing.
-    The sending client and the clients linked to another token get none;
-    server code changing the shared state reaches every linked client.
+    The sending client and the clients linked to another token get none, and
+    an event that raises sends nothing; server code changing the shared state
+    reaches every linked client.
 
     Args:
         monkeypatch: Restore root metadata changed by defining shared states.
@@ -625,6 +626,20 @@ async def test_send_to_linked_clients(
             """
             self._send_to_linked_clients(rx.console_log(text))
 
+        @rx.event
+        def announce_and_fail(self, text: str):
+            """Queue a log message for the other clients, then raise.
+
+            Args:
+                text: The message.
+
+            Raises:
+                ValueError: Always.
+            """
+            self._send_to_linked_clients(rx.console_log(text))
+            msg = "failed"
+            raise ValueError(msg)
+
     # The disk manager keeps the states of earlier tests.
     alice, bob, carol = (f"{name}-{uuid.uuid4()}" for name in ("a", "b", "c"))
     room, lobby = f"room-{uuid.uuid4()}", f"lobby-{uuid.uuid4()}"
@@ -651,6 +666,15 @@ async def test_send_to_linked_clients(
             {bob},
             {bob: [(room, Event.from_event_type(rx.console_log("hi")))]},
         )
+
+        fan_out.reset_mock()
+        handled: list[Exception] = []
+        monkeypatch.setattr(
+            mock_base_state_event_processor, "backend_exception_handler", handled.append
+        )
+        await run(alice, "announce_and_fail", text="lost")
+        assert [(type(ex), ex.args) for ex in handled] == [(ValueError, ("failed",))]
+        fan_out.assert_not_called()
 
         fan_out.reset_mock()
         async with state_manager.modify_state_with_links(
