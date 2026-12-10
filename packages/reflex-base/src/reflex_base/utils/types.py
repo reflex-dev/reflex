@@ -1190,21 +1190,24 @@ def get_attribute_access_type(
                         type_ = prop.mapper.class_
                         if prop.uselist:
                             return list[type_]
-                        if (
-                            prop.local_columns
+                        is_many_to_one = (
+                            bool(prop.local_columns)
                             and prop.direction.name == "MANYTOONE"
-                            and any(col.nullable for col in prop.local_columns)
+                        )
+                        if is_many_to_one and any(
+                            col.nullable for col in prop.local_columns
                         ):
                             return type_ | None
                         if declares_annotation(cls, name):
                             hint_type = None
+                            ns: dict[str, Any] = {}
                             for base in cls.__mro__:
-                                ann_map = getattr(base, "__annotations__", None)
+                                ann_map = annotations_from_namespace(base.__dict__)
                                 if isinstance(ann_map, dict) and name in ann_map:
                                     raw_ann = ann_map[name]
+                                    mod = sys.modules.get(base.__module__)
+                                    ns = vars(mod) if mod is not None else {}
                                     if isinstance(raw_ann, str):
-                                        mod = sys.modules.get(base.__module__)
-                                        ns = vars(mod) if mod is not None else {}
                                         try:
                                             hint_type = eval(raw_ann, ns)
                                         except Exception:
@@ -1220,16 +1223,25 @@ def get_attribute_access_type(
                                     mapped_args = get_args(hint_type)
                                     if mapped_args:
                                         inner = mapped_args[0]
-                                        if inner is type(None) or (
-                                            is_union(inner)
-                                            and type(None) in get_args(inner)
-                                        ):
-                                            return type_ | None
-                                        return type_
-                        if (
-                            prop.local_columns
-                            and prop.direction.name == "MANYTOONE"
-                            and all(not col.nullable for col in prop.local_columns)
+                                        if isinstance(inner, ForwardRef):
+                                            try:
+                                                inner = eval(inner.__forward_arg__, ns)
+                                            except Exception:
+                                                inner = None
+                                        elif isinstance(inner, str):
+                                            try:
+                                                inner = eval(inner, ns)
+                                            except Exception:
+                                                inner = None
+                                        if inner is not None:
+                                            if inner is type(None) or (
+                                                is_union(inner)
+                                                and type(None) in get_args(inner)
+                                            ):
+                                                return type_ | None
+                                            return type_
+                        if is_many_to_one and all(
+                            not col.nullable for col in prop.local_columns
                         ):
                             return type_
                         return type_ | None
