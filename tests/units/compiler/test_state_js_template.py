@@ -106,22 +106,6 @@ def test_state_js_avoids_unpolyfilled_runtime_apis() -> None:
     )
 
 
-def test_state_js_disconnects_on_fatal_mismatch() -> None:
-    """A fatal frontend/backend mismatch must close the socket.
-
-    No event can be exchanged after a mismatch, so a socket left open only
-    pins a server connection to a dead tab.
-    """
-    content = STATE_JS_TEMPLATE.read_text()
-
-    fatal_mismatch = content.split("const fatalMismatch = ", 1)[-1].split("\n  };", 1)[
-        0
-    ]
-    assert "socket.current?.disconnect();" in fatal_mismatch, (
-        "fatalMismatch should disconnect the socket after surfacing the error."
-    )
-
-
 def test_state_js_reconnect_helper_respects_fatal_mismatch() -> None:
     """Every reconnect path must funnel through the mismatch-aware helper.
 

@@ -93,6 +93,44 @@ while (node !== leaf) {
 process.stdout.write(JSON.stringify(levels));
 """
 
+# Reports the string exports of the context module, what it registers (a
+# function by its name), and the events it builds on load and on connect.
+_INTERNAL_EVENTS_DRIVER = """
+const mod = await import("./context.mjs");
+const { app } = await import("./_utils_context-registry.mjs");
+const named = (value) => (typeof value === "function" ? value.name : value);
+process.stdout.write(JSON.stringify({
+  strings: Object.fromEntries(
+    Object.entries(mod).filter(([, value]) => typeof value === "string"),
+  ),
+  registered: Object.fromEntries(
+    Object.entries(app).map(([key, value]) => [key, named(value)]),
+  ),
+  onLoad: mod.onLoadInternalEvent(),
+  initial: mod.initialEvents(true),
+}));
+"""
+
+
+def _write_stubbed_module(tmp_path: Path, rendered: str, stubs: dict[str, str]) -> Path:
+    """Write the context module as context.mjs, importing stubs for its dependencies.
+
+    Args:
+        tmp_path: The directory to write the modules to.
+        rendered: The rendered context module.
+        stubs: Stand-in module sources, keyed by the specifier they replace.
+
+    Returns:
+        The path of the context module.
+    """
+    for specifier, source in stubs.items():
+        stub = tmp_path / (specifier.replace("/", "_").replace("$", "") + ".mjs")
+        stub.write_text(source)
+        rendered = rendered.replace(f'from "{specifier}"', f'from "./{stub.name}"')
+    module = tmp_path / "context.mjs"
+    module.write_text(rendered)
+    return module
+
 
 def _event_loop_provider_body() -> str:
     """Render context.js and return the ``EventLoopProvider`` function body.
@@ -157,12 +195,7 @@ def test_server_state_provider_depth_is_constant_for_many_substates(tmp_path: Pa
         default_color_mode='"light"',
         initial_state={name: {"n": i} for i, name in enumerate(names)},
     )
-    for specifier, source in _STUB_MODULES.items():
-        stub = tmp_path / (specifier.replace("/", "_").replace("$", "") + ".mjs")
-        stub.write_text(source)
-        rendered = rendered.replace(f'from "{specifier}"', f'from "./{stub.name}"')
-    module = tmp_path / "context.mjs"
-    module.write_text(rendered)
+    module = _write_stubbed_module(tmp_path, rendered, _STUB_MODULES)
     driver = tmp_path / "driver.mjs"
     driver.write_text(_SERVER_RENDER_DRIVER)
 
@@ -183,6 +216,82 @@ def test_server_state_provider_depth_is_constant_for_many_substates(tmp_path: Pa
         },
         {"context": "DispatchContext"},
     ]
+
+
+@requires_node
+def test_context_module_sends_and_registers_its_internal_event_names(
+    tmp_path: Path,
+):
+    """The module sends, exports and registers the framework event names it was given."""
+    root = "reflex___state____state"
+    rendered = context_template(
+        is_dev_mode=True,
+        default_color_mode='"light"',
+        initial_state={root: {}},
+        internal_events=InternalEventNames(
+            main_state_name=root,
+            hydrate_and_load=f"{root}.g",
+            on_load_internal=f"{root}.a.b",
+            update_vars_internal=f"{root}.c.d",
+            handle_frontend_exception=f"{root}.e.f",
+        ),
+        scheme_digest="abc123",
+    )
+    registry = Templates.Dirs.WEB_TEMPLATE / "utils" / "context-registry.js"
+    _write_stubbed_module(
+        tmp_path,
+        rendered,
+        {
+            **_STUB_MODULES,
+            "$/utils/state": f"""
+export const ReflexEvent = (name, payload) => ({{ name, payload }});
+export const hydrateClientStorage = () => ({{ "{root}.token": "t" }});
+export const applyDelta = () => {{}};
+export const useEventLoop = () => [];
+export const refs = {{}};
+""",
+            # The static runtime reads the names from the real registry.
+            "$/utils/context-registry": registry.read_text().replace(
+                'from "react"', 'from "./react.mjs"'
+            ),
+        },
+    )
+    driver = tmp_path / "driver.mjs"
+    driver.write_text(_INTERNAL_EVENTS_DRIVER)
+
+    result = subprocess.run(
+        ["node", str(driver)], capture_output=True, encoding="utf-8"
+    )
+    assert result.returncode == 0, result.stderr
+
+    names = {
+        "main_state_name": root,
+        "on_load_internal_event": f"{root}.a.b",
+        "hydrate_and_load": f"{root}.g",
+        "update_vars_internal": f"{root}.c.d",
+        "handle_frontend_exception": f"{root}.e.f",
+    }
+    storage = {"vars": {f"{root}.token": "t"}}
+    assert json.loads(result.stdout) == {
+        # One name for the framework root: a second one would drift from it.
+        "strings": {**names, "defaultColorMode": "light", "schemeDigest": "abc123"},
+        "registered": {
+            "initialState": {root: {}},
+            "clientStorage": {},
+            **names,
+            "stateSchema": None,
+            "onLoadInternalEvent": "onLoadInternalEvent",
+            "initialEvents": "initialEvents",
+            "isDevMode": True,
+            "defaultColorMode": "light",
+            "schemeDigest": "abc123",
+        },
+        "onLoad": [
+            {"name": f"{root}.c.d", "payload": storage},
+            {"name": f"{root}.a.b"},
+        ],
+        "initial": [{"name": f"{root}.g", "payload": {**storage, "hashes": []}}],
+    }
 
 
 @requires_node
