@@ -5,7 +5,6 @@ Tests precompressed assets against a real prod build served via AppHarnessProd.
 
 from __future__ import annotations
 
-import re
 import sys
 from collections.abc import Generator
 from pathlib import Path
@@ -67,7 +66,8 @@ def LinkedStylesheetApp():
         if not (external / name).is_symlink():
             (external / name).symlink_to(package / "css" / name)
 
-    app = rx.App(stylesheets=["/external/site_package/css/site.css"])
+    # Without the reset, the global stylesheet holds only the linked one.
+    app = rx.App(stylesheets=["/external/site_package/css/site.css"], reset_style=False)
     app.add_page(rx.el.main("Index", style={"font_family": "Site"}), route="/")
     app.add_page(
         rx.el.main("Styled", class_name="hero"),
@@ -166,13 +166,16 @@ def test_linked_stylesheet_urls_resolve_next_to_their_real_file(
     """
     [font] = _find_build_files(linked_stylesheet_app, "assets/x-*.woff2")
     [image] = _find_build_files(linked_stylesheet_app, "assets/y-*.png")
-    urls = {
-        url
+    stylesheets = {
+        css.name.partition("-")[0]: css.read_text()
         for css in _find_build_files(linked_stylesheet_app, "assets/*.css")
-        for url in re.findall(r"url\(([^)]+)\)", css.read_text())
     }
 
-    assert urls == {f"/assets/{font.name}", f"/assets/{image.name}"}
+    assert stylesheets == {
+        "__reflex_global_styles": "@layer __reflex_base;@font-face{font-family:Site;"
+        f'src:url(/assets/{font.name})format("woff2")}}\n',
+        "page": f".hero{{background-image:url(/assets/{image.name})}}\n",
+    }
 
 
 @pytest.mark.parametrize(
