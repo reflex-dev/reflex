@@ -1,10 +1,12 @@
-"""Integration tests for rx.toast action and cancel buttons.
+"""Integration tests for rx.toast action and cancel buttons and toast titles.
 
 Regression coverage for the frontend ``ReferenceError: queueEvents is not
 defined`` that fired when clicking a toast action/cancel button whose
-``on_click`` was queued via a toast triggered directly from a frontend event.
+``on_click`` was queued via a toast triggered directly from a frontend event,
+and for a toast losing its title when shown again with the same id.
 """
 
+import re
 from collections.abc import Generator
 
 import pytest
@@ -14,7 +16,7 @@ from reflex.testing import AppHarness
 
 
 def ToastApp():
-    """App firing toasts with action/cancel buttons from frontend and backend."""
+    """App firing toasts with action/cancel buttons or titles from frontend and backend."""
     import reflex as rx
 
     class ToastActionState(rx.State):
@@ -23,6 +25,9 @@ def ToastApp():
         upload_id: str = "callback-upload"
         upload_count: int = 0
         uploaded: rx.Field[list[str]] = rx.field([])
+        titled_count: int = 0
+        saved_text: str = "Var saved"
+        saved_again_text: str = "Var saved again"
 
         @rx.event
         async def handle_upload(self, uploads: list[rx.UploadFile]):
@@ -68,6 +73,21 @@ def ToastApp():
             )
 
         @rx.event
+        def backend_titled_toast(self):
+            """Show a titled toast that every call updates through the same id.
+
+            Yields:
+                A toast with a title, a description and a fixed id.
+            """
+            self.titled_count += 1
+            yield rx.toast(
+                title=f"Backend saved {self.titled_count}",
+                description=f"Backend save {self.titled_count}",
+                id="backend-titled-toast",
+                duration=30000,
+            )
+
+        @rx.event
         def undo(self):
             self.undone += 1
 
@@ -108,6 +128,51 @@ def ToastApp():
                 "Backend Toast",
                 on_click=ToastActionState.backend_toast,
                 id="show-backend-toast",
+            ),
+            rx.button(
+                "First Titled Toast",
+                on_click=rx.toast(
+                    title="Saved",
+                    description="First save",
+                    id="titled-toast",
+                    duration=30000,
+                ),
+                id="first-titled-toast",
+            ),
+            rx.button(
+                "Second Titled Toast",
+                on_click=rx.toast(
+                    title="Saved again",
+                    description="Second save",
+                    id="titled-toast",
+                    duration=30000,
+                ),
+                id="second-titled-toast",
+            ),
+            rx.button(
+                "First Var Toast",
+                on_click=rx.toast(
+                    ToastActionState.saved_text,
+                    description="First var save",
+                    id="var-toast",
+                    duration=30000,
+                ),
+                id="first-var-toast",
+            ),
+            rx.button(
+                "Second Var Toast",
+                on_click=rx.toast(
+                    ToastActionState.saved_again_text,
+                    description="Second var save",
+                    id="var-toast",
+                    duration=30000,
+                ),
+                id="second-var-toast",
+            ),
+            rx.button(
+                "Backend Titled Toast",
+                on_click=ToastActionState.backend_titled_toast,
+                id="backend-titled-toast",
             ),
             rx.text(ToastActionState.undone, id="undone"),
             rx.text(ToastActionState.dismissed, id="dismissed"),
@@ -236,6 +301,73 @@ def test_toast_action_buttons_queue_events(toast_app: AppHarness, page: Page):
 
 
 @pytest.mark.parametrize(
+    ("first", "second", "titles", "descriptions"),
+    [
+        (
+            "first-titled-toast",
+            "second-titled-toast",
+            ("Saved", "Saved again"),
+            ("First save", "Second save"),
+        ),
+        (
+            "first-var-toast",
+            "second-var-toast",
+            ("Var saved", "Var saved again"),
+            ("First var save", "Second var save"),
+        ),
+        (
+            "backend-titled-toast",
+            "backend-titled-toast",
+            ("Backend saved 1", "Backend saved 2"),
+            ("Backend save 1", "Backend save 2"),
+        ),
+    ],
+    ids=["frontend", "var-message", "backend"],
+)
+def test_toast_with_same_id_shows_new_title(
+    toast_app: AppHarness,
+    page: Page,
+    first: str,
+    second: str,
+    titles: tuple[str, str],
+    descriptions: tuple[str, str],
+):
+    """A toast shown again with the same id updates in place and shows its new title.
+
+    Args:
+        toast_app: AppHarness running the test app.
+        page: Playwright page.
+        first: ID of the button that shows the toast.
+        second: ID of the button that shows it again with the same toast id.
+        titles: The title of the first and the second toast.
+        descriptions: The description of the first and the second toast.
+    """
+    assert toast_app.frontend_url is not None
+    page_errors: list[str] = []
+    page.on("pageerror", lambda exc: page_errors.append(str(exc)))
+    page.goto(toast_app.frontend_url)
+    expect(page.locator("#token")).not_to_have_value("")
+
+    # A connection toast can show at the same time, so this case's toast is
+    # picked by its descriptions.
+    toast = page.locator("[data-sonner-toast]").filter(
+        has=page.locator(
+            "[data-description]",
+            has_text=re.compile("|".join(map(re.escape, descriptions))),
+        )
+    )
+    for trigger, title, description in zip(
+        (first, second), titles, descriptions, strict=True
+    ):
+        page.locator(f"#{trigger}").click()
+        # Wait for this toast's description, so the title is read after the update.
+        expect(toast.locator("[data-description]")).to_have_text(description)
+        expect(toast).to_have_count(1)
+        expect(toast.locator("[data-title]")).to_have_text(title)
+    assert not page_errors, f"Frontend raised unexpected errors: {page_errors}"
+
+
+@pytest.mark.parametrize(
     ("trigger", "action"),
     [
         ("upload-toast", "UploadAction"),
@@ -303,6 +435,10 @@ def test_upload_callbacks(
 
     page.locator("#clear-selection").click()
     expect(page.locator("#selected-upload")).to_have_text("[]")
+    if action is not None:
+        # The clicked toast leaves with an animation; on a loaded runner it can
+        # still be on the page when the next one opens, and two buttons match.
+        expect(page.get_by_role("button", name=action, exact=True)).to_have_count(0)
     page.locator(f"#{trigger}").click()
     if action is not None:
         page.get_by_role("button", name=action, exact=True).click()
