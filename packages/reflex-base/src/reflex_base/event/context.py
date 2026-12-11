@@ -164,7 +164,7 @@ class StateLocks:
     # While the lock on the context's token is shared, like a regular
     # handler's with the tasks it starts, a future for each `async with` block
     # of another task sharing it, done when the block exits. The lock is
-    # released once the last one is done. None while it is not shared.
+    # released once none is left. None while it is not shared.
     sharers: set[asyncio.Future[None]] | None = None
 
     # The states entered in this context, by id and entering task: how many
@@ -202,6 +202,26 @@ class StateLocks:
         return bool(locking) and (
             asyncio.current_task() in locking or _locking_task.get() in locking
         )
+
+    async def drain_sharers(self) -> None:
+        """Wait until no block shares the lock, then stop sharing it.
+
+        A block may enter meanwhile, like one a sharing task waits for. A
+        cancellation waits for them too, and is raised once none is left:
+        until then they still write to the locked tree.
+
+        Raises:
+            CancelledError: If the waiting task was cancelled meanwhile.
+        """
+        cancelled = None
+        while self.sharers:
+            try:
+                await asyncio.wait(self.sharers)
+            except asyncio.CancelledError as err:
+                cancelled = err
+        self.sharers = None
+        if cancelled is not None:
+            raise cancelled
 
     def holds(self, root: Any) -> bool:
         """Whether a state tree is locked.
@@ -415,16 +435,13 @@ class EventContext(BaseContext):
                     try:
                         if self.inline_tasks and token.ident == self.token:
                             await self._finish_inline_tasks()
-                        if shared and (sharers := locks.sharers):
-                            # A task entering a state from now on waits for
-                            # the release, which waits for those sharing it.
-                            locks.sharers = None
-                            await asyncio.wait(sharers)
                     finally:
-                        if shared:
-                            locks.sharers = None
-                        locks.release(token.ident, previous)
-                        tree_lock.owner = previous_owner
+                        try:
+                            if shared:
+                                await locks.drain_sharers()
+                        finally:
+                            locks.release(token.ident, previous)
+                            tree_lock.owner = previous_owner
         finally:
             # Not reset with a token: a lock taken by a task resolving the
             # delta is released by the task that started it, in its context.

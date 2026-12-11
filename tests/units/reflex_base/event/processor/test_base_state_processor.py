@@ -5409,8 +5409,9 @@ async def test_tasks_of_a_regular_handler_share_its_lock(
     The handler holds the lock for the whole event, so a task entering the
     state shares it rather than waiting for the handler, which may be waiting
     for the task. The lock is released only once the last task sharing it
-    exits the state, even one the handler did not wait for, and each task
-    sends its changes as it exits.
+    exits the state, even one the handler did not wait for and one that task
+    started after the handler returned. A task sharing it can enter the state
+    again, and each sends its changes as it exits.
 
     Args:
         wired_app: The App wired to the processor's state manager.
@@ -5424,21 +5425,23 @@ async def test_tasks_of_a_regular_handler_share_its_lock(
     class SharingState(State):
         a: int = 0
         b: int = 0
+        c: int = 0
 
-        async def _set_a(self):
-            async with self:
-                self.a = 1
+        async def _set(self, name: str, value: int):
+            async with self, self:
+                setattr(self, name, value)
 
         async def _set_b_later(self):
             async with self:
                 entered.set()
                 await release.wait()
                 self.b = 2
+                await asyncio.create_task(self._set("c", 3))
 
         @event
         async def run(self):
             detached.append(asyncio.create_task(self._set_b_later()))
-            await asyncio.create_task(self._set_a())
+            await asyncio.create_task(self._set("a", 1))
 
     async with real_base_state_processor as processor:
         future = await processor.enqueue(
@@ -5450,14 +5453,87 @@ async def test_tasks_of_a_regular_handler_share_its_lock(
         await detached[0]
     name = SharingState.get_full_name()
     assert [delta[name] for _, delta in emitted_deltas if delta.get(name)] == [
-        {"a" + FIELD_MARKER: 0, "b" + FIELD_MARKER: 0},
+        {"a" + FIELD_MARKER: 0, "b" + FIELD_MARKER: 0, "c" + FIELD_MARKER: 0},
         {"a" + FIELD_MARKER: 1},
-        {"b" + FIELD_MARKER: 2},
+        {"b" + FIELD_MARKER: 2, "c" + FIELD_MARKER: 3},
     ]
     state = await real_base_state_processor._root_context.state_manager.get_state(  # pyright: ignore[reportOptionalMemberAccess]
         BaseStateToken(ident=token, cls=SharingState)
     )
-    assert (await state.get_state(SharingState)).b == 2
+    state = await state.get_state(SharingState)
+    assert (state.b, state.c) == (2, 3)
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+async def test_lock_of_a_regular_handler_is_shared_by_its_own_tasks_only(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+    cancel: bool,
+):
+    """Only the tasks of a regular handler's event share its lock, until the last one exits.
+
+    Code outside the event entering one of its states waits for the lock. So
+    does the next event, even when the event is cancelled while a task of its
+    still shares the lock: the task is still writing to the tree.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        token: The client token.
+        cancel: Whether the event is cancelled while its task shares the lock.
+    """
+    entered, release = asyncio.Event(), asyncio.Event()
+    order: list[str] = []
+    detached: list[asyncio.Task] = []
+    saved: list[State] = []
+
+    class OwnTasksState(State):
+        n: int = 0
+
+        async def _hold(self):
+            async with self:
+                entered.set()
+                await release.wait()
+                order.append("task")
+                self.n += 1
+
+        @event
+        async def run(self):
+            saved.append(self)
+            detached.append(asyncio.create_task(self._hold()))
+            # The task enters the state, sharing the lock, before this returns.
+            await entered.wait()
+
+        @event
+        async def next(self):
+            order.append("next")
+
+    async def outside():
+        async with saved[0]:
+            order.append("outside")
+
+    async with real_base_state_processor as processor:
+        future = await processor.enqueue(
+            token, Event.from_event_type(OwnTasksState.run())[0]
+        )
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        for _ in range(10):
+            await asyncio.sleep(0)
+        if cancel:
+            # The handler returned: its task waits for the one sharing the lock.
+            processor._tasks[future.txid].cancel()
+        following = await processor.enqueue(
+            token, Event.from_event_type(OwnTasksState.next())[0]
+        )
+        detached.append(asyncio.create_task(outside()))
+        for _ in range(10):
+            await asyncio.sleep(0)
+        release.set()
+        await asyncio.wait_for(following.wait_all(), timeout=5)
+        await asyncio.wait_for(asyncio.gather(*detached), timeout=5)
+    assert order[0] == "task"
+    assert sorted(order[1:]) == ["next", "outside"]
 
 
 async def test_task_of_a_background_handler_waits_for_its_final_flush(

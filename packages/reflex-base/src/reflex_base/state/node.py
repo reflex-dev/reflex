@@ -780,10 +780,13 @@ class StateNode(EvenMoreBasicBaseState):
         """
         if (ctx := _entering_context(self._get_root_state())) is None:
             return self
-        entered = ctx.state_locks.entered_states
+        locks = ctx.state_locks
+        entered = locks.entered_states
         key = (id(self), asyncio.current_task())
         if (entry := entered.get(key)) is not None:
-            if entry[1] is not None:
+            # Only a task that took the lock may not nest: one sharing it nests
+            # like the task holding it.
+            if entry[1] is not None and locks.held[ctx.token][1] is key[1]:
                 msg = "The state is already mutable. Do not nest `async with self` blocks."
                 raise ImmutableStateError(msg)
             entry[0] += 1
@@ -822,7 +825,12 @@ class StateNode(EvenMoreBasicBaseState):
         from reflex.state import State
 
         async with contextlib.AsyncExitStack() as stack:
-            if held is not None and (sharers := locks.sharers) is not None:
+            # Only a task of the event holding the lock shares it.
+            if (
+                not activate
+                and held is not None
+                and (sharers := locks.sharers) is not None
+            ):
                 # The lock is released only once the state is exited.
                 exited = asyncio.get_running_loop().create_future()
                 sharers.add(exited)
