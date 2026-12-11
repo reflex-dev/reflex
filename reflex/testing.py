@@ -489,8 +489,44 @@ class AppHarness:
         """
         return self.start()
 
+    def _stop_frontend_process(self, psutil: Any) -> None:
+        """Terminate the frontend process group and its child processes.
+
+        Args:
+            psutil: The imported psutil module.
+        """
+        if self.frontend_process is None:
+            return
+        # https://stackoverflow.com/a/70565806
+        frontend_children = psutil.Process(self.frontend_process.pid).children(
+            recursive=True,
+        )
+        if sys.platform == "win32":
+            self.frontend_process.terminate()
+        else:
+            pgrp = os.getpgid(self.frontend_process.pid)
+            os.killpg(pgrp, signal.SIGTERM)
+        # kill any remaining child processes
+        for child in frontend_children:
+            # It's okay if the process is already gone.
+            with contextlib.suppress(psutil.NoSuchProcess):
+                child.terminate()
+        _, still_alive = psutil.wait_procs(frontend_children, timeout=3)
+        for child in still_alive:
+            # It's okay if the process is already gone.
+            with contextlib.suppress(psutil.NoSuchProcess):
+                child.kill()
+        # wait for main process to exit
+        self.frontend_process.communicate()
+
     def stop(self) -> None:
-        """Stop the frontend and backend servers."""
+        """Stop the frontend and backend servers.
+
+        Raises:
+            ImportError: If `psutil` is not installed.
+            Exception: If a single teardown step fails.
+            ExceptionGroup: If multiple teardown steps fail.
+        """
         try:
             import psutil
         except ImportError as exc:
@@ -500,42 +536,38 @@ class AppHarness:
             )
             raise ImportError(msg) from exc
 
+        errors: list[Exception] = []
+
+        def _run_step(step: Callable[[], object]) -> None:
+            try:
+                step()
+            except Exception as exc:
+                errors.append(exc)
+
         # Quit browsers first to avoid any lingering events being sent during shutdown.
         for driver in self._frontends:
-            driver.quit()
+            _run_step(driver.quit)
+        self._frontends.clear()
 
-        self._reload_state_module()
+        _run_step(self._reload_state_module)
         if self._registry_token is not None:
-            RegistrationContext.reset(self._registry_token)
+            token = self._registry_token
+            _run_step(lambda: RegistrationContext.reset(token))
 
         if self.backend is not None:
             self.backend.should_exit = True
         if self.frontend_process is not None:
-            # https://stackoverflow.com/a/70565806
-            frontend_children = psutil.Process(self.frontend_process.pid).children(
-                recursive=True,
-            )
-            if sys.platform == "win32":
-                self.frontend_process.terminate()
-            else:
-                pgrp = os.getpgid(self.frontend_process.pid)
-                os.killpg(pgrp, signal.SIGTERM)
-            # kill any remaining child processes
-            for child in frontend_children:
-                # It's okay if the process is already gone.
-                with contextlib.suppress(psutil.NoSuchProcess):
-                    child.terminate()
-            _, still_alive = psutil.wait_procs(frontend_children, timeout=3)
-            for child in still_alive:
-                # It's okay if the process is already gone.
-                with contextlib.suppress(psutil.NoSuchProcess):
-                    child.kill()
-            # wait for main process to exit
-            self.frontend_process.communicate()
+            _run_step(lambda: self._stop_frontend_process(psutil))
         if self.backend_thread is not None:
-            self.backend_thread.join()
+            _run_step(self.backend_thread.join)
         if self.frontend_output_thread is not None:
-            self.frontend_output_thread.join()
+            _run_step(self.frontend_output_thread.join)
+
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            msg = "Errors occurred while stopping AppHarness"
+            raise ExceptionGroup(msg, errors)
 
     def __exit__(self, *excinfo) -> None:
         """Contextmanager protocol for `stop()`.
@@ -961,6 +993,8 @@ class AppHarnessProd(AppHarness):
         """Stop the frontend and backend servers."""
         if self.frontend_server is not None:
             self.frontend_server.should_exit = True
-        super().stop()
-        if self.frontend_thread is not None:
-            self.frontend_thread.join()
+        try:
+            super().stop()
+        finally:
+            if self.frontend_thread is not None:
+                self.frontend_thread.join()

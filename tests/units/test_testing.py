@@ -1,5 +1,6 @@
 """Unit tests for the included testing tools."""
 
+import subprocess
 import sys
 from types import ModuleType, SimpleNamespace
 from unittest import mock
@@ -15,7 +16,7 @@ import reflex.constants
 import reflex.reflex as reflex_cli
 import reflex.testing as reflex_testing
 import reflex.utils.prerequisites
-from reflex.testing import AppHarness, AppHarnessProd
+from reflex.testing import FRONTEND_POPEN_ARGS, AppHarness, AppHarnessProd
 from reflex.utils.exec import should_prerender_routes
 
 
@@ -338,3 +339,116 @@ def test_app_harness_reload_forgets_states_of_a_custom_app_module_package(
     harness._reload_state_module()
 
     assert state not in rx.State.get_substates()
+
+
+def test_app_harness_stop_continues_when_driver_quit_raises(tmp_path):
+    """AppHarness.stop() runs every teardown step even if driver.quit() raises.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+    """
+    harness = AppHarness.create(root=tmp_path, app_name="stop_error_app")
+    driver_error = RuntimeError("browser crashed")
+    failing_driver = mock.Mock()
+    failing_driver.quit.side_effect = driver_error
+    healthy_driver = mock.Mock()
+    harness._frontends = [failing_driver, healthy_driver]
+
+    outer_ctx = RegistrationContext.ensure_context()
+    inner_ctx = RegistrationContext()
+    harness._registry_token = RegistrationContext.set(inner_ctx)
+
+    backend = SimpleNamespace(should_exit=False)
+    harness.backend = backend  # pyright: ignore [reportAttributeAccessIssue]
+    backend_thread = mock.Mock()
+    harness.backend_thread = backend_thread
+    frontend_output_thread = mock.Mock()
+    harness.frontend_output_thread = frontend_output_thread
+
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        stdout=subprocess.PIPE,
+        **FRONTEND_POPEN_ARGS,
+    )
+    harness.frontend_process = proc
+
+    try:
+        with pytest.raises(RuntimeError) as exc_info:
+            harness.stop()
+        assert exc_info.value is driver_error
+        failing_driver.quit.assert_called_once_with()
+        healthy_driver.quit.assert_called_once_with()
+        assert harness._frontends == []
+        assert RegistrationContext.get() is outer_ctx
+        assert backend.should_exit is True
+        assert proc.poll() is not None
+        backend_thread.join.assert_called_once_with()
+        frontend_output_thread.join.assert_called_once_with()
+    finally:
+        if RegistrationContext.get() is not outer_ctx and harness._registry_token:
+            RegistrationContext.reset(harness._registry_token)
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+def test_app_harness_stop_collects_multiple_teardown_errors(tmp_path, monkeypatch):
+    """AppHarness.stop() collects multiple teardown failures in an ExceptionGroup.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+        monkeypatch: pytest monkeypatch fixture
+    """
+    harness = AppHarness.create(root=tmp_path, app_name="stop_multi_error_app")
+    err1 = RuntimeError("driver 1 failed")
+    err2 = OSError("driver 2 failed")
+    err3 = ValueError("reload failed")
+
+    driver1 = mock.Mock()
+    driver1.quit.side_effect = err1
+    driver2 = mock.Mock()
+    driver2.quit.side_effect = err2
+    harness._frontends = [driver1, driver2]
+
+    monkeypatch.setattr(harness, "_reload_state_module", mock.Mock(side_effect=err3))
+    backend = SimpleNamespace(should_exit=False)
+    harness.backend = backend  # pyright: ignore [reportAttributeAccessIssue]
+    backend_thread = mock.Mock()
+    harness.backend_thread = backend_thread
+    frontend_output_thread = mock.Mock()
+    harness.frontend_output_thread = frontend_output_thread
+
+    with pytest.raises(ExceptionGroup) as exc_info:
+        harness.stop()
+
+    assert exc_info.value.message == "Errors occurred while stopping AppHarness"
+    assert exc_info.value.exceptions == (err1, err2, err3)
+    assert harness._frontends == []
+    assert backend.should_exit is True
+    backend_thread.join.assert_called_once_with()
+    frontend_output_thread.join.assert_called_once_with()
+
+
+def test_app_harness_prod_stop_joins_frontend_thread_when_super_stop_raises(tmp_path):
+    """AppHarnessProd.stop() joins frontend_thread even if AppHarness.stop() raises.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+    """
+    harness = AppHarnessProd.create(root=tmp_path, app_name="stop_prod_error_app")
+    driver_error = RuntimeError("browser crashed")
+    failing_driver = mock.Mock()
+    failing_driver.quit.side_effect = driver_error
+    harness._frontends = [failing_driver]
+
+    frontend_server = SimpleNamespace(should_exit=False)
+    harness.frontend_server = frontend_server  # pyright: ignore [reportAttributeAccessIssue]
+    frontend_thread = mock.Mock()
+    harness.frontend_thread = frontend_thread
+
+    with pytest.raises(RuntimeError) as exc_info:
+        harness.stop()
+
+    assert exc_info.value is driver_error
+    assert frontend_server.should_exit is True
+    frontend_thread.join.assert_called_once_with()
