@@ -557,3 +557,81 @@ def test_record_without_sound(feedback_app: AppHarness, capture_page: Page):
         "navigations": [{"time_ms": 0, "url": f"{base}/"}],
         "comments": [],
     }
+
+
+# Keeps each AudioContext and microphone stream the page makes, and fails the
+# first MediaRecorder, as a browser that cannot record the stream would.
+FAILING_FIRST_RECORDER = """
+window.__contexts = [];
+window.__mics = [];
+const NativeAudioContext = window.AudioContext;
+window.AudioContext = class extends NativeAudioContext {
+    constructor(...args) {
+        super(...args);
+        window.__contexts.push(this);
+    }
+};
+const devices = navigator.mediaDevices;
+const getUserMedia = devices.getUserMedia.bind(devices);
+devices.getUserMedia = async (constraints) => {
+    const mic = await getUserMedia(constraints);
+    window.__mics.push(mic);
+    return mic;
+};
+let fail = true;
+window.MediaRecorder = class extends window.MediaRecorder {
+    constructor(...args) {
+        if (fail) {
+            fail = false;
+            throw new DOMException("No recorder", "NotSupportedError");
+        }
+        super(...args);
+    }
+};
+"""
+
+
+def test_failed_start_and_ended_microphone(
+    feedback_app: AppHarness, capture_page: Page
+):
+    """A recording that fails to start leaves no audio running, and a microphone that ends can be turned on again.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    page.add_init_script(FAILING_FIRST_RECORDER)
+    _open_app(feedback_app, page)
+    launcher = page.get_by_role("button", name="Feedback")
+
+    launcher.click()
+    expect(page.locator(".rxfb-status")).to_have_text(
+        "Recording could not start: NotSupportedError: No recorder"
+    )
+    page.wait_for_function("window.__contexts.length === 1")
+    page.wait_for_function("window.__contexts[0].state === 'closed'", timeout=5_000)
+
+    page.get_by_role("button", name="Dismiss").click()
+    launcher.click()
+    mic = page.locator(".rxfb-mic")
+    expect(mic).to_have_attribute("aria-label", "Mute microphone")
+    assert page.evaluate("window.__contexts.map((context) => context.state)") == [
+        "closed",
+        "running",
+    ]
+
+    # The browser ends the track when the device goes away or access is
+    # revoked; stopping it does not fire `ended`, so the test fires it.
+    page.evaluate("""() => {
+        const track = window.__mics[0].getAudioTracks()[0];
+        track.stop();
+        track.dispatchEvent(new Event("ended"));
+    }""")
+    expect(mic).to_have_attribute(
+        "aria-label", "The microphone stopped. Click to turn it on again."
+    )
+    expect(mic).to_have_text("Muted")
+    mic.click()
+    expect(mic).to_have_attribute("aria-label", "Mute microphone")
+    assert page.evaluate("window.__mics.length") == 2

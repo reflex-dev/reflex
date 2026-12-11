@@ -642,36 +642,53 @@ function warnBeforeUnload(event) {
 }
 
 /**
+ * Create the recorder of a captured tab, with the audio mix it records.
+ *
+ * Every audio source goes through one mix, so the recording has a single
+ * audio track from the start and the microphone can join or mute later.
+ * @param {MediaStream} display The captured tab.
+ * @returns {{audioContext: AudioContext, mix: MediaStreamAudioDestinationNode, recorder: MediaRecorder, mimeType: string | undefined}}
+ */
+function createRecorder(display) {
+  const audioContext = new AudioContext();
+  try {
+    const mix = audioContext.createMediaStreamDestination();
+    // Chromium records nothing while the audio track has no source, as when
+    // neither the tab's sound nor the microphone is shared: feed it silence.
+    const silence = audioContext.createConstantSource();
+    silence.offset.value = 0;
+    silence.connect(mix);
+    silence.start();
+    if (display.getAudioTracks().length) {
+      audioContext.createMediaStreamSource(display).connect(mix);
+    }
+    const stream = new MediaStream([
+      ...display.getVideoTracks(),
+      ...mix.stream.getAudioTracks(),
+    ]);
+    const mimeType = MIME_TYPES.find((type) =>
+      MediaRecorder.isTypeSupported(type),
+    );
+    const recorder = new MediaRecorder(
+      stream,
+      mimeType ? { mimeType } : undefined,
+    );
+    return { audioContext, mix, recorder, mimeType };
+  } catch (err) {
+    // No capture holds the mix yet, to release it.
+    void audioContext.close();
+    throw err;
+  }
+}
+
+/**
  * Start recording a captured tab, as the session's next video.
  * @param {Session} s
  * @param {MediaStream} display The captured tab.
  */
 function startCapture(s, display) {
   const config = env.FEEDBACK;
-  // Every audio source goes through one mix, so the recording has a single
-  // audio track from the start and the microphone can join or mute later.
-  const audioContext = new AudioContext();
-  const mix = audioContext.createMediaStreamDestination();
-  // Chromium records nothing while the audio track has no source, as when
-  // neither the tab's sound nor the microphone is shared: feed it silence.
-  const silence = audioContext.createConstantSource();
-  silence.offset.value = 0;
-  silence.connect(mix);
-  silence.start();
-  if (display.getAudioTracks().length) {
-    audioContext.createMediaStreamSource(display).connect(mix);
-  }
-  const stream = new MediaStream([
-    ...display.getVideoTracks(),
-    ...mix.stream.getAudioTracks(),
-  ]);
-  const mimeType = MIME_TYPES.find((type) =>
-    MediaRecorder.isTypeSupported(type),
-  );
-  const recorder = new MediaRecorder(
-    stream,
-    mimeType ? { mimeType } : undefined,
-  );
+  const { audioContext, mix, recorder, mimeType } = createRecorder(display);
   // Plays the captured tab off-screen, for comments' frames to be drawn from.
   const preview = document.createElement("video");
   preview.muted = true;
@@ -761,8 +778,18 @@ async function requestMic(s, c) {
       for (const track of mic.getTracks()) track.stop();
       return;
     }
-    c.audioContext.createMediaStreamSource(mic).connect(c.mix);
+    const source = c.audioContext.createMediaStreamSource(mic);
+    source.connect(c.mix);
     c.mic = mic;
+    // The browser ends the track when the device goes away or access is
+    // revoked: let the button ask for the microphone again.
+    mic.getAudioTracks()[0].addEventListener("ended", () => {
+      if (c.mic !== mic) return;
+      source.disconnect();
+      c.mic = null;
+      c.micProblem = "The microphone stopped. Click to turn it on again.";
+      renderMic(s);
+    });
     c.part.microphone = true;
     c.micProblem = "";
     void save(s);
