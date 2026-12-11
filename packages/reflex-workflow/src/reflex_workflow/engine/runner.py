@@ -244,7 +244,6 @@ class Runner:
             # something woke the loop during the pass: a step that finished
             # meanwhile may have left its next one due, and the wake that says
             # so sends the loop round for another pass instead.
-            #
             seconds = min(await self.until_next_look(), self.until_resample())
             if not self.inflight and not wake.is_set():
                 await self.runtime.settled.record()
@@ -276,7 +275,8 @@ class Runner:
         behind would be the ones asking most. It asks for its gauge alone, and
         then no less often than the gauge is owed an answer: what it is told
         may be hours off, and work that arrives unannounced meanwhile is due
-        now.
+        now. A database that could not answer is owed nothing sooner than its
+        backoff, which a full worker keeps to like any other.
 
         Returns:
             Seconds.
@@ -286,7 +286,7 @@ class Runner:
             return seconds
         seconds = await self.until_something_is_due()
         if len(self.inflight) >= self.max_concurrency:
-            return min(seconds, self.poll_interval.total_seconds())
+            return min(seconds, self.asking_period().total_seconds())
         return seconds
 
     def until_asking_while_full(self) -> float:
@@ -297,7 +297,7 @@ class Runner:
         next-due gauge reports, though, and a full worker is the one whose
         gauge matters most: work that arrives while its steps run is due now,
         whatever the last answer said. So with telemetry on it still asks, once
-        per ``poll_interval`` rather than once per wake.
+        per ``asking_period`` rather than once per wake.
 
         Returns:
             Seconds, zero when it should ask now.
@@ -309,7 +309,16 @@ class Runner:
         if self.asked is None:
             return 0.0
         waited = time.monotonic() - self.asked
-        return max(0.0, self.poll_interval.total_seconds() - waited)
+        return max(0.0, self.asking_period().total_seconds() - waited)
+
+    def asking_period(self) -> datetime.timedelta:
+        """Return how often a full worker asks when work is next due, for its gauge.
+
+        Returns:
+            ``poll_interval``, or the backoff while the database is not
+            answering, which is never shorter.
+        """
+        return self.unanswered or self.poll_interval
 
     async def until_something_is_due(self) -> float:
         """Return how long to wait before looking again, when nothing was taken.
