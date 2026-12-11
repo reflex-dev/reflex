@@ -1,0 +1,1 @@
+The Build with AI and Cloud docs are now one [Platform](https://reflex.dev/docs/platform/) section, grouped by task: Get Started, Build, Integrations, Deploy, and Organization. Existing page URLs keep working, and the pages that were removed redirect to their replacements.

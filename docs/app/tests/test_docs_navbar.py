@@ -93,20 +93,13 @@ def test_external_menu_items_use_plain_anchors(navbar):
 
 def test_navigation_menu_routes_in_app_destinations(navbar):
     """Every in-app navbar destination compiles to a router link."""
-    from reflex_docs.pages.docs import cloud, getting_started
-
     router_targets = {
         dest
         for kind, dest in _collect_links(navbar.navigation_menu())
         if kind == "router"
     }
 
-    for path in (
-        "/",
-        "/ai/",
-        getting_started.introduction.path,
-        cloud.overview.path,
-    ):
+    for path in ("/", "/platform/", "/getting-started/introduction/"):
         assert path in router_targets, f"{path} is not a router link"
 
     # Router links resolve against frontend_path, so a literal /docs prefix
@@ -179,9 +172,8 @@ def _current_tabs(menu) -> list[str]:
     ("tab", "expected"),
     [
         ("overview", ["Overview"]),
-        ("ai", ["Build with AI"]),
+        ("platform", ["Platform"]),
         ("framework", ["Framework"]),
-        ("cloud", ["Cloud"]),
         ("xy", ["XY"]),
         ("", []),
     ],
@@ -211,16 +203,15 @@ def _navbar_tab_prop(component) -> str:
 @pytest.mark.parametrize(
     ("path", "tab"),
     [
-        ("/ai/", "ai"),
-        ("/ai/integrations/okta/", "ai"),
+        ("/platform/", "platform"),
+        ("/ai/integrations/okta/", "platform"),
         ("/getting-started/introduction/", "framework"),
         ("/wrapping-react/library-and-tags/", "framework"),
         ("/library/forms/button/", "framework"),
         ("/api-reference/app/", "framework"),
         ("/changelog/reflex-hosting-cli/", "framework"),
         ("/enterprise/overview/", "framework"),
-        ("/hosting/overview/", "cloud"),
-        ("/hosting/deploy-quick-start/", "cloud"),
+        ("/hosting/deploy-quick-start/", "platform"),
     ],
 )
 def test_docpages_pass_their_tab_to_the_navbar(navbar, monkeypatch, path, tab):
@@ -293,24 +284,21 @@ def test_mobile_menu_preserves_primary_docs_destinations(navbar):
         navbar_sidebar_button,
     )
 
-    links = _collect_links(navbar_sidebar_button())
-    for path in (
-        "/docs/",
-        "/docs/ai/",
-        "/docs/getting-started/introduction/",
-        "/docs/hosting/overview/",
-        "/docs/xy/",
-    ):
-        assert ("anchor", path) in links
+    assert _collect_links(navbar_sidebar_button()) == [
+        ("anchor", "/docs/"),
+        ("anchor", "/docs/platform/"),
+        ("anchor", "/docs/getting-started/introduction/"),
+        ("anchor", "/docs/xy/"),
+        ("anchor", "https://reflex.dev/demo/"),
+    ]
 
 
 @pytest.mark.parametrize(
     ("tab", "expected"),
     [
         ("overview", ["Overview"]),
-        ("ai", ["Build with AI"]),
+        ("platform", ["Platform"]),
         ("framework", ["Framework"]),
-        ("cloud", ["Cloud"]),
         ("xy", ["XY"]),
         ("", []),
     ],
@@ -416,9 +404,8 @@ def test_mobile_menu_marks_only_off_docs_links_as_external(navbar):
         for link in panel.children
     ] == [
         ("Overview", []),
-        ("Build with AI", []),
+        ("Platform", []),
         ("Framework", []),
-        ("Cloud", []),
         ("XY", []),
         ("Book a Demo", ["HugeiconsIcon"]),
     ]

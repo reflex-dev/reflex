@@ -122,4 +122,4 @@ Governing and organizing:
 - [Project approvals](/docs/ai/organization/deployment-approvals/) — require sign-off before deployments or project membership changes.
 - [Audit logs](/docs/ai/organization/audit-logs/) — review who did what.
 - [Moving projects & apps](/docs/ai/organization/moving-projects-and-apps/) — move work between projects and organizations.
-- [Bring your own cloud](/docs/ai/organization/cloud-providers/) — run apps on your own infrastructure.
+- [Connect a cloud provider](/docs/ai/organization/cloud-providers/) — run apps on your own infrastructure.

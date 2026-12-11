@@ -31,7 +31,6 @@ from reflex_docs.utils.acronyms import uppercase_acronyms
 from reflex_docs.whitelist import _check_whitelisted_path
 
 from .apiref import pages as apiref_pages
-from .cloud import pages as cloud_pages
 from .cloud_cliref import pages as cloud_cliref_pages
 from .library import library
 from .recipes_overview import overview
@@ -226,6 +225,10 @@ manual_titles = {
 # the sidebar and the previous/next links, not the page title.
 nav_titles = {
     FAN_OUT_DOC: "Fan-Out",
+    # The Platform sidebar's Deploy group lists these side by side.
+    "docs/ai_builder/app_lifecycle/deploy_app.md": "Deploy from Reflex Build",
+    "docs/hosting/deploy-quick-start.md": "Deploy from the CLI",
+    "docs/hosting/cloud-providers.md": "Deploy to a Cloud Provider",
 }
 
 
@@ -565,13 +568,7 @@ doc_routes = [
     *components_previews_pages,
     *apiref_pages,
     *cloud_cliref_pages,
-    # * ai_builder_pages,
-    *cloud_pages,
 ]
-
-for cloud_page in cloud_pages:
-    title = rx.utils.format.to_snake_case(cloud_page.title)
-    build_nested_namespace(docs_ns, ["cloud"], title, cloud_page)
 
 for api_route in apiref_pages:
     title = rx.utils.format.to_snake_case(api_route.title)

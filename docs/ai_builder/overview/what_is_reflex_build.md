@@ -64,7 +64,7 @@ Ask the agent to create unit or browser tests in plain language. You can run one
 
 Tests help catch regressions as the app changes, but they do not replace checking the primary workflow with realistic data in **Preview**. See [Automated Testing](/docs/ai/features/automated-testing/).
 
-Before deployment, the [Security Scanner](/docs/ai/features/security-scanner/) can check the source and dependencies for common security issues.
+Before deployment, a [security scan](/docs/hosting/security-scan/) can check the app source for security and logic issues.
 
 ## Connect to Your Systems
 

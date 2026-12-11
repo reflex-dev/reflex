@@ -3,7 +3,7 @@ tags: Organization
 description: Connect your own cloud provider account to a Reflex organization so its apps deploy to infrastructure you control.
 ---
 
-# Bring Your Own Cloud
+# Connect a Cloud Provider
 
 ```python exec
 import reflex as rx

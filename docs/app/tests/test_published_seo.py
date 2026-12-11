@@ -187,15 +187,15 @@ class PageSections(HTMLParser):
     ("route", "tab", "categories"),
     [
         ("", "Overview", []),
-        ("ai", "Build with AI", ["Build with AI"]),
-        ("ai/integrations/okta", "Build with AI", ["AI Builder"]),
+        ("platform", "Platform", ["Platform"]),
+        ("ai/integrations/okta", "Platform", ["Platform"]),
+        ("ai/integrations/mcp-overview", "Platform", ["Agent Toolkit"]),
         ("getting-started/introduction", "Framework", ["Framework"]),
         ("wrapping-react/library-and-tags", "Framework", ["Framework"]),
         ("library/forms/button", "Framework", ["Components"]),
         ("changelog/reflex-hosting-cli", "Framework", ["API Reference"]),
         ("enterprise/overview", "Framework", ["Enterprise"]),
-        ("hosting/overview", "Cloud", []),
-        ("hosting/deploy-quick-start", "Cloud", []),
+        ("hosting/deploy-quick-start", "Platform", ["Platform"]),
     ],
 )
 def test_prerendered_pages_mark_their_section(route, tab, categories):

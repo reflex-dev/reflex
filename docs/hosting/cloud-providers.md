@@ -16,7 +16,7 @@ This page covers the **managed** flow: an admin connects a GCP account to your o
 
 ## Connecting Google Cloud
 
-An organization admin connects the GCP account from **Cloud Providers** in the organization sidebar. See [Bring Your Own Cloud](/docs/ai/organization/cloud-providers/) for the setup, credential, and removal steps.
+An organization admin connects the GCP account from **Cloud Providers** in the organization sidebar. See [Connect a Cloud Provider](/docs/ai/organization/cloud-providers/) for the setup, credential, and removal steps.
 
 After it is connected, check availability from the CLI:
 

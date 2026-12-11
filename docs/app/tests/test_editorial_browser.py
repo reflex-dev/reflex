@@ -236,9 +236,8 @@ def test_navbar_controls_fit_and_search_opens(page: Page, width: int):
         )
         for label, href in (
             ("Overview", "/docs/"),
-            ("Build with AI", "/docs/ai/"),
+            ("Platform", "/docs/platform/"),
             ("Framework", "/docs/getting-started/introduction/"),
-            ("Cloud", "/docs/hosting/overview/"),
             ("XY", "/docs/xy/"),
         ):
             link = navigation.get_by_role("link", name=label, exact=True)
@@ -413,7 +412,7 @@ def test_navbar_announces_selected_section(page: Page):
     for label, path in (
         ("Overview", "/docs/"),
         ("Framework", "/docs/getting-started/introduction/"),
-        ("Build with AI", "/docs/ai/"),
+        ("Platform", "/docs/platform/"),
     ):
         header.get_by_role("link", name=label, exact=True).click()
         expect(page).to_have_url(f"{PREVIEW_URL}{path}")

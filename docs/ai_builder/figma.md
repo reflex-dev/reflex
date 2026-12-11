@@ -16,6 +16,6 @@ For a consistent result, identify the page you are building, describe its main s
 
 - [Reflex Build overview](/docs/ai/overview/what-is-reflex-build/): understand the integrated app-building workflow.
 - [Design systems](/docs/ai/features/design-systems/): configure the visual direction of an app.
-- [Build with AI](/docs/ai/): compare Reflex Build with using your own coding agent.
+- [Platform overview](/docs/platform/): compare Reflex Build with using your own coding agent, and see how apps are deployed.
 
 This page will document setup and supported import behavior when the integration is available.

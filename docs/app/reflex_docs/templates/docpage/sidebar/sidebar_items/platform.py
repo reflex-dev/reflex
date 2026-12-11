@@ -2,55 +2,153 @@ from ..state import SideBarItem
 from .item import create_item
 
 
-def get_sidebar_items_ai_builder_overview():
+def get_sidebar_items_platform_get_started():
+    """Build the Platform sidebar's Get Started section.
+
+    Returns:
+        The Platform overview and the Reflex Build introduction pages.
+    """
+    from reflex_docs.pages.docs import ai_builder, platform
+
+    return [
+        SideBarItem(
+            names="Overview",
+            children=[
+                SideBarItem(
+                    names="Overview",
+                    alt_name_for_next_prev="Platform Overview",
+                    link=platform.index.path,
+                )
+            ],
+        ),
+        create_item(
+            "Reflex Build",
+            children=[
+                ai_builder.overview.what_is_reflex_build,
+                ai_builder.overview.tutorial,
+                ai_builder.overview.best_practices,
+                ai_builder.overview.templates,
+                ai_builder.overview.project_overview,
+            ],
+        ),
+    ]
+
+
+def get_sidebar_items_platform_build():
+    """Build the Platform sidebar's Build section.
+
+    Returns:
+        The Reflex Build guides, grouped by task.
+    """
     from reflex_docs.pages.docs import ai_builder
 
     return [
         create_item(
-            "Getting Started",
-            children=[
-                ai_builder.overview.best_practices,
-                ai_builder.overview.what_is_reflex_build,
-                ai_builder.overview.project_overview,
-                ai_builder.overview.tutorial,
-                ai_builder.overview.templates,
-            ],
-        ),
-        create_item(
-            "Features",
+            "Builder",
             children=[
                 ai_builder.features.editor_modes,
                 ai_builder.features.planning,
                 ai_builder.features.generation_controls,
                 ai_builder.features.agent_tools,
-                ai_builder.features.file_tree,
                 ai_builder.features.restore_checkpoint,
-                ai_builder.features.secrets,
-                ai_builder.features.installing_external_packages,
-                ai_builder.features.integration_shortcut,
-                ai_builder.features.connect_to_github,
-                ai_builder.features.connect_to_git_providers,
                 ai_builder.features.knowledge,
                 ai_builder.features.design_systems,
                 ai_builder.features.image_as_prompt,
+            ],
+        ),
+        create_item(
+            "Code",
+            children=[
+                ai_builder.features.file_tree,
+                ai_builder.features.installing_external_packages,
+                ai_builder.features.connect_to_github,
+                ai_builder.features.connect_to_git_providers,
                 ai_builder.features.automated_testing,
-                ai_builder.features.workflows,
                 ai_builder.features.agent_toolkit,
-                ai_builder.features.security_scanner,
+            ],
+        ),
+        create_item(
+            "App Features",
+            children=[
+                ai_builder.features.secrets,
                 ai_builder.features.user_authentication,
+                ai_builder.features.workflows,
+                ai_builder.features.integration_shortcut,
             ],
         ),
         create_item(
             "App Lifecycle",
             children=[
                 ai_builder.app_lifecycle.general,
-                ai_builder.app_lifecycle.deploy_app,
                 ai_builder.app_lifecycle.download_app,
                 ai_builder.app_lifecycle.copy_app,
                 ai_builder.app_lifecycle.fork_app,
                 ai_builder.app_lifecycle.share_app,
             ],
         ),
+        create_item("API", children=[ai_builder.generations_api]),
+    ]
+
+
+def get_sidebar_items_platform_deploy():
+    """Build the Platform sidebar's Deploy section.
+
+    Returns:
+        The deployment, hosting, and Cloud CLI reference pages, grouped by task.
+    """
+    from reflex_docs.pages.docs import ai_builder, cloud_cliref, hosting
+
+    return [
+        create_item(
+            "Deploy",
+            children=[
+                ai_builder.app_lifecycle.deploy_app,
+                hosting.deploy_quick_start,
+                hosting.deploy_with_github_actions,
+                hosting.config_file,
+            ],
+        ),
+        create_item(
+            "Configure",
+            children=[
+                hosting.machine_types,
+                hosting.regions,
+                hosting.secrets_environment_vars,
+                hosting.custom_domains,
+            ],
+        ),
+        create_item(
+            "Operate",
+            children=[
+                hosting.app_management,
+                hosting.logs,
+                hosting.security_scan,
+            ],
+        ),
+        create_item(
+            "Your Own Infrastructure",
+            children=[
+                hosting.cloud_providers,
+                hosting.bring_your_own_cloud,
+                hosting.deploy_to_gcp,
+                hosting.databricks,
+                hosting.self_hosting,
+                hosting.scaling,
+            ],
+        ),
+        create_item("CLI Reference", children=cloud_cliref.pages),
+    ]
+
+
+def get_sidebar_items_platform_organization():
+    """Build the Platform sidebar's Organization section.
+
+    Returns:
+        The organization, project, and billing pages.
+    """
+    from reflex_docs.pages.docs import ai_builder, hosting
+
+    return [
         create_item(
             "Organization",
             children=[
@@ -58,43 +156,43 @@ def get_sidebar_items_ai_builder_overview():
                 ai_builder.organization.members,
                 ai_builder.organization.teams,
                 ai_builder.organization.roles_and_permissions,
-                ai_builder.organization.project_access,
-                ai_builder.organization.custom_roles,
                 ai_builder.organization.domains,
                 ai_builder.organization.sso,
                 ai_builder.organization.provisioning,
-                ai_builder.organization.service_accounts,
                 ai_builder.organization.automated_provisioning,
-                ai_builder.organization.usage,
-                ai_builder.organization.deployment_approvals,
+                ai_builder.organization.service_accounts,
+                hosting.tokens,
+                ai_builder.organization.cloud_providers,
                 ai_builder.organization.audit_logs,
                 ai_builder.organization.moving_projects_and_apps,
-                ai_builder.organization.cloud_providers,
             ],
         ),
         create_item(
-            "API",
+            "Projects",
             children=[
-                ai_builder.generations_api,
+                hosting.project_settings,
+                ai_builder.organization.project_access,
+                ai_builder.organization.custom_roles,
+                ai_builder.organization.deployment_approvals,
             ],
         ),
-        # create_item(
-        #     "Integrations",
-        #     children=[
-        #         ai_builder.integrations.overview,
-        #         ai_builder.integrations.github,
-        #         ai_builder.integrations.database,
-        #         ai_builder.integrations.databricks,
-        #         ai_builder.integrations.azure_auth,
-        #         ai_builder.integrations.okta_auth,
-        #         ai_builder.integrations.google_auth,
-        #         ai_builder.integrations.open_ai,
-        #     ],
-        # ),
+        create_item(
+            "Billing and Usage",
+            children=[
+                hosting.billing,
+                hosting.compute,
+                ai_builder.organization.usage,
+            ],
+        ),
     ]
 
 
-def get_ai_builder_integrations():
+def get_sidebar_items_platform_integrations():
+    """Build the Platform sidebar's Integrations section.
+
+    Returns:
+        The integration guides, grouped by category with legacy cards last.
+    """
     from reflex_docs.pages.docs import ai_builder
 
     return [
@@ -260,8 +358,11 @@ def get_sidebar_items_skills():
     ]
 
 
-ai_builder_overview_items = get_sidebar_items_ai_builder_overview()
-ai_builder_integrations = get_ai_builder_integrations()
+platform_get_started_items = get_sidebar_items_platform_get_started()
+platform_build_items = get_sidebar_items_platform_build()
+platform_integrations_items = get_sidebar_items_platform_integrations()
+platform_deploy_items = get_sidebar_items_platform_deploy()
+platform_organization_items = get_sidebar_items_platform_organization()
 agent_toolkit_items = get_sidebar_items_agent_toolkit()
 mcp_items = get_sidebar_items_mcp()
 skills_items = get_sidebar_items_skills()

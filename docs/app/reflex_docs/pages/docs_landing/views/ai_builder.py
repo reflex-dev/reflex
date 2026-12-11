@@ -156,12 +156,12 @@ def ai_builder_section() -> rx.Component:
     return rx.el.section(
         rx.el.div(
             section_heading(
-                "AI Builder", "Learn how to build applications with Reflex AI."
+                "Reflex Build", "Learn how to build applications with Reflex Build."
             ),
             rx.el.div(
                 card(
                     title="Getting Started",
-                    description="A comprehensive guide to working effectively with AI Builder. The key to success is clarity, structure, and iteration.",
+                    description="How to plan, prompt, and review work in Reflex Build so each change does what you asked.",
                     content=artwork(
                         "ai_getting_started",
                         "w-full",

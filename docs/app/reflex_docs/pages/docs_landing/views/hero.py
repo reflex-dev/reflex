@@ -5,7 +5,7 @@ import reflex_components_internal as ui
 from reflex_site_shared.components.marketing_button import button
 from reflex_site_shared.views.hosting_banner import HostingBannerState
 
-from reflex_docs.pages.docs import getting_started, hosting
+from reflex_docs.pages.docs import getting_started, hosting, platform
 from reflex_docs.pages.docs.library import library
 from reflex_docs.pages.docs_landing.views.layout import CONTAINER, FOCUS
 
@@ -62,12 +62,12 @@ def hero() -> rx.Component:
                 ),
                 rx.el.a(
                     button(
-                        "Build with AI",
+                        "Explore Platform",
                         variant="outline",
                         size="md",
                         native_button=False,
                     ),
-                    href="/ai/",
+                    href=platform.index.path,
                     class_name=f"docs-action-secondary docs-action rounded-[8px] {FOCUS}",
                 ),
                 class_name="mt-2 flex flex-wrap items-center gap-2",

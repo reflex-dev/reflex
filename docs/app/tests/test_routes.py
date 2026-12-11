@@ -200,15 +200,22 @@ def test_unpublished_changelogs_redirect_to_the_changelog_index(routes_fixture):
     ])
 
 
-def test_cloud_overview_moved_under_hosting_with_a_redirect():
-    """The Cloud overview lives in the Cloud section; its old URL redirects there."""
+def test_build_with_ai_and_cloud_landing_pages_redirect_to_platform():
+    """The merged Platform section replaces the Build with AI and Cloud landing
+    pages and two pages folded into fuller ones; their old URLs redirect.
+    """
     result = subprocess.run(
         [
             sys.executable,
             "-c",
             "from reflex_docs.reflex_docs import app, redirects\n"
-            "print('hosting/overview' in app._unevaluated_pages, "
-            "[r for r in redirects if r[0] == '/overview/'])\n",
+            "print('platform' in app._unevaluated_pages,"
+            " [r for r in redirects if r[0] in ("
+            "'/overview/', '/ai/', '/ai-builder/', '/hosting/overview/',"
+            " '/ai/features/security-scanner/',"
+            " '/ai-builder/features/security-scanner/',"
+            " '/hosting/project-members/', '/hosting/adding-members/',"
+            " '/hosting/projects/')])\n",
         ],
         cwd=Path(__file__).resolve().parents[1],
         # reflex-enterprise exits before the app is built when not logged in.
@@ -219,9 +226,20 @@ def test_cloud_overview_moved_under_hosting_with_a_redirect():
         timeout=120,
     )
     assert result.returncode == 0, result.stderr[-2000:]
-    assert result.stdout.splitlines()[-1] == (
-        "True [('/overview/', '/hosting/overview/')]"
-    )
+    assert result.stdout.splitlines()[-1] == " ".join((
+        "True",
+        str([
+            ("/overview/", "/platform/"),
+            ("/ai/", "/platform/"),
+            ("/ai-builder/", "/platform/"),
+            ("/hosting/overview/", "/platform/"),
+            ("/ai/features/security-scanner/", "/hosting/security-scan/"),
+            ("/ai-builder/features/security-scanner/", "/hosting/security-scan/"),
+            ("/hosting/project-members/", "/ai/organization/project-access/"),
+            ("/hosting/adding-members/", "/ai/organization/project-access/"),
+            ("/hosting/projects/", "/ai/organization/project-access/"),
+        ]),
+    ))
 
 
 def test_docs_route_descriptions_fit_search_snippet_length(routes_fixture):
@@ -314,11 +332,9 @@ def test_github_edit_url_supports_preview_branch(monkeypatch):
     from reflex_docs.templates.docpage.docpage import REPO_ROOT, github_edit_url
 
     monkeypatch.setenv("DOCS_GITHUB_REF", "codex/docs-editorial-refresh")
-    assert github_edit_url(
-        str(REPO_ROOT / "docs/app/reflex_docs/pages/ai_landing.py")
-    ) == (
+    assert github_edit_url(str(REPO_ROOT / "docs/platform/index.md")) == (
         "https://github.com/reflex-dev/reflex/edit/codex%2Fdocs-editorial-refresh/"
-        "docs/app/reflex_docs/pages/ai_landing.py"
+        "docs/platform/index.md"
     )
 
 
