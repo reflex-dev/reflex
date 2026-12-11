@@ -1,6 +1,9 @@
 """Test case for displaying the connection banner when the websocket drops."""
 
+import asyncio
+import concurrent.futures
 import contextlib
+import json
 import pickle
 from collections.abc import Generator, Iterator
 
@@ -174,10 +177,15 @@ def test_connection_banner(
     app_token_manager = connection_banner.token_manager()
     assert token in app_token_manager.token_to_sid
     sid_before = app_token_manager.token_to_sid[token]
+    # The page load the frontend connects from, the same for each reconnect.
+    page_id = app_token_manager.token_to_socket[token].page
+    assert page_id
     if redis is not None:
         assert isinstance(app_token_manager, RedisTokenManager)
         assert redis.get(app_token_manager._get_redis_key(token)) == pickle.dumps(
-            SocketRecord(instance_id=app_token_manager.instance_id, sid=sid_before)
+            SocketRecord(
+                instance_id=app_token_manager.instance_id, sid=sid_before, page=page_id
+            )
         )
 
     delay_button = page.locator("#delay")
@@ -218,11 +226,97 @@ def test_connection_banner(
     if redis is not None:
         assert isinstance(app_token_manager, RedisTokenManager)
         assert redis.get(app_token_manager._get_redis_key(token)) == pickle.dumps(
-            SocketRecord(instance_id=app_token_manager.instance_id, sid=sid_after)
+            SocketRecord(
+                instance_id=app_token_manager.instance_id, sid=sid_after, page=page_id
+            )
         )
 
     # Count should have incremented after coming back up
     expect(counter_element).to_have_value("2")
+
+
+def test_reconnect_before_old_disconnect_keeps_state(
+    connection_banner: AppHarness, page: Page
+):
+    """A tab that reconnects before the server handles its old socket's disconnect keeps its state.
+
+    The server holds back the old socket's disconnect, as when a proxy or the
+    network drops the connection without the server noticing for a while. The
+    reconnect keeps the token and state, the late disconnect leaves the new
+    socket linked, and a duplicated tab still gets its own token.
+
+    Args:
+        connection_banner: AppHarness instance.
+        page: Playwright page.
+    """
+    assert connection_banner.app_instance is not None
+    assert connection_banner.frontend_url is not None
+    event_namespace = connection_banner.app_instance.event_namespace
+    assert event_namespace is not None
+    frontend_url = connection_banner.frontend_url.replace("localhost", "127.0.0.1")
+    page.goto(frontend_url)
+    token = _assert_token(connection_banner, page)
+    counter_element = page.locator("#counter")
+    page.locator("#increment").click()
+    expect(counter_element).to_have_value("1")
+
+    app_token_manager = connection_banner.token_manager()
+    sid_before = app_token_manager.token_to_sid[token]
+    on_disconnect = event_namespace.on_disconnect
+    held_disconnects: list[tuple[asyncio.AbstractEventLoop, str]] = []
+
+    def hold_disconnect(sid: str, *args) -> None:
+        held_disconnects.append((asyncio.get_running_loop(), sid))
+
+    event_namespace.on_disconnect = hold_disconnect  # pyright: ignore[reportAttributeAccessIssue]
+    try:
+        with browser_offline(page):
+            expect(page.get_by_text("Cannot connect to server")).to_be_visible()
+            assert connection_banner._poll_for(
+                lambda: sid_before in [sid for _, sid in held_disconnects]
+            )
+            # The server still links the token to the old socket.
+            assert app_token_manager.token_to_sid[token] == sid_before
+        expect(page.get_by_text("Cannot connect to server")).to_have_count(0)
+    finally:
+        del event_namespace.on_disconnect
+
+    assert connection_banner._poll_for(
+        lambda: app_token_manager.token_to_sid.get(token) not in (None, sid_before)
+    )
+    sid_after = app_token_manager.token_to_sid[token]
+    assert page.evaluate(f"() => {CLIENT_TOKEN_JS}") == token
+    page.locator("#increment").click()
+    expect(counter_element).to_have_value("2")
+
+    # The old socket's disconnect arrives late.
+    for loop, sid in held_disconnects:
+        handled = concurrent.futures.Future()
+
+        def late_disconnect(sid: str = sid, handled=handled) -> None:
+            if (task := on_disconnect(sid)) is None:
+                handled.set_result(None)
+            else:
+                task.add_done_callback(lambda _: handled.set_result(None))
+
+        loop.call_soon_threadsafe(late_disconnect)
+        handled.result(timeout=5)
+    assert app_token_manager.token_to_sid[token] == sid_after
+    page.locator("#increment").click()
+    expect(counter_element).to_have_value("3")
+
+    # A duplicated tab starts with a copy of the tab's sessionStorage, and so
+    # its token, but is another page load.
+    storage = page.evaluate("() => Object.entries(sessionStorage)")
+    duplicate = page.context.new_page()
+    duplicate.add_init_script(
+        f"for (const [k, v] of {json.dumps(storage)}) sessionStorage.setItem(k, v);"
+    )
+    duplicate.goto(frontend_url)
+    duplicate.wait_for_function(f"() => ![null, {token!r}].includes({CLIENT_TOKEN_JS})")
+    expect(duplicate.locator("#counter")).to_have_value("0")
+    expect(counter_element).to_have_value("3")
+    assert app_token_manager.token_to_sid[token] == sid_after
 
 
 def test_cloud_banner(

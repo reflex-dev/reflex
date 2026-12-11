@@ -1,0 +1,1 @@
+A page whose websocket reconnects before the backend has noticed its old connection close, for example after a proxy idle timeout or a network blip, now keeps its client token and state instead of starting an empty session. With Redis, this also holds when the page reconnects to another worker after its worker died without cleaning up. A duplicated tab still gets its own token.
