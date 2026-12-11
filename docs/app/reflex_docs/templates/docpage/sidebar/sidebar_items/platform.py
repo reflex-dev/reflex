@@ -3,6 +3,11 @@ from .item import create_item
 
 
 def get_sidebar_items_platform_get_started():
+    """Build the Platform sidebar's Get Started section.
+
+    Returns:
+        The Platform overview and the Reflex Build introduction pages.
+    """
     from reflex_docs.pages.docs import ai_builder, platform
 
     return [
@@ -30,6 +35,11 @@ def get_sidebar_items_platform_get_started():
 
 
 def get_sidebar_items_platform_build():
+    """Build the Platform sidebar's Build section.
+
+    Returns:
+        The Reflex Build guides, grouped by task.
+    """
     from reflex_docs.pages.docs import ai_builder
 
     return [
@@ -81,6 +91,11 @@ def get_sidebar_items_platform_build():
 
 
 def get_sidebar_items_platform_deploy():
+    """Build the Platform sidebar's Deploy section.
+
+    Returns:
+        The deployment, hosting, and Cloud CLI reference pages, grouped by task.
+    """
     from reflex_docs.pages.docs import ai_builder, cloud_cliref, hosting
 
     return [
@@ -126,6 +141,11 @@ def get_sidebar_items_platform_deploy():
 
 
 def get_sidebar_items_platform_organization():
+    """Build the Platform sidebar's Organization section.
+
+    Returns:
+        The organization, project, and billing pages.
+    """
     from reflex_docs.pages.docs import ai_builder, hosting
 
     return [
@@ -168,6 +188,11 @@ def get_sidebar_items_platform_organization():
 
 
 def get_sidebar_items_platform_integrations():
+    """Build the Platform sidebar's Integrations section.
+
+    Returns:
+        The integration guides, grouped by category with legacy cards last.
+    """
     from reflex_docs.pages.docs import ai_builder
 
     return [

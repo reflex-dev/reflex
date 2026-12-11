@@ -270,6 +270,14 @@ def test_platform_sidebar_follows_the_platform_workflow():
     )
 
     def groups(items):
+        """Map each sidebar group to the label and link of its pages.
+
+        Args:
+            items: The groups of one sidebar section.
+
+        Returns:
+            The ``(label, link)`` pairs of each group's pages, by group name.
+        """
         return {
             item.names: [(child.names, child.link) for child in item.children]
             for item in items
@@ -398,6 +406,14 @@ def test_platform_sidebar_lists_every_platform_page_once():
     )
 
     def links(items):
+        """Yield the link of every sidebar item, including nested ones.
+
+        Args:
+            items: Sidebar items.
+
+        Yields:
+            Each item's link, in sidebar order.
+        """
         for item in items:
             if item.link:
                 yield item.link
