@@ -48,7 +48,9 @@ without it appearing in its arguments. What there is, and where it is pinned:
 - **Module-level state**: the event queue (`utils/event_loop.js`), and in
   `utils/socket.js` the session token, the id of the page load (sent on every
   connect, so the backend tells a reconnect from a reload), the socket warmed
-  up before React mounts and the record of sent localStorage values; in
+  up before React mounts, the record of sent localStorage values and the flag
+  that limits the dev warning about a cross-site session cookie to one per
+  page load; in
   `utils/helpers/storage.js`, the in-memory stand-ins used when the browser
   denies the page localStorage or sessionStorage, which `utils/state.js` and
   `utils/socket.js` share. Every mounted event loop and every drain shares

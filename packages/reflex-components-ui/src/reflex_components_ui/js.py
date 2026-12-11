@@ -17,6 +17,7 @@ own, which `module` links into the app and whose exports a primitive reads.
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import inspect
 import itertools
 import json
@@ -828,7 +829,10 @@ class Module:
 
     An export in camel case is read in camel or snake case:
     ``rx.ui.core.create_change`` is ``createChange`` of ``@ui-sdk/core``,
-    imported by the module of the primitive that uses it.
+    imported by the module of the primitive that uses it. The module binds
+    each export to a name unique to the module it is exported by, so a
+    ``default`` export, and one name two modules export, import without a
+    clash.
 
     Attributes:
         specifier: What the module is imported by.
@@ -851,9 +855,14 @@ class Module:
         if name.startswith("_"):
             raise AttributeError(name)
         tag = to_camel_case(name)
+        # The version a page installs is no other module.
+        digest = hashlib.sha256(format_library_name(self.specifier).encode())
+        alias = f"{tag}_{digest.hexdigest()[:8]}"
         return Expr(
-            _js_expr=tag,
-            _var_data=VarData(imports={self.specifier: [ImportVar(tag=tag)]}),
+            _js_expr=alias,
+            _var_data=VarData(
+                imports={self.specifier: [ImportVar(tag=tag, alias=alias)]}
+            ),
         )
 
     def entry(self, name: str) -> Module:
@@ -875,8 +884,10 @@ def imports_of(expr: Var) -> dict[str, list[str]]:
         expr: The expression.
 
     Returns:
-        The names of each module, sorted, the modules sorted too, each by
-        what a module imports it by: without the version a page installs.
+        The names of each module, as an import of it lists them (``tag as
+        alias`` for an export bound to another name), sorted, the modules
+        sorted too, each by what a module imports it by: without the version
+        a page installs.
     """
     data = expr._get_all_var_data()
     if data is None:
@@ -884,7 +895,7 @@ def imports_of(expr: Var) -> dict[str, list[str]]:
     names: dict[str, set[str]] = {}
     for specifier, tags in data.imports:
         names.setdefault(format_library_name(specifier), set()).update(
-            tag.tag for tag in tags if tag.tag
+            tag.name for tag in tags if tag.tag
         )
     return {specifier: sorted(names[specifier]) for specifier in sorted(names)}
 

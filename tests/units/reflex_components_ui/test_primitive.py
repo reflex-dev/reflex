@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from pathlib import Path
+from string import Template
 from typing import Any, Literal
 
 import pytest
@@ -16,7 +17,10 @@ from reflex_components_ui.primitive import Primitive, PrimitiveError
 
 import reflex as rx
 
+from .bound import bound
 from .render import tree
+
+CORE = "@ui-sdk/core"
 
 core = rx.ui.core
 
@@ -126,16 +130,17 @@ def _rating() -> Primitive:
     )
 
 
-RATING_MODULE = """\
-import { createChange, createRovingFocus, definePrimitive } from "@ui-sdk/core";
+RATING_MODULE = Template("""\
+import { createChange as $change, createRovingFocus as $roving, \
+definePrimitive as $define } from "@ui-sdk/core";
 import { createParts } from "@ui-sdk/react/primitive";
-export const StarRating = /* @__PURE__ */ definePrimitive({
+export const StarRating = /* @__PURE__ */ $define({
   name: "star-rating",
   options: { value: "number", defaultValue: "number", onValueChange: "callback" },
   controlled: ["value"],
   state: (options) => ({ value: (options.value ?? options.defaultValue ?? 0), focused: null }),
-  api: (context) => { const change = createChange(context); \
-const roving = createRovingFocus(context, { slot: "star", key: "focused", remember: false, \
+  api: (context) => { const change = $change(context); \
+const roving = $roving(context, { slot: "star", key: "focused", remember: false, \
 preferred: (star) => ((Number(star.key) === context.store.get().value)), \
 claims: (state, star) => ((state.value ? (Number(star.key) === state.value) : (star.key === "1"))), \
 orientation: () => ("both"), loop: () => (true) }); \
@@ -157,7 +162,11 @@ bind: (el, part) => (part.api.roving.bind(el, part)) }) }),
 const parts = /* @__PURE__ */ createParts(StarRating, { root: "div", star: "button" });
 export const StarRatingRoot = parts.Root;
 export const StarRatingStar = parts.Star;
-"""
+""").substitute(
+    change=bound(CORE, "createChange"),
+    roving=bound(CORE, "createRovingFocus"),
+    define=bound(CORE, "definePrimitive"),
+)
 
 
 def test_rating_is_written_as_ui_sdk_writes_it(primitive_files: dict[str, Any]):
@@ -186,10 +195,11 @@ def test_a_name_javascript_reserves_or_imports_is_bound_in_pascal_case(
     reserved word, and no function of UI SDK, is.
     """
     rx.ui.define_primitive(name, slots={"root": rx.ui.slot()}).create_parts(root="div")
+    define = bound(CORE, "definePrimitive")
     assert primitive_files[f"reflex-ui/primitives/{name}.js"]() == (
-        'import { definePrimitive } from "@ui-sdk/core";\n'
+        f'import {{ definePrimitive as {define} }} from "@ui-sdk/core";\n'
         'import { createParts } from "@ui-sdk/react/primitive";\n'
-        f"export const {binding} = /* @__PURE__ */ definePrimitive({{\n"
+        f"export const {binding} = /* @__PURE__ */ {define}({{\n"
         f'  name: "{name}",\n'
         "  slots: (slot) => ({ root: slot({}) }),\n"
         "});\n"
@@ -301,10 +311,11 @@ def test_ui_sdk_primitive_with_a_render_function(
     )
     assert list(primitive_files) == ["reflex-ui/primitives/ui-sdk/slider.js"]
     module = primitive_files["reflex-ui/primitives/ui-sdk/slider.js"]()
+    slider = bound("@ui-sdk/core/slider", "slider")
     assert module == (
-        'import { slider } from "@ui-sdk/core/slider";\n'
+        f'import {{ slider as {slider} }} from "@ui-sdk/core/slider";\n'
         'import { createParts } from "@ui-sdk/react/primitive";\n'
-        "const parts = /* @__PURE__ */ createParts(slider, "
+        f"const parts = /* @__PURE__ */ createParts({slider}, "
         '{ root: "div", control: "div", track: "div", thumb: "div", "thumb-input": "input" });\n'
         "export const SliderRoot = parts.Root;\n"
         "export const SliderControl = parts.Control;\n"
@@ -335,13 +346,14 @@ def test_mappings_and_a_root_without_an_element(
         [("UISDKPrimitiveSwitchPrimitiveThumb2", [], [])],
     )
     assert tree(first.root().render()) == ("UISDKPrimitiveSwitchPrimitiveRoot", [], [])
+    bound_switch = bound("@ui-sdk/core/switch", "switchPrimitive")
     assert primitive_files["reflex-ui/primitives/ui-sdk/switchPrimitive.js"]() == (
-        'import { switchPrimitive } from "@ui-sdk/core/switch";\n'
+        f'import {{ switchPrimitive as {bound_switch} }} from "@ui-sdk/core/switch";\n'
         'import { createParts } from "@ui-sdk/react/primitive";\n'
-        "const parts = /* @__PURE__ */ createParts(switchPrimitive, "
+        f"const parts = /* @__PURE__ */ createParts({bound_switch}, "
         '{ root: "button" });\n'
         "export const SwitchPrimitiveRoot = parts.Root;\n"
-        "const parts2 = /* @__PURE__ */ createParts(switchPrimitive, "
+        f"const parts2 = /* @__PURE__ */ createParts({bound_switch}, "
         '{ input: "input", thumb: "span" });\n'
         "export const SwitchPrimitiveRoot2 = parts2.Root;\n"
         "export const SwitchPrimitiveInput2 = parts2.Input;\n"
@@ -410,7 +422,10 @@ def test_primitives_namespace(primitive_files: dict[str, Any]):
     assert "slider" in dir(primitives)
     assert "checkbox_group" in dir(primitives)
     assert rx.ui.primitives.slider is rx.ui.primitives.slider
-    assert str(rx.ui.primitives.checkbox_group.source) == "checkboxGroup"
+    assert rx.ui.primitives.checkbox_group.identifier == "checkboxGroup"
+    assert str(rx.ui.primitives.checkbox_group.source) == bound(
+        "@ui-sdk/core/checkbox", "checkboxGroup"
+    )
     with pytest.raises(AttributeError) as error:
         rx.ui.primitives.knob  # pyright: ignore[reportAttributeAccessIssue]
     assert str(error.value) == (
@@ -422,10 +437,11 @@ def test_plugin_writes_the_modules(primitive_files: dict[str, Any]):
     """The plugin writes the module of each primitive the app made parts of."""
     rx.ui.primitives.toggle.create_parts(root="button")
     assets = dict(UIPlugin().get_static_assets())
+    toggle = bound("@ui-sdk/core/toggle", "toggle")
     assert assets[Path("reflex-ui/primitives/ui-sdk/toggle.js")] == (
-        'import { toggle } from "@ui-sdk/core/toggle";\n'
+        f'import {{ toggle as {toggle} }} from "@ui-sdk/core/toggle";\n'
         'import { createParts } from "@ui-sdk/react/primitive";\n'
-        'const parts = /* @__PURE__ */ createParts(toggle, { root: "button" });\n'
+        f'const parts = /* @__PURE__ */ createParts({toggle}, {{ root: "button" }});\n'
         "export const ToggleRoot = parts.Root;\n"
     )
 
@@ -488,6 +504,8 @@ def test_a_rootless_primitive_has_a_root_without_an_element(
     root = parts.root(getattr(parts, slot.replace("-", "_"))())
     prefix = primitive._prefix
     part = "".join(word.capitalize() for word in slot.split("-"))
+    entry, export, *_ = SDK_PRIMITIVES[name]
+    source = bound(f"{CORE}/{entry}", export)
     assert tree(root.render()) == (
         f"UISDKPrimitive{prefix}Root",
         [],
@@ -499,9 +517,9 @@ def test_a_rootless_primitive_has_a_root_without_an_element(
         if kind != "callback" and to_snake_case(option) not in {"id", "key"}
     }
     assert primitive_files[primitive.path]().splitlines()[-3:] == [
-        f'const parts = /* @__PURE__ */ createParts({primitive.identifier}, {{ "{slot}": "div" }});'
+        f'const parts = /* @__PURE__ */ createParts({source}, {{ "{slot}": "div" }});'
         if "-" in slot
-        else f'const parts = /* @__PURE__ */ createParts({primitive.identifier}, {{ {slot}: "div" }});',
+        else f'const parts = /* @__PURE__ */ createParts({source}, {{ {slot}: "div" }});',
         f"export const {prefix}Root = parts.Root;",
         f"export const {prefix}{part} = parts.{part};",
     ]

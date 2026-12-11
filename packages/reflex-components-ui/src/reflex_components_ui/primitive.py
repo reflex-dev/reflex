@@ -218,7 +218,8 @@ class Primitive:
         source: The JavaScript of the primitive: a call of
             ``definePrimitive`` for one defined in Python, or the export of
             UI SDK, with its import.
-        defined: Whether it is defined in Python, rather than UI SDK's own.
+        export: The name UI SDK exports it under, or None for one defined in
+            Python.
         module: The Python module that defines it, or rx.ui's for UI SDK's.
     """
 
@@ -226,11 +227,20 @@ class Primitive:
     options: Mapping[str, str]
     slots: Mapping[str, Mapping[str, str]]
     source: Var
-    defined: bool
+    export: str | None
     module: str
     _parts: list[tuple[str, dict[str, str | None]]] = dataclasses.field(
         default_factory=list
     )
+
+    @property
+    def defined(self) -> bool:
+        """Whether it is defined in Python, rather than UI SDK's own.
+
+        Returns:
+            Whether UI SDK exports it under no name.
+        """
+        return self.export is None
 
     @property
     def identifier(self) -> str:
@@ -239,7 +249,7 @@ class Primitive:
         Returns:
             Its name in camel case, or the name UI SDK exports it under.
         """
-        return to_camel_case(self.name) if self.defined else str(self.source)
+        return to_camel_case(self.name) if self.export is None else self.export
 
     @property
     def _prefix(self) -> str:
@@ -257,10 +267,10 @@ class Primitive:
         Returns:
             Its prefix for one defined in Python, as no reserved word of
             JavaScript, such as ``switch``, and no function of UI SDK the
-            module imports, such as ``createParts``, is in Pascal case. UI
-            SDK's export for its own.
+            module imports, such as ``createParts``, is in Pascal case. The
+            name the module imports UI SDK's own as.
         """
-        return self._prefix if self.defined else self.identifier
+        return self._prefix if self.defined else str(self.source)
 
     @property
     def path(self) -> str:
@@ -538,7 +548,7 @@ def define_primitive(
             _slot_name(slot_name): given.props for slot_name, given in slots.items()
         },
         source=_multiline(source),
-        defined=True,
+        export=None,
         module=module,
     )
 
@@ -621,7 +631,7 @@ class _Registry:
             options=options,
             slots=slots,
             source=js.Module(f"{UI_SDK_CORE}/{entry}").__getattr__(export),
-            defined=False,
+            export=export,
             module="reflex_components_ui.primitives",
         )
         return primitive
