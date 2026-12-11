@@ -98,6 +98,7 @@ dev = [
   "hatchling",
   "libsass",
   "numpy",
+  "oidc-provider-mock",
   "opentelemetry-sdk",
   "pandas",
   "pillow",
@@ -119,6 +120,7 @@ dev = [
   "pytest",
   "python-dotenv",
   "pyyaml",
+  "reflex-auth",
   "reflex-bench",
   "reflex-docgen",
   "reflex-otel",
@@ -175,6 +177,7 @@ require-runtime-dependencies = true
 
 [tool.pyright]
 extraPaths = [
+  "packages/reflex-auth/src",
   "packages/reflex-bench/src",
   "packages/reflex-code/src",
   "packages/reflex-components/src",
@@ -309,6 +312,8 @@ preview = true
   "RET504",
 ]
 "tests/units/reflex_cli/**/*.py" = ["DOC201", "PT006", "RUF052"]
+# Fixtures and helpers here say what they return in their one-line summary.
+"tests/units/reflex_auth/**/*.py" = ["DOC201", "DOC402"]
 # Generated from async comprehensions, which have no list() equivalent.
 "tests/units/reflex_build_sdk/_sync/**/*.py" = ["C416"]
 "*/.templates/apps/blank/code/*" = ["INP001"]
@@ -341,6 +346,7 @@ ignore-words-list = "te, TreeE, selectin"
 [tool.coverage.run]
 source = [
   "reflex",
+  "reflex_auth",
   "reflex_components_code",
   "reflex_components_core",
   "reflex_components_dataeditor",
@@ -567,6 +573,7 @@ virtualenv = "2026-10-23T00:00:00Z"
 
 [tool.uv.sources]
 hatch-reflex-pyi.workspace = true
+reflex-auth.workspace = true
 reflex-base.workspace = true
 reflex-bench.workspace = true
 reflex-components-code.workspace = true
