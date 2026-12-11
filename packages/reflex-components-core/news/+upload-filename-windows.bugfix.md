@@ -1,1 +1,0 @@
-Upload filenames are now sanitized for Windows: a drive letter can no longer survive behind a leading `./` or `../` segment, colons and control characters become `_`, and Win32 device names such as `CON` or `NUL.txt` get a `_` prefix.
