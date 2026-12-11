@@ -5,7 +5,7 @@ description: How the Reflex platform at build.reflex.dev works. Build apps with 
 
 # Platform Overview
 
-The Reflex platform at [build.reflex.dev](https://build.reflex.dev/) is where you build, deploy, and run Reflex apps. You build an app with the AI builder in your browser or with your own coding agent. You deploy it to Reflex Cloud or to a cloud account you control. Members, roles, usage, and billing for all of this live in one organization.
+The Reflex platform at [build.reflex.dev](https://build.reflex.dev/) is where you build, deploy, and run Reflex apps. You build an app with Reflex Build, the AI builder in your browser, or with your own coding agent. You deploy it to Reflex Cloud or to a cloud account you control. Members, roles, usage, and billing for all of this live in one organization.
 
 Every app on the platform is a standard Reflex project. You can [download](/docs/ai/app-lifecycle/download-app/) its Python source and continue development with the [Reflex framework](/docs/getting-started/introduction/).
 
@@ -15,9 +15,9 @@ The platform has three levels:
 
 - An **organization** holds your members, teams, roles, billing, and connected cloud accounts. Most companies use one.
 - A **project** groups related apps. It has its own members, secrets, integrations, and deployment approvals.
-- An **app** is one application. It holds the source, the Builder conversations, the tests, and the deployments.
+- An **app** is one application. It holds the source, the conversations with the agent, the tests, and the deployments.
 
-People join the organization first. A project admin then gives each person access to the projects they need. See [Organizations](/docs/ai/organization/overview/) for which settings live at each level.
+People join the organization first. A project admin then gives each person access to the projects they need. Organization admins can open every project. See [Organizations](/docs/ai/organization/overview/) for which settings live at each level.
 
 ## Build an app
 
@@ -44,11 +44,13 @@ Each deployment runs with the settings you choose for it:
 - [Custom domains](/docs/hosting/custom-domains/) serve the app from a domain you own.
 - A [cloud config file](/docs/hosting/config-file/) keeps these settings in your repository.
 
+Before you deploy, run a [security scan](/docs/hosting/security-scan/) to check the app source for security and logic issues.
+
 When a project requires [deployment approvals](/docs/ai/organization/deployment-approvals/), a deployment waits until a member with approval permission accepts it.
 
 ## Run and monitor an app
 
-Open **Deployments** in the project sidebar to see each deployed app. [App Management](/docs/hosting/app-management/) describes the status, history, and settings pages. Use [Logs](/docs/hosting/logs/) to investigate errors. Run a [security scan](/docs/hosting/security-scan/) to check the app source for security and logic issues before you deploy.
+Open **Deployments** in the project sidebar to see each deployed app. [App Management](/docs/hosting/app-management/) describes the status, history, and settings pages. Use [Logs](/docs/hosting/logs/) to investigate errors.
 
 ## Choose where your app runs
 
@@ -61,7 +63,7 @@ By default, an app runs on Reflex Cloud, which Reflex operates for you. The othe
 | [Bring your own cloud](/docs/hosting/bring-your-own-cloud/) | Your AWS, Google Cloud, or Azure account | You, with the Reflex CLI and your local cloud credentials |
 | [Self-hosting](/docs/hosting/self-hosting/) | Any server or container platform | You |
 
-An organization admin connects a cloud provider once from **Cloud Providers** in the organization sidebar. See [Bring Your Own Cloud](/docs/ai/organization/cloud-providers/). Connected cloud providers and bring your own cloud are part of the Enterprise plan.
+An organization admin connects a cloud provider once from **Cloud Providers** in the organization sidebar. See [connect a cloud provider](/docs/ai/organization/cloud-providers/). Connected cloud providers and bring your own cloud are part of the Enterprise plan.
 
 ## Manage your organization
 

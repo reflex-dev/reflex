@@ -8,7 +8,8 @@ from reflex_docs.pages.docs_landing.views.link_item import link_item
 def hosting_section() -> rx.Component:
     return rx.el.section(
         section_heading(
-            "Deploy", "Learn how to deploy and run your applications on Reflex Cloud."
+            "Deploy",
+            "Learn how to deploy and run your applications on Reflex Cloud or your own infrastructure.",
         ),
         rx.el.div(
             link_item(
