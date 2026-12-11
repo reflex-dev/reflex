@@ -1,1 +1,0 @@
-Raise the minimum `python-engineio` to 4.13.2 (CVE-2026-48802, CVE-2026-48809: denial of service) and `python-socketio` to 5.16.2 (CVE-2025-61765: pickle deserialization in some multi-server deployments; CVE-2026-48804: denial of service), so an install that resolves the lowest allowed versions no longer picks up a vulnerable release.
