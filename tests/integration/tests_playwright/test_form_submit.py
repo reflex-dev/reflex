@@ -33,6 +33,7 @@ def FormSubmitName(
         tags: rx.Field[list[str]] = rx.field(default_factory=list)
         val: str = "foo"
         options: list[str] = ["option1", "option2"]
+        dialog_data: rx.Field[dict] = rx.field(default_factory=dict)
 
         @rx.event
         def form_submit(self, form_data: dict):
@@ -44,6 +45,26 @@ def FormSubmitName(
         @rx.event
         def form_submit_all(self, form_data: rx.form.FormData[str, str]):
             self.tags = form_data.getlist("tag")
+
+        @rx.event
+        def dialog_submit(self, form_data: dict):
+            self.dialog_data = form_data
+
+    def dialog_form(namespace, close_component):
+        # A submit button wrapped in the dialog's close control.
+        return namespace.root(
+            namespace.trigger(rx.button(f"Open {close_component}")),
+            namespace.content(
+                namespace.title("Dialog Form"),
+                eval(form_component)(
+                    rx.input(name="dialog_input", required=True),
+                    getattr(namespace, close_component)(
+                        rx.button(f"Submit {close_component}", type="submit"),
+                    ),
+                    on_submit=FormState.dialog_submit,
+                ),
+            ),
+        )
 
     app = rx.App()
 
@@ -95,6 +116,9 @@ def FormSubmitName(
             ),
             rx.text(FormState.form_data.to_string(), id="form-data"),
             rx.text(FormState.tags.to_string(), id="tags"),
+            dialog_form(rx.dialog, "close"),
+            dialog_form(rx.alert_dialog, "action"),
+            rx.text(FormState.dialog_data.to_string(), id="dialog-data"),
             rx.spacer(),
             height="100vh",
         )
@@ -185,3 +209,41 @@ def test_submit(page: Page, form_submit: AppHarness):
 
     # submitting the form should NOT change the url (preventDefault on_submit event)
     expect(page).to_have_url(prev_url)
+
+
+@pytest.mark.parametrize("close_component", ["close", "action"])
+def test_submit_from_dialog_close(
+    page: Page, form_submit: AppHarness, close_component: str
+):
+    """A submit button wrapped in a dialog's close control submits, then closes.
+
+    With reduced motion the dialog has no exit animation, so closing it on
+    click unmounted the form before the browser submitted it.
+
+    Args:
+        page: Playwright page.
+        form_submit: harness for FormSubmit app
+        close_component: The dialog namespace's close control.
+    """
+    assert form_submit.frontend_url is not None
+    page.emulate_media(reduced_motion="reduce")
+    page.goto(form_submit.frontend_url)
+    expect(page.locator("#token")).not_to_have_value("", timeout=15_000)
+
+    page.get_by_role("button", name=f"Open {close_component}").click()
+    dialog = page.get_by_role(
+        "alertdialog" if close_component == "action" else "dialog"
+    )
+    submit = dialog.get_by_role("button", name=f"Submit {close_component}")
+
+    # An invalid form is not submitted and keeps the dialog open.
+    submit.click()
+    dialog_input = dialog.locator('[name="dialog_input"]')
+    expect(dialog_input).to_be_focused()
+
+    dialog_input.fill(close_component)
+    submit.click()
+    expect(dialog).not_to_be_attached()
+    expect(page.locator("#dialog-data")).to_have_text(
+        f'{{"dialog_input":"{close_component}"}}'
+    )

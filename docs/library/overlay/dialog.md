@@ -206,6 +206,8 @@ The UI has:
 - Input fields for name and email
 - Submit and Cancel buttons
 
+The Submit button is wrapped in `rx.dialog.close`, so it submits the form and then closes the dialog. If the form fails validation, it is not submitted and the dialog stays open.
+
 ```python demo exec
 class State(rx.State):
     current_user: dict[str, str] = {}
@@ -235,7 +237,7 @@ def index() -> rx.Component:
             ),
             rx.form(
                 rx.flex(
-                    rx.input(placeholder="User Name", name="name"),
+                    rx.input(placeholder="User Name", name="name", required=True),
                     rx.input(placeholder="user@reflex.dev", name="email"),
                     rx.flex(
                         rx.dialog.close(
