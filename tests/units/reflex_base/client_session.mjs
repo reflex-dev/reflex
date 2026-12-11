@@ -197,9 +197,10 @@ async function browserSession({
   };
 }
 
-test("cold websocket hydrates before cookie exchange completes", async () => {
+test("a cold websocket with a Web Lock hydrates and dispatches before the cookie exchange completes", async () => {
   let finish;
   const tab = await browserSession({
+    webLocks: locks(),
     fetch: () =>
       new Promise((resolve) => {
         finish = resolve;
@@ -580,9 +581,10 @@ test("backend apps have independent token and freshness storage", async () => {
   assert.deepEqual(second.connections, [""]);
 });
 
-test("uploads wait for the cookie while following WebSocket events drain", async () => {
+test("with a Web Lock, uploads wait for the cookie while following WebSocket events drain", async () => {
   let finish;
   const tab = await browserSession({
+    webLocks: locks(),
     fetch: () =>
       new Promise((resolve) => {
         finish = resolve;
