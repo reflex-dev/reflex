@@ -194,6 +194,49 @@ export const waitForSession = async () => {
   await initialSessionExchange;
 };
 
+let warnedAboutCrossSiteSession = false;
+
+/**
+ * Warn when a dev session exchange succeeds but its cookies will be dropped.
+ * @param {URL} endpoint The resolved session exchange URL.
+ */
+const warnAboutCrossSiteSession = (endpoint) => {
+  if (!app.isDevMode || warnedAboutCrossSiteSession) return;
+
+  const page = window.location;
+  if (
+    page.protocol !== "http:" ||
+    endpoint.protocol !== "http:" ||
+    page.hostname === endpoint.hostname
+  ) {
+    return;
+  }
+
+  // Loopback backends can set Secure cookies. Distinct DNS names can still
+  // share a site, so warn only when an IP address or loopback proves otherwise.
+  const loopback = /^(?:(?:.+\.)?localhost\.?|127\.\d+\.\d+\.\d+|\[::1\])$/;
+  const ipAddress = /^(?:\d+\.\d+\.\d+\.\d+|\[.+\])$/;
+  if (
+    loopback.test(endpoint.hostname) ||
+    !(
+      loopback.test(page.hostname) ||
+      ipAddress.test(page.hostname) ||
+      ipAddress.test(endpoint.hostname)
+    )
+  ) {
+    return;
+  }
+
+  warnedAboutCrossSiteSession = true;
+  const suggestedPage = new URL(page.href);
+  suggestedPage.hostname = endpoint.hostname;
+  console.warn(
+    `The browser will not keep the session cookie because this page (${page.hostname}) ` +
+      `and the backend (${endpoint.hostname}) are different sites over plain HTTP. ` +
+      `Open the app at ${suggestedPage.href}.`,
+  );
+};
+
 /** Exchange an in-band credential or refresh the HTTP-only session cookie. */
 const ensureSession = async (sessionCredential, controller) => {
   const endpoint = getBackendURL(EVENTURL);
@@ -233,6 +276,7 @@ const ensureSession = async (sessionCredential, controller) => {
     ) {
       throw new Error("Invalid session response");
     }
+    warnAboutCrossSiteSession(endpoint);
     return session;
   } finally {
     window.clearTimeout(timeout);
