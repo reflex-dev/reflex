@@ -20,16 +20,10 @@ from reflex_cli.utils.output import interactive_option, json_option, print_json
 logger = logging.getLogger(__name__)
 
 # Directory names whose contents are dependencies or build artifacts, never
-# app source. Mirrors the server-side code-map loader so the upload stays
-# small instead of shipping bytes the reviewer will discard.
+# app source, so the upload stays small instead of shipping bytes the reviewer
+# will discard. Hidden directories such as .git, .venv and .web are skipped by
+# the dotfile rule in _zip_app_source.
 _SKIP_DIRS = frozenset({
-    ".git",
-    ".mypy_cache",
-    ".next",
-    ".pytest_cache",
-    ".ruff_cache",
-    ".venv",
-    ".web",
     "__pycache__",
     "build",
     "dist",
@@ -76,11 +70,18 @@ def _zip_app_source(directory: Path) -> bytes:
     file_count = 0
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         for root, dirs, files in os.walk(directory):
-            # Prune skip dirs in place so os.walk never descends into them —
-            # node_modules/.web alone hold tens of thousands of files.
-            dirs[:] = [name for name in dirs if name not in _SKIP_DIRS]
+            # Prune skip and hidden dirs in place so os.walk never descends into
+            # them — node_modules/.web alone hold tens of thousands of files.
+            dirs[:] = [
+                name
+                for name in dirs
+                if name not in _SKIP_DIRS and not name.startswith(".")
+            ]
             root_path = Path(root)
             for name in files:
+                # Hidden files such as .env hold secrets; build._zip skips them too.
+                if name.startswith("."):
+                    continue
                 path = root_path / name
                 if not path.is_file():
                     continue
