@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-from collections.abc import AsyncGenerator, Iterator
+import importlib
+from collections.abc import AsyncGenerator, Generator, Iterator
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import AsyncMock, Mock
 
@@ -30,8 +31,6 @@ from reflex.state import State
 if TYPE_CHECKING:
     from reflex_auth.oidc.types import OIDCUserInfo
 
-    from reflex.state import BaseState
-
 ISSUER = "https://test-issuer.example.com"
 CLIENT_ID = "test-client-id"
 
@@ -40,24 +39,18 @@ _TEST_TOKEN = "test-token"
 
 _RootTracking = tuple[dict[str, set[tuple[str, str]]], set[str], set[str]]
 
-# The states that reflex_auth and these test modules define when imported, and
-# the dependency tracking of ``rx.State`` with them in it. Both are empty until
-# collection finishes.
-_auth_states: list[type[BaseState]] = []
-_tracking_with_auth: list[_RootTracking] = []
 
-
-def _copy_root_tracking() -> _RootTracking:
-    """Copy the dependency tracking that ``rx.State`` holds on its class.
+def _root_tracking() -> _RootTracking:
+    """Get the dependency tracking that ``rx.State`` holds on its class.
 
     Returns:
         The var dependencies, the potentially dirty states and the always
         dirty substates.
     """
     return (
-        {var: set(deps) for var, deps in State._var_dependencies.items()},
-        set(State._potentially_dirty_states),
-        set(State._always_dirty_substates),
+        State._var_dependencies,
+        State._potentially_dirty_states,
+        State._always_dirty_substates,
     )
 
 
@@ -75,92 +68,111 @@ def _set_root_tracking(tracking: _RootTracking) -> None:
     ) = tracking
 
 
-def pytest_collection_finish() -> None:
-    """Take the auth states out of what the other unit tests share.
-
-    Importing these test modules defines states in the registration context
-    that every unit test shares, so a test elsewhere that renders the whole
-    state tree would find them in it. An auth state also reads the router,
-    which records it on the ``rx.State`` class as a state to refresh when the
-    router changes: a tree built without the auth state would then fail to
-    look it up. Both are kept aside here, and ``_auth_states_registered`` puts
-    them back for each auth test.
-    """
-    context = RegistrationContext.ensure_context()
-    _auth_states.extend(
-        state
-        for state in context.base_states.values()
-        if state.__module__.startswith(("reflex_auth.", "tests.units.reflex_auth."))
-    )
-    full_names: set[str] = set()
-    names: set[str] = set()
-    for state in _auth_states:
-        full_names.add(full_name := state.get_full_name())
-        names.add(state.get_name())
-        del context.base_states[full_name]
-        context.base_state_substates.pop(full_name, None)
-        if (parent := state.get_parent_state()) is not None:
-            context.get_substates(parent).discard(state)
-    var_dependencies, potentially_dirty, always_dirty = with_auth = (
-        _copy_root_tracking()
-    )
-    _tracking_with_auth.append(with_auth)
-    _set_root_tracking((
-        {
-            var: kept
-            for var, deps in var_dependencies.items()
-            if (kept := {dep for dep in deps if dep[0] not in full_names})
-        },
-        potentially_dirty - full_names,
-        always_dirty - names,
-    ))
-
-
-@pytest.fixture(autouse=True)
-def _auth_states_registered(
-    forked_registration_context: RegistrationContext,
-) -> Iterator[None]:
-    """Give one auth test the auth states, in a registration context of its own.
-
-    The states, pages and dependency records that the test adds are forgotten
-    with it. See ``pytest_collection_finish``.
+def _copy_tracking(tracking: _RootTracking) -> _RootTracking:
+    """Copy dependency tracking, so that changes to the copy stay in it.
 
     Args:
-        forked_registration_context: The test's own registration context.
+        tracking: The tracking to copy.
 
-    Yields:
-        None, while the auth states are registered and tracked.
+    Returns:
+        The copy.
     """
-    for state in _auth_states:
-        if state.get_full_name() not in forked_registration_context.base_states:
-            forked_registration_context._register_base_state(state)
-    without_auth = (
-        State._var_dependencies,
-        State._potentially_dirty_states,
-        State._always_dirty_substates,
-    )
-    var_dependencies, potentially_dirty, always_dirty = _tracking_with_auth[0]
-    _set_root_tracking((
+    var_dependencies, potentially_dirty, always_dirty = tracking
+    return (
         {var: set(deps) for var, deps in var_dependencies.items()},
         set(potentially_dirty),
         set(always_dirty),
-    ))
-    yield
-    _set_root_tracking(without_auth)
+    )
+
+
+# The auth test modules define their states in this context, a fork of the one
+# that every unit test shares. In the shared one, a test elsewhere that renders
+# or compiles every registered state would find the auth states among them.
+_auth_context = RegistrationContext.ensure_context().fork()
+# The dependency tracking of ``rx.State`` with the auth states in it. An auth
+# state reads the router, which records it on the ``rx.State`` class as a state
+# to refresh when the router changes; a state tree built without the auth state
+# would then fail to look it up, so the record is kept here instead.
+_auth_tracking: list[_RootTracking] = [_copy_tracking(_root_tracking())]
+
+
+@contextlib.contextmanager
+def _defining_auth_states() -> Iterator[None]:
+    """Attach the auth context, and its tracking, while auth states are defined.
+
+    Yields:
+        None, while a state that is defined joins the auth context.
+    """
+    shared_tracking = _root_tracking()
+    _set_root_tracking(_auth_tracking[0])
+    try:
+        with _auth_context:
+            yield
+    finally:
+        _auth_tracking[0] = _root_tracking()
+        _set_root_tracking(shared_tracking)
+
+
+# reflex_auth imports the modules that define its states only when they are
+# needed. A first import inside a test would register the states in that test's
+# fork alone, and the tests after it would find the module already imported.
+with _defining_auth_states():
+    for _module in (
+        "reflex_auth.oidc.databricks",
+        "reflex_auth.oidc.snowflake",
+        "reflex_auth.oidc.state",
+        "reflex_auth.page_guard",
+        "reflex_auth.replay",
+        "reflex_auth.routes",
+        "reflex_auth.user_state",
+    ):
+        importlib.import_module(_module)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_make_collect_report() -> Generator[None, Any, Any]:
+    """Import each auth test module with the auth context attached.
+
+    Returns:
+        The collection report.
+
+    Yields:
+        To the collection of one file or directory below this one.
+    """
+    with _defining_auth_states():
+        return (yield)
+
+
+@pytest.fixture(autouse=True)
+def auth_registration_context() -> Iterator[RegistrationContext]:
+    """Attach a fork of the auth context for the length of one test.
+
+    The states, pages and dependency records that the test adds are forgotten
+    with it.
+
+    Yields:
+        The test's own registration context.
+    """
+    shared_tracking = _root_tracking()
+    _set_root_tracking(_copy_tracking(_auth_tracking[0]))
+    with _auth_context.fork() as context:
+        yield context
+    _set_root_tracking(shared_tracking)
 
 
 @pytest.fixture
-def auth_states_only(forked_registration_context: RegistrationContext) -> None:
+def auth_states_only(auth_registration_context: RegistrationContext) -> None:
     """Drop the states of the other unit test modules from this test's state tree.
 
-    The registration context that the unit tests share holds every state their
-    modules define, and some of those cannot be rendered outside their own
-    tests. A test that renders the whole tree asks for this.
+    The auth context starts as a fork of the one that the unit tests share, so
+    it holds the states of the modules collected before these, and some of
+    those cannot be rendered outside their own tests. A test that renders the
+    whole tree asks for this.
 
     Args:
-        forked_registration_context: The test's own registration context.
+        auth_registration_context: The test's own registration context.
     """
-    substates = forked_registration_context.get_substates(State)
+    substates = auth_registration_context.get_substates(State)
     substates -= {
         substate
         for substate in substates
