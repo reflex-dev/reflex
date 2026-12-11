@@ -405,6 +405,18 @@ def test_a_workflow_is_indexed_by_the_events_it_holds_and_the_leases_on_it():
         "(wf_model_parked.pending_event ->> 'step') = wf_model_parked.waiting_for"
     )
 
+    # The runs a claim takes when their time comes, without the waits armed
+    # with their event already there, whose wake_at says they are due as well.
+    on_time = engine_index(Parked, "on_time")
+    assert on_time is not None
+    assert [column.name for column in on_time.columns] == ["wake_at"]
+    assert rendered_predicate(on_time) == (
+        "wf_model_parked.next_step IS NOT NULL AND "
+        "(wf_model_parked.waiting_for IS NULL OR "
+        "(wf_model_parked.pending_event ->> 'step') IS DISTINCT FROM "
+        "wf_model_parked.waiting_for)"
+    )
+
     # The idle path asks when the soonest lease runs out, and a lease is held
     # by a handful of rows in a table that is mostly runs already over.
     lease = engine_index(Parked, "lease")

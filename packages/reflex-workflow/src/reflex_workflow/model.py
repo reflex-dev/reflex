@@ -32,6 +32,7 @@ from sqlalchemy import (
     event,
     func,
     literal,
+    or_,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -757,6 +758,12 @@ def index_engine_columns(mapper: Mapper[Any], cls: type) -> None:
     only that an event is held, Postgres guesses that few of those rows match
     the wait and sorts them all rather than walk the index.
 
+    The fourth is the runs a claim takes when their time comes, in that order.
+    A wait armed with its event already there is due at once and keeps its
+    timeout step, yet it is taken through the third: on the plain ``wake_at``
+    index such runs lie among the ones that came due, and every claim would
+    read past all of them. Its condition is the claim's own too.
+
     Attached as the class is mapped rather than through ``__table_args__``,
     which a workflow declaring table arguments of its own would replace: an
     index the engine needs would be missing from exactly the tables that say
@@ -784,6 +791,19 @@ def index_engine_columns(mapper: Mapper[Any], cls: type) -> None:
             and_(
                 table.c.waiting_for.is_not(None),
                 table.c.pending_event["step"].astext == table.c.waiting_for,
+            ),
+        ),
+        (
+            f"ix_{table.name}_on_time",
+            table.c.wake_at,
+            and_(
+                table.c.next_step.is_not(None),
+                or_(
+                    table.c.waiting_for.is_(None),
+                    table.c.pending_event["step"].astext.is_distinct_from(
+                        table.c.waiting_for
+                    ),
+                ),
             ),
         ),
         (

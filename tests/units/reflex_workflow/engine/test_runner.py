@@ -4356,26 +4356,73 @@ async def test_a_preempted_claim_gives_its_lease_back_on_a_pool_of_one(
 
 
 async def test_giving_rows_back_holds_shutdown_up_by_the_same_bound_either_way(
-    session_factory, monkeypatch
+    session_factory, monkeypatch, caplog
 ):
     keys = [uuid.uuid4().hex for _ in range(5)]
     worker = await stopped_mid_step(*keys)
+    loop = asyncio.get_running_loop()
+    began: list[float] = []
+    abandoned: list[float] = []
+    give_back = runner.Runner._give_back
+
+    async def timed_give_back(self, holding) -> None:
+        """Note, on the loop's clock, when the give-back began.
+
+        Taken before the give-back sets its deadline, so a stall between the
+        two (a GC pause, or the separate task Python 3.11's `wait_for` starts)
+        counts toward the time measured rather than hiding from it.
+
+        Args:
+            self: The worker.
+            holding: The rows to give back.
+        """
+        began.append(loop.time())
+        await give_back(self, holding)
 
     async def never(*args, **kwargs) -> None:
-        """Stand in for a database that has stopped answering."""
-        await asyncio.sleep(3600)
+        """Stand in for a database that has stopped answering.
 
-    budget = datetime.timedelta(milliseconds=200)
+        Notes, on the loop's clock, when the row was given up on.
+
+        Args:
+            *args: The row being given back.
+            **kwargs: How it is given back.
+        """
+        try:
+            await asyncio.sleep(3600)
+        finally:
+            abandoned.append(loop.time())
+
+    # Long enough that the upper bound below leaves a whole budget for a
+    # stalled loop: about four times the worst overrun CI has recorded (0.55 s).
+    budget = datetime.timedelta(seconds=2)
+    monkeypatch.setattr(runner.Runner, "_give_back", timed_give_back)
     monkeypatch.setattr(runner, "release", never)
     monkeypatch.setattr(runner, "GIVE_BACK", budget)
 
-    started = time.monotonic()
-    await worker.drain(datetime.timedelta(milliseconds=50))
-    took = time.monotonic() - started
+    # Bounds a regression that waits on the hung row instead of failing the
+    # test by hanging it; the 3600 s stand-in is what it would wait for.
+    await asyncio.wait_for(worker.drain(datetime.timedelta(milliseconds=50)), 30)
 
-    # One budget for all five, not one each: the rows left over wait out
-    # their leases rather than holding shutdown open a row at a time.
-    assert took < (budget * 3).total_seconds()
+    # One budget for all five, not one each: the first row the database never
+    # answers uses up the budget, and the four after it are not tried and wait
+    # out their leases rather than holding shutdown open a row at a time.
+    # Counting the rows tried pins that without racing wall-clock time, which a
+    # stalled loop (a GC pause, a busy CI runner) stretches past any bound.
+    assert len(began) == 1
+    assert len(abandoned) == 1
+    # The give-back held on for the whole budget before giving the row up, and
+    # gave up within it: the bound the code keeps is the budget plus however
+    # long the loop stalls, and a deadline of twice the budget or more fails.
+    # The loop may fire a timer up to its clock's resolution early.
+    held = abandoned[0] - began[0]
+    assert held >= budget.total_seconds() - time.get_clock_info("monotonic").resolution
+    assert held < (budget * 2).total_seconds()
+    assert [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == runner.__name__
+    ] == ["reflex_workflow ran out of time giving back 5 lease(s)"]
 
 
 async def test_a_row_the_database_refuses_does_not_strand_the_others(
