@@ -1432,6 +1432,118 @@ def test_shutdown_signals_force_exit_on_a_later_repeat(tmp_path, sig, server_han
                 os.kill(helper, signal.SIGKILL)
 
 
+# ``_run_prod`` around a backend that behaves like granian: its own handlers
+# while it serves, never restored, then a shutdown that waits on a worker.
+_STUCK_PROD_SHUTDOWN_SCRIPT = """
+import signal, subprocess, sys, threading, time
+from unittest import mock
+
+from reflex_base import constants
+
+from reflex import reflex
+from reflex.utils import exec, telemetry
+
+
+def run_backend_prod(host, port, loglevel, mount_frontend, on_shutdown=None):
+    served = threading.Event()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: served.set())
+    print("ready", flush=True)
+    while not served.is_set():
+        time.sleep(0.05)
+    if on_shutdown is not None:
+        on_shutdown()
+    # A worker whose lifespan cleanup never ends.
+    worker = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    print(worker.pid, flush=True)
+    worker.wait()
+
+
+with (
+    mock.patch.object(reflex, "get_config"),
+    mock.patch.object(reflex, "_skip_compile"),
+    mock.patch.object(telemetry, "_process_event"),
+    mock.patch.object(exec, "notify_app_running"),
+    mock.patch.object(exec, "notify_frontend"),
+    mock.patch.object(exec, "run_backend_prod", run_backend_prod),
+):
+    reflex._run_prod(constants.RunningMode.BACKEND_ONLY, 8000, "127.0.0.1")
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+@pytest.mark.parametrize("sig", [signal.SIGINT, signal.SIGTERM])
+def test_run_prod_force_exits_on_a_later_repeat(tmp_path, sig):
+    """A later repeat forces the exit while the prod backend's shutdown is stuck.
+
+    The backend serves under its own handlers, so the first signal is its
+    graceful stop; from the start of that shutdown a repeat right after is
+    ignored and a later one kills the workers and exits.
+    """
+    script = tmp_path / "stuck_prod.py"
+    script.write_text(_STUCK_PROD_SHUTDOWN_SCRIPT)
+    proc = subprocess.Popen(
+        [sys.executable, str(script)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        bufsize=0,
+        env={**os.environ, environment.REFLEX_USE_GRANIAN.name: "true"},
+    )
+    worker = None
+    try:
+        assert _read_line(proc) == "ready\n"
+        proc.send_signal(sig)
+        worker = int(_read_line(proc))
+        proc.send_signal(sig)
+        time.sleep(0.3)
+        assert proc.poll() is None
+        time.sleep(reflex._REPEAT_IGNORE_SECONDS)
+        proc.send_signal(sig)
+        assert proc.wait(timeout=DEFAULT_TIMEOUT) == 128 + sig
+        assert proc.stderr is not None
+        assert proc.stderr.read() == b"Forced exit: the cleanup did not finish.\n"
+        _assert_gone(worker, "the forced exit left the stuck worker running")
+    finally:
+        proc.kill()
+        proc.wait()
+        if worker is not None:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(worker, signal.SIGKILL)
+
+
+@pytest.mark.parametrize("use_granian", [True, False])
+def test_run_prod_takes_signals_for_granian_only(
+    mocker: MockerFixture, patched_production_startup, use_granian: bool
+):
+    """Only a granian backend, which runs in this process, gets the force path.
+
+    A gunicorn or uvicorn server is a subprocess: the run keeps the signal
+    handlers it had and passes no shutdown callback.
+    """
+    mocker.patch("reflex.utils.exec.should_use_granian", return_value=use_granian)
+    before = signal.getsignal(signal.SIGINT)
+    seen = []
+
+    def serve(*_args, on_shutdown):
+        """Record what the backend runs under.
+
+        Args:
+            _args: The backend's positional arguments, unused.
+            on_shutdown: The shutdown callback the run passed.
+        """
+        seen.append((
+            signal.getsignal(signal.SIGINT) is before,
+            on_shutdown is None,
+        ))
+
+    patched_production_startup["backend_prod"].side_effect = serve
+
+    reflex._run_prod(constants.RunningMode.BACKEND_ONLY, 8000, "127.0.0.1")
+
+    assert seen == [(not use_granian, not use_granian)]
+    assert signal.getsignal(signal.SIGINT) is before
+
+
 def _read_line(proc: subprocess.Popen) -> str:
     """Read one line from a child's unbuffered stdout, failing instead of hanging.
 
@@ -1724,6 +1836,47 @@ def test_run_rejects_a_port_flag_for_the_side_that_does_not_run(
 
     assert result.exit_code == 1
     assert result.output == f"{message}\n"
+
+
+@pytest.mark.usefixtures("run_cli_env")
+@pytest.mark.parametrize(
+    ("argv", "secret_key"),
+    [
+        ([], "short-key-31-bytes-xxxxxxxxxxxx"),
+        (["--env", "prod"], "short-key-31-bytes-xxxxxxxxxxxx"),
+        (["--backend-only"], f"{'a' * 64},short"),
+    ],
+)
+def test_run_reports_a_short_secret_key_without_a_traceback(
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    argv: list[str],
+    secret_key: str,
+):
+    """A REFLEX_SECRET_KEY entry under 32 bytes is a one-line error and exit 1.
+
+    Args:
+        mocker: The pytest-mock fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        argv: Extra ``reflex run`` arguments.
+        secret_key: The configured key ring.
+    """
+    config = mocker.patch.object(reflex, "get_config").return_value
+    config.frontend_port = 3653
+    config.backend_port = 3653
+    monkeypatch.setenv(environment.REFLEX_SECRET_KEY.name, secret_key)
+    monkeypatch.delenv(environment.REFLEX_ENV_MODE.name, raising=False)
+    output_system_info = mocker.patch("reflex.utils.exec.output_system_info")
+
+    result = click.testing.CliRunner().invoke(reflex.cli, ["run", *argv])
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert result.output == (
+        "REFLEX_SECRET_KEY keys must each be at least 32 bytes. Generate one with:\n"
+        'python -c "import secrets; print(secrets.token_hex(32))"\n'
+    )
+    output_system_info.assert_not_called()
 
 
 @pytest.mark.parametrize(
