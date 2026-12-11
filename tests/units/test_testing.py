@@ -527,6 +527,7 @@ def test_app_harness_stop_unblocks_output_thread_when_launcher_exited(tmp_path):
     assert launcher.stdout.readline() == b"ready\n"
 
     def drain_stdout() -> None:
+        """Read the launcher's stdout until EOF."""
         assert launcher.stdout is not None
         while launcher.stdout.readline():
             pass
@@ -585,6 +586,7 @@ def test_app_harness_stop_does_not_wait_for_stdout_eof_when_launcher_exited(
     stop_errors: list[BaseException] = []
 
     def run_stop() -> None:
+        """Run harness.stop() and save any exception it raises."""
         try:
             harness.stop()
         except BaseException as exc:
