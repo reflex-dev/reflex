@@ -55,6 +55,7 @@ The engine doesn't make these guarantees, and your steps have to account for the
 - **Steps aren't ordered across runs.** Two runs that are due at the same time can run in either order, or at once on different workers. Use a [limit](/docs/workflows/concurrency/) with `at_most=1` to run one group's steps one at a time.
 - **A step that outlives its lease isn't stopped.** The worker renews the lease while the step runs, so this only happens when the worker can't reach the database or a blocking call stalls its event loop. If another worker then takes the run over, both run the step, and only one result can commit.
 - **Timers fire when a worker is running.** If no worker is running at the due time, the step runs when one starts.
+- **Long-open transactions slow every worker.** Postgres can't clean up finished work behind a transaction that stays open, so claims get slower until it ends. See [Keep transactions short](/docs/workflows/workers/#keep-transactions-short).
 
 ## Compared with other workflow engines
 
