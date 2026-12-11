@@ -8,7 +8,18 @@ import logging
 from collections.abc import Collection, Iterator
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from sqlalchemy import Update, and_, case, func, null, or_, select, union_all, update
+from sqlalchemy import (
+    Update,
+    and_,
+    case,
+    func,
+    literal_column,
+    null,
+    or_,
+    select,
+    union_all,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import aliased
 
@@ -35,8 +46,9 @@ BUCKET_KEY_ROOM = BUCKET_KEY_LENGTH - 1
 DIGEST_LENGTH = 64
 HEX_DIGITS = frozenset("0123456789abcdef")
 
-# The columns a claim's pick carries the row's previous lease in, and when the
-# row came due.
+# The columns a claim's pick carries the row's previous lease in, and the
+# wake_at the claim is ordered by: when a timed row came due, but for a row
+# holding an event, the deadline of the wait it is parked on.
 PRIOR_LEASE = "wf_prior_lease"
 DUE_AT = "wf_due_at"
 
@@ -186,8 +198,8 @@ def due(
         *only: Further conditions the rows must meet.
 
     Returns:
-        A select of primary keys, each with the lease the row had and when it
-        came due.
+        A select of primary keys, each with the lease the row had and the
+        wake_at the rows are ordered by.
     """
     pk_cols = rows.mapper(cls).primary_key
     free = or_(cls.claimed_until.is_(None), cls.claimed_until < func.now())
@@ -201,7 +213,7 @@ def due(
             order: What oldest means for these rows.
 
         Returns:
-            The CTE, of each row's key, its lease and when it came due.
+            The CTE, of each row's key, its lease and its wake_at.
         """
         return (
             select(
@@ -236,9 +248,11 @@ def holding(cls: type[Workflow]) -> ColumnElement[bool]:
     Returns:
         The condition.
     """
+    # The key as a literal, as the held_due index's condition has it: sent as a
+    # parameter, a generic plan for a prepared claim cannot match the two.
     return and_(
         cls.waiting_for.is_not(None),
-        cls.pending_event["step"].astext == cls.waiting_for,
+        cls.pending_event.op("->>")(literal_column("'step'")) == cls.waiting_for,
     )
 
 
