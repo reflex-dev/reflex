@@ -1261,7 +1261,8 @@ def _config_from_pyproject(project_root: Path, load: _ConfigLoad) -> Config:
             msg = f"Reflex profile {profile!r} must be a table in pyproject.toml."
             raise ConfigError(msg)
         settings.update(overrides)
-    if not isinstance(settings.get("app_name"), str) or not settings["app_name"]:
+    app_name = settings.get("app_name")
+    if not isinstance(app_name, str) or not app_name:
         msg = "[tool.reflex] requires a nonempty app_name in pyproject.toml."
         raise ConfigError(msg)
     fields = {
