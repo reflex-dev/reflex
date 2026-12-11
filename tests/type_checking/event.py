@@ -1,5 +1,8 @@
 """Inferred types for `reflex_base.event` that are part of the public contract."""
 
+# A call pyright must reject carries an ignore comment, which fails once unused.
+# pyright: reportUnnecessaryTypeIgnoreComment=true
+
 from collections.abc import Callable, Sequence
 from typing import Any, ClassVar, assert_type
 
@@ -201,6 +204,12 @@ class _RepeatedState(State):
 assert_type(_RepeatedState.configured_twice, EventCallback[int])
 assert_type(_RepeatedState.bare_over_configured, EventCallback[int, str])
 assert_type(_RepeatedState.configured_over_bare, EventCallback[()])
+
+# A handler read from its state class is not decorated again: rx.event raises
+# TypeError at class creation. ty accepts these calls, as it does not check the
+# bound of a state parameter.
+event(_HandlerState.one, throttle=300)  # pyright: ignore[reportArgumentType, reportCallIssue]
+event(throttle=300)(_HandlerState.one)  # pyright: ignore[reportArgumentType, reportCallIssue]
 
 # Event actions keep the EventSpec return type on complete calls and the
 # EventCallback return type on partial calls.

@@ -2050,11 +2050,16 @@ def test_rx_event_curried_on_a_handler_of_another_state_raises():
         def handle(self):
             pass
 
-    with pytest.raises(TypeError, match="already an event handler"):
+    with pytest.raises(TypeError) as exc_info:
 
         class OtherState(BaseState):
             alias = event(throttle=300)(OwnerState.handle)  # pyright: ignore [reportArgumentType, reportCallIssue]
 
+    assert str(exc_info.value) == (
+        "`test_rx_event_curried_on_a_handler_of_another_state_raises.<locals>"
+        ".OwnerState.handle` is already an event handler; decorate its function"
+        " instead."
+    )
     handler = OwnerState.__dict__["handle"]
     assert not hasattr(handler.fn, EVENT_ACTIONS_MARKER)
 

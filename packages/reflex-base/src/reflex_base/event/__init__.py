@@ -3756,7 +3756,12 @@ class EventCallback(Generic[*P], EventActionsMixin):
 
 
 class _DecoratedEventCallback(EventCallback[*P]):
-    """An event callback returned by ``@rx.event`` before binding to a state."""
+    """An event callback returned by ``@rx.event`` before binding to a state.
+
+    A handler read from its state class is a plain ``EventCallback``, so the
+    overloads of ``rx.event`` reject it. pyright reports that call; ty accepts
+    it, because it does not check the bound of ``BASE_STATE``.
+    """
 
 
 class LambdaEventCallback(Protocol[*P]):

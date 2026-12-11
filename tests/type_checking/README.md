@@ -25,6 +25,9 @@ shows, rather than what the code does:
 - an overload set that must resolve to a specific return type
 - a decorator that must preserve a signature
 - a generic whose parameter must be solved from context
+- a call that must be rejected: mark it with `# pyright: ignore[<rule>]` in a
+  file that sets `# pyright: reportUnnecessaryTypeIgnoreComment=true`, so the
+  example fails once pyright accepts the call
 
 Files are named for the module they cover (`vars.py` for `reflex/vars/`).
 They must not be named `test_*.py`, or pytest will try to collect them.
