@@ -123,6 +123,15 @@ def requires_plugin(
 
             @functools.wraps(func)
             async def _async_guarded(*args: _P.args, **kwargs: _P.kwargs) -> Any:
+                """Await ``func`` when the plugin is configured.
+
+                Args:
+                    *args: The positional arguments of the call.
+                    **kwargs: The keyword arguments of the call.
+
+                Returns:
+                    What ``func`` returns, or ``default`` without the plugin.
+                """
                 if not has_plugin(plugin_type):
                     return default
                 return await func(*args, **kwargs)
@@ -131,6 +140,15 @@ def requires_plugin(
 
         @functools.wraps(func)
         def _guarded(*args: _P.args, **kwargs: _P.kwargs) -> Any:
+            """Call ``func`` when the plugin is configured.
+
+            Args:
+                *args: The positional arguments of the call.
+                **kwargs: The keyword arguments of the call.
+
+            Returns:
+                What ``func`` returns, or ``default`` without the plugin.
+            """
             if not has_plugin(plugin_type):
                 return default
             return func(*args, **kwargs)

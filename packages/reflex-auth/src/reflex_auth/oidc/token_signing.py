@@ -83,6 +83,16 @@ def _keys() -> tuple[bytes, ...]:
 
 
 def _message(provider: str, access_token: str, expires_at: str) -> bytes:
+    """Build the bytes that are signed for an access token.
+
+    Args:
+        provider: The provider that issued the token.
+        access_token: The access token.
+        expires_at: The token's expiry, as text.
+
+    Returns:
+        The fields joined with a length prefix each.
+    """
     # Length-prefixed, so no field can run into the next.
     fields = (provider, expires_at, access_token)
     return b"".join(
@@ -91,6 +101,14 @@ def _message(provider: str, access_token: str, expires_at: str) -> bytes:
 
 
 def _encode(digest: bytes) -> str:
+    """Encode a digest as unpadded URL-safe base64.
+
+    Args:
+        digest: The digest to encode.
+
+    Returns:
+        The encoded text.
+    """
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 

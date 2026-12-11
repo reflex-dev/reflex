@@ -38,11 +38,28 @@ class DatabricksAuthState(OIDCAuthState, rx.State):
 
     @classmethod
     def _env_keys(cls, key: str) -> tuple[str, str]:
+        """Name the environment variables that configure ``key``.
+
+        Args:
+            key: The configuration key.
+
+        Returns:
+            The Databricks variable for the key, twice: this provider has no
+            shared ``OIDC_*`` fallback.
+        """
         # No OIDC_* fallback: those belong to a separate sign-in provider.
         own = f"DATABRICKS_OAUTH_{key.upper()}"
         return own, own
 
     async def _issuer_uri(self) -> str:
+        """Resolve the issuer URI, by default the workspace's OIDC endpoint.
+
+        Returns:
+            The issuer URI.
+
+        Raises:
+            RuntimeError: If neither an issuer nor ``DATABRICKS_HOST`` is configured.
+        """
         if issuer := await self._get_config_value("issuer_uri"):
             return issuer
         if not (host := env_host("DATABRICKS_HOST")):

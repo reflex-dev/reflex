@@ -138,6 +138,18 @@ class ValidationError(ValueError):
 async def _fetch_oidc_metadata(
     issuer: str, client: AsyncHTTPClientProtocol = DEFAULT_HTTP_CLIENT
 ) -> dict:
+    """Fetch the issuer's OIDC metadata, cached per issuer.
+
+    Args:
+        issuer: The issuer URI.
+        client: The HTTP client to fetch with.
+
+    Returns:
+        The metadata document.
+
+    Raises:
+        RuntimeError: If the issuer does not answer with success.
+    """
     key = f"metadata:{issuer}"
     if key in _OIDC_CACHE:
         return _OIDC_CACHE[key]
@@ -157,6 +169,19 @@ async def _fetch_jwks(
     *,
     refresh: bool = False,
 ) -> dict:
+    """Fetch the issuer's signing keys, cached per URI.
+
+    Args:
+        jwks_uri: The URI of the key set.
+        client: The HTTP client to fetch with.
+        refresh: Whether to fetch even when the key set is cached.
+
+    Returns:
+        The key set.
+
+    Raises:
+        RuntimeError: If the issuer does not answer with success.
+    """
     key = f"jwks:{jwks_uri}"
     if key in _OIDC_CACHE and not refresh:
         return _OIDC_CACHE[key]
@@ -199,6 +224,14 @@ async def _refetch_jwks(
 
 
 def _mldsa65_public_key(raw: bytes) -> Any:
+    """Load an ML-DSA-65 public key.
+
+    Args:
+        raw: The raw public key bytes.
+
+    Returns:
+        The public key.
+    """
     from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PublicKey
 
     return MLDSA65PublicKey.from_public_bytes(raw)
@@ -245,6 +278,17 @@ async def requested_id_token_alg(
 
 
 def _b64url_decode(segment: str) -> bytes:
+    """Decode one unpadded base64url segment of a token.
+
+    Args:
+        segment: The encoded segment.
+
+    Returns:
+        The decoded bytes.
+
+    Raises:
+        ValidationError: If the segment is not base64url.
+    """
     try:
         return base64.urlsafe_b64decode(segment + "=" * (-len(segment) % 4))
     except (binascii.Error, ValueError) as error:
@@ -253,6 +297,17 @@ def _b64url_decode(segment: str) -> bytes:
 
 
 def _token_header(token_json: str) -> dict[str, Any]:
+    """Read the header of a compact JWS without verifying it.
+
+    Args:
+        token_json: The token.
+
+    Returns:
+        The header.
+
+    Raises:
+        ValidationError: If the header is not a JSON object.
+    """
     segment = token_json.split(".", 1)[0]
     try:
         header = json.loads(_b64url_decode(segment))
@@ -266,6 +321,15 @@ def _token_header(token_json: str) -> dict[str, Any]:
 
 
 def _mldsa_key(jwks: dict, kid: Any) -> dict | None:
+    """Find the ML-DSA-65 key with the given key ID in a key set.
+
+    Args:
+        jwks: The key set.
+        kid: The key ID to look for.
+
+    Returns:
+        The key, or None if the set has no such key.
+    """
     for key in jwks.get("keys") or []:
         if (
             isinstance(key, dict)
@@ -278,6 +342,19 @@ def _mldsa_key(jwks: dict, kid: Any) -> dict | None:
 
 
 def _verify_mldsa(token_json: str, key: dict) -> jwt.Token:
+    """Verify a token's ML-DSA-65 signature and decode its claims.
+
+    Args:
+        token_json: The token, as a compact JWS.
+        key: The ML-DSA-65 public key, as a JWK.
+
+    Returns:
+        The verified token.
+
+    Raises:
+        ValidationError: If the token is malformed or its signature does
+            not verify.
+    """
     from cryptography.exceptions import InvalidSignature
 
     parts = token_json.split(".")

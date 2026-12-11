@@ -53,7 +53,16 @@ if TYPE_CHECKING:
 
         __name__: str
 
-        def __call__(self, **context: Unpack[PageBuilderContext]) -> Component: ...
+        def __call__(self, **context: Unpack[PageBuilderContext]) -> Component:
+            """Build the page.
+
+            Args:
+                **context: The build context.
+
+            Returns:
+                The page component.
+            """
+            ...
 
 
 __all__ = ["AuthPlugin"]
@@ -470,6 +479,11 @@ class AuthPlugin(Plugin):
         """
 
         def page() -> Component:
+            """Resolve the builder and build the page.
+
+            Returns:
+                The page component.
+            """
             fn = (
                 default
                 if spec is None

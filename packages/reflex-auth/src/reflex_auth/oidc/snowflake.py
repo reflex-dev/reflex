@@ -85,12 +85,30 @@ class SnowflakeAuthState(OIDCAuthState, rx.State):
 
     @classmethod
     def _env_keys(cls, key: str) -> tuple[str, str]:
+        """Name the environment variables that configure ``key``.
+
+        Args:
+            key: The configuration key.
+
+        Returns:
+            The Snowflake variable for the key, twice: this provider has no
+            shared ``OIDC_*`` fallback.
+        """
         # No OIDC_* fallback: those belong to a separate sign-in provider.
         own = f"SNOWFLAKE_OAUTH_{key.upper()}"
         return own, own
 
     @staticmethod
     def _account_host() -> str:
+        """Resolve the Snowflake account's host name.
+
+        Returns:
+            ``SNOWFLAKE_HOST``, or the host built from ``SNOWFLAKE_ACCOUNT``.
+
+        Raises:
+            ValueError: If ``SNOWFLAKE_ACCOUNT`` is not an account identifier.
+            RuntimeError: If neither variable is configured.
+        """
         if host := env_host("SNOWFLAKE_HOST"):
             return host
         if account := env_host("SNOWFLAKE_ACCOUNT"):
@@ -104,21 +122,48 @@ class SnowflakeAuthState(OIDCAuthState, rx.State):
         raise RuntimeError(msg)
 
     async def _issuer_uri(self) -> str:
+        """Resolve the issuer URI, by default the account's OAuth endpoint.
+
+        Returns:
+            The issuer URI, without a trailing slash.
+        """
         if issuer := await self._get_config_value("issuer_uri"):
             return issuer.rstrip("/")
         return f"https://{self._account_host()}/oauth"
 
     async def _issuer_endpoint(self, service: str) -> str:
+        """Build the URL of one of the issuer's OAuth endpoints.
+
+        Args:
+            service: The endpoint's name in the OIDC metadata.
+
+        Returns:
+            The endpoint URL, or an empty string if Snowflake has no such endpoint.
+        """
         if (suffix := _ENDPOINTS.get(service)) is None:
             return ""
         return f"{await self._issuer_uri()}/{suffix}"
 
     async def _validate_tokens(self) -> bool:
+        """Whether the access token is one this server signed and has not expired.
+
+        Returns:
+            True if the token is still valid.
+        """
         # Only a token this server signed, by the expiry Snowflake reported.
         expiry = self._issued_access_token_expiry()
         return expiry is not None and expiry > time.time()
 
     async def _fetch_userinfo(self) -> OIDCUserInfo:
+        """Ask Snowflake who the access token belongs to.
+
+        Returns:
+            The user's claims, built from the current user, role and account.
+
+        Raises:
+            MissingAccessTokenError: If there is no access token.
+            UserinfoFetchError: If the identity query fails or returns no user.
+        """
         if not (access_token := await self._access_token):
             msg = "No access token available to fetch userinfo"
             raise MissingAccessTokenError(msg)

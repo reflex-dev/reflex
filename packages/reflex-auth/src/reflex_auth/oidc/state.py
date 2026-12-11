@@ -496,6 +496,12 @@ class OIDCCookieMeta(BaseStateMeta):
             annotations = attrs["__annotations__"] = namespace_annotations(attrs)
 
             def apply_cookie(name: str, cookie: HTTPCookie):
+                """Give the class its own copy of a token cookie, named for its provider.
+
+                Args:
+                    name: The backend var holding the cookie.
+                    cookie: The cookie to copy.
+                """
                 if name not in inherited_fields:
                     annotations[name] = str
                     attrs[name] = cookie._replace(

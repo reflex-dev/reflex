@@ -1677,6 +1677,14 @@ def install_delta_filter(state_cls: type[BaseState]) -> None:
         return
 
     def get_delta(self: BaseState) -> Delta:
+        """Compute the state's delta with protected values filtered.
+
+        Args:
+            self: The state.
+
+        Returns:
+            The filtered delta.
+        """
         # get_delta always flows through ``_resolve_delta`` (via
         # ``_get_resolved_delta``), so an async check can be deferred into the
         # delta as a guard coroutine that is guaranteed to be awaited.
@@ -1695,6 +1703,19 @@ def install_delta_filter(state_cls: type[BaseState]) -> None:
         defer_to_guard: bool = False,
         **kwargs: Any,
     ) -> dict[str, Any]:
+        """Serialize the state with protected values filtered.
+
+        Args:
+            self: The state.
+            include_computed: Whether to include computed vars.
+            initial: Whether to return the initial values, which are not filtered.
+            defer_to_guard: Whether an async check is deferred into the result
+                as a guard coroutine rather than withheld.
+            **kwargs: Passed on to ``BaseState.dict``.
+
+        Returns:
+            The filtered state dict.
+        """
         # Forward ``defer_to_guard`` into the recursion: ``BaseState.dict`` passes
         # **kwargs down to each substate's ``dict``, but this override pulls the
         # flag out as a named parameter, so it must be handed back explicitly to

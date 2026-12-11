@@ -271,6 +271,14 @@ def var(
     """
 
     def make(getter: Callable[..., Any]) -> Any:
+        """Build the computed var and tag its getter with the auth override.
+
+        Args:
+            getter: The computed var's getter.
+
+        Returns:
+            The computed var.
+        """
         computed = rx.var(getter, **var_kwargs)
         if auth is not _UNSET:
             # Tag the getter: the State metaclass keeps the getter as ComputedVar._fget,
@@ -345,6 +353,14 @@ def event(
     """
 
     def make(target: Any) -> Any:
+        """Register the event handler and tag it with the auth override.
+
+        Args:
+            target: The handler function, or an existing ``EventHandler``.
+
+        Returns:
+            The event handler.
+        """
         # The tag rides on the function: the State metaclass and ``rx.event``
         # keep it as the handler's ``.fn``, which is where enforcement resolves
         # the override.
@@ -394,6 +410,14 @@ def page(
     def decorator(
         render_fn: Callable[..., rx.Component],
     ) -> Callable[..., rx.Component]:
+        """Register ``render_fn`` as a page behind the auth page guard.
+
+        Args:
+            render_fn: The function returning the page component.
+
+        Returns:
+            The decorated page function.
+        """
         kwargs: dict[str, Any] = dict(page_kwargs)
         from reflex_auth.page_guard import prepend_page_guard
 

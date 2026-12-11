@@ -91,10 +91,20 @@ class MockIdentity:
 
 
 def _secret() -> str | None:
+    """Read the mock sign-in secret from the environment.
+
+    Returns:
+        The secret, or None when it is unset or empty.
+    """
     return os.environ.get(MOCK_AUTH_SECRET_ENV) or None
 
 
 def _is_prod_mode() -> bool:
+    """Whether the app is running in prod mode.
+
+    Returns:
+        True in prod mode.
+    """
     from reflex.utils.exec import is_prod_mode
 
     return is_prod_mode()
@@ -147,14 +157,39 @@ def mock_auth_enabled() -> bool:
 
 
 def _b64encode(raw: bytes) -> str:
+    """Encode bytes as unpadded URL-safe base64.
+
+    Args:
+        raw: The bytes to encode.
+
+    Returns:
+        The encoded text.
+    """
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
 
 def _b64decode(text: str) -> bytes:
+    """Decode unpadded URL-safe base64.
+
+    Args:
+        text: The encoded text.
+
+    Returns:
+        The decoded bytes.
+    """
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
 def _signature(secret: str, payload: str) -> str:
+    """Sign a mock identity payload with HMAC-SHA256.
+
+    Args:
+        secret: The mock sign-in secret.
+        payload: The encoded payload to sign.
+
+    Returns:
+        The encoded signature.
+    """
     digest = hmac.new(
         secret.encode(), f"{_VERSION}.{payload}".encode(), hashlib.sha256
     ).digest()
