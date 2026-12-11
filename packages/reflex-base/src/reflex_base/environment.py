@@ -805,7 +805,7 @@ class EnvironmentVariables:
     # one when unset; set it for any other launch, so all workers share keys.
     REFLEX_SECRET_KEY: EnvVar[str | None] = env_var(None)
 
-    # The key that `reflex run` generated because REFLEX_SECRET_KEY is not set.
+    # The key Reflex generated because REFLEX_SECRET_KEY is not set.
     # Workers inherit it; an environment file cannot replace it.
     REFLEX_GENERATED_SECRET_KEY: EnvVar[str | None] = env_var(None, internal=True)
 
