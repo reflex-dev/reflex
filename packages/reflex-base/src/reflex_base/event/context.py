@@ -161,6 +161,12 @@ class StateLocks:
     # Whether a state lock was taken by entering a state (`async with state`).
     entered: bool = False
 
+    # The tasks holding a lock they took entering a state. That lock is the
+    # task's own: another task entering a state waits for it. A lock held for
+    # a whole event, like a regular handler's, is shared by the tasks the
+    # event starts, which the event may be waiting for.
+    entering_tasks: set[asyncio.Task | None] = dataclasses.field(default_factory=set)
+
     # The states entered in this context, by id and entering task: how many
     # times, the exit stack releasing the lock taken entering it (None if held
     # already) and each state put into the locked tree with the instance it

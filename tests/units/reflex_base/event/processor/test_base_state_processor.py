@@ -5397,6 +5397,97 @@ async def test_gathered_inline_handler_in_place_change_is_kept(
     assert sent_counts[-1] == 2, f"the frontend was left with counts {sent_counts}"
 
 
+async def test_task_of_a_regular_handler_enters_the_state_under_its_lock(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list,
+    token: str,
+):
+    """A task a regular handler starts and awaits enters the state under the handler's lock.
+
+    The handler holds the lock for the whole event, so entering the state from
+    its task shares that lock rather than waiting for the handler, which waits
+    for the task. The changes reach the frontend with the handler's delta.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: Deltas emitted to the frontend, in order.
+        token: The client token.
+    """
+
+    class HelperTaskState(State):
+        a: int = 0
+        b: int = 0
+
+        async def _set(self, name: str, value: int):
+            async with self:
+                await asyncio.sleep(0)
+                setattr(self, name, value)
+
+        @event
+        async def run(self):
+            await asyncio.gather(
+                asyncio.create_task(self._set("a", 1)),
+                asyncio.create_task(self._set("b", 2)),
+            )
+
+    async with real_base_state_processor as processor:
+        future = await processor.enqueue(
+            token, Event.from_event_type(HelperTaskState.run())[0]
+        )
+        await asyncio.wait_for(future.wait_all(), timeout=5)
+    assert emitted_deltas[-1] == (
+        token,
+        {
+            HelperTaskState.get_full_name(): {
+                "a" + FIELD_MARKER: 1,
+                "b" + FIELD_MARKER: 2,
+            }
+        },
+    )
+
+
+async def test_tasks_of_a_background_handler_enter_the_state_one_at_a_time(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+):
+    """Tasks of a background handler each take the lock entering the state.
+
+    A lock taken by entering the state belongs to the task that took it, so
+    a sibling entering meanwhile waits for it instead of sharing it.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        token: The client token.
+    """
+
+    class BgSiblingState(State):
+        n: int = 0
+
+        async def _increment(self):
+            async with self:
+                n = self.n
+                await asyncio.sleep(0)
+                self.n = n + 1
+
+        @event(background=True)
+        async def run(self):
+            await asyncio.gather(*(self._increment() for _ in range(3)))
+
+    async with real_base_state_processor as processor:
+        future = await processor.enqueue(
+            token, Event.from_event_type(BgSiblingState.run())[0]
+        )
+        await asyncio.wait_for(future.wait_all(), timeout=5)
+    state = await real_base_state_processor._root_context.state_manager.get_state(  # pyright: ignore[reportOptionalMemberAccess]
+        BaseStateToken(ident=token, cls=BgSiblingState)
+    )
+    assert (await state.get_state(BgSiblingState)).n == 3
+
+
 async def test_detached_inline_task_holds_the_lock_until_it_finishes(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
