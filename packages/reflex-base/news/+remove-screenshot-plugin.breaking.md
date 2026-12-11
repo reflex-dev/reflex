@@ -1,1 +1,0 @@
-Remove the private `reflex_base.plugins._ScreenshotPlugin`, the `REFLEX_ADD_ALL_ROUTES_ENDPOINT` environment variable, `constants.Endpoint.ALL_ROUTES` and the `ALL_ROUTES` key of the compiled `env.json`.
