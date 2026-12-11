@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import inspect
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Coroutine, Iterator, Mapping
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
@@ -46,6 +46,16 @@ _record_delta_values: ContextVar[bool] = ContextVar(
 # to the normal event delta, avoiding an extra evaluation during hydration.
 _replay_client_storage: ContextVar[bool] = ContextVar(
     "_replay_client_storage", default=False
+)
+
+
+# Collects the errors of frontend computed vars that raise while hydration
+# builds its snapshot and follow-up deltas, so that those leave them out instead
+# of failing as a whole; None outside of hydration. A computed var of any state
+# is evaluated there, so one that raises would otherwise break hydration of
+# every page.
+_snapshot_errors: ContextVar[list[Exception] | None] = ContextVar(
+    "_snapshot_errors", default=None
 )
 
 
@@ -152,6 +162,68 @@ async def _resolve_delta(delta: Delta) -> Delta:
         else:
             delta[state_name][var_name] = resolved
     return delta
+
+
+def _computed_value(state: StateNode, name: str) -> Any:
+    """Get a frontend computed var's value for ``BaseState.dict``.
+
+    While hydration collects errors, a computed var that raises is recorded and
+    left out instead of failing the whole snapshot. The collector is looked up
+    per computed var, so a state without any pays nothing for it.
+
+    Args:
+        state: The state the computed var belongs to.
+        name: The name of the computed var.
+
+    Returns:
+        The value, a coroutine resolving to it for an async computed var, or
+        ``_DROP_FROM_DELTA`` when computing it raised during hydration.
+    """
+    errors = _snapshot_errors.get()
+    if errors is None:
+        return state.get_value(name)
+    return _snapshot_value(state, name, errors)
+
+
+def _snapshot_value(state: StateNode, name: str, errors: list[Exception]) -> Any:
+    """Get a computed var's value for a snapshot, recording an error instead of raising it.
+
+    Args:
+        state: The state the computed var belongs to.
+        name: The name of the computed var.
+        errors: The list to append an error raised while computing it to.
+
+    Returns:
+        The value, a coroutine resolving to it for an async computed var, or
+        ``_DROP_FROM_DELTA`` when computing it raised.
+    """
+    try:
+        value = state.get_value(name)
+    except Exception as err:
+        errors.append(err)
+        return _DROP_FROM_DELTA
+    if inspect.iscoroutine(value):
+        return _await_snapshot_value(value, errors)
+    return value
+
+
+async def _await_snapshot_value(
+    value: Coroutine[Any, Any, Any], errors: list[Exception]
+) -> Any:
+    """Await an async computed var's value for a snapshot, recording an error instead of raising it.
+
+    Args:
+        value: The coroutine computing the value.
+        errors: The list to append an error raised while awaiting it to.
+
+    Returns:
+        The value, or ``_DROP_FROM_DELTA`` when awaiting it raised.
+    """
+    try:
+        return await value
+    except Exception as err:
+        errors.append(err)
+        return _DROP_FROM_DELTA
 
 
 def _record_or_drop_delta_value(
@@ -286,10 +358,14 @@ def build_delta(state: StateNode) -> Delta:
                 value = _record_or_drop_delta_value(
                     cvar, state, state.get_value(prop), token, full_name, key, pending
                 )
-                if value is _DROP_FROM_DELTA:
-                    continue
+        elif prop in values:
+            value = values[prop]
+        elif (errors := _snapshot_errors.get()) is None:
+            value = state.get_value(prop)
         else:
-            value = values[prop] if prop in values else state.get_value(prop)
+            value = _snapshot_value(state, prop, errors)
+        if value is _DROP_FROM_DELTA:
+            continue
         subdelta[key] = value
 
     if subdelta:

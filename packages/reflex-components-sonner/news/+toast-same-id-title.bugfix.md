@@ -1,0 +1,1 @@
+A toast shown again with the same `id` now shows the title (or Var message) it is given instead of losing it. With a Var message or a description, `title=None` now gives the same toast and fallback alert as leaving `title` out.
