@@ -176,6 +176,7 @@ def AuthFlowApp():
             rx.text(FlowState.admin_view, id="admin-view"),
             rx.text(FlowState.async_admin_view, id="async-admin-view"),
             rx.text(FlowState.async_log, id="async-log"),
+            rx.text(rx.cond(rx.State.is_hydrated, "true", "false"), id="hydrated"),
             rx.button("bump", id="bump", on_click=FlowState.bump),
             rx.button("reveal", id="reveal", on_click=FlowState.reveal),
             rx.button("admin", id="admin", on_click=FlowState.admin_action),
@@ -354,6 +355,9 @@ def test_blocked_event_replays_after_login(auth_flow_app: AppHarness, page: Page
     page and the stored event re-dispatches without the user clicking again.
     """
     page.goto(base_url(auth_flow_app))
+    # Only an event sent after hydration is stored: before it, the gate cannot
+    # tell a click from the page's own on_load events, which run again anyway.
+    expect(page.locator("#hydrated")).to_have_text("true")
     page.locator("#reveal").click()
 
     page.wait_for_url(re.compile(r"/login"))
