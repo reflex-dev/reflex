@@ -5474,8 +5474,10 @@ async def test_lock_of_a_regular_handler_is_shared_by_its_own_tasks_only(
     """Only the tasks of a regular handler's event share its lock, until the last one exits.
 
     Code outside the event entering one of its states waits for the lock. So
-    does the next event, even when the event is cancelled while a task of its
-    still shares the lock: the task is still writing to the tree.
+    does the next event, which also waits for a handler run the last task
+    sharing the lock left behind. Cancelling the event cancels both, so a task
+    that would never exit cannot hold the lock forever, and the lock is still
+    released only once they are done with the tree.
 
     Args:
         wired_app: The App wired to the processor's state manager.
@@ -5494,9 +5496,18 @@ async def test_lock_of_a_regular_handler_is_shared_by_its_own_tasks_only(
         async def _hold(self):
             async with self:
                 entered.set()
-                await release.wait()
-                order.append("task")
-                self.n += 1
+                try:
+                    await release.wait()
+                finally:
+                    asyncio.ensure_future(OwnTasksState.child())  # noqa: RUF006
+                    await asyncio.sleep(0.01)
+                    order.append("task")
+                    self.n += 1
+
+        @event
+        async def child(self):
+            await asyncio.sleep(0.05)
+            order.append("child")
 
         @event
         async def run(self):
@@ -5529,11 +5540,18 @@ async def test_lock_of_a_regular_handler_is_shared_by_its_own_tasks_only(
         detached.append(asyncio.create_task(outside()))
         for _ in range(10):
             await asyncio.sleep(0)
-        release.set()
-        await asyncio.wait_for(following.wait_all(), timeout=5)
-        await asyncio.wait_for(asyncio.gather(*detached), timeout=5)
-    assert order[0] == "task"
-    assert sorted(order[1:]) == ["next", "outside"]
+        if not cancel:
+            release.set()
+        try:
+            await asyncio.wait_for(following.wait_all(), timeout=5)
+        finally:
+            release.set()
+        await asyncio.wait_for(
+            asyncio.gather(*detached, return_exceptions=True), timeout=5
+        )
+    held = ["task"] if cancel else ["task", "child"]
+    assert order[: len(held)] == held
+    assert sorted(order[len(held) :]) == ["next", "outside"]
 
 
 async def test_task_of_a_background_handler_waits_for_its_final_flush(

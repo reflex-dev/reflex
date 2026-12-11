@@ -833,8 +833,8 @@ class StateNode(EvenMoreBasicBaseState):
             ):
                 # The lock is released only once the state is exited.
                 exited = asyncio.get_running_loop().create_future()
-                sharers.add(exited)
-                stack.callback(sharers.discard, exited)
+                sharers[exited] = asyncio.current_task()
+                stack.callback(sharers.pop, exited)
                 stack.callback(exited.set_result, None)
                 live_root = held[0]
             else:
