@@ -116,6 +116,7 @@ dev = [
   "pytest-playwright",
   "pytest-rerunfailures",
   "pytest-split",
+  "pytest-xdist",
   "pytest",
   "python-dotenv",
   "pyyaml",
