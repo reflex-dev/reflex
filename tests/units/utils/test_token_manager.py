@@ -958,6 +958,8 @@ class RedisOutage:
     limit: float = math.inf
     # How many times the error was raised.
     failures: int = 0
+    # Whether only listen raises, so a subscription is sent but not confirmed.
+    only_listen: bool = False
     # The most recently opened pubsub.
     pubsub: Any = None
 
@@ -965,9 +967,9 @@ class RedisOutage:
 def breakable_pubsub(redis: Redis) -> RedisOutage:
     """Let a test take the pubsub of a mock redis down.
 
-    During an outage config_set and psubscribe raise its error, and listen
-    raises it in place of its next message, as redis-py does when the server
-    cannot be reached.
+    During an outage config_set and psubscribe raise its error, unless only
+    listen is to fail, and listen raises it in place of its next message, as
+    redis-py does when the server cannot be reached.
 
     Args:
         redis: The mock redis client to patch.
@@ -986,7 +988,8 @@ def breakable_pubsub(redis: Redis) -> RedisOutage:
             raise outage.error
 
     async def config_set(name: str, value: str) -> None:  # noqa: RUF029
-        fail()
+        if not outage.only_listen:
+            fail()
 
     @asynccontextmanager
     async def pubsub() -> AsyncGenerator[Any, None]:
@@ -994,7 +997,8 @@ def breakable_pubsub(redis: Redis) -> RedisOutage:
             real_psubscribe, real_listen = pubsub_mock.psubscribe, pubsub_mock.listen
 
             async def psubscribe(*patterns: str) -> None:
-                fail()
+                if not outage.only_listen:
+                    fail()
                 await real_psubscribe(*patterns)
 
             async def listen() -> AsyncGenerator[dict[str, Any], None]:
@@ -1497,6 +1501,48 @@ async def test_socket_record_subscriber_restores_records_on_resubscribe(
         ]
         failing_pipeline.execute.assert_awaited_once_with()
         assert not task.done()
+    finally:
+        await manager.close()
+
+
+@pytest.mark.parametrize(
+    "subscriber",
+    ["_subscribe_lost_and_found_updates", "_subscribe_socket_record_updates"],
+)
+async def test_subscription_lost_before_confirmation_is_not_a_recovery(
+    subscriber: str,
+    subscriber_retry_delay: Callable[[float], None],
+    caplog: pytest.LogCaptureFixture,
+):
+    """A subscription sent but dropped before Redis confirms it does not end the outage.
+
+    Args:
+        subscriber: The name of the subscriber's coroutine function.
+        subscriber_retry_delay: Sets the first retry delay of the subscribers.
+        caplog: The pytest log capture fixture.
+    """
+    caplog.set_level(logging.INFO, logger="reflex.utils.tasks")
+    subscriber_retry_delay(0.01)
+    redis = mock_redis()
+    outage = breakable_pubsub(redis)
+    outage.error = RedisConnectionError("connection reset before the confirmation")
+    outage.limit, outage.only_listen = 4, True
+    manager = RedisTokenManager(redis)
+    expected_logs = outage_logs(subscriber, "connection reset before the confirmation")
+
+    started = time.monotonic()
+    if subscriber == "_subscribe_lost_and_found_updates":
+        manager.ensure_lost_and_found_task(AsyncMock())
+    else:
+        manager._ensure_socket_record_task()
+    try:
+        await wait_until(lambda: subscriber_logs(caplog)[-1:] == expected_logs[1:])
+        elapsed = time.monotonic() - started
+
+        assert subscriber_logs(caplog) == expected_logs
+        assert outage.failures == 4
+        # The delays kept doubling: 0.01, 0.02, 0.04 and 0.08 s.
+        assert elapsed > 0.14
     finally:
         await manager.close()
 
