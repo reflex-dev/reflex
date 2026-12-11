@@ -888,6 +888,66 @@ async def test_restore_socket_records_adopts_newer_records(
     assert manager.token_to_socket["vanished"] == own["vanished"]
 
 
+async def test_restore_socket_records_deletes_records_of_disconnected_sockets():
+    """A record stored again for a socket that disconnected meanwhile is deleted unless replaced."""
+    redis = mock_redis()
+    manager = RedisTokenManager(redis)
+    key = manager._get_redis_key
+    own = {
+        token: SocketRecord(instance_id=manager.instance_id, sid=f"sid-{token}")
+        for token in ("gone", "claimed", "kept", "leaving")
+    }
+    for token, record in own.items():
+        manager.token_to_socket[token] = record
+        manager.sid_to_token[record.sid] = token
+    # Only "leaving" still has its record; the others expired while the
+    # subscriber was not listening.
+    await redis.set(key("leaving"), pickle.dumps(own["leaving"]))
+    newer = SocketRecord(instance_id="other-instance", sid="sid-newer")
+    real_pipeline = redis.pipeline
+
+    def pipeline(transaction: bool = True) -> Any:
+        """Disconnect two sockets while the restore is in flight.
+
+        Args:
+            transaction: Passed on to the mock pipeline.
+
+        Returns:
+            The mock pipeline.
+        """
+        restore: Any = real_pipeline(transaction=transaction)
+        execute = restore.execute
+
+        async def execute_while_disconnecting() -> list[Any]:
+            # The sockets disconnect after the restore read their records and
+            # before it stores them again.
+            await manager.disconnect_token("gone", "sid-gone")
+            await manager.disconnect_token("claimed", "sid-claimed")
+            # This one is disconnecting: its local record is gone, and its
+            # delete has not reached redis yet.
+            manager.token_to_socket.pop("leaving")
+            manager.sid_to_token.pop("sid-leaving")
+            results = await execute()
+            # Another instance claims one of the tokens before the restore
+            # looks at the results.
+            await redis.set(key("claimed"), pickle.dumps(newer))
+            return results
+
+        restore.execute = execute_while_disconnecting
+        return restore
+
+    redis.pipeline = pipeline  # pyright: ignore[reportAttributeAccessIssue]
+    await manager._restore_socket_records()
+
+    assert await redis.get(key("gone")) is None
+    assert await redis.get(key("claimed")) == pickle.dumps(newer)
+    assert await redis.get(key("kept")) == pickle.dumps(own["kept"])
+    # The restore did not store that record, so its own disconnect deletes it.
+    assert await redis.get(key("leaving")) == pickle.dumps(own["leaving"])
+    assert manager.token_to_socket == {"kept": own["kept"]}
+    assert manager.sid_to_token == {"sid-kept": "kept"}
+
+
 @dataclasses.dataclass
 class RedisOutage:
     """Switch that makes the subscribers of a mock redis fail."""

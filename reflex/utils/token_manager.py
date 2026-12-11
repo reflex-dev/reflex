@@ -13,7 +13,10 @@ from collections.abc import AsyncIterator, Callable, Coroutine
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, cast
 
-from reflex.istate.manager.redis import enable_keyspace_notifications
+from reflex.istate.manager.redis import (
+    _RELEASE_LOCK_SCRIPT,
+    enable_keyspace_notifications,
+)
 from reflex.state import StateUpdate
 from reflex.utils import prerequisites
 from reflex.utils.tasks import ensure_task
@@ -302,26 +305,40 @@ class RedisTokenManager(LocalTokenManager):
         A record that expires while the subscriber is not listening is not
         announced again, so the records are written back once it listens. A
         newer record stored meanwhile is kept and adopted, as when a deleted
-        record cannot be restored. A Redis error in the write-back ends the
-        subscription, so the next one restores the records again. A failed
-        read of a newer record is only logged, by _get_token_owner.
+        record cannot be restored. A record stored again for a socket that
+        disconnected meanwhile is deleted again. A Redis error in the
+        write-back or the delete ends the subscription, so the next one
+        restores the records again. A failed read of a newer record is only
+        logged, by _get_token_owner.
         """
         pipeline = self.redis.pipeline(transaction=False)
-        records: dict[str, bytes] = {}
+        records: dict[str, tuple[SocketRecord, bytes]] = {}
         for token, socket_record in self.token_to_socket.items():
             if socket_record.instance_id == self.instance_id:
                 key = self._get_redis_key(token)
-                records[token] = record_pkl = pickle.dumps(socket_record)
+                record_pkl = pickle.dumps(socket_record)
+                records[token] = (socket_record, record_pkl)
                 pipeline.set(key, record_pkl, ex=self.token_expiration, nx=True)
                 pipeline.get(key)
         results = await pipeline.execute()
-        for (token, record_pkl), stored_pkl in zip(
-            records.items(), results[1::2], strict=True
+        # redis-py types EVAL arguments as str; the record is bytes here.
+        delete_if_unchanged = cast(
+            "Callable[..., Coroutine[None, None, bytes | None]]", self.redis.eval
+        )
+        for (token, (socket_record, record_pkl)), stored, stored_pkl in zip(
+            records.items(), results[0::2], results[1::2], strict=True
         ):
             if stored_pkl != record_pkl:
                 # Adopt the newer record without waiting for its set
                 # notification, which may have been sent while not listening.
                 await self._get_token_owner(token, refresh=True)
+            elif stored and self.token_to_socket.get(token) != socket_record:
+                # Its socket disconnected after the records were read, and the
+                # disconnect may have deleted the key before it was stored
+                # again. Delete it unless it has been replaced since.
+                await delete_if_unchanged(
+                    _RELEASE_LOCK_SCRIPT, 1, self._get_redis_key(token), record_pkl
+                )
 
     async def _subscribe_socket_record_updates(
         self, recovered: Callable[[], None]
