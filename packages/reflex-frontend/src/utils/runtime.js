@@ -719,9 +719,9 @@ export const pyCapitalize = (s) => {
 };
 
 /***
- * Python-semantics str.title(): a character is upper-cased after a character
- * that is not cased and lower-cased after one that is, so a word starts after
- * a hyphen, an apostrophe, a digit or any whitespace.
+ * Python-semantics str.title(): a character takes its titlecase form after a
+ * character that is not cased and is lower-cased after one that is, so a word
+ * starts after a hyphen, an apostrophe, a digit or any whitespace.
  * A capital sigma lower-cases to the final form by the rule Python's lower()
  * uses, which looks past case-ignorable characters on both sides.
  * @param {string} s The string.
@@ -734,7 +734,7 @@ export const pyTitle = (s) => {
     .map((char, i) => {
       let mapped;
       if (!previousIsCased) {
-        mapped = char.toUpperCase();
+        mapped = toTitlecase(char);
       } else if (char === "\u03a3") {
         const final = casedBeside(chars, i, -1) && !casedBeside(chars, i, 1);
         mapped = final ? "\u03c2" : "\u03c3";
