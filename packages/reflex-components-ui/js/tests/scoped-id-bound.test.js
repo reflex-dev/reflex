@@ -158,6 +158,39 @@ test("a late echo answers its report, and leaves the newer ones", () => {
   expect(shown()).toBe("40");
 });
 
+test("a late echo retires its report: the same value later is a reset", () => {
+  render(30);
+  press();
+  act(() => vi.advanceTimersByTime(KEPT_FOR));
+  expect(shown()).toBe("30");
+  // The late echo of the report given up on.
+  render(31);
+  expect(shown()).toBe("31");
+  press();
+  render(32);
+  press();
+  expect(shown()).toBe("33");
+  // Another handler sets the state back to 31: no report is waiting on it.
+  render(31);
+  expect(shown()).toBe("31");
+  press();
+  expect(reported.at(-1)).toEqual([32, { source: "mouse" }]);
+});
+
+test("an echo of a newer report retires the reports given up on", () => {
+  render(30);
+  press();
+  act(() => vi.advanceTimersByTime(KEPT_FOR));
+  press();
+  press();
+  // The state answers the newer reports; the one given up on is past.
+  render(32);
+  press();
+  expect(shown()).toBe("33");
+  render(31);
+  expect(shown()).toBe("31");
+});
+
 test("a part bound to no state is shown as it is given", () => {
   act(() =>
     root.render(

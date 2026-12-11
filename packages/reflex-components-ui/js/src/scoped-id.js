@@ -118,8 +118,8 @@ function same(one, other) {
  * @typedef {object} Field
  * @property {unknown[]} reported The values reported that the state has not
  *   sent back yet, oldest first.
- * @property {unknown[]} dropped Those given up on, whose echo is still an
- *   answer.
+ * @property {unknown[]} dropped Those given up on, oldest first, whose echo is
+ *   still an answer until the state answers one of them or a newer report.
  * @property {unknown} given The value of the state the last render was given.
  * @property {number} heard When the last report or state value came.
  * @property {ReturnType<typeof setTimeout> | undefined} timer When to give up.
@@ -140,13 +140,18 @@ function keep(field, props, valueProp, changeProp, rerender) {
   if (!same(field.given, value)) {
     field.given = value;
     field.heard = Date.now();
-    // The state answers the reports up to the one it sends back. A value
-    // none of them asked for, nor any given up on, comes from elsewhere,
-    // and is the one shown.
+    // The state answers reports in order, up to the one it sends back: an
+    // answer retires the reports given up on before it too, so their values
+    // come back later as values from elsewhere. A value none of them asked
+    // for comes from elsewhere, and is the one shown.
     const answered = field.reported.findIndex((one) => same(one, value));
+    const late = field.dropped.findIndex((one) => same(one, value));
     if (answered !== -1) {
       field.reported = field.reported.slice(answered + 1);
-    } else if (!field.dropped.some((one) => same(one, value))) {
+      field.dropped = [];
+    } else if (late !== -1) {
+      field.dropped = field.dropped.slice(late + 1);
+    } else {
       field.reported = [];
       field.dropped = [];
     }
