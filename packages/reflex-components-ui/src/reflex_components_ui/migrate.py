@@ -329,14 +329,24 @@ def _declares(names: tuple[str, ...], prop: str) -> bool:
 
 
 @contextlib.contextmanager
-def _quiet() -> Iterator[None]:
-    """Keep what a probe prints, such as the warnings of a component, out of the report.
+def _probing() -> Iterator[None]:
+    """Build a component apart from the app, and keep what it prints out of the report.
+
+    The component is built under a default config rather than the app's: loading
+    that would run its ``rxconfig.py``, which the migration only parses, and its
+    theme would change what the probe answers. What the component prints, such
+    as its warnings, is dropped.
 
     Yields:
-        Nothing: the output inside the block is dropped.
+        Nothing: the block runs under the default config, its output dropped.
     """
+    from reflex_base.config import Config
+    from reflex_base.registry import RegistrationContext
+
+    context = RegistrationContext.ensure_context().fork()
+    context._set_config(Config(app_name="app"))
     sink = io.StringIO()
-    with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+    with context, contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
         yield
 
 
@@ -355,7 +365,7 @@ def _builds(names: tuple[str, ...], args: Any) -> bool:
         Whether it builds.
     """
     try:
-        with _quiet():
+        with _probing():
             _resolve("reflex_components_ui", names)(*_thaw(args))
     except Exception:
         return False
@@ -384,7 +394,7 @@ def _probe(
     from reflex_components_ui.style.lower import StyleError
 
     try:
-        with _quiet():
+        with _probing():
             component = _resolve("reflex_components_ui", names)(
                 *_thaw(args), **_thaw(kwargs)
             )
@@ -428,7 +438,7 @@ def _bare_lengths(names: tuple[str, ...], args: Any, kwargs: Any) -> tuple[str, 
         return value.__class__ is str and BARE_NUMBER.fullmatch(value) is not None
 
     try:
-        with _quiet():
+        with _probing():
             create = _resolve("reflex_components_ui", names)
             style = create(*_thaw(args), **_thaw(kwargs))._element_styles().style.style
             base = create(*_thaw(args))._element_styles().style.style
