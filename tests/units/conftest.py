@@ -4,7 +4,9 @@ import collections
 import dataclasses
 import enum
 import io
+import os
 import platform
+import re
 import sys
 import traceback
 import uuid
@@ -26,6 +28,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from reflex_base import otel
 from reflex_base.components.component import Component, ComponentStyle
 from reflex_base.components.memo import MEMOS
+from reflex_base.constants import REFLEX_VAR_CLOSING_TAG, REFLEX_VAR_OPENING_TAG
 from reflex_base.event import Event, EventSpec
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor import BaseStateEventProcessor, EventProcessor
@@ -45,6 +48,48 @@ from reflex.utils import prerequisites
 from tests.units.mock_redis import mock_redis
 
 from .states.upload import SubUploadState, UploadState
+
+_VAR_TAG = re.compile(
+    rf"{re.escape(REFLEX_VAR_OPENING_TAG)}-?\d+{re.escape(REFLEX_VAR_CLOSING_TAG)}"
+)
+
+
+def pytest_make_parametrize_id(config: pytest.Config, val: object, argname: str):
+    """Drop the per-process Var hash from the id of a string embedding a Var.
+
+    An f-string records each Var it embeds by ``hash()``, which differs between
+    processes, and pytest-xdist refuses to run when workers collect different ids.
+
+    Args:
+        config: The pytest config.
+        val: The parameter value.
+        argname: The parameter name.
+
+    Returns:
+        The id with each Var tag removed, or None for pytest's default id.
+    """
+    if isinstance(val, str) and REFLEX_VAR_OPENING_TAG in val:
+        return _VAR_TAG.sub("", val)
+    return None
+
+
+@pytest.fixture(autouse=True)
+def _restore_environ() -> Generator[None, None, None]:
+    """Restore os.environ after each test.
+
+    Code under test exports settings for subprocesses (``set_log_level`` sets
+    REFLEX_LOGLEVEL, AppHarness disables telemetry), which ``monkeypatch.delenv``
+    of an unset variable does not undo. A leftover value then changes the config
+    of every later test in the same process.
+
+    Yields:
+        None.
+    """
+    saved = dict(os.environ)
+    yield
+    if os.environ != saved:
+        os.environ.clear()
+        os.environ.update(saved)
 
 
 @pytest.fixture(autouse=True)
