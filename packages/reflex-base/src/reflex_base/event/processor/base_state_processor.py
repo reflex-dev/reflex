@@ -909,12 +909,12 @@ async def process_event(
     # costs no message of its own: sent separately, it cut throughput by a
     # third under load. The request does not wait for the events it chains.
     ctx = EventContext.get()
-    # The inline runs the handler started still change the locked tree: the
-    # request completes once they are done, as the lock release would wait.
-    # Yield once first, so a run scheduled right before returning registers.
+    # The inline runs the handler started and the tasks sharing its lock still
+    # change the locked tree: the request completes once they are done, as the
+    # lock release would wait. Yield once first, so one scheduled right before
+    # returning registers.
     await asyncio.sleep(0)
-    if ctx.inline_tasks:
-        await ctx._finish_inline_tasks()
+    await ctx._finish_inline_tasks()
     await ctx.emit_result(
         _done_record(request_id, events if is_result else None),
         delta=await _resolve_delta(ctx, flush_root),

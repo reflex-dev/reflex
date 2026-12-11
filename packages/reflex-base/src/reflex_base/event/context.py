@@ -413,10 +413,8 @@ class EventContext(BaseContext):
                 finally:
                     _locking_task.set(task)
                     try:
-                        if (
-                            self.inline_tasks or locks.sharers
-                        ) and token.ident == self.token:
-                            await self._finish_inline_tasks(locks.sharers)
+                        if token.ident == self.token:
+                            await self._finish_inline_tasks()
                     finally:
                         if shared:
                             locks.sharers = None
@@ -500,19 +498,14 @@ class EventContext(BaseContext):
         """Record that the request's completion record went out with the final delta."""
         object.__setattr__(self, "result_sent", True)
 
-    async def _finish_inline_tasks(
-        self, sharers: Mapping[asyncio.Future[None], asyncio.Task | None] | None = None
-    ) -> None:
-        """Wait for the inline handler runs started under the lock.
+    async def _finish_inline_tasks(self) -> None:
+        """Wait for the inline handler runs started under the lock and the blocks sharing it.
 
         A handler run that another task started inline (``asyncio.ensure_future``
         on a handler) still holds references to the locked tree, so the lock
-        stays held until it finishes. When the releasing task is being
-        cancelled, those runs are cancelled too.
-
-        Args:
-            sharers: The blocks sharing the lock and their tasks, to wait for
-                and cancel alike. A block may start a run and the reverse.
+        stays held until it finishes, like until a block sharing the lock
+        exits. When the releasing task is being cancelled, those runs and the
+        tasks of those blocks are cancelled too.
 
         Raises:
             CancelledError: If the waiting task was cancelled meanwhile, once
@@ -524,20 +517,25 @@ class EventContext(BaseContext):
         # runs it waits for are cancelled up front.
         cancelling = current is not None and current.cancelling()
         cancelled = None
-        # Drain until nothing is left: a run may start another while
-        # the earlier ones are awaited.
+        # The tasks the latest cancellation was passed on to: one entering the
+        # state again to clean up is cancelled again only by another.
+        notified: set[asyncio.Task | None] = set()
+        # Drain until nothing is left: a run or a block may start another
+        # of either while the earlier ones are awaited.
         while pending := {
             **{t: t for t in self.inline_tasks if t is not current and not t.done()},
-            **(sharers or {}),
+            **(self.state_locks.sharers or {}),
         }:
             if cancelling or cancelled:
-                # Each task once: a second request would interrupt its cleanup.
-                for task in {*pending.values()} - {None}:
-                    task.cancel()
+                for task in {*pending.values()} - notified:
+                    notified.add(task)
+                    if task is not None:
+                        task.cancel()
             try:
                 await asyncio.wait(pending)
             except asyncio.CancelledError as err:
                 cancelled = err
+                notified.clear()
                 continue
             for done in pending:
                 if not done.cancelled() and (error := done.exception()) is not None:

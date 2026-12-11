@@ -5494,11 +5494,13 @@ async def test_lock_of_a_regular_handler_is_shared_by_its_own_tasks_only(
         n: int = 0
 
         async def _hold(self):
-            async with self:
-                entered.set()
-                try:
+            try:
+                async with self:
+                    entered.set()
                     await release.wait()
-                finally:
+            finally:
+                # Entering again is part of the cleanup: it is not cancelled too.
+                async with self:
                     asyncio.ensure_future(OwnTasksState.child())  # noqa: RUF006
                     await asyncio.sleep(0.01)
                     order.append("task")
@@ -6266,25 +6268,35 @@ async def test_request_completes_after_an_inline_run_it_scheduled_and_did_not_st
     ]
 
 
+@pytest.mark.parametrize("sharing", [False, True])
 async def test_request_completes_after_the_inline_runs_it_started(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
     wire_log: list[tuple[str, Any]],
     token: str,
+    sharing: bool,
 ):
     """A request whose handler started an inline run completes once that run is done.
+
+    So does one whose handler started a task that shares its lock.
 
     Args:
         wired_app: The App wired to the processor's state manager.
         real_base_state_processor: The unmocked BaseStateEventProcessor.
         wire_log: The ordered log of what reaches the frontend.
         token: The client token.
+        sharing: Whether the handler starts a task sharing its lock instead.
     """
     release = asyncio.Event()
 
     class InlineDoneState(State):
         n: int = 0
         m: int = 0
+
+        async def _share(self):
+            async with self:
+                await release.wait()
+                self.m = 1
 
         @event
         async def child(self):
@@ -6293,7 +6305,9 @@ async def test_request_completes_after_the_inline_runs_it_started(
 
         @event
         async def parent(self):
-            asyncio.ensure_future(InlineDoneState.child())  # noqa: RUF006
+            asyncio.ensure_future(  # noqa: RUF006
+                self._share() if sharing else InlineDoneState.child()
+            )
             # Let the child start under the lock before returning.
             await asyncio.sleep(0)
             self.n = 1
