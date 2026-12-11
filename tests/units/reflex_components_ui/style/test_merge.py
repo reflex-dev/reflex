@@ -865,6 +865,52 @@ def test_over_lays_the_styles_of_a_child_on_the_state_bound_ones_of_its_parent()
     assert over(parent, both) == Merged(Lowered({"fontWeight": "400", "top": "0"}))
 
 
+def test_over_joins_state_bound_props_of_parent_and_child_that_set_one_property():
+    """The child's value wins by property: one group picks it, as class order cannot."""
+    parent = merge(
+        "rx.ui.heading",
+        {
+            "base": {"font_weight": "700"},
+            "variants": {
+                "size": {
+                    "1": {"font_weight": "300", "top": "1px"},
+                    "2": {"font_weight": "500"},
+                }
+            },
+        },
+        {"size": SIZE},
+    )
+    child = merge(
+        "rx.ui.text",
+        {
+            "variants": {
+                "weight": {"bold": {"font_weight": "800"}},
+                "tone": {"loud": {"color": "red"}},
+            }
+        },
+        {"weight": VARIANT, "tone": LOADING},
+    )
+    assert over(parent, child) == Merged(
+        Lowered({"fontWeight": "700"}),
+        (
+            Alternatives(
+                ("size", "weight"),
+                (SIZE, VARIANT),
+                {
+                    ("1", "bold"): Lowered({"fontWeight": "800", "top": "1px"}),
+                    ("1", None): Lowered({"fontWeight": "300", "top": "1px"}),
+                    ("2", "bold"): Lowered({"fontWeight": "800"}),
+                    ("2", None): Lowered({"fontWeight": "500"}),
+                    (None, "bold"): Lowered({"fontWeight": "800"}),
+                    (None, None): Lowered({}),
+                },
+                (None, None),
+            ),
+            Alternatives(("tone",), (LOADING,), {("loud",): Lowered({"color": "red"})}),
+        ),
+    )
+
+
 def test_unchecked_passes_a_style_a_type_checker_cannot_read():
     """A style with a custom property is the same style, lowered like any other."""
     style = {"--line-height": "1.5", "margin_top": "0"}

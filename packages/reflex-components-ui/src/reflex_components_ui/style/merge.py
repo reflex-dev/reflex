@@ -18,6 +18,7 @@ from reflex_base.vars.base import LiteralVar, Var
 from reflex_base.vars.object import ObjectVar
 
 from reflex_components_ui.style.lower import (
+    EMPTY,
     PROP_BREAKPOINTS,
     Layer,
     Lowered,
@@ -816,10 +817,95 @@ def over(under: Merged, top: Merged) -> Merged:
             for alternatives in laid
             if any(change.style for change in alternatives.values.values())
         ])
+    # The groups of each element set properties of their own: only the two
+    # together can share one.
+    groups = (*dynamic, *top.dynamic)
     return Merged(
         finish(props, inline),
-        (*dynamic, *top.dynamic),
+        _joined(groups) if dynamic and top.dynamic else groups,
         {**under.parts, **top.parts} if under.parts else top.parts,
+    )
+
+
+def _joined(groups: tuple[Alternatives, ...]) -> tuple[Alternatives, ...]:
+    """Join the groups of state-bound props that set the same property.
+
+    The groups of one element set properties of their own. Those of two
+    elements laid one over the other may not, and the class names of an element
+    cannot say which of two values of a property wins: the stylesheet's order
+    does. Such groups become one, whose every combination holds the winner.
+
+    Args:
+        groups: The groups, each over those before it.
+
+    Returns:
+        The groups, those that share a property joined at the place of the
+        first of them.
+    """
+    # The first group each group is joined to, through those between.
+    first = list(range(len(groups)))
+
+    def find(index: int) -> int:
+        """Find the first group of the groups a group is joined to.
+
+        Args:
+            index: The position of the group.
+
+        Returns:
+            The position of the first group joined to it.
+        """
+        while first[index] != index:
+            index = first[index]
+        return index
+
+    setter: dict[str, int] = {}
+    for index, group in enumerate(groups):
+        for change in group.values.values():
+            for prop in change.style:
+                one, other = find(setter.setdefault(prop, index)), find(index)
+                if one != other:
+                    first[max(one, other)] = min(one, other)
+    joined: dict[int, list[Alternatives]] = {}
+    for index, group in enumerate(groups):
+        joined.setdefault(find(index), []).append(group)
+    return tuple([
+        members[0] if len(members) == 1 else _combined(members)
+        for members in joined.values()
+    ])
+
+
+def _combined(groups: list[Alternatives]) -> Alternatives:
+    """Make one group of groups of state-bound props, each over those before it.
+
+    Args:
+        groups: The groups.
+
+    Returns:
+        The group of all their props, with every combination of their values.
+        A value a single prop's table does not list changes nothing, so it is
+        looked up as None, which stands for every such value.
+    """
+    choices = []
+    others: list[str | None] = []
+    for group in groups:
+        other = group.others or (None,)
+        others.extend(other)
+        choices.append([
+            *group.values.items(),
+            *([] if other in group.values else [(other, EMPTY)]),
+        ])
+    values = {}
+    for picks in product(*choices):
+        style: dict[str, LoweredValue] = {}
+        for _, change in picks:
+            style.update(change.style)
+        combo = tuple([value for values_of, _ in picks for value in values_of])
+        values[combo] = finish(style, unset=True)
+    return Alternatives(
+        tuple([prop for group in groups for prop in group.props]),
+        tuple([var for group in groups for var in group.vars]),
+        values,
+        tuple(others),
     )
 
 
