@@ -89,6 +89,9 @@ def leading_columns(cls: type[Workflow]) -> frozenset[str]:
     An index answers for its first column only: one on ``(team, seat)`` finds
     a team without reading the table, and not a seat.
 
+    Read once per class, so an index added to the table after its first
+    lookup in a process is not seen: declare indexes with the model.
+
     Args:
         cls: The workflow class.
 
@@ -175,13 +178,18 @@ def advise_index(cls: type[Workflow], where: Sequence[Any]) -> None:
     if not columns or lookup in _advised:
         return
     _advised.add(lookup)
+    # Named as the model names them: a column can be mapped under another name,
+    # and one the model does not map keeps its own.
+    keys = {prop.columns[0].name: prop.key for prop in rows.mapper(cls).column_attrs}
+    names = [keys.get(column, column) for column in columns]
     logger.warning(
         "%s.by(...) looks up runs by %s, which no index on %s leads with, so "
-        "every call reads the whole table. Give the column index=True (or "
+        "every call reads the whole table. Give %s index=True (or "
         "unique=True) and migrate.",
         cls.__qualname__,
-        " and ".join(columns),
+        " and ".join(names),
         cls.__tablename__,
+        " or ".join(names),
     )
 
 

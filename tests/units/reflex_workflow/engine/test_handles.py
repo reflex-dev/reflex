@@ -81,6 +81,7 @@ class Onboarding(Base, Workflow):
     email: Mapped[str] = mapped_column(String, default=lambda: uuid.uuid4().hex)
     rank: Mapped[int] = mapped_column(default=0)
     score: Mapped[int] = mapped_column(default=0)
+    code: Mapped[str] = mapped_column("referral_code", String, default="")
 
     @step
     async def welcome(self):
@@ -398,6 +399,7 @@ UNINDEXED = [
         ("seat", "email"),
     ),
     (Seat, (Seat.seat == 1,), ("seat",)),
+    (Onboarding, (Onboarding.code == "c",), ("referral_code",)),
     # Whether an indexed column is null narrows little: most rows agree.
     (Onboarding, (Onboarding.seat == 1, Onboarding.next_step.is_not(None)), ("seat",)),
     (Onboarding, (Onboarding.seat == 1, Onboarding.waiting_for.is_(None)), ("seat",)),
@@ -437,11 +439,21 @@ def test_a_fan_outs_children_are_not_a_lookup_to_warn_about():
     assert handles.unindexed(Onboarding, parent.children(Onboarding).where) == ()
 
 
-ADVICE = (
-    "Onboarding.by(...) looks up runs by {}, which no index on "
-    "handles_onboarding leads with, so every call reads the whole table. "
-    "Give the column index=True (or unique=True) and migrate."
-)
+def advice(*columns: str) -> str:
+    """The warning for a lookup by these columns of Onboarding.
+
+    Args:
+        *columns: The columns it names, in the order written.
+
+    Returns:
+        The message, word for word.
+    """
+    return (
+        f"Onboarding.by(...) looks up runs by {' and '.join(columns)}, which no "
+        "index on handles_onboarding leads with, so every call reads the whole "
+        f"table. Give {' or '.join(columns)} index=True (or unique=True) and "
+        "migrate."
+    )
 
 
 def test_an_unindexed_lookup_is_warned_about_once(monkeypatch, caplog):
@@ -458,10 +470,13 @@ def test_an_unindexed_lookup_is_warned_about_once(monkeypatch, caplog):
         handles.advise_index(
             Onboarding, (Onboarding.email == "a@b.c", Onboarding.seat == 1)
         )
+        # Named as the model names it, not as the database does.
+        handles.advise_index(Onboarding, (Onboarding.code == "c",))
     assert [record.getMessage() for record in caplog.records] == [
-        ADVICE.format("seat"),
-        ADVICE.format("email"),
-        ADVICE.format("seat and email"),
+        advice("seat"),
+        advice("email"),
+        advice("seat", "email"),
+        advice("code"),
     ]
 
 
@@ -486,7 +501,7 @@ async def test_every_handle_operation_warns_of_an_unindexed_lookup(
         await OPERATIONS[operation](Onboarding.by(Onboarding.seat == -1))
         await OPERATIONS[operation](Onboarding.by(Onboarding.user_id == "nobody"))
     assert [record.getMessage() for record in caplog.records] == [
-        ADVICE.format("seat"),
+        advice("seat"),
     ]
 
 
