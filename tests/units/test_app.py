@@ -6195,6 +6195,45 @@ async def test_disconnect_only_cancels_current_local_socket(
     assert namespace.on_disconnect("unknown-sid") is None
 
 
+@pytest.mark.parametrize("shared_imported", [True, False])
+async def test_disconnect_reaps_only_once_shared_states_are_imported(
+    event_namespace_with_processor_mock: EventNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    shared_imported: bool,
+):
+    """A disconnect schedules the reap only in an app that imported shared states.
+
+    Importing reflex.istate.shared registers SharedStateBaseInternal below the
+    root state, a state the compiled frontend's schema lacks: every later connect
+    would be told to reload.
+
+    Args:
+        event_namespace_with_processor_mock: Namespace with a mocked processor.
+        monkeypatch: The pytest monkeypatch fixture.
+        shared_imported: Whether the app imported reflex.istate.shared.
+    """
+    reap = Mock(return_value=None)
+    if shared_imported:
+        monkeypatch.setattr("reflex.istate.shared.schedule_disconnect_reap", reap)
+    else:
+        # None in sys.modules makes importing the module raise.
+        monkeypatch.setitem(sys.modules, "reflex.istate.shared", None)
+    namespace = event_namespace_with_processor_mock
+    manager = namespace._token_manager
+    manager.sid_to_token["sid"] = "token"
+    manager.disconnect_token = AsyncMock()
+
+    cleanup = namespace.on_disconnect("sid")
+
+    assert cleanup is not None
+    await cleanup
+    manager.disconnect_token.assert_awaited_once_with("token", "sid")
+    if shared_imported:
+        reap.assert_called_once_with(namespace.app, "token")
+    else:
+        reap.assert_not_called()
+
+
 def _connect_environ() -> dict[str, Any]:
     return {
         "asgi.scope": {

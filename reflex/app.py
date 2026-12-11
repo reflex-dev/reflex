@@ -2945,8 +2945,6 @@ class EventNamespace(AsyncNamespace):
         Returns:
             An asyncio Task for cleaning up the token, or None.
         """
-        from reflex.istate.shared import schedule_disconnect_reap
-
         if otel.enabled:
             otel.record_connection(-1)
         self._client_error_counts.pop(sid, None)
@@ -2965,8 +2963,11 @@ class EventNamespace(AsyncNamespace):
             ):
                 processor._on_disconnect(disconnect_token)
             # Unsubscribe the client from its linked shared states unless it
-            # reconnects within the grace period.
-            schedule_disconnect_reap(self.app, disconnect_token)
+            # reconnects within the grace period. Without the module no state is
+            # shared, and importing it would register a state the compiled
+            # frontend's schema lacks.
+            if (shared := sys.modules.get("reflex.istate.shared")) is not None:
+                shared.schedule_disconnect_reap(self.app, disconnect_token)
             # Use async cleanup through token manager
             task = asyncio.create_task(
                 self._token_manager.disconnect_token(disconnect_token, sid),
