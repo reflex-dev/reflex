@@ -1,8 +1,8 @@
 """Tests for reflex_components_ui.primitive and reflex_components_ui.primitives."""
 
 from collections.abc import Callable
-from string import Template
 from pathlib import Path
+from string import Template
 from typing import Any, Literal
 
 import pytest
