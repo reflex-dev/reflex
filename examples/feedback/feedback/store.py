@@ -6,6 +6,7 @@ import logging
 import shutil
 from collections.abc import Sequence
 from datetime import datetime
+from operator import itemgetter
 from pathlib import Path
 from typing import Any
 
@@ -149,10 +150,16 @@ def list_submissions() -> list[Submission]:
     Returns:
         The submissions.
     """
-    submissions = []
+    # Each submission, with the time it was received to the microsecond.
+    submissions: list[tuple[datetime, Submission]] = []
     for path in submissions_dir().glob(f"*/{METADATA_FILE}"):
         try:
-            submissions.append(_submission(path.parent, json.loads(path.read_text())))
+            metadata = json.loads(path.read_text())
+            submissions.append((
+                datetime.fromisoformat(metadata["received_at"]),
+                _submission(path.parent, metadata),
+            ))
         except (ValueError, KeyError, TypeError):
             logger.warning("Skipping the unreadable submission %s", path.parent.name)
-    return sorted(submissions, key=lambda s: s.received_at, reverse=True)
+    submissions.sort(key=itemgetter(0), reverse=True)
+    return [submission for _, submission in submissions]

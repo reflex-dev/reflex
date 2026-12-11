@@ -91,7 +91,8 @@ def _convert(value: Any, hint: Any, where: str) -> Any:
             time = datetime.fromisoformat(value) if isinstance(value, str) else value
         except ValueError:
             time = None
-        if time is not None and time.tzinfo is not None:
+        # A tzinfo may still give no offset, which leaves the time naive.
+        if time is not None and time.utcoffset() is not None:
             return time
         msg = f"{where} must be an ISO 8601 time with a time zone, not {value!r}."
         raise ValueError(msg)

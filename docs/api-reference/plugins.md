@@ -212,6 +212,7 @@ The handler is a background event handler of a state, taking `metadata: Feedback
 import dataclasses
 import json
 from collections.abc import Sequence
+from datetime import datetime
 
 import httpx
 
@@ -233,7 +234,9 @@ class FeedbackState(rx.State):
             response = await client.post(
                 "https://feedback.example.com/submissions",
                 data={
-                    "metadata": json.dumps(dataclasses.asdict(metadata)),
+                    "metadata": json.dumps(
+                        dataclasses.asdict(metadata), default=datetime.isoformat
+                    ),
                     "user_id": user.id,
                 },
                 # httpx streams each file instead of reading it into memory.

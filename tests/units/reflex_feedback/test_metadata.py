@@ -1,7 +1,7 @@
 """Tests for the feedback metadata: validated as it is built, wherever it is built."""
 
 import copy
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from typing import Any
 
 import pytest
@@ -24,6 +24,25 @@ from tests.units.reflex_feedback.test_plugin import (
 # The feedback handler, as the event processor looks it up.
 RECEIVE = FeedbackTestState.event_handlers["receive"]
 RECEIVED_AT = "2026-12-08T12:30:15+00:00"
+
+
+class _NoOffset(tzinfo):
+    """A time zone that gives no offset, which leaves a time naive."""
+
+    def utcoffset(self, dt: datetime | None) -> None:
+        """Give no offset.
+
+        Args:
+            dt: The time.
+        """
+
+    def __repr__(self) -> str:
+        """Name the time zone.
+
+        Returns:
+            The name.
+        """
+        return "_NoOffset()"
 
 
 def _metadata(**changes: Any) -> dict[str, Any]:
@@ -122,6 +141,11 @@ def test_built_from_browser_json():
             _metadata(started_at=datetime(2026, 12, 8, 12, 29)),
             ValueError,
             "FeedbackMetadata.started_at must be an ISO 8601 time with a time zone, not datetime.datetime(2026, 12, 8, 12, 29).",
+        ),
+        (
+            _metadata(started_at=datetime(2026, 12, 8, 12, 29, tzinfo=_NoOffset())),
+            ValueError,
+            "FeedbackMetadata.started_at must be an ISO 8601 time with a time zone, not datetime.datetime(2026, 12, 8, 12, 29, tzinfo=_NoOffset()).",
         ),
         (
             _metadata(started_at=1765196940000),
