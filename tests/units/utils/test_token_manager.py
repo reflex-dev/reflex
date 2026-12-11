@@ -4,7 +4,8 @@ import asyncio
 import functools
 import pickle
 import time
-from collections.abc import AsyncIterator, Callable, Generator
+import uuid
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from functools import partial
 from typing import Any, cast
@@ -1104,34 +1105,45 @@ async def test_socket_record_subscriber_restores_deleted_live_record():
 
 
 @pytest.fixture
-def redis_url():
-    """Returns the Redis URL from the environment."""
+def redis_url(monkeypatch: pytest.MonkeyPatch) -> str:
+    """Return the Redis URL, with the test's socket records in their own keys.
+
+    The Redis server is shared by the whole run, and by the CI steps that rerun
+    the suite against it, so records another test left behind (they live for
+    `redis_token_expiration`) would otherwise show up in this test's view of
+    every token.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+
+    Returns:
+        The Redis URL.
+    """
     redis_url = config.get_config().redis_url
     if redis_url is None:
         pytest.skip("Redis URL not configured")
+    monkeypatch.setattr(
+        RedisTokenManager,
+        "_token_socket_record_prefix",
+        f"{RedisTokenManager._token_socket_record_prefix}{uuid.uuid4().hex}_",
+    )
     return redis_url
 
 
-def query_string_for(token: str) -> dict[str, Any]:
-    """Generate query string for given token.
-
-    Args:
-        token: The token to generate query string for.
+def session_environ() -> dict[str, Any]:
+    """Generate a handshake environ that a browser session validated.
 
     Returns:
-        The generated query string.
+        The handshake request information.
     """
     codec = SessionTokenManager("namespace", secrets=(b"s" * 32,))
-    return {
-        "QUERY_STRING": f"token={token}",
-        "asgi.scope": {"reflex.session": codec.create()},
-    }
+    return {"asgi.scope": {"reflex.session": codec.create()}}
 
 
 @pytest.fixture
-def event_namespace_factory(
+async def event_namespace_factory(
     attached_mock_event_context: EventContext,
-) -> Generator[Callable[[], EventNamespace], None, None]:
+) -> AsyncGenerator[Callable[[], EventNamespace], None]:
     """Create namespaces with validated browser sessions and an active context.
 
     Args:
@@ -1144,15 +1156,11 @@ def event_namespace_factory(
     created_objs = []
 
     def new_event_namespace() -> EventNamespace:
-        state = Mock()
-        state.router_data = {}
-
-        mock_app = Mock()
+        # These tests cover token management only: without a state, linking a
+        # token to a sid does not load the client's state.
+        mock_app = Mock(_state=None)
         mock_app._session_token_manager = SessionTokenManager(
             "namespace", secrets=(b"s" * 32,)
-        )
-        mock_app.state_manager.modify_state = Mock(
-            return_value=AsyncMock(__aenter__=AsyncMock(return_value=state))
         )
 
         event_namespace = EventNamespace(namespace=namespace, app=mock_app)
@@ -1162,8 +1170,12 @@ def event_namespace_factory(
 
     yield new_event_namespace
 
+    # Awaited on the test's loop rather than run in a fresh one with
+    # asyncio.run: the redis client is bound to this loop, so a fresh loop's
+    # deletes fail and the records outlive the test.
     for obj in created_objs:
-        asyncio.run(obj._token_manager.disconnect_all())
+        await obj._token_manager.disconnect_all()
+        await obj._token_manager.close()
 
 
 @pytest.mark.usefixtures("redis_url")
@@ -1182,8 +1194,12 @@ async def test_redis_token_manager_enumerate_tokens(
     event_namespace1 = event_namespace_factory()
     event_namespace2 = event_namespace_factory()
 
-    await event_namespace1.on_connect(sid="sid1", environ=query_string_for("token1"))
-    await event_namespace2.on_connect(sid="sid2", environ=query_string_for("token2"))
+    await event_namespace1.on_connect(
+        sid="sid1", environ=session_environ(), auth={"token": "token1"}
+    )
+    await event_namespace2.on_connect(
+        sid="sid2", environ=session_environ(), auth={"token": "token2"}
+    )
 
     found_tokens = set()
     async for token in event_namespace1._token_manager.enumerate_tokens():
@@ -1225,8 +1241,12 @@ async def test_redis_token_manager_get_token_owner(
     event_namespace1 = event_namespace_factory()
     event_namespace2 = event_namespace_factory()
 
-    await event_namespace1.on_connect(sid="sid1", environ=query_string_for("token1"))
-    await event_namespace2.on_connect(sid="sid2", environ=query_string_for("token2"))
+    await event_namespace1.on_connect(
+        sid="sid1", environ=session_environ(), auth={"token": "token1"}
+    )
+    await event_namespace2.on_connect(
+        sid="sid2", environ=session_environ(), auth={"token": "token2"}
+    )
 
     assert isinstance((manager1 := event_namespace1._token_manager), RedisTokenManager)
     assert isinstance((manager2 := event_namespace2._token_manager), RedisTokenManager)
@@ -1267,13 +1287,17 @@ async def test_redis_token_manager_restore_does_not_clobber_new_owner(
     assert isinstance(manager1, RedisTokenManager)
     assert isinstance(manager2, RedisTokenManager)
 
-    await event_namespace1.on_connect(sid="sid1", environ=query_string_for("token1"))
+    await event_namespace1.on_connect(
+        sid="sid1", environ=session_environ(), auth={"token": "token1"}
+    )
     # Stop the live subscriber so the deletion notification is handled manually.
     assert manager1._socket_record_task is not None
     manager1._socket_record_task.cancel()
     # The record expires and another instance claims the token.
     await manager1.redis.delete(manager1._get_redis_key("token1"))
-    await event_namespace2.on_connect(sid="sid2", environ=query_string_for("token1"))
+    await event_namespace2.on_connect(
+        sid="sid2", environ=session_environ(), auth={"token": "token1"}
+    )
     # The first instance processes the expiration notification late.
     await manager1._handle_socket_record_del("token1")
 
@@ -1299,8 +1323,12 @@ async def test_redis_token_manager_lost_and_found(
     event_namespace2 = event_namespace_factory()
     emit2_mock: Mock = event_namespace2.emit  # pyright: ignore[reportAssignmentType]
 
-    await event_namespace1.on_connect(sid="sid1", environ=query_string_for("token1"))
-    await event_namespace2.on_connect(sid="sid2", environ=query_string_for("token2"))
+    await event_namespace1.on_connect(
+        sid="sid1", environ=session_environ(), auth={"token": "token1"}
+    )
+    await event_namespace2.on_connect(
+        sid="sid2", environ=session_environ(), auth={"token": "token2"}
+    )
 
     await event_namespace2.emit_update(StateUpdate(), token="token1")
     await _wait_for_call_count_positive(emit1_mock)
@@ -1322,7 +1350,9 @@ async def test_redis_token_manager_lost_and_found(
     emit1_mock.assert_not_called()
     emit2_mock.assert_not_called()
 
-    await event_namespace2.on_connect(sid="sid1", environ=query_string_for("token1"))
+    await event_namespace2.on_connect(
+        sid="sid1", environ=session_environ(), auth={"token": "token1"}
+    )
     await event_namespace2.emit_update(StateUpdate(), token="token1")
     await _wait_for_call_count_positive(emit2_mock)
     emit1_mock.assert_not_called()
@@ -1331,7 +1361,9 @@ async def test_redis_token_manager_lost_and_found(
 
     if task := event_namespace2.on_disconnect(sid="sid1"):
         await task
-    await event_namespace1.on_connect(sid="sid1", environ=query_string_for("token1"))
+    await event_namespace1.on_connect(
+        sid="sid1", environ=session_environ(), auth={"token": "token1"}
+    )
     await event_namespace2.emit_update(StateUpdate(), token="token1")
     await _wait_for_call_count_positive(emit1_mock)
     emit2_mock.assert_not_called()
@@ -1477,7 +1509,9 @@ async def test_redis_token_manager_lost_and_found_subscribes_before_connecting(
     emit1_mock: Mock = event_namespace1.emit  # pyright: ignore[reportAssignmentType]
     event_namespace2 = event_namespace_factory()
 
-    await event_namespace1.on_connect(sid="sid1", environ=query_string_for("token1"))
+    await event_namespace1.on_connect(
+        sid="sid1", environ=session_environ(), auth={"token": "token1"}
+    )
     await event_namespace2.emit_update(StateUpdate(), token="token1")
     await _wait_for_call_count_positive(emit1_mock)
 
@@ -1499,8 +1533,12 @@ async def test_redis_token_manager_lost_and_found_router_data(
     event_namespace2 = event_namespace_factory()
     emit2_mock: Mock = event_namespace2.emit  # pyright: ignore[reportAssignmentType]
 
-    await event_namespace1.on_connect(sid="sid1", environ=query_string_for("token1"))
-    await event_namespace2.on_connect(sid="sid2", environ=query_string_for("token2"))
+    await event_namespace1.on_connect(
+        sid="sid1", environ=session_environ(), auth={"token": "token1"}
+    )
+    await event_namespace2.on_connect(
+        sid="sid2", environ=session_environ(), auth={"token": "token2"}
+    )
 
     router = RouterData.from_router_data(
         {"headers": {"x-test": "value"}},

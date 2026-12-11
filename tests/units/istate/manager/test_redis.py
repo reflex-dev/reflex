@@ -17,6 +17,7 @@ import pytest
 import pytest_asyncio
 from reflex_base.constants import Env
 from reflex_base.environment import environment
+from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.exceptions import EnvironmentVarValueError, LockExpiredError
 from reflex_base.vars.base import computed_var
 
@@ -27,7 +28,6 @@ from reflex.istate.manager.redis import (
     _default_lock_expiration,
     _default_oplock_hold_time_ms,
 )
-from reflex.istate.manager.token import BaseStateToken
 from reflex.state import BaseState
 from reflex.utils import prerequisites
 from tests.units.mock_redis import mock_redis, real_redis
@@ -117,6 +117,37 @@ async def test_get_state_reuses_populated_tree_without_reading():
 
     assert child is state.substates[SubState1.get_name()]
     redis.mget.assert_not_awaited()
+    await manager.close()
+
+
+@pytest.mark.asyncio
+async def test_get_state_keeps_a_state_attached_while_it_was_reading():
+    """A state another task attached during the read is not replaced by the one read.
+
+    A background task can call ``get_state`` without the lock, on a tree it
+    shares with the other tasks of its process. A task that holds the lock can
+    attach the same state, and write to it, before the read returns.
+    """
+    redis = mock_redis()
+    manager = StateManagerRedis(redis=redis)
+    token = BaseStateToken(ident="racing-read", cls=TreeFirst)
+    root = TreeRoot(init_substates=False, _reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
+    stale = TreeFirst(init_substates=False, _reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
+    attached = TreeFirst(init_substates=False, _reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
+
+    def read_while_another_task_attaches(keys: list[str]) -> list[bytes]:
+        attached.parent_state = root
+        root.substates[TreeFirst.get_name()] = attached
+        attached.first_value = 1
+        return [stale._serialize()]
+
+    redis.mget = AsyncMock(side_effect=read_while_another_task_attaches)
+
+    state = await manager.get_state(token, top_level=False, for_state_instance=root)
+
+    assert state is attached
+    assert root.substates == {TreeFirst.get_name(): attached}
+    assert attached.first_value == 1
     await manager.close()
 
 
@@ -2673,3 +2704,54 @@ async def test_dev_unwritten_state_keeps_recomputing_cached_vars(
         assert isinstance(state, UnwrittenCachedState)
         assert (state.count, state.data) == (99, ["a"])
     await reloaded_state_manager.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("target_ident", "unrelated_ident"),
+    [
+        ("room:1", "1"),
+        ("a:b:c", "c"),
+        ("user:abc:session", "session"),
+    ],
+)
+async def test_oplock_contention_breaks_lease_when_ident_contains_colon(
+    target_ident: str,
+    unrelated_ident: str,
+) -> None:
+    """Contention notifications must parse token idents containing ':' without truncation."""
+    manager = StateManagerRedis(redis=mock_redis())
+    manager._oplock_enabled = True
+
+    target_token = BaseStateToken(ident=target_ident, cls=RedisTestState)
+    unrelated_token = BaseStateToken(ident=unrelated_ident, cls=RedisTestState)
+
+    target_lease = asyncio.create_task(asyncio.sleep(60))
+    unrelated_lease = asyncio.create_task(asyncio.sleep(60))
+    try:
+        for token, lease in (
+            (target_token, target_lease),
+            (unrelated_token, unrelated_lease),
+        ):
+            manager._cached_states_locks[token.lock_key] = _CachedStateLock(
+                manager=manager,
+                lock_key=token.lock_key,
+            )
+            manager._local_leases[token.lock_key] = lease
+
+        await manager._handle_lock_contention({
+            "type": "pmessage",
+            "pattern": b"__keyspace@0__:*_lock_waiters",
+            "channel": f"__keyspace@0__:{target_token.lock_key}_lock_waiters".encode(),
+            "data": b"sadd",
+        })
+        await asyncio.sleep(0)
+
+        assert target_lease.cancelled()
+        assert not unrelated_lease.cancelled()
+    finally:
+        for lease in (target_lease, unrelated_lease):
+            if not lease.done():
+                lease.cancel()
+        await asyncio.gather(target_lease, unrelated_lease, return_exceptions=True)
+        await manager.close()
