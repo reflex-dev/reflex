@@ -13,7 +13,10 @@ from collections.abc import AsyncIterator, Callable, Coroutine
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, cast
 
-from reflex.istate.manager.redis import enable_keyspace_notifications
+from reflex.istate.manager.redis import (
+    _RELEASE_LOCK_SCRIPT,
+    enable_keyspace_notifications,
+)
 from reflex.state import StateUpdate
 from reflex.utils import prerequisites
 from reflex.utils.tasks import ensure_task
@@ -240,6 +243,10 @@ class RedisTokenManager(LocalTokenManager):
         self._lost_and_found_subscribed = asyncio.Event()
         # Event loop time until which connects wait for the subscription.
         self._lost_and_found_wait_deadline = 0.0
+        # Whether the subscriber waits to retry after a failed attempt, and the
+        # event a connect sets to have it retry without waiting out its backoff.
+        self._lost_and_found_retrying = False
+        self._lost_and_found_retry = asyncio.Event()
 
     def _get_redis_key(self, token: str) -> str:
         """Get Redis key for token mapping.
@@ -292,8 +299,56 @@ class RedisTokenManager(LocalTokenManager):
         else:
             self.token_to_socket.pop(token, None)
 
-    async def _subscribe_socket_record_updates(self) -> None:
-        """Subscribe to Redis keyspace notifications for socket record updates."""
+    async def _restore_socket_records(self) -> None:
+        """Store this instance's socket records that are missing from Redis.
+
+        A record that expires while the subscriber is not listening is not
+        announced again, so the records are written back once it listens. A
+        newer record stored meanwhile is kept and adopted, as when a deleted
+        record cannot be restored. A record stored again for a socket that
+        disconnected meanwhile is deleted again. A Redis error in the
+        write-back or the delete ends the subscription, so the next one
+        restores the records again. A failed read of a newer record is only
+        logged, by _get_token_owner.
+        """
+        pipeline = self.redis.pipeline(transaction=False)
+        records: dict[str, tuple[SocketRecord, bytes]] = {}
+        for token, socket_record in self.token_to_socket.items():
+            if socket_record.instance_id == self.instance_id:
+                key = self._get_redis_key(token)
+                record_pkl = pickle.dumps(socket_record)
+                records[token] = (socket_record, record_pkl)
+                pipeline.set(key, record_pkl, ex=self.token_expiration, nx=True)
+                pipeline.get(key)
+        results = await pipeline.execute()
+        # redis-py types EVAL arguments as str; the record is bytes here.
+        delete_if_unchanged = cast(
+            "Callable[..., Coroutine[None, None, bytes | None]]", self.redis.eval
+        )
+        for (token, (socket_record, record_pkl)), stored, stored_pkl in zip(
+            records.items(), results[0::2], results[1::2], strict=True
+        ):
+            if stored_pkl != record_pkl:
+                # Adopt the newer record without waiting for its set
+                # notification, which may have been sent while not listening.
+                await self._get_token_owner(token, refresh=True)
+            elif stored and self.token_to_socket.get(token) != socket_record:
+                # Its socket disconnected after the records were read, and the
+                # disconnect may have deleted the key before it was stored
+                # again. Delete it unless it has been replaced since.
+                await delete_if_unchanged(
+                    _RELEASE_LOCK_SCRIPT, 1, self._get_redis_key(token), record_pkl
+                )
+
+    async def _subscribe_socket_record_updates(
+        self, recovered: Callable[[], None]
+    ) -> None:
+        """Subscribe to Redis keyspace notifications for socket record updates.
+
+        Args:
+            recovered: Called each time the records are restored after Redis
+                confirms the subscription.
+        """
         await enable_keyspace_notifications(self.redis)
         redis_db = self.redis.get_connection_kwargs().get("db", 0)
 
@@ -302,7 +357,10 @@ class RedisTokenManager(LocalTokenManager):
                 f"__keyspace@{redis_db}__:{self._get_redis_key('*')}"
             )
             async for message in pubsub.listen():
-                if message["type"] == "pmessage":
+                if message["type"] == "psubscribe":
+                    await self._restore_socket_records()
+                    recovered()
+                elif message["type"] == "pmessage":
                     key = message["channel"].split(b":", 1)[1].decode()
                     token = key.replace(self._token_socket_record_prefix, "")
 
@@ -323,6 +381,7 @@ class RedisTokenManager(LocalTokenManager):
             task_attribute="_socket_record_task",
             coro_function=self._subscribe_socket_record_updates,
             suppress_exceptions=[Exception],
+            exception_limit=None,
         )
 
     async def link_token_to_sid(
@@ -438,22 +497,25 @@ class RedisTokenManager(LocalTokenManager):
     async def _subscribe_lost_and_found_updates(
         self,
         emit_update: Callable[[StateUpdate, str], Coroutine[None, None, None]],
+        recovered: Callable[[], None],
     ) -> None:
         """Subscribe to Redis channel notifications for lost and found deltas.
 
         Args:
             emit_update: The function to emit state updates.
+            recovered: Called each time Redis confirms the subscription.
         """
         # Every attempt, including a retry after a failure, gets connects to
         # wait for its subscription.
+        self._lost_and_found_retrying = False
         self._lost_and_found_wait_deadline = (
             asyncio.get_running_loop().time() + LOST_AND_FOUND_SUBSCRIBE_TIMEOUT
         )
         async with self.redis.pubsub() as pubsub:
-            await pubsub.psubscribe(
-                f"channel:{self._get_lost_and_found_key(self.instance_id)}"
-            )
             try:
+                await pubsub.psubscribe(
+                    f"channel:{self._get_lost_and_found_key(self.instance_id)}"
+                )
                 # Messages are only delivered once redis confirms the subscription.
                 async for message in pubsub.listen():
                     if message["type"] == "pmessage":
@@ -461,8 +523,10 @@ class RedisTokenManager(LocalTokenManager):
                         await emit_update(record.update, record.token)
                     elif message["type"] == "psubscribe":
                         self._lost_and_found_subscribed.set()
+                        recovered()
             finally:
                 self._lost_and_found_subscribed.clear()
+                self._lost_and_found_retrying = True
 
     def ensure_lost_and_found_task(
         self,
@@ -478,6 +542,8 @@ class RedisTokenManager(LocalTokenManager):
             task_attribute="_lost_and_found_task",
             coro_function=self._subscribe_lost_and_found_updates,
             suppress_exceptions=[Exception],
+            exception_limit=None,
+            retry_now=self._lost_and_found_retry,
             emit_update=emit_update,
         )
 
@@ -492,7 +558,9 @@ class RedisTokenManager(LocalTokenManager):
         that sends other instances' deltas here. Connects wait only until
         ``LOST_AND_FOUND_SUBSCRIBE_TIMEOUT`` seconds after the current
         subscription attempt started, so a redis that cannot confirm it does
-        not stall every connect.
+        not stall every connect. A connect while the subscriber waits to retry
+        after a failure has it retry within its first retry delay, as a
+        stopped subscriber is started again, and waits for that attempt.
 
         Args:
             emit_update: The function to emit state updates.
@@ -502,6 +570,12 @@ class RedisTokenManager(LocalTokenManager):
         loop = asyncio.get_running_loop()
         if self._lost_and_found_task is None or self._lost_and_found_task.done():
             self.ensure_lost_and_found_task(emit_update)
+            self._lost_and_found_wait_deadline = (
+                loop.time() + LOST_AND_FOUND_SUBSCRIBE_TIMEOUT
+            )
+        elif self._lost_and_found_retrying:
+            # Retry now instead of after the backoff delay.
+            self._lost_and_found_retry.set()
             self._lost_and_found_wait_deadline = (
                 loop.time() + LOST_AND_FOUND_SUBSCRIBE_TIMEOUT
             )
