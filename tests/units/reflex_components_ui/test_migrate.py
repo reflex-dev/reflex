@@ -9,6 +9,7 @@ no linter of the repository reads them.
 from pathlib import Path
 
 import pytest
+from reflex_base.registry import RegistrationContext
 from reflex_components_ui import migrate
 from reflex_components_ui.style.lower import _SPACING_SHORTHANDS
 from ui_parity import allowlist
@@ -225,6 +226,29 @@ def test_main_check_and_diff(
     assert _tree(tmp_path) != files
     assert migrate.main([".", "--check"]) == 0
     assert capsys.readouterr().out == "0 files would change, 0 items to review.\n"
+
+
+def test_probes_leave_the_rxconfig_of_the_app_unrun(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The components the migration probes are built without the app's config.
+
+    Loading it would run the app's ``rxconfig.py``, which ``--check`` must not
+    do, and leave its bytecode in the app.
+
+    Args:
+        tmp_path: Where the app is copied.
+        monkeypatch: Changes the working directory.
+    """
+    files = _copy(FIXTURES / "app_theme" / "before", tmp_path)
+    monkeypatch.chdir(tmp_path)
+    # The probes of an earlier test would answer without building anything.
+    for probe in (migrate._builds, migrate._probe, migrate._bare_lengths):
+        probe.cache_clear()
+    assert migrate.main([".", "--check"]) == 1
+    assert RegistrationContext.get()._config is None
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["app", "rxconfig.py"]
+    assert _tree(tmp_path) == files
 
 
 def test_app_theme_with_names_stays(tmp_path: Path):
