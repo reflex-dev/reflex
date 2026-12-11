@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import inspect
 import logging
 import time
 from collections.abc import Callable, Coroutine
@@ -127,7 +128,8 @@ def ensure_task(
         exception_delay: The delay between retries when an exception is suppressed.
         exception_limit: The maximum number of suppressed exceptions within the limit window before raising.
             Without a limit (None), the delay doubles after each exception in a row, only the first of them
-            is logged, and the coroutine function is passed a `recovered` callable to call once it works again.
+            is logged, and the coroutine function is passed a `recovered` callable to call once it works again
+            (a TypeError is raised if it does not take one).
         exception_limit_window: The time window in seconds for counting suppressed exceptions.
         exception_delay_max: The longest delay between retries when there is no exception limit.
         retry_now: Without an exception limit, setting this event shortens the current or next delay
@@ -148,6 +150,12 @@ def ensure_task(
     task = getattr(owner, task_attribute, None)
     if task is None or task.done():
         asyncio.get_running_loop()  # Ensure we're in an event loop.
+        if exception_limit is None:
+            try:
+                inspect.signature(coro_function).bind_partial(recovered=None)
+            except TypeError as e:
+                msg = f"{coro_function.__name__} must take a `recovered` argument to run without an exception limit."
+                raise TypeError(msg) from e
         rf_coro = _run_forever(
             coro_function,
             *args,

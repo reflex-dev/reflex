@@ -372,3 +372,40 @@ async def test_ensure_task_no_limit_retry_now(
     assert _task_logs(caplog) == [
         ("ERROR", "faulty_coro: task error, retrying until it recovers: down 1"),
     ]
+
+
+async def test_ensure_task_no_limit_needs_recovered():
+    """Without a limit, a coroutine function that cannot take `recovered` is refused."""
+
+    async def faulty_coro():
+        await asyncio.sleep(0)
+
+    async def flexible_coro(**kwargs: Any):
+        await asyncio.Event().wait()
+
+    owner = Mock(task=None)
+    with pytest.raises(TypeError) as exc_info:
+        ensure_task(
+            owner=owner,
+            task_attribute="task",
+            coro_function=faulty_coro,
+            suppress_exceptions=[Exception],
+            exception_limit=None,
+        )
+
+    assert str(exc_info.value) == (
+        "faulty_coro must take a `recovered` argument to run without an exception limit."
+    )
+    assert owner.task is None
+
+    # A function that takes any keyword argument takes `recovered` too.
+    task = ensure_task(
+        owner=owner,
+        task_attribute="task",
+        coro_function=flexible_coro,
+        suppress_exceptions=[Exception],
+        exception_limit=None,
+    )
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
