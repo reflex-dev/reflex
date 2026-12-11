@@ -1256,9 +1256,12 @@ def _assert_env_failure_reported(
     assert record.exc_info is None
 
 
-@pytest.mark.parametrize("script_location", ["%(here)s/alembic", "alembic"])
+@pytest.mark.parametrize(
+    ("script_location", "linked"),
+    [("%(here)s/alembic", False), ("alembic", False), ("%(here)s/alembic", True)],
+)
 def test_custom_env_failure_is_reported_with_the_fix(
-    project: Path, caplog: pytest.LogCaptureFixture, script_location: str
+    project: Path, caplog: pytest.LogCaptureFixture, script_location: str, linked: bool
 ):
     """A hand-edited env.py that fails is reported with the hint, not a traceback.
 
@@ -1270,10 +1273,20 @@ def test_custom_env_failure_is_reported_with_the_fix(
         project: The project directory.
         caplog: The log capture fixture.
         script_location: The script_location to write to alembic.ini.
+        linked: Make env.py a symlink to a file outside the script directory.
     """
     _db("init")
     _set_script_location(project, script_location)
     source = _write_custom_env(project, HAND_EDITED_METADATA)
+    if linked:
+        shared = project.parent / "shared_env.py"
+        shared.write_text(source)
+        env_py = project / "alembic" / "env.py"
+        env_py.unlink()
+        try:
+            env_py.symlink_to(shared)
+        except OSError:
+            pytest.skip("symlinks are not available")
     caplog.clear()
 
     # What `reflex run` does before serving: compile with the schema check.

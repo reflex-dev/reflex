@@ -338,7 +338,10 @@ def _raised_in_env_py(error: Exception) -> bool:
     paths = [frame.filename for frame in traceback.extract_tb(error.__traceback__)]
     if isinstance(error, SyntaxError) and error.filename:
         paths.append(error.filename)
-    for path in (Path(path).resolve() for path in reversed(paths)):
+    for path in map(Path, reversed(paths)):
+        # alembic loads revisions by their real path and env.py by the configured
+        # one, so resolve the directory but keep a symlinked env.py's own name.
+        path = path.parent.resolve() / path.name
         if path.is_relative_to(scripts):
             return path == scripts / "env.py"
     return False
