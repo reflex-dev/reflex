@@ -1,9 +1,11 @@
 import dataclasses
+import typing
 from collections.abc import Sequence
 from typing import Annotated, Any, Literal, Union, assert_type
 
 import pytest
-from reflex_base.utils import serializers
+import typing_extensions
+from reflex_base.utils import serializers, types
 from reflex_base.utils.exceptions import VarAttributeError
 from reflex_base.utils.imports import ImportVar
 from reflex_base.utils.types import GenericType
@@ -612,3 +614,54 @@ def test_plain_property_on_typing_union_raises() -> None:
 
     with pytest.raises(VarAttributeError, match="union type"):
         _ = UnionState.item.label
+
+
+class _StdlibUserTD(typing.TypedDict):
+    x: int
+    tags: list[str]
+
+
+class _ExtUserTD(typing_extensions.TypedDict):
+    x: int
+    tags: list[str]
+
+
+class _StdlibTDState(rx.State):
+    item: rx.Field[_StdlibUserTD] = rx.field(
+        default_factory=lambda: {"x": 1, "tags": ["a", "b"]}
+    )
+
+
+class _ExtTDState(rx.State):
+    item: rx.Field[_ExtUserTD] = rx.field(
+        default_factory=lambda: {"x": 1, "tags": ["a", "b"]}
+    )
+
+
+@pytest.mark.parametrize(
+    ("state_cls", "typed_dict_cls"),
+    [(_StdlibTDState, _StdlibUserTD), (_ExtTDState, _ExtUserTD)],
+    ids=["typing.TypedDict", "typing_extensions.TypedDict"],
+)
+def test_typeddict_var_key_access_values_and_isinstance(
+    state_cls: type[_StdlibTDState] | type[_ExtTDState],
+    typed_dict_cls: type,
+) -> None:
+    """Both typing.TypedDict and typing_extensions.TypedDict have typed keys."""
+    assert state_cls.item["x"]._var_type is int
+    tags_var = state_cls.item["tags"]
+    assert tags_var._var_type == list[str]
+    assert isinstance(tags_var, ArrayVar)
+    # Typed operations on nested fields must succeed without UntypedVarError.
+    joined = tags_var.join(", ")
+    assert joined._var_type is str
+
+    with pytest.raises(VarAttributeError, match="missing"):
+        _ = state_cls.item["missing"]
+
+    values_var = state_cls.item.values()
+    assert values_var._var_type == list[int | list[str]]
+
+    assert types._isinstance({"x": 1, "tags": ["a"]}, typed_dict_cls, nested=2)
+    assert not types._isinstance({"x": "bad", "tags": ["a"]}, typed_dict_cls, nested=2)
+    assert not types._isinstance({"x": 1}, typed_dict_cls, nested=1)
