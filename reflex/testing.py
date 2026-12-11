@@ -87,6 +87,26 @@ def _get_uvicorn():
     return uvicorn
 
 
+def _process_group_members(psutil: Any, pgid: int) -> list[Any]:
+    """Find the processes left in a POSIX process group, excluding its leader.
+
+    Args:
+        psutil: The imported psutil module.
+        pgid: The process group id, which is also the leader's pid.
+
+    Returns:
+        The psutil processes other than the leader whose process group is pgid.
+    """
+    members = []
+    for proc in psutil.process_iter():
+        if proc.pid == pgid:
+            continue
+        with contextlib.suppress(OSError):
+            if os.getpgid(proc.pid) == pgid:
+                members.append(proc)
+    return members
+
+
 if platform.system() == "Windows":
     FRONTEND_POPEN_ARGS["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP  # pyright: ignore [reportAttributeAccessIssue]
     FRONTEND_POPEN_ARGS["shell"] = True
@@ -500,23 +520,27 @@ class AppHarness:
         """
         if self.frontend_process is None:
             return
+        launcher_gone: Exception | None = None
         try:
             # https://stackoverflow.com/a/70565806
             frontend_children = psutil.Process(self.frontend_process.pid).children(
                 recursive=True,
             )
-        except psutil.NoSuchProcess:
-            # The launcher already exited, but children in its process group may
-            # still hold stdout open; signal the group to unblock the reader.
-            if sys.platform != "win32":
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(self.frontend_process.pid, signal.SIGTERM)
-            raise
-        if sys.platform == "win32":
-            self.frontend_process.terminate()
-        else:
-            pgrp = os.getpgid(self.frontend_process.pid)
-            os.killpg(pgrp, signal.SIGTERM)
+        except psutil.NoSuchProcess as exc:
+            # The launcher already exited, but children left in its process group
+            # may still hold stdout open; stop them before re-raising.
+            launcher_gone = exc
+            frontend_children = (
+                []
+                if sys.platform == "win32"
+                else _process_group_members(psutil, self.frontend_process.pid)
+            )
+        if launcher_gone is None:
+            if sys.platform == "win32":
+                self.frontend_process.terminate()
+            else:
+                pgrp = os.getpgid(self.frontend_process.pid)
+                os.killpg(pgrp, signal.SIGTERM)
         # kill any remaining child processes
         for child in frontend_children:
             # It's okay if the process is already gone.
@@ -529,6 +553,8 @@ class AppHarness:
                 child.kill()
         # wait for main process to exit
         self.frontend_process.communicate()
+        if launcher_gone is not None:
+            raise launcher_gone
 
     def stop(self) -> None:
         """Stop the frontend and backend servers.

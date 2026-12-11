@@ -1,5 +1,8 @@
 """Unit tests for the included testing tools."""
 
+import contextlib
+import os
+import signal
 import subprocess
 import sys
 import threading
@@ -496,15 +499,23 @@ def test_app_harness_stop_bounds_frontend_output_thread_join(tmp_path, monkeypat
 def test_app_harness_stop_unblocks_output_thread_when_launcher_exited(tmp_path):
     """AppHarness.stop() kills orphaned children holding stdout when launcher exited.
 
+    The orphaned child ignores SIGTERM, so stop() has to escalate to SIGKILL.
+
     Args:
         tmp_path: pytest tmp_path fixture
     """
     import psutil
 
     harness = AppHarness.create(root=tmp_path, app_name="stop_orphan_child_app")
+    child_code = (
+        "import signal, time; "
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+        "print('ready', flush=True); "
+        "time.sleep(60)"
+    )
     spawn_child = (
         "import subprocess, sys; "
-        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])"
+        f"subprocess.Popen([sys.executable, '-c', {child_code!r}])"
     )
     launcher = subprocess.Popen(
         [sys.executable, "-c", spawn_child],
@@ -512,6 +523,8 @@ def test_app_harness_stop_unblocks_output_thread_when_launcher_exited(tmp_path):
         **FRONTEND_POPEN_ARGS,
     )
     launcher.wait(timeout=5)
+    assert launcher.stdout is not None
+    assert launcher.stdout.readline() == b"ready\n"
 
     def drain_stdout() -> None:
         assert launcher.stdout is not None
@@ -528,5 +541,7 @@ def test_app_harness_stop_unblocks_output_thread_when_launcher_exited(tmp_path):
             harness.stop()
         assert not output_thread.is_alive()
     finally:
-        if launcher.stdout is not None and not output_thread.is_alive():
-            launcher.stdout.close()
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(launcher.pid, signal.SIGKILL)
+        output_thread.join(timeout=1)
+        launcher.stdout.close()
