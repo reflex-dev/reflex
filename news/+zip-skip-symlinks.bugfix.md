@@ -1,1 +1,1 @@
-Skip symbolic links when archiving apps for export and deployment.
+`reflex export` and `reflex deploy` leave symbolic links out of the archive, so they no longer upload files from outside the app or crash on a broken link. A warning names each link whose files are left out; copy those files into the app to deploy them.
