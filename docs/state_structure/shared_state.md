@@ -24,6 +24,8 @@ Reflex stores shared states apart from the states of clients, so a token never n
 
 An `rx.SharedState` subclass can be linked to a token using the `_link_to` method, which is async and returns the linked state instance. After linking, subsequent events triggered against the shared state will be executed in the context of the linked state. To unlink from the token, return the result of awaiting the `_unlink` method.
 
+The substates of a shared state are linked with it. Linking a shared state shares its substates with the same clients, and unlinking it returns the client to its own private copy of each.
+
 ```md alert warning
 # Common linking pitfalls
 
