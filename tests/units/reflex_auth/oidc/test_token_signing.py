@@ -246,6 +246,7 @@ async def test_an_unknown_rs256_kid_also_refetches_once():
         client=client,
     )
     assert result.header["kid"] == "new"
+    assert client.jwks_fetches == 2
 
 
 async def test_made_up_kids_do_not_refetch_more_than_once_a_minute():

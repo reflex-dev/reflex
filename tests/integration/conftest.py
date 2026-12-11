@@ -102,13 +102,15 @@ def mock_idp() -> Generator[str, None, None]:
         IdpUser(sub="alice", claims=ALICE_CLAIMS),
         IdpUser(sub="bob", claims=BOB_CLAIMS),
     ]
-    with run_server_in_thread(user_claims=users) as server:
-        os.environ["OIDC_ISSUER_URI"] = issuer = (
-            f"http://localhost:{server.server_port}"
-        )
-        yield issuer
-    for key, value in saved.items():
-        if value is None:
-            os.environ.pop(key, None)
-        else:
-            os.environ[key] = value
+    try:
+        with run_server_in_thread(user_claims=users) as server:
+            os.environ["OIDC_ISSUER_URI"] = issuer = (
+                f"http://localhost:{server.server_port}"
+            )
+            yield issuer
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value

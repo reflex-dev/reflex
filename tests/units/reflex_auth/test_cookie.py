@@ -561,10 +561,9 @@ def test_out_of_tree_access():
         HTTPCookieTestState._session_id.__get__(state_instance, HTTPCookieTestState)  # pyright: ignore[reportAttributeAccessIssue]
 
 
-def test_ensure_handlers_registered(mock_app):
+def test_ensure_handlers_registered(mock_app, monkeypatch):
     """Test that ensure_handlers_registered works without error."""
-    # Reset the registration flag for testing
-    HTTPCookie._has_registered_handlers = False
+    monkeypatch.setattr(HTTPCookie, "_has_registered_handlers", False)
 
     exp_route = Route(
         path="/_reflex/cookies/sync",

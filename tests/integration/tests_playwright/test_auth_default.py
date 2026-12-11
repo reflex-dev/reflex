@@ -161,9 +161,6 @@ def admin_app(tmp_path_factory, mock_idp: str) -> Generator[AppHarness, None, No
         yield harness
 
 
-# ---- AuthPlugin(auth=False): public by default, explicit override wins --------
-
-
 def test_unspecified_page_public_when_default_false(public_app: AppHarness, page: Page):
     """A bare page renders for an anonymous visitor when the default is public."""
     page.goto(base_url(public_app))
@@ -184,9 +181,6 @@ def test_explicit_auth_true_redirects_anonymous_under_public_default(
 
     page.wait_for_url(re.compile(r"/login"))
     assert "redirect_to=%2Fadmin" in page.url
-
-
-# ---- AuthPlugin(auth=<admins-only check>): callable default -------------------
 
 
 def test_callable_default_allows_admin_on_unspecified_page(

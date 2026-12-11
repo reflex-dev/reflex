@@ -16,6 +16,11 @@ from reflex_auth.mock import (
 
 SECRET = "s" * 32
 CLAIMS = {"sub": "alice", "email": "alice@example.com", "groups": ["admins"]}
+SHORT_SECRET_ERROR = "REFLEX_MOCK_AUTH_SECRET must be at least 32 characters."
+STARTUP_WARNING = (
+    "Mock sign-in is on (REFLEX_MOCK_AUTH_SECRET is set): a signed _rxe_mock_auth "
+    "cookie signs a browser in without the identity provider."
+)
 
 
 @pytest.fixture
@@ -74,21 +79,27 @@ def test_malformed_values_are_refused(value):
 
 @pytest.mark.parametrize("claims", [{}, {"sub": ""}, {"sub": 3}])
 def test_an_identity_needs_a_subject(claims):
-    with pytest.raises(MockAuthError, match="sub"):
+    with pytest.raises(MockAuthError) as excinfo:
         sign_mock_identity(claims, secret=SECRET)
+    assert str(excinfo.value) == "A mock identity needs a non-empty string 'sub' claim."
 
 
 def test_signing_needs_a_long_enough_secret():
-    with pytest.raises(MockAuthError, match="at least"):
+    with pytest.raises(MockAuthError) as excinfo:
         sign_mock_identity(CLAIMS, secret="short")
+    assert str(excinfo.value) == SHORT_SECRET_ERROR
 
 
 @pytest.mark.usefixtures("prod_mode")
 def test_prod_mode_refuses_to_start_with_the_secret_set(monkeypatch):
     monkeypatch.setenv(MOCK_AUTH_SECRET_ENV, SECRET)
 
-    with pytest.raises(MockAuthError, match="prod mode"):
+    with pytest.raises(MockAuthError) as excinfo:
         check_mock_auth_allowed()
+    assert str(excinfo.value) == (
+        "REFLEX_MOCK_AUTH_SECRET is set but the app is running in prod mode. "
+        "Mock sign-in is for development and tests only; unset it."
+    )
     assert not mock_auth_enabled()
 
 
@@ -104,8 +115,9 @@ def test_prod_mode_without_the_secret_starts(monkeypatch):
 def test_a_short_secret_refuses_to_start(monkeypatch):
     monkeypatch.setenv(MOCK_AUTH_SECRET_ENV, "short")
 
-    with pytest.raises(MockAuthError, match="at least"):
+    with pytest.raises(MockAuthError) as excinfo:
         check_mock_auth_allowed()
+    assert str(excinfo.value) == SHORT_SECRET_ERROR
     assert not mock_auth_enabled()
 
 
@@ -117,7 +129,7 @@ def test_dev_mode_with_the_secret_is_on(monkeypatch, caplog):
     check_mock_auth_allowed()
 
     assert mock_auth_enabled()
-    assert "Mock sign-in is on" in caplog.text
+    assert caplog.messages == [STARTUP_WARNING]
 
 
 def test_a_non_ascii_value_is_refused_not_raised():
@@ -132,4 +144,4 @@ def test_the_startup_warning_is_logged_once(monkeypatch, caplog):
     check_mock_auth_allowed()
     check_mock_auth_allowed()
 
-    assert caplog.text.count("Mock sign-in is on") == 1
+    assert caplog.messages == [STARTUP_WARNING]

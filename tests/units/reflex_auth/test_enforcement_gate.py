@@ -115,9 +115,12 @@ def test_state_update_deny_toast_never_redirects(redirect_path):
     assert "Action not allowed" in repr(update.events)
 
 
-async def test_resolve_userinfo_none_when_no_provider_user():
+async def test_resolve_userinfo_none_when_no_provider_user(auth_tree):
     """With no resolvable provider user, resolution is None (fail-closed)."""
-    assert await resolve_userinfo(Mock()) is None
+    root, auth_user = await auth_tree()
+
+    assert await resolve_userinfo(root) is None
+    assert auth_user._userinfo == {}
 
 
 async def test_resolve_userinfo_iterates_providers(

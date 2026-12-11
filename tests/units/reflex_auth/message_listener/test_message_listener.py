@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import reflex_auth
 from reflex_auth.message_listener import MessageListener, message_listener
 
 import reflex as rx
@@ -40,12 +41,14 @@ def test_import_does_not_resolve_asset(monkeypatch):
 
     monkeypatch.setattr(rx, "asset", tracking_asset)
 
-    original = sys.modules.pop(MODULE)
-    try:
-        importlib.import_module(MODULE)
-        assert calls == []
-    finally:
-        sys.modules[MODULE] = original
+    # Both are replaced by the fresh import, and restored when the test ends.
+    monkeypatch.setitem(sys.modules, MODULE, sys.modules[MODULE])
+    monkeypatch.setattr(reflex_auth, "message_listener", sys.modules[MODULE])
+    del sys.modules[MODULE]
+
+    importlib.import_module(MODULE)
+
+    assert calls == []
 
 
 def test_create_links_the_packaged_script(tmp_path):

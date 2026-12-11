@@ -804,18 +804,6 @@ def test_auth_plugin_available_as_package_attribute() -> None:
     assert reflex_auth.AuthPlugin is AuthPlugin
 
 
-def test_auth_plugin_available_via_auth_submodule() -> None:
-    """``reflex_auth.AuthPlugin`` resolves to the plugin class.
-
-    The ``auth`` package lazily re-exports ``AuthPlugin`` from
-    ``reflex_auth.plugin`` (via ``lazy_loader.attach``), so the
-    submodule-namespaced path resolves to the same class as ``reflex_auth.AuthPlugin``.
-    """
-    import reflex_auth
-
-    assert reflex_auth.AuthPlugin is AuthPlugin
-
-
 def test_multi_provider_shared_fallback_raises() -> None:
     """Two providers both on the ``OIDC_*`` fallback fail, naming each provider.
 

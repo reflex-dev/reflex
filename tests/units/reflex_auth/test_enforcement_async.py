@@ -124,9 +124,6 @@ class _AsyncObjCheck:
         return self.allow
 
 
-# --- event-handler checks via evaluate_auth_async ---
-
-
 async def test_async_event_check_allows(sample_userinfo: OIDCUserInfo) -> None:
     """A truthy async event check allows the handler."""
     outcome = await evaluate_auth_async(
@@ -265,9 +262,6 @@ def test_sync_evaluate_auth_bool_branches(sample_userinfo: OIDCUserInfo) -> None
     assert evaluate_auth(False, None) is AuthOutcome.ALLOW
     assert evaluate_auth(True, sample_userinfo) is AuthOutcome.ALLOW
     assert evaluate_auth(True, None) is AuthOutcome.REDIRECT_TO_LOGIN
-
-
-# --- field/var checks via the delta (get_delta) path ---
 
 
 async def _resolved_secret(inst: rx.State) -> Any:
@@ -677,7 +671,8 @@ async def test_dict_path_runs_sync_check_inline(
     default_protect_state(DictSyncState)
     install_delta_filter(DictSyncState)
     inst = await authed_state(DictSyncState, userinfo=sample_userinfo)  # a moderator
+    inst.secret = "delivered"
     d = inst.dict()
     subdelta = d.get(inst.get_full_name(), {})
-    assert subdelta["secret" + FIELD_MARKER] == "init"
+    assert subdelta["secret" + FIELD_MARKER] == "delivered"
     assert not any(inspect.iscoroutine(v) for v in subdelta.values())

@@ -628,23 +628,27 @@ def _restore_generic_scopes():
 def _reset_provider_routing():
     """Undo class-level routing wiring done by ``AuthPlugin.register_route``.
 
-    ``register_route`` points the provider's redirect-URI path at the friendly
-    callback and marks its endpoints registered; restore both so tests stay
-    independent.
+    ``register_route`` points each provider's redirect-URI path at the friendly
+    callback and marks its endpoints registered; restore both on every provider
+    the package ships so tests stay independent.
     """
+    from reflex_auth.oidc.databricks import DatabricksAuthState
+    from reflex_auth.oidc.snowflake import SnowflakeAuthState
     from reflex_auth.oidc.state import GenericOIDCAuthState
 
+    names = ("_auth_callback_route", "_has_registered_endpoints")
     saved = {
-        name: GenericOIDCAuthState.__dict__.get(name)
-        for name in ("_auth_callback_route", "_has_registered_endpoints")
+        provider: {name: provider.__dict__.get(name) for name in names}
+        for provider in (GenericOIDCAuthState, DatabricksAuthState, SnowflakeAuthState)
     }
     yield
-    for name, value in saved.items():
-        if value is None:
-            if name in GenericOIDCAuthState.__dict__:
-                delattr(GenericOIDCAuthState, name)
-        else:
-            setattr(GenericOIDCAuthState, name, value)
+    for provider, attrs in saved.items():
+        for name, value in attrs.items():
+            if value is None:
+                if name in provider.__dict__:
+                    delattr(provider, name)
+            else:
+                setattr(provider, name, value)
 
 
 @pytest.fixture
