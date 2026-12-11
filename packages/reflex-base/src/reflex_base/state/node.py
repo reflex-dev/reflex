@@ -817,9 +817,10 @@ class StateNode(EvenMoreBasicBaseState):
             lock taken for it (None if held already).
         """
         locks = ctx.state_locks
+        task = asyncio.current_task()
         held = locks.held.get(ctx.token)
         if held is not None and (
-            held[1] is asyncio.current_task() or held[1] not in locks.entering_tasks
+            held[1] is task or held[1] not in locks.entering_tasks
         ):
             return await self._twins_in(held[0], ctx), None
         from reflex.state import State
@@ -827,9 +828,14 @@ class StateNode(EvenMoreBasicBaseState):
         async with contextlib.AsyncExitStack() as stack:
             if activate:
                 stack.callback(EventContext.reset, EventContext.set(ctx))
+            # Registered first, so it runs once the lock is released: until
+            # then, another task entering a state waits for this one.
+            stack.callback(locks.entering_tasks.discard, task)
             live_root = await stack.enter_async_context(
                 ctx.modify_state(BaseStateToken(ident=ctx.token, cls=type(self)))  # pyright: ignore[reportArgumentType]
             )
+            # Before anything suspends: the lock is recorded as held already.
+            locks.entering_tasks.add(task)
             if type(live_root) is State and not live_root.router_data:
                 # The tree expired while the lock was released: rehydrate it, so
                 # the client drops stale values. The task's route may be a page
@@ -840,7 +846,6 @@ class StateNode(EvenMoreBasicBaseState):
                 await BaseStateEventProcessor._rehydrate_snapshot(live_root)
             twins = await self._twins_in(live_root, ctx)
             locks.entered = True
-            locks.entering_tasks.add(asyncio.current_task())
             # Entered: the lock is released when the state is exited.
             return twins, stack.pop_all()
 
@@ -931,10 +936,7 @@ class StateNode(EvenMoreBasicBaseState):
             if delta:
                 await ctx.emit_delta(delta)
         finally:
-            try:
-                await lock.__aexit__(*exc_info)
-            finally:
-                ctx.state_locks.entering_tasks.discard(asyncio.current_task())
+            await lock.__aexit__(*exc_info)
 
     def _take_place_of(self, other: StateNode) -> None:
         """Take the place of another instance of this state in its tree, with its values.

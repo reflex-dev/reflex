@@ -37,6 +37,7 @@ from reflex_base.event.processor.base_state_processor import (
     _transform_event_payload,
 )
 from reflex_base.registry import RegistrationContext
+from reflex_base.state.node import StateNode
 from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.exceptions import BrowserDisconnectedError, EventHandlerTypeError
 from reflex_base.utils.form import FORM_DATA_ENTRIES_KEY, FormData
@@ -5452,17 +5453,28 @@ async def test_tasks_of_a_background_handler_enter_the_state_one_at_a_time(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
     token: str,
+    monkeypatch: pytest.MonkeyPatch,
 ):
     """Tasks of a background handler each take the lock entering the state.
 
     A lock taken by entering the state belongs to the task that took it, so
-    a sibling entering meanwhile waits for it instead of sharing it.
+    a sibling entering meanwhile waits for it instead of sharing it. That
+    holds from the moment the lock is taken: entering suspends after taking
+    it, like while it rehydrates an expired tree.
 
     Args:
         wired_app: The App wired to the processor's state manager.
         real_base_state_processor: The unmocked BaseStateEventProcessor.
         token: The client token.
+        monkeypatch: The pytest monkeypatch fixture.
     """
+    twins_in = StateNode._twins_in
+
+    async def suspending_twins_in(self, live_root, ctx):
+        await asyncio.sleep(0)
+        return await twins_in(self, live_root, ctx)
+
+    monkeypatch.setattr(StateNode, "_twins_in", suspending_twins_in)
 
     class BgSiblingState(State):
         n: int = 0
