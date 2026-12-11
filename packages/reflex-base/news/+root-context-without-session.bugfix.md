@@ -1,1 +1,0 @@
-The event processor's root context, which code outside any request or event falls back to, has no session instead of `SessionToken.SYSTEM`, so it no longer authorizes every client token. Only the context that starts the processor, where the server runs its lifespan tasks, runs as `SYSTEM`. `SessionAuthorizationError` for a missing session now says how to pass one.
