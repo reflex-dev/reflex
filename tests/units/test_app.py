@@ -2322,43 +2322,49 @@ async def test_upload_chunk_invalid_offset_returns_400(
     assert substate.completed_files == []
 
 
-class DynamicState(State):
-    """State class for testing dynamic route var.
+# Its computed var reads a route var that only the tests below add, so it is
+# registered in a context of its own: in the shared one, any other test that
+# compiles every registered state would fail on it.
+with RegistrationContext.ensure_context().fork() as _dynamic_state_context:
 
-    This is defined at module level because event handlers cannot be addressed
-    correctly when the class is defined as a local.
+    class DynamicState(State):
+        """State class for testing dynamic route var.
 
-    There are several counters:
-      * loaded: counts how many times `on_load` was triggered by the hydrate middleware
-      * counter: counts how many times `on_counter` was triggered by a non-navigational event
-          -> these events should NOT trigger reload or recalculation of router_data dependent vars
-      * side_effect_counter: counts how many times a computed var was
-        recalculated when the dynamic route var was dirty
-    """
+        This is defined at module level because event handlers cannot be addressed
+        correctly when the class is defined as a local.
 
-    loaded: int = 0
-    counter: int = 0
-
-    @rx.event
-    def on_load(self):
-        """Event handler for page on_load, should trigger for all navigation events."""
-        self.loaded = self.loaded + 1
-
-    @rx.event
-    def on_counter(self):
-        """Increment the counter var."""
-        self.counter = self.counter + 1
-
-    @computed_var
-    def comp_dynamic(self) -> str:
-        """A computed var that depends on the dynamic var.
-
-        Returns:
-            same as self.dynamic
+        There are several counters:
+          * loaded: counts how many times `on_load` was triggered by the hydrate middleware
+          * counter: counts how many times `on_counter` was triggered by a non-navigational event
+              -> these events should NOT trigger reload or recalculation of router_data dependent vars
+          * side_effect_counter: counts how many times a computed var was
+            recalculated when the dynamic route var was dirty
         """
-        return self.dynamic  # pyright: ignore[reportAttributeAccessIssue]
+
+        loaded: int = 0
+        counter: int = 0
+
+        @rx.event
+        def on_load(self):
+            """Event handler for page on_load, should trigger for all navigation events."""
+            self.loaded = self.loaded + 1
+
+        @rx.event
+        def on_counter(self):
+            """Increment the counter var."""
+            self.counter = self.counter + 1
+
+        @computed_var
+        def comp_dynamic(self) -> str:
+            """A computed var that depends on the dynamic var.
+
+            Returns:
+                same as self.dynamic
+            """
+            return self.dynamic  # pyright: ignore[reportAttributeAccessIssue]
 
 
+@pytest.mark.usefixtures("dynamic_state_context")
 def test_dynamic_arg_shadow(
     index_page: ComponentCallable,
     token: str,
@@ -2404,21 +2410,26 @@ def test_multiple_dynamic_args(
 
 
 @pytest.fixture
-def cleanup_dynamic_arg():
-    """Fixture to reset DynamicState class vars after each test."""
-    yield
-    with contextlib.suppress(AttributeError):
-        del State.dynamic  # pyright: ignore[reportAttributeAccessIssue]
+def dynamic_state_context() -> Generator[RegistrationContext, None, None]:
+    """Attach a fork of the context DynamicState is registered in, then reset State.
 
-    State.computed_vars.pop("dynamic", None)
-    State.vars.pop("dynamic", None)
-    State._var_dependencies = {}
-    State._potentially_dirty_states = set()
-    State._always_dirty_computed_vars = set()
-    reload_state_module(__name__)
+    Yields:
+        The attached context.
+    """
+    with _dynamic_state_context.fork() as context:
+        yield context
+        with contextlib.suppress(AttributeError):
+            del State.dynamic  # pyright: ignore[reportAttributeAccessIssue]
+
+        State.computed_vars.pop("dynamic", None)
+        State.vars.pop("dynamic", None)
+        State._var_dependencies = {}
+        State._potentially_dirty_states = set()
+        State._always_dirty_computed_vars = set()
+        reload_state_module(__name__)
 
 
-@pytest.mark.usefixtures("cleanup_dynamic_arg")
+@pytest.mark.usefixtures("dynamic_state_context")
 @pytest.mark.asyncio
 async def test_dynamic_route_var_route_change_completed_on_load(
     index_page: ComponentCallable,
