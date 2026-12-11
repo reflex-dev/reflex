@@ -191,19 +191,19 @@ class Cron:
         hours, minutes = sorted(self.hours), sorted(self.minutes)
         for _ in range(SEARCH_DAYS):
             if self.matches_day(cursor.date()):
+                earliest: datetime.datetime | None = None
                 for hour in hours:
-                    if hour < cursor.hour:
-                        continue
                     for minute in minutes:
-                        if hour == cursor.hour and minute < cursor.minute:
-                            continue
                         fires = cursor.replace(hour=hour, minute=minute).astimezone(
                             datetime.UTC
                         )
-                        # A repeated hour can put a later clock time at an earlier
-                        # moment; those have already fired.
-                        if fires > after:
-                            return fires
+                        # A repeated or skipped DST hour can shift a clock time
+                        # relative to wall-clock order, so compare in UTC and
+                        # pick the earliest firing strictly after `after`.
+                        if fires > after and (earliest is None or fires < earliest):
+                            earliest = fires
+                if earliest is not None:
+                    return earliest
             cursor = (cursor + datetime.timedelta(days=1)).replace(hour=0, minute=0)
         msg = f"{self.expression!r} does not fire within {SEARCH_DAYS // 366} years."
         raise ValueError(msg)
