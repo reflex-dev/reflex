@@ -675,7 +675,6 @@ async def _upload_buffered_file(
     """
     from reflex_base.event import Event
     from reflex_base.event.processor.event_processor import QueueShutDown
-    from reflex_base.utils.exceptions import UploadValueError
 
     from reflex.state import StateUpdate, _sendable_state_update, _state_update_encoders
 
@@ -699,14 +698,17 @@ async def _upload_buffered_file(
 
         Returns:
             The upload event backed by the parsed files.
+
+        Raises:
+            HTTPException: If a ``files`` part is a plain form field.
         """
         extra_args = _buffered_upload_args(form_data)
         files = form_data.getlist("files")
         file_uploads = []
         for file in files:
             if not isinstance(file, StarletteUploadFile):
-                raise UploadValueError(
-                    "Uploaded file is not an UploadFile." + str(file)
+                raise HTTPException(
+                    status_code=400, detail="Each files part must be a file."
                 )
             file_uploads.append(_upload_file_from_starlette(file))
 
