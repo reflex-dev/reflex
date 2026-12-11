@@ -404,9 +404,8 @@ def test_mobile_menu_marks_only_off_docs_links_as_external(navbar):
         for link in panel.children
     ] == [
         ("Overview", []),
-        ("Build with AI", []),
+        ("Platform", []),
         ("Framework", []),
-        ("Cloud", []),
         ("XY", []),
         ("Book a Demo", ["HugeiconsIcon"]),
     ]
