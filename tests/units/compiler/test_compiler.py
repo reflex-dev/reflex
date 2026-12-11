@@ -172,6 +172,22 @@ def test_read_stateful_pages_marker_sharing_violation(mocker, windows):
             compiler._read_stateful_pages_marker()
 
 
+def test_compile_app_backend_only_ignores_stale_stateful_pages_marker(tmp_path, mocker):
+    """Backend-only startup falls back to full evaluation when stateful_pages lists a removed route (#8198)."""
+    from reflex.app import App
+
+    mocker.patch("reflex.utils.prerequisites.get_backend_dir", return_value=tmp_path)
+    (tmp_path / constants.Dirs.STATEFUL_PAGES).write_text('["removed-report"]')
+    app = App(enable_state=False)
+    app.add_page(lambda: rx.el.div("Current report"), route="/report")
+    mocker.patch.object(app, "_should_compile", return_value=False)
+
+    compiler.compile_app(app, prerender_routes=False, dry_run=False, use_rich=False)
+
+    assert app._evaluated_pages == {"report", constants.Page404.SLUG}
+    assert json.loads((tmp_path / constants.Dirs.STATEFUL_PAGES).read_text()) == []
+
+
 @pytest.mark.parametrize(
     ("fields", "test_default", "test_rest"),
     [
