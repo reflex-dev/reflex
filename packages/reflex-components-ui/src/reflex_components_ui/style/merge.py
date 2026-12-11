@@ -752,6 +752,41 @@ def spread(under: Var | None, top: Var) -> Var:
     return under.to(ObjectVar).merge(top.to(ObjectVar))
 
 
+def _set(full: dict[str, LoweredValue], change: Lowered) -> None:
+    """Give a style the properties a value of a state-bound prop picks, in place.
+
+    Args:
+        full: The style, changed in place.
+        change: The whole value of each property the value changes, None for
+            one it unsets.
+    """
+    for prop, value in change.style.items():
+        if value is None:
+            full.pop(prop, None)
+        else:
+            full[prop] = value
+
+
+def _lay(full: dict[str, LoweredValue], change: Lowered) -> None:
+    """Lay what a value of a child's state-bound prop picks over a style, in place.
+
+    Its values are those of the child alone, so they are laid as the child's
+    style is: a property set only under a condition keeps the rest of its value.
+
+    Args:
+        full: The style, changed in place.
+        change: What the value changes in the child's style, None for a
+            property it unsets.
+    """
+    laid = {}
+    for prop, value in change.style.items():
+        if value is None:
+            full.pop(prop, None)
+        else:
+            laid[prop] = value
+    apply_layer(full, (laid, ()))
+
+
 def _under(
     alternatives: Alternatives,
     static: Mapping[str, LoweredValue],
@@ -773,16 +808,40 @@ def _under(
     values = {}
     for combo, change in alternatives.values.items():
         full = dict(static)
-        for prop, value in change.style.items():
-            if value is None:
-                full.pop(prop, None)
-            else:
-                full[prop] = value
+        _set(full, change)
         apply_layer(full, layer)
         difference = _difference(props, full)
         # A group of several props keeps every combination to fall back on.
         if difference or alternatives.others:
             values[combo] = finish(difference, unset=True)
+    return Alternatives(
+        alternatives.props, alternatives.vars, values, alternatives.others
+    )
+
+
+def _over(
+    alternatives: Alternatives, props: dict[str, LoweredValue]
+) -> Alternatives | None:
+    """Lay each value of the state-bound props of a child over its parent's style.
+
+    Args:
+        alternatives: The styles the values of the child's props select.
+        props: The style of the parent with the child's over it.
+
+    Returns:
+        The alternatives, with what each changes in ``props``, and, for a
+        single prop, no value that changes nothing; None when none does.
+    """
+    values = {}
+    for combo, change in alternatives.values.items():
+        full = dict(props)
+        _lay(full, change)
+        difference = _difference(props, full)
+        # A group of several props keeps every combination to fall back on.
+        if difference or alternatives.others:
+            values[combo] = finish(difference, unset=True)
+    if not any(change.style for change in values.values()):
+        return None
     return Alternatives(
         alternatives.props, alternatives.vars, values, alternatives.others
     )
@@ -817,18 +876,19 @@ def over(under: Merged, top: Merged) -> Merged:
             for alternatives in laid
             if any(change.style for change in alternatives.values.values())
         ])
-    # The groups of each element set properties of their own: only the two
-    # together can share one.
-    groups = (*dynamic, *top.dynamic)
+    if top.dynamic:
+        dynamic = _joined((*dynamic, *top.dynamic), len(dynamic), props)
     return Merged(
         finish(props, inline),
-        _joined(groups) if dynamic and top.dynamic else groups,
+        dynamic,
         {**under.parts, **top.parts} if under.parts else top.parts,
     )
 
 
-def _joined(groups: tuple[Alternatives, ...]) -> tuple[Alternatives, ...]:
-    """Join the groups of state-bound props that set the same property.
+def _joined(
+    groups: tuple[Alternatives, ...], under: int, props: dict[str, LoweredValue]
+) -> tuple[Alternatives, ...]:
+    """Lay the child's groups of state-bound props over the parent's style.
 
     The groups of one element set properties of their own. Those of two
     elements laid one over the other may not, and the class names of an element
@@ -836,7 +896,9 @@ def _joined(groups: tuple[Alternatives, ...]) -> tuple[Alternatives, ...]:
     does. Such groups become one, whose every combination holds the winner.
 
     Args:
-        groups: The groups, each over those before it.
+        groups: The parent's groups, already over ``props``, then the child's.
+        under: How many of the groups are the parent's.
+        props: The style of the parent with the child's over it.
 
     Returns:
         The groups, those that share a property joined at the place of the
@@ -865,20 +927,31 @@ def _joined(groups: tuple[Alternatives, ...]) -> tuple[Alternatives, ...]:
                 one, other = find(setter.setdefault(prop, index)), find(index)
                 if one != other:
                     first[max(one, other)] = min(one, other)
-    joined: dict[int, list[Alternatives]] = {}
-    for index, group in enumerate(groups):
-        joined.setdefault(find(index), []).append(group)
-    return tuple([
-        members[0] if len(members) == 1 else _combined(members)
-        for members in joined.values()
-    ])
+    joined: dict[int, list[int]] = {}
+    for index in range(len(groups)):
+        joined.setdefault(find(index), []).append(index)
+    result = []
+    for members in joined.values():
+        if len(members) > 1:
+            result.append(
+                _combined([(groups[index], index >= under) for index in members], props)
+            )
+        elif members[0] < under:
+            result.append(groups[members[0]])
+        elif (laid := _over(groups[members[0]], props)) is not None:
+            result.append(laid)
+    return tuple(result)
 
 
-def _combined(groups: list[Alternatives]) -> Alternatives:
+def _combined(
+    groups: list[tuple[Alternatives, bool]], props: dict[str, LoweredValue]
+) -> Alternatives:
     """Make one group of groups of state-bound props, each over those before it.
 
     Args:
-        groups: The groups.
+        groups: The groups, each with whether it is the child's, whose values
+            are laid over the style rather than set in it.
+        props: The style of the parent with the child's over it.
 
     Returns:
         The group of all their props, with every combination of their values.
@@ -887,7 +960,7 @@ def _combined(groups: list[Alternatives]) -> Alternatives:
     """
     choices = []
     others: list[str | None] = []
-    for group in groups:
+    for group, _ in groups:
         other = group.others or (None,)
         others.extend(other)
         choices.append([
@@ -896,14 +969,14 @@ def _combined(groups: list[Alternatives]) -> Alternatives:
         ])
     values = {}
     for picks in product(*choices):
-        style: dict[str, LoweredValue] = {}
-        for _, change in picks:
-            style.update(change.style)
+        full = dict(props)
+        for (_, change), (_, child) in zip(picks, groups, strict=True):
+            (_lay if child else _set)(full, change)
         combo = tuple([value for values_of, _ in picks for value in values_of])
-        values[combo] = finish(style, unset=True)
+        values[combo] = finish(_difference(props, full), unset=True)
     return Alternatives(
-        tuple([prop for group in groups for prop in group.props]),
-        tuple([var for group in groups for var in group.vars]),
+        tuple([prop for group, _ in groups for prop in group.props]),
+        tuple([var for group, _ in groups for var in group.vars]),
         values,
         tuple(others),
     )

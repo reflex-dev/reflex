@@ -911,6 +911,42 @@ def test_over_joins_state_bound_props_of_parent_and_child_that_set_one_property(
     )
 
 
+def test_over_lays_a_state_bound_condition_of_the_child_on_the_parent():
+    """A value of the child's that sets a property under a condition keeps the rest."""
+    child = merge(
+        "rx.ui.text",
+        {"variants": {"glow": {"on": {"_hover": {"color": "blue"}}}}},
+        {"glow": LOADING},
+    )
+    red_hovered_blue = Lowered({"color": {"default": "red", ":hover": "blue"}})
+    static = merge("rx.ui.box", {"base": {"color": "red"}})
+    assert over(static, child) == Merged(
+        Lowered({"color": "red"}),
+        (Alternatives(("glow",), (LOADING,), {("on",): red_hovered_blue}),),
+    )
+    bound = merge(
+        "rx.ui.box",
+        {"variants": {"tone": {"warm": {"color": "red"}}}},
+        {"tone": VARIANT},
+    )
+    assert over(bound, child) == Merged(
+        Lowered({}),
+        (
+            Alternatives(
+                ("tone", "glow"),
+                (VARIANT, LOADING),
+                {
+                    ("warm", "on"): red_hovered_blue,
+                    ("warm", None): Lowered({"color": "red"}),
+                    (None, "on"): Lowered({"color": {":hover": "blue"}}),
+                    (None, None): Lowered({}),
+                },
+                (None, None),
+            ),
+        ),
+    )
+
+
 def test_unchecked_passes_a_style_a_type_checker_cannot_read():
     """A style with a custom property is the same style, lowered like any other."""
     style = {"--line-height": "1.5", "margin_top": "0"}
