@@ -18,6 +18,7 @@ def _worker_database(url: str, worker: str) -> str:
     """Return the URL of a database of this pytest-xdist worker's own, creating it.
 
     Workers sharing one database would create and drop the same tables at once.
+    The role in the URL needs the CREATEDB privilege the first time.
 
     Args:
         url: The postgresql:// URL of the database the tests were given.
@@ -30,7 +31,7 @@ def _worker_database(url: str, worker: str) -> str:
     from psycopg import sql
 
     parts = urllib.parse.urlsplit(url)
-    name = f"{parts.path.lstrip('/')}_{worker}"
+    name = f"{urllib.parse.unquote(parts.path.lstrip('/'))}_{worker}"
     with psycopg.connect(url, autocommit=True) as connection:
         if (
             connection.execute(
@@ -41,7 +42,7 @@ def _worker_database(url: str, worker: str) -> str:
             connection.execute(
                 sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name))
             )
-    return parts._replace(path=f"/{name}").geturl()
+    return parts._replace(path=f"/{urllib.parse.quote(name)}").geturl()
 
 
 # The test modules read this when pytest imports them, after this conftest.

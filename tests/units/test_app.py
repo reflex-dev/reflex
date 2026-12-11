@@ -2411,22 +2411,27 @@ def test_multiple_dynamic_args(
 
 @pytest.fixture
 def dynamic_state_context() -> Generator[RegistrationContext, None, None]:
-    """Attach a fork of the context DynamicState is registered in, then reset State.
+    """Attach a fork of the context DynamicState is registered in, then restore State.
+
+    The route var a test adds lands on State, along with the dependency tracking
+    it brings, so both are put back as they were for the tests after it.
 
     Yields:
         The attached context.
     """
+    var_dependencies = {var: set(deps) for var, deps in State._var_dependencies.items()}
+    potentially_dirty = set(State._potentially_dirty_states)
+    always_dirty = set(State._always_dirty_computed_vars)
     with _dynamic_state_context.fork() as context:
         yield context
-        with contextlib.suppress(AttributeError):
-            del State.dynamic  # pyright: ignore[reportAttributeAccessIssue]
-
-        State.computed_vars.pop("dynamic", None)
-        State.vars.pop("dynamic", None)
-        State._var_dependencies = {}
-        State._potentially_dirty_states = set()
-        State._always_dirty_computed_vars = set()
-        reload_state_module(__name__)
+    with contextlib.suppress(AttributeError):
+        del State.dynamic  # pyright: ignore[reportAttributeAccessIssue]
+    State.computed_vars.pop("dynamic", None)
+    State.vars.pop("dynamic", None)
+    State._var_dependencies = var_dependencies
+    State._potentially_dirty_states = potentially_dirty
+    State._always_dirty_computed_vars = always_dirty
+    State.get_class_substate.cache_clear()
 
 
 @pytest.mark.usefixtures("dynamic_state_context")
