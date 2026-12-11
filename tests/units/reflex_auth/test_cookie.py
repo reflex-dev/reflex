@@ -508,11 +508,13 @@ async def test_sync_cookies_browser_reset(mock_app, token, browser_tab):
     with browser_tab.request(mock_app):
         response = await sync_cookies(request)
     assert response.headers.get("Set-Cookie") is None
-    state_instance = await mock_app.state_manager.get_state(
+    # Read under the lock: with oplock on, the reset is held by this process
+    # and has not reached redis yet.
+    async with mock_app.state_manager.modify_state(
         rx.BaseStateToken(ident=token, cls=HTTPCookieTestState)
-    )
-    assert state_instance._session_id == "$"
-    assert state_instance._session_id.max_age == 0  # pyright: ignore[reportAttributeAccessIssue]
+    ) as state_instance:
+        assert state_instance._session_id == "$"
+        assert state_instance._session_id.max_age == 0  # pyright: ignore[reportAttributeAccessIssue]
 
 
 @pytest.mark.asyncio
