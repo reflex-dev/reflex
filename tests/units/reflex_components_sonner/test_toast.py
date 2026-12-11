@@ -298,5 +298,5 @@ def test_send_toast_fallback_alert_text(
 
     assert str(function) == (
         f"""(() => (isTrue(refs['__toast']) ? ({toast_call}) : """
-        f"""(window.alert({alert_arg}.replaceAll("<br/>", "\\n")))))"""
+        f"""(window.alert({alert_arg}.replaceAll("<br/>", ((value) => () => value)("\\n"))))))"""
     )
