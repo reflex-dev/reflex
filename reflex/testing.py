@@ -64,6 +64,7 @@ if TYPE_CHECKING:
 # The timeout (minutes) to check for the port.
 DEFAULT_TIMEOUT = 15
 POLL_INTERVAL = 0.25
+STOP_THREAD_JOIN_TIMEOUT = 5
 FRONTEND_POPEN_ARGS = {}
 T = TypeVar("T")
 TimeoutType = int | float | None
@@ -449,7 +450,9 @@ class AppHarness:
                 if not line:
                     break
 
-        self.frontend_output_thread = threading.Thread(target=consume_frontend_output)
+        self.frontend_output_thread = threading.Thread(
+            target=consume_frontend_output, daemon=True
+        )
         self.frontend_output_thread.start()
 
     def start(self) -> Self:
@@ -497,10 +500,18 @@ class AppHarness:
         """
         if self.frontend_process is None:
             return
-        # https://stackoverflow.com/a/70565806
-        frontend_children = psutil.Process(self.frontend_process.pid).children(
-            recursive=True,
-        )
+        try:
+            # https://stackoverflow.com/a/70565806
+            frontend_children = psutil.Process(self.frontend_process.pid).children(
+                recursive=True,
+            )
+        except psutil.NoSuchProcess:
+            # The launcher already exited, but children in its process group may
+            # still hold stdout open; signal the group to unblock the reader.
+            if sys.platform != "win32":
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(self.frontend_process.pid, signal.SIGTERM)
+            raise
         if sys.platform == "win32":
             self.frontend_process.terminate()
         else:
@@ -539,6 +550,11 @@ class AppHarness:
         errors: list[Exception] = []
 
         def _run_step(step: Callable[[], object]) -> None:
+            """Run a teardown step and save any exception.
+
+            Args:
+                step: The teardown step to run.
+            """
             try:
                 step()
             except Exception as exc:
@@ -561,7 +577,10 @@ class AppHarness:
         if self.backend_thread is not None:
             _run_step(self.backend_thread.join)
         if self.frontend_output_thread is not None:
-            _run_step(self.frontend_output_thread.join)
+            frontend_output_thread = self.frontend_output_thread
+            _run_step(
+                lambda: frontend_output_thread.join(timeout=STOP_THREAD_JOIN_TIMEOUT)
+            )
 
         if len(errors) == 1:
             raise errors[0]

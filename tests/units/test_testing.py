@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+import threading
 from types import ModuleType, SimpleNamespace
 from unittest import mock
 
@@ -16,7 +17,12 @@ import reflex.constants
 import reflex.reflex as reflex_cli
 import reflex.testing as reflex_testing
 import reflex.utils.prerequisites
-from reflex.testing import FRONTEND_POPEN_ARGS, AppHarness, AppHarnessProd
+from reflex.testing import (
+    FRONTEND_POPEN_ARGS,
+    STOP_THREAD_JOIN_TIMEOUT,
+    AppHarness,
+    AppHarnessProd,
+)
 from reflex.utils.exec import should_prerender_routes
 
 
@@ -383,7 +389,9 @@ def test_app_harness_stop_continues_when_driver_quit_raises(tmp_path):
         assert backend.should_exit is True
         assert proc.poll() is not None
         backend_thread.join.assert_called_once_with()
-        frontend_output_thread.join.assert_called_once_with()
+        frontend_output_thread.join.assert_called_once_with(
+            timeout=STOP_THREAD_JOIN_TIMEOUT
+        )
     finally:
         if RegistrationContext.get() is not outer_ctx and harness._registry_token:
             RegistrationContext.reset(harness._registry_token)
@@ -426,7 +434,9 @@ def test_app_harness_stop_collects_multiple_teardown_errors(tmp_path, monkeypatc
     assert harness._frontends == []
     assert backend.should_exit is True
     backend_thread.join.assert_called_once_with()
-    frontend_output_thread.join.assert_called_once_with()
+    frontend_output_thread.join.assert_called_once_with(
+        timeout=STOP_THREAD_JOIN_TIMEOUT
+    )
 
 
 def test_app_harness_prod_stop_joins_frontend_thread_when_super_stop_raises(tmp_path):
@@ -452,3 +462,71 @@ def test_app_harness_prod_stop_joins_frontend_thread_when_super_stop_raises(tmp_
     assert exc_info.value is driver_error
     assert frontend_server.should_exit is True
     frontend_thread.join.assert_called_once_with()
+
+
+def test_app_harness_stop_bounds_frontend_output_thread_join(tmp_path, monkeypatch):
+    """AppHarness.stop() does not hang if frontend_output_thread stays blocked.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+        monkeypatch: pytest monkeypatch fixture
+    """
+    monkeypatch.setattr(reflex_testing, "STOP_THREAD_JOIN_TIMEOUT", 0.05)
+    harness = AppHarness.create(root=tmp_path, app_name="stop_bounded_join_app")
+    driver_error = RuntimeError("browser crashed")
+    failing_driver = mock.Mock()
+    failing_driver.quit.side_effect = driver_error
+    harness._frontends = [failing_driver]
+
+    release_reader = threading.Event()
+    output_thread = threading.Thread(target=release_reader.wait, daemon=True)
+    output_thread.start()
+    harness.frontend_output_thread = output_thread
+
+    try:
+        with pytest.raises(RuntimeError) as exc_info:
+            harness.stop()
+        assert exc_info.value is driver_error
+    finally:
+        release_reader.set()
+        output_thread.join(timeout=1)
+
+
+@pytest.mark.skipif(IS_WINDOWS, reason="POSIX process groups only")
+def test_app_harness_stop_unblocks_output_thread_when_launcher_exited(tmp_path):
+    """AppHarness.stop() kills orphaned children holding stdout when launcher exited.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+    """
+    import psutil
+
+    harness = AppHarness.create(root=tmp_path, app_name="stop_orphan_child_app")
+    spawn_child = (
+        "import subprocess, sys; "
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])"
+    )
+    launcher = subprocess.Popen(
+        [sys.executable, "-c", spawn_child],
+        stdout=subprocess.PIPE,
+        **FRONTEND_POPEN_ARGS,
+    )
+    launcher.wait(timeout=5)
+
+    def drain_stdout() -> None:
+        assert launcher.stdout is not None
+        while launcher.stdout.readline():
+            pass
+
+    output_thread = threading.Thread(target=drain_stdout, daemon=True)
+    output_thread.start()
+    harness.frontend_process = launcher
+    harness.frontend_output_thread = output_thread
+
+    try:
+        with pytest.raises(psutil.NoSuchProcess):
+            harness.stop()
+        assert not output_thread.is_alive()
+    finally:
+        if launcher.stdout is not None and not output_thread.is_alive():
+            launcher.stdout.close()
