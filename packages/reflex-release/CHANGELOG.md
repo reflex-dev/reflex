@@ -1,3 +1,14 @@
+## v0.2.3 (2026-12-09)
+
+### Features
+
+- Add `[tool.reflex-release.extra-source-dirs]`, which maps a package to directories outside it that it also ships. A change under one counts as a change to that package and requires a news fragment there. ([#7794](https://github.com/reflex-dev/reflex/issues/7794))
+
+### Bug Fixes
+
+- The issue links of a changelog entry that ends in a code block no longer land on its closing fence line. ([#7923](https://github.com/reflex-dev/reflex/issues/7923))
+
+
 ## v0.2.2 (2026-11-11)
 
 ### Miscellaneous

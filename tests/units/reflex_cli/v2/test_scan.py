@@ -106,6 +106,40 @@ def test_scan_zip_excludes_build_dirs(mocker: MockFixture, tmp_path: Path):
     assert not any(".web" in name for name in names)
 
 
+def test_scan_zip_excludes_dotfiles(mocker: MockFixture, tmp_path: Path):
+    """Hidden files and directories, such as ``.env``, never leave the machine.
+
+    Args:
+        mocker: Pytest mocker fixture.
+        tmp_path: Temporary directory path.
+    """
+    (tmp_path / "app.py").write_text("import reflex as rx\n")
+    (tmp_path / ".env").write_text("SECRET=1\n")
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "mod.py").write_text("x = 1\n")
+    (package / ".env.local").write_text("SECRET=2\n")
+    hidden = tmp_path / ".secrets"
+    hidden.mkdir()
+    (hidden / "key.txt").write_text("SECRET=3\n")
+    client = _mock_auth(mocker)
+    client.api.security_reviews.wait.return_value = _RESULT
+    submitted: list[bytes] = []
+
+    def capture(archive: Path) -> str:
+        submitted.append(Path(archive).read_bytes())
+        return "job123"
+
+    client.api.security_reviews.submit.side_effect = capture
+
+    result = runner.invoke(hosting_cli, ["scan", str(tmp_path)])
+
+    # _RESULT has findings, so the scan exits non-zero.
+    assert result.exit_code == 1, result.output
+    with zipfile.ZipFile(io.BytesIO(submitted[0])) as archive:
+        assert sorted(archive.namelist()) == ["app.py", "pkg/mod.py"]
+
+
 def test_scan_no_files(
     mocker: MockFixture, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ):
