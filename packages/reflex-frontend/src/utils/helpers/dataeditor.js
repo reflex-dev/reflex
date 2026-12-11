@@ -57,7 +57,7 @@ export function formatCell(value, column) {
         readonly: !editable,
       };
     case "dropdown": {
-      const cellValue = value ? String(value) : "";
+      const cellValue = value == null ? "" : String(value);
       return {
         kind: GridCellKind.Custom,
         allowOverlay: editable,
