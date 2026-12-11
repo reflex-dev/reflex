@@ -32,9 +32,9 @@ Apps connect to databases, authentication providers, AI models, and other APIs t
 
 A deployment publishes an app to a public URL. You can start a deployment in three ways:
 
-1. Select **Deploy** in Reflex Build. See [Deploy App](/docs/ai/app-lifecycle/deploy-app/).
-2. Run `reflex deploy` from your app's directory. See the [deployment quick start](/docs/hosting/deploy-quick-start/).
-3. Run `reflex deploy` from a CI job. See [Deploy with GitHub Actions](/docs/hosting/deploy-with-github-actions/).
+- Select **Deploy** in Reflex Build. See [Deploy App](/docs/ai/app-lifecycle/deploy-app/).
+- Run `reflex deploy` from your app's directory. See the [deployment quick start](/docs/hosting/deploy-quick-start/).
+- Run `reflex deploy` from a CI job. See [Deploy with GitHub Actions](/docs/hosting/deploy-with-github-actions/).
 
 Each deployment runs with the settings you choose for it:
 
