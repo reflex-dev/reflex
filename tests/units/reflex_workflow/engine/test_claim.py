@@ -22,6 +22,7 @@ from sqlalchemy import (
     func,
     insert,
     select,
+    text,
     update,
 )
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -44,6 +45,8 @@ from reflex_workflow.engine.execute import Lease, execute  # noqa: E402
 from reflex_workflow.engine.runtime import Runtime  # noqa: E402
 
 from tests.units.conftest import metric_points  # noqa: E402
+
+from .psycopg_database import PsycopgDatabase  # noqa: E402
 
 ROWS = 200
 
@@ -683,8 +686,9 @@ async def test_a_step_costs_one_statement_after_its_claim(runtime, monkeypatch):
     event.listen(sync_engine, "before_cursor_execute", note_kind)
     try:
         [taken] = await claim(runtime, Carried, 1)
-        # The lease, and the runs read back in the same transaction.
-        assert kinds == ["WITH", "SELECT"]
+        # The lease, and the runs read back in the same transaction behind a
+        # savepoint that its commit releases.
+        assert kinds == ["WITH", "SAVEPOINT", "SELECT"]
         kinds.clear()
         outcome = await execute(
             runtime,
@@ -775,6 +779,67 @@ async def test_a_run_that_cannot_be_read_does_not_stop_the_claim_it_is_in(
         assert leased.scalar_one() == 2
     unread = (
         "reflex_workflow could not read back the Smudged runs it claimed; "
+        "each step will read its own"
+    )
+    assert [record.getMessage() for record in caplog.records] == [unread]
+
+
+class Unmigrated(Base, Workflow):
+    """A workflow deployed before the migration that adds its newest column."""
+
+    __tablename__ = "wf_claim_unmigrated"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Dropped from the table by the test, so reading it fails in the database.
+    note: Mapped[str | None] = mapped_column(String)
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+@pytest.mark.parametrize("on_database", [False, True], ids=["sessions", "database"])
+async def test_a_claim_the_database_cannot_read_back_still_leases_its_runs(
+    runtime, caplog, on_database
+):
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(
+            text(f"ALTER TABLE {Unmigrated.__tablename__} DROP COLUMN IF EXISTS note")
+        )
+        await session.execute(delete(Unmigrated))
+        await session.execute(
+            insert(Unmigrated),
+            [
+                {
+                    "next_step": "work",
+                    "wake_at": datetime.datetime.now(datetime.UTC),
+                    "attempts": 0,
+                    "wf_version": 0,
+                }
+            ]
+            * 2,
+        )
+    database = PsycopgDatabase(URL) if on_database else None
+    try:
+        claimed = await claim(
+            Runtime(database, asyncio.Event(), runtime.lease) if database else runtime,
+            Unmigrated,
+            2,
+        )
+    finally:
+        if database is not None:
+            await database.close()
+    # A failed statement aborts a Postgres transaction, so the read must not
+    # take the leases down with it: a claim that commits nothing while saying
+    # it took both would have every pass take them again at once.
+    assert [(taken.version, taken.run) for taken in claimed] == [(1, None)] * 2
+    async with runtime.session_factory() as session:
+        leased = await session.execute(
+            select(Unmigrated.wf_version, Unmigrated.claimed_until.is_not(None))
+        )
+        assert leased.all() == [(1, True)] * 2
+    unread = (
+        "reflex_workflow could not read back the Unmigrated runs it claimed; "
         "each step will read its own"
     )
     assert [record.getMessage() for record in caplog.records] == [unread]

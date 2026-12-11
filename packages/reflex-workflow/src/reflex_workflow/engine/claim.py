@@ -9,7 +9,18 @@ import logging
 from collections.abc import Collection, Iterator
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from sqlalchemy import Update, and_, case, func, null, or_, select, union_all, update
+from sqlalchemy import (
+    Update,
+    and_,
+    case,
+    func,
+    null,
+    or_,
+    select,
+    text,
+    union_all,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import aliased
 
@@ -360,6 +371,11 @@ def read_together(cls: type[Workflow]) -> bool:
     )
 
 
+# Released by the claim's commit, so a read that succeeds costs one statement.
+_READ_BACK = text("SAVEPOINT reflex_workflow_read_back")
+_READ_BACK_FAILED = text("ROLLBACK TO SAVEPOINT reflex_workflow_read_back")
+
+
 async def take(tx: Transaction, cls: type[Workflow], leasing: Update) -> list[Claimed]:
     """Lease the picked rows and read them back, in the claim's own transaction.
 
@@ -384,6 +400,9 @@ async def take(tx: Transaction, cls: type[Workflow], leasing: Update) -> list[Cl
     keys = len(rows.mapper(cls).primary_key)
     runs: dict[tuple[Any, ...], Workflow] = {}
     if read_together(cls):
+        # A statement that fails in the database aborts the whole transaction,
+        # leases and all; the savepoint keeps that failure to the read alone.
+        await tx.execute(_READ_BACK)
         try:
             # Every column, deferred ones too: a step runs on a detached row,
             # which cannot load one it reads later.
@@ -393,6 +412,7 @@ async def take(tx: Transaction, cls: type[Workflow], leasing: Update) -> list[Cl
                 every_column=True,
             )
         except Exception:
+            await tx.execute(_READ_BACK_FAILED)
             # One run that cannot be read must not undo the claim of the rest:
             # the next claim would pick it again and fail the same way, and
             # nothing behind it would ever start. Left to its own step, it
