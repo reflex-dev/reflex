@@ -9,7 +9,21 @@ from oidc_provider_mock import User as IdpUser
 from oidc_provider_mock import run_server_in_thread
 
 from reflex.testing import AppHarness, AppHarnessProd
+from reflex.utils.js_runtimes import install_bun
 from tests.integration.auth_harness import ALICE_CLAIMS, BOB_CLAIMS
+
+
+def pytest_configure(config: pytest.Config):
+    """Install bun once, before any pytest-xdist worker starts.
+
+    Every app a test builds installs bun when it is missing, and workers doing
+    that at the same time on a fresh machine break each other's download.
+
+    Args:
+        config: The pytest config.
+    """
+    if not hasattr(config, "workerinput"):
+        install_bun()
 
 
 @pytest.fixture(
