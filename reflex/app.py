@@ -7,6 +7,7 @@ import contextlib
 import copy
 import dataclasses
 import functools
+import gc
 import importlib
 import inspect
 import ipaddress
@@ -16,6 +17,7 @@ import operator
 import os
 import sys
 import tempfile
+import threading
 import time
 import traceback
 import urllib.parse
@@ -26,6 +28,7 @@ from collections.abc import (
     Collection,
     Coroutine,
     Iterable,
+    Iterator,
     Mapping,
     Sequence,
 )
@@ -38,7 +41,7 @@ from typing import TYPE_CHECKING, Any, ForwardRef, overload
 from reflex_base import constants, otel
 from reflex_base.client_state import _collect_declarations
 from reflex_base.components.component import Component, ComponentStyle
-from reflex_base.config import Config, get_config, reload_config
+from reflex_base.config import Config, get_config
 from reflex_base.context.base import BaseContext
 from reflex_base.environment import auto_reload_cooldown, environment
 from reflex_base.event import (
@@ -51,10 +54,21 @@ from reflex_base.event import (
     event_sequence,
     noop,
 )
-from reflex_base.event.context import EventContext
+from reflex_base.event.context import EventContext, _authorize_server_access
 from reflex_base.event.processor import BaseStateEventProcessor, EventProcessor
+from reflex_base.event.processor.browser_calls import (
+    RID_KEY,
+    ClientToken,
+    PageId,
+    RequestId,
+)
 from reflex_base.registry import RegistrationContext
-from reflex_base.session import SessionToken, SessionTokenManager, authorize
+from reflex_base.session import (
+    SHARED_TOKEN_PREFIX,
+    SessionToken,
+    SessionTokenManager,
+    authorize,
+)
 from reflex_base.state.token import BaseStateToken
 from reflex_base.telemetry_context import CompileTrigger, TelemetryContext
 from reflex_base.utils import memo_paths
@@ -102,14 +116,18 @@ from reflex.route import (
     verify_route_validity,
 )
 from reflex.session_middleware import (
+    _DEFAULT_PORTS,
     SessionMiddleware,
+    _clip,
+    _origin_matches_request,
+    _request_hosts,
+    _trusted_forwarded_value,
     session_authorization_error,
     session_endpoint,
     trusted_session_origins,
 )
 from reflex.state import BaseState, State, StateUpdate, all_base_state_classes
 from reflex.utils import (
-    codespaces,
     exceptions,
     format,
     js_runtimes,
@@ -280,7 +298,6 @@ def default_overlay_component() -> Component:
                 if get_compile_context() == constants.CompileContext.DEPLOY
                 else []
             ),
-            *codespaces.codespaces_auto_redirect(),
         )
 
     return Fragment.create(memo(default_overlay_components)())
@@ -507,9 +524,6 @@ def _is_location_specifier(specifier: str) -> bool:
     )
 
 
-_DEFAULT_PORTS = {"http": 80, "https": 443}
-
-
 def _cors_origins_explicit(config: Config) -> bool:
     """Whether ``cors_allowed_origins`` was set in rxconfig.py or the environment.
 
@@ -604,69 +618,6 @@ def _get_typed_annotation(annotation: Any, globalns: dict[str, Any]) -> Any:
     return annotation
 
 
-def _host_authority(host: str, default_port: int) -> tuple[str | None, int] | None:
-    """Split a ``Host`` header value into a lowercase hostname and a port.
-
-    Args:
-        host: The header value; only its first comma-separated entry is used.
-        default_port: The port to assume when the value names none.
-
-    Returns:
-        The (hostname, port) pair, or None when the value is malformed.
-    """
-    try:
-        parts = urllib.parse.urlsplit(f"//{host.partition(',')[0].strip()}")
-        port = parts.port
-    except ValueError:
-        return None
-    return parts.hostname, port or default_port
-
-
-_MAX_LOGGED_HEADER = 200
-
-
-def _clip(value: str | None) -> str:
-    """Quote a request header value for a log line, cut to a bounded length.
-
-    Args:
-        value: The header value, if any.
-
-    Returns:
-        The quoted, possibly shortened value.
-    """
-    return repr(value if value is None else value[:_MAX_LOGGED_HEADER])
-
-
-def _trusted_forwarded_value(
-    value: str, trusted_proxy_hops: int, *, appended: bool = True
-) -> str | None:
-    """Pick the entry a trusted proxy chain wrote into a comma-separated header.
-
-    A proxy that appends what it received makes the entry ``trusted_proxy_hops``
-    from the right the outermost trusted proxy's, and any entry left of it the
-    client's. Proxies set ``X-Forwarded-Host`` and ``X-Forwarded-Proto`` rather
-    than append to them, so for those a chain shorter than
-    ``trusted_proxy_hops`` holds only entries trusted proxies wrote, and its
-    leftmost entry is the outermost one.
-
-    Args:
-        value: The header value, e.g. of ``X-Forwarded-For``.
-        trusted_proxy_hops: The number of trusted reverse proxies; 0 trusts none.
-        appended: Whether every trusted proxy appends an entry, as for
-            ``X-Forwarded-For``.
-
-    Returns:
-        The trusted entry, or None when no proxy is trusted, the header is
-        empty, or an appended chain is shorter than ``trusted_proxy_hops``.
-    """
-    if not trusted_proxy_hops:
-        return None
-    entries = [entry.strip() for entry in value.split(",") if entry.strip()]
-    if len(entries) >= trusted_proxy_hops:
-        return entries[-trusted_proxy_hops]
-    return None if appended or not entries else entries[0]
-
-
 def _is_port(text: str) -> bool:
     """Return whether text is a port number.
 
@@ -709,45 +660,6 @@ def _forwarded_client_ip(entry: str) -> str | None:
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
         ip = ip.ipv4_mapped
     return str(ip)
-
-
-def _origin_matches_request(
-    origin: str, hosts: Iterable[str | None], forwarded_proto: str | None
-) -> bool:
-    """Whether a browser ``Origin`` names the host the request was sent to.
-
-    An https origin matches a request that arrived over plain http, since a
-    TLS-terminating proxy need not send ``X-Forwarded-Proto``, but an http
-    origin never matches a request that a trusted proxy reports as https.
-
-    Args:
-        origin: The request's ``Origin`` header.
-        hosts: The request's ``Host`` header and any trusted forwarded host.
-        forwarded_proto: The trusted ``X-Forwarded-Proto`` entry, if any.
-
-    Returns:
-        Whether the origin is the request's own origin.
-    """
-    try:
-        parts = urllib.parse.urlsplit(origin)
-        port = parts.port
-    except ValueError:
-        return False
-    default_port = _DEFAULT_PORTS.get(parts.scheme)
-    # A browser serializes an origin as scheme://host[:port], nothing more.
-    if (
-        default_port is None
-        or not parts.hostname
-        or "@" in parts.netloc
-        or origin != f"{parts.scheme}://{parts.netloc}"
-    ):
-        return False
-    if parts.scheme == "http" and (forwarded_proto or "").lower() in ("https", "wss"):
-        return False
-    authority = (parts.hostname, port or default_port)
-    return any(
-        _host_authority(host, default_port) == authority for host in hosts if host
-    )
 
 
 class _SocketOriginCheck:
@@ -802,12 +714,8 @@ class _SocketOriginCheck:
         hops = self._trusted_proxy_hops
         host = environ.get("HTTP_HOST")
         forwarded_host = environ.get("HTTP_X_FORWARDED_HOST")
-        hosts = (
-            host,
-            _trusted_forwarded_value(forwarded_host or "", hops, appended=False),
-        )
-        forwarded_proto = _trusted_forwarded_value(
-            environ.get("HTTP_X_FORWARDED_PROTO", ""), hops, appended=False
+        hosts, forwarded_proto = _request_hosts(
+            host, forwarded_host, environ.get("HTTP_X_FORWARDED_PROTO"), hops
         )
         if _origin_matches_request(origin, hosts, forwarded_proto):
             return True
@@ -892,6 +800,54 @@ def _socket_cors_allowed_origins() -> list[str] | _SocketOriginCheck:
         same_origin=not _cors_origins_explicit(config),
         trusted_proxy_hops=config.trusted_proxy_hops,
     )
+
+
+# Above any count a compile reaches, so no automatic full collection starts.
+_DEFERRED_FULL_COLLECTION_THRESHOLD = 1 << 30
+# CPython 3.14.0 to 3.14.4 collect the old generation incrementally: they ignore
+# threshold2 and pace the old generation's increments by threshold1.
+_INCREMENTAL_GC = (3, 14) <= sys.version_info[:3] < (3, 14, 5)
+# The thresholds are process-wide and compiles can overlap in threads, so only
+# the first block to enter defers and only the last to leave restores.
+_deferral_lock = threading.Lock()
+_deferral_depth = 0
+_thresholds_before_deferral = gc.get_threshold()
+
+
+@contextlib.contextmanager
+def _defer_full_collections() -> Iterator[None]:
+    """Hold back the cyclic GC's automatic full collections for the block.
+
+    A compile keeps every page's component tree alive until it returns, so each
+    full collection during it walks a heap that only grows. Young collections
+    still free the short-lived cycles, and the first full collection after the
+    block walks the compiled app once.
+
+    Yields:
+        None.
+    """
+    global _deferral_depth, _thresholds_before_deferral
+
+    with _deferral_lock:
+        if not _deferral_depth:
+            _thresholds_before_deferral = gc.get_threshold()
+            threshold0, threshold1, threshold2 = _thresholds_before_deferral
+            if _INCREMENTAL_GC:
+                gc.set_threshold(
+                    threshold0, _DEFERRED_FULL_COLLECTION_THRESHOLD, threshold2
+                )
+            else:
+                gc.set_threshold(
+                    threshold0, threshold1, _DEFERRED_FULL_COLLECTION_THRESHOLD
+                )
+        _deferral_depth += 1
+    try:
+        yield
+    finally:
+        with _deferral_lock:
+            _deferral_depth -= 1
+            if not _deferral_depth:
+                gc.set_threshold(*_thresholds_before_deferral)
 
 
 @dataclasses.dataclass()
@@ -1081,7 +1037,7 @@ class App(MiddlewareMixin, LifespanMixin):
 
         self._registration_context._set_app(self)
 
-        reload_config()
+        get_config()
 
         if "breakpoints" in self.style:
             set_breakpoints(self.style.pop("breakpoints"))
@@ -1243,12 +1199,16 @@ class App(MiddlewareMixin, LifespanMixin):
         """Set Reflex contexts needed for state and event processing.
 
         Pushes RegistrationContext and EventContext into the current
-        contextvars scope, but only if they are not already set.
+        contextvars scope, but only if they are not already set. The
+        EventContext pushed here has no session: pass one to reach the state
+        of a client.
 
         Can be used as a context manager::
 
             with app.set_contexts():
-                async with app.modify_state(token) as state:
+                async with app.modify_state(
+                    token, session_token=SessionToken.SYSTEM
+                ) as state:
                     ...
 
         Returns:
@@ -1280,6 +1240,7 @@ class App(MiddlewareMixin, LifespanMixin):
             middleware=self,
             backend_exception_handler=self.backend_exception_handler,
             event_loop_blocking_threshold=get_config().event_loop_blocking_threshold,
+            browser_call_grace_period=get_config().browser_call_grace_period,
         )
         async with self._event_processor.configure(
             state_manager=state_manager,
@@ -1331,8 +1292,6 @@ class App(MiddlewareMixin, LifespanMixin):
             # The previous output is deleted before building, so a failed build
             # must fail hard rather than pretend to serve a frontend.
             build.build()
-
-        config = get_config()
 
         for plugin in self._lifecycle_plugins():
             plugin.post_compile(app=self)
@@ -1388,7 +1347,9 @@ class App(MiddlewareMixin, LifespanMixin):
 
         cors_options = App._cors_options()
         asgi_app = SessionMiddleware(
-            asgi_app, manager=self._session_token_manager, api_url=config.api_url
+            asgi_app,
+            manager=self._session_token_manager,
+            trusted_proxy_hops=get_config().trusted_proxy_hops,
         )
         top_asgi_app = _RootMiddleware(
             # Covers the routes a callable transformer adds and the 500 responses
@@ -1450,8 +1411,8 @@ class App(MiddlewareMixin, LifespanMixin):
         return await session_endpoint(
             request,
             manager=self._session_token_manager,
-            api_url=config.api_url,
             allowed_origins=trusted_session_origins(config),
+            trusted_proxy_hops=config.trusted_proxy_hops,
         )
 
     @staticmethod
@@ -1467,20 +1428,6 @@ class App(MiddlewareMixin, LifespanMixin):
         if (upload_plugin := UploadPlugin.create_implicit()) is not None:
             plugins.insert(0, upload_plugin)
         return plugins
-
-    def _add_optional_endpoints(self):
-        """Add optional api endpoints (codespaces auth, all routes)."""
-        if not self._api:
-            return
-        config = get_config()
-        if codespaces.is_running_in_codespaces():
-            self._api.add_route(
-                config.prepend_backend_path(str(constants.Endpoint.AUTH_CODESPACE)),
-                codespaces.auth_codespace,
-                methods=["GET"],
-            )
-        if environment.REFLEX_ADD_ALL_ROUTES_ENDPOINT.get():
-            self.add_all_routes_endpoint()
 
     @staticmethod
     def _cors_options() -> dict[str, Any] | None:
@@ -2285,8 +2232,13 @@ class App(MiddlewareMixin, LifespanMixin):
         """
         from reflex_base.utils.deterministic_hash import clear_hash_caches
 
-        # One record of client state declarations spans the whole compile.
-        with otel.compile_span(trigger, dry_run), _collect_declarations():
+        # One record of client state declarations spans the whole compile. Full
+        # collections come back only once everything else has exited.
+        with (
+            _defer_full_collections(),
+            otel.compile_span(trigger, dry_run),
+            _collect_declarations(),
+        ):
             ctx = TelemetryContext.start(trigger=trigger)
             try:
                 if ctx is None:
@@ -2361,21 +2313,6 @@ class App(MiddlewareMixin, LifespanMixin):
             tmp_marker.unlink(missing_ok=True)
             raise
 
-    def add_all_routes_endpoint(self):
-        """Add an endpoint to the app that returns all the routes."""
-        if not self._api:
-            return
-
-        def all_routes(_request: Request) -> Response:
-            return JSONResponse(list(self._unevaluated_pages.keys()))
-
-        config = get_config()
-        self._api.add_route(
-            config.prepend_backend_path(str(constants.Endpoint.ALL_ROUTES)),
-            all_routes,
-            methods=["GET"],
-        )
-
     @overload
     @deprecated("pass token as rx.BaseStateToken instead of str")
     def modify_state(
@@ -2417,7 +2354,10 @@ class App(MiddlewareMixin, LifespanMixin):
                 is not supported.
             background: Whether the modification is happening in a background task.
             previous_dirty_vars: Vars that are considered dirty from a previous operation.
-            session_token: The session authorizing access, or omitted to inherit the current context.
+            session_token: The session authorizing access. Omitted, the session
+                of the current request or event applies. Code outside any request
+                or event, such as a plain thread or an executor, has no session,
+                except the lifespan tasks, which run as ``SessionToken.SYSTEM``.
 
         Yields:
             The state to modify.
@@ -2446,6 +2386,12 @@ class App(MiddlewareMixin, LifespanMixin):
                     token=token.ident, session_token=session_token
                 )
             except LookupError:
+                # Without an event processor there is no context to fork, so
+                # check the session here, as a fork would.
+                _authorize_server_access(
+                    None if session_token is dataclasses.MISSING else session_token,
+                    token.ident,
+                )
                 modify_state = self.state_manager.modify_state_with_links
             else:
                 reset_token = EventContext.set(forked_context)
@@ -2717,6 +2663,9 @@ class EventNamespace(AsyncNamespace):
     _CLIENT_ERROR_WINDOW_SECONDS = 60.0
     _MAX_CLIENT_ERRORS_PER_WINDOW = 20
 
+    # Longest request id accepted on an event; the frontend's are far shorter.
+    _MAX_REQUEST_ID_LENGTH = 64
+
     def __init__(self, namespace: str, app: App):
         """Initialize the event namespace.
 
@@ -2737,6 +2686,9 @@ class EventNamespace(AsyncNamespace):
         # connect time instead of for every event on the connection.
         self._static_router_data: dict[str, dict[str, Any]] = {}
 
+        # The page load each SID connected from, dropped as soon as the socket
+        # disconnects: a script a backend task awaits stops with its page.
+        self._sid_pages: dict[str, PageId] = {}
         self._sessions: dict[str, _SocketSession] = {}
 
         # Start time and count of the current process-wide client_error window.
@@ -2778,16 +2730,24 @@ class EventNamespace(AsyncNamespace):
             sid: The Socket.IO session id.
             environ: The request information, including HTTP headers.
             auth: The payload of the socket.io CONNECT packet. The frontend
-                puts its hydrate event here so it is processed without waiting
-                for the connect acknowledgement round trip.
+                puts its client token and hydrate event here, so the token
+                stays out of the socket URL and the event is processed without
+                waiting for the connect acknowledgement round trip.
         """
         if isinstance(self._token_manager, RedisTokenManager):
             # Make sure this instance is watching for updates from other instances.
             await self._token_manager.ensure_lost_and_found_subscribed(self.emit_update)
         boot_event = frontend_schema = None
+        token = ""
+        page = PageId("")
         if isinstance(auth, dict):
             boot_event = auth.get(constants.CompileVars.CONNECT_AUTH_EVENT)
             frontend_schema = auth.get(constants.CompileVars.CONNECT_AUTH_STATE_SCHEMA)
+            if isinstance(
+                client_token := auth.get(constants.CompileVars.CONNECT_AUTH_TOKEN), str
+            ):
+                token = client_token
+            page = PageId(auth.get(constants.CompileVars.CONNECT_AUTH_PAGE, ""))
         # A frontend compiled for another state tree is told so before it
         # hydrates; an older frontend sends no hash and is left alone. The
         # backend hash is cached on the state class, so this is one lookup.
@@ -2813,12 +2773,10 @@ class EventNamespace(AsyncNamespace):
                 },
                 to=sid,
             )
-        query_params = urllib.parse.parse_qs(environ.get("QUERY_STRING", ""))
-        token_list = query_params.get("token", [])
-        token = token_list[0] if token_list else ""
         issued_session = None
         if environment.REFLEX_SESSION_TOKEN_MODE.get() == "off":
-            if not token:
+            # A token in the namespace of shared states would open one.
+            if not token or token.startswith(SHARED_TOKEN_PREFIX):
                 token = str(uuid.uuid4())
                 await self.emit("new_token", token, to=sid)
         else:
@@ -2836,9 +2794,17 @@ class EventNamespace(AsyncNamespace):
         try:
             if token:
                 # The boot event records the new sid and token under its state lock.
-                await self.link_token_to_sid(
+                new_token = await self.link_token_to_sid(
                     sid, token, update_state=boot_event is None
                 )
+                if (processor := self.app._event_processor) is not None:
+                    # A tab that reloaded or left the page stopped its scripts;
+                    # one given a new token takes them along.
+                    processor._browser_calls.connecting(
+                        ClientToken(token),
+                        page,
+                        None if new_token is None else ClientToken(new_token),
+                    )
             else:
                 logger.warning(f"No token provided in connection for session {sid}")
             if issued_session is not None:
@@ -2861,17 +2827,47 @@ class EventNamespace(AsyncNamespace):
             # Headers, client IP, and session id cannot change for the lifetime of
             # the connection; compute them once instead of on every event.
             self._static_router_data[sid] = self._build_static_router_data(sid, environ)
+            self._sid_pages[sid] = page
 
             if boot_event is not None:
                 await self.on_event(sid, boot_event)
         except Exception:
-            # A refused connect never reaches on_disconnect, so drop the token
-            # link and connection data made above before the error refuses it.
-            self._static_router_data.pop(sid, None)
-            self._sessions.pop(sid, None)
-            if (linked_token := self.sid_to_token.get(sid)) is not None:
-                await self._token_manager.disconnect_token(linked_token, sid)
+            await self._drop_refused_connect(sid)
             raise
+        self._resume_browser_calls(sid)
+
+    def _resume_browser_calls(self, sid: str) -> None:
+        """End the grace period of the browser calls of a socket's token, its connect accepted.
+
+        Args:
+            sid: The Socket.IO session id.
+        """
+        if (processor := self.app._event_processor) is not None and (
+            token := self.sid_to_token.get(sid)
+        ) is not None:
+            processor._browser_calls.connected(ClientToken(token))
+
+    async def _drop_refused_connect(self, sid: str) -> None:
+        """Undo the token link and connection data on_connect made for a refused connect.
+
+        A refused connect never reaches on_disconnect, so this runs before the
+        error refuses it.
+
+        Args:
+            sid: The Socket.IO session id.
+        """
+        self._static_router_data.pop(sid, None)
+        self._sid_pages.pop(sid, None)
+        self._sessions.pop(sid, None)
+        if (token := self.sid_to_token.get(sid)) is None:
+            return
+        if (processor := self.app._event_processor) is not None:
+            # The tab's browser calls, some maybe started by the boot event,
+            # wait for it as after a disconnect.
+            processor._browser_calls.disconnect(
+                ClientToken(token), processor.browser_call_grace_period
+            )
+        await self._token_manager.disconnect_token(token, sid)
 
     async def on_session_refresh(self, sid: str) -> None:
         """Renew credentials for the session already authenticated by this socket.
@@ -2953,6 +2949,7 @@ class EventNamespace(AsyncNamespace):
             otel.record_connection(-1)
         self._client_error_counts.pop(sid, None)
         self._static_router_data.pop(sid, None)
+        self._sid_pages.pop(sid, None)
         self._sessions.pop(sid, None)
         # Get token before cleaning up
         disconnect_token = self.sid_to_token.get(sid)
@@ -2979,6 +2976,20 @@ class EventNamespace(AsyncNamespace):
             )
             return task
         return None
+
+    def _page_of(self, token: ClientToken) -> PageId | None:
+        """Get the page load of a client's tab, while it is connected to this worker.
+
+        Args:
+            token: The client token.
+
+        Returns:
+            The page id the tab connected with, or None when the token has no
+            socket on this worker. A socket loses its page as it disconnects,
+            before the token's link to it is cleaned up.
+        """
+        socket_record = self._token_manager.token_to_socket.get(token)
+        return None if socket_record is None else self._sid_pages.get(socket_record.sid)
 
     async def emit_update(
         self, update: StateUpdate, token: str, suppress_warnings: bool = False
@@ -3067,6 +3078,17 @@ class EventNamespace(AsyncNamespace):
             msg = f"Failed to deserialize event data: {fields}."
             raise exceptions.EventDeserializationError(msg) from ex
 
+        # The id the frontend gave this dispatch, to route the handler's
+        # results back to it. A wire field, not part of the Event: events the
+        # backend creates never carry one.
+        request_id = fields.get("id")
+        if request_id is not None and (
+            not isinstance(request_id, str)
+            or not 0 < len(request_id) <= self._MAX_REQUEST_ID_LENGTH
+        ):
+            msg = f"Event request id must be a non-empty string of at most {self._MAX_REQUEST_ID_LENGTH} characters, got {request_id!r}."
+            raise exceptions.EventDeserializationError(msg)
+
         static_router_data = self._static_router_data.get(sid)
         if static_router_data is None:
             # The connection was not seen by on_connect (e.g. namespace created
@@ -3102,14 +3124,16 @@ class EventNamespace(AsyncNamespace):
         ).removeprefix("/")
         if not otel.enabled:
             future = await self.app.event_processor.enqueue(
-                token, event, session_token=session
+                token, event, request_id=request_id, session_token=session
             )
         else:
             with otel.remote_context(fields):
                 future = await self.app.event_processor.enqueue(
-                    token, event, session_token=session
+                    token, event, request_id=request_id, session_token=session
                 )
-        if self._warn_dropped_results:
+        # With a request id the value goes back to the frontend caller. An event
+        # the frontend sends on its own, such as on_load, has none and drops it.
+        if request_id is None and self._warn_dropped_results:
             future.add_done_callback(
                 functools.partial(self._warn_dropped_result, event.name)
             )
@@ -3232,9 +3256,23 @@ class EventNamespace(AsyncNamespace):
         # handlers (e.g. error trackers) receive client errors too.
         self.app.frontend_exception_handler(Exception(report))
 
+    async def on_result(self, sid: str, data: Any = None):
+        """Settle a browser call the backend awaits with the result the browser sent.
+
+        Args:
+            sid: The Socket.IO session id.
+            data: ``{"rid": <request id>, "json": <the result as UTF-8 JSON
+                bytes>}``, or ``{"rid": <request id>, "error": {...}}`` when
+                the script failed.
+        """
+        if not isinstance(data, dict) or not isinstance(rid := data.get(RID_KEY), str):
+            logger.debug(f"Ignoring malformed result payload from SID {sid}.")
+            return
+        self.app.event_processor._browser_calls.resolve(RequestId(rid), data)
+
     async def link_token_to_sid(
         self, sid: str, token: str, *, update_state: bool = True
-    ):
+    ) -> str | None:
         """Link a token to a session id.
 
         Args:
@@ -3244,6 +3282,9 @@ class EventNamespace(AsyncNamespace):
                 now. The connect skips it when the CONNECT packet carries the
                 boot event, which records them as the connection's first event
                 without an extra load and save of the whole state tree.
+
+        Returns:
+            The new token the tab was given when its token is a duplicate, or None.
         """
         # Use TokenManager for duplicate detection and Redis support
         socket_session = self._sessions.get(sid)
@@ -3296,3 +3337,4 @@ class EventNamespace(AsyncNamespace):
                     router_session := SessionData.from_router_data(state.router_data)
                 ) != state.rx_router_session:
                     state.rx_router_session = router_session
+        return new_token

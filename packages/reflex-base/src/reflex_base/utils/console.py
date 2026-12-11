@@ -291,8 +291,8 @@ def warn(msg: str, *, dedupe: bool = False, **kwargs):
 def deprecate(
     *,
     feature_name: str,
-    reason: str,
-    deprecation_version: str,
+    reason: str = "",
+    deprecation_version: str = "",
     removal_version: str,
     dedupe: bool = True,
     **kwargs,

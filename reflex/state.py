@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import builtins
 import contextlib
 import dataclasses
@@ -14,7 +13,7 @@ import logging
 import operator
 import re
 import sys
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import timedelta
 from hashlib import md5
 from types import FunctionType
@@ -70,6 +69,7 @@ from reflex_base.vars.base import (
     Var,
     _declared_value,
     _inherited_value,
+    _initial_dict_cache,
     _is_descriptor,
     _validate_state_name,
     computed_var,
@@ -1598,6 +1598,21 @@ class BaseState(StateNode, state_root=True):
             raise StateMismatchError(msg)
         return substate
 
+    def _linked_class(self, state_cls: type[BaseState]) -> type[BaseState] | None:
+        """Get the class, state_cls or a parent of it, that this root state links to a shared state.
+
+        Linking swaps in the whole subtree of the linked state. The tree holds
+        it only while its lock is held, and the client's private copy of it
+        otherwise.
+
+        Args:
+            state_cls: The state class.
+
+        Returns:
+            None: only the app's root state links states.
+        """
+        return None
+
     async def get_state(self, state_cls: type[T_STATE]) -> T_STATE:
         """Get an instance of the state associated with this token.
 
@@ -1608,29 +1623,49 @@ class BaseState(StateNode, state_root=True):
 
         Returns:
             The instance of state_cls associated with this state's client_token.
+
+        Raises:
+            ImmutableStateError: If state_cls is linked to a shared state and
+                the running event of this state's client does not hold the
+                lock on its tree.
         """
-        # Fast case - if this state instance is already cached, get_substate from root state.
         root = self._get_root_state()
-        try:
-            state = self._get_state_from_cache(state_cls, root)
-        except ValueError:
-            # Slow case - fetch missing parent states from redis.
-            state = await self._get_state_from_redis(state_cls)
         running = EventContext._context_var.get(None)
+        fetched = None
         if (
             (running is None or id(root) not in running.state_locks.held_roots)
             and (ctx := _entering_context(root)) is not None
-            # Not a state the framework gets for itself while this task takes
-            # or releases a lock through the context the state would enter.
-            and asyncio.current_task() not in ctx.state_locks.locking
+            # Not a state the framework gets for itself while this task, or the
+            # one that started it, takes or releases a lock through the
+            # context the state would enter: like an async computed var
+            # resolved while linked states are patched in, before the lock is
+            # recorded as held.
+            and not ctx.state_locks.taking_part()
             # A tree of a token the client is linked to is bound to the
             # client's context as well, but is not the tree its states enter.
             and _tree_lock_of(root).token == ctx.token
         ):
             # Not locked by the running event: read-only until a state of this
-            # tree is entered, which may reload it. The latest instance stands
-            # for its state: one fetched before a reload is a stale copy.
-            ctx.state_locks.fetched[type(state)] = state
+            # tree is entered, which may reload it.
+            if running is ctx and root._linked_class(state_cls) is not None:
+                # Only the lock patches the linked state into the tree, which
+                # holds the client's private copy otherwise.
+                msg = (
+                    f"{state_cls.__name__} is linked to a shared state, which a "
+                    "background task can only get inside `async with self`."
+                )
+                raise ImmutableStateError(msg)
+            fetched = ctx.state_locks.fetched
+        # Fast case - if this state instance is already cached, get_substate from root state.
+        try:
+            state = self._get_state_from_cache(state_cls, root)
+        except ValueError:
+            # Slow case - fetch missing parent states from redis.
+            state = await self._get_state_from_redis(state_cls)
+        if fetched is not None:
+            # The latest instance stands for its state: one fetched before a
+            # reload is a stale copy.
+            fetched[type(state)] = state
         return state
 
     async def _get_resolved_delta(self) -> Delta:
@@ -1711,6 +1746,14 @@ class BaseState(StateNode, state_root=True):
         Returns:
             The object as a dictionary.
         """
+        if initial and include_computed and _initial_dict_cache.get() is None:
+            # Computed vars read by the getters of this state and its substates
+            # yield their initial value too, and the others run once per build.
+            token = _initial_dict_cache.set({})
+            try:
+                return self.dict(include_computed, initial, **kwargs)
+            finally:
+                _initial_dict_cache.reset(token)
         if include_computed:
             self._mark_dirty_computed_vars()
         # Read stored fields straight from the instance dict; defaults not
@@ -1916,6 +1959,24 @@ class State(BaseState):
     _reflex_internal_links: dict[str, str] | None = None
 
     @_override_base_method
+    def _linked_class(self, state_cls: type[BaseState]) -> type[BaseState] | None:
+        """Get the class, state_cls or a parent of it, that this root state links to a shared state.
+
+        Args:
+            state_cls: The state class.
+
+        Returns:
+            The nearest of state_cls and its parents that the client links to
+            a shared state, or None.
+        """
+        if not (links := self._reflex_internal_links):
+            return None
+        cls: type[BaseState] | None = state_cls
+        while cls is not None and cls.get_full_name() not in links:
+            cls = cls.get_parent_state()
+        return cls
+
+    @_override_base_method
     async def _get_state_from_redis(self, state_cls: type[T_STATE]) -> T_STATE:
         """Get a state instance from redis with linking support.
 
@@ -1925,19 +1986,18 @@ class State(BaseState):
         Returns:
             The instance of state_cls associated with this state's client_token.
         """
-        if (
-            self._reflex_internal_links
-            and (
-                linked_token := self._reflex_internal_links.get(
-                    state_cls.get_full_name()
-                )
-            )
-            is not None
-        ):
+        if (linked_cls := self._linked_class(state_cls)) is not None:
             from reflex.istate.shared import SharedStateBaseInternal
 
             shared_base = await self.get_state(SharedStateBaseInternal)
-            return await shared_base._resolve_linked_state(state_cls, linked_token)  # type: ignore[return-value]
+            linked_state = await shared_base._resolve_linked_state(
+                linked_cls,
+                self._reflex_internal_links[linked_cls.get_full_name()],  # pyright: ignore[reportOptionalSubscript]
+            )
+            if linked_cls is state_cls:
+                return linked_state  # pyright: ignore[reportReturnType]
+            # A substate of the linked state, which came with it.
+            return linked_state._get_state_from_cache(state_cls)
         return await super()._get_state_from_redis(state_cls)
 
     @event
@@ -2260,18 +2320,22 @@ def _load_events_for_page(
     ]
 
 
-def dynamic(func: Callable[[T], Component]):
-    """Create a dynamically generated components from a state class.
+def _dynamic(func: Callable[[T], Component]) -> Callable[[], Component]:
+    """Create a dynamically generated component from a state class (deprecated).
 
     Args:
         func: The function to generate the component.
 
     Returns:
-        The dynamically generated component.
+        A callable that takes no arguments and builds the component.
 
     Raises:
         DynamicComponentInvalidSignatureError: If the function does not have exactly one parameter or a type hint for the state class.
     """
+    console.deprecate(
+        feature_name="@rx.dynamic",
+        removal_version="1.0",
+    )
     number_of_parameters = len(inspect.signature(func).parameters)
 
     func_signature = get_type_hints(func)
@@ -2297,6 +2361,27 @@ def dynamic(func: Callable[[T], Component]):
         return fragment(state_class._evaluate(lambda state: func(state)))
 
     return wrapper
+
+
+# A rebinding like `dynamic = deprecated(...)(_dynamic)` is not reported by
+# pyright, so the type checker sees a deprecated stub instead.
+if TYPE_CHECKING:
+    from typing_extensions import deprecated
+
+    @deprecated("@rx.dynamic is deprecated and will be removed in 1.0")
+    def dynamic(func: Callable[[T], Component]) -> Callable[[], Component]:
+        """Create a dynamically generated component from a state class (deprecated).
+
+        Args:
+            func: The function to generate the component.
+
+        Returns:
+            A callable that takes no arguments and builds the component.
+        """
+        ...
+
+else:
+    dynamic = _dynamic
 
 
 # sessionStorage key holding the ms timestamp of the last reload on error
@@ -2543,6 +2628,12 @@ class StateUpdate:
     # Deprecated: previously indicated whether the event processing is complete.
     final: bool | None = dataclasses.field(default=None, repr=False)
 
+    # Records answering frontend requests: a value a handler yielded or
+    # returned, its completion or its failure, each keyed by the request id.
+    # Applied after the delta and before the events. After `final`, so the
+    # positional signature is unchanged.
+    results: Sequence[Mapping[str, Any]] = dataclasses.field(default_factory=list)
+
     def __post_init__(self):
         """Warn if the deprecated `final` attribute is supplied."""
         if self.final is not None:
@@ -2552,9 +2643,6 @@ class StateUpdate:
                 deprecation_version="0.9.0",
                 removal_version="1.0",
             )
-
-
-_STATE_UPDATE_FIELDS = tuple(field.name for field in dataclasses.fields(StateUpdate))
 
 
 @serializer(to=dict)
@@ -2567,9 +2655,18 @@ def serialize_state_update(update: StateUpdate) -> dict:
     Returns:
         The serialized StateUpdate.
     """
-    return {
-        name: value for name in _STATE_UPDATE_FIELDS if (value := getattr(update, name))
-    }
+    # Every message goes through here: reading the fields directly is about
+    # twice as fast as looping over them with getattr.
+    serialized = {}
+    if update.delta:
+        serialized["delta"] = update.delta
+    if update.events:
+        serialized["events"] = update.events
+    if update.final:
+        serialized["final"] = update.final
+    if update.results:
+        serialized["results"] = update.results
+    return serialized
 
 
 def code_uses_state_contexts(javascript_code: str) -> bool:

@@ -56,6 +56,7 @@ def test_upgrade_guide_leads_the_changelog_section():
     upgrading = changelog_items[0]
     assert upgrading.names == "Upgrading"
     assert [(child.names, child.link) for child in upgrading.children] == [
+        ("Upgrading to 0.12", "/changelog/upgrading/upgrading-to-0-12/"),
         ("Upgrading to 0.11", "/changelog/upgrading/upgrading-to-0-11/"),
         ("Upgrading to 0.10", "/changelog/upgrading/upgrading-to-0-10/"),
     ]
@@ -77,11 +78,17 @@ def test_single_page_group_is_a_direct_link(active):
         names="Webhooks",
         children=[SideBarItem(names="Webhooks", link="/ai/webhooks/")],
     )
-    rendered = str(
-        sidebar_item_comp(
-            group,
-            rx.Var.create("/ai/webhooks/" if active else "/ai/files/"),
-        )
+    component = sidebar_item_comp(
+        group,
+        rx.Var.create("/ai/webhooks/" if active else "/ai/files/"),
+    )
+    rendered = str(component)
+    link = component.children[0]
+    assert link.class_name == (
+        "flex min-h-8 w-auto ml-[1.5rem] items-center rounded-lg py-1 pl-4 "
+        "text-foreground hover:!text-foreground transition-colors "
+        "[&[aria-current=page]]:bg-accent focus-visible:outline-2 "
+        "focus-visible:outline-offset-2 focus-visible:outline-ring"
     )
     assert 'jsx("details"' not in rendered
     assert 'jsx("summary"' not in rendered
@@ -323,15 +330,17 @@ def test_integrations_are_grouped_with_legacy_cards_last():
             "okta",
         ],
         "Data Infrastructure": [
+            "atlan",
             "aws",
+            "box",
             "database",
             "databricks",
             "hubspot",
             "notion",
             "supabase",
         ],
-        "Communication": ["circleback", "resend", "twilio"],
-        "Developer Tools": ["github", "linear"],
+        "Communication": ["circleback", "resend", "twilio", "zoom"],
+        "Developer Tools": ["github", "jira", "linear", "lucid"],
         "Payments": ["stripe"],
         "Python Libraries": ["python-libraries"],
         "APIs": ["apis"],
