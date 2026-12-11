@@ -144,7 +144,7 @@ def timed(
         cls.next_step.is_not(None),
         or_(
             cls.waiting_for.is_(None),
-            cls.pending_event["step"].astext.is_distinct_from(cls.waiting_for),
+            held_step(cls).is_distinct_from(cls.waiting_for),
         ),
     )
     return and_(condition, cls.next_step.in_(steps)) if steps is not None else condition
@@ -248,12 +248,22 @@ def holding(cls: type[Workflow]) -> ColumnElement[bool]:
     Returns:
         The condition.
     """
-    # The key as a literal, as the held_due index's condition has it: sent as a
-    # parameter, a generic plan for a prepared claim cannot match the two.
-    return and_(
-        cls.waiting_for.is_not(None),
-        cls.pending_event.op("->>")(literal_column("'step'")) == cls.waiting_for,
-    )
+    return and_(cls.waiting_for.is_not(None), held_step(cls) == cls.waiting_for)
+
+
+def held_step(cls: type[Workflow]) -> ColumnElement[Any]:
+    """Build the step a row's held event is for.
+
+    Args:
+        cls: The workflow class.
+
+    Returns:
+        The expression.
+    """
+    # The key as a literal, as the conditions of the indexes a claim walks have
+    # it: sent as a parameter, a generic plan for a prepared claim cannot match
+    # the two.
+    return cls.pending_event.op("->>")(literal_column("'step'"))
 
 
 def taking(cls: type[Workflow], lease_for: datetime.timedelta) -> dict[str, Any]:

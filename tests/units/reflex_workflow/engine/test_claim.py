@@ -472,6 +472,12 @@ HELD = {"step": "work", "args": {"args": [], "kwargs": {}}}
             {"next_step": None, "waiting_for": "work", "pending_event": HELD},
             id="holding-an-event",
         ),
+        # A wait armed with its event already there: next_step is its timeout
+        # step and wake_at the time it was armed, where on-time runs are found.
+        pytest.param(
+            {"next_step": "work", "waiting_for": "work", "pending_event": HELD},
+            id="holding-an-event-past-a-timeout",
+        ),
     ],
 )
 # A prepared statement may run on a generic plan, which sees each bind
