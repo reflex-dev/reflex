@@ -545,3 +545,60 @@ def test_app_harness_stop_unblocks_output_thread_when_launcher_exited(tmp_path):
             os.killpg(launcher.pid, signal.SIGKILL)
         output_thread.join(timeout=1)
         launcher.stdout.close()
+
+
+@pytest.mark.skipif(IS_WINDOWS, reason="POSIX process groups only")
+def test_app_harness_stop_does_not_wait_for_stdout_eof_when_launcher_exited(
+    tmp_path, monkeypatch
+):
+    """AppHarness.stop() returns when a detached descendant still holds stdout.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+        monkeypatch: pytest monkeypatch fixture
+    """
+    import psutil
+
+    monkeypatch.setattr(reflex_testing, "STOP_THREAD_JOIN_TIMEOUT", 0.05)
+    harness = AppHarness.create(root=tmp_path, app_name="stop_detached_child_app")
+    spawn_detached_child = (
+        "import subprocess, sys; "
+        "child = subprocess.Popen("
+        "[sys.executable, '-c', 'import time; time.sleep(60)'], "
+        "start_new_session=True); "
+        "print(child.pid, flush=True)"
+    )
+    launcher = subprocess.Popen(
+        [sys.executable, "-c", spawn_detached_child],
+        stdout=subprocess.PIPE,
+        **FRONTEND_POPEN_ARGS,
+    )
+    launcher.wait(timeout=5)
+    assert launcher.stdout is not None
+    detached_pid = int(launcher.stdout.readline())
+
+    output_thread = threading.Thread(target=launcher.stdout.read, daemon=True)
+    output_thread.start()
+    harness.frontend_process = launcher
+    harness.frontend_output_thread = output_thread
+
+    stop_errors: list[BaseException] = []
+
+    def run_stop() -> None:
+        try:
+            harness.stop()
+        except BaseException as exc:
+            stop_errors.append(exc)
+
+    stop_thread = threading.Thread(target=run_stop, daemon=True)
+    try:
+        stop_thread.start()
+        stop_thread.join(timeout=10)
+        assert not stop_thread.is_alive()
+        assert [type(exc) for exc in stop_errors] == [psutil.NoSuchProcess]
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(detached_pid, signal.SIGKILL)
+        output_thread.join(timeout=1)
+        stop_thread.join(timeout=1)
+        launcher.stdout.close()

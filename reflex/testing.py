@@ -551,10 +551,13 @@ class AppHarness:
             # It's okay if the process is already gone.
             with contextlib.suppress(psutil.NoSuchProcess):
                 child.kill()
+        if launcher_gone is not None:
+            # Reap the launcher without waiting for stdout EOF: a descendant
+            # outside its process group may still hold the pipe open.
+            self.frontend_process.wait()
+            raise launcher_gone
         # wait for main process to exit
         self.frontend_process.communicate()
-        if launcher_gone is not None:
-            raise launcher_gone
 
     def stop(self) -> None:
         """Stop the frontend and backend servers.
