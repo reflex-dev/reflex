@@ -220,8 +220,8 @@ class _Backend:
             plugin: The plugin.
         """
         # Each enqueued event: the client token, the event name, the metadata's
-        # class and its fields as JSON, each artifact's name, content and type,
-        # and the session.
+        # class and its fields as JSON (times in ISO 8601), each artifact's
+        # name, content and type, and the session.
         self.enqueued: list[
             tuple[str, str, type, Any, list[tuple[str, bytes, str]], Any]
         ] = []
@@ -262,7 +262,9 @@ class _Backend:
             token,
             event.name,
             type(metadata),
-            json.loads(json.dumps(dataclasses.asdict(metadata))),
+            json.loads(
+                json.dumps(dataclasses.asdict(metadata), default=datetime.isoformat)
+            ),
             [
                 (a.filename, a.file.read(), a.content_type)
                 for a in event.payload["artifacts"]
@@ -343,6 +345,7 @@ def test_submission_dispatched_to_handler(backend: _Backend, body: str):
     expected = {
         **METADATA,
         "id": SUBMISSION_ID,
+        "started_at": "2026-12-08T12:29:00+00:00",
         "received_at": "2026-12-08T12:30:15+00:00",
     }
     assert backend.enqueued == [

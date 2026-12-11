@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import re
 from collections.abc import Generator
 from datetime import UTC, datetime
@@ -35,6 +36,9 @@ SAVED_CHUNKS = """() => new Promise((resolve) => {
     };
 })"""
 
+# The sessionStorage key naming the recording a tab is making.
+STORAGE_KEY = "reflex-feedback"
+
 
 def _wait_for_saved_chunks(page: Page, count: int):
     """Wait for the browser to have kept some chunks of video.
@@ -54,15 +58,16 @@ def FeedbackApp():
     import dataclasses
     import json
     from collections.abc import Sequence
+    from datetime import datetime
 
     import reflex_feedback
 
     import reflex as rx
     from reflex.utils.exceptions import ImmutableStateError
 
-    # What the handler received: the metadata's class and its fields as JSON,
-    # each file's name, bytes and type, the tab's client token, the user's
-    # name, and whether the state was read-only.
+    # What the handler received: the metadata's class and its fields as JSON
+    # (times in ISO 8601), each file's name, bytes and type, the tab's client
+    # token, the user's name, and whether the state was read-only.
     received: list[tuple] = []
 
     class UserState(rx.State):
@@ -87,7 +92,9 @@ def FeedbackApp():
                 read_only = False
             received.append((
                 type(metadata),
-                json.loads(json.dumps(dataclasses.asdict(metadata))),
+                json.loads(
+                    json.dumps(dataclasses.asdict(metadata), default=datetime.isoformat)
+                ),
                 [(a.filename, a.file.read(), a.content_type) for a in artifacts],
                 self.router.session.client_token,
                 self.name,
@@ -261,7 +268,14 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
     page.reload()
 
     assert dialogs == ["beforeunload"]
-    expect(toolbar).to_contain_text("Reloading the page paused the recording.")
+    expect(toolbar.locator(".rxfb-status")).to_have_text(
+        "Reloading the page paused the recording."
+    )
+    expect(toolbar.get_by_role("button")).to_have_text([
+        "Continue recording",
+        "Send",
+        "Discard",
+    ])
     expect(launcher).to_be_hidden()
     expect(page.locator(".rxfb-comment")).to_have_count(2)
     expect(
@@ -272,6 +286,21 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
     # A video is sent once it has recorded a chunk.
     saved = page.evaluate(SAVED_CHUNKS)
     _wait_for_saved_chunks(page, saved + 1)
+
+    # A copy of the tab copies its sessionStorage, which names the recording:
+    # the copy leaves the recording to the tab making it, and starts afresh.
+    recording_id = page.evaluate(f"sessionStorage.getItem({STORAGE_KEY!r})")
+    duplicate = page.context.new_page()
+    duplicate.add_init_script(
+        f"sessionStorage.setItem({STORAGE_KEY!r}, {json.dumps(recording_id)})"
+    )
+    duplicate.goto(page.url)
+    expect(duplicate.get_by_role("button", name="Feedback")).to_be_visible(
+        timeout=10_000
+    )
+    expect(duplicate.get_by_role("toolbar")).to_have_count(0)
+    assert duplicate.evaluate(f"sessionStorage.getItem({STORAGE_KEY!r})") is None
+    duplicate.close()
 
     page.get_by_role("button", name="Stop").click()
     expect(page.get_by_text("Thanks! Your feedback was sent.")).to_be_visible(

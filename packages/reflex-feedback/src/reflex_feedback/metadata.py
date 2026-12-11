@@ -68,6 +68,7 @@ def _convert(value: Any, hint: Any, where: str) -> Any:
 
     Raises:
         TypeError: When the value does not have the type.
+        ValueError: When a time is not an ISO 8601 time with a time zone.
     """
     origin = get_origin(hint)
     if origin in (Union, types.UnionType):
@@ -84,6 +85,16 @@ def _convert(value: Any, hint: Any, where: str) -> Any:
             return value
         if isinstance(value, dict):
             return hint(**value)
+    elif hint is datetime and isinstance(value, str | datetime):
+        # A time in JSON is an ISO 8601 string, which must say its time zone.
+        try:
+            time = datetime.fromisoformat(value) if isinstance(value, str) else value
+        except ValueError:
+            time = None
+        if time is not None and time.tzinfo is not None:
+            return time
+        msg = f"{where} must be an ISO 8601 time with a time zone, not {value!r}."
+        raise ValueError(msg)
     # JSON numbers: a float field takes an integer, and no field takes a bool
     # unless it is one.
     elif type(value) is hint or (hint is float and type(value) is int):
@@ -218,9 +229,11 @@ class FeedbackMetadata(_Record):
 
     Times are in milliseconds from the start of the recording. The browser
     reports every field but ``id`` and ``received_at``, which the backend sets.
+    ``started_at`` and ``received_at`` are aware datetimes, built from ISO 8601
+    strings when the metadata is built from JSON.
     """
 
-    started_at: str
+    started_at: datetime
     duration_ms: int
     page: FeedbackPage
     recordings: tuple[FeedbackRecording, ...]
@@ -228,15 +241,15 @@ class FeedbackMetadata(_Record):
     comments: tuple[FeedbackComment, ...]
     # A hex uuid4, set by the backend.
     id: str
-    # When the backend received the submission, as an ISO 8601 UTC time.
-    received_at: str
+    # When the backend received the submission, in UTC.
+    received_at: datetime
 
     def __post_init__(self):
-        """Check the fields: a hex id, an aware time, numbered videos and distinct comment ids.
+        """Check the fields: a hex id, numbered videos and distinct comment ids.
 
         Raises:
-            ValueError: When a field is not in its format, there is no video,
-                or two comments share an id.
+            ValueError: When the id is not a hex uuid, there is no video, a
+                video is misnamed, or two comments share an id.
         """
         super().__post_init__()
         if not self.recordings:
@@ -251,9 +264,6 @@ class FeedbackMetadata(_Record):
             )
         if not _ID.fullmatch(self.id):
             msg = f"FeedbackMetadata.id must be 32 hex digits, not {self.id!r}."
-            raise ValueError(msg)
-        if datetime.fromisoformat(self.received_at).tzinfo is None:
-            msg = f"FeedbackMetadata.received_at must have a time zone, not {self.received_at!r}."
             raise ValueError(msg)
         if len({comment.id for comment in self.comments}) != len(self.comments):
             msg = "FeedbackMetadata.comments must have distinct ids."

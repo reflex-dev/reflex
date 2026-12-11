@@ -5,6 +5,7 @@ import json
 import logging
 import shutil
 from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -67,13 +68,16 @@ def save(
     # FeedbackMetadata checks the id and the file names, so they are safe as
     # paths, and an existing folder is never overwritten.
     folder = submissions_dir() / metadata.id
-    stored = dataclasses.asdict(metadata)
+    # Times are stored as ISO 8601, as the browser sent them.
+    stored = json.dumps(
+        dataclasses.asdict(metadata), indent=2, default=datetime.isoformat
+    )
     folder.mkdir(parents=True)
     for artifact in artifacts:
         with (folder / artifact.filename).open("wb") as file:
             shutil.copyfileobj(artifact.file, file)
-    (folder / METADATA_FILE).write_text(json.dumps(stored, indent=2))
-    return _submission(folder, stored)
+    (folder / METADATA_FILE).write_text(stored)
+    return _submission(folder, json.loads(stored))
 
 
 def _upload_path(folder: Path, filename: str) -> str:
@@ -114,7 +118,9 @@ def _submission(folder: Path, metadata: dict[str, Any]) -> Submission:
     """
     return Submission(
         id=metadata["id"],
-        received_at=metadata["received_at"],
+        received_at=datetime.fromisoformat(metadata["received_at"]).strftime(
+            "%Y-%m-%d %H:%M:%S UTC"
+        ),
         page_url=metadata["page"]["url"],
         duration=_clock(metadata["duration_ms"]),
         microphone=any(video["microphone"] for video in metadata["recordings"]),

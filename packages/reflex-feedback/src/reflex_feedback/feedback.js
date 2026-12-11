@@ -24,7 +24,8 @@ import {
 /**
  * @typedef {object} Frame
  * @property {Blob} blob The image.
- * @property {Record<string, unknown> & {filename: string}} record What is reported about it.
+ * @property {Record<string, unknown> & {text: string, filename: string}} record
+ *   What is reported about it.
  */
 
 /**
@@ -55,6 +56,8 @@ import {
  * @property {string} mimeType
  * @property {boolean} microphone Whether the user's microphone was recorded.
  * @property {boolean} tabAudio Whether the tab's sound was recorded.
+ * @property {boolean} incomplete Whether the browser failed to keep some of
+ *   it, which a reload then loses.
  * @property {Blob[]} chunks
  */
 
@@ -80,6 +83,7 @@ import {
  * reloads; and its toolbar.
  * @typedef {object} Session
  * @property {string} id Names the recording where it is kept.
+ * @property {() => void} release Lets another tab take the recording.
  * @property {Capture | null} capture The tab's capture, while recording.
  * @property {Part[]} parts
  * @property {number} startedAt
@@ -107,8 +111,16 @@ import {
  * @property {{time_ms: number, url: string}[]} navigations
  * @property {number} nextId
  * @property {boolean} stopped Whether the user had stopped the recording.
- * @property {Omit<Part, "chunks">[]} parts
+ * @property {Omit<Part, "chunks" | "durationMs">[]} parts Each chunk keeps
+ *   the video's duration up to its end, so a video runs to its last kept chunk.
  * @property {SavedComment[]} comments
+ */
+
+/**
+ * A kept chunk of a video.
+ * @typedef {object} SavedChunk
+ * @property {Blob} blob
+ * @property {number} durationMs How long the video runs up to the chunk's end.
  */
 
 /**
@@ -119,9 +131,8 @@ import {
  * @property {{x: number, y: number}} offset
  * @property {{width: number, height: number}} size
  * @property {Record<string, unknown>} record
- * @property {string} text
- * @property {string | null} capturedText
- * @property {(Record<string, unknown> & {filename: string}) | null} frame
+ * @property {string} text The note, kept apart from its frame, which is kept
+ *   with its own record.
  */
 
 /**
@@ -221,7 +232,7 @@ const STYLES = `
 .rxfb-comment.rxfb-above .rxfb-note { top: auto; bottom: calc(100% + 6px); }
 .rxfb-note textarea { flex: 1; min-height: 64px; resize: vertical; padding: 6px; border: 1px solid #cbd5e1; border-radius: 6px; color: inherit; background: #fff; }
 .rxfb-toolbar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 2147483002; display: flex; gap: 8px; align-items: center; padding: 8px 10px; max-width: calc(100vw - 32px); border-radius: 22px; background: #0f172a; color: #f8fafc; box-shadow: 0 8px 30px rgba(15, 23, 42, 0.35); }
-.rxfb-status { display: flex; gap: 6px; align-items: center; padding: 0 6px; font-variant-numeric: tabular-nums; }
+.rxfb-status, .rxfb-actions { display: flex; gap: 6px; align-items: center; padding: 0 6px; font-variant-numeric: tabular-nums; }
 .rxfb-ending { color: #fca5a5; }
 /* Still: an animation in the recorded tab would have every frame encoded. */
 .rxfb-dot { width: 10px; height: 10px; border-radius: 50%; background: #ef4444; }
@@ -241,9 +252,18 @@ const STYLES = `
 // holds: both outlive a reload, and the name is the tab's own.
 const STORAGE_KEY = "reflex-feedback";
 const DB_NAME = "reflex-feedback";
-const DB_STORES = ["recordings", "chunks", "frames"];
+// A recording's state by its id; its videos' chunks by [id, video, chunk]; and
+// its comments' frames by [id, comment].
+const RECORDINGS = "recordings";
+const CHUNKS = "chunks";
+const FRAMES = "frames";
+const DB_STORES = [RECORDINGS, CHUNKS, FRAMES];
 // A recording left behind, as by closing its tab, is deleted after a day.
 const STALE_MS = 24 * 60 * 60 * 1000;
+// How long a reloaded page waits for the page it replaced to let go of the
+// recording. A tab duplicated from one still making it waits this long too,
+// then leaves the recording to that tab.
+const LOCK_WAIT_MS = 2000;
 // Too little left of the time limit to continue the recording.
 const MIN_CONTINUE_MS = 1000;
 
@@ -345,7 +365,9 @@ export async function startFeedback() {
     // Here rather than on every page load, so the database is only opened
     // for the users who record.
     void deleteStale();
-    const s = createSession(crypto.randomUUID(), {
+    const id = crypto.randomUUID();
+    const release = (await claim(id, 0)) ?? (() => {});
+    const s = createSession(id, release, {
       startedAt: Date.now(),
       title: document.title,
       viewport: { width: window.innerWidth, height: window.innerHeight },
@@ -389,7 +411,7 @@ export async function stopFeedback() {
   setStatus(s, "Finishing…", []);
   await Promise.all(s.comments.map((comment) => comment.capturing));
   await finishCapture(s);
-  save(s);
+  void save(s);
   await submit(s);
 }
 
@@ -402,12 +424,26 @@ async function restoreFeedback() {
   const id = savedId();
   if (!id) return;
   try {
+    const release = await claim(id, LOCK_WAIT_MS);
+    if (!release) {
+      // The tab this one was duplicated from, whose sessionStorage it copied,
+      // is making the recording.
+      forgetId();
+      return;
+    }
     const saved = await load(id);
     if (!saved || session) {
+      release();
       if (!saved) forgetId();
       return;
     }
-    const s = createSession(id, saved.state, saved.chunks, saved.frames);
+    const s = createSession(
+      id,
+      release,
+      saved.state,
+      saved.parts,
+      saved.frames,
+    );
     session = s;
     offerToResume(s, saved.state.stopped ? "stopped" : "reloaded");
   } finally {
@@ -460,11 +496,15 @@ async function continueFeedback(s) {
  */
 function offerToResume(s, why) {
   for (const comment of s.comments) comment.input.readOnly = true;
-  setStatus(
-    s,
+  const message =
     why === "stopped"
       ? "Your feedback was not sent before the page reloaded."
-      : "Reloading the page paused the recording.",
+      : "Reloading the page paused the recording.";
+  setStatus(
+    s,
+    s.parts.some((part) => part.incomplete)
+      ? `${message} The browser could not keep all of it.`
+      : message,
     resumeButtons(s, why),
   );
 }
@@ -531,17 +571,19 @@ async function requestDisplay(retry, report) {
 /**
  * Create a session with its toolbar, from a new or kept recording.
  * @param {string} id
+ * @param {() => void} release Lets go of the recording's lock.
  * @param {SavedState} state
- * @param {Blob[][]} [chunks] Each kept video's chunks.
- * @param {Map<number, Blob>} [frames] Each kept comment's frame.
+ * @param {Part[]} [parts] The kept videos.
+ * @param {Map<number, Frame>} [frames] Each kept comment's frame.
  * @returns {Session}
  */
-function createSession(id, state, chunks = [], frames = new Map()) {
+function createSession(id, release, state, parts = [], frames = new Map()) {
   /** @type {Session} */
   const s = {
     id,
+    release,
     capture: null,
-    parts: state.parts.map((part, i) => ({ ...part, chunks: chunks[i] ?? [] })),
+    parts,
     startedAt: state.startedAt,
     limitMs: env.FEEDBACK.max_duration * 1000,
     limitTimer: 0,
@@ -563,7 +605,6 @@ function createSession(id, state, chunks = [], frames = new Map()) {
   s.ui.stop.addEventListener("click", () => void stopFeedback());
   s.ui.mic.addEventListener("click", () => void toggleMic(s));
   for (const saved of state.comments) {
-    const blob = frames.get(saved.id);
     const comment = showComment(s, {
       id: saved.id,
       // Not in the page, so the comment finds its anchor by its selector.
@@ -575,8 +616,8 @@ function createSession(id, state, chunks = [], frames = new Map()) {
       record: saved.record,
     });
     comment.input.value = saved.text;
-    comment.capturedText = saved.capturedText;
-    comment.frame = blob && saved.frame ? { blob, record: saved.frame } : null;
+    comment.frame = frames.get(saved.id) ?? null;
+    comment.capturedText = comment.frame?.record.text ?? null;
   }
   try {
     sessionStorage.setItem(STORAGE_KEY, id);
@@ -640,6 +681,7 @@ function startCapture(s, display) {
     mimeType: recorder.mimeType || mimeType || "video/webm",
     microphone: false,
     tabAudio: display.getAudioTracks().length > 0,
+    incomplete: false,
     chunks: [],
   };
   /** @type {Capture} */
@@ -655,15 +697,13 @@ function startCapture(s, display) {
     part,
     startedAt,
   };
-  const index = s.parts.length;
   // Each chunk is kept as it arrives, so a reload loses at most a second.
   recorder.addEventListener("dataavailable", (event) => {
     if (!event.data.size) return;
     part.mimeType = event.data.type || part.mimeType;
     part.chunks.push(event.data);
     part.durationMs = Date.now() - c.startedAt;
-    saveChunk(s, index, part.chunks.length - 1, event.data);
-    save(s);
+    void saveChunk(s, part, part.chunks.length - 1);
   });
   s.parts.push(part);
   s.capture = c;
@@ -686,7 +726,7 @@ function startCapture(s, display) {
   });
   recorder.start(1000);
   noteNavigation(s);
-  save(s);
+  void save(s);
 }
 
 /**
@@ -719,6 +759,7 @@ async function requestMic(s, c) {
     c.mic = mic;
     c.part.microphone = true;
     c.micProblem = "";
+    void save(s);
   } catch (err) {
     console.info("Recording without the microphone:", err);
     c.micProblem =
@@ -779,7 +820,7 @@ function buildUi() {
   toolbar.setAttribute("role", "toolbar");
   toolbar.setAttribute("aria-label", "Feedback recording");
   const status = element("div", "rxfb-status");
-  const actions = element("div", "rxfb-status");
+  const actions = element("div", "rxfb-actions");
   const mic = button("", "rxfb-mic");
   const add = button("Add comment");
   add.setAttribute("aria-pressed", "false");
@@ -1057,7 +1098,7 @@ function addComment(s, rect) {
     },
   });
   comment.input.focus();
-  save(s);
+  void save(s);
 }
 
 /**
@@ -1105,7 +1146,7 @@ function showComment(s, fields) {
     if (!s.capture || s.stopping) return;
     s.comments.splice(s.comments.indexOf(comment), 1);
     el.remove();
-    save(s);
+    void save(s);
   });
   s.comments.push(comment);
   placeAll([comment]);
@@ -1136,23 +1177,27 @@ function captureFrame(s, comment) {
     const canvas =
       location.href === url ? (drawFrame(preview) ?? early) : early;
     const image = canvas && (await encodeFrame(canvas));
-    if (image) {
-      const { blob, width, height } = image;
-      comment.frame = {
-        blob,
-        record: {
-          time_ms: timeMs,
-          text,
-          width,
-          height,
-          mime_type: blob.type,
-          size: blob.size,
-          filename: `comment-${comment.id}.${FRAME_EXTENSIONS[blob.type]}`,
-        },
-      };
-      saveFrame(s, comment.id, blob);
+    if (!image) {
+      void save(s);
+      return;
     }
-    save(s);
+    const { blob, width, height } = image;
+    /** @type {Frame} */
+    const frame = {
+      blob,
+      record: {
+        time_ms: timeMs,
+        text,
+        width,
+        height,
+        mime_type: blob.type,
+        size: blob.size,
+        filename: `comment-${comment.id}.${FRAME_EXTENSIONS[blob.type]}`,
+      },
+    };
+    comment.frame = frame;
+    // With its record, so the two are kept or lost together.
+    void save(s, (stores) => stores[FRAMES].put(frame, [s.id, comment.id]));
   });
 }
 
@@ -1459,6 +1504,7 @@ function teardown(s) {
   s.capture = null;
   s.ui.root.remove();
   if (!s.sent) void forget(s.id);
+  s.release();
   if (session === s) {
     session = null;
     window.removeEventListener("beforeunload", warnBeforeUnload);
@@ -1506,23 +1552,28 @@ function openDatabase() {
       resolve(null);
       return;
     }
-    const request = indexedDB.open(DB_NAME, 1);
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      // A recording's state by its id; its videos' chunks by [id, video,
-      // chunk]; and its comments' frames by [id, comment].
-      db.createObjectStore("recordings", { keyPath: "id" });
-      db.createObjectStore("chunks");
-      db.createObjectStore("frames");
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => {
-      console.warn(
-        "The feedback recording will not outlive a reload:",
-        request.error,
-      );
+    /** @param {unknown} err */
+    const unavailable = (err) => {
+      console.warn("The feedback recording will not outlive a reload:", err);
       resolve(null);
     };
+    /** @type {IDBOpenDBRequest} */
+    let request;
+    try {
+      request = indexedDB.open(DB_NAME, 1);
+    } catch (err) {
+      // Firefox refuses to open one in some private windows.
+      unavailable(err);
+      return;
+    }
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      db.createObjectStore(RECORDINGS, { keyPath: "id" });
+      db.createObjectStore(CHUNKS);
+      db.createObjectStore(FRAMES);
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => unavailable(request.error);
   });
   return database;
 }
@@ -1573,9 +1624,12 @@ function keysOf(id) {
 /**
  * Keep a session's state, while it is the tab's and not yet sent.
  * @param {Session} s
+ * @param {(stores: Record<string, IDBObjectStore>) => void} [put] Keeps more
+ *   in the same transaction, so it is kept only with the state.
+ * @returns {Promise<boolean>} Whether it was kept.
  */
-function save(s) {
-  if (session !== s || s.sent) return;
+async function save(s, put) {
+  if (session !== s || s.sent) return false;
   /** @type {SavedState} */
   const state = {
     startedAt: s.startedAt,
@@ -1584,7 +1638,7 @@ function save(s) {
     navigations: s.navigations,
     nextId: s.nextId,
     stopped: s.stopping,
-    parts: s.parts.map(({ chunks, ...part }) => part),
+    parts: s.parts.map(({ chunks, durationMs, ...part }) => part),
     comments: s.comments.map((comment) => ({
       id: comment.id,
       url: comment.url,
@@ -1593,66 +1647,77 @@ function save(s) {
       size: comment.size,
       record: comment.record,
       text: comment.input.value,
-      capturedText: comment.capturedText,
-      frame: comment.frame?.record ?? null,
     })),
   };
-  void transact("readwrite", (stores) =>
-    stores.recordings.put({ id: s.id, updatedAt: Date.now(), state }),
-  );
+  return transact("readwrite", (stores) => {
+    stores[RECORDINGS].put({ id: s.id, updatedAt: Date.now(), state });
+    put?.(stores);
+  });
 }
 
 /**
- * Keep a chunk of a session's video.
+ * Keep a video's latest chunk, with the session's state. Once one cannot be
+ * kept, as when the browser's storage is full, the video's later chunks are
+ * not either: they would not play without it.
  * @param {Session} s
- * @param {number} part The video's index.
+ * @param {Part} part
  * @param {number} index The chunk's index.
- * @param {Blob} chunk
+ * @returns {Promise<void>}
  */
-function saveChunk(s, part, index, chunk) {
-  if (session !== s || s.sent) return;
-  void transact("readwrite", (stores) =>
-    stores.chunks.put(chunk, [s.id, part, index]),
-  );
+async function saveChunk(s, part, index) {
+  if (part.incomplete) return;
+  /** @type {SavedChunk} */
+  const chunk = { blob: part.chunks[index], durationMs: part.durationMs };
+  const key = [s.id, s.parts.indexOf(part), index];
+  const kept = await save(s, (stores) => stores[CHUNKS].put(chunk, key));
+  if (!kept && session === s && !s.sent) {
+    part.incomplete = true;
+    void save(s);
+  }
 }
 
 /**
- * Keep a comment's frame.
- * @param {Session} s
- * @param {number} commentId
- * @param {Blob} frame
- */
-function saveFrame(s, commentId, frame) {
-  if (session !== s || s.sent) return;
-  void transact("readwrite", (stores) =>
-    stores.frames.put(frame, [s.id, commentId]),
-  );
-}
-
-/**
- * Read back a kept recording.
+ * Read back a kept recording. A video runs to the chunk before the first one
+ * missing.
  * @param {string} id
- * @returns {Promise<{state: SavedState, chunks: Blob[][], frames: Map<number, Blob>} | null>}
+ * @returns {Promise<{state: SavedState, parts: Part[], frames: Map<number, Frame>} | null>}
  */
 async function load(id) {
   /** @type {Record<string, IDBRequest>} */
   const requests = {};
   const done = await transact("readonly", (stores) => {
-    requests.recording = stores.recordings.get(id);
-    requests.chunks = stores.chunks.getAll(keysOf(id));
-    requests.chunkKeys = stores.chunks.getAllKeys(keysOf(id));
-    requests.frames = stores.frames.getAll(keysOf(id));
-    requests.frameKeys = stores.frames.getAllKeys(keysOf(id));
+    requests.recording = stores[RECORDINGS].get(id);
+    requests.chunks = stores[CHUNKS].getAll(keysOf(id));
+    requests.chunkKeys = stores[CHUNKS].getAllKeys(keysOf(id));
+    requests.frames = stores[FRAMES].getAll(keysOf(id));
+    requests.frameKeys = stores[FRAMES].getAllKeys(keysOf(id));
   });
   const recording = done ? requests.recording.result : undefined;
   if (!recording) return null;
-  /** @type {Blob[][]} */
-  const chunks = recording.state.parts.map(() => []);
+  /** @type {SavedState} */
+  const state = recording.state;
+  /** @type {Part[]} */
+  const parts = state.parts.map((part) => ({
+    ...part,
+    durationMs: 0,
+    chunks: [],
+  }));
+  // Keys sort by video, then chunk.
   requests.chunkKeys.result.forEach(
-    (/** @type {[string, number, number]} */ key, i) => {
-      chunks[key[1]]?.push(requests.chunks.result[i]);
+    (/** @type {[string, number, number]} */ [, video, index], i) => {
+      const part = parts[video];
+      if (!part) return;
+      if (index !== part.chunks.length) {
+        part.incomplete = true;
+        return;
+      }
+      /** @type {SavedChunk} */
+      const chunk = requests.chunks.result[i];
+      part.chunks.push(chunk.blob);
+      part.durationMs = chunk.durationMs;
     },
   );
+  /** @type {Map<number, Frame>} */
   const frames = new Map(
     requests.frameKeys.result.map(
       (/** @type {[string, number]} */ key, /** @type {number} */ i) => [
@@ -1661,7 +1726,7 @@ async function load(id) {
       ],
     ),
   );
-  return { state: recording.state, chunks, frames };
+  return { state, parts, frames };
 }
 
 /**
@@ -1672,9 +1737,9 @@ async function load(id) {
 async function forget(id) {
   if (savedId() === id) forgetId();
   await transact("readwrite", (stores) => {
-    stores.recordings.delete(id);
-    stores.chunks.delete(keysOf(id));
-    stores.frames.delete(keysOf(id));
+    stores[RECORDINGS].delete(id);
+    stores[CHUNKS].delete(keysOf(id));
+    stores[FRAMES].delete(keysOf(id));
   });
 }
 
@@ -1687,15 +1752,60 @@ async function deleteStale() {
   let request = null;
   if (
     !(await transact("readonly", (stores) => {
-      request = stores.recordings.getAll();
+      request = stores[RECORDINGS].getAll();
     }))
   ) {
     return;
   }
+  // A tab left open on a recording it kept may still send it.
+  const held = new Set(
+    ((await navigator.locks?.query())?.held ?? []).map((lock) => lock.name),
+  );
   const cutoff = Date.now() - STALE_MS;
   for (const recording of request?.result ?? []) {
-    if (recording.updatedAt < cutoff) await forget(recording.id);
+    if (recording.updatedAt < cutoff && !held.has(lockName(recording.id))) {
+      await forget(recording.id);
+    }
   }
+}
+
+/**
+ * @param {string} id A recording's id.
+ * @returns {string} The name of the lock the tab making the recording holds.
+ */
+function lockName(id) {
+  return `${DB_NAME}:${id}`;
+}
+
+/**
+ * Take a recording for this tab, so that a tab duplicated from it, which
+ * copies its sessionStorage, does not make the same recording.
+ * @param {string} id
+ * @param {number} waitMs How long to wait for the lock while another page
+ *   holds it.
+ * @returns {Promise<(() => void) | null>} Lets go of the recording, or null
+ *   when another page held it throughout.
+ */
+function claim(id, waitMs) {
+  // Only secure contexts have locks, as only they can record a tab.
+  if (!navigator.locks) return Promise.resolve(() => {});
+  return new Promise((resolve) => {
+    navigator.locks
+      .request(
+        lockName(id),
+        waitMs
+          ? { signal: AbortSignal.timeout(waitMs) }
+          : { ifAvailable: true },
+        (lock) =>
+          lock && new Promise((release) => resolve(() => release(undefined))),
+      )
+      // Settles once the lock is let go of, when resolving changes nothing;
+      // or at once, when it was not granted.
+      .then(
+        () => resolve(null),
+        () => resolve(null),
+      );
+  });
 }
 
 /**

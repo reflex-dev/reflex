@@ -1,6 +1,7 @@
 """Tests for the feedback metadata: validated as it is built, wherever it is built."""
 
 import copy
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -85,10 +86,17 @@ def test_built_from_browser_json():
     )
     assert (
         metadata.id,
+        metadata.started_at,
         metadata.received_at,
         second_video.filename,
         first.frame.filename,
-    ) == (SUBMISSION_ID, RECEIVED_AT, "video-2.webm", "comment-1.webp")
+    ) == (
+        SUBMISSION_ID,
+        datetime(2026, 12, 8, 12, 29, tzinfo=UTC),
+        datetime(2026, 12, 8, 12, 30, 15, tzinfo=UTC),
+        "video-2.webm",
+        "comment-1.webp",
+    )
     assert metadata == FeedbackMetadata(**_metadata())
 
 
@@ -103,12 +111,22 @@ def test_built_from_browser_json():
         (
             _metadata(received_at="2026-12-08T12:30:15"),
             ValueError,
-            "FeedbackMetadata.received_at must have a time zone, not '2026-12-08T12:30:15'.",
+            "FeedbackMetadata.received_at must be an ISO 8601 time with a time zone, not '2026-12-08T12:30:15'.",
         ),
         (
-            _metadata(received_at="yesterday"),
+            _metadata(started_at="yesterday"),
             ValueError,
-            "Invalid isoformat string: 'yesterday'",
+            "FeedbackMetadata.started_at must be an ISO 8601 time with a time zone, not 'yesterday'.",
+        ),
+        (
+            _metadata(started_at=datetime(2026, 12, 8, 12, 29)),
+            ValueError,
+            "FeedbackMetadata.started_at must be an ISO 8601 time with a time zone, not datetime.datetime(2026, 12, 8, 12, 29).",
+        ),
+        (
+            _metadata(started_at=1765196940000),
+            TypeError,
+            "FeedbackMetadata.started_at must be datetime, not 1765196940000.",
         ),
         (
             _metadata(

@@ -262,7 +262,7 @@ def _parse_metadata(
         return metadata_type(**{
             **data,
             "id": uuid.uuid4().hex,
-            "received_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "received_at": datetime.now(UTC),
         })
     except (TypeError, ValueError, RecursionError):
         return None

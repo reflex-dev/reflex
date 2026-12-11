@@ -12,7 +12,8 @@ recording keeps going as the user moves between pages.
 Reloading the page ends the browser's recording of the tab, so the browser asks
 before the page reloads. If the user reloads anyway, the recording is kept: the
 reloaded page offers to continue it, which records another video for the same
-submission, or to send it as it is.
+submission, to send it as it is, or to discard it. The recording belongs to its
+tab: a copy of the tab does not offer it while the original is open.
 
 The toolbar's microphone button shows whether the user can be heard. When the
 microphone is blocked or unavailable, the button reads **Muted**, explains why
