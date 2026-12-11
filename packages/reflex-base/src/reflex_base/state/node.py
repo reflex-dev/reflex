@@ -803,9 +803,8 @@ class StateNode(EvenMoreBasicBaseState):
         """Get the instances in the tree locked for an event context to put this state in.
 
         Takes the lock and reloads the tree, unless this task holds it already
-        or the event holds it throughout, like for a regular handler: the
-        tasks the handler starts share that lock, as the handler may be
-        waiting for them.
+        or the event shares it, like a regular handler with the tasks it
+        starts, which it may be waiting for.
 
         Args:
             ctx: The event context to lock the tree for.
@@ -814,36 +813,36 @@ class StateNode(EvenMoreBasicBaseState):
         Returns:
             This state and each state fetched from its tree, with their
             instances in the locked tree, and the exit stack releasing the
-            lock taken for it (None if held already).
+            lock taken or shared for it (None if this task holds it already).
         """
         locks = ctx.state_locks
-        task = asyncio.current_task()
         held = locks.held.get(ctx.token)
-        if held is not None and (
-            held[1] is task or held[1] not in locks.entering_tasks
-        ):
+        if held is not None and held[1] is asyncio.current_task():
             return await self._twins_in(held[0], ctx), None
         from reflex.state import State
 
         async with contextlib.AsyncExitStack() as stack:
-            if activate:
-                stack.callback(EventContext.reset, EventContext.set(ctx))
-            # Registered first, so it runs once the lock is released: until
-            # then, another task entering a state waits for this one.
-            stack.callback(locks.entering_tasks.discard, task)
-            live_root = await stack.enter_async_context(
-                ctx.modify_state(BaseStateToken(ident=ctx.token, cls=type(self)))  # pyright: ignore[reportArgumentType]
-            )
-            # Before anything suspends: the lock is recorded as held already.
-            locks.entering_tasks.add(task)
-            if type(live_root) is State and not live_root.router_data:
-                # The tree expired while the lock was released: rehydrate it, so
-                # the client drops stale values. The task's route may be a page
-                # the client left, so the tree stays routeless and the client's
-                # next event loads its current page.
-                from reflex_base.event.processor import BaseStateEventProcessor
+            if held is not None and (sharers := locks.sharers) is not None:
+                # The lock is released only once the state is exited.
+                exited = asyncio.get_running_loop().create_future()
+                sharers.add(exited)
+                stack.callback(sharers.discard, exited)
+                stack.callback(exited.set_result, None)
+                live_root = held[0]
+            else:
+                if activate:
+                    stack.callback(EventContext.reset, EventContext.set(ctx))
+                live_root = await stack.enter_async_context(
+                    ctx.modify_state(BaseStateToken(ident=ctx.token, cls=type(self)))  # pyright: ignore[reportArgumentType]
+                )
+                if type(live_root) is State and not live_root.router_data:
+                    # The tree expired while the lock was released: rehydrate
+                    # it, so the client drops stale values. The task's route
+                    # may be a page the client left, so the tree stays
+                    # routeless and the client's next event loads its page.
+                    from reflex_base.event.processor import BaseStateEventProcessor
 
-                await BaseStateEventProcessor._rehydrate_snapshot(live_root)
+                    await BaseStateEventProcessor._rehydrate_snapshot(live_root)
             twins = await self._twins_in(live_root, ctx)
             locks.entered = True
             # Entered: the lock is released when the state is exited.
@@ -930,9 +929,10 @@ class StateNode(EvenMoreBasicBaseState):
         if lock is None:
             return
         try:
-            root = twins[0][1]._get_root_state()
-            delta = await root._get_resolved_delta()
-            root._clean()
+            # A task sharing the lock exits while others can still write.
+            from reflex_base.event.processor.base_state_processor import _resolve_delta
+
+            delta = await _resolve_delta(ctx, twins[0][1]._get_root_state())
             if delta:
                 await ctx.emit_delta(delta)
         finally:

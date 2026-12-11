@@ -5398,17 +5398,19 @@ async def test_gathered_inline_handler_in_place_change_is_kept(
     assert sent_counts[-1] == 2, f"the frontend was left with counts {sent_counts}"
 
 
-async def test_task_of_a_regular_handler_enters_the_state_under_its_lock(
+async def test_tasks_of_a_regular_handler_share_its_lock(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
     emitted_deltas: list,
     token: str,
 ):
-    """A task a regular handler starts and awaits enters the state under the handler's lock.
+    """Tasks a regular handler starts enter the state under the handler's lock.
 
-    The handler holds the lock for the whole event, so entering the state from
-    its task shares that lock rather than waiting for the handler, which waits
-    for the task. The changes reach the frontend with the handler's delta.
+    The handler holds the lock for the whole event, so a task entering the
+    state shares it rather than waiting for the handler, which may be waiting
+    for the task. The lock is released only once the last task sharing it
+    exits the state, even one the handler did not wait for, and each task
+    sends its changes as it exits.
 
     Args:
         wired_app: The App wired to the processor's state manager.
@@ -5416,37 +5418,101 @@ async def test_task_of_a_regular_handler_enters_the_state_under_its_lock(
         emitted_deltas: Deltas emitted to the frontend, in order.
         token: The client token.
     """
+    entered, release = asyncio.Event(), asyncio.Event()
+    detached: list[asyncio.Task] = []
 
-    class HelperTaskState(State):
+    class SharingState(State):
         a: int = 0
         b: int = 0
 
-        async def _set(self, name: str, value: int):
+        async def _set_a(self):
             async with self:
-                await asyncio.sleep(0)
-                setattr(self, name, value)
+                self.a = 1
+
+        async def _set_b_later(self):
+            async with self:
+                entered.set()
+                await release.wait()
+                self.b = 2
 
         @event
         async def run(self):
-            await asyncio.gather(
-                asyncio.create_task(self._set("a", 1)),
-                asyncio.create_task(self._set("b", 2)),
-            )
+            detached.append(asyncio.create_task(self._set_b_later()))
+            await asyncio.create_task(self._set_a())
 
     async with real_base_state_processor as processor:
         future = await processor.enqueue(
-            token, Event.from_event_type(HelperTaskState.run())[0]
+            token, Event.from_event_type(SharingState.run())[0]
+        )
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        release.set()
+        await asyncio.wait_for(future.wait_all(), timeout=5)
+        await detached[0]
+    name = SharingState.get_full_name()
+    assert [delta[name] for _, delta in emitted_deltas if delta.get(name)] == [
+        {"a" + FIELD_MARKER: 0, "b" + FIELD_MARKER: 0},
+        {"a" + FIELD_MARKER: 1},
+        {"b" + FIELD_MARKER: 2},
+    ]
+    state = await real_base_state_processor._root_context.state_manager.get_state(  # pyright: ignore[reportOptionalMemberAccess]
+        BaseStateToken(ident=token, cls=SharingState)
+    )
+    assert (await state.get_state(SharingState)).b == 2
+
+
+async def test_task_of_a_background_handler_waits_for_its_final_flush(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list,
+    token: str,
+):
+    """A task entering the state while a background handler's final flush holds the lock waits for it.
+
+    That lock is taken for the flush alone: sharing it, the task's changes
+    would be cleaned by the flush without being sent.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: Deltas emitted to the frontend, in order.
+        token: The client token.
+    """
+    returned, flushing = asyncio.Event(), asyncio.Event()
+    detached: list[asyncio.Task] = []
+
+    class FlushState(State):
+        a: int = 0
+
+        @rx.var(cache=False)
+        async def slow(self) -> int:
+            if returned.is_set():
+                flushing.set()
+                for _ in range(10):
+                    await asyncio.sleep(0)
+            return 0
+
+        async def _set_a(self):
+            await flushing.wait()
+            async with self:
+                self.a = 1
+
+        @event(background=True)
+        async def run(self):
+            detached.append(asyncio.create_task(self._set_a()))
+            returned.set()
+
+    async with real_base_state_processor as processor:
+        future = await processor.enqueue(
+            token, Event.from_event_type(FlushState.run())[0]
         )
         await asyncio.wait_for(future.wait_all(), timeout=5)
-    assert emitted_deltas[-1] == (
-        token,
-        {
-            HelperTaskState.get_full_name(): {
-                "a" + FIELD_MARKER: 1,
-                "b" + FIELD_MARKER: 2,
-            }
-        },
-    )
+        await asyncio.wait_for(detached[0], timeout=5)
+    name = FlushState.get_full_name()
+    assert [
+        delta[name]["a" + FIELD_MARKER]
+        for _, delta in emitted_deltas
+        if "a" + FIELD_MARKER in delta.get(name, {})
+    ] == [0, 1]
 
 
 async def test_tasks_of_a_background_handler_enter_the_state_one_at_a_time(

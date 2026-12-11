@@ -522,14 +522,14 @@ async def _resolve_delta(
     """
     try:
         # Resolving suspends on async computed vars. While inline runs
-        # exist (this one included), a gathered sibling can assign a
-        # field meanwhile, after the delta was snapshotted; the clean
-        # below would drop that value unsent, so pick late assignments
-        # up until none happened during the resolve. A plain event has
-        # no inline runs and skips this. The clean runs before the emit:
+        # exist (this one included) or tasks share the lock, a sibling
+        # can assign a field meanwhile, after the delta was snapshotted;
+        # the clean below would drop that value unsent, so pick late
+        # assignments up until none happened during the resolve. A plain
+        # event has neither and skips this. The clean runs before the emit:
         # a write during the emit's await re-dirties its field instead
         # of being cleaned, and the next flush sends it.
-        concurrent = bool(ctx.inline_tasks)
+        concurrent = bool(ctx.inline_tasks or ctx.state_locks.sharers)
         seen = _written_snapshot(root_state) if concurrent else {}
         delta = await root_state._get_resolved_delta()
         while concurrent and _written_since(
@@ -1091,12 +1091,14 @@ class BaseStateEventProcessor(EventProcessor):
         # and inherits the producing view's through fork().
         router_data = ctx.router_data
         acquire_start = perf_counter() if otel.enabled else 0.0
-        # Get the state for the session exclusively.
+        # Get the state for the session exclusively. A regular handler shares
+        # the lock with the tasks it starts, which it may be waiting for.
         async with ctx.modify_state(
             BaseStateToken(
                 ident=ctx.token,
                 cls=registered_handler.states[0],
             ),
+            shared=not registered_handler.handler.is_background,
             event=entry.event,
         ) as state:
             if otel.enabled:

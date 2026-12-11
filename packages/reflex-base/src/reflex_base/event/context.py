@@ -161,11 +161,11 @@ class StateLocks:
     # Whether a state lock was taken by entering a state (`async with state`).
     entered: bool = False
 
-    # The tasks holding a lock they took entering a state. That lock is the
-    # task's own: another task entering a state waits for it. A lock held for
-    # a whole event, like a regular handler's, is shared by the tasks the
-    # event starts, which the event may be waiting for.
-    entering_tasks: set[asyncio.Task | None] = dataclasses.field(default_factory=set)
+    # While the lock on the context's token is shared, like a regular
+    # handler's with the tasks it starts, a future for each `async with` block
+    # of another task sharing it, done when the block exits. The lock is
+    # released once the last one is done. None while it is not shared.
+    sharers: set[asyncio.Future[None]] | None = None
 
     # The states entered in this context, by id and entering task: how many
     # times, the exit stack releasing the lock taken entering it (None if held
@@ -357,7 +357,12 @@ class EventContext(BaseContext):
 
     @contextlib.asynccontextmanager
     async def modify_state(
-        self, token: StateToken, *, with_links: bool = True, **context: Any
+        self,
+        token: StateToken,
+        *,
+        with_links: bool = True,
+        shared: bool = False,
+        **context: Any,
     ) -> AsyncIterator[Any]:
         """Hold the lock on a state tree; its states are writable in this context meanwhile.
 
@@ -368,6 +373,9 @@ class EventContext(BaseContext):
         Args:
             token: The token of the state to modify.
             with_links: Whether to patch in the linked states of the tree.
+            shared: Whether the tasks this one starts share the lock, entering
+                a state without waiting for it, for a lock held throughout an
+                event they may be awaited in. It is released once they exit.
             **context: The state modification context.
 
         Yields:
@@ -395,6 +403,8 @@ class EventContext(BaseContext):
                 previous_owner = tree_lock.owner
                 tree_lock.owner = self
                 previous = locks.hold(token.ident, root, task)
+                if shared:
+                    locks.sharers = set()
                 # Only while the lock is taken and released: a task started
                 # by the body does not take part in it.
                 _locking_task.set(previous_locking_task)
@@ -405,7 +415,14 @@ class EventContext(BaseContext):
                     try:
                         if self.inline_tasks and token.ident == self.token:
                             await self._finish_inline_tasks()
+                        if shared and (sharers := locks.sharers):
+                            # A task entering a state from now on waits for
+                            # the release, which waits for those sharing it.
+                            locks.sharers = None
+                            await asyncio.wait(sharers)
                     finally:
+                        if shared:
+                            locks.sharers = None
                         locks.release(token.ident, previous)
                         tree_lock.owner = previous_owner
         finally:
