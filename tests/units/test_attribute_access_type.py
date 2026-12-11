@@ -5,7 +5,7 @@ import types
 from collections.abc import Generator
 from datetime import datetime
 from decimal import Decimal
-from typing import Any, Generic, List, NotRequired, TypedDict, TypeVar  # noqa: UP035
+from typing import Annotated, Any, Generic, List, NotRequired, TypedDict, TypeVar  # noqa: UP035
 
 import attrs
 import pytest
@@ -482,6 +482,8 @@ class _RelNullabilityProfile(_RelNullabilityBase):
 
 class _RelNullabilityUser(_RelNullabilityBase):
     __tablename__ = "rel_nullability_user"
+    __allow_unmapped__ = True
+    broken: UndefinedElsewhere  # noqa: F821 # pyright: ignore[reportUndefinedVariable]
     id: Mapped[int] = mapped_column(primary_key=True)
     profile_id: Mapped[int] = mapped_column(
         sqlalchemy.ForeignKey(_RelNullabilityProfile.id)
@@ -490,10 +492,17 @@ class _RelNullabilityUser(_RelNullabilityBase):
     optional_on_nonnull_fk: Mapped[_RelNullabilityProfile | None] = relationship(
         foreign_keys=[profile_id], overlaps="profile"
     )
-    any_profile: Mapped[Any] = relationship(
+    annotated_optional_profile: Mapped[
+        Annotated[_RelNullabilityProfile | None, "meta"]
+    ] = relationship(
         _RelNullabilityProfile,
         foreign_keys=[profile_id],
         overlaps="profile,optional_on_nonnull_fk",
+    )
+    any_profile: Mapped[Any] = relationship(
+        _RelNullabilityProfile,
+        foreign_keys=[profile_id],
+        overlaps="profile,optional_on_nonnull_fk,annotated_optional_profile",
     )
     backup_profile_id: Mapped[int | None] = mapped_column(
         sqlalchemy.ForeignKey(_RelNullabilityProfile.id)
@@ -506,6 +515,36 @@ class _RelNullabilityUser(_RelNullabilityBase):
     )
 
 
+class _RelNullabilityOneToOneParent(_RelNullabilityBase):
+    __tablename__ = "rel_nullability_o2o_parent"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    child: Mapped[_RelNullabilityOneToOneChild] = relationship(
+        back_populates="parent", uselist=False
+    )
+    optional_child: Mapped[_RelNullabilityOneToOneChild | None] = relationship(
+        uselist=False, viewonly=True
+    )
+    any_child: Mapped[Any] = relationship(
+        "_RelNullabilityOneToOneChild",
+        uselist=False,
+        viewonly=True,
+    )
+    unannotated_child = relationship(
+        "_RelNullabilityOneToOneChild",
+        uselist=False,
+        viewonly=True,
+    )
+
+
+class _RelNullabilityOneToOneChild(_RelNullabilityBase):
+    __tablename__ = "rel_nullability_o2o_child"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    parent_id: Mapped[int] = mapped_column(
+        sqlalchemy.ForeignKey(_RelNullabilityOneToOneParent.id)
+    )
+    parent: Mapped[_RelNullabilityOneToOneParent] = relationship(back_populates="child")
+
+
 def test_get_attribute_access_type_sqlalchemy_relationship_nullability() -> None:
     """Non-nullable scalar SQLAlchemy relationships are not typed as Optional."""
     assert (
@@ -514,6 +553,10 @@ def test_get_attribute_access_type_sqlalchemy_relationship_nullability() -> None
     )
     assert (
         get_attribute_access_type(_RelNullabilityUser, "optional_on_nonnull_fk")
+        == _RelNullabilityProfile | None
+    )
+    assert (
+        get_attribute_access_type(_RelNullabilityUser, "annotated_optional_profile")
         == _RelNullabilityProfile | None
     )
     assert (
@@ -528,6 +571,64 @@ def test_get_attribute_access_type_sqlalchemy_relationship_nullability() -> None
         get_attribute_access_type(_RelNullabilityUser, "nonnull_ann_on_nullable_fk")
         == _RelNullabilityProfile | None
     )
+    assert (
+        get_attribute_access_type(_RelNullabilityOneToOneParent, "child")
+        is _RelNullabilityOneToOneChild
+    )
+    assert (
+        get_attribute_access_type(_RelNullabilityOneToOneParent, "optional_child")
+        == _RelNullabilityOneToOneChild | None
+    )
+    assert (
+        get_attribute_access_type(_RelNullabilityOneToOneParent, "any_child")
+        == _RelNullabilityOneToOneChild | None
+    )
+    assert (
+        get_attribute_access_type(_RelNullabilityOneToOneParent, "unannotated_child")
+        == _RelNullabilityOneToOneChild | None
+    )
+
+
+@pytest.mark.parametrize("future_annotations", [False, True])
+def test_get_attribute_access_type_sqlalchemy_relationship_forward_ref(
+    future_annotations: bool,
+) -> None:
+    """Quoted inner ForwardRef annotations resolve alongside unrelated broken hints."""
+    mod_name = f"_test_rel_forward_ref_mod_{future_annotations}"
+    source = """
+import sqlalchemy
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+class Base(DeclarativeBase):
+    pass
+
+class Target(Base):
+    __tablename__ = "fwd_target"
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+class Holder(Base):
+    __tablename__ = "fwd_holder"
+    __allow_unmapped__ = True
+    broken: "UndefinedElsewhere"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    target_id: Mapped[int] = mapped_column(sqlalchemy.ForeignKey(Target.id))
+    target: Mapped["Target"] = relationship(Target, foreign_keys=[target_id])
+    optional_target: Mapped["Target | None"] = relationship(
+        Target, foreign_keys=[target_id], overlaps="target"
+    )
+"""
+    if future_annotations:
+        source = "from __future__ import annotations\n" + source
+    module = types.ModuleType(mod_name)
+    sys.modules[mod_name] = module
+    try:
+        exec(compile(source, mod_name, "exec", dont_inherit=True), module.__dict__)
+        holder = module.__dict__["Holder"]
+        target = module.__dict__["Target"]
+        assert get_attribute_access_type(holder, "target") is target
+        assert get_attribute_access_type(holder, "optional_target") == target | None
+    finally:
+        sys.modules.pop(mod_name, None)
 
 
 class UnresolvableRefClass:

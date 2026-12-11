@@ -1026,7 +1026,9 @@ def is_unserialized_property(
     )
 
 
-def _get_mapped_annotation(cls: type, name: str) -> GenericType | None:
+def _get_mapped_annotation(
+    cls: type, name: str, *, unwrap_optional: bool = True
+) -> GenericType | None:
     """Get the type that a SQLAlchemy model declares for an attribute with ``Mapped[...]``.
 
     Only the annotation of ``name`` is resolved, in the module of the class that
@@ -1036,14 +1038,17 @@ def _get_mapped_annotation(cls: type, name: str) -> GenericType | None:
     Args:
         cls: The mapped class.
         name: The attribute name.
+        unwrap_optional: Whether to strip ``None`` from the mapped type.
 
     Returns:
-        The type ``T`` of a resolvable ``Mapped[T]`` annotation without ``None``, as
-        the column decides nullability, else None, also when ``T`` is ``Any`` or
-        ``object``.
+        The type ``T`` of a resolvable ``Mapped[T]`` annotation (without
+        ``None`` when ``unwrap_optional`` is true), else None, also when
+        ``T`` is ``Any``, ``object``, or an unresolved forward reference.
     """
     from sqlalchemy.orm import Mapped
 
+    if not declares_annotation(cls, name):
+        return None
     for klass in cls.__mro__:
         annotations = annotations_from_namespace(klass.__dict__)
         if name in annotations:
@@ -1057,8 +1062,18 @@ def _get_mapped_annotation(cls: type, name: str) -> GenericType | None:
     origin = get_origin(hint)
     if not (isinstance(origin, type) and issubclass(origin, Mapped)):
         return None
-    type_ = value_inside_optional(resolve_type_alias(get_args(hint)[0]))
-    # `Mapped[Any]` defers to the column type.
+    if not (args := get_args(hint)):
+        return None
+    type_ = resolve_type_alias(args[0])
+    if unwrap_optional:
+        type_ = value_inside_optional(type_)
+    if isinstance(type_, (str, ForwardRef)) or (
+        is_union(type_)
+        and type(None) not in get_args(type_)
+        and any(isinstance(arg, (str, ForwardRef)) for arg in get_args(type_))
+    ):
+        return None
+    # `Mapped[Any]` defers to the column or relationship target type.
     return None if type_ is Any or type_ is object else type_
 
 
@@ -1198,48 +1213,17 @@ def get_attribute_access_type(
                             col.nullable for col in prop.local_columns
                         ):
                             return type_ | None
-                        if declares_annotation(cls, name):
-                            hint_type = None
-                            ns: dict[str, Any] = {}
-                            for base in cls.__mro__:
-                                ann_map = annotations_from_namespace(base.__dict__)
-                                if isinstance(ann_map, dict) and name in ann_map:
-                                    raw_ann = ann_map[name]
-                                    mod = sys.modules.get(base.__module__)
-                                    ns = vars(mod) if mod is not None else {}
-                                    if isinstance(raw_ann, str):
-                                        try:
-                                            hint_type = eval(raw_ann, ns)
-                                        except Exception:
-                                            hint_type = None
-                                    else:
-                                        hint_type = raw_ann
-                                    break
-                            if hint_type is not None:
-                                hint_origin = get_origin(hint_type)
-                                if isinstance(hint_origin, type) and issubclass(
-                                    hint_origin, Mapped
-                                ):
-                                    mapped_args = get_args(hint_type)
-                                    if mapped_args:
-                                        inner = mapped_args[0]
-                                        if isinstance(inner, ForwardRef):
-                                            try:
-                                                inner = eval(inner.__forward_arg__, ns)
-                                            except Exception:
-                                                inner = None
-                                        elif isinstance(inner, str):
-                                            try:
-                                                inner = eval(inner, ns)
-                                            except Exception:
-                                                inner = None
-                                        if inner is not None:
-                                            if inner is type(None) or (
-                                                is_union(inner)
-                                                and type(None) in get_args(inner)
-                                            ):
-                                                return type_ | None
-                                            return type_
+                        if (
+                            mapped_type := _get_mapped_annotation(
+                                cls, name, unwrap_optional=False
+                            )
+                        ) is not None:
+                            if mapped_type is type(None) or (
+                                is_union(mapped_type)
+                                and type(None) in get_args(mapped_type)
+                            ):
+                                return type_ | None
+                            return type_
                         if is_many_to_one and all(
                             not col.nullable for col in prop.local_columns
                         ):
