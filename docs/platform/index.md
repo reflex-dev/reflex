@@ -63,7 +63,7 @@ By default, an app runs on Reflex Cloud, which Reflex operates for you. The othe
 | [Bring your own cloud](/docs/hosting/bring-your-own-cloud/) | Your AWS, Google Cloud, or Azure account | You, with the Reflex CLI and your local cloud credentials |
 | [Self-hosting](/docs/hosting/self-hosting/) | Any server or container platform | You |
 
-An organization admin connects a cloud provider once from **Cloud Providers** in the organization sidebar. See [connect a cloud provider](/docs/ai/organization/cloud-providers/). Connected cloud providers and bring your own cloud are part of the Enterprise plan.
+An organization admin connects a cloud provider once from **Cloud Providers** in the organization sidebar. See [Connect a Cloud Provider](/docs/ai/organization/cloud-providers/). Connected cloud providers and bring your own cloud are part of the Enterprise plan.
 
 ## Manage your organization
 

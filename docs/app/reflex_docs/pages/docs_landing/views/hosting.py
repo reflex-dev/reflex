@@ -9,7 +9,7 @@ def hosting_section() -> rx.Component:
     return rx.el.section(
         section_heading(
             "Deploy",
-            "Learn how to deploy and run your applications on Reflex Cloud or your own infrastructure.",
+            "Learn how to deploy and run your applications on Reflex Cloud.",
         ),
         rx.el.div(
             link_item(
