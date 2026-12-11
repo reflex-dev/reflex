@@ -1000,8 +1000,13 @@ class StringVar(Var[STRING_TYPE], python_types=str):
     def split(self, separator: StringVar | str = "") -> ArrayVar[list[str]]:
         """Split the string.
 
+        With no separator, or an empty one, this splits into individual
+        characters. That differs from Python's ``str.split()``, which splits
+        on whitespace. Pass a separator such as ``" "`` to split into words.
+
         Args:
-            separator: The separator.
+            separator: The separator. Defaults to ``""``, which splits into
+                individual characters.
 
         Returns:
             The string split operation.
