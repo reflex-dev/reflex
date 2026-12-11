@@ -241,7 +241,18 @@ class Runner:
             # something woke the loop during the pass: a step that finished
             # meanwhile may have left its next one due, and the wake that says
             # so sends the loop round for another pass instead.
-            seconds = min(await self.until_something_is_due(), self.until_resample())
+            #
+            # A worker running all it may has nothing to ask: it can take
+            # nothing until a step ends, and a step ending wakes it. Asking
+            # anyway is a query per wake, and with work backed up every run
+            # started and every step committed anywhere is a wake, so the
+            # workers that are furthest behind would be the ones asking most.
+            seconds = min(
+                self.max_idle_interval.total_seconds()
+                if len(self.inflight) >= self.max_concurrency
+                else await self.until_something_is_due(),
+                self.until_resample(),
+            )
             if not self.inflight and not wake.is_set():
                 await self.runtime.settled.record()
             # Against the wall clock rather than one timeout of that length: a
