@@ -4,6 +4,7 @@ import collections
 import dataclasses
 import enum
 import io
+import os
 import platform
 import re
 import sys
@@ -67,6 +68,25 @@ def pytest_make_parametrize_id(config: pytest.Config, val: object, argname: str)
     if isinstance(val, str) and REFLEX_VAR_OPENING_TAG in val:
         return _VAR_TAG.sub("", val)
     return None
+
+
+@pytest.fixture(autouse=True)
+def _restore_environ() -> Generator[None, None, None]:
+    """Restore os.environ after each test.
+
+    Code under test exports settings for subprocesses (``set_log_level`` sets
+    REFLEX_LOGLEVEL, AppHarness disables telemetry), which ``monkeypatch.delenv``
+    of an unset variable does not undo. A leftover value then changes the config
+    of every later test in the same process.
+
+    Yields:
+        None.
+    """
+    saved = dict(os.environ)
+    yield
+    if os.environ != saved:
+        os.environ.clear()
+        os.environ.update(saved)
 
 
 @pytest.fixture(autouse=True)
