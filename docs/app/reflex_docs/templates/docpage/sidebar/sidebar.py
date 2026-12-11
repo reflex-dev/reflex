@@ -17,20 +17,23 @@ from reflex_site_shared.components.docs_shell import docs_sidebar_leaf as sideba
 
 from reflex_docs import sections
 
-from .sidebar_items.ai import (
-    agent_toolkit_items,
-    ai_builder_integrations,
-    ai_builder_overview_items,
-    mcp_items,
-    skills_items,
-)
 from .sidebar_items.component_lib import component_lib, graphing_libs, html_lib
 from .sidebar_items.enterprise import (
     enterprise_component_items,
     enterprise_items,
     enterprise_usage_items,
 )
-from .sidebar_items.learn import backend, frontend, hosting, learn, workflows
+from .sidebar_items.learn import backend, frontend, learn, workflows
+from .sidebar_items.platform import (
+    agent_toolkit_items,
+    mcp_items,
+    platform_build_items,
+    platform_deploy_items,
+    platform_get_started_items,
+    platform_integrations_items,
+    platform_organization_items,
+    skills_items,
+)
 from .sidebar_items.recipes import recipes
 from .sidebar_items.reference import api_reference, changelog_items
 from .state import SideBarBase, SideBarItem, SideBarSection
@@ -208,13 +211,15 @@ append_to_items(
     + frontend
     + backend
     + workflows
-    + hosting
     + component_lib
     + graphing_libs
     + html_lib
     + recipes
-    + ai_builder_overview_items
-    + ai_builder_integrations
+    + platform_get_started_items
+    + platform_build_items
+    + platform_integrations_items
+    + platform_deploy_items
+    + platform_organization_items
     + agent_toolkit_items
     + mcp_items
     + skills_items
@@ -345,7 +350,6 @@ def sidebar_comp(
     frontend_index: rx.vars.ArrayVar[list[int]],
     backend_index: rx.vars.ArrayVar[list[int]],
     workflows_index: rx.vars.ArrayVar[list[int]],
-    hosting_index: rx.vars.ArrayVar[list[int]],
     html_lib_index: rx.vars.ArrayVar[list[int]],
     graphing_libs_index: rx.vars.ArrayVar[list[int]],
     api_reference_index: rx.vars.ArrayVar[list[int]],
@@ -356,8 +360,11 @@ def sidebar_comp(
     agent_toolkit_index: rx.vars.ArrayVar[list[int]],
     mcp_index: rx.vars.ArrayVar[list[int]],
     skills_index: rx.vars.ArrayVar[list[int]],
-    ai_builder_overview_index: rx.vars.ArrayVar[list[int]],
-    ai_builder_integrations_index: rx.vars.ArrayVar[list[int]],
+    platform_get_started_index: rx.vars.ArrayVar[list[int]],
+    platform_build_index: rx.vars.ArrayVar[list[int]],
+    platform_integrations_index: rx.vars.ArrayVar[list[int]],
+    platform_deploy_index: rx.vars.ArrayVar[list[int]],
+    platform_organization_index: rx.vars.ArrayVar[list[int]],
 ) -> rx.Component:
     """Render the docs sidebar.
 
@@ -368,14 +375,20 @@ def sidebar_comp(
     ``reflex_docs.sections``).
     """
     from reflex_docs.pages.docs import ai_builder as ai_builder_pages
-    from reflex_docs.pages.docs import cloud, enterprise, getting_started, state, ui
+    from reflex_docs.pages.docs import (
+        enterprise,
+        getting_started,
+        hosting,
+        platform,
+        state,
+        ui,
+    )
     from reflex_docs.pages.docs import workflows as workflows_pages
     from reflex_docs.pages.docs.library import library
     from reflex_docs.pages.docs.recipes_overview import overview
 
-    is_docs_hosting = section == sections.CLOUD
-    is_docs_ai_builder = section == sections.AI
-    is_ai_mcp_or_skills = (
+    is_platform = section == sections.PLATFORM
+    is_agent_toolkit = (
         url.startswith("/ai/integrations/agent-toolkit/")
         | url.startswith("/ai/integrations/skills/")
         | url.startswith("/ai/integrations/agents-md/")
@@ -387,34 +400,17 @@ def sidebar_comp(
     is_enterprise = section == sections.ENTERPRISE
     is_default_docs = section == sections.FRAMEWORK
 
-    hosting_content = rx.el.ul(
-        create_sidebar_section(
-            "Cloud",
-            cloud.overview.path,
-            hosting,
-            hosting_index,
-            url,
-        ),
-        class_name="m-0 p-0 flex flex-col items-start gap-8  w-full list-none list-style-none",
-    )
-
-    ai_builder_categories = rx.el.ul(
-        sidebar_category("Build with AI", "/ai/", None, url == "/ai/"),
-        sidebar_category(
-            "AI Builder",
-            ai_builder_pages.overview.best_practices.path,
-            None,
-            ~is_ai_mcp_or_skills & (url != "/ai/"),
-        ),
+    platform_categories = rx.el.ul(
+        sidebar_category("Platform", platform.index.path, None, ~is_agent_toolkit),
         sidebar_category(
             "Agent Toolkit",
             ai_builder_pages.integrations.agent_toolkit.path,
             None,
-            is_ai_mcp_or_skills,
+            is_agent_toolkit,
         ),
         class_name="flex flex-col items-start gap-2 w-full list-none",
     )
-    ai_mcp_skills_content = rx.el.ul(
+    agent_toolkit_content = rx.el.ul(
         create_sidebar_section(
             "Overview",
             ai_builder_pages.integrations.agent_toolkit.path,
@@ -440,27 +436,46 @@ def sidebar_comp(
         ),
         class_name="m-0 p-0 flex flex-col items-start gap-8  w-full list-none list-style-none",
     )
-    ai_builder_overview_content = rx.el.ul(
+    platform_guides_content = rx.el.ul(
         create_sidebar_section(
-            "Overview",
-            ai_builder_pages.overview.best_practices.path,
-            ai_builder_overview_items,
-            ai_builder_overview_index,
+            "Get Started",
+            platform.index.path,
+            platform_get_started_items,
+            platform_get_started_index,
+            url,
+        ),
+        create_sidebar_section(
+            "Build",
+            ai_builder_pages.features.editor_modes.path,
+            platform_build_items,
+            platform_build_index,
             url,
         ),
         create_sidebar_section(
             "Integrations",
             ai_builder_pages.integrations.overview.path,
-            ai_builder_integrations,
-            ai_builder_integrations_index,
+            platform_integrations_items,
+            platform_integrations_index,
+            url,
+        ),
+        create_sidebar_section(
+            "Deploy",
+            hosting.deploy_quick_start.path,
+            platform_deploy_items,
+            platform_deploy_index,
+            url,
+        ),
+        create_sidebar_section(
+            "Organization",
+            ai_builder_pages.organization.overview.path,
+            platform_organization_items,
+            platform_organization_index,
             url,
         ),
         class_name="m-0 p-0 flex flex-col items-start gap-8  w-full list-none list-style-none",
     )
-    ai_builder_content = rx.cond(
-        is_ai_mcp_or_skills,
-        ai_mcp_skills_content,
-        ai_builder_overview_content,
+    platform_content = rx.cond(
+        is_agent_toolkit, agent_toolkit_content, platform_guides_content
     )
 
     docs_categories = rx.el.ul(
@@ -602,16 +617,8 @@ def sidebar_comp(
         ),
     )
 
-    categories = rx.cond(
-        is_docs_hosting,
-        rx.fragment(),
-        rx.cond(is_docs_ai_builder, ai_builder_categories, docs_categories),
-    )
-    content = rx.cond(
-        is_docs_hosting,
-        hosting_content,
-        rx.cond(is_docs_ai_builder, ai_builder_content, docs_content),
-    )
+    categories = rx.cond(is_platform, platform_categories, docs_categories)
+    content = rx.cond(is_platform, platform_content, docs_content)
 
     return rx.box(  # pyright: ignore [reportCallIssue]
         categories,
@@ -645,7 +652,6 @@ def sidebar(url=None, width: str = "100%") -> rx.Component:
             frontend_index=calculate_index(frontend, normalized_url),
             backend_index=calculate_index(backend, normalized_url),
             workflows_index=calculate_index(workflows, normalized_url),
-            hosting_index=calculate_index(hosting, normalized_url),
             html_lib_index=calculate_index(html_lib, normalized_url),
             graphing_libs_index=calculate_index(graphing_libs, normalized_url),
             api_reference_index=calculate_index(api_reference, normalized_url),
@@ -658,14 +664,21 @@ def sidebar(url=None, width: str = "100%") -> rx.Component:
                 enterprise_component_items, normalized_url
             ),
             agent_toolkit_index=calculate_index(agent_toolkit_items, normalized_url),
-            ai_builder_overview_index=calculate_index(
-                ai_builder_overview_items, normalized_url
-            ),
-            ai_builder_integrations_index=calculate_index(
-                ai_builder_integrations, normalized_url
-            ),
             mcp_index=calculate_index(mcp_items, normalized_url),
             skills_index=calculate_index(skills_items, normalized_url),
+            platform_get_started_index=calculate_index(
+                platform_get_started_items, normalized_url
+            ),
+            platform_build_index=calculate_index(platform_build_items, normalized_url),
+            platform_integrations_index=calculate_index(
+                platform_integrations_items, normalized_url
+            ),
+            platform_deploy_index=calculate_index(
+                platform_deploy_items, normalized_url
+            ),
+            platform_organization_index=calculate_index(
+                platform_organization_items, normalized_url
+            ),
         ),
         on_mount=rx.call_script(Scrollable_SideBar),
         id=rx.Var.create("sidebar-container"),

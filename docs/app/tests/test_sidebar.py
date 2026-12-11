@@ -18,11 +18,15 @@ def test_mobile_navigation_auth_links_directly_to_enterprise_docs():
 @pytest.mark.parametrize("label", ["APIs", "URLs"])
 def test_ai_integration_group_and_page_use_matching_acronyms(label):
     """Keep plural acronyms consistent between sidebar groups and their pages."""
-    from reflex_docs.templates.docpage.sidebar.sidebar_items.ai import (
-        get_ai_builder_integrations,
+    from reflex_docs.templates.docpage.sidebar.sidebar_items.platform import (
+        get_sidebar_items_platform_integrations,
     )
 
-    group = next(item for item in get_ai_builder_integrations() if item.names == label)
+    group = next(
+        item
+        for item in get_sidebar_items_platform_integrations()
+        if item.names == label
+    )
     assert [child.names for child in group.children] == [label]
 
 
@@ -255,32 +259,184 @@ def test_utility_methods_list_exception_handlers():
     ]
 
 
-def test_cloud_sidebar_opens_with_the_cloud_overview():
-    """The Cloud overview leads the Cloud sidebar and its prev/next chain."""
-    from reflex_docs.templates.docpage.sidebar.sidebar import get_prev_next
-    from reflex_docs.templates.docpage.sidebar.sidebar_items.learn import hosting
-
-    assert [(child.names, child.link) for child in hosting[0].children] == [
-        ("Overview", "/hosting/overview/")
-    ]
-    prev, next_ = get_prev_next("/hosting/deploy-quick-start/")
-    assert prev is not None
-    assert (prev.alt_name_for_next_prev, prev.link) == (
-        "Cloud Overview",
-        "/hosting/overview/",
+def test_platform_sidebar_follows_the_platform_workflow():
+    """The Platform sidebar groups Build with AI and Cloud pages by task."""
+    from reflex_docs.pages.docs import cloud_cliref
+    from reflex_docs.templates.docpage.sidebar.sidebar_items.platform import (
+        platform_build_items,
+        platform_deploy_items,
+        platform_get_started_items,
+        platform_organization_items,
     )
-    assert next_ is not None and next_.link == "/hosting/project-members/"
+
+    def groups(items):
+        return {
+            item.names: [(child.names, child.link) for child in item.children]
+            for item in items
+        }
+
+    assert groups(platform_get_started_items) == {
+        "Overview": [("Overview", "/platform/")],
+        "Reflex Build": [
+            ("What Is Reflex Build", "/ai/overview/what-is-reflex-build/"),
+            ("Tutorial", "/ai/overview/tutorial/"),
+            ("Best Practices", "/ai/overview/best-practices/"),
+            ("Templates", "/ai/overview/templates/"),
+            ("Project Overview", "/ai/overview/project-overview/"),
+        ],
+    }
+    assert groups(platform_build_items) == {
+        "Builder": [
+            ("Editor Modes", "/ai/features/editor-modes/"),
+            ("Planning", "/ai/features/planning/"),
+            ("Generation Controls", "/ai/features/generation-controls/"),
+            ("Agent Tools", "/ai/features/agent-tools/"),
+            ("Restore Checkpoint", "/ai/features/restore-checkpoint/"),
+            ("Knowledge", "/ai/features/knowledge/"),
+            ("Design Systems", "/ai/features/design-systems/"),
+            ("Image As Prompt", "/ai/features/image-as-prompt/"),
+        ],
+        "Code": [
+            ("File Tree", "/ai/features/file-tree/"),
+            (
+                "Installing External Packages",
+                "/ai/features/installing-external-packages/",
+            ),
+            ("Connect To GitHub", "/ai/features/connect-to-github/"),
+            ("Connect To Git Providers", "/ai/features/connect-to-git-providers/"),
+            ("Automated Testing", "/ai/features/automated-testing/"),
+            ("Agent Toolkit", "/ai/features/agent-toolkit/"),
+        ],
+        "App Features": [
+            ("Secrets", "/ai/features/secrets/"),
+            ("User Authentication", "/ai/features/user-authentication/"),
+            ("Workflows", "/ai/features/workflows/"),
+            ("Integration Shortcut", "/ai/features/integration-shortcut/"),
+        ],
+        "App Lifecycle": [
+            ("General", "/ai/app-lifecycle/general/"),
+            ("Download App", "/ai/app-lifecycle/download-app/"),
+            ("Copy App", "/ai/app-lifecycle/copy-app/"),
+            ("Fork App", "/ai/app-lifecycle/fork-app/"),
+            ("Share App", "/ai/app-lifecycle/share-app/"),
+        ],
+        "API": [("Generations API", "/ai/generations-api/")],
+    }
+    assert groups(platform_deploy_items) == {
+        "Deploy": [
+            ("Deploy from Reflex Build", "/ai/app-lifecycle/deploy-app/"),
+            ("Deploy from the CLI", "/hosting/deploy-quick-start/"),
+            ("Deploy With GitHub Actions", "/hosting/deploy-with-github-actions/"),
+            ("Config File", "/hosting/config-file/"),
+        ],
+        "Configure": [
+            ("Machine Types", "/hosting/machine-types/"),
+            ("Regions", "/hosting/regions/"),
+            ("Secrets Environment Vars", "/hosting/secrets-environment-vars/"),
+            ("Custom Domains", "/hosting/custom-domains/"),
+        ],
+        "Operate": [
+            ("App Management", "/hosting/app-management/"),
+            ("Logs", "/hosting/logs/"),
+            ("Security Scan", "/hosting/security-scan/"),
+        ],
+        "Your Own Infrastructure": [
+            ("Deploy to a Cloud Provider", "/hosting/cloud-providers/"),
+            ("Bring Your Own Cloud", "/hosting/bring-your-own-cloud/"),
+            ("Deploy To GCP", "/hosting/deploy-to-gcp/"),
+            ("Databricks", "/hosting/databricks/"),
+            ("Self Hosting", "/hosting/self-hosting/"),
+            ("Scaling", "/hosting/scaling/"),
+        ],
+        "CLI Reference": [(page.title, page.path) for page in cloud_cliref.pages],
+    }
+    assert groups(platform_organization_items) == {
+        "Organization": [
+            ("Overview", "/ai/organization/overview/"),
+            ("Members", "/ai/organization/members/"),
+            ("Teams", "/ai/organization/teams/"),
+            ("Roles And Permissions", "/ai/organization/roles-and-permissions/"),
+            ("Domains", "/ai/organization/domains/"),
+            ("SSO", "/ai/organization/sso/"),
+            ("Provisioning", "/ai/organization/provisioning/"),
+            ("Automated Provisioning", "/ai/organization/automated-provisioning/"),
+            ("Service Accounts", "/ai/organization/service-accounts/"),
+            ("Tokens", "/hosting/tokens/"),
+            ("Cloud Providers", "/ai/organization/cloud-providers/"),
+            ("Audit Logs", "/ai/organization/audit-logs/"),
+            (
+                "Moving Projects And Apps",
+                "/ai/organization/moving-projects-and-apps/",
+            ),
+        ],
+        "Projects": [
+            ("Project Settings", "/hosting/project-settings/"),
+            ("Project Access", "/ai/organization/project-access/"),
+            ("Custom Roles", "/ai/organization/custom-roles/"),
+            ("Deployment Approvals", "/ai/organization/deployment-approvals/"),
+        ],
+        "Billing and Usage": [
+            ("Billing", "/hosting/billing/"),
+            ("Compute", "/hosting/compute/"),
+            ("Usage", "/ai/organization/usage/"),
+        ],
+    }
+
+
+def test_platform_sidebar_lists_every_platform_page_once():
+    """Every Build with AI and Cloud page appears exactly once in the Platform tab."""
+    from reflex_docs.pages.docs import doc_route_from_path
+    from reflex_docs.templates.docpage.sidebar.sidebar_items.platform import (
+        agent_toolkit_items,
+        mcp_items,
+        platform_build_items,
+        platform_deploy_items,
+        platform_get_started_items,
+        platform_integrations_items,
+        platform_organization_items,
+        skills_items,
+    )
+
+    def links(items):
+        for item in items:
+            if item.link:
+                yield item.link
+            yield from links(item.children)
+
+    listed = list(
+        links(
+            platform_get_started_items
+            + platform_build_items
+            + platform_integrations_items
+            + platform_deploy_items
+            + platform_organization_items
+            + agent_toolkit_items
+            + mcp_items
+            + skills_items
+        )
+    )
+    docs_dir = Path(__file__).resolve().parents[2]
+    pages = {
+        doc_route_from_path(f"docs/{path.relative_to(docs_dir).as_posix()}")
+        for folder in ("ai_builder", "hosting", "platform")
+        for path in (docs_dir / folder).rglob("*.md")
+    }
+    # Databases is both an integration card and a group of its own.
+    assert sorted(link for link in set(listed) if listed.count(link) > 1) == [
+        "/ai/integrations/database/"
+    ]
+    assert sorted(pages - set(listed)) == []
 
 
 def test_integrations_are_grouped_with_legacy_cards_last():
     """Integration cards sit in category groups; superseded cards close the list."""
-    from reflex_docs.templates.docpage.sidebar.sidebar_items.ai import (
-        get_ai_builder_integrations,
+    from reflex_docs.templates.docpage.sidebar.sidebar_items.platform import (
+        get_sidebar_items_platform_integrations,
     )
 
     groups = {
         item.names: [child.link.split("/")[-2] for child in item.children]
-        for item in get_ai_builder_integrations()
+        for item in get_sidebar_items_platform_integrations()
     }
     assert groups == {
         "Overview": ["overview"],
@@ -334,13 +490,13 @@ def test_integrations_are_grouped_with_legacy_cards_last():
 def test_every_integration_card_is_in_the_sidebar():
     """Each integration page that has a card is listed in the Integrations sidebar."""
     from reflex_docs.pages.integrations.integration_list import get_integration_path
-    from reflex_docs.templates.docpage.sidebar.sidebar_items.ai import (
-        get_ai_builder_integrations,
+    from reflex_docs.templates.docpage.sidebar.sidebar_items.platform import (
+        get_sidebar_items_platform_integrations,
     )
 
     listed = {
         child.link
-        for item in get_ai_builder_integrations()
+        for item in get_sidebar_items_platform_integrations()
         for child in item.children
         if child.link.startswith("/ai/integrations/")
     }
@@ -354,7 +510,7 @@ def test_every_integration_card_is_in_the_sidebar():
         ("/wrapping-react/library-and-tags/", "framework"),
         ("/docs/library/forms/button/low/", "components"),
         ("/changelog/reflex-hosting-cli/", "api-reference"),
-        ("/hosting/overview/", "cloud"),
+        ("/hosting/deploy-quick-start/", "platform"),
     ],
 )
 def test_sidebar_receives_the_route_section(url, section):
@@ -392,8 +548,8 @@ def _category_labels(component) -> list[str]:
 
 
 def test_sidebar_categories_use_the_navbar_section_names():
-    """No sidebar repeats a one-item Cloud category above its Cloud heading, and the
-    guides' category is named Framework like its navbar tab.
+    """The Platform and Framework sidebars name their categories after the navbar
+    tabs, and Agent Toolkit sits under Platform.
     """
     import reflex as rx
 
@@ -401,12 +557,11 @@ def test_sidebar_categories_use_the_navbar_section_names():
 
     params = inspect.signature(sidebar_comp.__wrapped__).parameters
     args = {name: rx.Var.create([]) for name in params}
-    args["url"] = rx.Var.create("/hosting/overview/")
-    args["section"] = rx.Var.create("cloud")
+    args["url"] = rx.Var.create("/platform/")
+    args["section"] = rx.Var.create("platform")
 
     assert _category_labels(sidebar_comp.__wrapped__(**args)) == [
-        "Build with AI",
-        "AI Builder",
+        "Platform",
         "Agent Toolkit",
         "Framework",
         "Components",

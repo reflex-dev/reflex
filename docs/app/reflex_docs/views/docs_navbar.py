@@ -12,7 +12,7 @@ from reflex_site_shared.constants import (
 
 from reflex_docs import sections
 from reflex_docs.components.docpage.navbar.buttons.sidebar import navbar_sidebar_button
-from reflex_docs.pages.docs import cloud, getting_started
+from reflex_docs.pages.docs import getting_started, platform
 from reflex_docs.views.docs_announcement_banner import docs_announcement_banner
 from reflex_docs.views.search import search_bar
 
@@ -142,13 +142,12 @@ def navigation_menu(active_tab: rx.Var[str] | str = "") -> rx.Component:
     return ui.navigation_menu.root(
         ui.navigation_menu.list(
             menu_item("Overview", "/", active_tab == sections.OVERVIEW),
-            menu_item("Build with AI", "/ai/", active_tab == sections.AI),
+            menu_item("Platform", platform.index.path, active_tab == sections.PLATFORM),
             menu_item(
                 "Framework",
                 getting_started.introduction.path,
                 active_tab == sections.FRAMEWORK,
             ),
-            menu_item("Cloud", cloud.overview.path, active_tab == sections.CLOUD),
             menu_item(
                 "XY", sections.XY_DOCS_URL, active_tab == sections.XY, external=True
             ),

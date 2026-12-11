@@ -200,19 +200,6 @@ def test_docs_registers_its_own_not_found_page():
     assert page404.meta == [{"name": "robots", "content": "noindex"}]
 
 
-def test_cloud_overview_exposes_markdown_and_toc():
-    """The Cloud guide provides the metadata consumed by docs page actions."""
-    from reflex_docs.pages.docs.cloud import (
-        CLOUD_OVERVIEW_MARKDOWN,
-        cloud_overview_content,
-    )
-
-    (toc, markdown), body = cloud_overview_content()
-    assert len(toc) >= 4
-    assert markdown == CLOUD_OVERVIEW_MARKDOWN
-    assert "Deploy your first app" in str(body)
-
-
 def test_generated_preview_keeps_wide_components_scrollable():
     """The preview retains its example width inside a local scroll container."""
     from reflex_docs.pages.docs.component import component_docs

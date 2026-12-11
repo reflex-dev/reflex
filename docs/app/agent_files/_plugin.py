@@ -23,6 +23,11 @@ AGENT_TOOLKIT_DOC_PATHS = {
 }
 LEGACY_MARKDOWN_ALIASES = {
     Path("ai/integrations/ai-onboarding.md"): Path("ai/integrations/agent-toolkit.md"),
+    # Build with AI and Cloud merged into the Platform section.
+    Path("overview.md"): Path("platform.md"),
+    Path("hosting/overview.md"): Path("platform.md"),
+    Path("ai/features/security-scanner.md"): Path("hosting/security-scan.md"),
+    Path("hosting/project-members.md"): Path("ai/organization/project-access.md"),
 }
 MCP_DOC_ORDER = {
     "ai/integrations/mcp-overview.md": 0,
@@ -807,12 +812,9 @@ def generate_agent_files() -> tuple[tuple[Path, str | bytes], ...]:
         )
         for entry in markdown_file_entries
     )
-    from reflex_docs.pages.docs.cloud import CLOUD_OVERVIEW_MARKDOWN
-
     dynamic_api_reference_files = (
         *generate_dynamic_api_reference_files(),
         *generate_cloud_cli_markdown_files(),
-        (Path("overview.md"), f"{_markdown_directive()}\n\n{CLOUD_OVERVIEW_MARKDOWN}"),
     )
     dynamic_api_reference_entries = dynamic_api_reference_index_entries(
         dynamic_api_reference_files

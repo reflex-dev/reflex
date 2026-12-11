@@ -177,11 +177,10 @@ def test_enterprise_sidebar_links_match_group_color(page: Page, width: int):
             "packages/reflex-hosting-cli/src/reflex_cli/v2/deploy.py",
         ),
         ("/hosting/cli/apps/", "packages/reflex-hosting-cli/src/reflex_cli/v2/apps.py"),
-        ("/ai/", "docs/app/reflex_docs/pages/ai_landing.py"),
+        ("/platform/", "docs/platform/index.md"),
         ("/ai/overview/best-practices/", "docs/ai_builder/overview/best_practices.md"),
         ("/enterprise/components/", "docs/enterprise/components.md"),
         ("/changelog/", "CHANGELOG.md"),
-        ("/hosting/overview/", "docs/app/reflex_docs/pages/docs/cloud.py"),
     ],
 )
 def test_edit_page_navigates_to_source(page: Page, path: str, source: str):
@@ -222,18 +221,22 @@ def test_agent_file_links_respect_docs_mount(page: Page):
 
 
 @pytest.mark.parametrize("width", [375, 1440])
-def test_ai_overview_choices_and_landing_actions(page: Page, width: int):
-    """Both homepage actions and AI workflow choices navigate using one docs prefix."""
+def test_platform_overview_choices_and_landing_actions(page: Page, width: int):
+    """Both homepage actions and the Platform overview's build choices navigate
+    using one docs prefix.
+    """
     page.set_viewport_size({"width": width, "height": 1000})
     page.goto(f"{PREVIEW_URL}/docs/")
-    page.get_by_role("link", name="Build with AI", exact=True).last.click()
-    expect(page).to_have_url(f"{PREVIEW_URL}/docs/ai/")
+    page.get_by_role("link", name="Explore Platform", exact=True).last.click()
+    expect(page).to_have_url(f"{PREVIEW_URL}/docs/platform/")
     for label, destination in (
-        ("Use Reflex Build", "/docs/ai/overview/what-is-reflex-build/"),
-        ("Bring your own agent", "/docs/ai/integrations/agent-toolkit/"),
+        ("What Is Reflex Build?", "/docs/ai/overview/what-is-reflex-build/"),
+        ("Agent Toolkit", "/docs/ai/integrations/agent-toolkit/"),
     ):
-        page.goto(f"{PREVIEW_URL}/docs/ai/")
-        choice = page.get_by_role("link", name=label, exact=True)
+        page.goto(f"{PREVIEW_URL}/docs/platform/")
+        choice = page.locator("main article").get_by_role(
+            "link", name=label, exact=True
+        )
         expect(choice).to_have_attribute("href", destination)
         choice.focus()
         page.keyboard.press("Enter")
@@ -275,10 +278,10 @@ def test_treemap_preview_loads_with_reserved_space(page: Page, width: int):
 
 
 @pytest.mark.parametrize("width", [1024, 1440])
-def test_ai_overview_keeps_desktop_content_gutters(page: Page, width: int):
-    """Hiding breadcrumbs must not leave the article against the sidebar."""
+def test_platform_overview_keeps_desktop_content_gutters(page: Page, width: int):
+    """The Platform overview's article keeps its gutter beside the sidebar."""
     page.set_viewport_size({"width": width, "height": 1000})
-    page.goto(f"{PREVIEW_URL}/docs/ai/")
+    page.goto(f"{PREVIEW_URL}/docs/platform/")
     article = page.locator("main article")
     expect(article).to_be_visible()
     padding = article.locator("../..").evaluate(
@@ -289,14 +292,14 @@ def test_ai_overview_keeps_desktop_content_gutters(page: Page, width: int):
 
 
 def test_sidebar_category_labels_align_with_section_headings(page: Page):
-    """Text-only AI categories share the section heading's left edge."""
+    """Text-only Platform categories share the section heading's left edge."""
     page.set_viewport_size({"width": 1440, "height": 1000})
-    page.goto(f"{PREVIEW_URL}/docs/ai/")
+    page.goto(f"{PREVIEW_URL}/docs/platform/")
     sidebar = page.locator("#sidebar-container")
-    heading = sidebar.get_by_role("heading", name="Overview", exact=True)
+    heading = sidebar.get_by_role("heading", name="Get Started", exact=True)
     expect(heading).to_be_visible()
     heading_x = heading.bounding_box()["x"]
-    for name in ("Build with AI", "AI Builder", "Agent Toolkit"):
+    for name in ("Platform", "Agent Toolkit"):
         link = sidebar.get_by_role("link", name=f"Navigate to {name}", exact=True)
         expect(link.locator("svg")).to_have_count(0)
         assert abs(link.locator("h3").bounding_box()["x"] - heading_x) <= 1
@@ -305,7 +308,7 @@ def test_sidebar_category_labels_align_with_section_headings(page: Page):
 def test_sidebar_offsets_follow_navbar_and_announcement(page: Page):
     """The sidebar begins below the navbar with and without the announcement."""
     page.set_viewport_size({"width": 1440, "height": 1000})
-    page.goto(f"{PREVIEW_URL}/docs/ai/")
+    page.goto(f"{PREVIEW_URL}/docs/platform/")
     sidebar = page.locator("main > .sticky.left-0")
     expect(sidebar).to_be_visible()
     for dismiss in (False, True):

@@ -156,7 +156,7 @@ def ai_builder_section() -> rx.Component:
     return rx.el.section(
         rx.el.div(
             section_heading(
-                "AI Builder", "Learn how to build applications with Reflex AI."
+                "Reflex Build", "Learn how to build applications with Reflex Build."
             ),
             rx.el.div(
                 card(
