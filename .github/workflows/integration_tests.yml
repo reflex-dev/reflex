@@ -358,8 +358,10 @@ jobs:
         env:
           REFLEX_REDIS_URL: ${{ matrix.state_manager == 'redis' && 'redis://localhost:6379' || '' }}
         # The rx.ui parity harness has jobs of its own below: it compares
-        # pixels, which a rerun must not paper over.
-        run: uv run pytest tests/integration/tests_playwright --ignore=tests/integration/tests_playwright/test_ui_parity.py --reruns 3 -rs -v --maxfail=5 --splits 2 --group ${{ matrix.split_index }}
+        # pixels, which a rerun must not paper over. Each module's app is
+        # built once, so a module stays on one xdist worker (loadscope) and the
+        # workers share the runner's CPUs.
+        run: uv run pytest tests/integration/tests_playwright --ignore=tests/integration/tests_playwright/test_ui_parity.py --reruns 3 -rs -v --maxfail=5 --splits 2 --group ${{ matrix.split_index }} --numprocesses logical --dist loadscope
 
   # The look of every rx.ui component against the Radix one it replaces:
   # pixels, computed styles and accessibility tree, cell by cell. The
