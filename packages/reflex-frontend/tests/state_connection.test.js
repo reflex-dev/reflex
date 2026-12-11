@@ -318,7 +318,9 @@ test("a connection that cannot be attempted is a connection error, not a rejecti
   await loop.unmount();
 });
 
-test("a page the browser denies storage and the Web Locks API still connects and exchanges its session", async () => {
+test.each([
+  200, 403, 503,
+])("a page denied storage and Web Locks holds queued events until its initial session exchange finishes (%s)", async (status) => {
   // What Chromium does for a cross-site iframe with third-party cookies
   // blocked: reading either storage property throws, and a lock request
   // rejects before its callback runs.
@@ -339,17 +341,14 @@ test("a page the browser denies storage and the Web Locks API still connects and
     configurable: true,
     value: { request },
   });
-  const fetch = vi.spyOn(window, "fetch").mockImplementation(
-    async () =>
-      new Response(
-        JSON.stringify({
-          expires_in: 60,
-          refresh_in: 30,
-          client_token: "tab",
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
-  );
+  const exchange = deferred();
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async () => {
+    await exchange.promise;
+    return status === 200
+      ? Response.json({ expires_in: 60, refresh_in: 30, client_token: "tab" })
+      : new Response("", { status });
+  });
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
   const rejections = [];
   const record = (reason) => rejections.push(reason);
   process.on("unhandledRejection", record);
@@ -362,18 +361,38 @@ test("a page the browser denies storage and the Web Locks API still connects and
     expect(request).toHaveBeenCalledTimes(1);
     expect(socket.connect).toHaveBeenCalledTimes(1);
 
+    // Socket.IO delivers the buffered token and credential before "connect".
     socket.connected = true;
-    await act(async () => socket.trigger("connect"));
-    await act(async () => socket.trigger("session_token", "credential"));
-    await act(() => new Promise((done) => setTimeout(done, 0)));
+    await act(async () => socket.trigger("new_token", "tab"));
+    const exchanging = socket.trigger("session_token", "credential");
+    await act(async () => {
+      await socket.trigger("connect");
+      loop.addEvents([stateful]);
+    });
+    expect(sent(socket)).toEqual([]);
+    await act(async () => {
+      exchange.resolve();
+      await exchanging;
+    });
+
+    const attempts = status === 503 ? 3 : 1;
+    for (let attempt = 1; attempt < attempts; attempt++) {
+      expect(sent(socket)).toEqual([]);
+      await act(async () => socket.trigger("session_token", "credential"));
+    }
 
     for (const spy of denied) expect(spy).toHaveBeenCalled();
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(attempts);
+    expect(sent(socket)).toEqual([stateful.name]);
     expect(state.getToken()).toBe("tab");
+    expect(logged.mock.calls).toEqual(
+      status === 200 ? [] : [[`Session request failed: ${status}.`]],
+    );
     expect(rejections).toEqual([]);
     expect(loop.connectErrors()).toEqual([]);
   } finally {
     await loop?.unmount();
+    exchange.resolve();
     process.off("unhandledRejection", record);
     delete navigator.locks;
   }
