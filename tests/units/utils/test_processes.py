@@ -4,6 +4,7 @@ import logging
 import signal
 import socket
 import subprocess
+import sys
 import threading
 import time
 from contextlib import closing
@@ -217,6 +218,17 @@ def _raise_system_exit():
     raise SystemExit(1)
 
 
+def _block_main_thread():
+    """Block the calling thread in a sleep, as the backend's server loop does.
+
+    The sleep is this function's only call, so a thread whose innermost Python
+    frame is this one is in, or a few instructions from, the blocking call. A
+    sleep can be interrupted on every platform and Python version, unlike a
+    lock wait on Windows before Python 3.14.
+    """
+    time.sleep(10)
+
+
 def test_run_concurrently_context_unblocks_main_thread_on_task_failure():
     """A task raising SystemExit interrupts a blocked with-body and propagates.
 
@@ -224,18 +236,74 @@ def test_run_concurrently_context_unblocks_main_thread_on_task_failure():
     the node version check) exits a frontend worker thread while the backend
     blocks the main thread.
     """
-    block = threading.Event()
-    start = time.monotonic()
+    main_ident = threading.main_thread().ident
+    assert main_ident is not None
 
-    with pytest.raises(SystemExit), run_concurrently_context(_raise_system_exit):
+    def _main_thread_is_blocking() -> bool:
+        """Report whether the main thread has reached its blocking call.
+
+        Returns:
+            Whether the main thread's innermost frame is `_block_main_thread`.
+        """
+        frame = sys._current_frames().get(main_ident)
+        return frame is not None and frame.f_code is _block_main_thread.__code__
+
+    def _fail_once_main_thread_blocks():
+        """Fail only once the main thread has reached its blocking call.
+
+        A task that fails earlier is caught by the interpreter's pending-signal
+        check on the way into the call, which hides a wake-up that cannot
+        reach a thread already blocked in it.
+        """
+        assert AppHarness._poll_for(_main_thread_is_blocking, step=0.01)
+        _raise_system_exit()
+
+    start = time.monotonic()
+    with (
+        pytest.raises(SystemExit),
+        run_concurrently_context(_fail_once_main_thread_blocks),
+    ):
         # Simulate the backend blocking the main thread (e.g. granian serve()).
-        block.wait(timeout=10)
+        _block_main_thread()
 
     # The failed task must interrupt the main thread well before the body's
-    # own 10s wait expires; 5 seconds leaves headroom on slow CI runners.
+    # own 10s sleep ends; 5 seconds leaves headroom on slow CI runners.
     assert time.monotonic() - start < 5, (
         "task failure did not interrupt the blocked main thread"
     )
+
+
+@pytest.mark.parametrize(
+    ("handler", "raised"),
+    [
+        (signal.default_int_handler, [signal.SIGINT]),
+        (signal.SIG_DFL, []),
+        (signal.SIG_IGN, []),
+    ],
+)
+def test_interrupt_main_thread_raises_sigint_on_windows(
+    monkeypatch: pytest.MonkeyPatch, handler: object, raised: list[int]
+):
+    """On Windows a real SIGINT is raised, but only while Python handles it.
+
+    `interrupt_main` only sets the pending-signal flag, which leaves a main
+    thread blocked in a wait asleep; raising the signal runs the handler that
+    sets the event the wait monitors. Under the default handler it would end
+    the process instead.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+        handler: The SIGINT handler installed.
+        raised: The signals expected to be raised.
+    """
+    calls: list[int] = []
+    monkeypatch.setattr(processes.sys, "platform", "win32")
+    monkeypatch.setattr(processes.signal, "getsignal", lambda signum: handler)
+    monkeypatch.setattr(processes.signal, "raise_signal", calls.append)
+
+    processes._interrupt_main_thread()
+
+    assert calls == raised
 
 
 def test_run_concurrently_context_reraises_real_keyboard_interrupt():

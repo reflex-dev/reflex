@@ -11,7 +11,6 @@ import socket
 import subprocess
 import sys
 import threading
-from _thread import interrupt_main
 from collections.abc import Callable, Generator, Sequence
 from concurrent import futures
 from contextlib import closing
@@ -272,13 +271,17 @@ def new_process(
 def _interrupt_main_thread():
     """Deliver a SIGINT to the main thread to break it out of a blocking call.
 
-    A real signal is required on POSIX so the main thread's blocking C call
-    (e.g. a lock wait or a server loop) returns with EINTR and runs the SIGINT
-    handler; `interrupt_main` alone only sets a pending flag there. On Windows
-    `interrupt_main` sets the SIGINT event that blocking waits monitor.
+    A real signal is required on both platforms: `interrupt_main` only sets the
+    pending-signal flag, which the main thread checks once its blocking call
+    returns on its own. On POSIX the signal makes the call return with EINTR.
+    On Windows the C runtime runs the SIGINT handler in the calling thread,
+    which sets the SIGINT event the main thread's blocking waits (sleeps, and
+    lock waits from Python 3.14) monitor; it is raised only while Python's own
+    handler is installed, since the default one would end the process.
     """
     if sys.platform == "win32":
-        interrupt_main()
+        if callable(signal.getsignal(signal.SIGINT)):
+            signal.raise_signal(signal.SIGINT)
     else:
         main_ident = threading.main_thread().ident
         if main_ident is not None:

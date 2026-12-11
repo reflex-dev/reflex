@@ -2870,3 +2870,61 @@ async def test_lock_contention_from_other_instances_breaks_the_lease(
         manager._local_leases.clear()
         lease.cancel()
         await manager.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("target_ident", "unrelated_ident"),
+    [
+        ("room:1", "1"),
+        ("a:b:c", "c"),
+        ("user:abc:session", "session"),
+    ],
+)
+async def test_oplock_contention_breaks_lease_when_ident_contains_colon(
+    target_ident: str,
+    unrelated_ident: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Contention notifications must parse token idents containing ':' without truncation."""
+    manager = StateManagerRedis(redis=mock_redis())
+    manager._oplock_enabled = True
+    # Another instance waits for the lock.
+    contenders = AsyncMock(return_value=1)
+    monkeypatch.setattr(manager, "_n_lock_contenders", contenders)
+
+    target_token = BaseStateToken(ident=target_ident, cls=RedisTestState)
+    unrelated_token = BaseStateToken(ident=unrelated_ident, cls=RedisTestState)
+
+    target_lease = asyncio.create_task(asyncio.sleep(60))
+    unrelated_lease = asyncio.create_task(asyncio.sleep(60))
+    try:
+        for token, lease in (
+            (target_token, target_lease),
+            (unrelated_token, unrelated_lease),
+        ):
+            manager._cached_states_locks[token.lock_key] = _CachedStateLock(
+                manager=manager,
+                lock_key=token.lock_key,
+            )
+            manager._local_leases[token.lock_key] = lease
+
+        await manager._handle_lock_contention({
+            "type": "pmessage",
+            "pattern": b"__keyspace@0__:*_lock_waiters",
+            "channel": f"__keyspace@0__:{target_token.lock_key}_lock_waiters".encode(),
+            "data": b"sadd",
+        })
+        await asyncio.sleep(0)
+
+        assert target_lease.cancelled()
+        assert not unrelated_lease.cancelled()
+        assert contenders.await_args_list == [
+            call(f"{target_token.lock_key}_lock".encode())
+        ]
+    finally:
+        for lease in (target_lease, unrelated_lease):
+            if not lease.done():
+                lease.cancel()
+        await asyncio.gather(target_lease, unrelated_lease, return_exceptions=True)
+        await manager.close()
