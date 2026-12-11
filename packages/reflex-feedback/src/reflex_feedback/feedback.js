@@ -652,6 +652,12 @@ function startCapture(s, display) {
   // audio track from the start and the microphone can join or mute later.
   const audioContext = new AudioContext();
   const mix = audioContext.createMediaStreamDestination();
+  // Chromium records nothing while the audio track has no source, as when
+  // neither the tab's sound nor the microphone is shared: feed it silence.
+  const silence = audioContext.createConstantSource();
+  silence.offset.value = 0;
+  silence.connect(mix);
+  silence.start();
   if (display.getAudioTracks().length) {
     audioContext.createMediaStreamSource(display).connect(mix);
   }

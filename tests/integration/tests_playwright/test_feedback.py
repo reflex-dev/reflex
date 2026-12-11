@@ -172,6 +172,26 @@ def capture_page(
     browser.close()
 
 
+def _open_app(feedback_app: AppHarness, page: Page) -> str:
+    """Open the app's index page, on another site than the backend, once it has a session.
+
+    Args:
+        feedback_app: The running app.
+        page: The page to open it in.
+
+    Returns:
+        The frontend's URL, as the page has it.
+    """
+    assert feedback_app.frontend_url is not None
+    frontend_url = feedback_app.frontend_url.replace("127.0.0.1", "localhost")
+    # The backend, running in this process, trusts the page's origin as it
+    # would a deploy_url on another site.
+    rx.config.get_config().deploy_url = frontend_url
+    page.goto(frontend_url)
+    expect(page.locator("#client-token")).not_to_have_text("")
+    return frontend_url
+
+
 def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page):
     """A recording with a comment, across a navigation, reaches the event handler.
 
@@ -183,16 +203,10 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
         capture_page: A page that may record its tab.
     """
     page = capture_page
-    assert feedback_app.frontend_url is not None
     assert feedback_app.app_module is not None
     received = feedback_app.app_module.received
-    frontend_url = feedback_app.frontend_url.replace("127.0.0.1", "localhost")
-    # The backend, running in this process, trusts the page's origin as it
-    # would a deploy_url on another site.
-    rx.config.get_config().deploy_url = frontend_url
-    page.goto(frontend_url)
+    frontend_url = _open_app(feedback_app, page)
     client_token = page.locator("#client-token")
-    expect(client_token).not_to_have_text("")
     # The session is a partitioned cookie of the backend's site, which the
     # browser sends with the upload because it asks for credentials.
     api_url = rx.config.get_config().api_url
@@ -467,4 +481,79 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
                 },
             },
         ],
+    }
+
+
+# Shares the tab without its sound and blocks the microphone, as a user who
+# turns off the tab's audio in the browser's prompt and refuses the microphone.
+SILENT_CAPTURE = """
+const devices = navigator.mediaDevices;
+const getDisplayMedia = devices.getDisplayMedia.bind(devices);
+devices.getDisplayMedia = (options) => getDisplayMedia({...options, audio: false});
+devices.getUserMedia = () =>
+    Promise.reject(new DOMException("Blocked", "NotAllowedError"));
+"""
+
+
+def test_record_without_sound(feedback_app: AppHarness, capture_page: Page):
+    """A recording with neither the tab's sound nor the microphone has a video.
+
+    Chromium records nothing while the recording's audio has no source, so the
+    plugin feeds it silence.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    assert feedback_app.app_module is not None
+    received = feedback_app.app_module.received
+    sent = len(received)
+    page.add_init_script(SILENT_CAPTURE)
+    frontend_url = _open_app(feedback_app, page)
+
+    page.get_by_role("button", name="Feedback").click()
+    expect(page.locator(".rxfb-mic")).to_have_text("Muted")
+    _wait_for_saved_chunks(page, 1)
+    page.get_by_role("button", name="Stop").click()
+    expect(page.get_by_text("Thanks! Your feedback was sent.")).to_be_visible(
+        timeout=20_000
+    )
+
+    assert len(received) == sent + 1
+    metadata_type, metadata, artifacts, _, _, _ = received[-1]
+    assert metadata_type is FeedbackMetadata
+    [(video_name, video, video_type)] = artifacts
+    assert (video_name, video_type, video[:4]) == (
+        "video-1.webm",
+        "video/webm",
+        b"\x1a\x45\xdf\xa3",
+    )
+    [recording] = metadata["recordings"]
+    base = frontend_url.rstrip("/")
+    assert metadata == {
+        "id": metadata["id"],
+        "received_at": metadata["received_at"],
+        "started_at": metadata["started_at"],
+        "duration_ms": recording["duration_ms"],
+        "page": {
+            "url": f"{base}/",
+            "title": "Feedbackapp | Index",
+            "user_agent": page.evaluate("navigator.userAgent"),
+            "viewport": {"width": 1200, "height": 800},
+            "device_pixel_ratio": 1,
+        },
+        "recordings": [
+            {
+                "filename": "video-1.webm",
+                "time_ms": 0,
+                "duration_ms": recording["duration_ms"],
+                "mime_type": "video/webm;codecs=vp8,opus",
+                "size": len(video),
+                "microphone": False,
+                "tab_audio": False,
+            }
+        ],
+        "navigations": [{"time_ms": 0, "url": f"{base}/"}],
+        "comments": [],
     }
