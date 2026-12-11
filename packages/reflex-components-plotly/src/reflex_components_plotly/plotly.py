@@ -134,7 +134,7 @@ class Plotly(NoSSRComponent):
 
     is_default = True
 
-    data: Var[Figure] = field(
+    data: Var[Figure | None] = field(
         doc="The figure to display. This can be a plotly figure or a plotly data json."
     )
 
