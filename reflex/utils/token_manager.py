@@ -710,6 +710,14 @@ class RedisTokenManager(LocalTokenManager):
             self.sid_to_token.pop(previous.sid, None)
         self.token_to_socket[token] = socket_record
         self.sid_to_token[socket_record.sid] = token
+        # A newer record took the token from a socket here, which is no
+        # longer connected to this instance.
+        if (
+            previous is not None
+            and previous.instance_id == self.instance_id
+            and previous != socket_record
+        ):
+            self._notify_disconnect(token, previous.sid)
         return socket_record
 
     async def is_token_connected(self, token: str) -> bool:

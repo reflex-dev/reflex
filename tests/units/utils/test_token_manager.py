@@ -461,6 +461,41 @@ async def test_lifecycle_ignores_records_of_other_instances():
         await manager.close()
 
 
+async def test_lifecycle_wakes_watchers_when_another_instance_claims_token():
+    """Watchers of a local socket wake when another instance claims its token.
+
+    The record of a connected token can expire in redis; if another instance
+    links the token before this one restores the record, this instance adopts
+    the newer record and its own socket no longer counts as connected here.
+    """
+    redis = mock_redis()
+    manager = RedisTokenManager(redis)
+    key = manager._get_redis_key("tok")
+    record = SocketRecord(instance_id=manager.instance_id, sid="sid")
+    # The state link_token_to_sid leaves for a socket connected here.
+    manager.token_to_socket["tok"] = record
+    manager.sid_to_token["sid"] = "tok"
+    await redis.set(key, pickle.dumps(record))
+    try:
+        session_event = manager.when_session_disconnects("sid")
+        token_event = manager.when_token_disconnects("tok")
+        # The record expires and another instance claims the token.
+        await redis.delete(key)
+        await redis.set(key, pickle.dumps(SocketRecord(instance_id="other", sid="s2")))
+        await manager._handle_socket_record_del("tok")
+        assert manager.token_to_socket == {
+            "tok": SocketRecord(instance_id="other", sid="s2")
+        }
+        assert await _first_three(manager.session_is_connected("sid")) == []
+        assert await _first_three(manager.token_is_connected("tok")) == []
+        assert session_event.is_set()
+        assert token_event.is_set()
+        assert manager._sid_disconnect_events == {}
+        assert manager._token_disconnect_events == {}
+    finally:
+        await manager.close()
+
+
 async def test_notify_disconnect_only_matching(local_manager):
     """_notify_disconnect only fires for matching token.
 
