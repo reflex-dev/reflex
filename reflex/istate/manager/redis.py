@@ -1040,7 +1040,7 @@ class StateManagerRedis(StateManager):
             message: The redis message.
         """
         # Opportunistic lock contention notification.
-        token = message["channel"].rsplit(b":", 1)[1][: -len(b"_lock_waiters")].decode()
+        token = message["channel"].split(b":", 1)[1][: -len(b"_lock_waiters")].decode()
         if (
             message["data"] == b"sadd"
             and (state_lock := self._cached_states_locks.get(token)) is not None

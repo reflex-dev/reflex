@@ -271,18 +271,26 @@ class Toaster(Component):
             ObjectVar.__getattr__(toast_ref.to(dict), level) if level else toast_ref
         ).to(FunctionVar)
 
+        has_title = "title" in props
+        title = props.pop("title", None)
         if isinstance(message, Var):
-            props.setdefault("title", message)
-            message = ""
-        elif message == "" and "title" not in props and "description" not in props:
+            # Without a title, a Var message is shown as the title, so the fallback
+            # alert shows it too.
+            if title is None:
+                title = message
+        elif message == "" and not has_title and "description" not in props:
             msg = "Toast message or title or description must be provided."
             raise ValueError(msg)
 
+        # Sonner takes the title from the message argument when it updates a toast
+        # that has the same id, so the title is passed as the message.
+        text = message if title is None else title
+
         if props:
             args = LiteralVar.create(ToastProps(component_name="rx.toast", **props))  # ty:ignore[unknown-argument]
-            toast = toast_command.call(message, args)
+            toast = toast_command.call(text, args)
         else:
-            toast = toast_command.call(message)
+            toast = toast_command.call(text)
 
         if fallback_to_alert:
             toast = ternary_operation(
@@ -293,7 +301,7 @@ class Toaster(Component):
                     .create(
                         message
                         if isinstance(message, str) and message
-                        else props.get("title", props.get("description", ""))
+                        else (props.get("description", "") if title is None else title)
                     )
                     .to(str)
                     .replace("<br/>", "\n")

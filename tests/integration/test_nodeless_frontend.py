@@ -101,11 +101,10 @@ def bun_runtime(
 def _started(
     harness_cls: type[AppHarness], root: Path
 ) -> Generator[AppHarness, None, None]:
-    """Run NodelessApp in a harness that is stopped even when it fails to start.
+    """Run NodelessApp in a harness.
 
-    `__enter__` *is* `start()`, so a failure to bring the frontend up skips
-    `__exit__` and leaks the backend thread, which then keeps the interpreter
-    alive.
+    A frontend that fails to come up is the failure these tests watch for;
+    `start()` then stops the backend itself, so the `with` form is safe.
 
     Args:
         harness_cls: The harness class that runs the app.
@@ -114,12 +113,8 @@ def _started(
     Yields:
         The running harness.
     """
-    harness = harness_cls.create(root=root, app_source=NodelessApp)
-    try:
-        harness.start()
+    with harness_cls.create(root=root, app_source=NodelessApp) as harness:
         yield harness
-    finally:
-        harness.stop()
 
 
 def test_dev_frontend_serves(
