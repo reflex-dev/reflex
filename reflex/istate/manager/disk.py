@@ -5,8 +5,6 @@ import contextlib
 import dataclasses
 import functools
 import logging
-import os
-import stat
 import tempfile
 import time
 from collections.abc import AsyncIterator
@@ -39,6 +37,8 @@ def _atomic_write_bytes(target: Path, data: bytes) -> None:
 
     Writing in place with ``Path.write_bytes()`` truncates the existing file
     first, which can wipe committed state if the process crashes mid-write.
+    There is no fsync: ``reflex run`` clears the states directory on start, so
+    a file only has to survive a crash of the process, not of the machine.
 
     Args:
         target: Destination file path.
@@ -55,11 +55,6 @@ def _atomic_write_bytes(target: Path, data: bytes) -> None:
         ) as tmp_file:
             tmp_path = Path(tmp_file.name)
             tmp_file.write(data)
-            tmp_file.flush()
-            os.fsync(tmp_file.fileno())
-        with contextlib.suppress(OSError):
-            if target.exists():
-                tmp_path.chmod(stat.S_IMODE(target.stat().st_mode))
         tmp_path.replace(target)
     except BaseException:
         if tmp_path is not None:

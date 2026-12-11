@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import io
 import math
 import os
 import time
@@ -568,11 +569,64 @@ async def test_repeated_cancellation_waits_for_state_save(
     await state_manager.close()
 
 
+class _FailingWriter:
+    """A file whose writes fail, as when the disk fills or the process dies mid-write."""
+
+    def __init__(self, file):
+        """Wrap an open file.
+
+        Args:
+            file: The file to wrap.
+        """
+        self._file = file
+
+    def __getattr__(self, name: str):
+        """Delegate everything but write to the wrapped file.
+
+        Args:
+            name: The attribute name.
+
+        Returns:
+            The wrapped file's attribute.
+        """
+        return getattr(self._file, name)
+
+    def __enter__(self):
+        """Enter the context.
+
+        Returns:
+            This wrapper.
+        """
+        return self
+
+    def __exit__(self, *exc):
+        """Close the wrapped file.
+
+        Args:
+            exc: The exception info, if any.
+        """
+        self._file.close()
+
+    def write(self, data: bytes):
+        """Fail the write after the file was opened.
+
+        Args:
+            data: The bytes that would have been written.
+
+        Raises:
+            OSError: Always.
+        """
+        msg = "disk full"
+        raise OSError(msg)
+
+
 @pytest.mark.asyncio
-async def test_set_state_atomic_write_preserves_previous_file_on_failure(
+async def test_failed_write_keeps_committed_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """A failed write must leave the previously committed .pkl intact and clean up temp files.
+    """A write that fails after opening its file leaves the committed state intact.
+
+    Writing the file in place truncated it on open, so a failed write left it empty.
 
     Args:
         tmp_path: A temporary directory.
@@ -587,31 +641,34 @@ async def test_set_state_atomic_write_preserves_previous_file_on_failure(
         state.num = 3.5
 
     target = state_manager.token_path(token)
-    original_bytes = target.read_bytes()
+    committed = await asyncio.to_thread(target.read_bytes)
 
-    def failing_replace(_self, _dst):
-        """Simulate a failed file replacement.
+    real_open = io.open
+
+    def failing_open(file, mode="r", *args, **kwargs):
+        """Open a file whose writes fail.
 
         Args:
-            _self: Source path instance.
-            _dst: Destination path.
+            file: The file to open.
+            mode: The open mode.
+            *args: Other positional arguments for open.
+            **kwargs: Other keyword arguments for open.
 
-        Raises:
-            OSError: Always raised to simulate crash during replace.
+        Returns:
+            The opened file, wrapped to fail writes when opened for writing.
         """
-        msg = "simulated crash during replace"
-        raise OSError(msg)
+        opened = real_open(file, mode, *args, **kwargs)
+        return _FailingWriter(opened) if "w" in mode else opened
 
-    monkeypatch.setattr(Path, "replace", failing_replace)
-
-    with pytest.raises(OSError, match=r"^simulated crash during replace$"):
+    monkeypatch.setattr(io, "open", failing_open)
+    with pytest.raises(OSError, match=r"^disk full$"):
         async with state_manager.modify_state(token) as state:
             assert isinstance(state, DiskPersistState)
             state.num = 9.0
+    monkeypatch.undo()
 
-    # Committed state file is untouched and no stray .tmp files remain.
-    assert await asyncio.to_thread(target.read_bytes) == original_bytes
-    assert list(tmp_path.glob("*.tmp")) == []  # noqa: ASYNC240
+    assert await asyncio.to_thread(target.read_bytes) == committed
+    assert sorted(p.name for p in tmp_path.iterdir()) == [target.name]  # noqa: ASYNC240
     await state_manager.close()
 
 
