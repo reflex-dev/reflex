@@ -240,6 +240,10 @@ class RedisTokenManager(LocalTokenManager):
         self._lost_and_found_subscribed = asyncio.Event()
         # Event loop time until which connects wait for the subscription.
         self._lost_and_found_wait_deadline = 0.0
+        # Whether the subscriber waits to retry after a failed attempt, and the
+        # event a connect sets to have it retry without waiting out its backoff.
+        self._lost_and_found_retrying = False
+        self._lost_and_found_retry = asyncio.Event()
 
     def _get_redis_key(self, token: str) -> str:
         """Get Redis key for token mapping.
@@ -487,14 +491,15 @@ class RedisTokenManager(LocalTokenManager):
         """
         # Every attempt, including a retry after a failure, gets connects to
         # wait for its subscription.
+        self._lost_and_found_retrying = False
         self._lost_and_found_wait_deadline = (
             asyncio.get_running_loop().time() + LOST_AND_FOUND_SUBSCRIBE_TIMEOUT
         )
         async with self.redis.pubsub() as pubsub:
-            await pubsub.psubscribe(
-                f"channel:{self._get_lost_and_found_key(self.instance_id)}"
-            )
             try:
+                await pubsub.psubscribe(
+                    f"channel:{self._get_lost_and_found_key(self.instance_id)}"
+                )
                 # Messages are only delivered once redis confirms the subscription.
                 async for message in pubsub.listen():
                     if message["type"] == "pmessage":
@@ -505,6 +510,7 @@ class RedisTokenManager(LocalTokenManager):
                         recovered()
             finally:
                 self._lost_and_found_subscribed.clear()
+                self._lost_and_found_retrying = True
 
     def ensure_lost_and_found_task(
         self,
@@ -521,6 +527,7 @@ class RedisTokenManager(LocalTokenManager):
             coro_function=self._subscribe_lost_and_found_updates,
             suppress_exceptions=[Exception],
             exception_limit=None,
+            retry_now=self._lost_and_found_retry,
             emit_update=emit_update,
         )
 
@@ -535,7 +542,9 @@ class RedisTokenManager(LocalTokenManager):
         that sends other instances' deltas here. Connects wait only until
         ``LOST_AND_FOUND_SUBSCRIBE_TIMEOUT`` seconds after the current
         subscription attempt started, so a redis that cannot confirm it does
-        not stall every connect.
+        not stall every connect. A connect while the subscriber waits to retry
+        after a failure has it retry within its first retry delay, as a
+        stopped subscriber is started again, and waits for that attempt.
 
         Args:
             emit_update: The function to emit state updates.
@@ -545,6 +554,12 @@ class RedisTokenManager(LocalTokenManager):
         loop = asyncio.get_running_loop()
         if self._lost_and_found_task is None or self._lost_and_found_task.done():
             self.ensure_lost_and_found_task(emit_update)
+            self._lost_and_found_wait_deadline = (
+                loop.time() + LOST_AND_FOUND_SUBSCRIBE_TIMEOUT
+            )
+        elif self._lost_and_found_retrying:
+            # Retry now instead of after the backoff delay.
+            self._lost_and_found_retry.set()
             self._lost_and_found_wait_deadline = (
                 loop.time() + LOST_AND_FOUND_SUBSCRIBE_TIMEOUT
             )

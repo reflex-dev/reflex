@@ -1,7 +1,7 @@
 import asyncio
 import contextlib
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from typing import Any
 from unittest.mock import Mock
 
@@ -292,3 +292,83 @@ async def test_ensure_task_no_limit_cancel_during_retry_delay():
         await asyncio.wait_for(task, timeout=1)
 
     assert task.cancelled()
+
+
+async def test_ensure_task_no_limit_retry_now(
+    sleeps: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """Setting retry_now ends a retry delay after the first delay and starts the backoff over.
+
+    Args:
+        sleeps: The recorded retry delays.
+        monkeypatch: The pytest monkeypatch fixture.
+        caplog: The pytest log capture fixture.
+    """
+    retry_now = asyncio.Event()
+    waits: list[tuple[float, bool]] = []
+    call_count = 0
+
+    async def wait_for(awaitable: Coroutine[Any, Any, Any], timeout: float) -> bool:  # noqa: RUF029
+        """Record the wait for retry_now, which times out at once unless it is set.
+
+        Args:
+            awaitable: The wait for retry_now.
+            timeout: The longest wait asked for.
+
+        Returns:
+            True when retry_now is set.
+
+        Raises:
+            TimeoutError: When retry_now is not set.
+        """
+        awaitable.close()
+        waits.append((timeout, retry_now.is_set()))
+        if not retry_now.is_set():
+            raise TimeoutError
+        return True
+
+    async def faulty_coro(recovered: Callable[[], None]):  # noqa: RUF029
+        nonlocal call_count
+        call_count += 1
+        if call_count == 4:
+            # Asked during the attempt that an 8 s delay would follow.
+            retry_now.set()
+        if call_count == 7:
+            raise RuntimeError("Test Passed")  # noqa: EM101
+        msg = f"down {call_count}"
+        raise ValueError(msg)
+
+    monkeypatch.setattr(asyncio, "wait_for", wait_for)
+    owner = Mock()
+    ensure_task(
+        owner=owner,
+        task_attribute="task",
+        coro_function=faulty_coro,
+        suppress_exceptions=[ValueError],
+        exception_limit=None,
+        retry_now=retry_now,
+    )
+
+    with pytest.raises(RuntimeError) as exc_info:
+        async with asyncio.timeout(1):
+            await owner.task
+
+    assert str(exc_info.value) == "Test Passed"
+    # Every delay starts with the first one; the rest of the 1, 2, 4 and 8 s
+    # delays is waited for retry_now, which ends the 8 s one and restarts the
+    # backoff at 1 s.
+    assert sleeps == [1.0] * 6
+    assert waits == [
+        (0.0, False),
+        (1.0, False),
+        (3.0, False),
+        (7.0, True),
+        (0.0, False),
+        (1.0, False),
+    ]
+    assert not retry_now.is_set()
+    assert _task_logs(caplog) == [
+        ("ERROR", "faulty_coro: task error, retrying until it recovers: down 1"),
+    ]

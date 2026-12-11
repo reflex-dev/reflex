@@ -1105,6 +1105,147 @@ async def test_lost_and_found_subscriber_survives_redis_outage(
     assert subscriber_logs(caplog) == expected_logs
 
 
+@pytest.mark.parametrize("redis_back", [False, True])
+async def test_connect_during_lost_and_found_retry_delay(
+    redis_back: bool,
+    subscriber_retry_delay: Callable[[float], None],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """A connect during a retry delay longer than its wait has the subscriber retry now.
+
+    With redis still down the connect waits for that attempt and warns. With
+    redis back it returns subscribed, and a delta sent to it is delivered.
+
+    Args:
+        redis_back: Whether redis works again when the client connects.
+        subscriber_retry_delay: Sets the first retry delay of the subscribers.
+        monkeypatch: The pytest monkeypatch fixture.
+        caplog: The pytest log capture fixture.
+    """
+    caplog.set_level(logging.INFO, logger="reflex.utils.tasks")
+    # A fiftieth of the 5 s wait and the 1 s first delay: the delay after the
+    # fifth failure (16 s) outlasts the wait for that attempt.
+    timeout = 0.1
+    monkeypatch.setattr(token_manager, "LOST_AND_FOUND_SUBSCRIBE_TIMEOUT", timeout)
+    subscriber_retry_delay(0.02)
+    redis = mock_redis()
+    outage = breakable_pubsub(redis)
+    owner, publisher = RedisTokenManager(redis), RedisTokenManager(redis)
+    channel = f"channel:{owner._get_lost_and_found_key(owner.instance_id)}"
+    emit_update = AsyncMock()
+    update = StateUpdate(delta={"state": {"count": 1}})
+
+    try:
+        await owner.ensure_lost_and_found_subscribed(emit_update)
+        assert owner._lost_and_found_subscribed.is_set()
+
+        outage.error = RedisConnectionError("redis down")
+        await redis.publish(channel, b"")
+        # mock_redis replays the last event before a subscription to it: make
+        # that an unrelated one, as redis does not replay anything.
+        await redis.set("unrelated", b"")
+        await wait_until(lambda: outage.failures == 5)
+        # The fifth attempt's wait is over, and its retry is 0.17 s away.
+        await asyncio.sleep(timeout + 0.05)
+        if redis_back:
+            outage.error = None
+
+        started = time.monotonic()
+        await owner.ensure_lost_and_found_subscribed(emit_update)
+        waited = time.monotonic() - started
+
+        if redis_back:
+            assert owner._lost_and_found_subscribed.is_set()
+            assert await owner.link_token_to_sid("token1", "sid1") is None
+            assert await publisher.emit_lost_and_found("token1", update)
+            await wait_until(lambda: emit_update.await_count == 1)
+            assert subscriber_logs(caplog) == outage_logs(
+                "_subscribe_lost_and_found_updates", "redis down"
+            )
+        else:
+            assert subscriber_logs(caplog) == [
+                outage_logs("_subscribe_lost_and_found_updates", "redis down")[0],
+                (
+                    "reflex.utils.token_manager",
+                    "WARNING",
+                    (
+                        "Redis did not confirm the lost and found subscription in "
+                        "time; updates from other instances may be lost until it does."
+                    ),
+                ),
+            ]
+            assert waited >= timeout
+            assert not owner._lost_and_found_subscribed.is_set()
+            # The subscriber retried while the connect waited.
+            assert outage.failures > 5
+    finally:
+        await owner.close()
+        await publisher.close()
+
+    emit_update.assert_has_awaits([call(update, "token1")] if redis_back else [])
+
+
+async def test_connect_does_not_wait_again_for_an_unconfirmed_retry(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    """A retry that redis never confirms holds connects up only once, as a first attempt does.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+        caplog: The pytest log capture fixture.
+    """
+    attempts = 0
+
+    async def listen() -> AsyncGenerator[dict[str, Any], None]:
+        """Fail the first subscription, never confirm the next.
+
+        Yields:
+            Nothing: the second subscription is never confirmed.
+
+        Raises:
+            ConnectionError: When the first subscription fails.
+        """
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            msg = "connection lost"
+            raise ConnectionError(msg)
+        await asyncio.Event().wait()
+        yield {}
+
+    @asynccontextmanager
+    async def pubsub():
+        yield Mock(psubscribe=AsyncMock(), listen=listen)
+
+    monkeypatch.setattr(token_manager, "LOST_AND_FOUND_SUBSCRIBE_TIMEOUT", 0.05)
+    # Retry the failed subscription at once instead of after a second.
+    monkeypatch.setattr(
+        token_manager, "ensure_task", functools.partial(ensure_task, exception_delay=0)
+    )
+    manager = RedisTokenManager(Mock(pubsub=pubsub, aclose=AsyncMock()))
+    try:
+        await manager.ensure_lost_and_found_subscribed(AsyncMock())
+        assert attempts == 2
+        started = time.monotonic()
+        await manager.ensure_lost_and_found_subscribed(AsyncMock())
+
+        assert time.monotonic() - started < 0.05
+        assert attempts == 2
+        assert [
+            record.getMessage()
+            for record in caplog.records
+            if record.name == "reflex.utils.token_manager"
+        ] == [
+            (
+                "Redis did not confirm the lost and found subscription in time; "
+                "updates from other instances may be lost until it does."
+            )
+        ]
+    finally:
+        await manager.close()
+
+
 async def test_socket_record_subscriber_survives_redis_outage(
     subscriber_retry_delay: Callable[[float], None],
     caplog: pytest.LogCaptureFixture,
