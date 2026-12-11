@@ -1150,11 +1150,14 @@ def test_mixin_var_without_default_types_a_mixins_var(clean_registration_context
         assert state.get_fields()["count"].default == 3
 
 
-def test_mixin_var_without_default_warns_on_another_type(clean_registration_context):
+def test_mixin_var_without_default_warns_on_another_type(
+    clean_registration_context, caplog: pytest.LogCaptureFixture
+):
     """Warn when a mixin types a var as other than the var it uses is declared.
 
     Args:
         clean_registration_context: An isolated state registry.
+        caplog: The log capture fixture.
     """
 
     class Point(TypedDict):
@@ -1179,17 +1182,26 @@ def test_mixin_var_without_default_warns_on_another_type(clean_registration_cont
     class PointMixin(BaseState, mixin=True):
         point: Point
 
-    with mock.patch("reflex_base.utils.console.warn") as warn:
+    with caplog.at_level(logging.DEBUG):
 
         class StrChild(IntMixin, StrParent):  # pyright: ignore[reportIncompatibleVariableOverride]
             pass
 
-    warn.assert_called_once_with(
-        f"The var `word` in {__name__}.StrChild is declared as str by "
-        f"{__name__}.StrParent, but the mixin {__name__}.IntMixin types it as int; "
-        "the mixin's code uses the var declared as str"
-    )
-    with mock.patch("reflex_base.utils.console.warn") as warn:
+    assert [
+        (record.name, record.levelno, record.getMessage()) for record in caplog.records
+    ] == [
+        (
+            "reflex_base.vars.base",
+            logging.WARNING,
+            (
+                f"The var `word` in {__name__}.StrChild is declared as str by "
+                f"{__name__}.StrParent, but the mixin {__name__}.IntMixin types it "
+                "as int; the mixin's code uses the var declared as str"
+            ),
+        )
+    ]
+    caplog.clear()
+    with caplog.at_level(logging.DEBUG):
 
         class IntChild(IntMixin, IntParent):
             pass
@@ -1197,7 +1209,7 @@ def test_mixin_var_without_default_warns_on_another_type(clean_registration_cont
         class PointChild(PointMixin, PairParent):  # pyright: ignore[reportIncompatibleVariableOverride]
             pass
 
-    warn.assert_not_called()
+    assert caplog.records == []
 
 
 def test_mixins_may_type_a_var_the_state_declares(clean_registration_context):
