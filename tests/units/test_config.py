@@ -1222,7 +1222,284 @@ def test_get_config_reuses_rxconfig_imported_through_symlink(
     rxconfig = importlib.import_module("rxconfig")
 
     with RegistrationContext():
-        assert reflex_base.config.get_config() is rxconfig.config
+        config = reflex_base.config.get_config()
+
+    assert sys.modules["rxconfig"] is rxconfig
+    assert config == rxconfig.config
+    assert config is not rxconfig.config
+
+
+def test_forked_context_isolates_imported_rxconfig(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_config_modules: None
+):
+    """Forked contexts get independent copies of a project-imported rxconfig.
+
+    Top-level mutations, persisted overrides, in-place collection updates, and
+    mutable plugin state on one context must not leak into its fork or into
+    ``rxconfig.config``, while classes defined in ``rxconfig.py`` keep a
+    single identity.
+
+    Args:
+        tmp_path: The pytest tmp_path fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        clean_config_modules: Cleanup for the rxconfig module the import leaves behind.
+    """
+    project = _write_project(
+        tmp_path / "project",
+        textwrap.dedent(
+            """
+            import dataclasses
+            import threading
+
+            from reflex_base.config import Config
+            from reflex_base.plugins.base import Plugin
+            from reflex_base.plugins.sitemap import SitemapPlugin
+
+
+            class CustomConfig(Config):
+                pass
+
+
+            @dataclasses.dataclass
+            class StatefulPlugin(Plugin):
+                flag: bool = False
+                items: list[str] = dataclasses.field(default_factory=list)
+
+
+            class LockedPlugin(Plugin):
+                def __init__(self) -> None:
+                    self.lock = threading.Lock()
+                    self.label = "initial"
+
+
+            config = CustomConfig(
+                app_name="isolated",
+                cors_allowed_origins=["http://a.example.com"],
+                vite_allowed_hosts=["a.local"],
+                frontend_packages=["pkg-a"],
+                frontend_compression_formats=["gzip"],
+                plugins=[
+                    SitemapPlugin(),
+                    StatefulPlugin(items=["initial"]),
+                    LockedPlugin(),
+                ],
+                disable_plugins=[],
+            )
+            """
+        ),
+    )
+    mock_os_env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("REFLEX_")
+        and key not in {"CODESPACE_NAME", "REPLIT_DEV_DOMAIN"}
+    }
+    monkeypatch.setattr(os, "environ", mock_os_env)
+    monkeypatch.chdir(project)
+    monkeypatch.syspath_prepend(str(project))
+    monkeypatch.delitem(sys.modules, "rxconfig", raising=False)
+    rxconfig = importlib.import_module("rxconfig")
+    original_sitemap, original_stateful, original_locked = rxconfig.config.plugins
+    expected_non_default = set(rxconfig.config._non_default_attributes)
+
+    with RegistrationContext() as parent:
+        parent_config = reflex_base.config.get_config()
+        assert sys.modules["rxconfig"] is rxconfig
+        assert type(parent_config) is rxconfig.CustomConfig
+        assert parent_config is not rxconfig.config
+        assert len(parent_config.plugins) == 3
+        parent_sitemap = parent_config.plugins[0]
+        parent_stateful = cast(Any, parent_config.plugins[1])
+        parent_locked = cast(Any, parent_config.plugins[2])
+        assert type(parent_stateful) is rxconfig.StatefulPlugin
+        assert type(parent_locked) is rxconfig.LockedPlugin
+        assert parent_sitemap is not original_sitemap
+        assert parent_stateful is not original_stateful
+        assert parent_locked is not original_locked
+
+        parent_config._set_persistent(api_url="https://parent.example.com")
+        parent_config.frontend_port = 3001
+        parent_config.frontend_packages.append("pkg-parent")
+        parent_config.frontend_compression_formats.append("brotli")
+        parent_stateful.flag = True
+        parent_stateful.items.append("parent")
+        parent_locked.label = "parent"
+        parent_config.plugins.append(rxconfig.SitemapPlugin())
+        parent_config.disable_plugins.append(rxconfig.SitemapPlugin)
+        assert isinstance(parent_config.vite_allowed_hosts, list)
+        parent_config.vite_allowed_hosts.append("parent.local")
+        assert isinstance(parent_config.cors_allowed_origins, list)
+        parent_config.cors_allowed_origins.append("http://parent.example.com")
+
+        with parent.fork():
+            forked_config = reflex_base.config.get_config()
+            assert sys.modules["rxconfig"] is rxconfig
+            assert type(forked_config) is rxconfig.CustomConfig
+            assert forked_config is not parent_config
+            assert forked_config is not rxconfig.config
+            assert forked_config.api_url == "http://localhost:8000"
+            assert forked_config.frontend_port is None
+            assert forked_config.frontend_packages == ["pkg-a"]
+            assert forked_config.frontend_compression_formats == ["gzip"]
+            assert len(forked_config.plugins) == 3
+            forked_sitemap = forked_config.plugins[0]
+            forked_stateful = cast(Any, forked_config.plugins[1])
+            forked_locked = cast(Any, forked_config.plugins[2])
+            assert forked_sitemap == original_sitemap
+            assert forked_sitemap is not original_sitemap
+            assert forked_sitemap is not parent_sitemap
+            assert type(forked_stateful) is rxconfig.StatefulPlugin
+            assert forked_stateful is not original_stateful
+            assert forked_stateful is not parent_stateful
+            assert forked_stateful.flag is False
+            assert forked_stateful.items == ["initial"]
+            assert type(forked_locked) is rxconfig.LockedPlugin
+            assert forked_locked is not original_locked
+            assert forked_locked is not parent_locked
+            assert forked_locked.label == "initial"
+            assert forked_config.disable_plugins == []
+            assert forked_config.vite_allowed_hosts == ["a.local"]
+            assert forked_config.cors_allowed_origins == ["http://a.example.com"]
+            assert forked_config._non_default_attributes == expected_non_default
+
+            # Because _non_default_attributes is isolated from parent_config,
+            # setting backend_port on the fork still derives its api_url.
+            forked_config._set_persistent(backend_port=9001)
+            assert forked_config.backend_port == 9001
+            assert forked_config.api_url == "http://localhost:9001"
+
+        assert parent_config.backend_port is None
+        assert parent_config.api_url == "https://parent.example.com"
+
+    assert rxconfig.config.api_url == "http://localhost:8000"
+    assert rxconfig.config.backend_port is None
+    assert rxconfig.config.frontend_port is None
+    assert rxconfig.config.frontend_packages == ["pkg-a"]
+    assert rxconfig.config.frontend_compression_formats == ["gzip"]
+    assert rxconfig.config.plugins == [
+        original_sitemap,
+        original_stateful,
+        original_locked,
+    ]
+    assert original_stateful.flag is False
+    assert original_stateful.items == ["initial"]
+    assert original_locked.label == "initial"
+    assert rxconfig.config.disable_plugins == []
+    assert rxconfig.config.vite_allowed_hosts == ["a.local"]
+    assert rxconfig.config.cors_allowed_origins == ["http://a.example.com"]
+    assert rxconfig.config._non_default_attributes == expected_non_default
+
+
+def test_sibling_contexts_isolate_imported_rxconfig(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_config_modules: None
+):
+    """Separate RegistrationContexts do not share a project-imported Config.
+
+    Args:
+        tmp_path: The pytest tmp_path fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        clean_config_modules: Cleanup for the rxconfig module the import leaves behind.
+    """
+    project = _write_project(tmp_path / "project", _config_source("sibling"))
+    monkeypatch.setattr(
+        os,
+        "environ",
+        {
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith("REFLEX_")
+        },
+    )
+    monkeypatch.chdir(project)
+    monkeypatch.syspath_prepend(str(project))
+    monkeypatch.delitem(sys.modules, "rxconfig", raising=False)
+    rxconfig = importlib.import_module("rxconfig")
+
+    with RegistrationContext():
+        first = reflex_base.config.get_config()
+        first.app_name = "mutated"
+
+    with RegistrationContext():
+        second = reflex_base.config.get_config()
+
+    assert sys.modules["rxconfig"] is rxconfig
+    assert first is not second
+    assert second is not rxconfig.config
+    assert second.app_name == "sibling"
+    assert rxconfig.config.app_name == "sibling"
+
+
+def test_imported_rxconfig_preserves_shared_plugin_references(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_config_modules: None
+):
+    """Deep-copying config.plugins keeps intra-config aliases while isolating contexts.
+
+    Args:
+        tmp_path: The pytest tmp_path fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        clean_config_modules: Cleanup for the rxconfig module the import leaves behind.
+    """
+    project = _write_project(
+        tmp_path / "project",
+        textwrap.dedent(
+            """
+            import dataclasses
+
+            from reflex_base.config import Config
+            from reflex_base.plugins.base import Plugin
+            from reflex_base.plugins.sitemap import SitemapPlugin
+
+
+            @dataclasses.dataclass
+            class SharedStatePlugin(Plugin):
+                shared: list[str]
+
+
+            shared_list = ["init"]
+            config = Config(
+                app_name="shared_plugins",
+                plugins=[
+                    SitemapPlugin(),
+                    SharedStatePlugin(shared=shared_list),
+                    SharedStatePlugin(shared=shared_list),
+                ],
+            )
+            """
+        ),
+    )
+    monkeypatch.setattr(
+        os,
+        "environ",
+        {
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith("REFLEX_")
+        },
+    )
+    monkeypatch.chdir(project)
+    monkeypatch.syspath_prepend(str(project))
+    monkeypatch.delitem(sys.modules, "rxconfig", raising=False)
+    rxconfig = importlib.import_module("rxconfig")
+
+    with RegistrationContext() as parent:
+        parent_config = reflex_base.config.get_config()
+        parent_a = cast(Any, parent_config.plugins[1])
+        parent_b = cast(Any, parent_config.plugins[2])
+        assert parent_a.shared is parent_b.shared
+        assert parent_a.shared is not rxconfig.shared_list
+
+        parent_a.shared.append("parent")
+        assert parent_b.shared == ["init", "parent"]
+
+        with parent.fork():
+            forked_config = reflex_base.config.get_config()
+            forked_a = cast(Any, forked_config.plugins[1])
+            forked_b = cast(Any, forked_config.plugins[2])
+            assert forked_a.shared is forked_b.shared
+            assert forked_a.shared is not parent_a.shared
+            assert forked_a.shared == ["init"]
+
+    assert rxconfig.shared_list == ["init"]
 
 
 def test_get_config_loads_cwd_rxconfig_over_one_imported_from_another_root(

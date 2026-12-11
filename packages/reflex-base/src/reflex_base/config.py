@@ -1,10 +1,12 @@
 """The Reflex config."""
 
+import copy
 import dataclasses
 import importlib
 import logging
 import math
 import os
+import pickle
 import sys
 import threading
 import urllib.parse
@@ -1134,18 +1136,94 @@ def get_state_explicit_event_handlers() -> bool:
     return _get_state_flag("state_explicit_event_handlers")
 
 
+def _copy_plugin(plugin: Plugin) -> Plugin:
+    """Return an isolated copy of a plugin instance.
+
+    Falls back to a shallow copy when a custom plugin holds un-deepcopyable
+    objects (such as locks or open handles).
+
+    Args:
+        plugin: The plugin instance to copy.
+
+    Returns:
+        An independent copy of ``plugin`` (or ``plugin`` itself if copying is
+        not supported).
+    """
+    try:
+        return copy.deepcopy(plugin)
+    except (copy.Error, TypeError, pickle.PickleError):
+        try:
+            return copy.copy(plugin)
+        except (copy.Error, TypeError, pickle.PickleError):
+            logger.debug(
+                "Could not copy plugin %r when isolating imported rxconfig; "
+                "sharing the original instance.",
+                plugin,
+            )
+            return plugin
+
+
+def _copy_plugins(plugins: list[Plugin]) -> list[Plugin]:
+    """Return an isolated copy of a config's plugin list.
+
+    Deep-copies the list as a whole first so references shared between plugins
+    in the same config stay linked within each context. Falls back to copying
+    each plugin individually only when an entry holds un-deepcopyable state.
+
+    Args:
+        plugins: The list of plugin instances to copy.
+
+    Returns:
+        An independent list of copied plugin instances.
+    """
+    try:
+        return copy.deepcopy(plugins)
+    except (copy.Error, TypeError, pickle.PickleError):
+        return [_copy_plugin(plugin) for plugin in plugins]
+
+
+def _copy_config(config: Config) -> Config:
+    """Return a per-context copy of a Config without re-executing rxconfig.py.
+
+    Performs a shallow copy, duplicates Reflex's mutable container fields, and
+    deep-copies plugin instances so per-context mutations (such as
+    ``_set_persistent()``, list edits, or mutable plugin state) do not leak
+    across contexts or back into ``rxconfig.config``, while classes defined in
+    ``rxconfig.py`` keep a single identity.
+
+    Args:
+        config: The Config instance to copy.
+
+    Returns:
+        An independent copy of ``config``.
+    """
+    copied = copy.copy(config)
+    copied._non_default_attributes = set(config._non_default_attributes)
+    copied.frontend_compression_formats = list(config.frontend_compression_formats)
+    copied.frontend_packages = list(config.frontend_packages)
+    copied.plugins = _copy_plugins(config.plugins)
+    copied.disable_plugins = list(config.disable_plugins)
+    if isinstance(config.vite_allowed_hosts, list):
+        copied.vite_allowed_hosts = list(config.vite_allowed_hosts)
+    if isinstance(config.cors_allowed_origins, list):
+        copied.cors_allowed_origins = list(config.cors_allowed_origins)
+    return copied
+
+
 def _imported_config(project_root: Path) -> Config | None:
-    """Get the config of an rxconfig module that project code already imported.
+    """Get an isolated copy of the config from an already-imported rxconfig.
 
     Executing rxconfig.py again would create a second copy of every class it
-    defines, distinct from the one the app module holds.
+    defines, distinct from the one the app module holds. Returning a copy
+    keeps those classes identical while giving each RegistrationContext its
+    own mutable Config instance.
 
     Args:
         project_root: The resolved root the imported module must live under.
 
     Returns:
-        The imported module's config, or None when project code has not
-        imported rxconfig from project_root.
+        A copy of the imported module's config, or None when project code has
+        not imported rxconfig from project_root.
     """
     module = sys.modules.get(constants.Config.MODULE)
     if module is None or module is _loaded_config_module:
@@ -1157,7 +1235,8 @@ def _imported_config(project_root: Path) -> Config | None:
         return None
     # Read directly: a module still mid-import has no config yet, and loading
     # rxconfig.py again from inside its own import would never finish.
-    return module.config
+    config = module.config
+    return _copy_config(config) if config is not None else None
 
 
 def _get_config(project_root: Path | None = None) -> Config:

@@ -1,0 +1,1 @@
+Give each `RegistrationContext` its own copy of a project-imported `rxconfig.config` instead of sharing the module's mutable instance, so config changes in one context (such as persisted host or port overrides on a forked context) no longer leak into other contexts.
