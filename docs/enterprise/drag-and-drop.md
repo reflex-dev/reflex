@@ -14,6 +14,8 @@ Reflex Enterprise provides comprehensive drag and drop functionality for creatin
 ```md alert warning
 # Important: Always decorate functions defining `rxe.dnd.draggable` components with `@rx.memo` to avoid compilation errors.
 
+The same applies to `rxe.dnd.drop_target` rendered inside `rx.foreach`: put each drop target in an `@rx.memo` component. Without it the targets never register, so items drag but can't be dropped.
+
 See [memo](/docs/library/other/memo) for how `@rx.memo` components handle parameters.
 ```
 
@@ -219,6 +221,26 @@ Create dynamic draggable lists using `rx.foreach`. Always pass a stable item
 identifier as the `key` prop to the outermost component rendered by the foreach
 to ensure item identity is trackable as the item in the underlying list is
 rearranged.
+
+When the drop targets themselves come from `rx.foreach` (for example, one column
+per item in a state list), define the drop target in an `@rx.memo` function too.
+Otherwise the targets don't register: items can be dragged but never dropped.
+
+```python
+@rx.memo
+def board_column(column: rx.Var[Column]) -> rx.Component:
+    return rxe.dnd.drop_target(
+        rx.foreach(column.cards, lambda card: draggable_card(card=card, key=card.id)),
+        accept=["Card"],
+        on_drop=lambda item: BoardState.move_card(item, column.id),
+    )
+
+
+def board():
+    return rx.hstack(
+        rx.foreach(BoardState.columns, lambda column: board_column(column=column, key=column.id)),
+    )
+```
 
 ```python demo exec
 import dataclasses
