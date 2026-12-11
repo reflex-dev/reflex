@@ -28,7 +28,7 @@ class PreviewErrorBoundary extends Component {
       ? createElement(
           "p",
           { style: placeholderStyle },
-          "This preview could not load in this browser.",
+          "This preview could not load.",
         )
       : this.props.children;
   }
