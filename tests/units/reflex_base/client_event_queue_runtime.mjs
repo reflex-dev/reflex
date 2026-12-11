@@ -84,6 +84,13 @@ export async function createQueueRuntime(
     },
     "$/utils/helpers/debounce": { default: unused },
     "$/utils/helpers/json": { parseJson: unused },
+    "$/utils/helpers/message_size": {
+      EVENT_TOO_LARGE: Symbol("event_too_large"),
+      frameSize: unused,
+      limitEventSize: () => {},
+      messageSize: unused,
+    },
+    "$/utils/helpers/show_error": { default: unused },
     "$/utils/helpers/throttle": { default: throttle ?? unused },
     "$/utils/helpers/upload": {
       uploadFiles: uploadFiles ?? unused,

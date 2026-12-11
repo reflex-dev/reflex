@@ -841,7 +841,6 @@ describe("events too large for the backend", () => {
       await vi.waitFor(() => expect(received.length).toBe(frames));
       return { received: [...received] };
     } catch (error) {
-      expect(socket.emit).not.toHaveBeenCalled();
       expect(received).toEqual([]);
       return { error };
     } finally {
@@ -888,13 +887,47 @@ describe("events too large for the backend", () => {
     );
   });
 
-  test("a rejected event is logged, shown and reported to the backend", async () => {
-    const socket = connectedSocket(10);
-    const size = textFrame(socket, "too long").length;
-    const sent = applyEvent(event("too long"), socket, null, null);
-    await expect(sent).rejects.toThrow(MESSAGE_TOO_LARGE(size, 10));
-    const error = await sent.catch((e) => e);
-    expect(socket.emit).not.toHaveBeenCalled();
+  // Sends the event over a real websocket that takes 10 characters a frame,
+  // and returns the error the send rejected with.
+  const sendTooLarge = async (sent = event("too long")) => {
+    const { socket, received } = await realSocket("websocket", 10);
+    try {
+      const error = await applyEvent(sent, socket, null, null).catch((e) => e);
+      expect(received).toEqual([]);
+      return error;
+    } finally {
+      socket.disconnect();
+    }
+  };
+
+  test("an event is encoded once, by the send that measures it", async () => {
+    const { socket, received } = await realSocket("websocket", 1_000_000);
+    try {
+      const encode = vi.spyOn(socket.io.encoder, "encode");
+      await applyEvent(event("x"), socket, null, null);
+      expect(encode).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(received).toHaveLength(1));
+    } finally {
+      socket.disconnect();
+    }
+  });
+
+  test("a rejected event is logged, shown, reported to the backend and traced as rejected", async () => {
+    const otel = {
+      onEventSend: vi.fn(),
+      onEventRejected: vi.fn(),
+    };
+    window.__reflex_otel = otel;
+    let error;
+    try {
+      error = await sendTooLarge();
+    } finally {
+      delete window.__reflex_otel;
+    }
+    expect(error).toBeInstanceOf(RangeError);
+    expect(error.message).toBe(
+      MESSAGE_TOO_LARGE(textFrame(connectedSocket(), "too long").length, 10),
+    );
     expect(console.error.mock.calls).toEqual([[error.message]]);
     expect(refs.__toast.error.mock.calls).toEqual([
       [
@@ -910,18 +943,20 @@ describe("events too large for the backend", () => {
     expect(onerror.mock.calls).toEqual([
       [error.message, null, null, null, error],
     ]);
+    // The span opened for the send learns, in the same task, that it failed.
+    const [[sent]] = otel.onEventSend.mock.calls;
+    expect(otel.onEventRejected.mock.calls).toEqual([[sent, error]]);
   });
 
   test("a frontend exception report too large to send is not reported again", async () => {
     app.exception_state_name = "state.exception";
-    const report = {
-      name: "state.exception.handle_frontend_exception",
-      payload: { info: "too long" },
-      router_data: { pathname: "/" },
-    };
     try {
-      const sent = applyEvent(report, connectedSocket(10), null, null);
-      await expect(sent).rejects.toBeInstanceOf(RangeError);
+      const error = await sendTooLarge({
+        name: "state.exception.handle_frontend_exception",
+        payload: { info: "too long" },
+        router_data: { pathname: "/" },
+      });
+      expect(error).toBeInstanceOf(RangeError);
     } finally {
       delete app.exception_state_name;
     }
@@ -933,8 +968,7 @@ describe("events too large for the backend", () => {
   test("in production the toast leaves the backend setting out, and without a toast provider an alert shows it", async () => {
     app.isDevMode = false;
     delete refs.__toast;
-    const sent = applyEvent(event("too long"), connectedSocket(10), null, null);
-    await expect(sent).rejects.toBeInstanceOf(RangeError);
+    expect(await sendTooLarge()).toBeInstanceOf(RangeError);
     expect(alert.mock.calls).toEqual([
       [
         "The data is too large to send. Send less data at once, or contact the website administrator.",

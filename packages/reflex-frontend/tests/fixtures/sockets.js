@@ -10,6 +10,8 @@ import { io } from "socket.io-client";
 import { Encoder } from "socket.io-parser";
 import { expect, vi } from "vitest";
 
+import { limitEventSize } from "$/utils/helpers/message_size";
+
 /**
  * A connected socket whose server limits a frame to maxPayload, with the
  * namespace and packet encoder of the app's.
@@ -32,7 +34,8 @@ export const connectedSocket = (
 
 /**
  * A real socket.io-client socket on /_event, connected through the given
- * transport to an in-memory server that announces maxPayload.
+ * transport to an in-memory server that announces maxPayload, and limited to
+ * it like the app's sockets.
  *
  * The size checks read private socket.io-client fields (engine._maxPayload,
  * encoder, transport.name), which connectedSocket only imitates: the cases
@@ -92,6 +95,7 @@ export const realSocket = async (transport, maxPayload) => {
     transports: [transport === "websocket" ? MemoryWebSocket : MemoryPolling],
     reconnection: false,
   });
+  limitEventSize(socket);
   await vi.waitFor(() => expect(socket.connected).toBe(true));
   vi.spyOn(socket, "emit");
   received.length = 0;

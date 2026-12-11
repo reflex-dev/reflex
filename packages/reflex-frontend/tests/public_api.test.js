@@ -91,8 +91,15 @@ const PUBLIC_API = {
   "$/utils/helpers/datetime": ["default"],
   "$/utils/helpers/debounce": ["default"],
   "$/utils/helpers/json": ["parseJson"],
+  "$/utils/helpers/message_size": [
+    "EVENT_TOO_LARGE",
+    "frameSize",
+    "limitEventSize",
+    "messageSize",
+  ],
   "$/utils/helpers/paste": ["default"],
   "$/utils/helpers/range": ["default"],
+  "$/utils/helpers/show_error": ["default"],
   "$/utils/helpers/set": [
     "pySetDifference",
     "pySetHas",

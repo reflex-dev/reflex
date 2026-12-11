@@ -34,11 +34,6 @@ async function createQueue(connected = true) {
   const socket = {
     connected,
     emit: (_, event) => output.push(event.payload.id),
-    // Measured against the server's limit before each send.
-    io: {
-      encoder: { encode: (packet) => [JSON.stringify(packet)] },
-      engine: { _maxPayload: 1_000_000, transport: { name: "websocket" } },
-    },
   };
   const navigate = (path, options) => output.push([path, options]);
   const params = { current: {} };

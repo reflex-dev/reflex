@@ -126,8 +126,6 @@ async function browserSession({
         io: {
           opts: options,
           encoder: { encode: (packet) => [JSON.stringify(packet)] },
-          // The limit the server's handshake announced, read before each send.
-          engine: { _maxPayload: 1_000_000, transport: { name: "websocket" } },
           decoder: {},
           open(callback) {
             warmups.push(url);

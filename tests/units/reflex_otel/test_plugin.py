@@ -1,5 +1,7 @@
 """Tests for the reflex_otel browser plugin."""
 
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -7,6 +9,7 @@ from reflex_base.compiler.templates import vite_config_template
 from reflex_base.constants.base import ReactRouter
 from reflex_base.constants.compiler import Embed
 from reflex_otel.plugin import (
+    _BROWSER_MODULE_SOURCE,
     BROWSER_MODULE,
     FRONTEND_DEPENDENCIES,
     OtelPlugin,
@@ -137,3 +140,21 @@ def test_plugin_repr_and_hash_hide_headers():
 def test_sample_rate_out_of_range(rate: float):
     with pytest.raises(ValueError, match="sample_rate"):
         OtelPlugin(sample_rate=rate)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+def test_browser_hooks_end_send_spans():
+    """Run the event and upload send hooks of the browser module under node."""
+    result = subprocess.run(
+        [
+            "node",
+            "--experimental-vm-modules",
+            str(Path(__file__).parent / "otel_hooks.mjs"),
+            str(_BROWSER_MODULE_SOURCE),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

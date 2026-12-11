@@ -31,6 +31,13 @@ import {
 } from "$/utils/event_results";
 import debounce from "$/utils/helpers/debounce";
 import { parseJson } from "$/utils/helpers/json";
+import {
+  EVENT_TOO_LARGE,
+  frameSize,
+  limitEventSize,
+  messageSize,
+} from "$/utils/helpers/message_size";
+import showError from "$/utils/helpers/show_error";
 import throttle from "$/utils/helpers/throttle";
 import { uploadFiles } from "$/utils/helpers/upload";
 
@@ -378,8 +385,8 @@ export const isBackendDisabled = () => {
  * @param transports The configured transports.
  * @returns The disconnected socket.
  */
-const createSocket = (endpoint, transports) =>
-  io(endpoint.href, {
+const createSocket = (endpoint, transports) => {
+  const socket = io(endpoint.href, {
     path: endpoint.pathname,
     transports,
     protocols: [env.REFLEX_VERSION],
@@ -388,41 +395,8 @@ const createSocket = (endpoint, transports) =>
     withCredentials: true,
     reconnection: false,
   });
-
-/**
- * Measure encoded text the way the Engine.IO server limits a frame.
- * @param frame The encoded text.
- * @param transport The transport that carries it.
- * @returns The code points for a websocket text frame, or the UTF-8 bytes for a polling body.
- */
-const frameSize = (frame, transport) => {
-  if (transport !== "websocket") {
-    return new TextEncoder().encode(frame).byteLength;
-  }
-  let size = 0;
-  for (const _ of frame) size++;
-  return size;
-};
-
-/**
- * Measure an encoded Socket.IO packet the way the Engine.IO server limits it.
- *
- * A websocket sends the text and each binary attachment in a frame of its own.
- * Polling may post them in one request body, each attachment base64-encoded
- * behind a one-character marker, separated by one character.
- * @param encoded The packet as the encoder returns it: its text, then its
- * binary attachments.
- * @param transport The transport that carries it.
- * @returns The size of its largest websocket frame, or of the polling request
- * body that carries all of it, in the units frameSize uses.
- */
-const messageSize = ([text, ...attachments], transport) => {
-  // The Engine.IO message type ("4") prefixes the text.
-  const size = 1 + frameSize(text, transport);
-  const bytes = attachments.map((data) => data.byteLength ?? data.size);
-  return transport === "websocket"
-    ? Math.max(size, ...bytes)
-    : bytes.reduce((total, n) => total + 2 + 4 * Math.ceil(n / 3), size);
+  limitEventSize(socket);
+  return socket;
 };
 
 let warmSocket = null;
@@ -1044,45 +1018,23 @@ const checkResultSize = (outcome, socket) => {
 };
 
 /**
- * Show an error to the user: a toast, or an alert when the app has no toast
- * provider.
- * @param title The headline.
- * @param description The detail under it.
- * @param id The toast id, so a repeated error replaces its toast.
- */
-const showError = (title, description, id) => {
-  if (refs.__toast) {
-    refs.__toast.error(title, { description, position: "top-center", id });
-  } else {
-    window.alert(`${title} ${description}`);
-  }
-};
-
-/**
- * Check that an event fits in one message to the backend.
+ * Report an event the socket did not send because it is too large.
  *
- * The server drops a transport whose frame exceeds the limit its handshake
- * announced, without a word to either side, and the event would be lost. One
- * over it is logged, shown to the user and, unless it is such a report
- * itself, reported to the backend instead.
- * @param event The event as it is sent.
- * @param socket The connected socket that sends it.
+ * The server would drop the transport without a word to either side, and the
+ * event would be lost. It is logged, shown to the user and, unless it is such
+ * a report itself, reported to the backend instead.
+ * @param event The event as it was sent.
+ * @param size The size of its message, as messageSize measures it.
+ * @param max The limit the server announced.
+ * @returns The error to fail the send with.
  */
-const checkEventSize = (event, socket) => {
-  // Reads the same socket.io-client internals as checkResultSize.
-  const { encoder, engine } = socket.io;
-  const size = messageSize(
-    encoder.encode({ type: 2, nsp: socket.nsp, data: ["event", event] }),
-    engine.transport.name,
-  );
-  if (size <= engine._maxPayload) {
-    return;
-  }
+const reportEventTooLarge = (event, { size, max }) => {
   const error = new RangeError(
-    `The event ${event.name} is too large to send (${size} of the ${engine._maxPayload} bytes the backend accepts in one message). Send less data, upload files with rx.upload, or raise REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE on the backend.`,
+    `The event ${event.name} is too large to send (${size} of the ${max} bytes the backend accepts in one message). Send less data, upload files with rx.upload, or raise REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE on the backend.`,
   );
   console.error(error.message);
   showError(
+    refs.__toast,
     "The data is too large to send.",
     app.isDevMode
       ? error.message
@@ -1094,7 +1046,7 @@ const checkEventSize = (event, socket) => {
   if (event.name !== `${app.exception_state_name}.handle_frontend_exception`) {
     window.onerror?.(error.message, null, null, null, error);
   }
-  throw error;
+  return error;
 };
 
 /**
@@ -1437,10 +1389,16 @@ export const applyEvent = async (event, socket, navigate, params) => {
     // Instrumentation hook (installed by reflex-otel): may add a traceparent.
     window.__reflex_otel?.onEventSend?.(routed_event);
     const sent_event = encodeFormDataArgs(routed_event);
-    checkEventSize(sent_event, socket);
-    // Only values that leave are echoed back.
-    recordSentStorageValues(routed_event);
     socket.emit("event", sent_event);
+    const tooLarge = sent_event[EVENT_TOO_LARGE];
+    if (tooLarge !== undefined) {
+      delete sent_event[EVENT_TOO_LARGE];
+      const error = reportEventTooLarge(sent_event, tooLarge);
+      window.__reflex_otel?.onEventRejected?.(routed_event, error);
+      throw error;
+    }
+    // Only values that left are echoed back.
+    recordSentStorageValues(routed_event);
     if (stream !== undefined) {
       // Sent: from here the backend's result records reach the stream by its
       // id. Registered only now (no record can arrive before), so a send that

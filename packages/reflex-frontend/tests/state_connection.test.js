@@ -47,8 +47,6 @@ const fakeSocket = (_url, opts) => {
     io: {
       opts,
       encoder: { encode: () => [""] },
-      // What the server announces in its handshake, read before each send.
-      engine: { _maxPayload: 1_000_000, transport: { name: "websocket" } },
       decoder: {},
       open: vi.fn(),
     },

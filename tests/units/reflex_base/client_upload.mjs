@@ -52,6 +52,7 @@ globalThis.XMLHttpRequest = StreamedRequest;
 const dependencies = {
   "$/env.json": { default: { UPLOAD: "http://backend/_upload" } },
   "$/utils/helpers/json": { parseJson: JSON.parse },
+  "$/utils/helpers/show_error": { default() {} },
 };
 const module = new SourceTextModule(source);
 await module.link(

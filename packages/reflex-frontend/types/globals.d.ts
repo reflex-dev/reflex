@@ -28,6 +28,8 @@ declare module "shiki";
 /** Hooks the reflex-otel plugin installs to trace events, uploads and the socket. */
 interface ReflexOtelHooks {
   onEventSend?: (event: object) => void;
+  /** Called in the same task as onEventSend when the event was not sent after all. */
+  onEventRejected?: (event: object, error: Error) => void;
   onUploadSend?: (handler: string, headers: Record<string, string>) => void;
   onSocketConnect?: () => void;
   onSocketDisconnect?: (reason: string) => void;
