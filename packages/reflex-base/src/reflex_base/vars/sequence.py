@@ -9,7 +9,9 @@ import inspect
 import json
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import TYPE_CHECKING, Any, Literal, TypeVar, get_args, overload
+from datetime import date
+from functools import lru_cache
+from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast, get_args, overload
 
 from typing_extensions import TypeVar as TypingExtensionsTypeVar
 
@@ -283,7 +285,7 @@ class ArrayVar(Var[ARRAY_VAR_TYPE], python_types=Sequence):
         Args:
             first_endpoint: The end of the range if second_endpoint is not provided, otherwise the start of the range.
             second_endpoint: The end of the range.
-            step: The step of the range.
+            step: The step of the range. Omitted and zero steps use 1.
 
         Returns:
             The range of numbers.
@@ -303,7 +305,7 @@ class ArrayVar(Var[ARRAY_VAR_TYPE], python_types=Sequence):
             start = first_endpoint
             end = second_endpoint
 
-        return array_range_operation(start, end, step or 1)
+        return array_range_operation(start, end, 1 if step is None else step)
 
     @overload
     def contains(self, other: Any) -> BooleanVar: ...
@@ -783,6 +785,18 @@ STRING_TYPE = TypingExtensionsTypeVar("STRING_TYPE", default=str, covariant=True
 class StringVar(Var[STRING_TYPE], python_types=str):
     """Base class for immutable string vars."""
 
+    def _or_empty(self) -> StringVar[Any]:
+        """View an optional string as an empty string while it holds None.
+
+        Returns:
+            The string, guarded against None if its type allows None.
+        """
+        var_type = self._var_type
+        # Most strings are plain ``str``: skip the union check for them.
+        if var_type is str or not types.is_optional(var_type):
+            return self
+        return string_or_empty_operation(self)
+
     def __add__(self, other: StringVar | str) -> ConcatVarOperation:
         """Concatenate two strings.
 
@@ -825,7 +839,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         ):
             raise_unsupported_operand_types("*", (type(self), type(other)))
 
-        return string_repeat_operation(self, other)
+        return string_repeat_operation(self._or_empty(), other)
 
     def __rmul__(self, other: NumberVar | int) -> StringVar:
         """Multiply the sequence by a number or an integer.
@@ -841,7 +855,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         ):
             raise_unsupported_operand_types("*", (type(other), type(self)))
 
-        return string_repeat_operation(self, other)
+        return string_repeat_operation(self._or_empty(), other)
 
     @overload
     def __getitem__(self, i: slice) -> StringVar: ...
@@ -882,7 +896,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         Returns:
             The string lower operation.
         """
-        return string_lower_operation(self)
+        return string_lower_operation(self._or_empty())
 
     def lstrip(self, chars: StringVar | str | None = None) -> StringVar:
         """Left strip the string.
@@ -896,7 +910,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         if chars is not None and not isinstance(chars, (StringVar, str)):
             raise_unsupported_operand_types("lstrip", (type(self), type(chars)))
 
-        return string_lstrip_operation(self, chars)
+        return string_lstrip_operation(self._or_empty(), chars)
 
     def upper(self) -> StringVar:
         """Convert the string to uppercase.
@@ -904,15 +918,20 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         Returns:
             The string upper operation.
         """
-        return string_upper_operation(self)
+        return string_upper_operation(self._or_empty())
 
     def title(self) -> StringVar:
-        """Convert the string to title case.
+        """Convert the string to title case, as Python's str.title does.
+
+        A word starts after any character that is not cased, such as a hyphen or
+        a digit. The character data comes from the browser's Unicode version, and
+        a character whose title case differs from its upper case, such as ß,
+        gets its upper case.
 
         Returns:
             The string title operation.
         """
-        return string_title_operation(self)
+        return string_title_operation(self._or_empty())
 
     def capitalize(self) -> StringVar:
         """Capitalize the string.
@@ -920,7 +939,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         Returns:
             The string capitalize operation.
         """
-        return string_capitalize_operation(self)
+        return string_capitalize_operation(self._or_empty())
 
     def strip(self, chars: StringVar | str | None = None) -> StringVar:
         """Strip the string.
@@ -934,7 +953,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         if chars is not None and not isinstance(chars, (StringVar, str)):
             raise_unsupported_operand_types("strip", (type(self), type(chars)))
 
-        return string_strip_operation(self, chars)
+        return string_strip_operation(self._or_empty(), chars)
 
     def reversed(self) -> StringVar:
         """Reverse the string.
@@ -956,7 +975,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         if chars is not None and not isinstance(chars, (StringVar, str)):
             raise_unsupported_operand_types("rstrip", (type(self), type(chars)))
 
-        return string_rstrip_operation(self, chars)
+        return string_rstrip_operation(self._or_empty(), chars)
 
     def contains(
         self, other: StringVar | str, field: StringVar | str | None = None
@@ -976,7 +995,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
             if not isinstance(field, (StringVar, str)):
                 raise_unsupported_operand_types("contains", (type(self), type(field)))
             return string_contains_field_operation(self, other, field)
-        return string_contains_operation(self, other)
+        return string_contains_operation(self._or_empty(), other)
 
     def split(self, separator: StringVar | str = "") -> ArrayVar[list[str]]:
         """Split the string.
@@ -1002,7 +1021,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         """
         if not isinstance(prefix, (StringVar, str)):
             raise_unsupported_operand_types("startswith", (type(self), type(prefix)))
-        return string_starts_with_operation(self, prefix)
+        return string_starts_with_operation(self._or_empty(), prefix)
 
     def endswith(self, suffix: StringVar | str) -> BooleanVar:
         """Check if the string ends with a suffix.
@@ -1015,7 +1034,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         """
         if not isinstance(suffix, (StringVar, str)):
             raise_unsupported_operand_types("endswith", (type(self), type(suffix)))
-        return string_ends_with_operation(self, suffix)
+        return string_ends_with_operation(self._or_empty(), suffix)
 
     def __lt__(self, other: StringVar | str) -> BooleanVar:
         """Check if the string is less than another string.
@@ -1098,7 +1117,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         if not isinstance(new_value, (StringVar, str)):
             raise_unsupported_operand_types("replace", (type(self), type(new_value)))
 
-        return string_replace_operation(self, search_value, new_value)
+        return string_replace_operation(self._or_empty(), search_value, new_value)
 
 
 @var_operation
@@ -1158,6 +1177,22 @@ def string_ge_operation(lhs: StringVar[Any] | str, rhs: StringVar[Any] | str):
 
 
 @var_operation
+def string_or_empty_operation(string: Var) -> CustomVarOperationReturn[str]:
+    """View an optional string as an empty string while it holds None.
+
+    Args:
+        string: The optional string.
+
+    Returns:
+        The guarded string operation, typed without None.
+    """
+    return var_operation_return(
+        js_expression=f'({string!s} ?? "")',
+        var_type=types.value_inside_optional(string._var_type),
+    )
+
+
+@var_operation
 def string_lower_operation(string: StringVar[Any]):
     """Convert a string to lowercase.
 
@@ -1185,7 +1220,7 @@ def string_upper_operation(string: StringVar[Any]):
 
 @var_operation
 def string_title_operation(string: StringVar[Any]):
-    """Convert a string to title case.
+    """Convert a string to title case, as Python's str.title does.
 
     Args:
         string: The string to convert.
@@ -1194,14 +1229,15 @@ def string_title_operation(string: StringVar[Any]):
         The title case string.
     """
     return var_operation_return(
-        js_expression=f"{string!s}.split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()).join(' ')",
+        js_expression=f"pyTitle({string!s})",
         var_type=str,
+        var_data=VarData(imports=_PY_TITLE_IMPORT),
     )
 
 
 @var_operation
 def string_capitalize_operation(string: StringVar[Any]):
-    """Capitalize a string.
+    """Capitalize a string, as Python's str.capitalize does.
 
     Args:
         string: The string to capitalize.
@@ -1210,8 +1246,9 @@ def string_capitalize_operation(string: StringVar[Any]):
         The capitalized string.
     """
     return var_operation_return(
-        js_expression=f"(((s) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase())({string!s}))",
+        js_expression=f"pyCapitalize({string!s})",
         var_type=str,
+        var_data=VarData(imports=_PY_CAPITALIZE_IMPORT),
     )
 
 
@@ -1225,6 +1262,13 @@ _PY_LSTRIP_IMPORT: ImportDict = {
 
 _PY_RSTRIP_IMPORT: ImportDict = {
     f"$/{Dirs.STATE_PATH}": [ImportVar(tag="pyRstrip")],
+}
+
+_PY_TITLE_IMPORT: ImportDict = {
+    f"$/{Dirs.STATE_PATH}": [ImportVar(tag="pyTitle")],
+}
+_PY_CAPITALIZE_IMPORT: ImportDict = {
+    f"$/{Dirs.STATE_PATH}": [ImportVar(tag="pyCapitalize")],
 }
 
 _PY_STR_CHARS_IMPORT: ImportDict = {
@@ -1771,13 +1815,14 @@ def string_split_operation(string: StringVar[Any], sep: StringVar | str = ""):
         The split string. An empty separator splits by code points.
     """
     if not isinstance(sep, LiteralStringVar):
-        js_expression = f"pyStrSplit({string!s}, {sep!s})"
+        js_expression = f"pyStrSplit({string._or_empty()!s}, {sep!s})"
         var_data = VarData(imports=_PY_STR_SPLIT_IMPORT)
     elif sep._var_value == "":
+        # pyStrChars reads null as an empty string itself.
         js_expression = f"pyStrChars({string!s})"
         var_data = VarData(imports=_PY_STR_CHARS_IMPORT)
     else:
-        js_expression = f"{string!s}.split({sep!s})"
+        js_expression = f"{string._or_empty()!s}.split({sep!s})"
         var_data = None
     return var_operation_return(
         js_expression=js_expression, var_type=list[str], var_data=var_data
@@ -1917,6 +1962,67 @@ def array_reverse_operation(
     )
 
 
+_COMPARE_ARRAYS_IMPORT = {
+    "$/utils/helpers/array.js": [
+        ImportVar(tag="compareArrays", is_default=True, install=False)
+    ],
+}
+_ARRAY_COMPARE_VAR_DATA = VarData(imports=_COMPARE_ARRAYS_IMPORT)
+_DATE_ARRAY_COMPARE_VAR_DATA = VarData(
+    imports={
+        **_COMPARE_ARRAYS_IMPORT,
+        "$/utils/helpers/datetime.js": [
+            ImportVar(tag="compareDatetime", is_default=True, install=False)
+        ],
+    }
+)
+
+
+@lru_cache(maxsize=1024)
+def _holds_dates(array_type: GenericType) -> bool:
+    """Check whether the innermost items of an array type are dates or datetimes.
+
+    Args:
+        array_type: The type of the array, possibly nested.
+
+    Returns:
+        Whether its leaf item type is a date, which serializes to a string.
+    """
+    item_type = _determine_value_of_array_index(array_type)
+    while (inner := _determine_value_of_array_index(item_type)) is not Any:
+        item_type = inner
+    return types.safe_issubclass(item_type, date)
+
+
+def _array_compare_operation(
+    lhs: ArrayVar | list | tuple,
+    rhs: ArrayVar | list | tuple,
+    operator: Literal["<", "<=", ">", ">="],
+) -> CustomVarOperationReturn[bool]:
+    """Order two arrays element-wise with Python list semantics.
+
+    Args:
+        lhs: The left-hand side array.
+        rhs: The right-hand side array.
+        operator: The comparison operator.
+
+    Returns:
+        The result of the comparison.
+    """
+    # var_operation has already turned list and tuple operands into Vars.
+    if _holds_dates(cast(Var, lhs)._var_type) or _holds_dates(cast(Var, rhs)._var_type):
+        return var_operation_return(
+            f"(compareArrays({lhs!s}, {rhs!s}, compareDatetime) {operator} 0)",
+            bool,
+            _DATE_ARRAY_COMPARE_VAR_DATA,
+        )
+    return var_operation_return(
+        f"(compareArrays({lhs!s}, {rhs!s}) {operator} 0)",
+        bool,
+        _ARRAY_COMPARE_VAR_DATA,
+    )
+
+
 @var_operation
 def array_lt_operation(lhs: ArrayVar | list | tuple, rhs: ArrayVar | list | tuple):
     """Check if an array is less than another array.
@@ -1928,7 +2034,7 @@ def array_lt_operation(lhs: ArrayVar | list | tuple, rhs: ArrayVar | list | tupl
     Returns:
         The array less than operation.
     """
-    return var_operation_return(js_expression=f"{lhs!s} < {rhs!s}", var_type=bool)
+    return _array_compare_operation(lhs, rhs, "<")
 
 
 @var_operation
@@ -1942,7 +2048,7 @@ def array_gt_operation(lhs: ArrayVar | list | tuple, rhs: ArrayVar | list | tupl
     Returns:
         The array greater than operation.
     """
-    return var_operation_return(js_expression=f"{lhs!s} > {rhs!s}", var_type=bool)
+    return _array_compare_operation(lhs, rhs, ">")
 
 
 @var_operation
@@ -1956,7 +2062,7 @@ def array_le_operation(lhs: ArrayVar | list | tuple, rhs: ArrayVar | list | tupl
     Returns:
         The array less than or equal operation.
     """
-    return var_operation_return(js_expression=f"{lhs!s} <= {rhs!s}", var_type=bool)
+    return _array_compare_operation(lhs, rhs, "<=")
 
 
 @var_operation
@@ -1970,7 +2076,7 @@ def array_ge_operation(lhs: ArrayVar | list | tuple, rhs: ArrayVar | list | tupl
     Returns:
         The array greater than or equal operation.
     """
-    return var_operation_return(js_expression=f"{lhs!s} >= {rhs!s}", var_type=bool)
+    return _array_compare_operation(lhs, rhs, ">=")
 
 
 @var_operation
@@ -2103,7 +2209,7 @@ def array_range_operation(
         The range of numbers.
     """
     return var_operation_return(
-        js_expression=f"Array.from({{ length: Math.ceil(({stop!s} - {start!s}) / {step!s}) }}, (_, i) => {start!s} + i * {step!s})",
+        js_expression=f"Array.from({{ length: Math.ceil(({stop!s} - {start!s}) / ({step!s} || 1)) }}, (_, i) => {start!s} + i * ({step!s} || 1))",
         var_type=list[int],
     )
 

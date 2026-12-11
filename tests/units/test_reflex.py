@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
+import pathlib
 import select
 import signal
 import subprocess
@@ -19,6 +21,7 @@ import pytest
 from pytest_mock import MockerFixture
 from reflex_base import constants
 from reflex_base.environment import environment
+from reflex_base.utils import log
 
 from reflex import reflex
 from reflex.testing import DEFAULT_TIMEOUT
@@ -29,6 +32,7 @@ _CLI_STARTUP_DENIED_MODULES = frozenset({
     "fastapi",
     "granian",
     "httpx",
+    "httpx2",
     "numpy",
     "pandas",
     "plotly",
@@ -251,6 +255,177 @@ def test_run_prod_sends_telemetry_synchronously(
     queued.assert_not_called()
     calls.send.assert_called_once_with("run-prod", config.telemetry_enabled)
     assert [name for name, _args, _kwargs in calls.mock_calls] == ["send", "serve"]
+
+
+@pytest.mark.parametrize(
+    ("running_mode", "generated"),
+    [
+        (constants.RunningMode.BACKEND_ONLY, True),
+        (constants.RunningMode.FRONTEND_ONLY, False),
+    ],
+)
+def test_run_exports_secret_key_before_backend_starts(
+    mocker, monkeypatch, running_mode: constants.RunningMode, generated: bool
+):
+    """Generate the secret key in the run process, so backend workers inherit it.
+
+    Args:
+        mocker: The pytest-mock fixture.
+        monkeypatch: The environment override fixture.
+        running_mode: The parts of the app to run.
+        generated: Whether the run must export a secret key.
+    """
+    from reflex.utils import exec
+
+    generated_key = environment.REFLEX_GENERATED_SECRET_KEY.name
+    monkeypatch.setenv("REFLEX_SECRET_KEY", "unset")
+    monkeypatch.delenv("REFLEX_SECRET_KEY")
+    monkeypatch.setenv(generated_key, "unset")
+    monkeypatch.delenv(generated_key)
+    monkeypatch.setenv("REFLEX_ENV_MODE", "dev")
+    mocker.patch.object(reflex, "get_config")
+    # Stop before the servers start; the key must already be exported.
+    mocker.patch.object(exec, "output_system_info", side_effect=SystemExit)
+
+    with pytest.raises(SystemExit):
+        reflex._run(running_mode=running_mode)
+
+    assert (generated_key in os.environ) is generated
+
+
+@pytest.mark.parametrize(
+    ("codespaces", "args", "expected"),
+    [
+        # A Codespace forwards each port on its own origin behind GitHub
+        # sign-in, so the default run serves everything on the frontend port.
+        (
+            "true",
+            [],
+            {
+                "env": constants.Env.PREVIEW,
+                "running_mode": constants.RunningMode.FULLSTACK,
+                "frontend_port": None,
+                "backend_port": None,
+            },
+        ),
+        (
+            "true",
+            ["--frontend-port", "3001"],
+            {
+                "env": constants.Env.PREVIEW,
+                "running_mode": constants.RunningMode.FULLSTACK,
+                "frontend_port": 3001,
+                "backend_port": None,
+            },
+        ),
+        # An explicit --env dev keeps the Vite dev server.
+        (
+            "true",
+            ["--env", "dev"],
+            {
+                "env": constants.Env.DEV,
+                "running_mode": constants.RunningMode.FULLSTACK,
+                "frontend_port": None,
+                "backend_port": 8001,
+            },
+        ),
+        # A split frontend/backend run is a deliberate setup.
+        (
+            "true",
+            ["--backend-only"],
+            {
+                "env": constants.Env.DEV,
+                "running_mode": constants.RunningMode.BACKEND_ONLY,
+                "frontend_port": None,
+                "backend_port": 8001,
+            },
+        ),
+        (
+            None,
+            [],
+            {
+                "env": constants.Env.DEV,
+                "running_mode": constants.RunningMode.FULLSTACK,
+                "frontend_port": None,
+                "backend_port": 8001,
+            },
+        ),
+    ],
+)
+def test_run_defaults_to_preview_in_codespaces(
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    codespaces: str | None,
+    args: list[str],
+    expected: dict,
+):
+    """In GitHub Codespaces, a full-stack run without --env runs in preview mode.
+
+    Args:
+        mocker: The pytest-mock fixture.
+        monkeypatch: The environment override fixture.
+        codespaces: The value of the CODESPACES environment variable, if set.
+        args: The arguments passed to ``reflex run``.
+        expected: The keyword arguments ``_run`` is called with.
+    """
+    for name in (
+        "CODESPACES",
+        environment.REFLEX_BACKEND_ONLY.name,
+        environment.REFLEX_FRONTEND_ONLY.name,
+        environment.REFLEX_FRONTEND_PORT.name,
+        environment.REFLEX_BACKEND_PORT.name,
+        environment.REFLEX_COMPILE_CONTEXT.name,
+    ):
+        monkeypatch.setenv(name, "unset")
+        monkeypatch.delenv(name)
+    if codespaces is not None:
+        monkeypatch.setenv("CODESPACES", codespaces)
+    config = mocker.patch.object(reflex, "get_config").return_value
+    config.frontend_port = None
+    config.backend_port = 8001
+    config.backend_host = "0.0.0.0"
+    run = mocker.patch.object(reflex, "_run")
+
+    result = click.testing.CliRunner().invoke(reflex.cli, ["run", *args])
+
+    assert result.exit_code == 0, result.output
+    run.assert_called_once_with(**expected, backend_host="0.0.0.0")
+
+
+@pytest.mark.parametrize("fails", [False, True])
+@pytest.mark.parametrize(
+    ("command", "target"),
+    [
+        ("compile", "reflex.utils.prerequisites.get_compiled_app"),
+        ("export", "reflex.utils.export.export"),
+    ],
+)
+def test_one_shot_commands_freeze_the_heap_before_exit(
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+    target: str,
+    fails: bool,
+):
+    """Commands that exit right after compiling spare the exit collections the app."""
+    # export sets these; set and delete them so pytest restores their absence
+    for name in (
+        environment.REFLEX_COMPILE_CONTEXT.name,
+        environment.REFLEX_SSR.name,
+    ):
+        monkeypatch.setenv(name, "unset")
+        monkeypatch.delenv(name)
+    mocker.patch("reflex.utils.prerequisites.needs_reinit", return_value=False)
+    mocker.patch("reflex.utils.prerequisites.assert_in_reflex_dir")
+    compiled = mocker.patch(target, side_effect=RuntimeError if fails else None)
+    freeze = mocker.patch("reflex.reflex.gc.freeze")
+    freeze.side_effect = lambda: compiled.assert_called_once()
+
+    result = click.testing.CliRunner().invoke(reflex.cli, [command])
+
+    assert result.exit_code == (1 if fails else 0), result.output
+    assert type(result.exception) is (RuntimeError if fails else type(None))
+    freeze.assert_called_once_with()
 
 
 def test_cloud_commands_registered():
@@ -644,6 +819,7 @@ def test_init_existing_app_in_reflex_dir(
 ):
     """Reinitializing an existing app validates its app_name, not its directory."""
     constants.Config.FILE.write_text("")
+    pathlib.Path("fooapp").mkdir()
     monkeypatch.setattr(
         reflex, "get_config", lambda: SimpleNamespace(app_name="fooapp")
     )
@@ -660,6 +836,45 @@ def test_init_new_app_in_reflex_dir(init_in_reflex_dir: list[str]):
 
     assert result.exit_code == 1
     assert init_in_reflex_dir == []
+
+
+@pytest.mark.parametrize("existing", ["directory", "broken symlink"])
+def test_init_refuses_an_existing_app_path(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    existing: str,
+):
+    """A path named after a new app stops init before it writes anything."""
+    monkeypatch.chdir(tmp_path)
+    if existing == "directory":
+        (tmp_path / "shop").mkdir()
+        (tmp_path / "shop" / "models.py").write_text("x = 1")
+    else:
+        try:
+            (tmp_path / "shop").symlink_to(tmp_path / "missing")
+        except OSError:
+            pytest.skip("symlinks are not available")
+    monkeypatch.setattr("reflex.utils.exec.output_system_info", lambda: None)
+    setup: list[str] = []
+    for target in (
+        "reflex.utils.prerequisites.initialize_reflex_user_directory",
+        "reflex.utils.prerequisites.ensure_reflex_installation_id",
+        "reflex.utils.prerequisites.initialize_frontend_dependencies",
+    ):
+        monkeypatch.setattr(target, lambda target=target: setup.append(target))
+
+    result = click.testing.CliRunner().invoke(reflex.init, ["--name", "shop"])
+
+    assert result.exit_code == 1
+    assert [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR] == [
+        (
+            "Cannot initialize shop: shop already exists in this directory. Move it "
+            "aside, or pass --name to choose another app name."
+        )
+    ]
+    assert setup == []
+    assert [p.name for p in tmp_path.iterdir()] == ["shop"]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
@@ -1422,7 +1637,6 @@ def test_run_uses_config_ports_only_for_the_running_side(
 )
 def test_run_rejects_a_port_flag_for_the_side_that_does_not_run(
     mocker: MockerFixture,
-    caplog: pytest.LogCaptureFixture,
     argv: list[str],
     message: str,
 ):
@@ -1430,7 +1644,6 @@ def test_run_rejects_a_port_flag_for_the_side_that_does_not_run(
 
     Args:
         mocker: The pytest-mock fixture.
-        caplog: The pytest log capture fixture.
         argv: Extra ``reflex run`` arguments.
         message: The expected error message.
     """
@@ -1441,7 +1654,48 @@ def test_run_rejects_a_port_flag_for_the_side_that_does_not_run(
     result = click.testing.CliRunner().invoke(reflex.cli, ["run", *argv])
 
     assert result.exit_code == 1
-    assert message in caplog.text
+    assert result.output == f"{message}\n"
+
+
+@pytest.mark.usefixtures("run_cli_env")
+@pytest.mark.parametrize(
+    ("argv", "secret_key"),
+    [
+        ([], "short-key-31-bytes-xxxxxxxxxxxx"),
+        (["--env", "prod"], "short-key-31-bytes-xxxxxxxxxxxx"),
+        (["--backend-only"], f"{'a' * 64},short"),
+    ],
+)
+def test_run_reports_a_short_secret_key_without_a_traceback(
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    argv: list[str],
+    secret_key: str,
+):
+    """A REFLEX_SECRET_KEY entry under 32 bytes is a one-line error and exit 1.
+
+    Args:
+        mocker: The pytest-mock fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        argv: Extra ``reflex run`` arguments.
+        secret_key: The configured key ring.
+    """
+    config = mocker.patch.object(reflex, "get_config").return_value
+    config.frontend_port = 3653
+    config.backend_port = 3653
+    monkeypatch.setenv(environment.REFLEX_SECRET_KEY.name, secret_key)
+    monkeypatch.delenv(environment.REFLEX_ENV_MODE.name, raising=False)
+    output_system_info = mocker.patch("reflex.utils.exec.output_system_info")
+
+    result = click.testing.CliRunner().invoke(reflex.cli, ["run", *argv])
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert result.output == (
+        "REFLEX_SECRET_KEY keys must each be at least 32 bytes. Generate one with:\n"
+        'python -c "import secrets; print(secrets.token_hex(32))"\n'
+    )
+    output_system_info.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -1495,6 +1749,27 @@ def test_db_commands_run_without_sqlmodel(
 
     assert result.exit_code == 1, result.output
     assert "pip install reflex[db]" not in caplog.text
+
+
+def test_cli_enables_managed_logging():
+    """Invoking the CLI in-process switches this process to managed logging."""
+    result = click.testing.CliRunner().invoke(reflex.cli, ["db", "--help"])
+
+    assert result.exit_code == 0, result.output
+    assert os.environ.get(log._MANAGED_ENV_VAR) == "true"
+    assert logging.getLogger("reflex").propagate is False
+
+
+def test_managed_logging_does_not_leak_into_the_next_test():
+    """A test after an in-process CLI invocation starts without managed logging.
+
+    Runs right after test_cli_enables_managed_logging, in file order.
+    """
+    reflex_logger = logging.getLogger("reflex")
+
+    assert os.environ.get(log._MANAGED_ENV_VAR) is None
+    assert reflex_logger.handlers == []
+    assert reflex_logger.propagate is True
 
 
 @pytest.fixture

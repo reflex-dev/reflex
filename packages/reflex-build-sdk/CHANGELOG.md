@@ -2,6 +2,52 @@
 
 <!-- towncrier release notes start -->
 
+## v0.1.7 (2026-12-08)
+
+### Features
+
+- `apps.connections` `status`, `credential`, `connect_link` and `disconnect` take `end_user_token`, the signed-in person's access token: the client trades it at Reflex Build for a short-lived token scoped to connections, caches it until 30 seconds before it expires, and sends that as `X-End-User-Token`. ([#8184](https://github.com/reflex-dev/reflex/issues/8184))
+
+
+## v0.1.6 (2026-12-07)
+
+### Features
+
+- `reflex_build_sdk.triggers` verifies the platform's ML-DSA-65 (`v1m65`) delivery signatures, which are designed to resist quantum attacks, against the `whpk_mldsa65_` key in `REFLEX_TRIGGER_MLDSA_PUBLIC_KEY`. Once that variable is set, a delivery must carry a matching ML-DSA-65 signature, and a matching Ed25519 one too while `REFLEX_TRIGGER_PUBLIC_KEY` is set; without it, nothing changes. `sign` and `public_key` take `whsk_mldsa65_` keys too. The `triggers` extra now requires `cryptography` 48 or later. ([#8149](https://github.com/reflex-dev/reflex/issues/8149))
+
+
+## v0.1.5 (2026-12-04)
+
+### Features
+
+- `connections.connect_link` takes optional `scopes`, the OAuth scopes a feature needs (e.g. `["crm.objects.deals.write"]`), to connect at the narrowest permission level covering them instead of the provider's default. ([#8107](https://github.com/reflex-dev/reflex/issues/8107))
+
+
+## v0.1.4 (2026-12-02)
+
+### Features
+
+- `reflex_build_sdk.triggers` can tell the platform why it refused an event: answer `triggers.Invalid(reason)` and format the body with `delivery.reply(results)`, which sends the reason to a platform that asks for reasons (`Delivery.reply_reasons`) and a bare `INVALID` to one that does not. `InvalidPayload.reason` names the fields and pydantic error kinds that failed (`email: missing`), never a value from the payload, so it is safe to pass on. ([#8095](https://github.com/reflex-dev/reflex/issues/8095))
+
+
+## v0.1.3 (2026-12-02)
+
+### Breaking Changes
+
+- `reflex_build_sdk.triggers` no longer accepts HMAC (`v1`) signatures or reads `REFLEX_TRIGGER_SECRET`: `verify` and `parse_delivery` drop their `secret` argument, `SECRET_ENV` is removed, and `sign` takes `whsk_` Ed25519 signing keys only. The platform never sent HMAC-signed deliveries, so no deployed app relied on them. ([#7983](https://github.com/reflex-dev/reflex/issues/7983))
+
+### Features
+
+- `reflex_build_sdk.triggers` verifies the platform's Ed25519 (`v1a`) delivery signatures against the public key in `REFLEX_TRIGGER_PUBLIC_KEY`, so an app holds nothing that could sign a delivery. Install `reflex-build-sdk[triggers]` to get the `cryptography` package it needs. `triggers.public_key(signing_key)` returns the public half of a `whsk_` signing key. ([#7983](https://github.com/reflex-dev/reflex/issues/7983))
+
+
+## v0.1.2 (2026-11-23)
+
+### Features
+
+- New `reflex_build_sdk.triggers` module for receiving Reflex Build trigger deliveries: `parse_delivery` verifies the Standard Webhooks signature against `REFLEX_TRIGGER_SECRET` and reads the batch, `EntryPoints` declares the functions that turn an event into a workflow row (and lists them for the platform with `manifest()`), and `reply` formats the per-event `Result`. It uses the standard library only. ([#7926](https://github.com/reflex-dev/reflex/issues/7926))
+
+
 ## v0.1.1 (2026-10-26)
 
 ### Features

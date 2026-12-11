@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import {
   applyDelta,
+  applyEvent,
   applyEventActions,
   encodeFormDataArgs,
   generateUUID,
@@ -27,6 +28,7 @@ import {
   mergeRefs,
   mergeSlotProps,
   pyAnd,
+  pyCapitalize,
   pyFlatMap,
   pyLstrip,
   pyMod,
@@ -38,7 +40,9 @@ import {
   pyStrLength,
   pyStrSlice,
   pyStrSplit,
+  pyTitle,
   ReflexEvent,
+  refs,
   spreadArraysOrObjects,
 } from "$/utils/state";
 
@@ -154,6 +158,55 @@ describe("python string operations", () => {
     expect(pyStrChars("")).toEqual([]);
     expect(pyStrSplit("a😀b", "")).toEqual(["a", "😀", "b"]);
     expect(pyStrSplit("a b", " ")).toEqual(["a", "b"]);
+  });
+
+  test("title starts a word after any character that is not cased, like str.title", () => {
+    expect(pyTitle("jean-luc picard")).toBe("Jean-Luc Picard");
+    expect(pyTitle("hello\nworld\tagain")).toBe("Hello\nWorld\tAgain");
+    expect(pyTitle("HELLO wORLD")).toBe("Hello World");
+    expect(pyTitle("they're bill's")).toBe("They'Re Bill'S");
+    expect(pyTitle("1st place")).toBe("1St Place");
+    expect(pyTitle("")).toBe("");
+  });
+
+  test("title picks the sigma form from the whole string and counts code points", () => {
+    // A capital sigma that ends a word lower-cases to the final form, as in str.title.
+    expect(pyTitle("ΟΔΟΣ")).toBe("Οδος");
+    // A case-ignorable character between it and the next letter keeps it medial.
+    expect(pyTitle("ΟΣ'Α")).toBe("Οσ'Α");
+    expect(pyTitle("ΟΣ\u0301Α")).toBe("Οσ\u0301Α");
+    expect(pyTitle("ΑΣʰ'Β")).toBe("Ασʰ'Β");
+    // A letter that is cased and case-ignorable doesn't count as the cased one before it.
+    expect(pyTitle("ʰΣ")).toBe("ʰσ");
+    expect(pyTitle("\u{1F600}abc")).toBe("\u{1F600}Abc");
+    // Deseret letters are cased and outside the BMP.
+    expect(pyTitle("\u{10428}\u{10428} x")).toBe("\u{10400}\u{10428} X");
+  });
+
+  test("capitalize title-cases the first character and lower-cases the rest, like str.capitalize", () => {
+    expect(pyCapitalize("hello WORLD")).toBe("Hello world");
+    expect(pyCapitalize("1st PLACE")).toBe("1st place");
+    expect(pyCapitalize("")).toBe("");
+    // Titlecase is not always uppercase: digraphs, ligatures and sharp s.
+    expect(pyCapitalize("\u01c6emal")).toBe("\u01c5emal");
+    expect(pyCapitalize("\u00dfa")).toBe("Ssa");
+    expect(pyCapitalize("\ufb01x")).toBe("Fix");
+    // Georgian letters keep their form; a Greek iota subscript becomes adscript.
+    expect(pyCapitalize("\u10d0\u10d1")).toBe("\u10d0\u10d1");
+    expect(pyCapitalize("\u1f80\u03b1")).toBe("\u1f88\u03b1");
+    // The first character is a whole code point, even outside the BMP.
+    expect(pyCapitalize("\u{10428}\u{10428}")).toBe("\u{10400}\u{10428}");
+    // The rest starts after the first character's lower-cased form, which can be longer.
+    expect(pyCapitalize("İSTANBUL")).toBe("İstanbul");
+  });
+
+  test("capitalize picks the sigma form from the whole string", () => {
+    expect(pyCapitalize("\u0391\u03a3")).toBe("\u0391\u03c2");
+    expect(pyCapitalize("\u03a3\u03a3")).toBe("\u03a3\u03c2");
+    expect(pyCapitalize("\u039f\u0394\u039f\u03a3 \u0391")).toBe(
+      "\u039f\u03b4\u03bf\u03c2 \u03b1",
+    );
+    expect(pyCapitalize("\u039f\u03a3'\u0391")).toBe("\u039f\u03c3'\u03b1");
   });
 
   test("pyFlatMap iterates each result the way python does", () => {
@@ -320,6 +373,77 @@ describe("refs", () => {
     ).toEqual(["a", "3", null]);
     expect(getRefValues(undefined)).toBeUndefined();
   });
+
+  test("ref events find a registered ref by its name and an element by its id", async () => {
+    // An id built from a loop variable differs per row, so no ref is
+    // registered under it: the event carries the id each row evaluates to.
+    // Such an id never names a registered ref, even one spelled like it or
+    // like a name every object inherits.
+    document.body.innerHTML =
+      '<input id="row-a"><input id="ref_named"><input id="toString"><input id="null">';
+    const rowA = document.getElementById("row-a");
+    const spelledNull = document.getElementById("null");
+    const sameName = document.getElementById("ref_named");
+    const inherited = document.getElementById("toString");
+    const registered = document.createElement("input");
+    refs.ref_named = { current: registered };
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await applyEvent({
+        name: "_set_value",
+        payload: { ref: "ref_named", value: "by name" },
+      });
+      expect([registered.value, sameName.value]).toEqual(["by name", ""]);
+      await applyEvent({
+        name: "_set_value",
+        payload: { id: "ref_named", value: "by id" },
+      });
+      await applyEvent({
+        name: "_set_value",
+        payload: { id: "toString", value: "inherited name" },
+      });
+      expect([
+        registered.value,
+        rowA.value,
+        sameName.value,
+        inherited.value,
+      ]).toEqual(["by name", "", "by id", "inherited name"]);
+
+      await applyEvent({ name: "_set_focus", payload: { id: "row-a" } });
+      expect(document.activeElement).toBe(rowA);
+      await applyEvent({ name: "_blur_focus", payload: { id: "row-a" } });
+      expect(document.activeElement).toBe(document.body);
+
+      await applyEvent({ name: "_set_focus", payload: { id: "row-c" } });
+      await applyEvent({ name: "_blur_focus", payload: { ref: "ref_gone" } });
+      // An id that evaluates to undefined (a missing key) or null (an unset
+      // state var) finds nothing, not an element whose id is spelled "null".
+      await applyEvent({ name: "_set_focus", payload: { id: undefined } });
+      await applyEvent({
+        name: "_set_value",
+        payload: { id: undefined, value: "lost" },
+      });
+      await applyEvent({ name: "_set_focus", payload: { id: null } });
+      await applyEvent({
+        name: "_set_value",
+        payload: { id: null, value: "lost" },
+      });
+      expect([document.activeElement, spelledNull.value]).toEqual([
+        document.body,
+        "",
+      ]);
+      expect(error.mock.calls).toEqual([
+        ["No element found for row-c in _set_focus"],
+        ["No element found for ref_gone in _blur_focus"],
+        ["No element found for undefined in _set_focus"],
+        ["No element found for undefined in _set_focus"],
+      ]);
+    } finally {
+      error.mockRestore();
+      delete refs.ref_named;
+      document.body.innerHTML = "";
+    }
+  });
 });
 
 describe("form data", () => {
@@ -335,24 +459,11 @@ describe("form data", () => {
     ).toEqual({ a: "1", b: "2" });
   });
 
-  test("a ref value replaces the entry the form submitted, and adds one it did not", () => {
-    expect(
-      getFormData(
-        form('<input name="a" value="1"><input name="b" value="2">'),
-        {
-          a: true,
-          c: "ref",
-        },
-      ),
-    ).toEqual({ a: true, b: "2", c: "ref" });
-  });
-
   test("a repeated name keeps every entry on the wire, in order", () => {
     const data = getFormData(
       form(
         '<input name="tag" value="x"><input name="other" value="o"><input name="tag" value="y">',
       ),
-      { tag: "ref" },
     );
     expect(data).toEqual({ tag: "y", other: "o" });
     const event = { name: "submit", payload: { form_data: data, flag: 1 } };
@@ -394,10 +505,10 @@ describe("session", () => {
     }
   });
 
-  test("getToken saves one token for the tab and keeps returning it", () => {
-    const token = getToken();
-    expect(sessionStorage.getItem("token")).toBe(token);
-    expect(getToken()).toBe(token);
+  test("getToken has no token until the server issues one", () => {
+    // The backend binds the tab token to the browser session it issues.
+    expect(getToken()).toBe("");
+    expect(sessionStorage.getItem("token")).toBeNull();
   });
 
   test("isBackendDisabled reads the backend-enabled cookie", () => {
@@ -462,6 +573,29 @@ describe("client storage", () => {
 
   test("hydrateClientStorage sends nothing for an app without client storage", () => {
     expect(hydrateClientStorage({})).toEqual({});
+  });
+
+  test("hydrateClientStorage sends no stored values when the browser denies storage", () => {
+    // What Chromium does for a cross-site iframe with third-party cookies blocked.
+    const denied = ["localStorage", "sessionStorage"].map((name) =>
+      vi.spyOn(window, name, "get").mockImplementation(() => {
+        throw new DOMException(
+          "Access is denied for this document.",
+          "SecurityError",
+        );
+      }),
+    );
+    try {
+      expect(
+        hydrateClientStorage({
+          local_storage: { "state.local": {} },
+          session_storage: { "state.session": {} },
+        }),
+      ).toEqual({});
+      for (const spy of denied) expect(spy).toHaveBeenCalled();
+    } finally {
+      for (const spy of denied) spy.mockRestore();
+    }
   });
 });
 
@@ -565,14 +699,328 @@ describe("events", () => {
   test("debounce runs the last call with its own args once the delay passes", () => {
     const target = vi.fn();
     const actions = { debounce: 100 };
-    expect(applyEventActions(target, actions, ["first"], "debounced")).toBe(
-      undefined,
-    );
+    // Every call in the window shares the result of the call that fires.
+    const first = applyEventActions(target, actions, ["first"], "debounced");
+    expect(first.settled).toBe(false);
     vi.advanceTimersByTime(50);
-    applyEventActions(target, actions, ["second"], "debounced");
+    expect(applyEventActions(target, actions, ["second"], "debounced")).toBe(
+      first,
+    );
     vi.advanceTimersByTime(99);
     expect(target).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(target.mock.calls).toEqual([["second"]]);
+    // The target dispatched nothing to wait for, so the shared result is done.
+    expect(first.settled).toBe(true);
+  });
+
+  test("_download saves a data: url through a blob: url only when it has a comma before the fragment", async () => {
+    const clicked = [];
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(function () {
+        clicked.push([this.href, this.download]);
+      });
+    const createObjectURL = URL.createObjectURL;
+    URL.createObjectURL = () => "blob:test";
+    try {
+      for (const url of ["data:text/plain#a,b", "data:text/plain,ok#a,b"]) {
+        await applyEvent(
+          { name: "_download", payload: { url, filename: "" } },
+          null,
+          null,
+          null,
+        );
+      }
+    } finally {
+      click.mockRestore();
+      URL.createObjectURL = createObjectURL;
+    }
+    expect(clicked).toEqual([
+      ["data:text/plain#a,b", ""],
+      ["blob:test", "download"],
+    ]);
+  });
+
+  test("_download decodes a data: url without a media type as text/plain", async () => {
+    const blobs = [];
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+    const createObjectURL = URL.createObjectURL;
+    URL.createObjectURL = (blob) => {
+      blobs.push(blob);
+      return "blob:test";
+    };
+    try {
+      for (const url of [
+        "data:,hello",
+        "data:;base64,aGVsbG8=",
+        "data:;charset=utf-8,h%C3%A9",
+        "data:text/csv;base64,YSxi",
+      ]) {
+        await applyEvent(
+          { name: "_download", payload: { url, filename: "" } },
+          null,
+          null,
+          null,
+        );
+      }
+    } finally {
+      click.mockRestore();
+      URL.createObjectURL = createObjectURL;
+    }
+    // jsdom's Blob has no text(), so read it through a FileReader, which
+    // needs real timers to fire its load event.
+    vi.useRealTimers();
+    const readText = (blob) =>
+      new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.readAsText(blob);
+      });
+    const decoded = await Promise.all(
+      blobs.map(async (blob) => [blob.type, await readText(blob)]),
+    );
+    expect(decoded).toEqual([
+      ["text/plain;charset=us-ascii", "hello"],
+      ["text/plain;charset=us-ascii", "hello"],
+      ["text/plain;charset=utf-8", "hé"],
+      ["text/csv", "a,b"],
+    ]);
+  });
+});
+
+// Urls with a scheme that `new URL()` rejects even against a base, which
+// a scheme check reading the parsed url cannot see.
+const INVALID_URLS = [
+  "javascript://a b/%0aglobalThis.pwned=1",
+  "javascript://x:99999999/%0aglobalThis.pwned=1",
+  "javascript://[/%0aglobalThis.pwned=1",
+  "http://a b/",
+];
+
+describe("_redirect", () => {
+  let assign;
+  let open;
+  let navigate;
+  let errors;
+
+  // jsdom's location.assign is unforgeable, so swap the whole location.
+  const location = Object.getOwnPropertyDescriptor(window, "location");
+
+  beforeEach(() => {
+    assign = vi.fn();
+    const { host, href, origin, pathname } = window.location;
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { host, href, origin, pathname, assign },
+    });
+    open = vi.spyOn(window, "open").mockImplementation(() => null);
+    errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    navigate = vi.fn();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Object.defineProperty(window, "location", location);
+  });
+
+  const redirect = (payload) =>
+    applyEvent({ name: "_redirect", payload }, null, navigate, {});
+
+  test.each([
+    ["javascript:alert(document.domain)", "javascript:"],
+    ["JAVASCRIPT:alert(1)", "javascript:"],
+    ["  java\tscript:alert(1)", "javascript:"],
+    ["\u0000javascript:alert(1)", "javascript:"],
+    ["vbscript:msgbox(1)", "vbscript:"],
+    ["data:text/html,<script>alert(1)</script>", "data:"],
+  ])("blocks %j in the same tab and in a new one", async (path, scheme) => {
+    await redirect({ path, external: false, replace: false });
+    await redirect({ path, external: false, replace: true });
+    await redirect({ path, external: true, popup: false });
+    await redirect({ path, external: true, popup: true });
+    expect(assign).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(errors.mock.calls).toEqual(
+      Array(4).fill([`Blocked _redirect with a ${scheme} url.`]),
+    );
+  });
+
+  test("refuses a url that does not parse, so none reaches a sink", async () => {
+    for (const path of INVALID_URLS) {
+      await redirect({ path, external: false, replace: false });
+      await redirect({ path, external: true, popup: false });
+    }
+    expect(assign).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(errors.mock.calls).toEqual(
+      Array(INVALID_URLS.length * 2).fill([
+        "Blocked _redirect with an invalid url.",
+      ]),
+    );
+  });
+
+  test("follows web, mail and app urls and relative paths", async () => {
+    const here = window.location.origin;
+    for (const path of [
+      "https://reflex.dev/docs",
+      "http://reflex.dev",
+      "mailto:team@example.com",
+      "tel:+15555550100",
+      "slack://open",
+      `${here}/same/origin?q=1#top`,
+      "/dashboard",
+      "settings",
+    ]) {
+      await redirect({ path, external: false, replace: false });
+      await redirect({ path, external: true, popup: false });
+    }
+    await redirect({ path: "/replaced", external: false, replace: true });
+    expect(assign.mock.calls).toEqual([
+      ["https://reflex.dev/docs"],
+      ["http://reflex.dev"],
+      ["mailto:team@example.com"],
+      ["tel:+15555550100"],
+      ["slack://open"],
+    ]);
+    expect(navigate.mock.calls).toEqual([
+      ["/same/origin?q=1#top"],
+      ["/dashboard"],
+      ["settings"],
+      ["/replaced", { replace: true }],
+    ]);
+    expect(open.mock.calls.map(([url]) => url)).toEqual([
+      "https://reflex.dev/docs",
+      "http://reflex.dev",
+      "mailto:team@example.com",
+      "tel:+15555550100",
+      "slack://open",
+      `${here}/same/origin?q=1#top`,
+      "/dashboard",
+      "settings",
+    ]);
+    expect(errors).not.toHaveBeenCalled();
+  });
+});
+
+describe("_download urls", () => {
+  let clicked;
+  let errors;
+
+  beforeEach(() => {
+    clicked = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+      function () {
+        clicked.push(this.href);
+      },
+    );
+    errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete globalThis.pwned;
+  });
+
+  const download = (url) =>
+    applyEvent(
+      { name: "_download", payload: { url, filename: "f" } },
+      null,
+      null,
+      null,
+    );
+
+  test("builds an upload url a backend handler sent as source text", async () => {
+    // The payloads test_upload.py pins for urls built on `rx.get_upload_url`.
+    for (const url of [
+      '(getBackendURL(env.UPLOAD)+"/a.txt")',
+      '(getBackendURL(env.UPLOAD)+"/dir/b c.txt")',
+      '(getBackendURL(env.UPLOAD)+"/\\"+alert(1)+\\"")',
+      '(getBackendURL(env.UPLOAD)+"/\\u00fc\\u2028x")',
+      '((getBackendURL(env.UPLOAD)+"/a.txt")+"?v=2")',
+      'getBackendURL(env.UPLOAD)+("/a"+("/b"+"#c"))',
+    ]) {
+      await download(url);
+    }
+    expect(clicked).toEqual([
+      "http://localhost:8000/_upload/a.txt",
+      "http://localhost:8000/_upload/dir/b%20c.txt",
+      "http://localhost:8000/_upload/%22+alert(1)+%22",
+      "http://localhost:8000/_upload/%C3%BC%E2%80%A8x",
+      "http://localhost:8000/_upload/a.txt?v=2",
+      "http://localhost:8000/_upload/a/b#c",
+    ]);
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  test("refuses an upload url that is not a string concatenation, evaluating none", async () => {
+    for (const url of [
+      "/files/;globalThis.pwned=1//getBackendURL(env.UPLOAD)",
+      "/*getBackendURL(env.UPLOAD)*/ globalThis.pwned=1",
+      '(getBackendURL(env.UPLOAD)+"/a")+(globalThis.pwned=1)+("")',
+      '(getBackendURL(env.UPLOAD)+"/a"+(globalThis.pwned=1))',
+      '(getBackendURL(env.UPLOAD)+"/a.txt").toLowerCase()',
+      // The endpoint must come first, once, so the url stays on its origin.
+      '("https://evil.example"+getBackendURL(env.UPLOAD))',
+      "(getBackendURL(env.UPLOAD)+getBackendURL(env.UPLOAD))",
+      // Malformed concatenations.
+      '(getBackendURL(env.UPLOAD)+"/a"',
+      'getBackendURL(env.UPLOAD)+"/a")',
+      "getBackendURL(env.UPLOAD)+",
+      'getBackendURL(env.UPLOAD)"/a"',
+      'getBackendURL(env.UPLOAD)+"\\x41"',
+      `${"(".repeat(100000)}getBackendURL(env.UPLOAD)${")".repeat(100000)}x`,
+    ]) {
+      await download(url);
+    }
+    expect(globalThis.pwned).toBeUndefined();
+    expect(clicked).toEqual([]);
+    expect(errors.mock.calls).toEqual(
+      Array(13).fill([
+        "Blocked _download of an upload url that is not a string concatenation.",
+      ]),
+    );
+  });
+
+  test("refuses a url that does not parse, so none is clicked", async () => {
+    for (const url of INVALID_URLS) {
+      await download(url);
+    }
+    expect(clicked).toEqual([]);
+    expect(errors.mock.calls).toEqual(
+      Array(INVALID_URLS.length).fill([
+        "Blocked _download with an invalid url.",
+      ]),
+    );
+  });
+
+  test("blocks script urls and keeps web, data and relative ones", async () => {
+    for (const url of [
+      "javascript:globalThis.pwned=1",
+      "JAVASCRIPT:globalThis.pwned=1",
+      " java\tscript:globalThis.pwned=1",
+      "vbscript:msgbox(1)",
+      "https://reflex.dev/file.pdf",
+      "/assets/guide.pdf",
+      "data:text/plain;base64",
+    ]) {
+      await download(url);
+    }
+    expect(globalThis.pwned).toBeUndefined();
+    expect(clicked).toEqual([
+      "https://reflex.dev/file.pdf",
+      new URL("/assets/guide.pdf", document.baseURI).href,
+      "data:text/plain;base64",
+    ]);
+    expect(errors.mock.calls).toEqual([
+      ["Blocked _download with a javascript: url."],
+      ["Blocked _download with a javascript: url."],
+      ["Blocked _download with a javascript: url."],
+      ["Blocked _download with a vbscript: url."],
+    ]);
   });
 });

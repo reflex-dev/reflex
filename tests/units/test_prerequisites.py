@@ -15,13 +15,17 @@ from unittest import mock
 
 import pytest
 from click.testing import CliRunner
+from pytest_mock import MockerFixture
 from reflex_base import constants
 from reflex_base.config import Config
 from reflex_base.environment import environment
+from reflex_base.registry import RegistrationContext
 from reflex_base.utils import log
 from reflex_base.utils.decorator import cached_procedure
 from reflex_base.utils.exceptions import EnvironmentVarValueError
 
+from reflex.app import App
+from reflex.compiler import compiler
 from reflex.reflex import cli
 from reflex.testing import chdir
 from reflex.utils import frontend_skeleton, js_runtimes, prerequisites
@@ -29,8 +33,7 @@ from reflex.utils.frontend_skeleton import (
     _compile_vite_config,
     _update_react_router_config,
 )
-from reflex.utils.rename import rename_imports_and_app_name
-from reflex.utils.telemetry import CpuInfo, get_cpu_info
+from reflex.utils.rename import process_directory, rename_imports_and_app_name
 
 runner = CliRunner()
 
@@ -325,6 +328,63 @@ assert not loaded, f"database modules imported eagerly: {loaded}"
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_get_compiled_app_ignores_stale_nocompile_marker(
+    tmp_working_dir: Path,
+    clean_registration_context: RegistrationContext,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    dry_run: bool,
+) -> None:
+    """A compile-skip marker left by an interrupted dev run skips no CLI compile.
+
+    A dev run touches the marker for its backend worker, which removes it when
+    it first loads the app. A run stopped before then leaves the marker behind,
+    and `reflex run`, `reflex export` and `reflex compile` all compile through
+    `get_compiled_app`.
+    """
+    app_name = "stale_marker_app"
+    (tmp_working_dir / "rxconfig.py").write_text(
+        "import reflex as rx\n\nconfig = rx.Config(\n"
+        f'    app_name="{app_name}", plugins=[rx.plugins.SitemapPlugin()]\n)\n'
+    )
+    (tmp_working_dir / app_name).mkdir()
+    (tmp_working_dir / app_name / "__init__.py").touch()
+    (tmp_working_dir / app_name / f"{app_name}.py").write_text(
+        "import reflex as rx\n\n\n"
+        'def index():\n    return rx.text("index")\n\n\n'
+        "app = rx.App(theme=None)\napp.add_page(index)\n"
+    )
+    web_dir = tmp_working_dir / constants.Dirs.WEB
+    web_dir.mkdir()
+    (web_dir / constants.PackageJson.PATH).touch()
+    marker = web_dir / constants.NOCOMPILE_FILE
+    marker.touch()
+    monkeypatch.delenv(environment.REFLEX_SKIP_COMPILE.name, raising=False)
+    monkeypatch.setattr(App, "_get_frontend_packages", lambda self, imports: None)
+    # Importing the app puts the working directory on sys.path; restore it after.
+    monkeypatch.syspath_prepend(tmp_working_dir)
+    compile_app = mocker.spy(compiler, "compile_app")
+
+    def forget_app_modules() -> None:
+        """Clear the temporary config and app modules from the import cache."""
+        for name in ("rxconfig", app_name, f"{app_name}.{app_name}"):
+            sys.modules.pop(name, None)
+
+    forget_app_modules()
+    try:
+        prerequisites.get_compiled_app(dry_run=dry_run)
+    finally:
+        forget_app_modules()
+
+    # True is a real compile; False is the path that only evaluates the pages.
+    assert compile_app.spy_return is True
+    assert not marker.exists()
+    # A real compile writes the page unless it is a dry run.
+    index_page = web_dir / constants.Dirs.PAGES / constants.Dirs.ROUTES / "_index.jsx"
+    assert index_page.exists() is not dry_run
+
+
 def _patch_web_dir(monkeypatch: pytest.MonkeyPatch, web_dir: Path):
     monkeypatch.setattr(frontend_skeleton, "get_web_dir", lambda: web_dir)
     monkeypatch.setattr(js_runtimes, "get_web_dir", lambda: web_dir)
@@ -615,6 +675,179 @@ def test_initialize_web_directory_persists_package_json_to_root(tmp_path, monkey
     # The compiled .web/package.json is persisted back to reflex.lock verbatim.
     assert root_pkg.read_text() == web_pkg.read_text()
     assert json.loads(root_pkg.read_text())["overrides"]["user-pkg"] == "2.0.0"
+
+
+@pytest.fixture
+def web_template(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Generator[Path, None, None]:
+    """Point the web template at a small temporary tree.
+
+    Args:
+        tmp_path: Temporary test directory.
+        monkeypatch: Pytest monkeypatch fixture.
+
+    Yields:
+        The temporary web template directory.
+    """
+    template_dir = tmp_path / "template"
+    (template_dir / "utils" / "helpers").mkdir(parents=True)
+    (template_dir / "utils" / "state.js").write_text("export const state = 1;\n")
+    (template_dir / "utils" / "helpers" / "range.js").write_text(
+        "export const range = 1;\n"
+    )
+    monkeypatch.setattr(constants.Templates.Dirs, "WEB_TEMPLATE", template_dir)
+    prerequisites.get_web_template_hash.cache_clear()
+    yield template_dir
+    prerequisites.get_web_template_hash.cache_clear()
+
+
+def _rehash_web_template() -> str:
+    """Hash the web template again, as a new process would.
+
+    Returns:
+        The fresh web template hash.
+    """
+    prerequisites.get_web_template_hash.cache_clear()
+    return prerequisites.get_web_template_hash()
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        pytest.param(
+            lambda t: (t / "utils" / "helpers" / "range.js").write_text(
+                "export const range = 2;\n"
+            ),
+            id="changed",
+        ),
+        pytest.param(
+            lambda t: (t / "utils" / "helpers" / "observer.js").write_text(
+                "export const observe = 1;\n"
+            ),
+            id="added",
+        ),
+        pytest.param(
+            lambda t: (t / "utils" / "helpers" / "range.js").unlink(), id="removed"
+        ),
+        pytest.param(
+            lambda t: (t / "utils" / "helpers" / "range.js").rename(
+                t / "utils" / "range.js"
+            ),
+            id="moved",
+        ),
+        pytest.param(
+            lambda t: (
+                (t / "utils" / "state.js").write_text("export const state = 1;"),
+                (t / "utils" / "helpers" / "range.js").write_text(
+                    "\nexport const range = 1;\n"
+                ),
+            ),
+            id="bytes-moved-between-files",
+        ),
+    ],
+)
+def test_web_template_hash_tracks_template(
+    web_template: Path, mutate: Callable[[Path], object]
+):
+    """The hash is stable for an unchanged template and changes with any edit.
+
+    Args:
+        web_template: The temporary web template directory.
+        mutate: Applies one edit to the template.
+    """
+    original = prerequisites.get_web_template_hash()
+    assert _rehash_web_template() == original
+
+    mutate(web_template)
+
+    assert _rehash_web_template() != original
+
+
+def test_needs_reinit_tracks_version_and_web_template(
+    web_template: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The web dir is reinitialized when the Reflex version or the web template changes.
+
+    Args:
+        web_template: The temporary web template directory.
+        tmp_path: Temporary test directory.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    monkeypatch.setenv("REFLEX_DIR", str(tmp_path))
+    web_dir = tmp_path / constants.Dirs.WEB
+    web_dir.mkdir()
+    monkeypatch.setattr(prerequisites, "get_web_dir", lambda: web_dir)
+    reflex_json = web_dir / constants.Reflex.JSON
+    up_to_date = {
+        "version": constants.Reflex.VERSION,
+        "web_template_hash": prerequisites.get_web_template_hash(),
+    }
+
+    reflex_json.write_text(json.dumps(up_to_date))
+    assert not prerequisites.needs_reinit()
+
+    reflex_json.write_text(json.dumps({**up_to_date, "version": "0.0.0"}))
+    assert prerequisites.needs_reinit()
+
+    # Written by a Reflex that did not record the template.
+    reflex_json.write_text(json.dumps({"version": constants.Reflex.VERSION}))
+    assert prerequisites.needs_reinit()
+
+    reflex_json.write_text(json.dumps(up_to_date))
+    (web_template / "utils" / "helpers" / "range.js").write_text(
+        "export const range = 2;\n"
+    )
+    _rehash_web_template()
+    assert prerequisites.needs_reinit()
+
+
+def test_initialize_web_directory_refreshes_changed_web_template(
+    web_template: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A template edit that keeps the version still reaches an existing web dir.
+
+    Args:
+        web_template: The temporary web template directory.
+        tmp_path: Temporary test directory.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    monkeypatch.setenv("REFLEX_DIR", str(tmp_path))
+    web_dir = tmp_path / constants.Dirs.WEB
+    _patch_web_dir(monkeypatch, web_dir)
+    monkeypatch.setattr(prerequisites, "get_web_dir", lambda: web_dir)
+    for name in _SKELETON_INITIALIZERS:
+        monkeypatch.setattr(frontend_skeleton, name, lambda: None)
+    reflex_json = web_dir / constants.Reflex.JSON
+
+    with chdir(tmp_path):
+        frontend_skeleton.initialize_web_directory()
+        project_hash = json.loads(reflex_json.read_text())["project_hash"]
+        assert not prerequisites.needs_reinit()
+
+        (web_template / "utils" / "helpers" / "range.js").write_text(
+            "export const range = 2;\n"
+        )
+        (web_template / "utils" / "helpers" / "observer.js").write_text(
+            "export const observe = 1;\n"
+        )
+        template_hash = _rehash_web_template()
+        assert prerequisites.needs_reinit()
+
+        frontend_skeleton.initialize_web_directory()
+
+    assert (web_dir / "utils" / "helpers" / "range.js").read_text() == (
+        "export const range = 2;\n"
+    )
+    assert (web_dir / "utils" / "helpers" / "observer.js").read_text() == (
+        "export const observe = 1;\n"
+    )
+    assert json.loads(reflex_json.read_text()) == {
+        "version": constants.Reflex.VERSION,
+        "web_template_hash": template_hash,
+        "project_hash": project_hash,
+    }
+    assert not prerequisites.needs_reinit()
 
 
 def test_sync_root_lockfile_to_web_prune_false_preserves_web_copy(
@@ -2348,17 +2581,6 @@ def test_cached_procedure():
     assert call_count == 2
 
 
-def test_get_cpu_info():
-    cpu_info = get_cpu_info()
-    assert cpu_info is not None
-    assert isinstance(cpu_info, CpuInfo)
-    assert cpu_info.model_name is not None
-
-    for attr in ("manufacturer_id", "model_name", "address_width"):
-        value = getattr(cpu_info, attr)
-        assert value.strip() if attr != "address_width" else value
-
-
 @pytest.fixture
 def temp_directory():
     temp_dir = tempfile.mkdtemp()
@@ -2492,6 +2714,171 @@ def test_rename_imports_and_app_name_preserves_line_endings(
     assert file_path.read_bytes() == expected.encode()
 
 
+@pytest.mark.parametrize(
+    ("main_module", "package", "source", "expected"),
+    [
+        (
+            ("foo", "foo"),
+            ("foo",),
+            "from .foo.state import S\nfrom foo.foo.state import T\nfrom .foo_state import U\nfrom .foo import *\n",
+            "from .bar.state import S\nfrom bar.bar.state import T\nfrom .foo_state import U\nfrom .bar import *\n",
+        ),
+        (
+            ("foo", "foo"),
+            ("foo", "sub", "deep"),
+            "from ...foo import app\nfrom ..foo import other\n",
+            "from ...bar import app\nfrom ..foo import other\n",
+        ),
+        (
+            ("foo", "foo"),
+            (),
+            "from foo import helper, foo\nfrom other import helper, foo\nimport os, foo.foo\n",
+            "from bar import helper, bar as foo\nfrom other import helper, foo\nimport os, bar.bar\n",
+        ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            "from . import (\n    helper,\n    foo as main,  # the app\n)\n",
+            "from . import (\n    helper,\n    bar as main,  # the app\n)\n",
+        ),
+        (
+            ("foo", "pkg", "foo"),
+            ("foo",),
+            "from .pkg.foo import app\nfrom .pkg import helper, foo\nfrom .pkg.other import x\n",
+            "from .pkg.bar import app\nfrom .pkg import helper, bar as foo\nfrom .pkg.other import x\n",
+        ),
+        (
+            ("foo", "pkg", "foo"),
+            ("tests",),
+            "from foo.pkg import helper, foo\nfrom foo.pkg.foo import app\n",
+            "from bar.pkg import helper, bar as foo\nfrom bar.pkg.bar import app\n",
+        ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            "from foo.foo \\\n    import app\nfrom . import helper, \\\r\n    foo \\\n    as main\nimport os, \\\n    foo.foo\n",
+            "from bar.bar \\\n    import app\nfrom . import helper, \\\r\n    bar \\\n    as main\nimport os, \\\n    bar.bar\n",
+        ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            "from . import (  # pages (and state)\n    helper,\n    foo,\n)\n",
+            "from . import (  # pages (and state)\n    helper,\n    bar as foo,\n)\n",
+        ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            "from . import (\n    foo  # the app\n    as  # renamed\n    main,\n    foo  # again\n    ,\n)\n",
+            "from . import (\n    bar  # the app\n    as  # renamed\n    main,\n    bar as foo  # again\n    ,\n)\n",
+        ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            "from .foo import(app)\nfrom.foo import other\nfrom .import foo\nfrom . import(foo)\nfrom .foo import*\n",
+            "from .bar import(app)\nfrom.bar import other\nfrom .import bar as foo\nfrom . import(bar as foo)\nfrom .bar import*\n",
+        ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            "from .pages import foo\nfrom .foo import foo\nfrom..os import helper, foo\nfrom . import foo\nimport foo\n",
+            "from .pages import foo\nfrom .bar import foo\nfrom..os import helper, foo\nfrom . import bar as foo\nimport bar\n",
+        ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            '# import (foo.foo)\nrx.text("import (foo)")\n',
+            '# import (foo.foo)\nrx.text("import (foo)")\n',
+        ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            'A = "from .foo import x"\nB = f"import os, foo.foo{x}"\nC = """\nfrom . import foo\n"""\ns = "é"; from .foo import State\n',
+            'A = "from .foo import x"\nB = f"import os, foo.foo{x}"\nC = """\nfrom . import foo\n"""\ns = "é"; from .bar import State\n',
+        ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            "from .foo import State\ndef (\n",
+            "from .foo import State\ndef (\n",
+        ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            "import foo . foo\nfrom foo . foo import app\nfrom . foo import app\n",
+            "import foo . foo\nfrom bar . foo import app\nfrom . bar import app\n",
+        ),
+    ],
+)
+def test_rename_imports_of_the_app_module(
+    temp_directory, main_module, package, source, expected
+):
+    """Imports of the app module and its submodules follow its rename from any package."""
+    file_path = temp_directory / "example.py"
+    file_path.write_bytes(source.encode())
+
+    rename_imports_and_app_name(
+        file_path, "foo", "bar", package=package, main_module=main_module
+    )
+
+    assert file_path.read_bytes() == expected.encode()
+
+
+def test_rename_imports_in_markdown_code_blocks(temp_directory):
+    """The Python samples in a Markdown file follow the app module's rename."""
+    file_path = temp_directory / "README.md"
+    file_path.write_text(
+        "# foo\n\n```python\nfrom foo.foo import app\nimport foo\n```\n\n"
+        '```python\nrx.text("from .foo import State")\n```\n'
+    )
+
+    rename_imports_and_app_name(
+        file_path, "foo", "bar", package=(), main_module=("foo", "foo")
+    )
+
+    assert file_path.read_text() == (
+        "# foo\n\n```python\nfrom bar.bar import app\nimport bar\n```\n\n"
+        '```python\nrx.text("from .foo import State")\n```\n'
+    )
+
+
+def test_rename_app_module_import_in_config(temp_directory):
+    """A custom app_module_import in rxconfig.py follows the app module's rename."""
+    file_path = temp_directory / "rxconfig.py"
+    file_path.write_text(
+        'config = rx.Config(app_name="foo", app_module_import="foo.pkg.foo")\n'
+    )
+
+    rename_imports_and_app_name(
+        file_path, "foo", "bar", main_module=("foo", "pkg", "foo")
+    )
+
+    assert file_path.read_text() == (
+        'config = rx.Config(app_name="bar", app_module_import="bar.pkg.bar")\n'
+    )
+
+
+def test_process_directory_renames_imports_in_a_linked_file(
+    temp_directory, windows_platform: bool
+):
+    """A file linked from outside the app gets its imports of the app module renamed.
+
+    Args:
+        temp_directory: The directory to create the app in.
+        windows_platform: Whether symlinks require Windows privileges.
+    """
+    if windows_platform:
+        pytest.skip("Symlinks require additional privileges on Windows")
+    app_dir = temp_directory / "app"
+    app_dir.mkdir()
+    outside = temp_directory / "outside.py"
+    outside.write_text("from foo.foo import app\n")
+    (app_dir / "linked.py").symlink_to(outside)
+
+    process_directory(app_dir, "foo", "bar", main_module=("foo", "foo"))
+
+    assert outside.read_text() == "from bar.bar import app\n"
+
+
 def test_cli_rename_command(temp_directory, monkeypatch):
     # The ``cli`` group callback enables managed logging for the process;
     # snapshot the marker so it does not leak into the rest of the session.
@@ -2526,6 +2913,27 @@ from .base import *
 
 def random_component():
     return rx.fragment()
+"""
+    )
+    (foo_dir / "foo" / "components" / "views.py").write_text(
+        """
+from ..foo import State
+from ..foo_utils import helper
+"""
+    )
+    (foo_dir / "foo" / "pages.py").write_text(
+        """
+from . import foo
+from .foo import State
+from foo.foo import app
+import foo.foo as main
+"""
+    )
+    (foo_dir / "tests").mkdir()
+    (foo_dir / "tests" / "test_app.py").write_text(
+        """
+from foo.foo import app
+from foo import foo
 """
     )
     (foo_dir / "foo" / "foo.py").touch()
@@ -2574,6 +2982,26 @@ from .base import *
 
 def random_component():
     return rx.fragment()
+"""
+    )
+    assert (foo_dir / "bar" / "components" / "views.py").read_text() == (
+        """
+from ..bar import State
+from ..foo_utils import helper
+"""
+    )
+    assert (foo_dir / "bar" / "pages.py").read_text() == (
+        """
+from . import bar as foo
+from .bar import State
+from bar.bar import app
+import bar.bar as main
+"""
+    )
+    assert (foo_dir / "tests" / "test_app.py").read_text() == (
+        """
+from bar.bar import app
+from bar import bar as foo
 """
     )
     assert (foo_dir / "bar" / "bar.py").exists()
@@ -2667,10 +3095,10 @@ def test_redis_clients_have_no_socket_timeout(
     redis_url: str, monkeypatch: pytest.MonkeyPatch
 ):
     """Every client is built without a socket timeout, which loses cancels on 3.11 (#7026)."""
-    unbounded = prerequisites.get_redis()
+    default = prerequisites.get_redis()
     monkeypatch.setenv("REFLEX_REDIS_MAX_CONNECTIONS", "3")
     capped = prerequisites.get_redis()
-    for client in (unbounded, capped, prerequisites.get_redis_sync()):
+    for client in (default, capped, prerequisites.get_redis_sync()):
         assert client is not None
         assert client.connection_pool.connection_kwargs["socket_timeout"] is None
 
@@ -2714,14 +3142,66 @@ async def test_redis_client_cancel_mid_send_always_ends_task():
         await redis.aclose(close_connection_pool=True)
 
 
-def test_get_redis_pool_unbounded_by_default(redis_url: str):
-    """Without a cap, get_redis keeps redis-py's default pool."""
+def test_get_redis_pool_bounded_and_blocking_by_default(redis_url: str):
+    """Without settings, get_redis waits on a bounded pool instead of raising.
+
+    redis-py 8 caps its default pool at 100 connections and raises
+    MaxConnectionsError past that, so a burst of events failed.
+    """
     from redis.asyncio import BlockingConnectionPool
 
     redis = prerequisites.get_redis()
 
     assert redis is not None
-    assert not isinstance(redis.connection_pool, BlockingConnectionPool)
+    pool = redis.connection_pool
+    assert isinstance(pool, BlockingConnectionPool)
+    assert pool.max_connections == 50
+    assert pool.timeout == 2
+
+
+def test_get_redis_default_pool_wait_fits_a_short_state_lock(
+    redis_url: str, monkeypatch: pytest.MonkeyPatch
+):
+    """The default pool wait shrinks under a state lock shorter than it.
+
+    Args:
+        redis_url: The redis url fixture.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    from redis.asyncio import BlockingConnectionPool
+
+    config = Config(app_name="test", redis_lock_expiration=1000)
+    monkeypatch.setattr(prerequisites, "get_config", lambda: config)
+
+    redis = prerequisites.get_redis()
+
+    assert redis is not None
+    pool = redis.connection_pool
+    assert isinstance(pool, BlockingConnectionPool)
+    assert pool.timeout == pytest.approx(0.5)
+
+
+def test_get_redis_explicit_pool_timeout_is_not_shrunk(
+    redis_url: str, monkeypatch: pytest.MonkeyPatch
+):
+    """An explicit pool wait is kept as set, if shorter than the state lock.
+
+    Args:
+        redis_url: The redis url fixture.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    from redis.asyncio import BlockingConnectionPool
+
+    config = Config(app_name="test", redis_lock_expiration=2000)
+    monkeypatch.setattr(prerequisites, "get_config", lambda: config)
+    monkeypatch.setenv("REFLEX_REDIS_POOL_TIMEOUT", "1.5")
+
+    redis = prerequisites.get_redis()
+
+    assert redis is not None
+    pool = redis.connection_pool
+    assert isinstance(pool, BlockingConnectionPool)
+    assert pool.timeout == pytest.approx(1.5)
 
 
 def test_get_redis_max_connections(redis_url: str, monkeypatch: pytest.MonkeyPatch):

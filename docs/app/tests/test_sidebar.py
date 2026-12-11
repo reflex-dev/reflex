@@ -1,5 +1,6 @@
 """Tests for the docs sidebar structure and prev/next chain."""
 
+import inspect
 from pathlib import Path
 
 import pytest
@@ -56,6 +57,7 @@ def test_upgrade_guide_leads_the_changelog_section():
     upgrading = changelog_items[0]
     assert upgrading.names == "Upgrading"
     assert [(child.names, child.link) for child in upgrading.children] == [
+        ("Upgrading to 0.12", "/changelog/upgrading/upgrading-to-0-12/"),
         ("Upgrading to 0.11", "/changelog/upgrading/upgrading-to-0-11/"),
         ("Upgrading to 0.10", "/changelog/upgrading/upgrading-to-0-10/"),
     ]
@@ -140,7 +142,9 @@ def test_single_page_group_label_uses_foreground(title, active):
     )
     label = component.children[0].children[0].children[0]
     assert label.tag == "p"
-    assert "text-foreground" in str(label.class_name).strip('"').split()
+    classes = str(label.class_name).strip('"').split()
+    assert "text-foreground" in classes
+    assert "docs-sidebar-group-label" in classes
 
 
 @pytest.mark.parametrize(
@@ -205,3 +209,318 @@ def test_api_reference_section_order_places_every_page_once():
 
     links = [item.link for item in api_reference]
     assert len(links) == len(set(links)) == len(paths)
+
+
+def test_workflow_sidebar_labels_match_page_headings():
+    """Building Workflows labels spell each page the way its heading does."""
+    from reflex_docs.templates.docpage.sidebar.sidebar import get_prev_next
+    from reflex_docs.templates.docpage.sidebar.sidebar_items.learn import (
+        get_sidebar_items_workflows,
+    )
+
+    building = next(
+        item
+        for item in get_sidebar_items_workflows()
+        if item.names == "Building Workflows"
+    )
+    assert [(child.names, child.link) for child in building.children] == [
+        ("Defining Workflows", "/workflows/defining-workflows/"),
+        ("Steps", "/workflows/steps/"),
+        ("Runs", "/workflows/runs/"),
+        ("Events", "/workflows/events/"),
+        ("Schedules", "/workflows/schedules/"),
+        ("Fan-Out", "/workflows/fan-out/"),
+        ("Concurrency", "/workflows/concurrency/"),
+    ]
+    _, next_ = get_prev_next("/workflows/schedules/")
+    assert next_ is not None and next_.names == "Fan-Out"
+
+
+def test_utility_methods_list_exception_handlers():
+    """Exception Handlers is reachable from the Utility Methods group."""
+    from reflex_docs.templates.docpage.sidebar.sidebar_items.learn import backend
+
+    utility = next(item for item in backend if item.names == "Utility Methods")
+    assert [(child.names, child.link) for child in utility.children] == [
+        ("Router Attributes", "/utility-methods/router-attributes/"),
+        ("Lifespan Tasks", "/utility-methods/lifespan-tasks/"),
+        ("Exception Handlers", "/utility-methods/exception-handlers/"),
+        ("Other Methods", "/utility-methods/other-methods/"),
+    ]
+
+
+def test_cloud_sidebar_opens_with_the_cloud_overview():
+    """The Cloud overview leads the Cloud sidebar and its prev/next chain."""
+    from reflex_docs.templates.docpage.sidebar.sidebar import get_prev_next
+    from reflex_docs.templates.docpage.sidebar.sidebar_items.learn import hosting
+
+    assert [(child.names, child.link) for child in hosting[0].children] == [
+        ("Overview", "/hosting/overview/")
+    ]
+    prev, next_ = get_prev_next("/hosting/deploy-quick-start/")
+    assert prev is not None
+    assert (prev.alt_name_for_next_prev, prev.link) == (
+        "Cloud Overview",
+        "/hosting/overview/",
+    )
+    assert next_ is not None and next_.link == "/hosting/project-members/"
+
+
+def test_integrations_are_grouped_with_legacy_cards_last():
+    """Integration cards sit in category groups; superseded cards close the list."""
+    from reflex_docs.templates.docpage.sidebar.sidebar_items.ai import (
+        get_ai_builder_integrations,
+    )
+
+    groups = {
+        item.names: [child.link.split("/")[-2] for child in item.children]
+        for item in get_ai_builder_integrations()
+    }
+    assert groups == {
+        "Overview": ["overview"],
+        "AI Models": [
+            "anthropic",
+            "cartesia",
+            "cohere",
+            "gemini",
+            "groq",
+            "hugging-face",
+            "openai",
+            "perplexity",
+            "replicate",
+            "roboflow",
+        ],
+        "Authentication": [
+            "auth0",
+            "clerk",
+            "custom-oidc",
+            "google",
+            "keycloak",
+            "microsoft-entra-id",
+            "okta",
+        ],
+        "Data Infrastructure": [
+            "atlan",
+            "aws",
+            "box",
+            "database",
+            "databricks",
+            "hubspot",
+            "notion",
+            "supabase",
+        ],
+        "Communication": ["circleback", "resend", "twilio", "zoom"],
+        "Developer Tools": ["github", "jira", "linear", "lucid"],
+        "Payments": ["stripe"],
+        "Python Libraries": ["python-libraries"],
+        "APIs": ["apis"],
+        "Webhooks": ["webhooks"],
+        "URLs": ["urls"],
+        "Databases": ["database"],
+        "Files": ["files"],
+        "Images": ["images"],
+        "Figma": ["figma"],
+        "Legacy": ["azure-auth", "descope", "google-auth", "okta-auth"],
+    }
+    assert list(groups)[-1] == "Legacy"
+
+
+def test_every_integration_card_is_in_the_sidebar():
+    """Each integration page that has a card is listed in the Integrations sidebar."""
+    from reflex_docs.pages.integrations.integration_list import get_integration_path
+    from reflex_docs.templates.docpage.sidebar.sidebar_items.ai import (
+        get_ai_builder_integrations,
+    )
+
+    listed = {
+        child.link
+        for item in get_ai_builder_integrations()
+        for child in item.children
+        if child.link.startswith("/ai/integrations/")
+    }
+    cards = {next(iter(card.values()))["path"] for card in get_integration_path()}
+    assert listed == cards | {"/ai/integrations/overview/"}
+
+
+@pytest.mark.parametrize(
+    ("url", "section"),
+    [
+        ("/wrapping-react/library-and-tags/", "framework"),
+        ("/docs/library/forms/button/low/", "components"),
+        ("/changelog/reflex-hosting-cli/", "api-reference"),
+        ("/hosting/overview/", "cloud"),
+    ],
+)
+def test_sidebar_receives_the_route_section(url, section):
+    """The sidebar picks its content from the section computed at build time."""
+    from reflex_docs.templates.docpage.sidebar.sidebar import sidebar
+
+    rendered = sidebar(url=url).children[0]
+    assert str(rendered.section) == f'"{section}"'
+
+
+def _category_labels(component) -> list[str]:
+    """Collect sidebar category names, including those in every conditional branch.
+
+    Args:
+        component: The root of a rendered component tree.
+
+    Returns:
+        The name of each category link, in tree order.
+    """
+    label = getattr(component, "custom_attrs", {}).get("aria-label")
+    labels = [label.removeprefix("Navigate to ")] if label else []
+    for child in (
+        *getattr(component, "children", ()),
+        *(
+            branch
+            for branch in (
+                getattr(component, "comp1", None),
+                getattr(component, "comp2", None),
+            )
+            if branch is not None
+        ),
+    ):
+        labels.extend(_category_labels(child))
+    return labels
+
+
+def test_sidebar_categories_use_the_navbar_section_names():
+    """No sidebar repeats a one-item Cloud category above its Cloud heading, and the
+    guides' category is named Framework like its navbar tab.
+    """
+    import reflex as rx
+
+    from reflex_docs.templates.docpage.sidebar.sidebar import sidebar_comp
+
+    params = inspect.signature(sidebar_comp.__wrapped__).parameters
+    args = {name: rx.Var.create([]) for name in params}
+    args["url"] = rx.Var.create("/hosting/overview/")
+    args["section"] = rx.Var.create("cloud")
+
+    assert _category_labels(sidebar_comp.__wrapped__(**args)) == [
+        "Build with AI",
+        "AI Builder",
+        "Agent Toolkit",
+        "Framework",
+        "Components",
+        "API Reference",
+        "Enterprise",
+    ]
+
+
+def _css_rule(css: str, selectors: str) -> str:
+    """Find the declarations of the stylesheet rule with exactly these selectors.
+
+    Args:
+        css: The stylesheet source.
+        selectors: The rule's complete selector list, one selector per line.
+
+    Returns:
+        The rule's declarations, stripped of surrounding whitespace.
+    """
+    rules = {
+        head.strip(): body.strip()
+        for head, sep, body in (rule.partition("{") for rule in css.split("}"))
+        if sep
+    }
+    return rules[selectors]
+
+
+@pytest.mark.parametrize(
+    ("stylesheet", "selector"),
+    [
+        ("docs-theme.css", ".docs-sidebar"),
+        ("docs-header-theme.css", ".docs-sidebar-drawer"),
+    ],
+)
+def test_group_labels_outweigh_page_links(stylesheet, selector):
+    """Collapsible and direct-link group labels are heavier than page links."""
+    css = (Path(__file__).parents[1] / "assets" / stylesheet).read_text()
+    assert _css_rule(css, f"{selector} p,\n{selector} h3,\n{selector} summary") == (
+        "font-weight: 400;"
+    )
+    assert _css_rule(
+        css, f"{selector} summary p,\n{selector} .docs-sidebar-group-label"
+    ) == ("font-weight: 500;")
+
+
+@pytest.mark.parametrize(
+    ("items_name", "title", "landing", "aria_current"),
+    [
+        (
+            "frontend",
+            "User Interface",
+            "/ui/overview/",
+            '((url?.valueOf?.() === "/ui/overview/"?.valueOf?.()) ? "page" : "false")',
+        ),
+        (
+            "backend",
+            "State",
+            "/state/overview/",
+            '((url?.valueOf?.() === "/state/overview/"?.valueOf?.()) ? "page" : "false")',
+        ),
+        (
+            "workflows",
+            "Workflows",
+            "/workflows/overview/",
+            '((url?.valueOf?.() === "/workflows/overview/"?.valueOf?.()) ? "page" : "false")',
+        ),
+        (
+            "learn",
+            "Onboarding",
+            "/getting-started/introduction/",
+            '(false ? "page" : "false")',
+        ),
+    ],
+)
+def test_section_heading_is_current_only_on_a_landing_page_without_a_leaf(
+    items_name, title, landing, aria_current
+):
+    """A section whose landing page has no leaf marks its heading as the current page.
+
+    A landing page that also has a leaf keeps the leaf as the only current link.
+    """
+    import reflex as rx
+
+    from reflex_docs.templates.docpage.sidebar.sidebar import create_sidebar_section
+    from reflex_docs.templates.docpage.sidebar.sidebar_items import learn
+
+    section = create_sidebar_section(
+        title,
+        landing,
+        getattr(learn, items_name),
+        rx.Var.create([0]),
+        rx.Var("url", _var_type=str),
+    )
+    heading = section.children[0]
+    assert str(heading.custom_attrs["aria-current"]) == aria_current
+    assert heading.class_name == (
+        "relative mb-2 flex h-8 w-full items-center justify-start rounded-lg "
+        "pl-[2.5rem] focus-visible:outline-2 focus-visible:outline-offset-2 "
+        "focus-visible:outline-ring [&[aria-current=page]]:bg-accent "
+        "[&[aria-current=page]]:pl-[3.5rem] [&[aria-current=page]]:before:absolute "
+        "[&[aria-current=page]]:before:-bottom-1 [&[aria-current=page]]:before:-top-1 "
+        "[&[aria-current=page]]:before:left-[2.5rem] [&[aria-current=page]]:before:w-px "
+        "[&[aria-current=page]]:before:bg-primary-hover "
+        "[&[aria-current=page]_h2]:text-foreground"
+    )
+    assert str(heading.children[0].children[0].children[0].contents) == f'"{title}"'
+
+
+def test_section_rows_leave_out_the_landing_page_entry():
+    """The landing page entry feeds the prev/next chain, not the section's rows."""
+    import reflex as rx
+
+    from reflex_docs.templates.docpage.sidebar.sidebar import create_sidebar_section
+    from reflex_docs.templates.docpage.sidebar.sidebar_items.learn import backend
+
+    section = create_sidebar_section(
+        "State",
+        "/state/overview/",
+        backend,
+        rx.Var.create([0]),
+        rx.Var("url", _var_type=str),
+    )
+    assert backend[0].names == "State Overview"
+    assert len(section.children[1].children) == len(backend) - 1
