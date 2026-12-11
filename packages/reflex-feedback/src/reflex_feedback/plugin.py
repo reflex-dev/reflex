@@ -9,7 +9,7 @@ each video (one per capture of the tab, as a reload ends a capture), and
 session cookie and the tab's ``Reflex-Client-Token``, so only a session that
 owns the tab can send it, and the backend dispatches the submission to the
 background event handler named by ``on_feedback_received``, as an event of that
-tab.
+tab. The tab cannot send that event over its socket itself: the plugin drops it.
 """
 
 from __future__ import annotations
@@ -43,11 +43,14 @@ from .metadata import (
 if TYPE_CHECKING:
     from reflex_base.plugins.base import CommonContext, PostCompileContext
     from reflex_base.plugins.compiler import PageContext
+    from starlette.datastructures import FormData
     from starlette.requests import Request
     from starlette.responses import Response
     from typing_extensions import Unpack
 
     from reflex.app import App
+    from reflex.middleware import Middleware
+    from reflex.state import BaseState
 
 FEEDBACK_ENDPOINT = "/_reflex/feedback"
 # The environment variable naming the handler when the plugin is given none.
@@ -229,16 +232,58 @@ class FeedbackPlugin(Plugin):
             )
             raise ConfigError(msg)
         resolved, metadata_type = _resolve_handler(handler)
+        event_name = format_event_handler(resolved)
         app._api.add_route(
             get_config().prepend_backend_path(FEEDBACK_ENDPOINT),
             _endpoint(
-                app,
-                format_event_handler(resolved),
-                metadata_type,
-                max_upload_size=self.max_upload_size,
+                app, event_name, metadata_type, max_upload_size=self.max_upload_size
             ),
             methods=["POST"],
         )
+        app.add_middleware(_socket_guard(event_name))
+
+
+def _socket_guard(event_name: str) -> Middleware:
+    """Create the middleware that drops the feedback events tabs send over their socket.
+
+    Only the endpoint, having checked the session and the files, can call the
+    handler: a tab's own event for it carries the metadata as JSON, which only
+    the endpoint builds into a ``FeedbackMetadata``.
+
+    Args:
+        event_name: The name of the feedback event handler.
+
+    Returns:
+        The middleware.
+    """
+    # Reflex runs the backend the middleware is added to.
+    from reflex.middleware import Middleware
+    from reflex.state import StateUpdate
+
+    class SocketGuard(Middleware):
+        """Drops the feedback events the endpoint did not send."""
+
+        async def preprocess(
+            self, app: App, state: BaseState, event: Event
+        ) -> StateUpdate | None:
+            """Drop a feedback event a tab sent over its socket.
+
+            Args:
+                app: The app.
+                state: The tab's state.
+                event: The event about to run.
+
+            Returns:
+                An empty update, which drops the event, for a feedback event
+                the endpoint did not send; None otherwise.
+            """
+            if event.name == event_name and not isinstance(
+                event.payload.get("metadata"), FeedbackMetadata
+            ):
+                return StateUpdate()
+            return None
+
+    return SocketGuard()
 
 
 def _parse_metadata(
@@ -268,6 +313,48 @@ def _parse_metadata(
         return None
 
 
+def _match_artifacts(
+    form: FormData, metadata: FeedbackMetadata
+) -> list[FeedbackArtifact] | tuple[int, str]:
+    """Pair each file of the form with its record in the metadata.
+
+    Args:
+        form: The submission's form.
+        metadata: The submission's metadata, naming the files it has.
+
+    Returns:
+        The artifacts, or the status and reason to refuse the submission with.
+    """
+    # Starlette comes with reflex, which runs the backend.
+    from starlette.datastructures import UploadFile
+
+    # Each file's form field: its types, and the record of it in the metadata.
+    expected: dict[str, tuple[dict[str, str], FeedbackRecording | FeedbackFrame]] = {
+        f"{VIDEO_FIELD_PREFIX}{number}": (VIDEO_TYPES, recording)
+        for number, recording in enumerate(metadata.recordings, 1)
+    }
+    for comment in metadata.comments:
+        if comment.frame is not None:
+            expected[f"{FRAME_FIELD_PREFIX}{comment.id}"] = (FRAME_TYPES, comment.frame)
+    files = [item for item in form.multi_items() if item[0] != METADATA_FIELD]
+    if sorted(name for name, _ in files) != sorted(expected):
+        return 400, f"Expected the files {sorted(expected)}."
+    artifacts = []
+    for name, file in files:
+        types, record = expected[name]
+        if (
+            not isinstance(file, UploadFile)
+            or (content_type := (file.content_type or "").partition(";")[0])
+            not in types
+        ):
+            return 415, f"{name} must be one of {sorted(types)}."
+        # The metadata checked the name, so only its extension can differ.
+        if record.filename.partition(".")[2] != types[content_type]:
+            return 415, f"{name} must have the type of {record.filename}."
+        artifacts.append(FeedbackArtifact(record.filename, file.file, content_type))
+    return artifacts
+
+
 def _endpoint(
     app: App,
     event_name: str,
@@ -287,7 +374,6 @@ def _endpoint(
         The endpoint.
     """
     # Starlette comes with reflex, which runs the backend.
-    from starlette.datastructures import UploadFile
     from starlette.responses import JSONResponse
 
     def error(status: int, detail: str) -> JSONResponse:
@@ -328,40 +414,9 @@ def _endpoint(
             metadata = _parse_metadata(form.get(METADATA_FIELD), metadata_type)
             if metadata is None:
                 return error(400, "The feedback metadata is malformed.")
-            # Each file's form field: its types, and the record of it in the
-            # metadata.
-            expected: dict[
-                str, tuple[dict[str, str], FeedbackRecording | FeedbackFrame]
-            ] = {
-                f"{VIDEO_FIELD_PREFIX}{number}": (VIDEO_TYPES, recording)
-                for number, recording in enumerate(metadata.recordings, 1)
-            }
-            for comment in metadata.comments:
-                if comment.frame is not None:
-                    expected[f"{FRAME_FIELD_PREFIX}{comment.id}"] = (
-                        FRAME_TYPES,
-                        comment.frame,
-                    )
-            files = [item for item in form.multi_items() if item[0] != METADATA_FIELD]
-            if sorted(name for name, _ in files) != sorted(expected):
-                return error(400, f"Expected the files {sorted(expected)}.")
-            artifacts = []
-            for name, file in files:
-                types, record = expected[name]
-                if (
-                    not isinstance(file, UploadFile)
-                    or (content_type := (file.content_type or "").partition(";")[0])
-                    not in types
-                ):
-                    return error(415, f"{name} must be one of {sorted(types)}.")
-                # The metadata checked the name, so only its extension can differ.
-                if record.filename.partition(".")[2] != types[content_type]:
-                    return error(
-                        415, f"{name} must have the type of {record.filename}."
-                    )
-                artifacts.append(
-                    FeedbackArtifact(record.filename, file.file, content_type)
-                )
+            artifacts = _match_artifacts(form, metadata)
+            if isinstance(artifacts, tuple):
+                return error(*artifacts)
             event = Event(
                 name=event_name,
                 payload={"metadata": metadata, "artifacts": artifacts},

@@ -272,7 +272,7 @@ Each artifact's `file` is a temporary file: the backend keeps up to 1 MiB of it 
 
 Only a tab with a session of the app can send feedback. The browser posts the metadata, the videos and the images in one multipart form, with the session cookie and the tab's client token, and the backend refuses a token the session does not own. The browser waits for the handler to finish: if it raises, the user is offered a retry or a download of the videos.
 
-Like any event handler, the feedback handler can also be called by a tab over its socket, without going through the backend's endpoint. The metadata is checked just the same: metadata that fails is passed on as a plain dict, so reading its fields raises `AttributeError`. Metadata that passes always has an `id` of 32 hex digits and the plugin's own file names, safe to use in a storage path, but the tab chose the `id`, and its artifacts are plain dicts rather than files. A handler that stores submissions by `id` should refuse to overwrite one.
+Only the backend's endpoint calls the feedback handler. A tab could otherwise send an event for it over its socket, as for any event handler, and skip the endpoint's checks: the plugin drops such an event, so the handler always gets metadata the backend built and the files it names.
 
 | Option | Default | |
 | --- | --- | --- |

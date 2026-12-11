@@ -24,6 +24,7 @@ from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
 import reflex as rx
+from reflex.state import StateUpdate
 
 RECEIVED_AT = datetime(2026, 12, 8, 12, 30, 15, tzinfo=UTC)
 SUBMISSION_ID = "0" * 32
@@ -191,17 +192,22 @@ def _configure(mocker: MockerFixture, **kwargs: Any) -> Config:
     return config
 
 
-def _app(api: Starlette, enqueue: Any = None) -> Any:
-    """Stand in for the app the plugin adds its route to.
+def _app(api: Starlette, enqueue: Any = None, middleware: list | None = None) -> Any:
+    """Stand in for the app the plugin adds its route and middleware to.
 
     Args:
         api: The app's Starlette app.
         enqueue: The event processor's enqueue.
+        middleware: Collects the middleware added to the app.
 
     Returns:
         The stand-in.
     """
-    return SimpleNamespace(_api=api, event_processor=SimpleNamespace(enqueue=enqueue))
+    return SimpleNamespace(
+        _api=api,
+        event_processor=SimpleNamespace(enqueue=enqueue),
+        add_middleware=(middleware if middleware is not None else []).append,
+    )
 
 
 class _Backend:
@@ -226,11 +232,14 @@ class _Backend:
             tuple[str, str, type, Any, list[tuple[str, bytes, str]], Any]
         ] = []
         self.handler_error: Exception | None = None
+        # The events themselves, as enqueued.
+        self.events: list[Event] = []
+        self.middleware: list[Any] = []
         self.manager = SessionTokenManager("app", secrets=(b"s" * 32,))
         self.session: SessionToken | None = self.manager.create()
         self.client_token = self.manager.create_client_token(self.session)
         api = Starlette()
-        plugin.post_compile(app=_app(api, self.enqueue))
+        plugin.post_compile(app=_app(api, self.enqueue, self.middleware))
         frozen = mocker.patch("reflex_feedback.plugin.datetime")
         frozen.now.return_value = RECEIVED_AT
         mocker.patch(
@@ -257,6 +266,7 @@ class _Backend:
         Returns:
             A future of the handler, failed when ``handler_error`` is set.
         """
+        self.events.append(event)
         metadata = event.payload["metadata"]
         self.enqueued.append((
             token,
@@ -489,6 +499,29 @@ def test_handler_failure_is_reported(backend: _Backend):
     response = backend.send()
     assert response.status_code == 500
     assert response.json() == {"detail": "The feedback could not be stored."}
+
+
+async def test_socket_events_for_the_handler_are_dropped(backend: _Backend):
+    """Only the endpoint calls the handler: an event for it from a tab's socket is dropped.
+
+    Over the socket the metadata arrives as JSON, which only the endpoint builds
+    into a ``FeedbackMetadata``, after checking the session and the files.
+    """
+    assert backend.send().status_code == 200
+    [guard] = backend.middleware
+    [sent] = backend.events
+    forged = Event(
+        name=EVENT_NAME,
+        payload={"metadata": {**METADATA, "id": SUBMISSION_ID}, "artifacts": []},
+    )
+    other = Event(
+        name=f"{FeedbackTestState.get_full_name()}.not_background",
+        payload=forged.payload,
+    )
+    assert [
+        await guard.preprocess(app=None, state=None, event=event)
+        for event in (forged, sent, other)
+    ] == [StateUpdate(), None, None]
 
 
 def test_handler_resolved_from_path_and_environment(
