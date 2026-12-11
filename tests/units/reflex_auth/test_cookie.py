@@ -349,18 +349,18 @@ async def test_sync_cookies_from_browser(mock_app, token, browser_tab):
         response = await sync_cookies(request)
     assert response.headers.get("Set-Cookie") is None
 
-    state_instance = await mock_app.state_manager.get_state(
+    async with mock_app.state_manager.modify_state(
         rx.BaseStateToken(ident=token, cls=HTTPCookieSubTestState)
-    )
-    assert state_instance._session_id == "session_value_from_browser"
-    assert state_instance._temp_cookie == "temp_value_from_browser"
-    assert state_instance._no_notify_cookie == "no_notify_value"
-    assert not HTTPCookieTestState._session_id.get_is_dirty(state_instance)  # pyright: ignore[reportAttributeAccessIssue]
-    assert not HTTPCookieTestState._temp_cookie.get_is_dirty(state_instance)  # pyright: ignore[reportAttributeAccessIssue]
-    assert not HTTPCookieTestState._no_notify_cookie.get_is_dirty(state_instance)  # pyright: ignore[reportAttributeAccessIssue]
-    sub_instance = await state_instance.get_state(HTTPCookieSubTestState)
-    assert sub_instance._sub_cookie == "sub_value_from_browser"
-    assert not HTTPCookieSubTestState._sub_cookie.get_is_dirty(sub_instance)  # pyright: ignore[reportAttributeAccessIssue]
+    ) as state_instance:
+        assert state_instance._session_id == "session_value_from_browser"
+        assert state_instance._temp_cookie == "temp_value_from_browser"
+        assert state_instance._no_notify_cookie == "no_notify_value"
+        assert not HTTPCookieTestState._session_id.get_is_dirty(state_instance)  # pyright: ignore[reportAttributeAccessIssue]
+        assert not HTTPCookieTestState._temp_cookie.get_is_dirty(state_instance)  # pyright: ignore[reportAttributeAccessIssue]
+        assert not HTTPCookieTestState._no_notify_cookie.get_is_dirty(state_instance)  # pyright: ignore[reportAttributeAccessIssue]
+        sub_instance = await state_instance.get_state(HTTPCookieSubTestState)
+        assert sub_instance._sub_cookie == "sub_value_from_browser"
+        assert not HTTPCookieSubTestState._sub_cookie.get_is_dirty(sub_instance)  # pyright: ignore[reportAttributeAccessIssue]
 
 
 @pytest.mark.asyncio
@@ -392,12 +392,12 @@ async def test_sync_cookies_to_browser(mock_app, token, browser_tab):
     )
     assert not set_cookies
 
-    state_instance = await mock_app.state_manager.get_state(
+    async with mock_app.state_manager.modify_state(
         rx.BaseStateToken(ident=token, cls=HTTPCookieTestState)
-    )
-    assert not HTTPCookieTestState._session_id.get_is_dirty(state_instance)  # pyright: ignore[reportAttributeAccessIssue]
-    assert not HTTPCookieTestState._temp_cookie.get_is_dirty(state_instance)  # pyright: ignore[reportAttributeAccessIssue]
-    assert not HTTPCookieTestState._no_notify_cookie.get_is_dirty(state_instance)  # pyright: ignore[reportAttributeAccessIssue]
+    ) as state_instance:
+        assert not HTTPCookieTestState._session_id.get_is_dirty(state_instance)  # pyright: ignore[reportAttributeAccessIssue]
+        assert not HTTPCookieTestState._temp_cookie.get_is_dirty(state_instance)  # pyright: ignore[reportAttributeAccessIssue]
+        assert not HTTPCookieTestState._no_notify_cookie.get_is_dirty(state_instance)  # pyright: ignore[reportAttributeAccessIssue]
 
 
 @pytest.mark.asyncio
@@ -466,20 +466,20 @@ async def test_sync_cookies_bidirectional(mock_app, token, browser_tab):
     )
     assert not set_cookies
 
-    state_instance = await mock_app.state_manager.get_state(
+    async with mock_app.state_manager.modify_state(
         rx.BaseStateToken(ident=token, cls=HTTPCookieTestState)
-    )
-    assert not HTTPCookieTestState._session_id.get_is_dirty(state_instance)  # pyright: ignore[reportAttributeAccessIssue]
-    assert state_instance._session_id == "new_session_value_backend"
-    assert state_instance._temp_cookie == "temp_value_from_browser"
-    assert state_instance._no_notify_cookie == "no_notify_value"
-    assert state_instance._default_name_cookie == "default_name_value_backend"
-    sub_instance = await state_instance.get_state(HTTPCookieSubTestState)
-    assert sub_instance._sub_cookie == "sub_value"
-    assert sub_instance._session_id == "new_session_value_backend"
-    assert sub_instance._temp_cookie == "temp_value_from_browser"
-    assert sub_instance._no_notify_cookie == "no_notify_value"
-    assert sub_instance._default_name_cookie == "default_name_value_backend"
+    ) as state_instance:
+        assert not HTTPCookieTestState._session_id.get_is_dirty(state_instance)  # pyright: ignore[reportAttributeAccessIssue]
+        assert state_instance._session_id == "new_session_value_backend"
+        assert state_instance._temp_cookie == "temp_value_from_browser"
+        assert state_instance._no_notify_cookie == "no_notify_value"
+        assert state_instance._default_name_cookie == "default_name_value_backend"
+        sub_instance = await state_instance.get_state(HTTPCookieSubTestState)
+        assert sub_instance._sub_cookie == "sub_value"
+        assert sub_instance._session_id == "new_session_value_backend"
+        assert sub_instance._temp_cookie == "temp_value_from_browser"
+        assert sub_instance._no_notify_cookie == "no_notify_value"
+        assert sub_instance._default_name_cookie == "default_name_value_backend"
 
 
 @pytest.mark.asyncio

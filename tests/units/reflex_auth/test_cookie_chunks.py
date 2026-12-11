@@ -128,10 +128,10 @@ async def test_a_superscript_count_from_the_browser_does_not_fail_the_sync(
     response = await _sync(mock_app, browser_tab, {NAME: head})
 
     assert response.status_code == 200
-    state = await mock_app.state_manager.get_state(
+    async with mock_app.state_manager.modify_state(
         rx.BaseStateToken(ident=token, cls=ChunkedCookieState)
-    )
-    assert state._chunked == head
+    ) as state:
+        assert state._chunked == head
 
 
 def test_a_value_needing_more_chunks_than_a_reader_accepts_is_refused():
@@ -230,7 +230,7 @@ async def test_chunks_from_the_browser_are_joined_onto_the_state(
     response = await _sync(mock_app, browser_tab, browser)
 
     assert response.headers.get("Set-Cookie") is None
-    state = await mock_app.state_manager.get_state(
+    async with mock_app.state_manager.modify_state(
         rx.BaseStateToken(ident=token, cls=ChunkedCookieState)
-    )
-    assert state._chunked == value
+    ) as state:
+        assert state._chunked == value
