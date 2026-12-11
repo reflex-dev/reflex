@@ -179,7 +179,14 @@ class BaseConfig:
         bun_path: The bun path.
         frozen_lockfile: Run frontend package manager in lockfile-enforcing mode (only honored by bun).
         static_page_generation_timeout: Timeout to do a production build of a frontend page.
-        cors_allowed_origins: Comma separated list of origins that are allowed to connect to the backend API. The default allows any origin in dev mode; in prod mode it allows the backend's own origin and, when deploy_url is set, the origin of deploy_url.
+        cors_allowed_origins: Comma-separated list of origins allowed to connect to
+            the backend API. The default allows any origin in dev mode; in prod mode
+            it allows the backend's own origin and, when deploy_url is set, the origin
+            of deploy_url. Browser sessions trust the backend's own origin, `api_url`,
+            `deploy_url`, explicitly listed origins, and local development origins.
+            `"*"` does not count, so list the host origins of an EmbedPlugin. See
+            the browser sessions guide:
+            https://reflex.dev/docs/api-routes/sessions/#origins,-cookies,-and-embedding
         vite_allowed_hosts: Allowed hosts for the Vite dev server. Set to True to allow all hosts, or provide a list of hostnames (e.g. ["myservice.local"]) to allow specific ones. Prevents 403 errors in Docker, Codespaces, reverse proxies, etc.
         react_strict_mode: Whether to use React strict mode.
         react_compiler: Enable experimental React Compiler memoization for generated components in development and production. Defaults to False.

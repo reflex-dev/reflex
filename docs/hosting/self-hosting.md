@@ -103,8 +103,14 @@ that reach the older instance. Upgrade every instance of an app together, and
 clear the store (or point the app at a fresh one) when rolling back.
 
 ```md alert warning
-# Reverse Proxy and Websockets
-Because the backend uses websockets, some reverse proxy servers, like [nginx](https://nginx.org/en/docs/http/websocket.html) or [apache](https://httpd.apache.org/docs/2.4/mod/mod_proxy.html#protoupgrade), must be configured to pass the `Upgrade` header to allow backend connectivity.
+# Reverse Proxy and WebSockets
+Because the backend uses WebSocket connections, some reverse proxy servers, like [nginx](https://nginx.org/en/docs/http/websocket.html) or [apache](https://httpd.apache.org/docs/2.4/mod/mod_proxy.html#protoupgrade), must be configured to pass the `Upgrade` header to allow backend connectivity.
+The frontend also sends its Reflex version in the `Sec-WebSocket-Protocol`
+header. nginx and Caddy pass it through. A proxy that opens its own connection
+to the backend, such as one written with aiohttp or Node, must forward the
+header and return the selected subprotocol in its `101 Switching Protocols`
+response. Otherwise every connection fails, and Chrome logs
+`Sent non-empty 'Sec-WebSocket-Protocol' header but no response was received`.
 
 In prod mode the backend accepts a websocket only from the origin named by the request's `Host` header, so the proxy must also pass the original `Host` (nginx rewrites it unless configured with `proxy_set_header Host $http_host;`). A proxy that sends the original host as `X-Forwarded-Host` instead works when the backend trusts it through [`trusted_proxy_hops`](/docs/advanced-onboarding/configuration/#client-ip-behind-proxies), and for browser sessions only when the app is served over HTTPS (see [Sessions](/docs/api-routes/sessions/#origins,-cookies,-and-embedding)). Otherwise set `REFLEX_DEPLOY_URL` on the backend to the public URL, e.g. `REFLEX_DEPLOY_URL=https://app.example.com`.
 ```
@@ -113,10 +119,12 @@ In prod mode the backend accepts a websocket only from the origin named by the r
 
 The frontend connects to the backend at `api_url`. When `api_url` points at
 `localhost` (the default), the frontend substitutes the hostname it was loaded
-from, and when the page is served over HTTPS it also drops the port and
-connects to its own origin. So a single-port production deployment behind a
-TLS-terminating proxy that keeps the `Host` header needs no `api_url`
-configuration at all.
+from. When the page is served over HTTPS, it also drops the port, so it connects
+to the backend on port `443`. A single-port production deployment behind a
+TLS-terminating proxy on port `443` that keeps the `Host` header needs no
+`api_url` configuration. If the proxy serves HTTPS on another port, set
+`api_url` to the public URL with that port, such as
+`https://app.example.com:8443`.
 
 Set `api_url` explicitly when the backend is reachable at a different address
 than the frontend, for example when the frontend is exported to a static host

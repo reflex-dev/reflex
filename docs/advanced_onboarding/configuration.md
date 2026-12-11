@@ -155,6 +155,9 @@ The WebSocket connection follows the same settings, but because the backend must
 
 Set `cors_allowed_origins` explicitly when the frontend is reachable from several origins, or to `["*"]` to allow any origin in production:
 
+`cors_allowed_origins=["*"]` does not give another origin a browser session. List the host
+origins of an `EmbedPlugin` explicitly; see the [browser sessions guide](https://reflex.dev/docs/api-routes/sessions/#origins,-cookies,-and-embedding).
+
 ```python
 config = rx.Config(
     app_name="my_app_name",
