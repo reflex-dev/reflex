@@ -1359,7 +1359,9 @@ def compile_app(
         stateful_pages = _read_stateful_pages_marker()
     else:
         stateful_pages = None
-    if stateful_pages is not None:
+    if stateful_pages is not None and all(
+        route in app._unevaluated_pages for route in stateful_pages
+    ):
         for route in stateful_pages:
             logger.debug(f"BE Evaluating stateful page: {route}")
             app._compile_page(route, save_page=False)
