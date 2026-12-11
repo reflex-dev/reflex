@@ -197,10 +197,13 @@ export const uploadFiles = async (
     });
 
     // Configure and send request
-    xhr.open("POST", getBackendURL(env.UPLOAD));
+    const endpoint = getBackendURL(env.UPLOAD);
+    xhr.open("POST", endpoint);
     xhr.withCredentials = true;
     xhr.setRequestHeader("Reflex-Client-Token", getToken());
     xhr.setRequestHeader("Reflex-Event-Handler", handler);
+    // The root of the backend the upload reaches, as the socket reports it.
+    xhr.setRequestHeader("Reflex-Backend-Url", new URL(".", endpoint).href);
     // Instrumentation hook (installed by reflex-otel): may add trace headers.
     /** @type {Record<string, string>} */
     const trace_headers = {};

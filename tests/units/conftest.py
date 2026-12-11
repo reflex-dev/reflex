@@ -281,6 +281,7 @@ def router_data(router_data_headers: dict[str, str]) -> dict[str, str | dict]:
         "sid": "9fpxSzPb9aFMb4wFAAAH",
         "headers": router_data_headers,
         "ip": "127.0.0.1",
+        "backend_url": "http://localhost:8000/",
     }
 
 

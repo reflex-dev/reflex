@@ -1453,6 +1453,7 @@ class BaseState(StateNode, state_root=True):
                     constants.RouteVar.CLIENT_TOKEN,
                     constants.RouteVar.SESSION_ID,
                     constants.RouteVar.CLIENT_IP,
+                    constants.RouteVar.BACKEND_URL,
                 )
             )
             and (session := SessionData.from_router_data(merged))

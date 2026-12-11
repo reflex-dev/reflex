@@ -11,7 +11,16 @@ import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast, get_args, overload
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    ClassVar,
+    Literal,
+    TypeVar,
+    cast,
+    get_args,
+    overload,
+)
 
 from typing_extensions import TypeVar as TypingExtensionsTypeVar
 
@@ -26,6 +35,7 @@ from .base import (
     CachedVarOperation,
     CustomVarOperationReturn,
     LiteralVar,
+    ToOperation,
     Var,
     VarData,
     _global_vars,
@@ -1801,6 +1811,123 @@ class ConcatVarOperation(CachedVarOperation, StringVar[str]):
             _var_data=_var_data,
             _var_value=tuple(map(LiteralVar.create, value)),
         )
+
+
+@dataclasses.dataclass(
+    eq=False,
+    frozen=True,
+    slots=True,
+)
+class BackendEndpointVar(StringVar[str]):
+    """The url of a backend endpoint, as the page reaches the backend.
+
+    The frontend computes it with ``getBackendURL``, which swaps a loopback
+    ``api_url`` host for the page's own. The backend resolves it against the
+    backend url the page reported, so a url argument of a frontend event a
+    handler returns (see ``BackendUrlVar``) carries the url the browser would
+    have computed.
+    """
+
+    _endpoint: constants.Endpoint = dataclasses.field(default=constants.Endpoint.PING)
+
+    @classmethod
+    def create(cls, endpoint: constants.Endpoint) -> BackendEndpointVar:
+        """Create the url var of a backend endpoint.
+
+        Args:
+            endpoint: The endpoint.
+
+        Returns:
+            The var.
+        """
+        return cls(
+            _js_expr=f"getBackendURL(env.{endpoint.name})",
+            _var_type=str,
+            _var_data=VarData(
+                imports={
+                    f"$/{Dirs.STATE_PATH}": "getBackendURL",
+                    "$/env.json": ImportVar(tag="env", is_default=True),
+                }
+            ),
+            _endpoint=endpoint,
+        )
+
+    def _decode(self) -> str:
+        """Resolve the endpoint url for the page of the event being processed.
+
+        Returns:
+            The endpoint under the backend url the page reported, or the
+            configured endpoint url without one.
+        """
+        # Import here to avoid circular imports.
+        from reflex_base.event.context import EventContext
+
+        try:
+            backend_url = EventContext.get().router_data.get(
+                constants.RouteVar.BACKEND_URL
+            )
+        except LookupError:
+            backend_url = None
+        if not backend_url:
+            return self._endpoint.get_url()
+        url = backend_url + self._endpoint.value
+        if self._endpoint is constants.Endpoint.EVENT:
+            # The reported url is http(s); the event endpoint is a websocket.
+            return "ws" + url.removeprefix("http")
+        return url
+
+
+@dataclasses.dataclass(
+    eq=False,
+    frozen=True,
+    slots=True,
+)
+class BackendUrlVar(ToOperation, StringVar[str]):
+    """A url argument of a frontend event, resolved by the backend when it can be.
+
+    It compiles to the url it wraps. Decoded for an event a handler returns,
+    a url built from string literals and ``BackendEndpointVar`` becomes the
+    absolute url; any other url decodes as the var it wraps.
+    """
+
+    _original: Var = dataclasses.field(default=Var(_js_expr="null", _var_type=None))
+
+    _default_var_type: ClassVar[GenericType] = str
+
+    def _decode(self) -> Any:
+        """Decode the url for an event a backend handler returns.
+
+        Returns:
+            The resolved url, or the wrapped var's decoded value.
+        """
+        if (value := _backend_string(self._original)) is not None:
+            return value
+        return self._original._decode()
+
+
+def _backend_string(var: Var) -> str | None:
+    """Get the string a var builds when the backend can compute it.
+
+    Args:
+        var: The var.
+
+    Returns:
+        The string, or None when the var depends on frontend values.
+    """
+    if isinstance(var, LiteralStringVar):
+        return var._var_value
+    if isinstance(var, ToOperation):
+        return _backend_string(var._original)
+    if isinstance(var, BackendEndpointVar):
+        return var._decode()
+    if isinstance(var, ConcatVarOperation):
+        parts = []
+        for part in var._var_value:
+            if (value := _backend_string(part)) is None:
+                return None
+            parts.append(value)
+        return "".join(parts)
+    return None
 
 
 @var_operation

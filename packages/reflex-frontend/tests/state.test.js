@@ -946,54 +946,21 @@ describe("_download urls", () => {
       null,
     );
 
-  test("builds an upload url a backend handler sent as source text", async () => {
-    // The payloads test_upload.py pins for urls built on `rx.get_upload_url`.
+  test("downloads the url a backend handler sent, evaluating none", async () => {
+    // The backend resolves `rx.get_upload_url` before sending; source text it
+    // could not resolve is refused, never run as code nor clicked.
     for (const url of [
-      '(getBackendURL(env.UPLOAD)+"/a.txt")',
-      '(getBackendURL(env.UPLOAD)+"/dir/b c.txt")',
-      '(getBackendURL(env.UPLOAD)+"/\\"+alert(1)+\\"")',
-      '(getBackendURL(env.UPLOAD)+"/\\u00fc\\u2028x")',
-      '((getBackendURL(env.UPLOAD)+"/a.txt")+"?v=2")',
-      'getBackendURL(env.UPLOAD)+("/a"+("/b"+"#c"))',
-    ]) {
-      await download(url);
-    }
-    expect(clicked).toEqual([
-      "http://localhost:8000/_upload/a.txt",
-      "http://localhost:8000/_upload/dir/b%20c.txt",
-      "http://localhost:8000/_upload/%22+alert(1)+%22",
-      "http://localhost:8000/_upload/%C3%BC%E2%80%A8x",
-      "http://localhost:8000/_upload/a.txt?v=2",
-      "http://localhost:8000/_upload/a/b#c",
-    ]);
-    expect(errors).not.toHaveBeenCalled();
-  });
-
-  test("refuses an upload url that is not a string concatenation, evaluating none", async () => {
-    for (const url of [
-      "/files/;globalThis.pwned=1//getBackendURL(env.UPLOAD)",
-      "/*getBackendURL(env.UPLOAD)*/ globalThis.pwned=1",
+      "https://app.example.com/api/_upload/a.txt?v=2",
       '(getBackendURL(env.UPLOAD)+"/a")+(globalThis.pwned=1)+("")',
-      '(getBackendURL(env.UPLOAD)+"/a"+(globalThis.pwned=1))',
-      '(getBackendURL(env.UPLOAD)+"/a.txt").toLowerCase()',
-      // The endpoint must come first, once, so the url stays on its origin.
-      '("https://evil.example"+getBackendURL(env.UPLOAD))',
-      "(getBackendURL(env.UPLOAD)+getBackendURL(env.UPLOAD))",
-      // Malformed concatenations.
-      '(getBackendURL(env.UPLOAD)+"/a"',
-      'getBackendURL(env.UPLOAD)+"/a")',
-      "getBackendURL(env.UPLOAD)+",
-      'getBackendURL(env.UPLOAD)"/a"',
-      'getBackendURL(env.UPLOAD)+"\\x41"',
-      `${"(".repeat(100000)}getBackendURL(env.UPLOAD)${")".repeat(100000)}x`,
+      '(getBackendURL(env.UPLOAD)+"/"+reflex___state____state.file_name)',
     ]) {
       await download(url);
     }
     expect(globalThis.pwned).toBeUndefined();
-    expect(clicked).toEqual([]);
+    expect(clicked).toEqual(["https://app.example.com/api/_upload/a.txt?v=2"]);
     expect(errors.mock.calls).toEqual(
-      Array(13).fill([
-        "Blocked _download of an upload url that is not a string concatenation.",
+      Array(2).fill([
+        "Blocked _download of an upload url the backend could not resolve.",
       ]),
     );
   });

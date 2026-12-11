@@ -757,73 +757,6 @@ function isBlockedUrl(eventName, string) {
   return false;
 }
 
-// The source text a backend handler sends for an url built on
-// `rx.get_upload_url`: the upload endpoint concatenated with JSON string
-// literals, such as `((getBackendURL(env.UPLOAD)+"/a.txt")+"?v=2")`.
-const UPLOAD_URL_ENDPOINT = "getBackendURL(env.UPLOAD)";
-const UPLOAD_URL_TOKEN =
-  /(getBackendURL\(env\.UPLOAD\))|("(?:[^"\\]|\\.)*")|([()+])/y;
-
-/**
- * Build the url of an uploaded file from the source text a backend handler sent.
- *
- * Parses the concatenation instead of evaluating it, so no payload runs as
- * code. Concatenation is associative, so the parentheses only need to balance.
- * The endpoint must be the first operand and appear once, which keeps the url
- * on the upload origin.
- * @param {string} source The source text, which contains UPLOAD_URL_ENDPOINT.
- *
- * @returns {string | undefined} The upload url, undefined when the source is
- * anything but such a concatenation.
- */
-function uploadUrlFrom(source) {
-  let depth = 0;
-  let afterOperand = false;
-  let hasEndpoint = false;
-  let suffix = "";
-  UPLOAD_URL_TOKEN.lastIndex = 0;
-  while (UPLOAD_URL_TOKEN.lastIndex < source.length) {
-    const token = UPLOAD_URL_TOKEN.exec(source);
-    if (!token) {
-      return undefined;
-    }
-    const [, endpoint, literal, punctuation] = token;
-    if (punctuation === ")") {
-      if (!afterOperand || --depth < 0) {
-        return undefined;
-      }
-    } else if (punctuation === "+") {
-      if (!afterOperand) {
-        return undefined;
-      }
-      afterOperand = false;
-    } else if (afterOperand) {
-      return undefined;
-    } else if (punctuation === "(") {
-      depth++;
-    } else if (endpoint) {
-      if (hasEndpoint) {
-        return undefined;
-      }
-      hasEndpoint = afterOperand = true;
-    } else {
-      if (!hasEndpoint) {
-        return undefined;
-      }
-      try {
-        suffix += JSON.parse(literal);
-      } catch {
-        return undefined;
-      }
-      afterOperand = true;
-    }
-  }
-  if (!afterOperand || depth !== 0) {
-    return undefined;
-  }
-  return `${getBackendURL(env.UPLOAD)}${suffix}`;
-}
-
 /**
  * Run server-provided JavaScript with this module's exports in scope.
  *
@@ -1260,19 +1193,18 @@ export const applyEvent = async (event, socket, navigate, params) => {
   }
 
   if (event.name === "_download") {
+    const url = event.payload.url;
+    // The backend resolves the upload urls it can; one it sends as source
+    // text depends on a frontend value, and that text is no url to click.
+    if (typeof url === "string" && url.includes("getBackendURL(env.")) {
+      console.error(
+        "Blocked _download of an upload url the backend could not resolve.",
+      );
+      return;
+    }
     const a = document.createElement("a");
     a.hidden = true;
-    let href = event.payload.url;
-    if (typeof href === "string" && href.includes(UPLOAD_URL_ENDPOINT)) {
-      href = uploadUrlFrom(href);
-      if (href === undefined) {
-        console.error(
-          "Blocked _download of an upload url that is not a string concatenation.",
-        );
-        return;
-      }
-    }
-    a.href = href;
+    a.href = url;
     if (isBlockedUrl(event.name, a.href)) {
       return;
     }
@@ -1707,16 +1639,21 @@ export const connect = async (
 
   // Get backend URL object from the endpoint.
   const endpoint = getBackendURL(EVENTURL);
+  // The root of the backend the socket reaches, as an http(s) url.
+  const backendRoot = new URL(".", endpoint);
+  backendRoot.protocol = backendRoot.protocol.replace("ws", "http");
   let bootRoute;
 
   // The hydrate event rides in the socket.io CONNECT packet, so the backend
   // starts loading state as soon as the namespace connects instead of after
   // an extra round trip for the connect acknowledgement. The keys are read by
   // the backend as CompileVars.CONNECT_AUTH_EVENT, CONNECT_AUTH_STATE_SCHEMA,
-  // CONNECT_AUTH_TOKEN and CONNECT_AUTH_PAGE; all go along on every
-  // (re)connect, since a reconnect can land on another backend version or
-  // follow a token change. The token rides here rather than in the URL to stay
-  // out of request logs.
+  // CONNECT_AUTH_TOKEN, CONNECT_AUTH_PAGE and CONNECT_AUTH_BACKEND_URL; all go
+  // along on every (re)connect, since a reconnect can land on another backend
+  // version or follow a token change. The token rides here rather than in the
+  // URL to stay out of request logs. The backend url is the root of the socket
+  // endpoint, which only the browser knows once getBackendURL has swapped in
+  // the page's host.
   const bootAuth = (first) => (callback) => {
     const boot_event = withRouterData(app.initialEvents(first)[0], params);
     bootRoute = currentRouteKey();
@@ -1728,6 +1665,7 @@ export const connect = async (
       state_schema: app.stateSchema,
       token: getToken(),
       page: PAGE_ID,
+      backend_url: backendRoot.href,
     });
   };
 

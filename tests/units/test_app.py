@@ -2276,6 +2276,83 @@ async def test_upload_empty_chunk_request_dispatches_alias_handler(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "handler",
+    [
+        f"{FileUploadState.get_full_name()}.upload_alias_handler",
+        f"{ChunkUploadState.get_full_name()}.chunk_handle_upload_alias",
+    ],
+)
+@pytest.mark.parametrize(
+    ("reported", "router_data"),
+    [
+        (
+            "https://app.example.com/api/",
+            {constants.RouteVar.BACKEND_URL: "https://app.example.com/api/"},
+        ),
+        (None, {}),
+        ("javascript:alert(1)//", {}),
+        ("https://user:pw@app.example.com/", {}),
+    ],
+)
+async def test_upload_records_reported_backend_url(
+    token: str,
+    mocker: MockerFixture,
+    attached_mock_base_state_event_processor: BaseStateEventProcessor,
+    mock_root_event_context: EventContext,
+    handler: str,
+    reported: str | None,
+    router_data: dict[str, str],
+):
+    """An upload handler sees the backend url its request was sent to.
+
+    Uploads bypass the websocket, so the browser reports the url in a header,
+    kept only when it is shaped like the one a connect reports.
+
+    Args:
+        token: A token.
+        mocker: pytest mocker object.
+        attached_mock_base_state_event_processor: The event processor.
+        mock_root_event_context: The root event context, for the state manager.
+        handler: The buffered or streaming upload handler.
+        reported: The reflex-backend-url header, None for none.
+        router_data: The router data the upload event carries.
+    """
+    app = Mock(event_processor=attached_mock_base_state_event_processor)
+    enqueue = mocker.spy(attached_mock_base_state_event_processor, "enqueue")
+    boundary = "upload-backend-url-boundary"
+    request = _make_chunk_upload_request(
+        token,
+        handler,
+        _build_chunk_upload_multipart_body(boundary, []),
+        content_type=f"multipart/form-data; boundary={boundary}",
+    )
+    if reported is not None:
+        request.headers = Headers({**request.headers, "reflex-backend-url": reported})
+
+    async def form():  # noqa: RUF029
+        return FormData()
+
+    request.form = form
+
+    response = await upload(app)(request)
+    assert isinstance(response, StreamingResponse)
+    async for _ in response.body_iterator:
+        pass
+    await attached_mock_base_state_event_processor.join()
+
+    _, event = enqueue.call_args[0]
+    assert event.router_data == router_data
+
+    if environment.REFLEX_OPLOCK_ENABLED.get():
+        await mock_root_event_context.state_manager.close()
+    state = await mock_root_event_context.state_manager.get_state(
+        BaseStateToken(ident=token, cls=State)
+    )
+    assert state.router.session.backend_url == (reported if router_data else "")
+
+
+@pytest.mark.asyncio
 async def test_upload_chunk_invalid_offset_returns_400(
     token: str,
     mocker: MockerFixture,
@@ -6205,6 +6282,72 @@ def _connect_environ() -> dict[str, Any]:
             "client": ("127.0.0.1", 1234),
         },
     }
+
+
+_LONGEST_BACKEND_URL = "https://app.example.com/" + "a" * 2023 + "/"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("reported", "recorded"),
+    [
+        ("https://app.example.com/", "https://app.example.com/"),
+        ("http://10.0.0.5:8000/api/", "http://10.0.0.5:8000/api/"),
+        ("http://[::1]:8000/", "http://[::1]:8000/"),
+        (_LONGEST_BACKEND_URL, _LONGEST_BACKEND_URL),
+        (_LONGEST_BACKEND_URL + "a/", ""),
+        ("https://app.example.com", ""),
+        ("https://app.example.com/api", ""),
+        ("https://app.example.com/?next=1", ""),
+        ("https://app.example.com/#top", ""),
+        ("https://app.example.com/?", ""),
+        (None, ""),
+        (8000, ""),
+        ("", ""),
+        ("/api/", ""),
+        ("javascript:alert(1)//", ""),
+        ("ws://app.example.com/", ""),
+        ("https://user:pw@app.example.com/", ""),
+        ("https:///api/", ""),
+        ("http://[::1/", ""),
+        ("http://app.example.com:65536/", ""),
+        ("https://@app.example.com/", ""),
+        ("https://app.example.com/\nforged log line", ""),
+        ("https://app.example.com/a b", ""),
+        ("https://app.ex\u00e4mple.com/", ""),
+    ],
+)
+async def test_on_connect_records_reported_backend_url(
+    token: str,
+    event_namespace_with_processor_mock: EventNamespace,
+    reported: Any,
+    recorded: str,
+):
+    """The backend url the browser reports at connect reaches every event.
+
+    Only an absolute http(s) url without credentials, as `URL.href` gives it,
+    is kept; anything else records no url. An event's own router data cannot
+    replace the url its connection reported.
+
+    Args:
+        token: A token.
+        event_namespace_with_processor_mock: The event namespace fixture.
+        reported: The backend url in the CONNECT auth packet, None for none.
+        recorded: The backend url the events' router data carries.
+    """
+    event_namespace = event_namespace_with_processor_mock
+    auth: dict[str, Any] = {"token": token}
+    if reported is not None:
+        auth[constants.CompileVars.CONNECT_AUTH_BACKEND_URL] = reported
+    await event_namespace.on_connect("sid1", _connect_environ(), auth)
+
+    payload = _client_event_payload()
+    payload["router_data"][constants.RouteVar.BACKEND_URL] = "https://forged.example/"
+    await event_namespace.on_event("sid1", payload)
+
+    enqueue_mock = cast(AsyncMock, event_namespace.app.event_processor.enqueue)
+    _, event = enqueue_mock.call_args[0]
+    assert event.router_data[constants.RouteVar.BACKEND_URL] == recorded
 
 
 def _client_event_payload() -> dict[str, Any]:
