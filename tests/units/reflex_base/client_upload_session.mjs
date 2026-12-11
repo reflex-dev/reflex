@@ -8,6 +8,11 @@ const source = fs.readFileSync(
   path.join(path.dirname(process.argv[2]), "helpers/upload.js"),
   "utf8",
 );
+// Dependency-free, so evaluated for real: the tests read the toast it shows.
+const showErrorSource = fs.readFileSync(
+  path.join(path.dirname(process.argv[2]), "helpers/show_error.js"),
+  "utf8",
+);
 
 /** Run the actual upload helper with a held cookie exchange and fake XHR. */
 async function pendingUpload() {
@@ -31,6 +36,9 @@ async function pendingUpload() {
   });
   const module = new SourceTextModule(source, { context });
   await module.link((specifier) => {
+    if (specifier === "$/utils/helpers/show_error") {
+      return new SourceTextModule(showErrorSource, { context });
+    }
     const exports =
       specifier === "$/env.json"
         ? { default: { UPLOAD: "/upload" } }

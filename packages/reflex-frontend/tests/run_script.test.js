@@ -4,18 +4,14 @@
  * the minifier may mangle this module. These pin what the generated strings
  * can see and what the script returns.
  */
-import {
-  XHR as PollingTransport,
-  WebSocket as WebSocketTransport,
-} from "engine.io-client";
 import { encodePayload } from "engine.io-parser";
-import { io } from "socket.io-client";
-import { Encoder } from "socket.io-parser";
 import { describe, expect, test, vi } from "vitest";
 
 import { getClientState } from "$/utils/client_state";
 import { eventLoop } from "$/utils/context-registry";
 import { applyEvent, getToken } from "$/utils/state";
+
+import { connectedSocket, realSocket } from "./fixtures/sockets";
 
 const callScript = (code, callback, socket = null) =>
   applyEvent(
@@ -153,20 +149,6 @@ describe("_call_script", () => {
 });
 
 describe("awaited script results", () => {
-  // A connected socket whose server limits a frame to maxPayload, with the
-  // namespace and packet encoder of the app's.
-  const connectedSocket = (
-    maxPayload = 1_000_000,
-    transport = "websocket",
-  ) => ({
-    emit: vi.fn(),
-    connected: true,
-    nsp: "/_event",
-    io: {
-      encoder: new Encoder(),
-      engine: { _maxPayload: maxPayload, transport: { name: transport } },
-    },
-  });
   const awaited = (event, socket = connectedSocket()) => ({
     socket,
     applied: applyEvent(
@@ -264,68 +246,6 @@ describe("awaited script results", () => {
     );
     expect(body.length).toBe(90);
   });
-
-  // A real socket.io-client socket on /_event, connected through the given
-  // transport to an in-memory server that announces maxPayload. The size
-  // check reads private socket.io-client fields (engine._maxPayload, encoder,
-  // transport.name), which the fakes above only imitate: these cases fail
-  // when an upgrade moves them. Returns the socket and the frames, or
-  // polling request bodies, the server received.
-  const realSocket = async (transport, maxPayload) => {
-    const received = [];
-    const handshake = `0${JSON.stringify({ sid: "e", upgrades: [], pingInterval: 25000, pingTimeout: 20000, maxPayload })}`;
-    const accept = (frame) =>
-      typeof frame === "string" && frame.startsWith("40/_event,")
-        ? ['40/_event,{"sid":"s"}']
-        : [];
-    class MemoryWebSocket extends WebSocketTransport {
-      createSocket() {
-        const ws = {
-          send: (frame) => {
-            received.push(frame);
-            for (const data of accept(frame)) {
-              queueMicrotask(() => ws.onmessage({ data }));
-            }
-          },
-          close: () => {},
-        };
-        queueMicrotask(() => {
-          ws.onopen();
-          ws.onmessage({ data: handshake });
-        });
-        return ws;
-      }
-    }
-    class MemoryPolling extends PollingTransport {
-      outbox = [handshake];
-      waiting = false;
-      flush() {
-        if (this.waiting && this.outbox.length) {
-          const body = this.outbox.splice(0).join("\x1e");
-          this.waiting = false;
-          queueMicrotask(() => this.onData(body));
-        }
-      }
-      doPoll() {
-        this.waiting = true;
-        this.flush();
-      }
-      doWrite(body, drained) {
-        received.push(body);
-        this.outbox.push(...body.split("\x1e").flatMap(accept));
-        this.flush();
-        queueMicrotask(drained);
-      }
-    }
-    const socket = io("http://backend.test/_event", {
-      transports: [transport === "websocket" ? MemoryWebSocket : MemoryPolling],
-      reconnection: false,
-    });
-    await vi.waitFor(() => expect(socket.connected).toBe(true));
-    vi.spyOn(socket, "emit");
-    received.length = 0;
-    return { socket, received };
-  };
 
   test.each([
     ["websocket", 100, 100, null],

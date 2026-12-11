@@ -11,13 +11,21 @@ const source = await readFile(
   "utf8",
 );
 // Dependency-free, so evaluated for real rather than stubbed.
-const eventResultsSource = await readFile(
-  new URL(
-    "../../../packages/reflex-frontend/src/utils/event_results.js",
-    import.meta.url,
+const readSource = (relative) =>
+  readFile(
+    new URL(
+      `../../../packages/reflex-frontend/src/${relative}`,
+      import.meta.url,
+    ),
+    "utf8",
+  );
+const realModules = {
+  "$/utils/event_results": await readSource("utils/event_results.js"),
+  "$/utils/helpers/message_size": await readSource(
+    "utils/helpers/message_size.js",
   ),
-  "utf8",
-);
+  "$/utils/helpers/show_error": await readSource("utils/helpers/show_error.js"),
+};
 const tokenKey = "reflex:ws://localhost:8000/_event:token";
 
 /** Evaluate the actual frontend module with controlled transport and browser APIs. */
@@ -262,8 +270,8 @@ async function setup({
   await module.link((name) => {
     // state.js imports itself to hand its exports to server-provided scripts.
     if (name === "$/utils/state") return module;
-    if (name === "$/utils/event_results") {
-      return new vm.SourceTextModule(eventResultsSource, { context });
+    if (realModules[name] !== undefined) {
+      return new vm.SourceTextModule(realModules[name], { context });
     }
     assert.ok(imports[name], `unexpected import: ${name}`);
     return new vm.SyntheticModule(
@@ -453,11 +461,12 @@ test("the size check encodes a CONNECT packet once and leaves other packets alon
   assert.equal(encoder.encodes, 1);
   assert.match(app.socket.current.frames[0], /"name":"root.hydrate_and_load"/);
 
-  // An event over the limit is not a hydrate; it is encoded as before.
+  // A script result over the limit is no hydrate, and no event either: it is
+  // encoded as before (sendScriptResult measures it itself).
   const event = {
     type: 2,
     nsp: "/_event",
-    data: ["event", "x".repeat(1_000_001)],
+    data: ["result", "x".repeat(1_000_001)],
   };
   assert.equal(encoder.encode(event).length, 1);
   assert.equal(encoder.encodes, 2);
@@ -1022,6 +1031,46 @@ for (const defaultValue of ["", "light"]) {
     assert.equal(app.localStorage.getItem("shared"), null);
   });
 }
+
+test("a synced value too large to send is not taken for the echo of a send", async () => {
+  const app = await connectSyncedStorage("light");
+  const socket = app.socket.current;
+  // Like Manager._packet: the encoder, which drops an event over the limit,
+  // runs inside emit.
+  const frames = [];
+  socket.emit = (name, payload) => {
+    frames.push(
+      ...socket.io.encoder.encode({
+        type: 2,
+        nsp: socket.nsp,
+        data: [name, payload],
+      }),
+    );
+  };
+  socket.io.engine._maxPayload = 10;
+  app.window.alert = () => {};
+  const { applyEvent, ReflexEvent } = app.module.namespace;
+  await assert.rejects(
+    applyEvent(
+      ReflexEvent("_sync_local_storage", {
+        key: "shared",
+        state_keys: ["child.value"],
+      }),
+      socket,
+      () => {},
+      {},
+    ),
+    // Thrown in the module's own realm.
+    { name: "RangeError" },
+  );
+  assert.deepEqual(frames, []);
+  socket.io.engine._maxPayload = 1_000_000;
+  // The value was never sent, so the backend's equal value is no echo.
+  app.socket.current.handlers.get("event")({
+    delta: { child: { value: "light" } },
+  });
+  assert.equal(app.localStorage.getItem("shared"), "light");
+});
 
 test("a backend value that differs from the sent default is still written", async () => {
   const app = await connectSyncedStorage("light");
