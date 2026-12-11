@@ -77,22 +77,46 @@ def _is_excluded_archive_path(
     return (stat.st_dev, stat.st_ino) in excluded_file_ids
 
 
-def _has_symlink_in_relative_path(path: Path, root: Path) -> bool:
-    """Return whether ``path`` or any intermediate component under ``root`` is a symlink.
+def _symlink_in_relative_path(path: Path, root: Path) -> Path | None:
+    """Find the first symlink among ``path`` and its parents below ``root``.
 
     Args:
         path: Matched path under ``root``.
         root: Archive root directory.
 
     Returns:
-        Whether any path segment below ``root`` is a symlink.
+        The first symlinked path segment below ``root``, or None if there is none.
     """
     current = root
     for part in path.relative_to(root).parts:
         current = current / part
         if current.is_symlink():
-            return True
-    return False
+            return current
+    return None
+
+
+def _glob_archive_paths(
+    root: Path, globs: list[str], excluded_file_ids: set[tuple[int, int]]
+) -> tuple[list[Path], set[Path]]:
+    """Match globs under the archive root, leaving out anything reached through a symlink.
+
+    Args:
+        root: The archive root directory.
+        globs: The globs to match from ``root``.
+        excluded_file_ids: Device and inode pairs that must be excluded.
+
+    Returns:
+        The matched paths to archive, and the symlinks that were skipped.
+    """
+    paths: list[Path] = []
+    symlinks: set[Path] = set()
+    for glob in globs:
+        for path in root.glob(glob):
+            if symlink := _symlink_in_relative_path(path, root):
+                symlinks.add(symlink)
+            elif not _is_excluded_archive_path(path, excluded_file_ids):
+                paths.append(path)
+    return paths, symlinks
 
 
 def _split_symlinks(paths: Iterable[Path]) -> tuple[list[Path], list[Path]]:
@@ -111,7 +135,7 @@ def _split_symlinks(paths: Iterable[Path]) -> tuple[list[Path], list[Path]]:
     return regular_paths, symlinks
 
 
-def _warn_lost_symlinks(symlinks: list[Path], root: Path) -> None:
+def _warn_lost_symlinks(symlinks: set[Path], root: Path) -> None:
     """Warn about skipped symlinks whose files are left out of the archive.
 
     A link to a target inside ``root`` loses nothing: the target is archived
@@ -174,7 +198,7 @@ def _zip(
 
     files_to_zip: list[Path] = []
     # Symlinks are never archived, so nothing outside the app is pulled in.
-    skipped_symlinks: list[Path] = []
+    skipped_symlinks: set[Path] = set()
     # Traverse the root directory in a top-down manner. In this traversal order,
     # we can modify the dirs list in-place to remove directories we don't want to include.
     for directory_path, subdirectories_names, subfiles_names in os.walk(
@@ -196,11 +220,11 @@ def _zip(
                 or not _looks_like_venv_directory(directory_path / subdirectory_name)
             )
         ]
-        skipped_symlinks += [
+        skipped_symlinks.update(
             subdirectory_path
             for subdirectory_name in subdirectories_names
             if (subdirectory_path := directory_path / subdirectory_name).is_symlink()
-        ]
+        )
         # Hidden files and db files are excluded.
         subfile_paths, subfile_symlinks = _split_symlinks(
             directory_path / subfile_name
@@ -208,21 +232,18 @@ def _zip(
             if not subfile_name.startswith(".")
             and (include_db_file or not subfile_name.endswith(".db"))
         )
-        skipped_symlinks += subfile_symlinks
+        skipped_symlinks.update(subfile_symlinks)
         files_to_zip += [
             subfile_path
             for subfile_path in subfile_paths
             if not _is_excluded_archive_path(subfile_path, excluded_file_ids)
         ]
+    glob_files, glob_symlinks = _glob_archive_paths(
+        root_directory, globs_to_include or [], excluded_file_ids
+    )
+    files_to_zip += glob_files
+    skipped_symlinks |= glob_symlinks
     _warn_lost_symlinks(skipped_symlinks, root_directory)
-    if globs_to_include:
-        for glob in globs_to_include:
-            files_to_zip += [
-                file
-                for file in root_directory.glob(glob)
-                if not _has_symlink_in_relative_path(file, root_directory)
-                and not _is_excluded_archive_path(file, excluded_file_ids)
-            ]
     # Create a progress bar for zipping the component.
     progress = console.progress()
     task = progress.add_task(
