@@ -868,20 +868,23 @@ async def test_restore_socket_records_adopts_newer_records(
         await manager.disconnect_token("claimed", "sid-claimed")
         assert await redis.get(key("claimed")) == pickle.dumps(newer["claimed"])
 
-        # A restore that fails is logged once and reads nothing back.
+        # A restore that fails raises, for the subscriber to retry, and reads
+        # nothing back.
         failing_pipeline = Mock()
         failing_pipeline.execute = AsyncMock(
             side_effect=RedisConnectionError("redis down")
         )
         redis.pipeline = Mock(return_value=failing_pipeline)  # pyright: ignore[reportAttributeAccessIssue]
-        await manager._restore_socket_records()
+        with pytest.raises(RedisConnectionError) as exc_info:
+            await manager._restore_socket_records()
+        assert str(exc_info.value) == "redis down"
         assert get_token_owner.await_count == 2
 
     assert [
-        (record.levelname, record.getMessage())
+        record
         for record in caplog.records
         if record.name == "reflex.utils.token_manager"
-    ] == [("ERROR", "Redis error restoring socket records: redis down")]
+    ] == []
     assert manager.token_to_socket["vanished"] == own["vanished"]
 
 
@@ -1356,14 +1359,17 @@ async def test_socket_record_subscriber_retries_refused_config(
 
 
 async def test_socket_record_subscriber_restores_records_on_resubscribe(
+    subscriber_retry_delay: Callable[[float], None],
     caplog: pytest.LogCaptureFixture,
 ):
     """Every confirmed subscription stores this instance's missing records again.
 
     Args:
+        subscriber_retry_delay: Sets the first retry delay of the subscribers.
         caplog: The pytest log capture fixture.
     """
     caplog.set_level(logging.INFO, logger="reflex.utils.tasks")
+    subscriber_retry_delay(0.001)
     redis = mock_redis()
     outage = breakable_pubsub(redis)
     manager = RedisTokenManager(redis)
@@ -1398,39 +1404,41 @@ async def test_socket_record_subscriber_restores_records_on_resubscribe(
         await resubscribe()
         assert await redis.get(lost_key) == record
 
-        # A restore that fails is logged once and leaves the subscriber running.
+        # The connection drops and the restore on the next subscription fails:
+        # that ends the subscription too, and the outage lasts until the
+        # following subscription restores the record.
         pipeline = redis.pipeline
         failing_pipeline = Mock()
         failing_pipeline.execute = AsyncMock(
-            side_effect=RedisConnectionError("redis down")
+            side_effect=RedisConnectionError("restore failed")
         )
-        redis.pipeline = Mock(return_value=failing_pipeline)  # pyright: ignore[reportAttributeAccessIssue]
-        await resubscribe()
-        assert subscriber_logs(caplog) == [
-            (
-                "reflex.utils.token_manager",
-                "ERROR",
-                "Redis error restoring socket records: redis down",
-            ),
-        ]
-        assert await redis.get(lost_key) is None
+        redis.pipeline = Mock(  # pyright: ignore[reportAttributeAccessIssue]
+            side_effect=[failing_pipeline, pipeline(transaction=False)]
+        )
+        forget(redis, lost_key)
+        outage.error, outage.limit = RedisConnectionError("redis down"), 1
+        await redis.delete(marker_key)
+        expected_logs = outage_logs("_subscribe_socket_record_updates", "redis down")
+        await wait_until(
+            lambda: (
+                marker_key.encode() in keys
+                and expected_logs[1] in subscriber_logs(caplog)
+            )
+        )
+        assert await redis.get(lost_key) == record
+        assert subscriber_logs(caplog) == expected_logs
+        # The first subscription, the resubscription, and one after each failure.
+        assert subscriptions(redis, pattern) == 4
         # Both records were sent in one round trip, to expire like any other.
-        redis.pipeline.assert_called_once_with(transaction=False)
+        assert redis.pipeline.call_args_list == [call(transaction=False)] * 2
         assert failing_pipeline.set.call_args_list == [
             call(lost_key, record, ex=manager.token_expiration, nx=True),
             call(marker_key, marker_record, ex=manager.token_expiration, nx=True),
         ]
         failing_pipeline.execute.assert_awaited_once_with()
-
-        # The next confirmed subscription restores the record.
-        redis.pipeline = pipeline  # pyright: ignore[reportAttributeAccessIssue]
-        await resubscribe()
-        assert await redis.get(lost_key) == record
         assert not task.done()
     finally:
         await manager.close()
-
-    assert len(subscriber_logs(caplog)) == 1
 
 
 async def test_close_during_subscriber_retry_delay(

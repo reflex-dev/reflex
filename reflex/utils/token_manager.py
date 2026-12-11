@@ -302,7 +302,9 @@ class RedisTokenManager(LocalTokenManager):
         A record that expires while the subscriber is not listening is not
         announced again, so the records are written back once it listens. A
         newer record stored meanwhile is kept and adopted, as when a deleted
-        record cannot be restored.
+        record cannot be restored. A Redis error in the write-back ends the
+        subscription, so the next one restores the records again. A failed
+        read of a newer record is only logged, by _get_token_owner.
         """
         pipeline = self.redis.pipeline(transaction=False)
         records: dict[str, bytes] = {}
@@ -312,11 +314,7 @@ class RedisTokenManager(LocalTokenManager):
                 records[token] = record_pkl = pickle.dumps(socket_record)
                 pipeline.set(key, record_pkl, ex=self.token_expiration, nx=True)
                 pipeline.get(key)
-        try:
-            results = await pipeline.execute()
-        except Exception as e:
-            logger.error(f"Redis error restoring socket records: {e}")
-            return
+        results = await pipeline.execute()
         for (token, record_pkl), stored_pkl in zip(
             records.items(), results[1::2], strict=True
         ):
@@ -331,7 +329,8 @@ class RedisTokenManager(LocalTokenManager):
         """Subscribe to Redis keyspace notifications for socket record updates.
 
         Args:
-            recovered: Called each time Redis confirms the subscription.
+            recovered: Called each time the records are restored after Redis
+                confirms the subscription.
         """
         await enable_keyspace_notifications(self.redis)
         redis_db = self.redis.get_connection_kwargs().get("db", 0)
@@ -342,8 +341,8 @@ class RedisTokenManager(LocalTokenManager):
             )
             async for message in pubsub.listen():
                 if message["type"] == "psubscribe":
-                    recovered()
                     await self._restore_socket_records()
+                    recovered()
                 elif message["type"] == "pmessage":
                     key = message["channel"].split(b":", 1)[1].decode()
                     token = key.replace(self._token_socket_record_prefix, "")
