@@ -482,8 +482,10 @@ directory and the directories under it (not `node_modules` or hidden ones),
 at the same places relative to each other, so its relative imports resolve;
 it imports UI SDK as any page does. Its exports work wherever a value does:
 as an option of a root, or as a field of a definition, such as
-`api=knob_js.knob_api`. Keep Python for a few lines of glue, and put anything
-longer in the module.
+`api=knob_js.knob_api`. Its default export is `knob_js.default`. Each
+export is imported under a name of its own, so two modules may export the same
+name. Keep Python for a few lines of glue, and put anything longer in the
+module.
 
 A React component of your own, in such a module, is wrapped the same way,
 with the module's `specifier` as the `library` of an `rx.ui.SDKComponent`: see

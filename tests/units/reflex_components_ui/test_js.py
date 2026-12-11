@@ -12,6 +12,10 @@ from reflex_components_ui.plugin import UIPlugin
 
 import reflex as rx
 
+from .bound import bound
+
+CORE = "@ui-sdk/core"
+
 
 def test_expressions():
     """Reading, calling and comparing an expression writes the JavaScript of it."""
@@ -81,10 +85,12 @@ def test_function():
 
     function = js.function(api)
     assert str(function) == (
-        "(context) => { const change = createChange(context); "
+        f"(context) => {{ const change = {bound(CORE, 'createChange')}(context); "
         'return { rate: (value, event) => (change("value", value, { event: event })) }; }'
     )
-    assert js.imports_of(function) == {"@ui-sdk/core": ["createChange"]}
+    assert js.imports_of(function) == {
+        CORE: [f"createChange as {bound(CORE, 'createChange')}"]
+    }
     assert str(js.function(lambda: {"a": 1})) == "() => ({ a: 1 })"
     assert str(js.function(lambda: None)) == "() => {}"
     assert js.imports_of(js.function(lambda: 1)) == {}
@@ -127,6 +133,7 @@ def test_statements():
         )
 
     function = js.function(keydown)
+    announce = bound(CORE, "announce")
     assert str(function) == (
         "(event, el) => { "
         "const modified = ((event.ctrlKey || event.metaKey) || event.altKey); "
@@ -136,9 +143,9 @@ def test_statements():
         'change("value", Number(star.key), { reason: "list-navigation" }); '
         "return undefined; } "
         "const moved = roving.keydown(event, el); "
-        'if (moved) { announce("moved"); } else { announce("stayed"); } }'
+        f'if (moved) {{ {announce}("moved"); }} else {{ {announce}("stayed"); }} }}'
     )
-    assert js.imports_of(function) == {"@ui-sdk/core": ["announce"]}
+    assert js.imports_of(function) == {CORE: [f"announce as {announce}"]}
     assert str(js.function(lambda x: js.do(x.focus()))) == "(x) => { x.focus(); }"
 
 
@@ -219,18 +226,42 @@ def test_statement_errors():
 
 def test_module():
     """An export of a module is imported where it is used, by its name in camel case."""
-    module = js.Module("@ui-sdk/core")
+    module = js.Module(CORE)
     assert js.imports_of(module.create_change(module.definePrimitive)) == {
-        "@ui-sdk/core": ["createChange", "definePrimitive"]
+        CORE: [
+            f"createChange as {bound(CORE, 'createChange')}",
+            f"definePrimitive as {bound(CORE, 'definePrimitive')}",
+        ]
     }
-    assert str(module.entry("number").step_by) == "stepBy"
+    step_by = bound("@ui-sdk/core/number", "stepBy")
+    assert str(module.entry("number").step_by) == step_by
     assert js.imports_of(module.entry("number").step_by) == {
-        "@ui-sdk/core/number": ["stepBy"]
+        "@ui-sdk/core/number": [f"stepBy as {step_by}"]
     }
     with pytest.raises(AttributeError):
         module._private
     with pytest.raises(AttributeError):
         js.undefined._private
+
+
+def test_an_export_is_bound_to_a_name_unique_to_its_module():
+    """A default export, and one name two modules export, import without a clash.
+
+    The name is the same for a module named with the version a page installs.
+    """
+    helpers = js.Module("$/public/js/helpers.js")
+    core, tree = js.Module("@ui-sdk/core"), js.Module("@ui-sdk/core/tree")
+    call = helpers.default(core.create_tree_collection, tree.create_tree_collection)
+    default = bound("$/public/js/helpers.js", "default")
+    root = bound(CORE, "createTreeCollection")
+    entry = bound("@ui-sdk/core/tree", "createTreeCollection")
+    assert str(call) == f"{default}({root}, {entry})"
+    assert js.imports_of(call) == {
+        "$/public/js/helpers.js": [f"default as {default}"],
+        "@ui-sdk/core": [f"createTreeCollection as {root}"],
+        "@ui-sdk/core/tree": [f"createTreeCollection as {entry}"],
+    }
+    assert str(rx.ui.core.create_tree_collection) == root
 
 
 def test_app_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -260,7 +291,9 @@ def test_app_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     specifier = "$/public/external/dj/components/js/knob.js"
     assert js.Module(specifier) == loaded.KNOB
-    assert js.imports_of(loaded.KNOB.gain_text) == {specifier: ["gainText"]}
+    assert js.imports_of(loaded.KNOB.gain_text) == {
+        specifier: [f"gainText as {bound(specifier, 'gainText')}"]
+    }
     linked = app / "assets" / "external" / "dj" / "components"
     assert sorted(
         path.relative_to(linked).as_posix()
@@ -288,12 +321,13 @@ def test_once(monkeypatch: pytest.MonkeyPatch):
         return lambda: js.do(el.remove_event_listener("wheel", listener))
 
     ref = js.once(wheel)
+    controller_of = bound("@ui-sdk/core/slider", "createSliderController")
     assert str(controller) == "rx_once_1"
     assert str(ref) == "rx_once_2"
     data = ref._get_all_var_data()
     assert data is not None
     assert list(data.hooks) == [
-        "const [rx_once_1] = useState(() => (createSliderController()));",
+        f"const [rx_once_1] = useState(() => ({controller_of}()));",
         (
             "const [rx_once_2] = useState(() => ((el) => { "
             'const listener = (event) => { rx_once_1.setValue(3, { reason: "wheel" }); }; '
@@ -310,7 +344,7 @@ def test_once(monkeypatch: pytest.MonkeyPatch):
     }
     # A module of a primitive imports it as installed.
     assert js.imports_of(ref) == {
-        "@ui-sdk/core/slider": ["createSliderController"],
+        "@ui-sdk/core/slider": [f"createSliderController as {controller_of}"],
         "react": ["useState"],
     }
 
