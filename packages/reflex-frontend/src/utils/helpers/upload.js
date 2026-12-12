@@ -153,7 +153,9 @@ export const uploadFiles = async (
             error.rejection = `The server rejected the upload (${xhr.status}): ${xhr.responseText.slice(0, 200)}`;
           } else if (xhr.status === 403) {
             error.rejection =
-              "Your session has expired. Reload the page and try again.";
+              window.location.protocol === "http:" && window.top !== window.self
+                ? "This app cannot keep a session in an embedded frame over plain HTTP. Open it directly or serve it over HTTPS."
+                : "Your session has expired. Reload the page and try again.";
           } else {
             error.rejection = "The server rejected the upload.";
           }

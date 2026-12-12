@@ -10,13 +10,16 @@ const source = fs.readFileSync(
 );
 
 /** Run the actual upload helper with a held cookie exchange and fake XHR. */
-async function pendingUpload() {
+async function pendingUpload({ protocol = "http:", framed = false } = {}) {
   const requests = [];
+  const window = { location: { protocol } };
+  window.self = window;
+  window.top = framed ? {} : window;
   const context = createContext({
     AbortController,
     FormData,
     console,
-    window: {},
+    window,
     XMLHttpRequest: class {
       upload = {};
       open() {}
@@ -118,14 +121,32 @@ test("a ready upload starts once and cleans up its controller", async () => {
 });
 
 const SESSION_REASON = "The session does not authorize this client token.";
+const SESSION_EXPIRED =
+  "Your session has expired. Reload the page and try again.";
 
-for (const [name, devMode, status, reason, description] of [
+for (const [name, devMode, status, reason, description, page] of [
   [
-    "production tells the user that the session expired",
+    "production tells the user that the session expired on a direct visit",
     false,
     403,
     SESSION_REASON,
-    "Your session has expired. Reload the page and try again.",
+    SESSION_EXPIRED,
+  ],
+  [
+    "production tells the user that the session expired in an HTTPS frame",
+    false,
+    403,
+    SESSION_REASON,
+    SESSION_EXPIRED,
+    { protocol: "https:", framed: true },
+  ],
+  [
+    "production suggests opening directly or using HTTPS in an HTTP frame",
+    false,
+    403,
+    SESSION_REASON,
+    "This app cannot keep a session in an embedded frame over plain HTTP. Open it directly or serve it over HTTPS.",
+    { framed: true },
   ],
   [
     "production gives no server detail for another rejection",
@@ -133,6 +154,7 @@ for (const [name, devMode, status, reason, description] of [
     413,
     "Request body too large",
     "The server rejected the upload.",
+    { framed: true },
   ],
   [
     "development shows the status and the server's reason",
@@ -140,11 +162,12 @@ for (const [name, devMode, status, reason, description] of [
     403,
     SESSION_REASON,
     `The server rejected the upload (403): ${SESSION_REASON}`,
+    { framed: true },
   ],
 ]) {
   test(`a rejected upload shows an error: ${name}`, async (t) => {
     t.mock.method(console, "log", () => {});
-    const upload = await pendingUpload();
+    const upload = await pendingUpload(page);
     const shown = [];
     upload.refs.__toast = { error: (...args) => shown.push(args) };
     const pending = upload.start(devMode);
