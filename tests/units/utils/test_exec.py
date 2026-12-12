@@ -235,10 +235,21 @@ def test_run_uvicorn_backend_sets_reload_env_var_and_clears_marker(
     assert seen["value"] == "True"
 
 
+@pytest.mark.parametrize("python_config", [False, True])
 def test_run_granian_backend_sets_reload_env_var_and_clears_marker(
-    tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    python_config: bool,
 ):
     """``run_granian_backend`` initializes reload worker process context."""
+    from watchfiles import Change, DefaultFilter
+
+    monkeypatch.chdir(tmp_path)
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text('[tool.reflex]\napp_name = "demo"\n')
+    if python_config:
+        (tmp_path / "rxconfig.py").touch()
     marker = tmp_path / exec_utils.DEV_BACKEND_RELOAD_MARKER
     marker.touch()
     monkeypatch.delenv(DEV_BACKEND_RELOAD_ENV_NAME, raising=False)
@@ -258,6 +269,23 @@ def test_run_granian_backend_sets_reload_env_var_and_clears_marker(
         def __init__(self, *_args, **_kwargs):
             seen["value"] = os.environ.get(DEV_BACKEND_RELOAD_ENV_NAME)
             assert not marker.exists()
+            filter_class = _kwargs.get("reload_filter") or DefaultFilter
+
+            with monkeypatch.context() as ctx:
+                ctx.setattr(
+                    filter_class,
+                    "ignore_entity_patterns",
+                    (
+                        *filter_class.ignore_entity_patterns,
+                        *_kwargs["reload_ignore_patterns"],
+                    ),
+                )
+                watch_filter = filter_class()
+            assert watch_filter(Change.modified, str(pyproject)) is not python_config
+            assert not watch_filter(Change.modified, str(tmp_path / "other.toml"))
+            assert not watch_filter(
+                Change.modified, str(tmp_path / "nested" / "pyproject.toml")
+            )
 
         def on_reload(self, _callback):
             pass
@@ -1559,6 +1587,24 @@ def test_backend_worker_freezes_the_built_app_in_prod(
     )
 
     assert result.stdout.splitlines()[-1] == expected
+
+
+def test_get_reload_paths_pyproject_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A TOML-configured project has the same package root rules as a Python config."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "pyproject.toml").write_text('[tool.reflex]\napp_name="shop"')
+    (tmp_path / "__init__.py").write_text("value = 1")
+    monkeypatch.setattr(
+        exec_utils, "get_module_path", lambda module: tmp_path / "shop.py"
+    )
+    with pytest.raises(RuntimeError) as exc:
+        exec_utils.get_reload_paths()
+    assert (
+        str(exc.value)
+        == "There should not be an `__init__.py` file in your app root directory"
+    )
 
 
 def test_get_reload_paths_ignores_missing_exclude_path(

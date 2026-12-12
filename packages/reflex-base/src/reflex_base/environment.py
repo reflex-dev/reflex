@@ -798,6 +798,9 @@ class EnvironmentVariables:
     # their `--env` option, so do not set it yourself.
     REFLEX_ENV_MODE: EnvVar[constants.Env] = env_var(constants.Env.DEV)
 
+    # Named [tool.reflex.profiles] table to apply on top of [tool.reflex].
+    REFLEX_PROFILE: EnvVar[str | None] = env_var(None)
+
     # App secret keys, newest first, separated by commas. `reflex run` generates
     # one when unset; set it for any other launch, so all workers share keys.
     REFLEX_SECRET_KEY: EnvVar[str | None] = env_var(None)

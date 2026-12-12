@@ -8,6 +8,7 @@ import sys
 import textwrap
 import threading
 import time
+import tomllib
 from pathlib import Path
 from types import ModuleType
 from typing import Any, cast
@@ -1171,6 +1172,164 @@ def test_get_config_ignores_another_project_on_sys_path(
     assert config.app_name == ""
     assert config.frontend_path == ""
     assert "rxconfig" not in sys.modules
+
+
+def test_pyproject_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Profiles replace base settings before ordinary environment overrides apply."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.reflex]\napp_name = "shop"\nbackend_port = 8123\n'
+        'frontend_packages = ["shared"]\n'
+        "[tool.reflex.profiles.preview]\nbackend_port = 8456\n"
+        'frontend_packages = ["preview-only"]\nstate_manager_mode = "memory"\n'
+    )
+    monkeypatch.delenv("REFLEX_PROFILE", raising=False)
+    monkeypatch.delenv("REFLEX_BACKEND_PORT", raising=False)
+    with RegistrationContext():
+        base = reflex_base.config.get_config()
+        assert (base.module, base.api_url, base.frontend_packages) == (
+            "shop.shop",
+            "http://localhost:8123",
+            ["shared"],
+        )
+        monkeypatch.setenv("REFLEX_PROFILE", "preview")
+        profile = reflex_base.config.reload_config()
+        assert (profile.module, profile.api_url, profile.frontend_packages) == (
+            "shop.shop",
+            "http://localhost:8456",
+            ["preview-only"],
+        )
+        assert profile.state_manager_mode is rx.constants.StateManagerMode.MEMORY
+        monkeypatch.setenv("REFLEX_BACKEND_PORT", "8765")
+        assert reflex_base.config.reload_config().api_url == "http://localhost:8765"
+
+
+def test_pyproject_profile_from_base_env_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The base dotenv file selects the profile on the first config load."""
+    monkeypatch.setenv("REFLEX_PROFILE", "")
+    monkeypatch.delenv("REFLEX_PROFILE")
+    (tmp_path / ".env").write_text("REFLEX_PROFILE=preview\n")
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.reflex]\napp_name = "demo"\nenv_file = ".env"\nbackend_port = 8123\n'
+        "[tool.reflex.profiles.preview]\nbackend_port = 8456\n"
+    )
+
+    assert reflex_base.config._get_config(tmp_path).backend_port == 8456
+
+
+def test_pyproject_environment_replaces_missing_plugin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """An environment replacement wins even when the TOML plugin is unavailable."""
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.reflex]\napp_name = "demo"\nplugins = ["missing_plugin.Plugin"]\n'
+    )
+    monkeypatch.setenv("REFLEX_PLUGINS", "reflex_base.plugins.sitemap.SitemapPlugin")
+
+    config = reflex_base.config._get_config(tmp_path)
+
+    assert [type(plugin) for plugin in config.plugins] == [SitemapPlugin]
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("[tool]\nreflex = 1", "[tool.reflex] must be a table in pyproject.toml."),
+        (
+            "[tool.reflex]",
+            "[tool.reflex] requires a nonempty app_name in pyproject.toml.",
+        ),
+        (
+            '[tool.reflex]\napp_name="demo"\nprofiles=1',
+            "[tool.reflex.profiles] must be a table in pyproject.toml.",
+        ),
+        (
+            '[tool.reflex]\napp_name="demo"\nunknown=1',
+            "Unknown Reflex setting 'unknown' in pyproject.toml.",
+        ),
+        (
+            '[tool.reflex]\napp_name="demo"\nplugins="x"',
+            "[tool.reflex].plugins must be an array of plugin import paths.",
+        ),
+        (
+            '[tool.reflex]\napp_name="demo"\nloglevel=1',
+            "[tool.reflex].loglevel must be a string.",
+        ),
+        (
+            '[tool.reflex]\napp_name="demo"\ncors_allowed_origins="https://example.com"',
+            "[tool.reflex].cors_allowed_origins must be an array of strings.",
+        ),
+        (
+            '[tool.reflex]\napp_name="demo"\ncors_allowed_origins=["https://example.com", 1]',
+            "[tool.reflex].cors_allowed_origins must be an array of strings.",
+        ),
+        (
+            '[tool.reflex]\napp_name="demo"\ntelemetry_enabled="false"',
+            "Invalid value type for [tool.reflex].telemetry_enabled: str.",
+        ),
+    ],
+)
+def test_invalid_pyproject_settings(tmp_path: Path, source: str, message: str):
+    """Report invalid settings at the configuration boundary."""
+    (tmp_path / "pyproject.toml").write_text(source)
+    with pytest.raises(ConfigError) as exc:
+        reflex_base.config._get_config(tmp_path)
+    assert str(exc.value) == message
+
+
+def test_pyproject_profile_selection_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A misspelled or malformed profile cannot silently start the base app."""
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.reflex]\napp_name = "demo"\n[tool.reflex.profiles]\npreview = 1'
+    )
+    for name, message in (
+        ("missing", "No Reflex profile 'missing' in pyproject.toml."),
+        ("preview", "Reflex profile 'preview' must be a table in pyproject.toml."),
+    ):
+        monkeypatch.setenv("REFLEX_PROFILE", name)
+        with pytest.raises(ConfigError) as exc:
+            reflex_base.config._get_config(tmp_path)
+        assert str(exc.value) == message
+
+
+def test_pyproject_plugin_paths(tmp_path: Path):
+    """TOML can reference no-argument plugins by their qualified class name."""
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.reflex]\napp_name = "demo"\n'
+        'plugins = ["reflex_base.plugins.sitemap.SitemapPlugin"]\n'
+    )
+    config = reflex_base.config._get_config(tmp_path)
+    assert [type(plugin) for plugin in config.plugins] == [SitemapPlugin]
+
+
+def test_pyproject_config_discovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_config_modules: None
+):
+    """Unrelated tool tables do not mark an app and existing Python configs take precedence."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "pyproject.toml").write_text('[tool.other]\napp_name="other"')
+    assert not reflex_base.config.has_app_config()
+    assert reflex_base.config._get_config().app_name == ""
+    (tmp_path / "pyproject.toml").write_text('[tool.reflex]\napp_name="toml"')
+    assert reflex_base.config.has_app_config()
+    directory_stat = tmp_path.stat()
+    (tmp_path / "rxconfig.py").write_text(_config_source("python"))
+    os.utime(tmp_path, ns=(directory_stat.st_atime_ns, directory_stat.st_mtime_ns))
+    assert reflex_base.config._get_config().app_name == "python"
+
+
+def test_pyproject_parse_error(tmp_path: Path):
+    """A malformed project file identifies its path and preserves the parser's error."""
+    path = tmp_path / "pyproject.toml"
+    path.write_text("[")
+    with pytest.raises(ConfigError) as exc:
+        reflex_base.config._get_config(tmp_path)
+    assert isinstance(exc.value.__cause__, tomllib.TOMLDecodeError)
+    assert str(exc.value) == f"Invalid {path}: {exc.value.__cause__}"
 
 
 def _write_project(project: Path, rxconfig_source: str) -> Path:

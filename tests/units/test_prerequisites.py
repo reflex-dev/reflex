@@ -1,6 +1,7 @@
 import asyncio
 import importlib.metadata
 import json
+import runpy
 import shutil
 import subprocess
 import sys
@@ -28,7 +29,7 @@ from reflex.app import App
 from reflex.compiler import compiler
 from reflex.reflex import cli
 from reflex.testing import chdir
-from reflex.utils import frontend_skeleton, js_runtimes, prerequisites
+from reflex.utils import frontend_skeleton, js_runtimes, prerequisites, templates
 from reflex.utils.frontend_skeleton import (
     _compile_vite_config,
     _update_react_router_config,
@@ -36,6 +37,40 @@ from reflex.utils.frontend_skeleton import (
 from reflex.utils.rename import process_directory, rename_imports_and_app_name
 
 runner = CliRunner()
+
+
+def test_pyproject_reinit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """Recognize a TOML project and preserve its config when refreshing the frontend."""
+    monkeypatch.chdir(tmp_path)
+    project = tmp_path / "pyproject.toml"
+    source = '[tool.reflex]\napp_name = "store"\n'
+    project.write_text(source)
+    send = mocker.patch("reflex.utils.telemetry.send")
+    mocker.patch("reflex.utils.telemetry.get_init_environment", return_value={})
+
+    prerequisites.assert_in_reflex_dir()
+    assert templates.initialize_app("store", template="blank") is None
+    send.assert_called_once_with("reinit", properties={})
+    assert project.read_text() == source
+    assert not (tmp_path / "rxconfig.py").exists()
+
+
+def test_blank_app_uses_active_config(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    clean_registration_context: RegistrationContext,
+):
+    """The starter page displays its configured source path in a TOML-only project."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "pyproject.toml").write_text('[tool.reflex]\napp_name = "store"')
+    templates.initialize_app_directory("store")
+    page = runpy.run_path(str(tmp_path / "store" / "store.py"))
+    code = mocker.spy(page["rx"], "code")
+    page["index"]()
+    code.assert_called_once_with("store/store.py")
 
 
 @pytest.fixture

@@ -814,11 +814,14 @@ def init_in_reflex_dir(tmp_path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return initialized
 
 
+@pytest.mark.parametrize("config_file", ["rxconfig.py", "pyproject.toml"])
 def test_init_existing_app_in_reflex_dir(
-    init_in_reflex_dir: list[str], monkeypatch: pytest.MonkeyPatch
+    init_in_reflex_dir: list[str], monkeypatch: pytest.MonkeyPatch, config_file: str
 ):
     """Reinitializing an existing app validates its app_name, not its directory."""
-    constants.Config.FILE.write_text("")
+    pathlib.Path(config_file).write_text(
+        '[tool.reflex]\napp_name = "fooapp"' if config_file == "pyproject.toml" else ""
+    )
     pathlib.Path("fooapp").mkdir()
     monkeypatch.setattr(
         reflex, "get_config", lambda: SimpleNamespace(app_name="fooapp")
