@@ -1258,6 +1258,14 @@ def test_pyproject_environment_replaces_missing_plugin(
             "[tool.reflex].loglevel must be a string.",
         ),
         (
+            '[tool.reflex]\napp_name="demo"\ncors_allowed_origins="https://example.com"',
+            "[tool.reflex].cors_allowed_origins must be an array of strings.",
+        ),
+        (
+            '[tool.reflex]\napp_name="demo"\ncors_allowed_origins=["https://example.com", 1]',
+            "[tool.reflex].cors_allowed_origins must be an array of strings.",
+        ),
+        (
             '[tool.reflex]\napp_name="demo"\ntelemetry_enabled="false"',
             "Invalid value type for [tool.reflex].telemetry_enabled: str.",
         ),

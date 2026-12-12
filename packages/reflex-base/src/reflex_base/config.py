@@ -1286,6 +1286,12 @@ def _config_from_pyproject(project_root: Path, load: _ConfigLoad) -> Config:
                 msg = f"[tool.reflex].{name} must be a string."
                 raise ConfigError(msg)
             settings[name] = interpret_env_var_value(value, fields[name].type, name)
+        elif name == "cors_allowed_origins":
+            if not isinstance(value, list) or not all(
+                isinstance(origin, str) for origin in value
+            ):
+                msg = "[tool.reflex].cors_allowed_origins must be an array of strings."
+                raise ConfigError(msg)
         elif not _isinstance(value, fields[name].type, nested=1):
             msg = (
                 f"Invalid value type for [tool.reflex].{name}: {type(value).__name__}."
