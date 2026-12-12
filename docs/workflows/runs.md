@@ -79,6 +79,18 @@ every_run = await Expense.by().all()
 
 `get` returns the first matching row or `None`, and `all` returns every matching row. The rows are ordinary model instances, so you can also query the table with your own sessions, joins, and filters. [Inspecting runs](/docs/workflows/inspecting-runs/) shows how to tell from a row where its run is.
 
+Index the columns you look runs up by. Without an index, each call reads the whole table, which gets slower as finished runs accumulate:
+
+```python
+class Invoice(Base, Workflow):
+    __tablename__ = "invoice"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    payment_id: Mapped[str] = mapped_column(String(64), index=True)
+```
+
+The first time a lookup compares only unindexed columns for equality, the process logs a warning that names them. The check reads the indexes the model declares, so an index created only in the database isn't seen.
+
 ## Run a step now
 
 `run` makes every matching run go to a step straight away, replacing whatever it was going to do next:
