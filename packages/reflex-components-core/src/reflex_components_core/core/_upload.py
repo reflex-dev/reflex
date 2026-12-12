@@ -790,9 +790,13 @@ async def _upload_buffered_file(
 
 def _background_upload_accepted_response() -> StreamingResponse:
     """Return a minimal ndjson response for background upload dispatch."""
+    from reflex.state import StateUpdate, _sendable_state_update, _state_update_encoders
+
+    # An empty update, encoded because the browser decodes every line it receives.
+    accepted = _sendable_state_update(StateUpdate(), _state_update_encoders())
 
     def _accepted_updates():
-        yield "{}\n"
+        yield json_dumps(accepted) + "\n"
 
     return StreamingResponse(
         _accepted_updates(),

@@ -2332,6 +2332,43 @@ async def test_upload_empty_chunk_request_dispatches_alias_handler(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("encoded", [False, True], ids=["plain", "encoded"])
+async def test_background_upload_acknowledges_with_an_encoded_empty_update(
+    token: str,
+    mocker: MockerFixture,
+    attached_mock_base_state_event_processor: BaseStateEventProcessor,
+    mock_root_event_context: EventContext,
+    encoded: bool,
+):
+    """A background upload is acknowledged with an empty update the plugins encode."""
+    config = rx.Config(
+        app_name="testing",
+        plugins=[_TaggingCodec()] if encoded else [],
+        _skip_plugins_checks=True,
+    )
+    mocker.patch("reflex.state.get_config", return_value=config)
+    app = Mock(event_processor=attached_mock_base_state_event_processor)
+    boundary = "chunk-upload-acknowledgement-boundary"
+    response = await upload(app)(
+        _make_chunk_upload_request(
+            token,
+            f"{ChunkUploadState.get_full_name()}.chunk_handle_upload_alias",
+            _build_chunk_upload_multipart_body(boundary, []),
+            content_type=f"multipart/form-data; boundary={boundary}",
+        )
+    )
+
+    assert isinstance(response, StreamingResponse)
+    assert response.status_code == 202
+    updates = [json.loads(str(chunk)) async for chunk in response.body_iterator]
+    assert updates == ([{"tagged": True}] if encoded else [{}])
+
+    await attached_mock_base_state_event_processor.join()
+    if environment.REFLEX_OPLOCK_ENABLED.get():
+        await mock_root_event_context.state_manager.close()
+
+
+@pytest.mark.asyncio
 async def test_upload_chunk_invalid_offset_returns_400(
     token: str,
     mocker: MockerFixture,
