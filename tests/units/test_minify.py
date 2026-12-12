@@ -1444,15 +1444,21 @@ def test_find_missing_entries_without_a_minify_resolver():
         assert _find_missing_entries() == []
 
 
-def test_warn_if_config_stale_points_at_sync(caplog):
+def test_warn_if_config_stale_points_at_sync(caplog, clean_registration_context):
     """The warning names the command that fixes it.
 
     Args:
         caplog: The pytest log capture fixture.
+        clean_registration_context: A registry without the states other tests
+            leave behind.
     """
+
+    class CoveredState(BaseState):
+        pass
+
     config = generate_minify_config()
 
-    class StaleWarningState(State):
+    class StaleWarningState(CoveredState):
         pass
 
     path = get_state_full_path(StaleWarningState)
@@ -1473,12 +1479,26 @@ def test_warn_if_config_stale_points_at_sync(caplog):
     ]
 
 
-def test_warn_if_config_stale_is_silent_when_current(caplog):
+def test_warn_if_config_stale_is_silent_when_current(
+    caplog, clean_registration_context
+):
     """A config that covers every registered name produces no warning.
 
     Args:
         caplog: The pytest log capture fixture.
+        clean_registration_context: A registry without the states other tests
+            leave behind, two of which may share a path and so an id.
     """
+
+    class CurrentState(BaseState):
+        count: int = 0
+
+        def bump(self):
+            self.count += 1
+
+    class CurrentSubstate(CurrentState):
+        pass
+
     resolver = minify_resolver(generate_minify_config(), states=True, events=True)
     with temporary_resolver(resolver), caplog.at_level("WARNING"):
         warn_if_config_stale()
