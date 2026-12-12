@@ -12,7 +12,9 @@ src = ["*"]
 # A copy of the blank template of `reflex init`, kept as it is.
 "pages/blank/blank.py" = ["D103"]
 
-# Every package under packages/ whose import name is not `reflex`.
+# Every package under packages/ whose import name is not `reflex`, except the
+# add-ons an app installs and imports by name (ADDON_PACKAGES in
+# tests/units/test_examples.py).
 [lint.flake8-tidy-imports.banned-api]
 hatch_reflex_pyi.msg = "Examples import Reflex only as `import reflex as rx`."
 integrations_docs.msg = "Examples import Reflex only as `import reflex as rx`."

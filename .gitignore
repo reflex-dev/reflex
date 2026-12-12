@@ -14,6 +14,7 @@ examples/*
 !examples/README.md
 !examples/ruff.toml
 !examples/playground/
+!examples/feedback/
 !examples/pages/
 .web
 .states
