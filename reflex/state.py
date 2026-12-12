@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import builtins
-import contextlib
 import dataclasses
 import functools
 import hashlib
@@ -31,7 +30,6 @@ from typing import (
 
 from reflex_base import constants
 from reflex_base.config import get_state_auto_setters, get_state_explicit_event_handlers
-from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.environment import auto_reload_cooldown
 from reflex_base.event import (
     _UNDECORATED_STATE_METHOD_MARKER,
@@ -97,6 +95,11 @@ from reflex.istate.data import (
     URLData,
 )
 from reflex.istate.storage import ClientStorageBase
+from reflex.minify import (
+    MINIFY_JSON,
+    ensure_minify_resolver_for_active_context,
+    get_state_full_path,
+)
 from reflex.utils import console, format, telemetry, types
 from reflex.utils.exec import is_testing_env
 
@@ -111,6 +114,31 @@ logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from reflex_base.components.component import Component
+
+# As early as possible, so that Vars modules build from state Vars at import
+# already use the configured names (e.g. granian prod workers import the app
+# module directly, bypassing get_app); a later install only rebuilds the Vars
+# each state holds.
+ensure_minify_resolver_for_active_context()
+
+
+if TYPE_CHECKING:
+
+    def _typing_event(fn: Callable[..., Any]) -> EventHandler:
+        """Type a state method as the ``EventHandler`` it becomes. No-op at runtime.
+
+        Args:
+            fn: The method to mark.
+
+        Returns:
+            ``fn`` typed as an ``EventHandler``.
+        """
+        ...
+
+else:
+
+    def _typing_event(fn: Callable[..., Any]) -> Callable[..., Any]:
+        return fn
 
 
 var = computed_var
@@ -240,12 +268,8 @@ def get_var_for_field(cls: type[BaseState], name: str, f: Field) -> Var:
     Returns:
         The Var instance.
     """
-    field_name = (
-        format.format_state_name(cls.get_full_name()) + "." + name + FIELD_MARKER
-    )
-
     return dispatch(
-        field_name=field_name,
+        field_name=format.format_state_var(cls, name),
         var_data=VarData.from_state(cls, name),
         result_var_type=f.outer_type_,
     )
@@ -344,10 +368,10 @@ def _get_router_var(cls: type[BaseState]) -> RouterDataVar:
             # and hands back the composed RouterData, as it does on a state
             # with a single `router` base var.
             _var_data=VarData(
-                state=root_cls.get_full_name(), field_name=constants.ROUTER
+                state=root_cls._get_default_full_name(), field_name=constants.ROUTER
             ),
         )
-        setattr(root_cls, "_reflex_router_var", router_var)  # noqa: B010
+        root_cls._reflex_router_var = router_var
     return router_var
 
 
@@ -497,7 +521,12 @@ class BaseState(StateNode, state_root=True):
     event_handlers: ClassVar[builtins.dict[str, EventHandler]] = {}
 
     # Set of states which might need to be recomputed if vars in this state change.
-    _potentially_dirty_states: ClassVar[set[str]] = set()
+    _potentially_dirty_states: ClassVar[set[type[BaseState]]] = set()
+
+    # Set once __init_subclass__ has registered this exact class. Checked via
+    # ``cls.__dict__`` so a subclass never inherits its parent's flag, and kept
+    # name-independent so swapping the NameResolver can't invalidate it.
+    _is_registered: ClassVar[bool] = False
 
     if TYPE_CHECKING:
         # The parent state.
@@ -550,6 +579,9 @@ class BaseState(StateNode, state_root=True):
 
     # A special event handler for setting base vars.
     setvar: ClassVar[EventHandler]
+
+    # The `router` switchboard, built on first access and cached on the root.
+    _reflex_router_var: ClassVar[RouterDataVar | None] = None
 
     # Held the backend vars in pickles of previous releases: reserved, so that
     # loading one of those cannot clash with a field.
@@ -656,38 +688,29 @@ class BaseState(StateNode, state_root=True):
         if parent_state is not None and cls.get_name() in {
             c.get_name() for c in parent_state.get_substates()
         }:
-            # This should not happen, since we have added module prefix to state names in #3214
-            msg = (
-                f"The substate class '{cls.get_name()}' has been defined multiple times. "
-                "Shadowing substate classes is not allowed."
-            )
+            if (
+                RegistrationContext.get().name_resolver.resolve_state_name(cls)
+                is not None
+            ):
+                msg = (
+                    f"'{get_state_full_path(cls)}' resolves to the name "
+                    f"'{cls.get_name()}', which a sibling under "
+                    f"'{get_state_full_path(parent_state)}' already uses. Fix the "
+                    f"duplicate id in {MINIFY_JSON}; 'reflex minify validate' "
+                    "reports it."
+                )
+            else:
+                # Module prefixes make this unreachable for distinct classes.
+                msg = (
+                    f"The substate class '{cls.get_name()}' has been defined multiple times. "
+                    "Shadowing substate classes is not allowed."
+                )
             raise StateValueError(msg)
 
         explicit = cls.is_user_defined() and get_state_explicit_event_handlers()
         cls._bind_fields()
         mixin_handlers = cls._bind_mixin_members(explicit)
-
-        # Set the base and computed vars.
-        cls.base_vars = {
-            name: get_var_for_field(cls, name, f)
-            for name, f in cls.__fields__.items()
-            if f._owner is cls and not f._backend
-        }
-        cls.computed_vars = {
-            name: v._replace(merge_var_data=VarData.from_state(cls))
-            for name, v in cls.__dict__.items()
-            if is_computed_var(v)
-        }
-        cls.vars = {
-            **(parent_state.vars if parent_state is not None else {}),
-            **cls.base_vars,
-            **cls.computed_vars,
-            # `router` is a switchboard over the per-field router vars rather
-            # than a field of its own, but it is usable as a Var everywhere one
-            # is accepted, so it is listed here (and thus inherited by
-            # substates). It has no backing field, so it never reaches a delta.
-            constants.ROUTER: _get_router_var(cls),
-        }
+        cls._init_vars()
         cls.event_handlers = {}
 
         # Setup the base vars at the class level.
@@ -724,7 +747,51 @@ class BaseState(StateNode, state_root=True):
         cls._var_dependencies = {}
         cls._init_var_dependency_dicts()
 
-        all_base_state_classes[cls.get_full_name()] = None
+        all_base_state_classes[cls._get_default_full_name()] = None
+        cls._is_registered = True
+
+    @classmethod
+    def _init_vars(cls) -> None:
+        """Build the Vars standing for the fields and computed vars of this class.
+
+        They name the state the way the active name resolver does, so
+        installing another resolver builds them again, parents first.
+        """
+        parent_state = cls.get_parent_state()
+        cls.base_vars = {
+            name: get_var_for_field(cls, name, f)
+            for name, f in cls.__fields__.items()
+            if f._owner is cls and not f._backend
+        }
+        cls.computed_vars = {
+            name: v._replace(_var_data=VarData.from_state(cls, name))
+            for name, v in cls.__dict__.items()
+            if is_computed_var(v)
+        }
+        cls.vars = {
+            **(parent_state.vars if parent_state is not None else {}),
+            **cls.base_vars,
+            **cls.computed_vars,
+            # `router` is a switchboard over the per-field router vars rather
+            # than a field of its own, but it is usable as a Var everywhere one
+            # is accepted, so it is listed here (and thus inherited by
+            # substates). It has no backing field, so it never reaches a delta.
+            constants.ROUTER: _get_router_var(cls),
+        }
+        for name, prop in cls.base_vars.items():
+            cls._bind_var(name, prop)
+
+    @classmethod
+    def _rebuild_vars(cls) -> None:
+        """Rename this state's Vars after a name resolver was installed.
+
+        Called for every registered state, parents first. Dependency tracking
+        keys on classes and default names, so only the Vars need rebuilding.
+        """
+        if "_reflex_router_var" in cls.__dict__:
+            cls._reflex_router_var = None
+        cls._init_vars()
+        cls._init_frontend_var_names()
 
     @classmethod
     def _bind_fields(cls) -> None:
@@ -815,17 +882,21 @@ class BaseState(StateNode, state_root=True):
         cls,
         name: str,
         fn: Callable,
-    ):
+    ) -> EventHandler:
         """Add an event handler dynamically to the state.
 
         Args:
             name: The name of the event handler.
             fn: The function to call when the event is triggered.
+
+        Returns:
+            The created EventHandler instance.
         """
         _validate_state_name(cls._reflex_state_root, name)
         handler = cls._create_event_handler(fn)
         cls.event_handlers[name] = handler
         setattr(cls, name, handler)
+        return handler
 
     @staticmethod
     def _copy_fn(fn: Callable) -> Callable:
@@ -1018,9 +1089,7 @@ class BaseState(StateNode, state_root=True):
         Additional updates tracking dicts for vars and substates that always
         need to be recomputed.
         """
-        cls._frontend_var_names = frozenset(cls.base_vars).union(
-            name for name, cvar in cls.computed_vars.items() if not cvar._backend
-        )
+        cls._init_frontend_var_names()
         cls._interval_computed_var_names = frozenset(
             name
             for name, cvar in cls.computed_vars.items()
@@ -1048,23 +1117,11 @@ class BaseState(StateNode, state_root=True):
                     dvar_set = (dvar_set - {constants.ROUTER}) | set(
                         constants.ROUTER_VARS
                     )
-                state_cls = cls.get_root_state().get_class_substate(state_name)
+                state_cls = RegistrationContext.get()._get_state_by_default_name(
+                    state_name
+                )
                 for dvar in dvar_set:
-                    # The var is tracked on the state its descriptor is bound to.
-                    desc = _inherited_value(state_cls.__mro__, dvar)
-                    owner = (
-                        desc._owner
-                        if isinstance(desc, Field) or is_computed_var(desc)
-                        else None
-                    )
-                    defining_state_cls = owner or state_cls
-                    defining_state_cls._var_dependencies.setdefault(dvar, set()).add((
-                        cls.get_full_name(),
-                        cvar_name,
-                    ))
-                    defining_state_cls._potentially_dirty_states.add(
-                        cls.get_full_name()
-                    )
+                    cls._register_var_dependency(state_cls, dvar, cvar_name)
 
         # ComputedVar with cache=False always need to be recomputed
         cls._always_dirty_computed_vars = {
@@ -1076,20 +1133,50 @@ class BaseState(StateNode, state_root=True):
         # Any substate containing a ComputedVar with cache=False always needs to be recomputed
         if cls._always_dirty_computed_vars:
             # Tell parent classes that this substate has always dirty computed vars
-            state_name = cls.get_name()
-            parent_state = cls.get_parent_state()
+            state_cls, parent_state = cls, cls.get_parent_state()
             while parent_state is not None:
-                parent_state._always_dirty_substates.add(state_name)
-                state_name, parent_state = (
-                    parent_state.get_name(),
-                    parent_state.get_parent_state(),
-                )
+                parent_state._always_dirty_substates.add(state_cls)
+                state_cls, parent_state = parent_state, parent_state.get_parent_state()
 
         # Reset cached schema values; the frontend schema spans the tree, so a
         # change to any state invalidates every cached root.
         cls._to_schema.cache_clear()
         _frontend_schema.cache_clear()
         _shared_storage_groups.cache_clear()
+
+    @classmethod
+    def _init_frontend_var_names(cls) -> None:
+        """Collect the vars of this class sent to the client, and their wire keys."""
+        cls._frontend_var_names = frozenset(cls.base_vars).union(
+            name for name, cvar in cls.computed_vars.items() if not cvar._backend
+        )
+        cls._var_keys = {
+            name: format.format_var_key(cls, name) for name in cls._frontend_var_names
+        }
+        cls._var_names_by_key = {key: name for name, key in cls._var_keys.items()}
+
+    @classmethod
+    def _register_var_dependency(
+        cls, state_cls: type[BaseState], var_name: str, cvar_name: str
+    ) -> None:
+        """Mark a computed var of this class dirty whenever a var of a state changes.
+
+        Args:
+            state_cls: The state the var is read from.
+            var_name: The name of the var the computed var depends on.
+            cvar_name: The name of the computed var on this class.
+        """
+        # The var is tracked on the state its descriptor is bound to.
+        desc = _inherited_value(state_cls.__mro__, var_name)
+        owner = (
+            desc._owner if isinstance(desc, Field) or is_computed_var(desc) else None
+        )
+        defining_state_cls = owner or state_cls
+        defining_state_cls._var_dependencies.setdefault(var_name, set()).add((
+            cls,
+            cvar_name,
+        ))
+        defining_state_cls._potentially_dirty_states.add(cls)
 
     @classmethod
     def _iter_functions(cls) -> Iterator[tuple[str, FunctionType]]:
@@ -1114,6 +1201,26 @@ class BaseState(StateNode, state_root=True):
                     value = value.__func__
                 if isinstance(value, FunctionType):
                     yield name, value
+
+    @classmethod
+    def _get_source_module(cls) -> str:
+        """Get the module whose code defines the state, wherever its class was put.
+
+        States defined inside a function and the ones ``ComponentState.create()``
+        builds live in ``reflex.istate.dynamic``, for pickling.
+
+        Returns:
+            The name of the defining module.
+        """
+        # Its own attribute: a subclass would inherit a locally defined parent's.
+        if (original_module := cls.__dict__.get("__original_module__")) is not None:
+            return original_module
+        if cls.__module__ == reflex.istate.dynamic.__name__ and issubclass(
+            cls, ComponentState
+        ):
+            # Built from the component class, its first base.
+            return cls.__bases__[0].__module__
+        return cls.__module__
 
     @classmethod
     @functools.lru_cache
@@ -1159,7 +1266,7 @@ class BaseState(StateNode, state_root=True):
 
     @classmethod
     def _init_var(cls, name: str, prop: Var):
-        """Initialize a variable.
+        """Validate the type of a base var and give it a setter.
 
         Args:
             name: The name of the variable
@@ -1179,7 +1286,6 @@ class BaseState(StateNode, state_root=True):
             )
             raise VarTypeError(msg)
         field = cls.__fields__[name]
-        field._var = prop
         if types.safe_issubclass(field.type_, ClientStorageBase) or any(
             issubclass(member, ClientStorageBase) for member in field._plain_types
         ):
@@ -1187,6 +1293,16 @@ class BaseState(StateNode, state_root=True):
             field._plain_types |= {str}
         if cls.is_user_defined() and get_state_auto_setters() is True:
             cls._create_setter(name, prop)
+
+    @classmethod
+    def _bind_var(cls, name: str, prop: Var):
+        """Make a Var the one its field returns on class access.
+
+        Args:
+            name: The name of the field.
+            prop: The Var standing for the field.
+        """
+        cls.__fields__[name]._var = prop
         cls._set_default_value(name, prop)
 
     @classmethod
@@ -1222,10 +1338,7 @@ class BaseState(StateNode, state_root=True):
 
         # create the variable based on name and type
         var = Var(
-            _js_expr=format.format_state_name(cls.get_full_name())
-            + "."
-            + name
-            + FIELD_MARKER,
+            _js_expr=format.format_state_var(cls, name),
             _var_type=type_,
             _var_data=VarData.from_state(cls, name),
         ).guess_type()
@@ -1233,6 +1346,7 @@ class BaseState(StateNode, state_root=True):
         # add the field dynamically (must be done before _init_var)
         cls.add_field(name, var, default_value)
 
+        cls._bind_var(name, var)
         cls._init_var(name, var)
 
         cls.base_vars[name] = var
@@ -1256,7 +1370,7 @@ class BaseState(StateNode, state_root=True):
         event_actions = getattr(fn, EVENT_ACTIONS_MARKER, {})
 
         handler = event_handler_cls(fn=fn, state=cls, event_actions=event_actions)
-        if cls.get_full_name() in all_base_state_classes:
+        if cls.__dict__.get("_is_registered", False):
             # Register handlers created after the class was registered.
             reg_ctx = RegistrationContext.get()
             reg_ctx.register_event_handler(handler, states=(cls,))
@@ -1265,7 +1379,9 @@ class BaseState(StateNode, state_root=True):
     @classmethod
     def _create_setvar(cls):
         """Create the setvar method for the state."""
-        cls.setvar = cls.event_handlers["setvar"] = EventHandlerSetVar(state_cls=cls)
+        cls.setvar = cls.event_handlers[constants.event.SETVAR] = EventHandlerSetVar(
+            state_cls=cls
+        )
 
     @classmethod
     def _create_setter(cls, name: str, prop: Var):
@@ -1532,13 +1648,7 @@ class BaseState(StateNode, state_root=True):
         Returns:
             The set of potentially dirty substate classes.
         """
-        return {
-            cls.get_class_substate(substate_name)
-            for substate_name in cls._always_dirty_substates
-        }.union({
-            cls.get_root_state().get_class_substate(substate_name)
-            for substate_name in cls._potentially_dirty_states
-        })
+        return cls._always_dirty_substates | cls._potentially_dirty_states
 
     async def _get_state_from_redis(self, state_cls: type[T_STATE]) -> T_STATE:
         """Get a state instance from redis.
@@ -1725,7 +1835,7 @@ class BaseState(StateNode, state_root=True):
             msg = f"Unable to retrieve value for {var._js_expr}: not associated with any state."
             raise UnretrievableVarValueError(msg)
         # Fastish case: this var belongs to this state
-        if var_data.state == self.get_full_name():
+        if var_data.state == self._get_default_full_name():
             value = getattr(self, var_data.field_name)
             if inspect.isawaitable(value):
                 return await value
@@ -1733,7 +1843,7 @@ class BaseState(StateNode, state_root=True):
 
         # Slow case: this var belongs to another state
         other_state = await self.get_state(
-            self._get_root_state().get_class_substate(var_data.state)
+            RegistrationContext.get()._get_state_by_default_name(var_data.state)
         )
         value = getattr(other_state, var_data.field_name)
         if inspect.isawaitable(value):
@@ -1797,9 +1907,10 @@ class BaseState(StateNode, state_root=True):
         else:
             computed_vars = {}
         variables = {**base_vars, **computed_vars}
+        var_keys = type(self)._var_keys
         d = {
             self.get_full_name(): {
-                k + FIELD_MARKER: variables[k] for k in sorted(variables)
+                var_keys[k]: variables[k] for k in sorted(variables)
             },
         }
         for substate_d in [
@@ -1819,7 +1930,9 @@ class BaseState(StateNode, state_root=True):
         event handler names. Defaults and values are left out, so a frontend
         compiled from one tree matches a backend running another exactly when
         the two trees are compatible. The compiler writes this hash into the
-        frontend and the backend compares it on each socket connect.
+        frontend and the backend compares it on each socket connect. All names
+        are the resolver-independent ones: the scheme digest covers how a
+        name resolver rewrites them.
 
         Returns:
             The hash of the frontend schema.
@@ -1850,12 +1963,11 @@ def _shared_storage_groups(
     local_storage = _compile_client_storage_recursive(root, check_factories=False)[1]
     for state_key, options in local_storage.items():
         if name := options.get("name"):
-            state_name, _, var_name = state_key.removesuffix(FIELD_MARKER).rpartition(
-                "."
-            )
+            state_name, _, var_key = state_key.rpartition(".")
+            state_cls = root.get_class_substate(state_name)
             by_name.setdefault(name, []).append((
-                root.get_class_substate(state_name),
-                var_name,
+                state_cls,
+                state_cls._var_names_by_key[var_key],
                 bool(options.get("sync")),
             ))
     # Sorted, so conflicting writes to one name set the other vars the same way
@@ -1935,7 +2047,7 @@ def _frontend_schema(root: type[BaseState], context: RegistrationContext) -> str
     def _state_entry(state: type[BaseState]) -> list[Any]:
         fields = state.get_fields()
         return [
-            state.get_full_name(),
+            state._get_default_full_name(),
             sorted(
                 (name, _serialize_type(fields[name].type_)) for name in state.base_vars
             ),
@@ -1982,7 +2094,7 @@ class State(BaseState):
         if not (links := self._reflex_internal_links):
             return None
         cls: type[BaseState] | None = state_cls
-        while cls is not None and cls.get_full_name() not in links:
+        while cls is not None and cls._get_default_full_name() not in links:
             cls = cls.get_parent_state()
         return cls
 
@@ -2002,7 +2114,7 @@ class State(BaseState):
             shared_base = await self.get_state(SharedStateBaseInternal)
             linked_state = await shared_base._resolve_linked_state(
                 linked_cls,
-                self._reflex_internal_links[linked_cls.get_full_name()],  # pyright: ignore[reportOptionalSubscript]
+                self._reflex_internal_links[linked_cls._get_default_full_name()],  # pyright: ignore[reportOptionalSubscript]
             )
             if linked_cls is state_cls:
                 return linked_state  # pyright: ignore[reportReturnType]
@@ -2343,17 +2455,18 @@ async def _apply_client_storage_vars(
 
     Args:
         state: Any state in the tree; used to reach the owning substates.
-        vars: Fully qualified var names mapped to their browser values.
+        vars: Values keyed by ``{state.get_full_name()}.{var_key}``, where
+            ``var_key`` is the key the var goes by on the wire.
 
     Returns:
         Each var that was set, with the state that owns it.
     """
     applied: list[tuple[BaseState, str]] = []
     for var, value in vars.items():
-        state_name, _, var_name = var.rpartition(".")
-        var_name = var_name.removesuffix(FIELD_MARKER)
+        state_name, _, var_key = var.rpartition(".")
         var_state_cls = State.get_class_substate(state_name)
-        if var_state_cls._is_client_storage(var_name):
+        var_name = var_state_cls._var_names_by_key.get(var_key)
+        if var_name is not None and var_state_cls._is_client_storage(var_name):
             var_state = await state.get_state(var_state_cls)
             setattr(var_state, var_name, value)
             applied.append((var_state, var_name))
@@ -2475,7 +2588,7 @@ class FrontendEventExceptionState(State):
         ),
     ]
 
-    @event
+    @_typing_event
     def handle_frontend_exception(
         self, info: str, component_stack: str
     ) -> Iterator[EventSpec]:
@@ -2516,11 +2629,13 @@ class FrontendEventExceptionState(State):
 class UpdateVarsInternalState(State):
     """Substate for handling internal state var updates."""
 
+    @_typing_event
     async def update_vars_internal(self, vars: dict[str, Any]) -> None:
         """Apply updates to fully qualified state vars.
 
-        The keys in `vars` should be in the form of `{state.get_full_name()}.{var_name}`,
-        and each value will be set on the appropriate substate instance.
+        The keys in `vars` should be in the form of `{state.get_full_name()}.{var_key}`,
+        where `var_key` is the key the var goes by on the wire, and each value
+        will be set on the appropriate substate instance.
 
         This function is primarily used to apply cookie and local storage
         updates from the frontend to the appropriate substate.
@@ -2647,20 +2762,65 @@ class ComponentState(State, mixin=True):
         raise NotImplementedError(msg)
 
     @classmethod
-    def create(cls, *children, **props) -> Component:
+    def create(cls, *children, _state_key: str | None = None, **props) -> Component:
         """Create a new instance of the Component.
 
         Args:
             children: The children of the component.
+            _state_key: Names this instance's state. Must be a valid Python
+                identifier without uppercase letters and unique among the keyed
+                instances of components with this class name. Unkeyed instances
+                are named by creation order instead.
             props: The props of the component.
 
         Returns:
             A new instance of the Component with an independent copy of the State.
+
+        Raises:
+            ValueError: If ``_state_key`` is not a string usable as a name segment.
+            StateValueError: If ``_state_key`` is already used by another instance.
         """
+        from reflex_base.utils.exceptions import StateValueError
+
         from reflex.compiler.compiler import into_component
 
-        cls._per_component_state_instance_count += 1
-        state_cls_name = f"{cls.__name__}_n{cls._per_component_state_instance_count}"
+        if _state_key is not None:
+            # It becomes part of a class name, so anything that is not an
+            # identifier string is rejected here rather than further in. The
+            # default state name is snake-cased, which reads ``cartItem`` as
+            # ``cart_item``, so capitals would let two keys name one state.
+            if (
+                not isinstance(_state_key, str)
+                or not _state_key.isidentifier()
+                or _state_key != _state_key.lower()
+            ):
+                msg = (
+                    "_state_key must be a string that is a valid Python identifier "
+                    f"without uppercase letters, got {_state_key!r}."
+                )
+                raise ValueError(msg)
+            # Doubled separator: an unkeyed name is always ``_n`` followed by
+            # digits, so no key can produce one.
+            state_cls_name = f"{cls.__name__}__{_state_key}"
+            # Report the key rather than letting the generated class name reach
+            # the sibling-shadowing guard, whose message names neither.
+            existing = getattr(reflex.istate.dynamic, state_cls_name, None)
+            if existing is not None:
+                owner = existing.__mro__[1]
+                msg = (
+                    f"_state_key={_state_key!r} is already used by a "
+                    f"{owner.__module__}.{owner.__qualname__} instance. A key names "
+                    "one state per component: create the component once and reuse "
+                    "that instance on every page that renders it, or pick another key."
+                )
+                raise StateValueError(msg)
+        else:
+            # Keyed instances do not advance the counter, so adding one leaves
+            # the unkeyed names alone.
+            cls._per_component_state_instance_count += 1
+            state_cls_name = (
+                f"{cls.__name__}_n{cls._per_component_state_instance_count}"
+            )
         component_state = type(
             state_cls_name,
             (cls, State),
@@ -2760,21 +2920,24 @@ def reload_state_module(
 
     """
     # Clean out all potentially dirty states of reloaded modules.
-    for pd_state in tuple(state._potentially_dirty_states):
-        with contextlib.suppress(ValueError):
-            if (
-                state.get_root_state().get_class_substate(pd_state).__module__ == module
-                and module is not None
-            ):
-                state._potentially_dirty_states.remove(pd_state)
+    if module is not None:
+        state._potentially_dirty_states = {
+            pd_state
+            for pd_state in state._potentially_dirty_states
+            if pd_state._get_source_module() != module
+        }
     reg_ctx = RegistrationContext.get()
     substates = reg_ctx.get_substates(state)
     for subclass in tuple(substates):
         reload_state_module(module=module, state=subclass)
-        if subclass.__module__ == module and module is not None:
-            all_base_state_classes.pop(subclass.get_full_name(), None)
+        if subclass._get_source_module() == module and module is not None:
+            all_base_state_classes.pop(subclass._get_default_full_name(), None)
+            subclass._is_registered = False
             substates.remove(subclass)
-            state._always_dirty_substates.discard(subclass.get_name())
+            # Free its name there, or the reloaded module cannot build it again.
+            if vars(reflex.istate.dynamic).get(subclass.__name__) is subclass:
+                delattr(reflex.istate.dynamic, subclass.__name__)
+            state._always_dirty_substates.discard(subclass)
             state._var_dependencies = {}
             state._init_var_dependency_dicts()
     state.get_class_substate.cache_clear()
