@@ -298,12 +298,7 @@ class TopologyPubSub:
         try:
             while True:
                 if failures and node is None:
-                    await asyncio.sleep(
-                        min(
-                            RESUBSCRIBE_DELAY_MIN * 2 ** (failures - 1),
-                            RESUBSCRIBE_DELAY_MAX,
-                        )
-                    )
+                    await asyncio.sleep(_resubscribe_delay(failures))
                 try:
                     # This also points the client's own connections at a new master.
                     host, port = await pool.get_master_address()
@@ -379,6 +374,22 @@ class TopologyPubSub:
         finally:
             if node is not None:
                 await node.stop()
+
+
+def _resubscribe_delay(failures: int) -> float:
+    """The pause before subscribing again after successive failures.
+
+    Args:
+        failures: The number of failures in a row.
+
+    Returns:
+        The pause in seconds.
+    """
+    # The pause reaches its cap long before 2 ** 30, while an unbounded power
+    # overflows a float after about a thousand failures.
+    return min(
+        RESUBSCRIBE_DELAY_MIN * 2 ** min(failures - 1, 30), RESUBSCRIBE_DELAY_MAX
+    )
 
 
 def _put_ended(
