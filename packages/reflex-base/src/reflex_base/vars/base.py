@@ -3248,8 +3248,8 @@ class ComputedVar(Var[RETURN_TYPE]):
 
         Returns:
             The dependencies as ``_deps`` returns them, and the attribute names
-            looked up on a state that resolved to nothing, or None when the
-            analysis failed.
+            looked up on a state that resolved to nothing, a property or a
+            method, or None when the analysis failed.
         """
         from .dep_tracking import DependencyTracker
 

@@ -8934,3 +8934,27 @@ def test_dynamic_route_arg_dependencies_ignore_substate_order(
     for state in (ArgRoot, ArgOwner, ArgReader, ArgReaderChild):
         state._init_var_dependency_dicts()
     assert installed == _dependency_tables(ArgRoot)
+
+
+@pytest.mark.usefixtures("forked_registration_context")
+def test_dynamic_route_arg_replacing_a_property_reanalyzes_its_readers():
+    """A cached var reading a property the route arg replaces depends on the arg."""
+
+    class ShadowRoot(BaseState):
+        fallback: str = ""
+
+        @property
+        def slug(self) -> str:
+            return self.fallback
+
+        @rx.var
+        def shown(self) -> str:
+            return self.slug
+
+    assert ShadowRoot._var_dependencies["fallback"] == {
+        (ShadowRoot.get_full_name(), "shown")
+    }
+
+    ShadowRoot.setup_dynamic_args({"slug": constants.RouteArgType.SINGLE})
+
+    assert (ShadowRoot.get_full_name(), "shown") in ShadowRoot._var_dependencies["slug"]

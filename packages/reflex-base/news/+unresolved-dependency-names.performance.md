@@ -1,1 +1,1 @@
-Computed var dependency analysis records the state attribute names it could not resolve, so a state can re-analyze only the computed vars a newly added var could affect.
+Computed var dependency analysis records the state attribute names a newly added var could change the meaning of (unresolved names, properties and methods), so a state can re-analyze only the computed vars a new var could affect.

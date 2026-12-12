@@ -105,7 +105,8 @@ class DependencyTracker:
 
     dependencies: dict[str, set[str]] = dataclasses.field(default_factory=dict)
 
-    # Attribute names looked up on a state that resolved to nothing to track.
+    # Attribute names looked up on a state that a newly added var would change
+    # the meaning of: those that resolved to nothing, a property or a method.
     unresolved: set[str] = dataclasses.field(default_factory=set)
 
     scan_status: ScanStatus = dataclasses.field(default=ScanStatus.SCANNING)
@@ -229,6 +230,7 @@ class DependencyTracker:
             self._merge_deps(
                 type(self)(func=cast(FunctionType, ref_obj), state_cls=target_state)
             )
+            self.unresolved.add(instruction.argval)
         elif is_dependency(target_state, instruction.argval):
             self.dependencies.setdefault(target_state.get_full_name(), set()).add(
                 instruction.argval
