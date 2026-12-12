@@ -14,7 +14,7 @@
     "src"
   ],
   "scripts": {
-    "lint": "biome lint --config-path=lint.biome.jsonc",
+    "lint": "biome lint --config-path=lint.biome.jsonc && cd ../reflex-feedback && biome lint --config-path=lint.biome.jsonc src",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
     "test": "vitest run",
     "check": "npm run lint && npm run typecheck && npm test",

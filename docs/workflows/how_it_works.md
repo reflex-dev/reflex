@@ -22,8 +22,8 @@ The trade-off is that state lives at the granularity of a step. Inside a step, t
 
 A step goes through four stages:
 
-1. **Claim.** A worker selects rows whose `wake_at` has passed, skipping rows another worker has locked (`FOR UPDATE SKIP LOCKED`) or still holds a lease on. It sets `claimed_until` to now plus the lease, and commits. Claiming takes one short transaction, so no transaction stays open while the step runs.
-2. **Run.** The worker loads the row and calls the step. While the step runs, the worker renews the lease in the background.
+1. **Claim.** A worker selects rows whose `wake_at` has passed, skipping rows another worker has locked (`FOR UPDATE SKIP LOCKED`) or still holds a lease on. It sets `claimed_until` to now plus the lease, reads the claimed rows back where it can, and commits. Claiming takes one short transaction, so no transaction stays open while the step runs.
+2. **Run.** The worker calls the step on the row the claim read, or loads the row first when the claim did not read it. While the step runs, the worker renews the lease in the background.
 3. **Commit.** The worker writes the columns the step changed and the next step, in one transaction, but only if the row's `wf_version` is still the one it claimed. The commit increments `wf_version` and clears the lease.
 4. **Fail.** If the step raises, the worker discards the step's changes and either schedules a retry or, after the last one, stops the run with `last_error` set.
 
