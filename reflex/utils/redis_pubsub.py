@@ -337,7 +337,9 @@ class TopologyPubSub:
                         node = _NodeSubscription((host, port), task)
 
                 deadline = loop.time() + TOPOLOGY_CHECK_INTERVAL
-                while True:
+                # Checked here too: get() on a nonempty queue never suspends, so
+                # the timeout cannot fire while a backlog lasts.
+                while loop.time() < deadline:
                     try:
                         async with asyncio.timeout_at(deadline):
                             event = await events.get()

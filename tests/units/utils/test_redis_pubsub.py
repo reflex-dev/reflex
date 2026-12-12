@@ -264,6 +264,36 @@ async def test_passes_on_the_old_masters_messages_before_moving(
         assert await _next(messages) == _change("psubscribe")
 
 
+async def test_follows_the_master_while_the_old_one_keeps_sending(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A backlog of messages does not keep the subscription from checking the master.
+
+    A demoted master still passes on what its new master publishes, so its
+    messages can keep coming faster than they are handled.
+    """
+    topology = FakeTopology(monkeypatch)
+    async with redis_pubsub.pubsub(topology.redis) as pubsub:
+        await pubsub.psubscribe("a*")
+        messages = pubsub.listen()
+        assert await _next(messages) == _change("psubscribe")
+
+        first = topology.node(("node", 1))
+        first.publish(b"a1", b"backlog")
+        first.publish(b"a1", b"backlog")
+        topology.master = ("node", 2)
+        deadline = asyncio.get_running_loop().time() + 1
+        while (message := await _next(messages))["type"] == "pmessage":
+            assert asyncio.get_running_loop().time() < deadline, (
+                "the subscription never moved while messages kept coming"
+            )
+            first.publish(b"a1", b"backlog")
+            # Lets the node subscription queue the message before the next one is asked for.
+            await asyncio.sleep(0)
+        assert message == _change("punsubscribe")
+        assert await _next(messages) == _change("psubscribe")
+
+
 async def test_confirms_once_every_pattern_is(monkeypatch: pytest.MonkeyPatch):
     """The subscription takes effect only when the node confirmed all patterns."""
     topology = FakeTopology(monkeypatch)
