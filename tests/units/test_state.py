@@ -2230,7 +2230,9 @@ async def test_uncached_computed_var_recorded_on_hydrate():
         await State.hydrate.fn(s)  # pyright: ignore[reportArgumentType]
 
     capture_delta.assert_awaited_once()
-    emitted_delta = capture_delta.await_args.args[1]
+    call = capture_delta.await_args
+    assert call is not None
+    emitted_delta = call.args[1]
     assert emitted_delta[s.get_full_name()]["steady" + FIELD_MARKER] == 42
     assert await s._get_resolved_delta() == {}
 
