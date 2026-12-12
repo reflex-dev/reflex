@@ -9,10 +9,9 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import timedelta
-from typing import Any, TypedDict, cast
+from typing import Any, cast
 
-from redis import ResponseError
-from redis.asyncio import Redis
+from redis.asyncio import Redis, RedisCluster
 from reflex_base.config import get_config
 from reflex_base.environment import environment, oplock_hold_time
 from reflex_base.state.token import TOKEN_TYPE, BaseStateToken, StateToken
@@ -33,18 +32,14 @@ from reflex.istate.manager import (
     _save_after_failure,
 )
 from reflex.state import BaseState
+from reflex.utils import redis_cluster, redis_pubsub
+from reflex.utils.redis_pubsub import NOTIFY_KEYSPACE_EVENTS, RedisPubSubMessage
+from reflex.utils.redis_pubsub import (
+    enable_keyspace_notifications as enable_keyspace_notifications,
+)
 from reflex.utils.tasks import ensure_task
 
 logger = logging.getLogger(__name__)
-
-NOTIFY_KEYSPACE_EVENTS = (
-    "K"  # Enable keyspace notifications (target a particular key)
-    "$"  # For String commands (like setting keys)
-    "s"  # For Set commands (SADD, SREM, etc)
-    "g"  # For generic commands (DEL, EXPIRE, etc)
-    "x"  # For expired events
-    "e"  # For evicted events (i.e. maxmemory exceeded)
-)
 
 # Deletes a lock only while it holds the releasing ID, so a release that comes
 # after the lock expired leaves the next holder's lock alone. Replies with the
@@ -71,26 +66,6 @@ return 0
 _COUNT_OTHER_CONTENDERS_SCRIPT = """
 return redis.call("scard", KEYS[1]) - redis.call("sismember", KEYS[1], ARGV[1])
 """
-
-
-async def enable_keyspace_notifications(
-    redis: Redis, events: str = NOTIFY_KEYSPACE_EVENTS
-) -> None:
-    """Enable keyspace notifications for the redis server.
-
-    Args:
-        redis: The redis client to configure.
-        events: The keyspace notification flags to set.
-
-    Raises:
-        ResponseError: when the keyspace config cannot be set.
-    """
-    try:
-        await redis.config_set("notify-keyspace-events", events)
-    except ResponseError:
-        # Some redis servers only allow out-of-band configuration, so ignore errors here.
-        if not environment.REFLEX_IGNORE_REDIS_CONFIG_ERROR.get():
-            raise
 
 
 async def _wait_unless_cancelled(
@@ -162,15 +137,6 @@ SMR = f"[SMR:{os.getpid()}]"
 start = time.monotonic()
 
 
-class RedisPubSubMessage(TypedDict):
-    """A Redis Pub/Sub message."""
-
-    type: str
-    pattern: bytes | None
-    channel: bytes
-    data: bytes | int
-
-
 class OplockFound(Exception):  # noqa: N818
     """Indicates that an opportunistic lock was found."""
 
@@ -231,10 +197,15 @@ class _CachedStateLock:
 
 @dataclasses.dataclass
 class StateManagerRedis(StateManager):
-    """A state manager that stores states in redis."""
+    """A state manager that stores states in redis.
+
+    With a cluster, every key of a token starts with the token in a hash tag
+    (``{token}_<state>``, ``{token}_lock``) instead of the bare token, so that
+    the commands and scripts that touch several of them run on one slot.
+    """
 
     # The redis client to use.
-    redis: Redis
+    redis: Redis | RedisCluster
 
     # The token expiration time (s).
     token_expiration: int = dataclasses.field(default_factory=_default_token_expiration)
@@ -265,9 +236,6 @@ class StateManagerRedis(StateManager):
             b"evicted",
         }
     )
-
-    # Whether keyspace notifications have been enabled.
-    _redis_notify_keyspace_events_enabled: bool = dataclasses.field(default=False)
 
     # Protects updates to the Redis lock waiter registry.
     _state_manager_lock: asyncio.Lock = dataclasses.field(
@@ -322,6 +290,9 @@ class StateManagerRedis(StateManager):
         default_factory=asyncio.Event,
         init=False,
     )
+    # Counts the confirmed subscriptions, so a lease can tell one that lapsed
+    # and came back while it started.
+    _lock_updates_generation: int = dataclasses.field(default=0, init=False)
     _lock_task: asyncio.Task | None = dataclasses.field(default=None, init=False)
 
     # Whether debug prints are enabled.
@@ -329,6 +300,9 @@ class StateManagerRedis(StateManager):
         default=environment.REFLEX_STATE_MANAGER_REDIS_DEBUG.get(),
         init=False,
     )
+
+    # Whether the keys of a token carry it as a hash tag, for a cluster.
+    _hash_tagged: bool = dataclasses.field(default=False, init=False)
 
     def __post_init__(self):
         """Validate the lock warning threshold.
@@ -342,6 +316,7 @@ class StateManagerRedis(StateManager):
         if self._oplock_enabled and self.oplock_hold_time_ms >= lock_expiration:
             msg = f"The opportunistic lock hold time({self.oplock_hold_time_ms}) must be less than the lock expiration time({lock_expiration})."
             raise InvalidLockWarningThresholdError(msg)
+        self._hash_tagged = isinstance(self.redis, RedisCluster)
 
     @override
     def _reset_instance_id(self) -> None:
@@ -351,6 +326,62 @@ class StateManagerRedis(StateManager):
         would otherwise register as one contender for every lock.
         """
         self._instance_id = str(uuid.uuid4())
+
+    def _key_prefix(self, token: StateToken[Any]) -> str:
+        """Get the start of every key of a token.
+
+        Args:
+            token: The token.
+
+        Returns:
+            The token's lock key, in a hash tag for a cluster.
+        """
+        if self._hash_tagged:
+            return redis_cluster.hash_tag(token.lock_key)
+        return token.lock_key
+
+    def _state_key(self, token: BaseStateToken, state_cls: type[BaseState]) -> str:
+        """Get the key a state of a token's tree is stored under.
+
+        Args:
+            token: The token.
+            state_cls: The class of the state.
+
+        Returns:
+            The key.
+        """
+        if self._hash_tagged:
+            return f"{self._key_prefix(token)}_{state_cls.get_full_name()}"
+        return token._state_key(state_cls)
+
+    def _token_key(self, token: StateToken[Any]) -> str:
+        """Get the key the state of a token other than a BaseStateToken is stored under.
+
+        Args:
+            token: The token.
+
+        Returns:
+            The key.
+        """
+        if self._hash_tagged:
+            # The token's string escapes the slashes in its ident, so the
+            # first one starts the class name.
+            return f"{self._key_prefix(token)}/{str(token).partition('/')[2]}"
+        return str(token)
+
+    def _lock_ident(self, lock_key: bytes) -> str:
+        """Get the token whose lock a redis key is.
+
+        Args:
+            lock_key: The redis key of the lock.
+
+        Returns:
+            The token's lock key.
+        """
+        prefix = lock_key.decode().rsplit("_lock", 1)[0]
+        if self._hash_tagged:
+            return redis_cluster.ident_from_hash_tag(prefix)
+        return prefix
 
     def _get_required_state_classes(
         self,
@@ -442,7 +473,7 @@ class StateManagerRedis(StateManager):
         """
         if (
             self._dev_written_keys is not None
-            and token._state_key(type(state)) not in self._dev_written_keys
+            and self._state_key(token, type(state)) not in self._dev_written_keys
         ):
             _drop_cached_var_values(state)
 
@@ -478,7 +509,9 @@ class StateManagerRedis(StateManager):
         token = self._coerce_token(token)
         if not isinstance(token, BaseStateToken):
             # Non-BaseState token: simple single-key fetch.
-            redis_data = cast("bytes | None", await self.redis.get(str(token)))
+            redis_data = cast(
+                "bytes | None", await self.redis.get(self._token_key(token))
+            )
             if redis_data is not None:
                 return token.deserialize(data=redis_data)
             return token.cls()
@@ -503,7 +536,8 @@ class StateManagerRedis(StateManager):
             cast(
                 "list[bytes | None]",
                 await self.redis.mget([
-                    token._state_key(state_cls) for state_cls in required_state_classes
+                    self._state_key(token, state_cls)
+                    for state_cls in required_state_classes
                 ]),
             )
             if required_state_classes
@@ -590,7 +624,7 @@ class StateManagerRedis(StateManager):
         else:
             # Non-BaseState token: simple single-key write.
             pickle_state = token.serialize(state)
-            writes = [(str(token), pickle_state)] if pickle_state else []
+            writes = [(self._token_key(token), pickle_state)] if pickle_state else []
 
         if lock_id is None:
             if writes:
@@ -667,7 +701,7 @@ class StateManagerRedis(StateManager):
             # Persist only the given state (parents or substates are excluded by
             # BaseState.__getstate__).
             if state._was_touched and (pickle_state := state._serialize()):
-                writes.append((token._state_key(type(state)), pickle_state))
+                writes.append((self._state_key(token, type(state)), pickle_state))
             stack.extend(state.substates.values())
         return writes
 
@@ -926,6 +960,7 @@ class StateManagerRedis(StateManager):
             # subscriber must be listening before contenders are counted below.
             # Until it is, update without a lease rather than wait for it.
             return None
+        generation = self._lock_updates_generation
 
         # No await between creating the lock and entering it, which registers its user.
         if (state_lock := self._cached_states_locks.get(lock_key)) is None:
@@ -944,6 +979,15 @@ class StateManagerRedis(StateManager):
                 # own, unless the lock already expired.
                 if not await self._extend_lock(
                     redis_lock_key, lock_id, self.lock_expiration
+                ):
+                    return None
+                # A lapse during the awaits above broke only the leases there
+                # were, and a contender's notification may have been lost in
+                # it even if the subscription is back, so a lease registered
+                # now could run unbroken.
+                if (
+                    not self._lock_updates_subscribed.is_set()
+                    or self._lock_updates_generation != generation
                 ):
                     return None
                 # The lease owns the lock from here, with no await left that
@@ -973,8 +1017,7 @@ class StateManagerRedis(StateManager):
         if (handoff := self._cached_state_handoffs.get(lock_key)) is not None:
             handoff.set()
 
-    @staticmethod
-    def _lock_key(token: StateToken[Any]) -> bytes:
+    def _lock_key(self, token: StateToken[Any]) -> bytes:
         """Get the redis key for a token's lock.
 
         Args:
@@ -983,7 +1026,7 @@ class StateManagerRedis(StateManager):
         Returns:
             The redis lock key for the token.
         """
-        return f"{token.lock_key}_lock".encode()
+        return f"{self._key_prefix(token)}_lock".encode()
 
     async def _extend_lock(self, lock_key: bytes, lock_id: bytes, px: int) -> bool:
         """Set the lock's expiration, if it is still held by the given ID.
@@ -1000,7 +1043,7 @@ class StateManagerRedis(StateManager):
         extend = cast("Callable[..., Awaitable[int]]", self.redis.eval)
         return bool(await extend(_EXTEND_LOCK_SCRIPT, 1, lock_key, lock_id, px))
 
-    async def _try_get_lock(self, lock_key: bytes, lock_id: bytes) -> bool | None:
+    async def _try_get_lock(self, lock_key: bytes, lock_id: bytes) -> bool:
         """Try to get a redis lock for a token.
 
         Args:
@@ -1010,16 +1053,18 @@ class StateManagerRedis(StateManager):
         Returns:
             True if the lock was obtained.
         """
-        # With `nx=True` and no `get=True`, SET replies with True or None.
-        return cast(
-            "bool | None",
-            await self.redis.set(
-                lock_key,
-                lock_id,
-                px=self.lock_expiration,
-                nx=True,  # only set if it doesn't exist
-            ),
-        )
+        if await self.redis.set(
+            lock_key,
+            lock_id,
+            px=self.lock_expiration,
+            nx=True,  # only set if it doesn't exist
+        ):
+            return True
+        # A SET retried after its connection closed finds the lock it set
+        # itself, whose reply got lost; it would otherwise wait out the lock
+        # expiration for it. A cluster client closes the connections of
+        # commands in flight when it reloads the cluster's slots.
+        return await self.redis.get(lock_key) == lock_id
 
     async def _handle_lock_release(self, message: RedisPubSubMessage) -> None:
         """Handle a lock release message from redis.
@@ -1039,23 +1084,39 @@ class StateManagerRedis(StateManager):
             message: The redis message.
         """
         # Opportunistic lock contention notification.
-        token = message["channel"].split(b":", 1)[1][: -len(b"_lock_waiters")].decode()
+        waiters_key = message["channel"].split(b":", 1)[1]
+        lock_key = waiters_key[: -len(b"_waiters")]
+        token = self._lock_ident(lock_key)
         if (
             message["data"] == b"sadd"
             and (state_lock := self._cached_states_locks.get(token)) is not None
         ):
             # Cancel the lease break task to force a lock reacquisition.
             async with state_lock:
-                if (lease_task := await self._get_local_lease(token)) is not None:
+                # This instance's own waiters, which may register after the
+                # lease began, are served by the lease.
+                if (
+                    lease_task := await self._get_local_lease(token)
+                ) is not None and await self._n_lock_contenders(lock_key) > 0:
                     lease_task.cancel()
                     if self._debug_enabled:
                         logger.debug(
                             f"{SMR} [{time.monotonic() - start:.3f}] {token} OPLOCK CONTEND - lease break task cancelled {lease_task=}"
                         )
 
+    def _lock_updates_lapsed(self) -> None:
+        """Stop relying on lock notifications, which may be missed from now on.
+
+        New leases wait for the subscription to be back, and the current ones
+        are broken, as a contender's notification may not reach them.
+        """
+        self._lock_updates_subscribed.clear()
+        for lease_task in list(self._local_leases.values()):
+            if not lease_task.done() and not lease_task.cancelling():
+                lease_task.cancel()
+
     async def _subscribe_lock_updates(self):
         """Subscribe to redis keyspace notifications for lock updates."""
-        await self._enable_keyspace_notifications()
         redis_db = self.redis.get_connection_kwargs().get("db", 0)
 
         lock_key_pattern = f"__keyspace@{redis_db}__:*_lock"
@@ -1064,13 +1125,24 @@ class StateManagerRedis(StateManager):
             lock_key_pattern: self._handle_lock_release,
             lock_waiter_key_pattern: self._handle_lock_contention,
         }
-        async with self.redis.pubsub() as pubsub:
-            await pubsub.psubscribe(**handlers)  # pyright: ignore[reportArgumentType]
+        async with redis_pubsub.pubsub(
+            self.redis, keyspace_events=self._redis_notify_keyspace_events
+        ) as pubsub:
+            await pubsub.psubscribe(**handlers)
             try:
                 # Notifications are only delivered once redis confirms the subscription.
                 async for message in pubsub.listen():
-                    if message["type"] == "psubscribe":
+                    if message["type"] == redis_pubsub.PSUBSCRIBE:
+                        self._lock_updates_generation += 1
                         self._lock_updates_subscribed.set()
+                        # Releases while the subscription was lapsed went unnoticed.
+                        for lock_key in list(self._lock_waiters):
+                            self._notify_next_waiter(lock_key)
+                    elif message["type"] == redis_pubsub.PUNSUBSCRIBE:
+                        self._lock_updates_lapsed()
+            except Exception:
+                self._lock_updates_lapsed()
+                raise
             finally:
                 self._lock_updates_subscribed.clear()
 
@@ -1108,20 +1180,6 @@ class StateManagerRedis(StateManager):
             self._lock_updates_subscribed.wait(),
             timeout=timeout,
         )
-
-    async def _enable_keyspace_notifications(self):
-        """Enable keyspace notifications for the redis server.
-
-        Raises:
-            ResponseError: when the keyspace config cannot be set.
-        """
-        if self._redis_notify_keyspace_events_enabled:
-            return
-
-        await enable_keyspace_notifications(
-            self.redis, self._redis_notify_keyspace_events
-        )
-        self._redis_notify_keyspace_events_enabled = True
 
     @contextlib.asynccontextmanager
     async def _lock_waiter(self, lock_key: bytes) -> AsyncIterator[asyncio.Event]:
@@ -1276,7 +1334,7 @@ class StateManagerRedis(StateManager):
             lock_key: The redis key for the lock.
             lock_id: The ID of the lock.
         """
-        token = lock_key.decode().rsplit("_lock", 1)[0]
+        token = self._lock_ident(lock_key)
         if (
             # If there's not a line, try to get the lock immediately.
             not self._n_lock_waiters(lock_key)
@@ -1434,7 +1492,7 @@ class StateManagerRedis(StateManager):
             # Leases cancelled before they started flush in their own tasks.
             await asyncio.gather(*self._lease_cleanups, return_exceptions=True)
         finally:
-            await self.redis.aclose(close_connection_pool=True)
+            await redis_cluster.close_client(self.redis)
 
 
 @dataclasses.dataclass(eq=False)

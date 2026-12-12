@@ -52,14 +52,17 @@ def get_num_workers() -> int:
     if get_config().transport == "polling":
         return 1
 
-    if (redis_client := prerequisites.get_redis_sync()) is None:
+    try:
+        from redis.exceptions import RedisClusterException, RedisError
+    except ImportError:
         return 1
 
-    from redis.exceptions import RedisError
-
     try:
+        # A cluster client connects as it is created.
+        if (redis_client := prerequisites.get_redis_sync()) is None:
+            return 1
         redis_client.ping()
-    except RedisError as re:
+    except (RedisError, RedisClusterException) as re:
         logger.error(f"Unable to connect to Redis: {re}")
         raise SystemExit(1) from None
     return min((os.cpu_count() or 1) * 2 + 1, MAX_BACKEND_WORKERS)

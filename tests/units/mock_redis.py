@@ -8,7 +8,7 @@ from collections.abc import AsyncGenerator, Callable
 from typing import Any
 from unittest.mock import AsyncMock, Mock
 
-from redis.asyncio import Redis
+from redis.asyncio import Redis, RedisCluster
 from redis.typing import EncodableT, KeyT
 
 from reflex.istate.manager.redis import (
@@ -17,7 +17,7 @@ from reflex.istate.manager.redis import (
     _FENCED_SAVE_SCRIPT,
     _RELEASE_LOCK_SCRIPT,
 )
-from reflex.utils import prerequisites
+from reflex.utils import prerequisites, redis_pubsub
 
 WRONGTYPE_MESSAGE = "WRONGTYPE Operation against a key holding the wrong kind of value"
 
@@ -331,6 +331,7 @@ def mock_redis() -> Redis:
     redis_mock.pubsub = pubsub
     redis_mock.config_set = AsyncMock()
     redis_mock.get_connection_kwargs = Mock(return_value={"db": 1})
+    redis_mock.connection_pool = Mock()
     redis_mock._internals = {
         "keys": keys,
         "expire_times": expire_times,
@@ -341,7 +342,7 @@ def mock_redis() -> Redis:
 
 
 @contextlib.asynccontextmanager
-async def real_redis() -> AsyncGenerator[Redis | None]:
+async def real_redis() -> AsyncGenerator[Redis | RedisCluster | None]:
     """Get a real redis client for testing.
 
     Yields:
@@ -367,18 +368,18 @@ async def real_redis() -> AsyncGenerator[Redis | None]:
     pubsub_ready = asyncio.Event()
 
     async def log_events():
-        async with redis.pubsub() as pubsub:
+        async with redis_pubsub.pubsub(redis) as pubsub:
             await pubsub.psubscribe(f"__keyspace@{redis_db}__:*")
-            pubsub_ready.set()
             async for message in pubsub.listen():
-                if message is None:
-                    continue
-                event_log.append(message)
-                event_log_on_update.set()
+                if message["type"] == "psubscribe":
+                    pubsub_ready.set()
+                elif message["type"] == "pmessage":
+                    event_log.append(message)
+                    event_log_on_update.set()
 
     log_events_task = asyncio.create_task(log_events())
-    await pubsub_ready.wait()
     try:
+        await asyncio.wait_for(pubsub_ready.wait(), timeout=10)
         yield redis
     finally:
         log_events_task.cancel()
