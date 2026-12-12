@@ -12,8 +12,10 @@ from reflex_base.plugins.sitemap import (
     SitemapLink,
     SitemapPlugin,
     configuration_with_loc,
+    generate_index_xml,
     generate_links_for_sitemap,
     generate_xml,
+    sitemap_index_task,
 )
 
 import reflex as rx
@@ -845,6 +847,18 @@ def test_sitemap_plugin_writes_its_path_and_index(mock_get_config, frontend_path
             ),
         ),
     ]
+
+
+@patch("reflex_base.config.get_config")
+def test_sitemap_index_escapes_the_sitemap_path(mock_get_config):
+    """The index reaches a sitemap whose file name has URL delimiters in it."""
+    mock_get_config.return_value.frontend_url = "https://example.com"
+    mock_get_config.return_value.frontend_path = ""
+
+    assert sitemap_index_task(Path("public/index.xml"), "maps/site map#1.xml", []) == (
+        str(Path("public/index.xml")),
+        generate_index_xml(["https://example.com/maps/site%20map%231.xml"]),
+    )
 
 
 @patch("reflex_base.config.get_config")

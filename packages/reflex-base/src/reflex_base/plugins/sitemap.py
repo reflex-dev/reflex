@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
+from urllib.parse import quote
 from xml.etree.ElementTree import Element, SubElement, indent, tostring
 
 from reflex_base import constants
@@ -276,10 +277,13 @@ def sitemap_index_task(
     from reflex_base.config import get_config
 
     app_config = get_config()
+    # The path names a file, and its URL must reach that file: a "#" or "?" in
+    # the name would start a fragment or a query.
+    sitemap_url_path = quote(sitemap_path)
     sitemap_loc = (
-        f"/{app_config.frontend_path.strip('/')}/{sitemap_path}"
+        f"/{app_config.frontend_path.strip('/')}/{sitemap_url_path}"
         if app_config.frontend_path.strip("/")
-        else f"/{sitemap_path}"
+        else f"/{sitemap_url_path}"
     )
     return (
         str(file_path),
