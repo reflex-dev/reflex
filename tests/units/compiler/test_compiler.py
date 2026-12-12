@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from pytest_mock import MockerFixture
 from reflex_base import constants
-from reflex_base.components.component import BaseComponent, Component
+from reflex_base.components.component import BaseComponent, Component, NoSSRComponent
 from reflex_base.components.dynamic import bundle_library, reset_bundled_libraries
 from reflex_base.components.memo import MEMOS, MemoComponentDefinition, MemoDefinition
 from reflex_base.constants.base import LiteralColorMode
@@ -3111,6 +3111,20 @@ class _CardB(Component):
     tag = "Card"
 
 
+class _ClientCardA(NoSSRComponent):
+    """A card from one library, imported on the client only."""
+
+    library = "card-lib-a"
+    tag = "Card"
+
+
+class _ClientCardB(NoSSRComponent):
+    """A card another library exports under the same name, imported on the client only."""
+
+    library = "card-lib-b"
+    tag = "Card"
+
+
 def _card_memo(card: type[Component], module: str):
     """An ``@rx.memo`` whose card, shown under a condition, gets an auto memo.
 
@@ -3172,28 +3186,66 @@ def test_auto_memos_of_explicit_memos_with_clashing_imports_get_separate_modules
     }
 
 
-def test_auto_memos_routes_share_with_clashing_imports_get_separate_modules():
-    """Memos the same routes load share a module only where their imports agree."""
+@pytest.mark.parametrize(
+    ("card", "other_card"),
+    [
+        (_CardA, _CardB),
+        (_ClientCardA, _ClientCardB),
+        (_CardA, _ClientCardB),
+        (_ClientCardA, _CardA),
+    ],
+)
+def test_auto_memos_routes_share_with_clashing_imports_get_separate_modules(
+    card: type[Component], other_card: type[Component]
+):
+    """Memos the same routes load share a module only where their imports agree.
+
+    A client-only component declares its name with a dynamic import instead of
+    importing it, which clashes like an import does.
+
+    Args:
+        card: The component one memo renders.
+        other_card: A component of the same name another memo renders.
+    """
 
     def page() -> Component:
         return Fragment.create(
-            rx.foreach(_PlacementState.items, lambda item: _CardA.create(item)),
-            rx.foreach(_PlacementState.others, lambda item: _CardB.create(item)),
+            rx.foreach(_PlacementState.items, lambda item: card.create(item)),
+            rx.foreach(_PlacementState.others, lambda item: other_card.create(item)),
         )
 
     build = _compile_memo_layout({"index": page, "b": page})
 
     first, second = sorted(build.tags("index"))
     assert build.tags("b") == {first, second}
-    reexports = (
-        (_shared_module([first]), (first,)),
-        (_shared_module([second]), (second,)),
+    reexports = tuple(
+        sorted((_shared_module([tag]), (tag,)) for tag in (first, second))
     )
     assert build.modules == {
         _route_module("b"): _MemoModule(reexports=reexports),
         _route_module("index"): _MemoModule(reexports=reexports),
         _shared_module([first]): _MemoModule(defines=(first,)),
         _shared_module([second]): _MemoModule(defines=(second,)),
+    }
+
+
+def test_auto_memos_with_the_same_dynamic_import_share_a_module():
+    """Memos declaring a name with the same dynamic import statement share a module."""
+
+    def page() -> Component:
+        return Fragment.create(
+            rx.foreach(_PlacementState.items, lambda item: _ClientCardA.create(item)),
+            rx.foreach(_PlacementState.others, lambda item: _ClientCardA.create(item)),
+        )
+
+    build = _compile_memo_layout({"index": page, "b": page})
+
+    tags = tuple(sorted(build.tags("index")))
+    assert len(tags) == 2
+    assert build.modules == {
+        _route_module("b"): _MemoModule(reexports=((_shared_module(tags), tags),)),
+        _route_module("index"): _MemoModule(reexports=((_shared_module(tags), tags),)),
+        _shared_module(tags): _MemoModule(defines=tags),
     }
 
 

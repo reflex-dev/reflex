@@ -6,6 +6,7 @@ import collections
 import dataclasses
 import json
 import logging
+import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from inspect import getattr_static, getmodule
 from pathlib import Path
@@ -571,6 +572,10 @@ _MEMO_BASE_IMPORTS: dict[str, list[ImportVar]] = {
     f"$/{constants.Dirs.STATE_PATH}": [ImportVar(tag="isTrue")],
 }
 
+# The name a dynamic import statement declares, as ``Card`` in
+# ``const Card = ClientSide(...)`` of a NoSSRComponent.
+_DYNAMIC_IMPORT_NAME = re.compile(r"\s*(?:const|let|var)\s+([A-Za-z_$][\w$]*)")
+
 
 def _auto_memo_tags(imports: ParsedImportDict) -> set[str]:
     """Return the auto memos a module imports.
@@ -617,15 +622,20 @@ def _reachable_auto_memos(
 def _split_clashing_auto_memos(
     tags: Iterable[str],
     auto_memo_imports: dict[str, dict[str, list[ImportVar]]],
+    auto_memo_dynamic_imports: Mapping[str, Iterable[str]],
 ) -> list[list[str]]:
     """Split auto memos into groups that can share a module.
 
     Two memos importing one name from different libraries, such as two
-    ``Card`` components, would bind it twice in one module.
+    ``Card`` components, would bind it twice in one module. A dynamic import
+    declares its name instead, so it binds it alike only with the same
+    statement.
 
     Args:
         tags: The tags of the memos, in the order to place them.
         auto_memo_imports: The imports of each auto memo, by tag.
+        auto_memo_dynamic_imports: The dynamic import statements of each auto
+            memo, by tag.
 
     Returns:
         The tags of each group, the group of the first memo first.
@@ -638,6 +648,9 @@ def _split_clashing_auto_memos(
             for var in fields
             if (name := var.alias or var.tag)
         }
+        for statement in auto_memo_dynamic_imports.get(tag, ()):
+            if (declared := _DYNAMIC_IMPORT_NAME.match(statement)) is not None:
+                bindings[declared[1]] = statement
         for group in groups:
             if all(
                 group[1].get(name, library) == library
@@ -655,6 +668,7 @@ def _split_clashing_auto_memos(
 
 def _place_auto_memos(
     auto_memo_imports: dict[str, dict[str, list[ImportVar]]],
+    auto_memo_dynamic_imports: Mapping[str, Iterable[str]],
     module_imports: dict[str, dict[str, list[ImportVar]]],
     route_imports: dict[tuple[str, ...], ParsedImportDict],
 ) -> dict[str, tuple[str, ...]]:
@@ -669,6 +683,8 @@ def _place_auto_memos(
 
     Args:
         auto_memo_imports: The imports of each auto memo, by tag.
+        auto_memo_dynamic_imports: The dynamic import statements of each auto
+            memo, by tag.
         module_imports: The imports of each ``@rx.memo`` module, by library.
         route_imports: The imports of each page, and of the app root, by the
             segments of their route module.
@@ -691,7 +707,9 @@ def _place_auto_memos(
     holders: dict[str, tuple[str, ...]] = {}
     for routes, tags in by_users.items():
         for index, group in enumerate(
-            _split_clashing_auto_memos(sorted(tags), auto_memo_imports)
+            _split_clashing_auto_memos(
+                sorted(tags), auto_memo_imports, auto_memo_dynamic_imports
+            )
         ):
             segments = (
                 next(iter(routes))
@@ -867,6 +885,10 @@ def _compile_memo_components(
     )
     holders = _place_auto_memos(
         {tag: memo_imports for tag, (_, memo_imports) in auto_memos.items()},
+        {
+            tag: render.get("dynamic_imports") or ()
+            for tag, (render, _) in auto_memos.items()
+        },
         module_imports,
         route_imports,
     )
