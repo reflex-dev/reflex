@@ -795,7 +795,8 @@ class EnvironmentVariables:
     REFLEX_PERSIST_WEB_DIR: EnvVar[bool] = env_var(False)
 
     # The execution mode of the app. `reflex run` and `reflex export` set it from
-    # their `--env` option, so do not set it yourself.
+    # their `--env` option, so do not set it yourself with those commands. Set it
+    # to `prod` when starting an ASGI server directly, which has no `--env` option.
     REFLEX_ENV_MODE: EnvVar[constants.Env] = env_var(constants.Env.DEV)
 
     # App secret keys, newest first, separated by commas. `reflex run` generates
