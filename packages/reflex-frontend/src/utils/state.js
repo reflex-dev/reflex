@@ -292,6 +292,49 @@ export const waitForSession = async () => {
   await initialSessionExchange;
 };
 
+let warnedAboutCrossSiteSession = false;
+
+/**
+ * Warn when a dev session exchange succeeds but its cookies will be dropped.
+ * @param {URL} endpoint The resolved session exchange URL.
+ */
+const warnAboutCrossSiteSession = (endpoint) => {
+  if (!app.isDevMode || warnedAboutCrossSiteSession) return;
+
+  const page = window.location;
+  if (
+    page.protocol !== "http:" ||
+    endpoint.protocol !== "http:" ||
+    page.hostname === endpoint.hostname
+  ) {
+    return;
+  }
+
+  // Loopback backends can set Secure cookies. Distinct DNS names can still
+  // share a site, so warn only when an IP address or loopback proves otherwise.
+  const loopback = /^(?:(?:.+\.)?localhost\.?|127\.\d+\.\d+\.\d+|\[::1\])$/;
+  const ipAddress = /^(?:\d+\.\d+\.\d+\.\d+|\[.+\])$/;
+  if (
+    loopback.test(endpoint.hostname) ||
+    !(
+      loopback.test(page.hostname) ||
+      ipAddress.test(page.hostname) ||
+      ipAddress.test(endpoint.hostname)
+    )
+  ) {
+    return;
+  }
+
+  warnedAboutCrossSiteSession = true;
+  const suggestedPage = new URL(page.href);
+  suggestedPage.hostname = endpoint.hostname;
+  console.warn(
+    `The browser will not keep the session cookie because this page (${page.hostname}) ` +
+      `and the backend (${endpoint.hostname}) are different sites over plain HTTP. ` +
+      `Open the app at ${suggestedPage.href}.`,
+  );
+};
+
 /** Exchange an in-band credential or refresh the HTTP-only session cookie. */
 const ensureSession = async (sessionCredential, controller) => {
   const endpoint = getBackendURL(EVENTURL);
@@ -331,6 +374,7 @@ const ensureSession = async (sessionCredential, controller) => {
     ) {
       throw new Error("Invalid session response");
     }
+    warnAboutCrossSiteSession(endpoint);
     return session;
   } finally {
     window.clearTimeout(timeout);
@@ -2924,9 +2968,9 @@ export const pyCapitalize = (s) => {
 };
 
 /***
- * Python-semantics str.title(): a character is upper-cased after a character
- * that is not cased and lower-cased after one that is, so a word starts after
- * a hyphen, an apostrophe, a digit or any whitespace.
+ * Python-semantics str.title(): a character takes its titlecase form after a
+ * character that is not cased and is lower-cased after one that is, so a word
+ * starts after a hyphen, an apostrophe, a digit or any whitespace.
  * A capital sigma lower-cases to the final form by the rule Python's lower()
  * uses, which looks past case-ignorable characters on both sides.
  * @param {string} s The string.
@@ -2939,7 +2983,7 @@ export const pyTitle = (s) => {
     .map((char, i) => {
       let mapped;
       if (!previousIsCased) {
-        mapped = char.toUpperCase();
+        mapped = toTitlecase(char);
       } else if (char === "\u03a3") {
         const final = casedBeside(chars, i, -1) && !casedBeside(chars, i, 1);
         mapped = final ? "\u03c2" : "\u03c3";

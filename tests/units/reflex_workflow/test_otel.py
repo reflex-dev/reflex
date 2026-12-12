@@ -932,10 +932,12 @@ def test_a_provider_that_cannot_flush_does_not_stop_the_other(
 
     otel.enable(tracer_provider=Tracing(), meter_provider=Metering())
     try:
-        otel.flush(timeout_millis=250)
+        # Long enough that logging the failure never outlasts it on a loaded
+        # runner, which would add the gave-up warning; neither flush waits.
+        otel.flush(timeout_millis=10_000)
     finally:
         otel.disable()
-    assert flushed == [250]
+    assert flushed == [10_000]
     assert [record.getMessage() for record in caplog.records] == [
         "reflex_workflow could not flush its telemetry"
     ]
