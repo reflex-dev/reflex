@@ -4043,7 +4043,8 @@ _SET_ONE = (
     '_e?.["buttons"], ["client_x"] : _e?.["clientX"], ["client_y"] : '
     '_e?.["clientY"], ["alt_key"] : _e?.["altKey"], ["ctrl_key"] : '
     '_e?.["ctrlKey"], ["meta_key"] : _e?.["metaKey"], ["shift_key"] : '
-    '_e?.["shiftKey"] }), ...args)))(_e))), [cs$0RxClientState, '
+    '_e?.["shiftKey"], ["detail"] : _e?.["detail"] }), ...args)))(_e))), '
+    "[cs$0RxClientState, "
     "cs$0RxClientStateSet])"
 )
 
