@@ -2,6 +2,7 @@
 
 import asyncio
 import collections
+import time
 from typing import Any
 from unittest import mock
 
@@ -457,6 +458,11 @@ async def test_discover_topology_raises_without_an_answer(
 
 
 def _connection() -> mock.Mock:
+    """Create a node connection whose disconnect a test can await.
+
+    Returns:
+        The connection.
+    """
     return mock.Mock(disconnect=mock.AsyncMock())
 
 
@@ -592,7 +598,10 @@ async def test_cluster_client_watches_a_command_right_after_a_watch_ended(
     client, _ = watched
     monkeypatch.setattr(redis_cluster, "PRIMARY_CHECK_INTERVAL", 0.2)
     monkeypatch.setattr(RedisCluster, "execute_command", mock.AsyncMock())
-    checks = mock.AsyncMock()
+    checked_at: list[float] = []
+    checks = mock.AsyncMock(
+        side_effect=lambda: checked_at.append(client._primary_checked_at)
+    )
     monkeypatch.setattr(client, "_check_primaries", checks)
     await client.execute_command("GET", "key")
     ended = client._primary_watch
@@ -610,6 +619,11 @@ async def test_cluster_client_watches_a_command_right_after_a_watch_ended(
     async with asyncio.timeout(1):
         while checks.await_count < 2:  # noqa: ASYNC110
             await asyncio.sleep(0.01)
+    # asyncio may run a timer up to its clock resolution early.
+    assert (
+        checked_at[1] - checked_at[0]
+        >= 0.2 - time.get_clock_info("monotonic").resolution
+    )
     node._free.append(node._connections[0])
     await asyncio.wait_for(watch, timeout=1)
 
