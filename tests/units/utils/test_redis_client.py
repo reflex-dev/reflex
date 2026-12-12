@@ -158,6 +158,15 @@ def test_parse_sentinel_url_tls():
             "redis+sentinel://s1/mymaster?sentinel_socket_timeout=0",
             "REFLEX_REDIS_URL must have a sentinel_socket_timeout greater than 0, got 0.0.",
         ),
+        (
+            "redis+sentinel://s1/mymaster?timeout=0.5&max_connections=2",
+            (
+                "REFLEX_REDIS_URL must not set max_connections or timeout for Sentinel: "
+                "REFLEX_REDIS_MAX_CONNECTIONS and REFLEX_REDIS_POOL_TIMEOUT set the "
+                "pool's limits, which Reflex checks against its subscriptions and the "
+                "state lock."
+            ),
+        ),
     ],
 )
 def test_parse_sentinel_url_rejects(url: str, message: str):
@@ -195,16 +204,6 @@ def test_create_sentinel_client():
         assert kwargs["password"] == "watch"
         assert kwargs["socket_timeout"] == DEFAULT_SENTINEL_SOCKET_TIMEOUT
         assert kwargs["retry"].get_retries() == 0
-
-
-def test_create_sentinel_client_pool_limits_in_the_url():
-    """Pool limits in the URL override the configured ones, as in a redis:// URL."""
-    pool = create_sentinel_client(
-        f"{URL}&max_connections=7&timeout=0.5", {}, POOL_LIMITS
-    ).connection_pool
-
-    assert isinstance(pool, _SentinelConnectionPool)
-    assert (pool.max_connections, pool.timeout) == (7, 0.5)
 
 
 def test_create_sentinel_client_tls():

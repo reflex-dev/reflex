@@ -263,7 +263,7 @@ During a failover:
 
 For planned switchovers, such as rolling updates of the Redis nodes, use a coordinated failover (`SENTINEL FAILOVER <master-set> COORDINATED` in Valkey 9 and later): the primary stops taking writes until a replica has caught up and taken over, so no writes are lost. It still closes its client connections as it steps down, so commands can fail as described above, though only for about a second. In an uncoordinated failover, such as a plain `SENTINEL FAILOVER` or a network partition, the old primary keeps taking writes until the Sentinels demote it. Writes that Reflex sends there before it learns of the new primary are lost, about one to two seconds of them, and a state locked on the old primary at the time stays locked on the new one until its lock expires. `min-replicas-to-write` on the primary limits how long a primary cut off from its replicas accepts writes.
 
-`REFLEX_REDIS_MAX_CONNECTIONS` caps the connections for commands. Each subscription holds one more connection to the primary, and each Sentinel client keeps connections to the Sentinels.
+`REFLEX_REDIS_MAX_CONNECTIONS` caps the connections for commands. Each subscription holds one more connection to the primary, and each Sentinel client keeps connections to the Sentinels. Setting the pool's `max_connections` or `timeout` in a `redis+sentinel://` URL is an error: use `REFLEX_REDIS_MAX_CONNECTIONS` and `REFLEX_REDIS_POOL_TIMEOUT`.
 
 ### Use Redis Cluster
 
