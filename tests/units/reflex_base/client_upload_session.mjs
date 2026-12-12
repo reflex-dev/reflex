@@ -10,14 +10,20 @@ const source = fs.readFileSync(
 );
 
 /** Run the actual upload helper with a held cookie exchange and fake XHR. */
-async function pendingUpload({ protocol = "http:", framed = false } = {}) {
+async function pendingUpload({
+  protocol = "http:",
+  hostname = "app.example.test",
+  framed = false,
+  ancestorOrigins,
+} = {}) {
   const requests = [];
-  const window = { location: { protocol } };
+  const window = { location: { protocol, hostname, ancestorOrigins } };
   window.self = window;
   window.top = framed ? {} : window;
   const context = createContext({
     AbortController,
     FormData,
+    URL,
     console,
     window,
     XMLHttpRequest: class {
@@ -123,6 +129,8 @@ test("a ready upload starts once and cleans up its controller", async () => {
 const SESSION_REASON = "The session does not authorize this client token.";
 const SESSION_EXPIRED =
   "Your session has expired. Reload the page and try again.";
+const CROSS_SITE_HTTP =
+  "Plain HTTP can prevent this app from keeping a session in a cross-site frame. Open it directly or serve it over HTTPS.";
 
 for (const [name, devMode, status, reason, description, page] of [
   [
@@ -138,15 +146,64 @@ for (const [name, devMode, status, reason, description, page] of [
     403,
     SESSION_REASON,
     SESSION_EXPIRED,
-    { protocol: "https:", framed: true },
+    {
+      protocol: "https:",
+      framed: true,
+      ancestorOrigins: ["https://host.other.test"],
+    },
   ],
   [
-    "production suggests opening directly or using HTTPS in an HTTP frame",
+    "production suggests opening directly or using HTTPS in a cross-site HTTP frame",
     false,
     403,
     SESSION_REASON,
-    "This app cannot keep a session in an embedded frame over plain HTTP. Open it directly or serve it over HTTPS.",
+    CROSS_SITE_HTTP,
+    {
+      hostname: "192.0.2.10",
+      framed: true,
+      ancestorOrigins: ["http://192.0.2.11:3000"],
+    },
+  ],
+  [
+    "production checks ancestors beyond the immediate parent",
+    false,
+    403,
+    SESSION_REASON,
+    CROSS_SITE_HTTP,
+    {
+      framed: true,
+      ancestorOrigins: ["http://docs.example.test", "http://host.other.test"],
+    },
+  ],
+  [
+    "production keeps the reload message for a same-site frame",
+    false,
+    403,
+    SESSION_REASON,
+    SESSION_EXPIRED,
+    {
+      framed: true,
+      ancestorOrigins: [
+        "http://app.example.test",
+        "http://docs.example.test:3000",
+      ],
+    },
+  ],
+  [
+    "production keeps the reload message when ancestor origins are unavailable",
+    false,
+    403,
+    SESSION_REASON,
+    SESSION_EXPIRED,
     { framed: true },
+  ],
+  [
+    "production keeps the reload message for an opaque ancestor",
+    false,
+    403,
+    SESSION_REASON,
+    SESSION_EXPIRED,
+    { framed: true, ancestorOrigins: ["null"] },
   ],
   [
     "production gives no server detail for another rejection",
