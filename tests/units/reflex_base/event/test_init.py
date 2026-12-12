@@ -399,4 +399,10 @@ def test_a_callable_with_a_required_keyword_only_parameter_is_rejected() -> None
 def test_pointer_event_spec_passes_the_click_count() -> None:
     """A click handler can tell the second click of a double click from a single click."""
     (info,) = pointer_event_spec(Var("_e").to(ObjectVar, JavascriptPointerEvent))
-    assert '["detail"] : _e?.["detail"]' in str(info)
+    assert str(info) == (
+        '({ ["button"] : _e?.["button"], ["buttons"] : _e?.["buttons"], '
+        '["client_x"] : _e?.["clientX"], ["client_y"] : _e?.["clientY"], '
+        '["alt_key"] : _e?.["altKey"], ["ctrl_key"] : _e?.["ctrlKey"], '
+        '["meta_key"] : _e?.["metaKey"], ["shift_key"] : _e?.["shiftKey"], '
+        '["detail"] : _e?.["detail"] })'
+    )
