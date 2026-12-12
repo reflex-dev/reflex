@@ -197,6 +197,16 @@ def test_create_sentinel_client():
         assert kwargs["retry"].get_retries() == 0
 
 
+def test_create_sentinel_client_pool_limits_in_the_url():
+    """Pool limits in the URL override the configured ones, as in a redis:// URL."""
+    pool = create_sentinel_client(
+        f"{URL}&max_connections=7&timeout=0.5", {}, POOL_LIMITS
+    ).connection_pool
+
+    assert isinstance(pool, _SentinelConnectionPool)
+    assert (pool.max_connections, pool.timeout) == (7, 0.5)
+
+
 def test_create_sentinel_client_tls():
     """A rediss+sentinel:// URL connects to the master over TLS."""
     redis = create_sentinel_client("rediss+sentinel://s1/mymaster", {}, POOL_LIMITS)

@@ -515,7 +515,11 @@ def _resubscribe_delay(failures: int) -> float:
     Returns:
         The pause in seconds.
     """
-    return min(RESUBSCRIBE_DELAY_MIN * 2 ** (failures - 1), RESUBSCRIBE_DELAY_MAX)
+    # The pause reaches its cap long before 2 ** 30, while an unbounded power
+    # overflows a float after about a thousand failures.
+    return min(
+        RESUBSCRIBE_DELAY_MIN * 2 ** min(failures - 1, 30), RESUBSCRIBE_DELAY_MAX
+    )
 
 
 def _describe(addresses: Iterable[Address]) -> str:

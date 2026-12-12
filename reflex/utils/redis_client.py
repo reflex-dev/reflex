@@ -566,7 +566,8 @@ def create_sentinel_client(
     Args:
         url: The Sentinel URL.
         kwargs: Connection options, which options in the URL override.
-        pool_limits: The max connections and the time to wait for a free one.
+        pool_limits: The max connections and the time to wait for a free one,
+            which ``max_connections`` and ``timeout`` in the URL override.
 
     Returns:
         The client.
@@ -579,18 +580,21 @@ def create_sentinel_client(
         min_other_sentinels=parsed.min_other_sentinels,
         sentinel_kwargs={**parsed.sentinel_kwargs, "retry": Retry(NoBackoff(), 0)},
     )
-    connection_kwargs = {**kwargs, **parsed.connection_kwargs}
+    max_connections, timeout = pool_limits
+    connection_kwargs = {
+        "max_connections": max_connections,
+        "timeout": timeout,
+        **kwargs,
+        **parsed.connection_kwargs,
+    }
     connection_kwargs["connection_class"] = (
         _SentinelManagedSSLConnection
         if connection_kwargs.pop("ssl", False)
         else _SentinelManagedConnection
     )
-    max_connections, timeout = pool_limits
     return sentinel.master_for(
         parsed.service_name,
         connection_pool_class=_SentinelConnectionPool,
-        max_connections=max_connections,
-        timeout=timeout,
         **connection_kwargs,
     )
 

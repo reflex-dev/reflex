@@ -673,3 +673,12 @@ async def test_cluster_waits_for_a_topology(monkeypatch: pytest.MonkeyPatch):
 
         cluster.primaries = [("node", 1)]
         assert await asyncio.wait_for(pending, timeout=1) == _change("psubscribe")
+
+
+@pytest.mark.parametrize(
+    ("failures", "delay"),
+    [(1, 0.05), (2, 0.1), (5, 0.8), (6, 1.0), (1025, 1.0), (10**6, 1.0)],
+)
+def test_resubscribe_delay_doubles_up_to_its_cap(failures: int, delay: float):
+    """The pause doubles per failure and stays at its cap, however long the outage."""
+    assert redis_pubsub._resubscribe_delay(failures) == delay
