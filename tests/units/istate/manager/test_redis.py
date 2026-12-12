@@ -575,6 +575,52 @@ async def test_get_state_discards_unpicklable_state(
     assert fresh_state._value is None
 
 
+@pytest.mark.parametrize("oplock", [False, True])
+async def test_active_redis_session_renews_unloaded_substates(
+    state_manager_redis: StateManagerRedis,
+    other_state_manager: Callable[[], Awaitable[StateManagerRedis]],
+    oplock: bool,
+):
+    """Renew a sibling's TTL on a worker that never loaded the sibling.
+
+    Args:
+        state_manager_redis: The manager that persists both sessions initially.
+        other_state_manager: Factory for managers with an empty local cache.
+        oplock: Whether the worker uses a local lease to write the event.
+    """
+    state_manager_redis._oplock_enabled = False
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=TreeFirst)
+    idle = BaseStateToken(ident=str(uuid.uuid4()), cls=TreeFirst)
+    redis = state_manager_redis.redis
+    for initial_token in (token, idle):
+        async with state_manager_redis.modify_state(initial_token) as root:
+            (await root.get_state(TreeFirst)).first_value = 7
+        assert await redis.pexpire(str(initial_token), 5000)
+
+    saved_sibling = await redis.get(str(token))
+    assert saved_sibling is not None
+    worker = await other_state_manager()
+    worker._oplock_enabled = oplock
+    async with worker.modify_state(token.with_cls(TreeSecond)) as root:
+        assert TreeFirst.get_name() not in root.substates
+        (await root.get_state(TreeSecond)).second_value = 8
+        if oplock:
+            assert await redis.pttl(str(token)) > 5000
+    await worker.close()
+
+    assert await redis.pttl(str(token)) > 5000
+    assert await redis.get(str(token)) == saved_sibling
+    assert 0 < await redis.pttl(str(idle)) <= 5000
+    root = await state_manager_redis.get_state(token.with_cls(TreeRoot))
+    assert (await root.get_state(TreeFirst)).first_value == 7
+    assert (await root.get_state(TreeSecond)).second_value == 8
+
+    assert await redis.pexpire(str(token), 5000)
+    async with state_manager_redis.modify_state(token.with_cls(TreeSecond)):
+        pass
+    assert await redis.pttl(str(token)) > 5000
+
+
 async def test_modify_oplock(
     state_manager_redis: StateManagerRedis,
     other_state_manager: Callable[[], Awaitable[StateManagerRedis]],
@@ -1340,7 +1386,7 @@ async def test_set_state_discards_writes_when_lock_changes_hands(
     state_manager_redis: StateManagerRedis,
     root_state: type[RedisTestState],
 ):
-    """A save whose lock expired or was re-acquired before the write is discarded.
+    """Discard writes and expiration renewals once the lock changes hands.
 
     Args:
         state_manager_redis: The StateManagerRedis to test.
@@ -1351,12 +1397,18 @@ async def test_set_state_discards_writes_when_lock_changes_hands(
     state_manager_redis._oplock_enabled = False
     token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
     lock_key = state_manager_redis._lock_key(token)
+    child_key = str(token.with_cls(SubState1))
+    redis = state_manager_redis.redis
+    async with state_manager_redis.modify_state(token) as state:
+        (await state.get_state(SubState1)).child_value = "saved"
+    assert await redis.pexpire(child_key, 5000)
 
     with pytest.raises(LockExpiredError):
         async with state_manager_redis.modify_state(token) as state:
             state.count = 5
             # Another worker takes over the lock before this save lands.
-            await state_manager_redis.redis.set(lock_key, b"someone-else")
+            await redis.set(lock_key, b"someone-else")
+    assert 0 < await redis.pttl(child_key) <= 5000
     saved = await state_manager_redis.get_state(token)
     assert isinstance(saved, root_state)
     assert saved.count == 0
@@ -1699,7 +1751,7 @@ async def test_oplock_lease_reports_a_failed_renewal(
     class RenewalError(Exception):
         """Raised by the failing renewal."""
 
-    async def failing_renewal(lock_key: bytes, lock_id: bytes, px: int) -> bool:  # noqa: RUF029
+    async def failing_renewal(*args: Any, **kwargs: Any) -> bool:  # noqa: RUF029
         raise RenewalError
 
     monkeypatch.setattr(state_manager_redis, "_extend_lock", failing_renewal)
@@ -2538,10 +2590,10 @@ async def test_set_state_writes_the_touched_states_in_one_fenced_save(
     lock_id = b"test-lock-id"
     await redis.set(lock_key, lock_id, px=state_manager_redis.lock_expiration)
     real_eval = redis.eval
-    saved_keys: list[tuple[Any, ...]] = []
+    saves: list[tuple[int, tuple[Any, ...]]] = []
 
     def recording_eval(script: str, numkeys: int, *keys_and_args: Any) -> Any:
-        saved_keys.append(keys_and_args[:numkeys])
+        saves.append((numkeys, keys_and_args))
         return real_eval(script, numkeys, *keys_and_args)
 
     monkeypatch.setattr(redis, "eval", recording_eval)
@@ -2549,7 +2601,20 @@ async def test_set_state_writes_the_touched_states_in_one_fenced_save(
     await state_manager_redis.set_state(token, state, lock_id=lock_id)
 
     assert not calls
-    assert saved_keys == [(lock_key, token._state_key(TreeFirst))]
+    assert saves == [
+        (
+            4,
+            (
+                lock_key,
+                token._state_key(TreeFirst),
+                token._state_key(TreeRoot),
+                token._state_key(TreeSecond),
+                lock_id,
+                state_manager_redis.token_expiration,
+                first._serialize(),
+            ),
+        ),
+    ]
     assert await _stored_tree_states(state_manager_redis, token) == {TreeFirst}
     await redis.delete(lock_key)
 

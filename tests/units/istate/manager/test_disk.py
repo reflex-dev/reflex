@@ -42,6 +42,59 @@ class DiskFailureChild(DiskFailureRoot):
     child_value: str = ""
 
 
+class DiskFailureSibling(DiskFailureRoot):
+    """An independently persisted sibling."""
+
+    sibling_value: str = ""
+
+
+@pytest.mark.parametrize("debounce", [0, 10])
+async def test_active_disk_session_keeps_untouched_substates(disk_clock, debounce):
+    """Activity on one branch preserves a saved sibling beyond its old deadline.
+
+    Args:
+        disk_clock: A controllable wall and monotonic clock.
+        debounce: The debounce used to write the active session's change.
+    """
+    manager = StateManagerDisk(token_expiration=100, _write_debounce_seconds=0)
+    sibling_token = BaseStateToken(ident="active", cls=DiskFailureSibling)
+    child_token = sibling_token.with_cls(DiskFailureChild)
+    idle_token = BaseStateToken(ident="idle", cls=DiskFailureSibling)
+    for token in (sibling_token, idle_token):
+        async with manager.modify_state(token) as root:
+            sibling = await root.get_state(DiskFailureSibling)
+            sibling.sibling_value = "saved"
+        os.utime(manager.token_path(token), (1000, 1000))
+
+    sibling_path = manager.token_path(sibling_token)
+    child_path = manager.token_path(child_token)
+    saved_sibling = sibling_path.read_bytes()
+    manager._write_debounce_seconds = debounce
+    disk_clock[0] = 1095
+    async with manager.modify_state(child_token) as root:
+        child = await root.get_state(DiskFailureChild)
+        child.child_value = "recent"
+
+    disk_clock[0] = 1101
+    await manager._maybe_purge_expired_states()
+    await manager.close()
+    assert not manager.token_path(idle_token).exists()
+    assert sibling_path.read_bytes() == saved_sibling
+    assert sibling_path.stat().st_mtime == child_path.stat().st_mtime
+
+    fresh = StateManagerDisk(token_expiration=100)
+    try:
+        root = await fresh.get_state(child_token)
+        assert (await root.get_state(DiskFailureChild)).child_value == "recent"
+        assert (await root.get_state(DiskFailureSibling)).sibling_value == "saved"
+        disk_clock[0] += 101
+        await fresh._maybe_purge_expired_states()
+        assert not sibling_path.exists()
+        assert not child_path.exists()
+    finally:
+        await fresh.close()
+
+
 def test_states_directory_survives_chdir(tmp_path: Path, monkeypatch):
     """The states directory must not move when the process cwd changes.
 
@@ -122,6 +175,40 @@ async def test_new_files_after_empty_scan_expire(tmp_path, monkeypatch, disk_clo
     await manager._maybe_purge_expired_states()
     assert not state_file.exists()
     assert listing.call_count == 2
+
+
+def test_disk_purge_preserves_a_file_renewed_during_the_scan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, disk_clock: list[float]
+):
+    """Recheck the deadline under the deletion lock after a concurrent renewal.
+
+    Args:
+        tmp_path: The directory containing the state files.
+        monkeypatch: The fixture for substituting the scan and lock.
+        disk_clock: A controllable wall and monotonic clock.
+    """
+    state_file = tmp_path / "session.pkl"
+    state_file.write_bytes(b"saved")
+    os.utime(state_file, (950, 950))
+    manager = StateManagerDisk(token_expiration=100)
+    disk_clock[0] = 1051
+    lock = manager._state_files_lock
+
+    def list_files(path: Path) -> list[Path]:
+        assert not lock.locked()
+        return [state_file]
+
+    @contextlib.contextmanager
+    def renew_before_deletion():
+        # Simulate a writer that got the lock after stat but before deletion.
+        with lock:
+            os.utime(state_file, (1051, 1051))
+            yield
+
+    monkeypatch.setattr(disk.path_ops, "ls", list_files)
+    monkeypatch.setattr(manager, "_state_files_lock", renew_before_deletion())
+    assert manager._purge_expired_states() == (100, 1151)
+    assert state_file.read_bytes() == b"saved"
 
 
 @pytest.mark.parametrize("lifetime", [5, 200])
@@ -205,6 +292,88 @@ async def test_disk_expiration_lifetime_changes_while_scan_dispatched(
     disk_clock[0] = 1091
     await manager._maybe_purge_expired_states()
     assert not state_file.exists()
+
+
+async def test_disk_serialization_failure_preserves_valid_changes(
+    disk_clock, monkeypatch
+):
+    """A failing child leaves earlier writes on disk and remains dirty for retry.
+
+    Args:
+        disk_clock: The fake clock and isolated states directory fixture.
+        monkeypatch: The fixture for simulating a serialization error.
+    """
+    manager = StateManagerDisk(_write_debounce_seconds=0)
+    token = BaseStateToken(ident="serialization-failure", cls=DiskFailureRoot)
+    child_token = token.with_cls(DiskFailureChild)
+    serialize = BaseStateToken.serialize
+
+    def fail_for_child(state: BaseState) -> bytes:
+        if isinstance(state, DiskFailureChild):
+            msg = "Cannot serialize child"
+            raise ValueError(msg)
+        return serialize(state)
+
+    try:
+        with monkeypatch.context() as patch, pytest.raises(ValueError) as error:
+            patch.setattr(BaseStateToken, "serialize", staticmethod(fail_for_child))
+            async with manager.modify_state(token) as state:
+                assert isinstance(state, DiskFailureRoot)
+                state.num = 8.0
+                (await state.get_state(DiskFailureChild)).child_value = "retry"
+        assert error.value.args == ("Cannot serialize child",)
+        saved = await manager.load_state(token)
+        assert isinstance(saved, DiskFailureRoot)
+        assert math.isclose(saved.num, 8.0)
+        assert await manager.load_state(child_token) is None
+
+        async with manager.modify_state(token):
+            pass
+        child = await manager.load_state(child_token)
+        assert isinstance(child, DiskFailureChild)
+        assert child.child_value == "retry"
+    finally:
+        await manager.close()
+
+
+async def test_cancelled_disk_renewal_still_flushes_queued_write(
+    disk_clock, monkeypatch
+):
+    """A cancelled renewal leaves the change queued for the manager to flush.
+
+    Args:
+        disk_clock: The fake clock and isolated states directory fixture.
+        monkeypatch: The fixture for pausing the renewal.
+    """
+    manager = StateManagerDisk(_write_debounce_seconds=60)
+    token = BaseStateToken(ident="cancelled-renewal", cls=DiskPersistState)
+    started = asyncio.Event()
+    run_in_thread = disk.run_in_thread
+
+    async def pause_renewal(fn):
+        if not started.is_set():
+            started.set()
+            await asyncio.Event().wait()
+        return await run_in_thread(fn)
+
+    async def change():
+        async with manager.modify_state(token) as state:
+            assert isinstance(state, DiskPersistState)
+            state.num = 9.0
+
+    monkeypatch.setattr(disk, "run_in_thread", pause_renewal)
+    task = asyncio.create_task(change())
+    try:
+        await asyncio.wait_for(started.wait(), timeout=5)
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        await manager.close()
+
+    saved = await manager.load_state(token)
+    assert isinstance(saved, DiskPersistState)
+    assert math.isclose(saved.num, 9.0)
 
 
 @pytest.mark.asyncio
@@ -295,10 +464,10 @@ async def test_set_state_persists_untouched_base_state(
 
 
 @pytest.mark.asyncio
-async def test_set_state_for_substate_builds_tokens_for_written_states_only(
+async def test_set_state_for_substate_serializes_only_written_states(
     tmp_path, monkeypatch
 ):
-    """Writing a tree derives a token only for the states that are written.
+    """Renewal skips serializing unchanged states and leaves absent files absent.
 
     Args:
         tmp_path: A temporary directory.
@@ -323,17 +492,20 @@ async def test_set_state_for_substate_builds_tokens_for_written_states_only(
     state.substates[DiskTreeFirst.get_name()].value_first = 1  # pyright: ignore [reportAttributeAccessIssue]
 
     written: list[type[BaseState]] = []
-    with_cls = BaseStateToken.with_cls
+    serialize = BaseStateToken.serialize
 
-    def recording_with_cls(self, cls):
-        written.append(cls)
-        return with_cls(self, cls)
+    def recording_serialize(substate: BaseState) -> bytes:
+        written.append(type(substate))
+        return serialize(substate)
 
     with monkeypatch.context() as patch:
-        patch.setattr(BaseStateToken, "with_cls", recording_with_cls)
+        patch.setattr(BaseStateToken, "serialize", staticmethod(recording_serialize))
         await state_manager.set_state_for_substate(token, state)
 
     assert written == [DiskTreeFirst]
+    assert list(tmp_path.iterdir()) == [
+        state_manager.token_path(token.with_cls(DiskTreeFirst))
+    ]
     await state_manager.close()
 
 

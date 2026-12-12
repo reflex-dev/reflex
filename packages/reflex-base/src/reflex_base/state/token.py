@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import pickle
+from collections.abc import Iterator
 from typing import TYPE_CHECKING, BinaryIO, Generic, Self, TypeVar
 
 from reflex_base.utils import console
@@ -65,6 +66,16 @@ class StateToken(Generic[TOKEN_TYPE]):
             "/", "%2F"
         )
         return f"{clean_ident}/{clean_cls_name}"
+
+    def _tree_state_keys(self) -> Iterator[str]:
+        """Get the keys to renew together when saving a state tree.
+
+        Ordinary tokens have a single record and renew it when it is written.
+
+        Returns:
+            An empty iterator for tokens without a state tree.
+        """
+        return iter(())
 
     @classmethod
     def serialize(cls, state: TOKEN_TYPE) -> bytes:
@@ -161,6 +172,26 @@ class BaseStateToken(StateToken["BaseState"]):
             The key of the state in the underlying StateManager store.
         """
         return f"{self.ident}_{cls.get_full_name()}"
+
+    def _tree_state_classes(self) -> Iterator[type[BaseState]]:
+        """Walk the complete state tree, including branches not loaded in memory.
+
+        Yields:
+            Each state class in the tree.
+        """
+        remaining = [self.cls.get_root_state()]
+        while remaining:
+            state_cls = remaining.pop()
+            yield state_cls
+            remaining.extend(state_cls.get_substates())
+
+    def _tree_state_keys(self) -> Iterator[str]:
+        """Get the keys to renew together when saving a state tree.
+
+        Returns:
+            An iterator over the storage keys of the full state tree.
+        """
+        return map(self._state_key, self._tree_state_classes())
 
     def __str__(self) -> str:
         """The key used in the underlying StateManager store.

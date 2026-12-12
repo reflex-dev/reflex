@@ -189,6 +189,9 @@ def mock_redis() -> Redis:
         def pexpire(self, key: KeyT, px: int, xx: bool = False):
             self.results.append(redis_mock.pexpire(key=key, px=px, xx=xx))
 
+        def expire(self, key: KeyT, seconds: int):
+            self.results.append(redis_mock.pexpire(key, seconds * 1000))
+
         async def execute(self):
             results = await asyncio.gather(*self.results)
             self.results = []
@@ -201,7 +204,7 @@ def mock_redis() -> Redis:
         """Emulate the scripts the redis state manager runs.
 
         The fenced save checks the lock held in KEYS[1] against ARGV[1], writes
-        the remaining keys with the expiration in ARGV[2], and returns the
+        or renews state keys with the expiration in ARGV[2], and returns the
         lock's PTTL, or None without writing when the lock is not held. The
         lock release deletes the lock in KEYS[1] only while it holds ARGV[1],
         and returns the ID that held it. The lock extension sets the lock's
@@ -227,9 +230,12 @@ def mock_redis() -> Redis:
                 await redis_mock.delete(lock_key)
             return owner
         if script == _EXTEND_LOCK_SCRIPT:
-            lock_key, lock_id, px = keys_and_args
+            lock_key, *state_keys = keys_and_args[:numkeys]
+            lock_id, px, *session_ttl = keys_and_args[numkeys:]
             if await redis_mock.get(lock_key) != lock_id:
                 return 0
+            for key in state_keys:
+                await redis_mock.pexpire(key, int(session_ttl[0]))
             return int(await redis_mock.pexpire(lock_key, int(px)))
         if script == _COUNT_OTHER_CONTENDERS_SCRIPT:
             waiters_key, instance_id = keys_and_args
@@ -242,8 +248,10 @@ def mock_redis() -> Redis:
         lock_id, expiration, *payloads = keys_and_args[numkeys:]
         if await redis_mock.get(lock_key) != lock_id:
             return None
-        for key, payload in zip(state_keys, payloads, strict=True):
+        for key, payload in zip(state_keys[: len(payloads)], payloads, strict=True):
             await redis_mock.set(key, payload, ex=int(expiration))
+        for key in state_keys[len(payloads) :]:
+            await redis_mock.pexpire(key, int(expiration) * 1000)
         return await redis_mock.pttl(lock_key)
 
     async def pttl(key: KeyT) -> int:  # noqa: RUF029
