@@ -71,7 +71,7 @@ def compile_app(
         the wire name of ``I18nState.set_locale``.
     """
     monkeypatch.chdir(tmp_path)
-    memos = mocker.spy(compiler, "compile_memo_components")
+    memos = mocker.spy(compiler, "_compile_memo_components")
     root = mocker.spy(compiler, "compile_app_root")
 
     def compile_(routing: PathPrefixRouting | None) -> tuple[str, str]:
@@ -91,7 +91,7 @@ def compile_app(
             app.add_page(lambda: rx.el.div(t("Hello"), language_switcher()), route="/")
             compiler.compile_app(app, dry_run=True, use_rich=False)
             handler = format_event_handler(I18nState.event_handlers["set_locale"])
-        memo_files, _ = memos.spy_return
+        memo_files, _, _ = memos.spy_return
         code = "".join(code for _, code in (*memo_files, root.spy_return))
         return code, handler
 
