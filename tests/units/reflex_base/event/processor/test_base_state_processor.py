@@ -2127,6 +2127,96 @@ async def test_client_events_on_a_new_state_wait_for_the_clients_hydrate(
         ]
 
 
+@pytest.mark.parametrize(
+    "processor_state_manager", ["in_process", "redis"], indirect=True
+)
+async def test_client_event_waits_behind_held_ones_after_a_backend_event_routed_the_state(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_events: list[tuple[str, tuple[Event, ...]]],
+    token: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A client event does not overtake the held ones once a backend event routed the new state.
+
+    A background task that outlived the state yields an event, which inherits
+    the task's route and runs at once: no client hydrates for it. The client's
+    next event finds that route, but still waits for its client's hydrate,
+    behind the event the client sent before it.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_events: List to capture emitted events.
+        token: The client token.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    class OvertakeState(State):
+        stored: str = rx.LocalStorage("default")
+        seen: list[str] = []
+
+        @event
+        def record(self, label: str):
+            self.seen = [*self.seen, f"{label}:{self.stored}"]
+
+        @event(background=True)
+        async def outlive(self):
+            started.set()
+            await release.wait()
+            yield OvertakeState.record("backend")
+
+    wired_app.add_page(lambda: rx.text("index"), route="/")
+    stored_key = f"{OvertakeState.get_full_name()}.stored{FIELD_MARKER}"
+    hydrate = _client_event(
+        State.hydrate_and_load(vars={stored_key: "browser"}),  # pyright: ignore[reportCallIssue]
+        _view("/"),
+    )
+    root_ctx = real_base_state_processor._root_context
+    assert root_ctx is not None
+    state_manager = root_ctx.state_manager
+    if isinstance(state_manager, StateManagerRedis):
+        # Oplock keeps the tree cached in the process, so deleting keys does not expire it.
+        state_manager._oplock_enabled = False
+    held = _held_for_hydrate(monkeypatch, real_base_state_processor, 1)
+
+    async with real_base_state_processor as processor:
+        await (await processor.enqueue(token, hydrate, from_client=True)).wait_all()
+        background = await processor.enqueue(
+            token,
+            _client_event(OvertakeState.outlive(), _view("/")),
+            from_client=True,
+        )
+        await asyncio.wait_for(started.wait(), timeout=5)
+        _expire_token(state_manager, token)
+        first = await processor.enqueue(
+            token,
+            _client_event(OvertakeState.record("first"), _view("/")),
+            from_client=True,
+        )
+        await asyncio.wait_for(held.wait(), timeout=5)
+        release.set()
+        await asyncio.wait_for(background.wait_all(), timeout=5)
+        second = await processor.enqueue(
+            token,
+            _client_event(OvertakeState.record("second"), _view("/")),
+            from_client=True,
+        )
+        await processor.enqueue(token, hydrate, from_client=True)
+        await asyncio.wait_for(asyncio.gather(first, second), timeout=5)
+
+    assert emitted_events == [(token, (Event(name=CompileVars.REHYDRATE),))]
+    assert not real_base_state_processor._awaiting_hydrate
+    async with _read_back(real_base_state_processor, token) as root:
+        assert (await root.get_state(OvertakeState)).seen == [
+            "backend:default",
+            "first:browser",
+            "second:browser",
+        ]
+
+
 @pytest.mark.parametrize("from_client", [False, True])
 async def test_event_without_a_client_to_ask_rehydrates_a_new_state_at_once(
     wired_app: App,

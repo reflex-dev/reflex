@@ -1007,7 +1007,8 @@ class BaseStateEventProcessor(EventProcessor):
         queued again once that hydrate runs.
 
         Args:
-            entry: The queue entry of an event that found a new state.
+            entry: The queue entry of an event that found a new state, or that
+                its client sent while earlier events wait.
             registered_handler: The registered handler for the event.
 
         Returns:
@@ -1257,9 +1258,12 @@ class BaseStateEventProcessor(EventProcessor):
             needs_to_rehydrate = bool(
                 not previous_router_data and event.name not in _hydrate_event_names()
             )
-            if needs_to_rehydrate and await self._await_client_hydrate(
-                entry, registered_handler
-            ):
+            # A backend event, which no client hydrates for, may have routed the
+            # new state since: the client's later events still wait behind its
+            # earlier ones and its hydrate.
+            if (
+                needs_to_rehydrate or ctx.token in self._awaiting_hydrate
+            ) and await self._await_client_hydrate(entry, registered_handler):
                 return _REQUEUED
 
             # re-assign only when the value is set and different
