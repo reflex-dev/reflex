@@ -637,9 +637,9 @@ class VarData:
 
         state_name = state if isinstance(state, str) else state.get_full_name()
         state_var_name = format.format_state_name(state_name)
-        hook_args = json.dumps(state_name)
+        hook_args = format.orjson_dumps(state_name)
         if field_name:
-            hook_args += f", {json.dumps([field_name + FIELD_MARKER])}"
+            hook_args += f", {format.orjson_dumps([field_name + FIELD_MARKER])}"
         return VarData(
             state=state_name,
             field_name=field_name,
@@ -1651,6 +1651,8 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
         if isinstance(self, LiteralVar):
             return self._var_value
         try:
+            # stdlib: orjson rounds integers beyond 64 bits and rejects the
+            # bare NaN/Infinity tokens a JS expression may consist of.
             return json.loads(str(self))
         except ValueError:
             return str(self)

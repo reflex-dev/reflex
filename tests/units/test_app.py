@@ -314,6 +314,87 @@ def test_default_app(app: App):
     assert app.admin_dash is None
 
 
+@pytest.fixture
+def restore_socketio_codec() -> Generator[None, None, None]:
+    """Restore the socket.io packet codec, which is a shared class attribute.
+
+    Yields:
+        None.
+    """
+    import engineio.packet
+    import socketio.packet
+
+    original = socketio.packet.Packet.json
+    original_engineio = engineio.packet.Packet.json
+    try:
+        yield
+    finally:
+        socketio.packet.Packet.json = original
+        engineio.packet.Packet.json = original_engineio
+
+
+def test_own_sio_codec_does_not_leak_to_other_servers(restore_socketio_codec: None):
+    """The server Reflex creates must not reconfigure anyone else's.
+
+    ``AsyncServer(json=...)`` assigns onto the shared ``socketio.packet.Packet``
+    and ``engineio.packet.Packet`` classes, so it would hand Reflex's codec to
+    every other socket.io server and client in the process.
+    """
+    import engineio.packet
+    import socketio
+    import socketio.packet
+
+    from reflex.app import _SOCKET_JSON_CODEC
+
+    original = socketio.packet.Packet.json
+    original_engineio = engineio.packet.Packet.json
+    unrelated = socketio.AsyncServer(async_mode="asgi")
+
+    app = App()
+    app._enable_state()
+
+    own_packet_class: Any = app.sio.packet_class  # pyright: ignore[reportOptionalMemberAccess]
+    unrelated_packet_class: Any = unrelated.packet_class
+    assert own_packet_class.json is _SOCKET_JSON_CODEC
+    assert socketio.packet.Packet.json is original
+    assert engineio.packet.Packet.json is original_engineio
+    assert unrelated_packet_class.json is original
+
+
+@pytest.mark.parametrize("explicit_codec", [False, True])
+def test_custom_sio_keeps_its_codec(restore_socketio_codec: None, explicit_codec: bool):
+    """A server the user passes in keeps its codec, default or explicit.
+
+    Args:
+        restore_socketio_codec: Fixture restoring the shared packet codecs.
+        explicit_codec: Whether the user passed a codec to their server.
+    """
+    import engineio.json
+    import socketio
+
+    codec = unittest.mock.Mock()
+    sio = socketio.AsyncServer(
+        async_mode="asgi", json=codec if explicit_codec else None
+    )
+    App(sio=sio)._enable_state()
+
+    packet_class: Any = sio.packet_class
+    assert packet_class.json is (codec if explicit_codec else engineio.json)
+
+
+def test_socket_codec_preserves_large_ints():
+    """A client-sent integer beyond 64 bits must stay exact.
+
+    orjson rounds those to floats, so an event carrying a Snowflake or large
+    database ID would reach the handler as a rounded float.
+    """
+    from reflex.app import _SOCKET_JSON_CODEC
+
+    big = 2**70 + 1
+
+    assert _SOCKET_JSON_CODEC.loads(f'{{"id": {big}}}')["id"] == big
+
+
 def test_multiple_states_error(
     monkeypatch: pytest.MonkeyPatch,
     test_state: BaseState,
@@ -2071,7 +2152,7 @@ async def _raise_queue_shut_down(  # noqa: RUF029
 
 
 def _raise_type_error(value: Any) -> str:
-    """Fail like json_dumps on a state update it cannot serialize.
+    """Fail like orjson_dumps_socket on a state update it cannot serialize.
 
     Args:
         value: The value to serialize.
@@ -2093,7 +2174,7 @@ def _raise_type_error(value: Any) -> str:
     ("target", "replacement", "error"),
     [
         ("enqueue_stream_delta", _raise_queue_shut_down, QueueShutDown),
-        ("json_dumps", _raise_type_error, TypeError),
+        ("orjson_dumps_socket", _raise_type_error, TypeError),
     ],
 )
 async def test_upload_error_the_event_processor_did_not_report_reaches_the_server(

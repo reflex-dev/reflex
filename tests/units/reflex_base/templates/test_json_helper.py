@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from reflex_base.constants import Templates
+from reflex_base.utils.format import json_dumps, orjson_dumps_socket
 
 WEB_TEMPLATE = Templates.Dirs.WEB_TEMPLATE
 JSON_HELPER_PATH = WEB_TEMPLATE / "utils" / "helpers" / "json.js"
@@ -215,3 +216,39 @@ def test_sentinel_derivation_handles_long_underscore_runs(tmp_path: Path) -> Non
     (result,) = _parse_json([payload], tmp_path)
 
     assert result == {"ok": {"text": text, "value": {"nonFinite": "NaN"}}}
+
+
+@requires_node
+def test_socket_payloads_decode_as_the_stdlib_encodes_them(tmp_path: Path) -> None:
+    """The socket codec's output decodes to what the stdlib encoding decodes to.
+
+    orjson writes None, NaN and the infinities alike as null, so the codec must
+    not let it serialize a payload whose null stands for a non-finite float.
+
+    Args:
+        tmp_path: Pytest temporary directory.
+    """
+    payloads = [
+        {"a": None, "b": 1.5},
+        {"a": None, "b": [float("nan"), float("inf"), float("-inf")]},
+        {"text": "__reflex_nan__", "value": float("nan"), "none": None},
+    ]
+    nan = {"nonFinite": "NaN"}
+    decoded = [
+        {"ok": {"a": None, "b": 1.5}},
+        {
+            "ok": {
+                "a": None,
+                "b": [nan, {"nonFinite": "Infinity"}, {"nonFinite": "-Infinity"}],
+            }
+        },
+        {"ok": {"text": "__reflex_nan__", "value": nan, "none": None}},
+    ]
+
+    results = _parse_json(
+        [orjson_dumps_socket(payload) for payload in payloads]
+        + [json_dumps(payload, separators=(",", ":")) for payload in payloads],
+        tmp_path,
+    )
+
+    assert results == decoded + decoded

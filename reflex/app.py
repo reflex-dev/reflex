@@ -168,6 +168,81 @@ else:
 Reducer = Callable[[Event], Coroutine[Any, Any, StateUpdate]]
 
 
+def _utf8_size(data: str) -> int:
+    """Size of a serialized message in UTF-8 bytes.
+
+    ASCII payloads (the common case) are sized without encoding a copy.
+
+    Args:
+        data: The serialized message.
+
+    Returns:
+        The number of bytes the message occupies on the wire.
+    """
+    return len(data) if data.isascii() else len(data.encode())
+
+
+def _sio_dumps(obj: Any, **kwargs: Any) -> str:
+    """Serialize an outgoing Socket.IO packet, recording its size when telemetry is on.
+
+    Args:
+        obj: The packet payload.
+        **kwargs: Options forwarded to the JSON encoder.
+
+    Returns:
+        The JSON string.
+    """
+    data = format.orjson_dumps_socket(obj, **kwargs)
+    if otel.enabled:
+        otel.record_message_size(_utf8_size(data), "transmit")
+    return data
+
+
+def _sio_loads(data: str | bytes, **kwargs: Any) -> Any:
+    """Deserialize an incoming Socket.IO packet, recording its size when telemetry is on.
+
+    Args:
+        data: The JSON string.
+        **kwargs: Options forwarded to the JSON decoder.
+
+    Returns:
+        The decoded payload.
+    """
+    if otel.enabled:
+        otel.record_message_size(
+            _utf8_size(data) if isinstance(data, str) else len(data), "receive"
+        )
+    return json.loads(data, **kwargs)
+
+
+# Socket.IO codec: encodes with orjson when installed. Decoding stays on the
+# stdlib because orjson rounds integers outside -2**63..2**64-1
+# to floats, and inbound payloads carry client-supplied ids (snowflakes,
+# database keys) that must survive exactly.
+_SOCKET_JSON_CODEC = SimpleNamespace(
+    dumps=staticmethod(_sio_dumps),
+    loads=staticmethod(_sio_loads),
+)
+
+
+def _install_socket_json_codec(sio: AsyncServer) -> None:
+    """Install the Reflex codec on one Socket.IO server.
+
+    Passing ``json=`` to the server instead assigns onto the shared
+    ``socketio.packet.Packet`` and ``engineio.packet.Packet`` classes, which
+    reconfigures every other socket.io server and client in the process, so
+    subclass the packet class for this server alone.
+
+    Args:
+        sio: The server to configure.
+    """
+    # socket.io types this attribute as the json module it defaults to.
+    packet_class: Any = sio.packet_class
+    sio.packet_class = type(
+        packet_class.__name__, (packet_class,), {"json": _SOCKET_JSON_CODEC}
+    )
+
+
 def default_frontend_exception_handler(exception: Exception) -> None:
     """Default frontend exception handler function.
 
@@ -1098,10 +1173,6 @@ class App(MiddlewareMixin, LifespanMixin):
                 max_http_buffer_size=environment.REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE.get(),
                 ping_interval=environment.REFLEX_SOCKET_INTERVAL.get().total_seconds(),
                 ping_timeout=environment.REFLEX_SOCKET_TIMEOUT.get().total_seconds(),
-                json=SimpleNamespace(
-                    dumps=staticmethod(_sio_dumps),
-                    loads=staticmethod(_sio_loads),
-                ),
                 allow_upgrades=False,
                 transports=[config.transport],
                 # Handlers here only parse and enqueue (or emit a pong), so run
@@ -1109,6 +1180,7 @@ class App(MiddlewareMixin, LifespanMixin):
                 # task creation and a loop hop per incoming message.
                 async_handlers=False,
             )
+            _install_socket_json_codec(self.sio)
         elif getattr(self.sio, "async_mode", "") != "asgi":
             msg = f"Custom `sio` must use `async_mode='asgi'`, not '{self.sio.async_mode}'."
             raise RuntimeError(msg)
@@ -2300,8 +2372,10 @@ class App(MiddlewareMixin, LifespanMixin):
         os.close(fd)
         tmp_marker = Path(tmp_path)
         try:
-            with tmp_marker.open("w", encoding="utf-8") as f:
-                json.dump(list(self._stateful_pages), f)
+            # Routes may be non-ASCII and the reader decodes UTF-8 bytes.
+            tmp_marker.write_text(
+                format.orjson_dumps(list(self._stateful_pages)), encoding="utf-8"
+            )
             tmp_marker.chmod(0o644)
             for attempt in range(100):
                 try:
@@ -2559,53 +2633,6 @@ async def health(_request: Request) -> JSONResponse:
         status_code = 503
 
     return JSONResponse(content=health_status, status_code=status_code)
-
-
-def _utf8_size(data: str) -> int:
-    """Size of a serialized message in UTF-8 bytes.
-
-    ASCII payloads (the common case) are sized without encoding a copy.
-
-    Args:
-        data: The serialized message.
-
-    Returns:
-        The number of bytes the message occupies on the wire.
-    """
-    return len(data) if data.isascii() else len(data.encode())
-
-
-def _sio_dumps(obj: Any, **kwargs: Any) -> str:
-    """Serialize an outgoing Socket.IO packet, recording its size when telemetry is on.
-
-    Args:
-        obj: The packet payload.
-        **kwargs: Options forwarded to the JSON encoder.
-
-    Returns:
-        The JSON string.
-    """
-    data = format.json_dumps(obj, **kwargs)
-    if otel.enabled:
-        otel.record_message_size(_utf8_size(data), "transmit")
-    return data
-
-
-def _sio_loads(data: str | bytes, **kwargs: Any) -> Any:
-    """Deserialize an incoming Socket.IO packet, recording its size when telemetry is on.
-
-    Args:
-        data: The JSON string.
-        **kwargs: Options forwarded to the JSON decoder.
-
-    Returns:
-        The decoded payload.
-    """
-    if otel.enabled:
-        otel.record_message_size(
-            _utf8_size(data) if isinstance(data, str) else len(data), "receive"
-        )
-    return json.loads(data, **kwargs)
 
 
 def _decode_asgi_headers(headers: Iterable[tuple[bytes, bytes]]) -> dict[str, str]:
@@ -3066,8 +3093,10 @@ class EventNamespace(AsyncNamespace):
                 f" Event data: {fields}"
             )
             try:
+                # stdlib, matching _SOCKET_JSON_CODEC: this is client-supplied
+                # data and orjson rounds integers outside -2**63..2**64-1.
                 fields = json.loads(fields)
-            except json.JSONDecodeError as ex:
+            except ValueError as ex:
                 msg = f"Failed to deserialize event data: {fields}."
                 raise exceptions.EventDeserializationError(msg) from ex
 
