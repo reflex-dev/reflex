@@ -4,6 +4,7 @@ import dataclasses
 import io
 import json
 import logging
+import sys
 import zipfile
 from pathlib import Path
 
@@ -339,3 +340,38 @@ def test_scan_times_out(
     assert result.exit_code == 1
     errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
     assert errors == ["Security review timed out. Try again later."]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Requires symlinks")
+def test_scan_zip_skips_symlinks(mocker: MockFixture, tmp_path: Path):
+    """Security scan archives must skip file, directory, and broken symlinks."""
+    outside_dir = tmp_path / "outside"
+    outside_dir.mkdir()
+    outside_file = outside_dir / "secret.txt"
+    outside_file.write_text("secret")
+
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "app.py").write_text("import reflex as rx\n")
+    (proj / "link.txt").symlink_to(outside_file)
+    (proj / "dir_link").symlink_to(outside_dir, target_is_directory=True)
+    (proj / "broken.txt").symlink_to(tmp_path / "does_not_exist")
+
+    client = _mock_auth(mocker)
+    client.api.security_reviews.wait.return_value = SecurityReviewResult(
+        summary="Clean.", violations=[]
+    )
+    submitted: list[bytes] = []
+
+    def capture(archive: Path) -> str:
+        submitted.append(Path(archive).read_bytes())
+        return "job123"
+
+    client.api.security_reviews.submit.side_effect = capture
+
+    result = runner.invoke(hosting_cli, ["scan", str(proj)])
+
+    assert result.exit_code == 0, result.output
+    with zipfile.ZipFile(io.BytesIO(submitted[0])) as archive:
+        assert archive.namelist() == ["app.py"]
+        assert archive.read("app.py") == b"import reflex as rx\n"

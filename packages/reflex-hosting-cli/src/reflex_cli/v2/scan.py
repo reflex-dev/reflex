@@ -72,6 +72,7 @@ def _zip_app_source(directory: Path) -> bytes:
         for root, dirs, files in os.walk(directory):
             # Prune skip and hidden dirs in place so os.walk never descends into
             # them — node_modules/.web alone hold tens of thousands of files.
+            # os.walk does not descend into symlinked directories either.
             dirs[:] = [
                 name
                 for name in dirs
@@ -83,7 +84,7 @@ def _zip_app_source(directory: Path) -> bytes:
                 if name.startswith("."):
                     continue
                 path = root_path / name
-                if not path.is_file():
+                if path.is_symlink() or not path.is_file():
                     continue
                 if path.stat().st_size > _MAX_FILE_BYTES:
                     continue
