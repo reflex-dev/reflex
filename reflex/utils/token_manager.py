@@ -13,6 +13,8 @@ from collections.abc import AsyncIterator, Callable, Coroutine
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, cast
 
+from redis.asyncio import RedisCluster
+
 from reflex.istate.manager.redis import _RELEASE_LOCK_SCRIPT
 from reflex.state import StateUpdate
 from reflex.utils import prerequisites, redis_pubsub
@@ -25,7 +27,7 @@ logger = logging.getLogger(__name__)
 LOST_AND_FOUND_SUBSCRIBE_TIMEOUT = 5
 
 if TYPE_CHECKING:
-    from redis.asyncio import Redis, RedisCluster
+    from redis.asyncio import Redis
 
 
 def _get_new_token() -> str:
@@ -261,8 +263,6 @@ class RedisTokenManager(LocalTokenManager):
         Yields:
             All client tokens known to the RedisTokenManager.
         """
-        from redis.asyncio import RedisCluster
-
         if isinstance(self.redis, RedisCluster):
             # A cluster client scans every primary, with a cursor for each.
             async for key in self.redis.scan_iter(match=self._get_redis_key("*")):
@@ -729,8 +729,6 @@ class RedisTokenManager(LocalTokenManager):
         owner_instance_id = await self._get_token_owner(token)
         if owner_instance_id is None:
             return False
-        from redis.asyncio import RedisCluster
-
         record = LostAndFoundRecord(token=token, update=update)
         channel = f"channel:{self._get_lost_and_found_key(owner_instance_id)}"
         try:
