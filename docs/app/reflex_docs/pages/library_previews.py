@@ -39,6 +39,10 @@ def get_components_for_category(category: str, components: list) -> list:
     )
 
 
+# Previews the assets CDN does not serve; both theme variants ship in assets/.
+BUNDLED_PREVIEWS = {("charts", "treemap"), ("charts", "sankeychart")}
+
+
 def get_preview_asset(name: str, section: str) -> tuple[str, str]:
     if to_snake_case(section) == "html":
         return HTML_CARD_PREVIEWS.get(to_snake_case(name), ("layout", "box"))
@@ -68,7 +72,7 @@ def component_card(name: str, link: str, section: str) -> rx.Component:
             Image asset URL.
         """
         path = f"components_previews/{preview_section}/{mode}/{preview_name}.svg"
-        if (preview_section, preview_name) == ("charts", "treemap"):
+        if (preview_section, preview_name) in BUNDLED_PREVIEWS:
             return rx.asset(path)
         return f"{REFLEX_ASSETS_CDN}{path}"
 
@@ -122,6 +126,7 @@ def get_component_list(component_type: str = "core"):
 
 CHARTS_GUIDE = """## Choosing a charting library
 
+- **[XY](/docs/xy/)**: a fast charting library built for large datasets. Plot millions of points with responsive pan, zoom, and hover. Use XY when you need to visualize large data, real-time streams, or interactive navigation that stays smooth as your data grows.
 - **[Recharts](/docs/library/graphing/charts/)** (built in): declarative charts with a simple API for standard business charts like bar, line, area, and pie. Good for dashboards and reports.
 - **[Plotly](/docs/library/graphing/other-charts/plotly/)** (`rx.plotly`): interactive scientific charts with zoom, pan, and hover, including 3D plots, contours, and statistical charts.
 - **[Matplotlib](/docs/library/graphing/other-charts/pyplot/)** (`pyplot`): render any `matplotlib.pyplot` figure as a static image. Best when you already have Matplotlib code from notebooks or scripts.

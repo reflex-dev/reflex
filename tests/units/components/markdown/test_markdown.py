@@ -3,6 +3,7 @@ from reflex_base.components.component import Component
 from reflex_base.components.memo import memo
 from reflex_base.plugins import CompileContext, CompilerHooks, PageContext
 from reflex_base.utils import memo_paths
+from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import Var
 from reflex_components_code.code import CodeBlock
 from reflex_components_code.shiki_code_block import ShikiHighLevelCodeBlock
@@ -266,3 +267,70 @@ def test_markdown_var_child_inlined_not_wrapped():
         f"component; ReactMarkdown requires a string child.\nOutput:\n{output}"
     )
     assert "some_text_rx_state_" in output
+
+
+_SANITIZE_JS = '[rehypeSanitize, {...defaultSchema, attributes: {...defaultSchema.attributes, code: [["className", /^language-./, "math-inline", "math-display"]]}}]'
+_COLLAPSE_PREFIX_JS = '(() => (tree) => {const p = "user-content-"; const visit = (node) => {const id = node.properties?.id; if (typeof id === "string" && id.startsWith(p + p)) node.properties.id = id.slice(p.length); node.children?.forEach(visit);}; visit(tree);})'
+_SANITIZED_PLUGINS_JS = f"[rehypeRaw, {_SANITIZE_JS}, {_COLLAPSE_PREFIX_JS}, rehypeKatex, rehypeUnwrapImages]"
+_RAW_PLUGINS_JS = "[rehypeRaw, rehypeKatex, rehypeUnwrapImages]"
+
+
+@pytest.mark.parametrize(
+    ("source", "kwargs", "expected"),
+    [
+        ("# literal", {}, _RAW_PLUGINS_JS),
+        ("# literal", {"sanitize": True}, _SANITIZED_PLUGINS_JS),
+        (MarkdownVarChildRegressionState.some_text, {}, _SANITIZED_PLUGINS_JS),
+        (f"# {MarkdownVarChildRegressionState.some_text}", {}, _SANITIZED_PLUGINS_JS),
+        (
+            MarkdownVarChildRegressionState.some_text,
+            {"sanitize": False},
+            _RAW_PLUGINS_JS,
+        ),
+        (
+            MarkdownVarChildRegressionState.some_text,
+            {"use_raw": False},
+            "[rehypeKatex, rehypeUnwrapImages]",
+        ),
+        (
+            MarkdownVarChildRegressionState.some_text,
+            {"use_raw": Var(_js_expr="raw", _var_type=bool)},
+            (
+                f"[(raw ? rehypeRaw : () => undefined), (raw ? {_SANITIZE_JS} : () => undefined), "
+                f"(raw ? {_COLLAPSE_PREFIX_JS} : () => undefined), rehypeKatex, rehypeUnwrapImages]"
+            ),
+        ),
+    ],
+)
+def test_markdown_sanitize_rehype_plugins(source, kwargs: dict, expected: str):
+    """Raw HTML is sanitized by default only when the source depends on state.
+
+    Args:
+        source: The markdown source.
+        kwargs: The keyword arguments for rx.markdown.
+        expected: The expected rehype plugins JS expression.
+    """
+    md = rx.markdown(source, **kwargs).children[0]
+    assert isinstance(md, Markdown)
+    assert str(md.rehype_plugins) == expected  # pyright: ignore [reportAttributeAccessIssue]
+
+
+def test_markdown_sanitize_imports():
+    """The sanitize plugins import rehype-sanitize and its default schema."""
+    md = rx.markdown(MarkdownVarChildRegressionState.some_text).children[0]
+    assert md._get_all_imports()["rehype-sanitize@6.0.0"] == [
+        ImportVar(tag="rehypeSanitize", is_default=True),
+        ImportVar(tag="defaultSchema"),
+    ]
+    assert (
+        "rehype-sanitize@6.0.0" not in rx.markdown("x").children[0]._get_all_imports()
+    )
+
+
+def test_markdown_invalid_child():
+    """An invalid child reaches the markdown component's own validation."""
+    with pytest.raises(ValueError) as err:
+        rx.markdown(object())
+    assert str(err.value) == (
+        "Markdown component must have exactly one child containing the markdown source."
+    )

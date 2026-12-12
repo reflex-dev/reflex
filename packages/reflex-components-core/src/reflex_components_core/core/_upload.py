@@ -14,11 +14,12 @@ from collections.abc import (
     Callable,
     MutableMapping,
 )
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO, Self, cast
 
 from python_multipart.multipart import MultipartParser, parse_options_header
 from reflex_base.registry import RegistrationContext
+from reflex_base.session import authorize
 from reflex_base.utils import exceptions
 from reflex_base.utils.format import json_dumps
 from reflex_base.utils.streaming_response import DisconnectAwareStreamingResponse
@@ -30,7 +31,7 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 
 if TYPE_CHECKING:
-    from reflex_base.utils.types import ASGIApp, Receive, Scope, Send
+    from reflex_base.utils.types import ASGIApp, Message, Receive, Scope, Send
 
     from reflex.app import App
 
@@ -75,8 +76,47 @@ class UploadFile(StarletteUploadFile):
         return None
 
 
+# A colon names a drive or an NTFS alternate data stream; control characters are
+# invalid in Win32 names (and NUL in any path).
+_UNSAFE_FILENAME_CHARS = str.maketrans(
+    dict.fromkeys([*map(chr, range(0x20)), "\x7f", ":"], "_")
+)
+
+# Win32 opens these device names in place of a file, whatever the extension.
+_WINDOWS_RESERVED_NAMES = frozenset({
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    "CONIN$",
+    "CONOUT$",
+    *(f"{port}{n}" for port in ("COM", "LPT") for n in "0123456789\xb9\xb2\xb3"),
+})
+
+
+def _sanitize_upload_segment(segment: str) -> str:
+    """Make one path segment of an upload filename inert on every platform.
+
+    Args:
+        segment: A path segment that is not empty and not only dots and spaces.
+
+    Returns:
+        The segment with unsafe characters replaced by ``"_"``, prefixed with
+        ``"_"`` if it names a Win32 device.
+    """
+    segment = segment.translate(_UNSAFE_FILENAME_CHARS)
+    # Win32 matches the device name before the first dot, ignoring trailing spaces.
+    if segment.partition(".")[0].rstrip(" ").upper() in _WINDOWS_RESERVED_NAMES:
+        return f"_{segment}"
+    return segment
+
+
 def _sanitize_upload_filename(filename: str) -> str:
     """Normalize a client-supplied upload filename or relative path.
+
+    Absolute paths keep only their final name. Every remaining segment is kept
+    relative to the upload directory: dot-only segments are dropped, and colons,
+    control characters and Win32 device names are neutralized.
 
     Args:
         filename: The raw multipart filename.
@@ -85,21 +125,25 @@ def _sanitize_upload_filename(filename: str) -> str:
         A safe relative upload path. Filenames that reduce to nothing usable
         (e.g. ``".."``) fall back to ``"upload"``.
     """
-    windows_path = PureWindowsPath(filename)
-    normalized = filename.replace("\\", "/")
-    if normalized.startswith("/") or windows_path.drive:
-        parts = [windows_path.name]
-    else:
-        parts = normalized.split("/")
-
+    segments = filename.replace("\\", "/").split("/")
     # Win32 strips trailing dots and spaces when it opens a path, so a segment
     # built only from those characters resolves to "." or ".." there even when
     # it is not literally one of those tokens (e.g. ".. ").
-    safe_parts = [part for part in parts if part.strip(". ")]
-    if not safe_parts:
+    parts = [part for part in segments if part.strip(". ")]
+    # A leading separator (root or UNC share) or a drive on the first real
+    # segment, even behind "./", makes the path absolute: keep only its name.
+    has_drive = bool(parts) and parts[0][1:2] == ":"
+    if not segments[0] or has_drive:
+        name = segments[-1]
+        if has_drive and len(parts) == 1:
+            # The name is the drive segment itself (or a dot-only segment after
+            # it, which stays dot-only); a colon elsewhere is replaced below.
+            name = name[2:]
+        parts = [name] if name.strip(". ") else []
+    if not parts:
         # No usable segment survived; a bare name keeps the file in the upload dir.
         return "upload"
-    return "/".join(safe_parts)
+    return "/".join(map(_sanitize_upload_segment, parts))
 
 
 def _upload_file_from_starlette(file: StarletteUploadFile) -> UploadFile:
@@ -536,6 +580,10 @@ UPLOAD_EVENT_ARGS_FIELD = "__reflex_event_args"
 # (file parts are backpressured via the chunk iterator; this field is not).
 MAX_UPLOAD_EVENT_ARGS_BYTES = 1024 * 1024
 
+# What the client is told when the upload handler raises; the details go to the
+# backend exception handler, which may run in prod.
+_UPLOAD_HANDLER_ERROR = "The upload handler raised an exception."
+
 
 def _decode_event_args(encoded: str | None) -> dict[str, Any]:
     """Decode the extra bound handler args sent alongside an upload.
@@ -585,6 +633,33 @@ def _buffered_upload_args(form_data: FormData) -> dict[str, Any]:
     return _decode_event_args(raw_args)
 
 
+class _UploadStreamingResponse(DisconnectAwareStreamingResponse):
+    """Upload response whose start goes out with its first body message."""
+
+    async def stream_response(self, send: Send) -> None:
+        """Stream the body, holding the response start until the first body message.
+
+        A body iterator that raises before yielding then leaves the response
+        unstarted, so the app can still answer with an error status.
+
+        Args:
+            send: The ASGI send callable.
+        """
+        start: Message | None = None
+
+        async def send_start_with_body(message: Message) -> None:
+            nonlocal start
+            if message["type"] == "http.response.start":
+                start = message
+                return
+            if start is not None:
+                await send(start)
+                start = None
+            await send(message)
+
+        await super().stream_response(send_start_with_body)
+
+
 async def _upload_buffered_file(
     request: Request,
     app: App,
@@ -599,7 +674,7 @@ async def _upload_buffered_file(
         A streaming response for the buffered upload.
     """
     from reflex_base.event import Event
-    from reflex_base.utils.exceptions import UploadValueError
+    from reflex_base.event.processor.event_processor import QueueShutDown
 
     from reflex.state import StateUpdate
 
@@ -623,14 +698,17 @@ async def _upload_buffered_file(
 
         Returns:
             The upload event backed by the parsed files.
+
+        Raises:
+            HTTPException: If a ``files`` part is a plain form field.
         """
         extra_args = _buffered_upload_args(form_data)
         files = form_data.getlist("files")
         file_uploads = []
         for file in files:
             if not isinstance(file, StarletteUploadFile):
-                raise UploadValueError(
-                    "Uploaded file is not an UploadFile." + str(file)
+                raise HTTPException(
+                    status_code=400, detail="Each files part must be a file."
                 )
             file_uploads.append(_upload_file_from_starlette(file))
 
@@ -659,18 +737,47 @@ async def _upload_buffered_file(
     async def _ndjson_updates():
         """Process the upload event, generating ndjson updates.
 
+        If the handler raises after an update was sent, the stream ends with an
+        ``{"error": ...}`` frame, which the web upload template reports.
+
         Yields:
             Each state update as newline-delimited JSON.
+
+        Raises:
+            HTTPException: A 500 if the handler raises before any update was sent.
         """
         # Let the disconnect watcher run before we enqueue the upload handler.
         await asyncio.sleep(0)
         if disconnect_seen:
             return
         # Enqueue the task on the main event loop, but emit deltas to the local queue.
-        async for delta in app.event_processor.enqueue_stream_delta(token, event):
+        updates = app.event_processor.enqueue_stream_delta(
+            token, event, session_token=request.scope.get("reflex.session")
+        )
+        sent = False
+        while True:
+            try:
+                delta = await anext(updates)
+            except StopAsyncIteration:
+                return
+            except QueueShutDown:
+                # The processor is not running: nothing ran or reported the
+                # handler, so let the server log it.
+                raise
+            except Exception as err:
+                # The event processor already reported the handler's exception,
+                # so answer the client instead of letting the server log it again.
+                if not sent:
+                    # The response starts with its first chunk, so it can still fail.
+                    raise HTTPException(
+                        status_code=500, detail=_UPLOAD_HANDLER_ERROR
+                    ) from err
+                yield json_dumps({"error": _UPLOAD_HANDLER_ERROR}) + "\n"
+                return
+            sent = True
             yield json_dumps(StateUpdate(delta=delta)) + "\n"
 
-    return DisconnectAwareStreamingResponse(
+    return _UploadStreamingResponse(
         _ndjson_updates(),
         media_type="application/x-ndjson",
         on_finish=_close_form_data,
@@ -724,7 +831,9 @@ async def _upload_chunk_file(
                 handler_upload_param[0]: chunk_iter,
             },
         )
-        task_future = await app.event_processor.enqueue(token, event)
+        task_future = await app.event_processor.enqueue(
+            token, event, session_token=request.scope.get("reflex.session")
+        )
         chunk_iter.set_consumer_task(task_future)
 
     parser = _UploadChunkMultipartParser(
@@ -843,6 +952,10 @@ def upload(app: App):
         )
 
         token, handler_name = _require_upload_headers(request)
+        try:
+            authorize(request.scope.get("reflex.session"), token)
+        except exceptions.SessionAuthorizationError as error:
+            raise HTTPException(status_code=403, detail=str(error)) from error
         registered_event_handler = RegistrationContext.get().event_handlers.get(
             handler_name
         )

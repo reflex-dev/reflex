@@ -3,17 +3,22 @@
 import collections
 import dataclasses
 import enum
+import io
+import os
 import platform
+import re
 import sys
 import traceback
 import uuid
 from collections.abc import AsyncGenerator, Generator, Mapping
+from pathlib import Path
 from types import ModuleType
 from typing import Any
 from unittest import mock
 
 import pytest
 import pytest_asyncio
+import reflex_base.config
 from opentelemetry import trace
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
@@ -22,10 +27,12 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from reflex_base import otel
 from reflex_base.components.memo import MEMOS
+from reflex_base.constants import REFLEX_VAR_CLOSING_TAG, REFLEX_VAR_OPENING_TAG
 from reflex_base.event import Event, EventSpec
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor import BaseStateEventProcessor, EventProcessor
 from reflex_base.registry import RegistrationContext
+from reflex_base.utils import log
 
 from reflex.app import App
 from reflex.istate.manager import StateManager
@@ -39,22 +46,131 @@ from tests.units.mock_redis import mock_redis
 
 from .states.upload import SubUploadState, UploadState
 
+_VAR_TAG = re.compile(
+    rf"{re.escape(REFLEX_VAR_OPENING_TAG)}-?\d+{re.escape(REFLEX_VAR_CLOSING_TAG)}"
+)
+
+
+def pytest_make_parametrize_id(config: pytest.Config, val: object, argname: str):
+    """Drop the per-process Var hash from the id of a string embedding a Var.
+
+    An f-string records each Var it embeds by ``hash()``, which differs between
+    processes, and pytest-xdist refuses to run when workers collect different ids.
+
+    Args:
+        config: The pytest config.
+        val: The parameter value.
+        argname: The parameter name.
+
+    Returns:
+        The id with each Var tag removed, or None for pytest's default id.
+    """
+    if isinstance(val, str) and REFLEX_VAR_OPENING_TAG in val:
+        return _VAR_TAG.sub("", val)
+    return None
+
+
+@pytest.fixture(autouse=True)
+def _restore_environ() -> Generator[None, None, None]:
+    """Restore os.environ after each test.
+
+    Code under test exports settings for subprocesses (``set_log_level`` sets
+    REFLEX_LOGLEVEL, AppHarness disables telemetry), which ``monkeypatch.delenv``
+    of an unset variable does not undo. A leftover value then changes the config
+    of every later test in the same process.
+
+    Yields:
+        None.
+    """
+    saved = dict(os.environ)
+    yield
+    if os.environ != saved:
+        os.environ.clear()
+        os.environ.update(saved)
+
 
 @pytest.fixture(autouse=True)
 def _isolate_app_in_context() -> Generator[None, None, None]:
-    """Reset the App slot on the active RegistrationContext between tests.
+    """Reset the App and Config slots on the active context between tests.
 
-    A RegistrationContext can only host one App instance, but unit tests
-    repeatedly instantiate `rx.App`, so we clear `_app` around each test
-    while keeping other registrations shared (matching prior behavior).
+    Unit tests repeatedly instantiate `rx.App` with different mocked configs.
+    Keep class registrations shared, but do not let an earlier test's App or
+    Config leak into the next one.
 
     Yields:
         None.
     """
     ctx = RegistrationContext.ensure_context()
     object.__setattr__(ctx, "_app", None)
+    object.__setattr__(ctx, "_config", None)
     yield
     object.__setattr__(ctx, "_app", None)
+    object.__setattr__(ctx, "_config", None)
+
+
+@pytest.fixture
+def clean_config_modules() -> Generator[None, None, None]:
+    """Drop the modules and dep records a real rxconfig load leaves behind.
+
+    Yields:
+        None, once the module table is clean.
+    """
+    names = (
+        "rxconfig",
+        "side_module",
+        "chdir_dep_module",
+        "reload_dep_module",
+        "shared_helper",
+        "config_reload_state_module",
+        "failing_dep_module",
+        "kept_helper",
+        "failed_only_helper",
+        "initial_dep_module",
+        "later_dep_module",
+    )
+    try:
+        yield
+    finally:
+        for name in names:
+            sys.modules.pop(name, None)
+        reflex_base.config._config_module_deps.clear()
+        reflex_base.config._config_module_deps_root = None
+        reflex_base.config._loaded_config_module = None
+
+
+@pytest.fixture(autouse=True)
+def _session_token_compatibility_mode() -> Generator[None, None, None]:
+    """Run unit tests in the session mode that allows tokens without a session.
+
+    Most unit tests address state with a plain token and no browser session,
+    which the default enforce mode rejects. Tests of session ownership set the
+    mode that they cover. The patch is local to this fixture: the shared
+    ``monkeypatch`` fixture here would change the teardown order of every test.
+
+    Yields:
+        Control while the mode is set.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("REFLEX_SESSION_TOKEN_MODE", "warn")
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _isolate_managed_logging() -> Generator[None, None, None]:
+    """Run each test outside managed logging and detach the sinks it attached.
+
+    Invoking the reflex CLI in-process enables managed logging for the whole
+    process, so without this every later test would inherit it. A private
+    MonkeyPatch, rather than the ``monkeypatch`` fixture, leaves the teardown
+    order of other autouse fixtures unchanged.
+
+    Yields:
+        None.
+    """
+    with pytest.MonkeyPatch.context() as mp:
+        mp.delenv(log._MANAGED_ENV_VAR, raising=False)
+        yield
+        log._reset()
 
 
 @pytest.fixture
@@ -350,6 +466,9 @@ def mock_base_state_event_processor_obj(
         A fresh BaseState event processor.
     """
     monkeypatch.setattr(BaseStateEventProcessor, "_rehydrate", mock.AsyncMock())
+    monkeypatch.setattr(
+        BaseStateEventProcessor, "_rehydrate_snapshot", mock.AsyncMock()
+    )
 
     def handle_backend_exception(ex: Exception) -> None:
         formatted_exc = "\n".join(traceback.format_exception(ex))
@@ -452,7 +571,7 @@ def mock_event_processor(
     Returns:
         An un-started event processor with a mock root context.
     """
-    mock_event_processor_obj._root_context = mock_root_event_context
+    mock_event_processor_obj._set_root_context(mock_root_event_context)
     return mock_event_processor_obj
 
 
@@ -481,7 +600,7 @@ def mock_base_state_event_processor(
     Returns:
         An un-started event processor with a mock root context.
     """
-    mock_base_state_event_processor_obj._root_context = mock_root_event_context
+    mock_base_state_event_processor_obj._set_root_context(mock_root_event_context)
     return mock_base_state_event_processor_obj
 
 
@@ -526,13 +645,29 @@ def forked_registration_context() -> Generator[RegistrationContext, None, None]:
     """Fork the registration context and attach it.
 
     Sets the forked context as the current registration context for the duration
-    of the test, then resets it afterwards.
+    of the test, then resets it afterwards. A state defined in the fork also
+    registers its dependencies on the classes of the states it reads, which
+    outlive the fork, so their dependency tracking is restored as well.
 
     Yields:
         The forked RegistrationContext.
     """
-    with RegistrationContext.get().fork() as ctx:
+    context = RegistrationContext.get()
+    tracking = [
+        (
+            state,
+            {var: set(deps) for var, deps in state._var_dependencies.items()},
+            set(state._potentially_dirty_states),
+            set(state._always_dirty_substates),
+        )
+        for state in context.base_states.values()
+    ]
+    with context.fork() as ctx:
         yield ctx
+    for state, var_dependencies, potentially_dirty, always_dirty in tracking:
+        state._var_dependencies = var_dependencies
+        state._potentially_dirty_states = potentially_dirty
+        state._always_dirty_substates = always_dirty
 
 
 @pytest.fixture
@@ -622,23 +757,61 @@ def active_tracer() -> trace.Tracer:
     return otel._tracer
 
 
-def metric_points(reader: InMemoryMetricReader, name: str) -> list:
+def metric_points(
+    reader: InMemoryMetricReader, name: str, scope: str | None = None
+) -> list:
     """Collect the data points recorded for one metric.
 
     Args:
         reader: The in-memory reader to collect from.
         name: The metric name.
+        scope: The instrumentation scope (meter) to read it from; any when None.
 
     Returns:
-        The data points, in recording order.
+        The data points, in recording order; none when nothing was recorded.
     """
     data = reader.get_metrics_data()
-    assert data is not None
+    if data is None:
+        return []
     return [
         point
         for rm in data.resource_metrics
         for sm in rm.scope_metrics
+        if scope is None or sm.scope.name == scope
         for metric in sm.metrics
         if metric.name == name
         for point in metric.data.data_points
     ]
+
+
+@pytest.fixture
+def windows_text_io(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give text-mode file access the defaults of a Windows locale.
+
+    A file opened without an explicit encoding uses ASCII, standing in for a
+    locale such as cp1252 that fails on non-ASCII UTF-8 content, and a write
+    without an explicit newline turns each LF into CRLF.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    path_open = Path.open
+    # UTF-8 mode would resolve a missing encoding to utf-8 before Path.open.
+    monkeypatch.setattr(io, "text_encoding", lambda encoding, *_: encoding or "locale")
+
+    def open_like_windows(
+        self: Path,
+        mode: str = "r",
+        buffering: int = -1,
+        encoding: str | None = None,
+        errors: str | None = None,
+        newline: str | None = None,
+    ):
+        if "b" not in mode:
+            if encoding in (None, "locale"):
+                encoding = "ascii"
+            if newline is None and mode != "r":
+                newline = "\r\n"
+        return path_open(self, mode, buffering, encoding, errors, newline)
+
+    monkeypatch.setattr(Path, "open", open_like_windows)

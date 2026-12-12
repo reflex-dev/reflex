@@ -26,22 +26,19 @@ import functools
 import json
 import logging
 import os
-import re
 import shutil
-import signal
-import subprocess
 import sys
-import threading
 import time
 from collections.abc import Generator
 from pathlib import Path
 from types import FrameType, ModuleType
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from rich.console import Console
 from rich.errors import MarkupError
 from rich.text import Text
 
+from reflex_base import otel
 from reflex_base.constants import LogLevel
 from reflex_base.constants.base import Reflex
 from reflex_base.utils.decorator import once
@@ -71,6 +68,16 @@ PACKAGE_LOGGER_NAMES = (
     "reflex_workflow",
 )
 
+# The extra that names a record's event: the OTLP event_name of the record the
+# reflex-otel log bridge exports. Like any other extra, it is also a key of the
+# --json line and an attribute of the exported record.
+EVENT_NAME_EXTRA = "otel.event.name"
+
+# Loggers whose records the terminal sinks show only at --loglevel debug,
+# whatever their level: each writes one record per unit of work, for a log
+# pipeline (which sees it at its own level) more than for a terminal.
+_TERMINAL_DEBUG_LOGGERS = frozenset({"reflex_workflow.attempts"})
+
 # The single logger the reflex sinks attach to; parent of every package logger.
 _REFLEX_LOGGER = logging.getLogger("reflex")
 
@@ -78,6 +85,21 @@ _REFLEX_LOGGER = logging.getLogger("reflex")
 # under the reflex CLI. Read with os.environ so bootstrap stays import-light.
 _MANAGED_ENV_VAR = "REFLEX_MANAGED_LOGGING"
 _RICH_KWARGS_FIELD = "rich_kwargs"
+
+# Fields every stdlib record carries, plus the ones a Formatter adds.
+_STDLIB_FIELDS = frozenset(
+    vars(logging.LogRecord("", logging.NOTSET, "", 0, "", (), None))
+) | {"message", "asctime"}
+# Rendering hints for the terminal sinks, meaningless anywhere else.
+_RENDERING_FIELDS = frozenset({
+    "rich",
+    _RICH_KWARGS_FIELD,
+    "progress",
+    "end",
+    "dedupe",
+    "dedupe_key",
+})
+_NOT_EXTRAS = _STDLIB_FIELDS | _RENDERING_FIELDS
 
 # Consoles for pretty printing (shared with reflex_base.utils.console).
 _console = Console(highlight=False)
@@ -255,292 +277,57 @@ class RichConsoleHandler(logging.Handler):
 def _write_json(payload: dict, *, stderr: bool):
     """Write one JSON record to the output stream.
 
+    A record written inside an OpenTelemetry span also carries the span's
+    ``trace_id``, ``span_id`` and ``trace_flags``.
+
     Args:
         payload: The record fields.
         stderr: Whether the record targets stderr.
     """
+    if (ids := otel.trace_fields()) is not None:
+        payload.update(ids)
     stream = sys.stderr if stderr or _stdout_reserved else sys.stdout
     stream.write(json.dumps(payload, default=str) + "\n")
     stream.flush()
 
 
-# The supervisor PID, set for the child of supervise_output() and inherited
-# by its descendants.
-_SUPERVISED_ENV_VAR = "REFLEX_OUTPUT_SUPERVISED"
-
-# How long a reader may sit idle after the child exits before the supervisor
-# stops waiting for descendants that still hold the pipe.
-_DRAIN_IDLE_SECONDS = 0.5
-
-# Maximum drain time after the child exits, excluding time forwarding output.
-_DRAIN_MAX_SECONDS = 5
-
-# Stop shutdown after 30 seconds even when a consumer blocks every write.
-_DRAIN_WALL_SECONDS = 30
-
-# Line ends in child output; a lone ``\r`` ends a progress-bar update.
-_LINE_END = re.compile(rb"\r\n|\r|\n")
-
-
-def is_output_supervised() -> bool:
-    """Check whether this process runs under supervise_output().
-
-    Returns:
-        True if a parent process turns this process's output into JSON records.
-    """
-    return bool(os.environ.get(_SUPERVISED_ENV_VAR))
-
-
-def _is_json_record(line: bytes) -> bool:
-    """Check whether a line already is a JSON log record.
+def record_extras(record: logging.LogRecord) -> Iterator[tuple[str, Any]]:
+    """Iterate over the extras a record carries for whoever reads it.
 
     Args:
-        line: The line to check.
+        record: The log record.
 
-    Returns:
-        True if the line is a JSON object with a level and a message.
+    Yields:
+        Each extra that is set, as a (name, value) pair, leaving out the fields
+        every record has and the terminal sinks' rendering hints.
     """
-    if not line.startswith(b"{"):
-        return False
-    try:
-        record = json.loads(line)
-    except ValueError:
-        return False
-    return isinstance(record, dict) and "level" in record and "message" in record
+    for key, value in vars(record).items():
+        if key not in _NOT_EXTRAS and value is not None:
+            yield key, value
 
 
-def _to_records(
-    lines: list[bytes], traceback: list[str], level: str, name: str, final: bool
-) -> bytes:
-    """Convert raw output lines to JSON lines.
-
-    Lines that already are JSON log records pass through unchanged. A Python
-    traceback is collected, across calls, into one record with the traceback
-    text in its ``exception`` field.
+def is_reflex_logger(name: str) -> bool:
+    """Check whether a logger is one of Reflex's own.
 
     Args:
-        lines: Complete output lines, without their newline.
-        traceback: The lines of a traceback still being collected.
-        level: The record level for plain lines.
-        name: The logger name for the records.
-        final: Whether the output ended, so an open traceback is emitted too.
+        name: The logger's name.
 
     Returns:
-        The JSON lines, each ending with a newline.
+        Whether it is ``reflex`` or below it, or below one of the package roots
+        reparented under it (:data:`PACKAGE_LOGGER_NAMES`).
     """
-    timestamp = datetime.datetime.now(tz=datetime.UTC).isoformat()
-    out: list[bytes] = []
-
-    def record(message: str, level: str = level, exception: str | None = None):
-        payload = {
-            "timestamp": timestamp,
-            "level": level,
-            "logger": name,
-            "message": message,
-        }
-        if exception is not None:
-            payload["exception"] = exception
-        out.append(json.dumps(payload).encode())
-
-    for raw in lines:
-        if _is_json_record(raw):
-            out.append(raw)
-            continue
-        line = raw.decode("utf-8", "replace")
-        if traceback:
-            traceback.append(line)
-            # Frames are indented; the exception line is not.
-            if line.strip() and not line[0].isspace():
-                record(line.strip(), "error", "\n".join(traceback) + "\n")
-                traceback.clear()
-        elif line.startswith("Traceback (most recent call last):"):
-            traceback.append(line)
-        else:
-            record(line)
-    if final and traceback:
-        record(traceback[-1].strip(), "error", "\n".join(traceback) + "\n")
-    return b"".join(line + b"\n" for line in out)
-
-
-def _write_all(fd: int, data: bytes):
-    """Write all bytes to a file descriptor.
-
-    Args:
-        fd: The file descriptor.
-        data: The bytes to write.
-    """
-    view = memoryview(data)
-    while view:
-        view = view[os.write(fd, view) :]
-
-
-class _OutputPump(threading.Thread):
-    """Reader thread that turns one child output pipe into JSON lines."""
-
-    def __init__(self, read_fd: int, write_fd: int, level: str, name: str):
-        """Create the reader.
-
-        Args:
-            read_fd: The read end of the child's output pipe.
-            write_fd: The file descriptor to write JSON lines to.
-            level: The record level for plain lines.
-            name: The logger name for the records.
-        """
-        super().__init__(name=f"reflex-output-{name}", daemon=True)
-        self.read_fd = read_fd
-        self.write_fd = write_fd
-        self.level = level
-        self.logger_name = name
-        # When the reader started waiting for data; None while it works.
-        self.idle_since: float | None = None
-        # Cumulative write time and the start of any ongoing write.
-        self._write_state: tuple[float, float | None] = (0.0, None)
-        self._write_lock = threading.Lock()
-
-    def run(self):
-        """Forward the pipe until every writer closed it."""
-        pending = b""
-        traceback: list[str] = []
-        while True:
-            self.idle_since = time.monotonic()
-            chunk = os.read(self.read_fd, 1 << 16)
-            self.idle_since = None
-            if not chunk:
-                break
-            data = pending + chunk
-            # A trailing \r may be the first half of a \r\n.
-            cut = len(data) - data.endswith(b"\r")
-            *lines, pending = _LINE_END.split(data[:cut])
-            pending += data[cut:]
-            self._write(lines, traceback, final=False)
-        os.close(self.read_fd)
-        pending = pending.removesuffix(b"\r")
-        self._write([pending] if pending else [], traceback, final=True)
-
-    def _write(self, lines: list[bytes], traceback: list[str], final: bool):
-        """Write converted lines, dropping them if the consumer is gone.
-
-        Args:
-            lines: Complete output lines.
-            traceback: The lines of a traceback still being collected.
-            final: Whether the output ended.
-        """
-        data = _to_records(lines, traceback, self.level, self.logger_name, final)
-        with self._write_lock:
-            elapsed, _ = self._write_state
-            started = time.monotonic()
-            self._write_state = (elapsed, started)
-        # Keep reading when the consumer is gone: a full pipe blocks the child.
-        with contextlib.suppress(OSError):
-            _write_all(self.write_fd, data)
-        with self._write_lock:
-            self._write_state = (elapsed + time.monotonic() - started, None)
-
-    def writing_snapshot(self) -> tuple[float, float]:
-        """Capture the current time and cumulative write duration together.
-
-        Returns:
-            The monotonic time and seconds spent writing up to that time.
-        """
-        with self._write_lock:
-            elapsed, started = self._write_state
-            now = time.monotonic()
-            return now, elapsed if started is None else elapsed + now - started
-
-    def drain(self, exited_at: float, writing_at_exit: float, wall_deadline: float):
-        """Wait until the pipe is drained after the child exited.
-
-        Returns early when the reader sat idle for a while after the exit, or
-        when the drain took too long. Time spent forwarding output does not
-        count toward the active limit. A separate wall deadline bounds shutdown
-        even when a consumer stops reading.
-
-        Args:
-            exited_at: The monotonic time of the pump's snapshot after child exit.
-            writing_at_exit: The cumulative write time at that snapshot.
-            wall_deadline: The shared monotonic deadline for shutdown.
-        """
-        while self.is_alive():
-            self.join(0.05)
-            now, writing_elapsed = self.writing_snapshot()
-            idle_since = self.idle_since
-            # Seconds charged against the five-second active drain budget.
-            drain_elapsed = now - exited_at - (writing_elapsed - writing_at_exit)
-            if (
-                now > wall_deadline
-                or drain_elapsed > _DRAIN_MAX_SECONDS
-                or (
-                    idle_since is not None
-                    and now - max(idle_since, exited_at) > _DRAIN_IDLE_SECONDS
-                )
-            ):
-                return
-
-
-def supervise_output(args: list[str]) -> int:
-    """Run a command and turn everything it and its descendants print into JSON records.
-
-    The command runs with its stdout and stderr on pipes, which every process
-    it starts inherits. Reader threads write each line to this process's
-    stdout and stderr as a JSON record: lines that already are JSON log
-    records pass through, and a Python traceback becomes one record.
-
-    Args:
-        args: The command to run.
-
-    Returns:
-        The command's exit code.
-    """
-    for stream in (sys.stdout, sys.stderr):
-        if stream is not None:
-            stream.flush()
-    # The readers decode UTF-8; Python otherwise uses the locale encoding.
-    # A configured error handler is kept.
-    _, _, errors = os.environ.get("PYTHONIOENCODING", "").partition(":")
-    env = {
-        "PYTHONUNBUFFERED": "1",
-        **os.environ,
-        _SUPERVISED_ENV_VAR: str(os.getpid()),
-        "PYTHONIOENCODING": f"utf-8:{errors}" if errors else "utf-8",
-    }
-    # Raw pipes that only the readers close: closing a pipe while a reader is
-    # blocked on it waits for that read on Windows.
-    out_read, out_write = os.pipe()
-    err_read, err_write = os.pipe()
-    proc = subprocess.Popen(args, stdout=out_write, stderr=err_write, env=env)
-    os.close(out_write)
-    os.close(err_write)
-    pumps = [
-        _OutputPump(out_read, 1, "info", "stdout"),
-        _OutputPump(err_read, 2, "warning", "stderr"),
-    ]
-    for pump in pumps:
-        pump.start()
-    signal.signal(signal.SIGTERM, lambda *_: proc.terminate())
-    while True:
-        try:
-            returncode = proc.wait()
-            break
-        except KeyboardInterrupt:
-            # The child gets the same interrupt and shuts down on its own.
-            continue
-    wall_deadline = time.monotonic() + _DRAIN_WALL_SECONDS
-    snapshots = [pump.writing_snapshot() for pump in pumps]
-    for pump, (exited_at, writing_at_exit) in zip(pumps, snapshots, strict=True):
-        pump.drain(exited_at, writing_at_exit, wall_deadline)
-    # A child killed by a signal reports -signum; shells report 128 + signum.
-    return returncode if returncode >= 0 else 128 - returncode
+    root = name.partition(".")[0]
+    return root == "reflex" or root in PACKAGE_LOGGER_NAMES
 
 
 class JsonHandler(logging.Handler):
-    """Emit one JSON object per record for machine consumption."""
+    """Emit one JSON object per record for machine consumption.
 
-    extra_fields = (
-        "feature_name",
-        "deprecation_version",
-        "removal_version",
-        "kind",
-    )
+    A record of one of Reflex's own loggers (:func:`is_reflex_logger`) also
+    carries its extras (:func:`record_extras`) after the canonical keys, which
+    win over an extra of the same name. Records of other loggers routed here,
+    such as Granian's, keep the canonical keys only.
+    """
 
     def emit(self, record: logging.LogRecord):
         """Write a record as a JSON line to stdout or stderr.
@@ -565,10 +352,9 @@ class JsonHandler(logging.Handler):
                 or f"{record.pathname}:{record.lineno}",
                 "pid": record.process,
             }
-            for field in self.extra_fields:
-                value = getattr(record, field, None)
-                if value is not None:
-                    payload[field] = value
+            if is_reflex_logger(record.name):
+                for key, value in record_extras(record):
+                    payload.setdefault(key, value)
             if record.exc_info and record.exc_info[0] is not None:
                 payload["exception"] = _EXC_FORMATTER.formatException(
                     record.exc_info  # pyright: ignore[reportArgumentType]
@@ -712,14 +498,32 @@ def log_file_proxy() -> TextIO:
     return cast("TextIO", _LOG_FILE_PROXY)
 
 
+def _shown_on_terminal(record: logging.LogRecord) -> bool:
+    """Check whether the terminal sinks show a record at the CLI log level.
+
+    Args:
+        record: The log record, which already passed the handler's level.
+
+    Returns:
+        False for a record of a logger in ``_TERMINAL_DEBUG_LOGGERS`` unless the
+        CLI log level is DEBUG or below; True for any other record.
+    """
+    return (
+        record.name not in _TERMINAL_DEBUG_LOGGERS
+        or _log_level.to_logging_level() <= logging.DEBUG
+    )
+
+
 @once
 def _console_handler() -> RichConsoleHandler:
     """Create the rich console handler.
 
     Returns:
-        The handler, with the dedupe filter attached.
+        The handler, with the terminal and dedupe filters attached.
     """
     handler = RichConsoleHandler()
+    # Ahead of the dedupe filter, so a hidden record never marks its key seen.
+    handler.addFilter(_shown_on_terminal)
     handler.addFilter(_dedupe_filter())
     return handler
 
@@ -729,9 +533,10 @@ def _json_handler() -> JsonHandler:
     """Create the JSON-lines handler.
 
     Returns:
-        The handler, with the dedupe filter attached.
+        The handler, with the terminal and dedupe filters attached.
     """
     handler = JsonHandler()
+    handler.addFilter(_shown_on_terminal)
     handler.addFilter(_dedupe_filter())
     return handler
 
@@ -909,6 +714,11 @@ def configure():
     Propagation to the root logger is cut while the sinks are attached, so an
     application-side ``basicConfig`` cannot double-emit reflex records or
     break the ``--json`` only-JSON output contract.
+
+    The terminal sink filters at the CLI log level itself, and the logger
+    passes the lowest level any of its handlers sets, so a handler attached
+    with a lower level of its own (the OpenTelemetry log bridge) receives
+    records the terminal does not print.
     """
     global \
         _active_file_handler, \
@@ -923,7 +733,8 @@ def configure():
         if json_mode
         else (_console_handler(), _json_handler())
     )
-    sink.setLevel(_log_level.to_logging_level())
+    cli_level = _log_level.to_logging_level()
+    sink.setLevel(cli_level)
     full_logging = environment.REFLEX_ENABLE_FULL_LOGGING.get()
     file_handler = _active_file_handler
     if full_logging:
@@ -931,9 +742,6 @@ def configure():
     # addHandler/removeHandler are no-ops when the handler is already in the
     # desired state, so no membership checks are needed here.
     _REFLEX_LOGGER.propagate = False
-    _REFLEX_LOGGER.setLevel(
-        logging.DEBUG if full_logging else _log_level.to_logging_level()
-    )
     _REFLEX_LOGGER.removeHandler(other)
     _REFLEX_LOGGER.addHandler(sink)
     if file_handler is not None:
@@ -941,6 +749,12 @@ def configure():
             _REFLEX_LOGGER.addHandler(file_handler)
         else:
             _REFLEX_LOGGER.removeHandler(file_handler)
+    _REFLEX_LOGGER.setLevel(
+        min([
+            logging.DEBUG if full_logging else cli_level,
+            *(h.level for h in _REFLEX_LOGGER.handlers if h.level > logging.NOTSET),
+        ])
+    )
     _configured = True
     _configured_full_logging = full_logging
     _configured_json_mode = json_mode
@@ -1052,6 +866,7 @@ def timing(logger: logging.Logger, msg: str) -> Iterator[None]:
 @once
 def _exclude_paths_from_frame_info() -> list[Path]:
     import importlib.util
+    import pkgutil
 
     import click
     import granian
@@ -1077,7 +892,16 @@ def _exclude_paths_from_frame_info() -> list[Path]:
 
     modules_paths = [file for m in exclude_modules if m and (file := m.__file__)] + [
         spec.origin
-        for m in [*sys.builtin_module_names, *sys.stdlib_module_names]
+        for m in [
+            *sys.builtin_module_names,
+            *sys.stdlib_module_names,
+            # The component packages split out of reflex, e.g. reflex_components_core.
+            *(
+                info.name
+                for info in pkgutil.iter_modules()
+                if info.name.startswith("reflex_components_")
+            ),
+        ]
         if (spec := importlib.util.find_spec(m)) and spec.origin
     ]
     exclude_roots = [
@@ -1134,8 +958,8 @@ _deprecation_logger = logging.getLogger("reflex.deprecation")
 def deprecate(
     *,
     feature_name: str,
-    reason: str,
-    deprecation_version: str,
+    reason: str = "",
+    deprecation_version: str = "",
     removal_version: str,
     dedupe: bool = True,
     **kwargs,
@@ -1144,8 +968,8 @@ def deprecate(
 
     Args:
         feature_name: The feature to deprecate.
-        reason: The reason for deprecation.
-        deprecation_version: The version the feature was deprecated
+        reason: The reason for deprecation, left out of the message when empty.
+        deprecation_version: The version the feature was deprecated, left out of the message when empty.
         removal_version: The version the deprecated feature will be removed
         dedupe: If True, suppress multiple warnings of the same deprecation.
         kwargs: Legacy Rich print kwargs for the console sink.
@@ -1170,16 +994,19 @@ def deprecate(
     if dedupe and not dedupe_once(f"deprecation:{dedupe_key}"):
         return
 
+    since = f" in version {deprecation_version}" if deprecation_version else ""
+    reason = reason.rstrip(".").lstrip(". ")
     msg = (
-        f"{feature_name} has been deprecated in version {deprecation_version}. {reason.rstrip('.').lstrip('. ')}. It will be completely "
-        f"removed in {removal_version}.{loc}"
+        f"{feature_name} has been deprecated{since}. "
+        f"{reason + '. ' if reason else ''}"
+        f"It will be completely removed in {removal_version}.{loc}"
     )
     _deprecation_logger.warning(
         msg,
         extra={
             "kind": "deprecation",
             "feature_name": feature_name,
-            "deprecation_version": deprecation_version,
+            "deprecation_version": deprecation_version or None,
             "removal_version": removal_version,
             # Machine consumers need the user call site, not this frame.
             "location": user_location,

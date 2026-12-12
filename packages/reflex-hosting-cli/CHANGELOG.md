@@ -1,3 +1,73 @@
+## v0.2.7 (2026-12-08)
+
+### Miscellaneous
+
+- Allow reflex-build-sdk 0.1.1 and every later 0.1.x release. ([#8184](https://github.com/reflex-dev/reflex/issues/8184))
+
+
+## v0.2.6 (2026-12-07)
+
+### Miscellaneous
+
+- Allow reflex-build-sdk 0.1.6. ([#8163](https://github.com/reflex-dev/reflex/issues/8163))
+
+
+## v0.2.5 (2026-12-04)
+
+### Miscellaneous
+
+- Allow `reflex-build-sdk` 0.1.5. ([#8128](https://github.com/reflex-dev/reflex/issues/8128))
+
+
+## v0.2.4 (2026-12-02)
+
+### Miscellaneous
+
+- Allow `reflex-build-sdk` 0.1.4. ([#8095](https://github.com/reflex-dev/reflex/issues/8095))
+
+
+## v0.2.3 (2026-12-02)
+
+### Bug Fixes
+
+- `reflex deploy --loglevel info` now shows the deployment progress and success messages after the export step, as `REFLEX_LOGLEVEL=info reflex deploy` does. The flag was ignored because INFO was already the current level. ([#7960](https://github.com/reflex-dev/reflex/issues/7960))
+
+### Miscellaneous
+
+- HTTPX2 now handles cloud requests and version checks using the operating system's certificate store. `SSL_CERT_FILE` and `SSL_CERT_DIR` remain supported. ([#7970](https://github.com/reflex-dev/reflex/issues/7970))
+- Allow `reflex-build-sdk` 0.1.3. ([#8092](https://github.com/reflex-dev/reflex/issues/8092))
+
+
+## v0.2.2.post1 (2026-11-23)
+
+### Miscellaneous
+
+- Allow `reflex-build-sdk` 0.1.2. ([#7973](https://github.com/reflex-dev/reflex/issues/7973))
+
+
+## v0.2.2 (2026-11-11)
+
+### Bug Fixes
+
+- `reflex cloud config` now exits with status 1 when PyYAML is not installed, and with `--json` writes no document, instead of exiting 0 and reporting `{"generated": false, "path": null}` as if a `cloud.yml` already existed. ([#7670](https://github.com/reflex-dev/reflex/issues/7670))
+
+
+## v0.2.1 (2026-10-26)
+
+### Bug Fixes
+
+- The `reflex cloud project list` table shows the project tier name instead of the full tier object. Use `--json` to get the full tier. ([#7340](https://github.com/reflex-dev/reflex/issues/7340))
+- Print `reflex cloud apps logs` lines as readable `timestamp [LEVEL] message` text instead of Python dicts. `--json` still prints the structured records, and `--loglevel` no longer hides the log lines. ([#7390](https://github.com/reflex-dev/reflex/issues/7390))
+- Show `reflex login` guidance when initial authentication rejects an access token, including instructions to replace or remove an explicit `REFLEX_ACCESS_TOKEN` or `--token` override.
+  When `reflex cloud whoami` or a noninteractive cloud command cannot validate a token due to a temporary service or connection failure, suggest retrying instead of replacing credentials. ([#7434](https://github.com/reflex-dev/reflex/issues/7434))
+- `reflex deploy` now waits and retries confirmed scaling conflicts with progress messages, reusing the uploaded build and preserving support for custom backend URL prefixes. It stops on unrelated failures and uncertain writes, and warns when bounds may remain changed after a failed deployment, including server errors and unreadable success responses. ([#7463](https://github.com/reflex-dev/reflex/issues/7463))
+- Authentication validation now reports the HTTP status when the control plane refuses the request, and only suggests trying again later for failures that may succeed on retry (timeouts, HTTP 429 and server errors). ([#7546](https://github.com/reflex-dev/reflex/issues/7546))
+
+### Performance
+
+- Speed up non-interactive deploys by skipping the provider availability request used only for the interactive provider prompt. ([#7452](https://github.com/reflex-dev/reflex/issues/7452))
+
+
 ## v0.2.0 (2026-10-08)
 
 ### Breaking Changes

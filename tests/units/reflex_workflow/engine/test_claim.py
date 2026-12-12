@@ -9,11 +9,13 @@ import asyncio
 import collections
 import datetime
 import os
+import re
 from collections.abc import AsyncIterator
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import String, event, func, insert, select, update
+from psycopg.sql import Literal
+from sqlalchemy import String, delete, event, func, insert, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -31,6 +33,8 @@ from reflex_workflow import Limit, Workflow, step  # noqa: E402
 from reflex_workflow.engine import claim as claim_module  # noqa: E402
 from reflex_workflow.engine.claim import claim  # noqa: E402
 from reflex_workflow.engine.runtime import Runtime  # noqa: E402
+
+from tests.units.conftest import metric_points  # noqa: E402
 
 ROWS = 200
 
@@ -168,7 +172,7 @@ async def test_a_group_claim_takes_no_more_than_the_group_allows(runtime):
             .tuples()
             .all()
         )
-    assert sorted(pk for (pk,), _, _ in claimed) == sorted(taken)
+    assert sorted(claim_.pk[0] for claim_ in claimed) == sorted(taken)
     assert {claim_.version for claim_ in claimed} == {1}
     assert collections.Counter(taken.values()) == {
         f"customer-{index}": 2 for index in range(4)
@@ -250,3 +254,361 @@ async def test_a_group_that_cannot_be_claimed_does_not_stop_the_table(
     # One group that cannot be claimed used to come out of claim() for the whole
     # table, so the groups behind it never ran either.
     assert domains == {good}
+
+
+class Late(Base, Workflow):
+    """A workflow whose rows come due at times the tests choose."""
+
+    __tablename__ = "wf_claim_late"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+async def test_a_claim_says_how_long_the_row_was_due(runtime):
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(
+            insert(Late).values(
+                next_step="work",
+                wake_at=func.now() - datetime.timedelta(minutes=5),
+                attempts=0,
+                wf_version=0,
+            )
+        )
+    async with runtime.session_factory() as session:
+        before = (await session.execute(select(func.clock_timestamp()))).scalar_one()
+    [taken] = await claim(runtime, Late, 1)
+    async with runtime.session_factory() as session:
+        wake_at, after = (
+            await session.execute(
+                select(Late.wake_at, func.clock_timestamp()).where(
+                    Late.id == taken.pk[0]
+                )
+            )
+        ).one()
+    assert taken.late is not None
+    assert before - wake_at <= taken.late <= after - wake_at
+
+
+async def test_a_claim_that_takes_a_held_event_reads_no_delay(runtime):
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(
+            insert(Late).values(
+                next_step="work",
+                # The wait's deadline, which the event beats.
+                wake_at=func.now() + datetime.timedelta(hours=1),
+                waiting_for="work",
+                pending_event={"step": "work", "args": {}, "key": None},
+                attempts=0,
+                wf_version=0,
+            )
+        )
+    [taken] = await claim(runtime, Late, 1)
+    assert taken.late == datetime.timedelta(0)
+
+
+async def test_a_claim_records_its_delay(runtime):
+    from opentelemetry.sdk.metrics import MeterProvider
+    from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+    from reflex_workflow import otel
+
+    async with runtime.session_factory() as session, session.begin():
+        now = (await session.execute(select(func.now()))).scalar_one()
+        await session.execute(
+            insert(Late),
+            [
+                {
+                    "next_step": "work",
+                    "wake_at": now - datetime.timedelta(seconds=seconds),
+                    "attempts": 0,
+                    "wf_version": 0,
+                }
+                for seconds in (10, 20)
+            ],
+        )
+    reader = InMemoryMetricReader()
+    otel.enable(meter_provider=MeterProvider(metric_readers=[reader]))
+    try:
+        claimed = await claim(runtime, Late, 2)
+    finally:
+        otel.disable()
+    [point] = metric_points(reader, otel.METRIC_CLAIM_DELAY)
+    assert point.attributes == {otel.ATTR_TABLE: Late.__tablename__}
+    assert point.count == 2
+    delays = [taken.late.total_seconds() for taken in claimed if taken.late]
+    assert len(delays) == 2
+    assert point.sum == sum(delays)
+    assert point.min == min(delays)
+    assert point.max == max(delays)
+
+
+class Abandoned(Base, Workflow):
+    """A workflow whose rows the tests leave leased, as a worker that died would."""
+
+    __tablename__ = "wf_claim_abandoned"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer: Mapped[str] = mapped_column(String)
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+async def test_a_claim_says_whether_it_took_over_an_expired_lease(runtime):
+    async with runtime.session_factory() as session, session.begin():
+        # On the database clock, so the rows are due and the lease past
+        # whatever the test's clock says.
+        for customer, claimed_until in (
+            ("fresh", None),
+            ("abandoned", func.now() - datetime.timedelta(seconds=1)),
+        ):
+            await session.execute(
+                insert(Abandoned).values(
+                    customer=customer,
+                    next_step="work",
+                    wake_at=func.now(),
+                    claimed_until=claimed_until,
+                    attempts=0,
+                    wf_version=0,
+                )
+            )
+        ids = dict(
+            (await session.execute(select(Abandoned.customer, Abandoned.id))).all()
+        )
+    claimed = {taken.pk[0]: taken for taken in await claim(runtime, Abandoned, 2)}
+    assert claimed[ids["abandoned"]].reclaimed is True
+    assert claimed[ids["fresh"]].reclaimed is False
+    # The lease returned is still the one the claim wrote, not the one it replaced.
+    assert claimed[ids["abandoned"]].until == claimed[ids["fresh"]].until
+
+
+class AbandonedGroup(Base, Workflow):
+    """Abandoned rows claimed a group at a time, so through claim_group()."""
+
+    __tablename__ = "wf_claim_abandoned_group"
+    __workflow_limit__ = Limit(by="customer", at_most=2)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer: Mapped[str] = mapped_column(String, index=True)
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+@pytest.mark.parametrize("cls", [Abandoned, AbandonedGroup])
+async def test_a_claim_after_an_expired_lease_counts_its_delay_from_the_lease(
+    runtime, cls
+):
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(delete(cls))
+        await session.execute(
+            insert(cls).values(
+                customer="abandoned",
+                next_step="work",
+                # Due long before the worker that died took it.
+                wake_at=func.now() - datetime.timedelta(minutes=10),
+                claimed_until=func.now() - datetime.timedelta(minutes=1),
+                attempts=0,
+                wf_version=0,
+            )
+        )
+        expired = (await session.execute(select(cls.claimed_until))).scalar_one()
+    async with runtime.session_factory() as session:
+        before = (await session.execute(select(func.clock_timestamp()))).scalar_one()
+    [taken] = await claim(runtime, cls, 1)
+    async with runtime.session_factory() as session:
+        after = (await session.execute(select(func.clock_timestamp()))).scalar_one()
+    assert taken.reclaimed is True
+    assert taken.late is not None
+    # Unheld since the lease ran out, not due since wake_at: the dead worker's
+    # run is not delay.
+    assert before - expired <= taken.late <= after - expired
+
+
+class Backlog(Base, Workflow):
+    """A workflow with far more due than one claim takes."""
+
+    __tablename__ = "wf_claim_backlog"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+def most_rows(plan: dict) -> int:
+    """Return the most rows any node of an executed plan handled.
+
+    Args:
+        plan: One node of an EXPLAIN (ANALYZE, FORMAT JSON) plan.
+
+    Returns:
+        The largest count of rows a node produced or filtered out, over all
+        of its loops.
+    """
+    handled = (plan["Actual Rows"] + plan.get("Rows Removed by Filter", 0)) * plan[
+        "Actual Loops"
+    ]
+    return max([handled, *(most_rows(node) for node in plan.get("Plans", ()))])
+
+
+HELD = {"step": "work", "args": {"args": [], "kwargs": {}}}
+
+
+@pytest.mark.parametrize(
+    "due",
+    [
+        pytest.param(
+            {"next_step": "work", "waiting_for": None, "pending_event": None},
+            id="on-time",
+        ),
+        pytest.param(
+            {"next_step": None, "waiting_for": "work", "pending_event": HELD},
+            id="holding-an-event",
+        ),
+        # A wait armed with its event already there: next_step is its timeout
+        # step and wake_at the time it was armed, where on-time runs are found.
+        pytest.param(
+            {"next_step": "work", "waiting_for": "work", "pending_event": HELD},
+            id="holding-an-event-past-a-timeout",
+        ),
+    ],
+)
+# A prepared statement may run on a generic plan, which sees each bind
+# parameter as an unknown $n: a partial index whose condition names a value
+# the claim sends as a parameter cannot be proven to cover the rows then.
+@pytest.mark.parametrize("plan_cache_mode", ["force_custom_plan", "force_generic_plan"])
+async def test_a_claim_reads_no_more_of_a_backlog_than_it_takes(
+    runtime, due, plan_cache_mode
+):
+    backlog, leased, limit = 2000, 4, 8
+    now = datetime.datetime.now(datetime.UTC)
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(delete(Backlog))
+        await session.execute(
+            insert(Backlog),
+            [
+                due
+                | {
+                    "wake_at": now - datetime.timedelta(seconds=index + 1),
+                    # The longest due are the ones other workers are running.
+                    "claimed_until": now + datetime.timedelta(minutes=5)
+                    if index >= backlog - leased
+                    else None,
+                    "attempts": 0,
+                    "wf_version": 0,
+                }
+                for index in range(backlog)
+            ],
+        )
+    stmt = claim_module.lease(runtime, Backlog, claim_module.due(Backlog, limit, None))
+    async with runtime.session_factory() as session:
+        conn = await session.connection()
+        await conn.exec_driver_sql(f"ANALYZE {Backlog.__tablename__}")
+        compiled = stmt.compile(dialect=conn.dialect)
+        # Prepared with $n placeholders, as a driver that prepares it sends it.
+        names = list(dict.fromkeys(re.findall(r"%\((\w+)\)s", str(compiled))))
+        prepared = re.sub(
+            r"%\((\w+)\)s", lambda found: f"${names.index(found[1]) + 1}", str(compiled)
+        )
+        await conn.exec_driver_sql(f"PREPARE claim AS {prepared}")
+        await conn.exec_driver_sql(f"SET LOCAL plan_cache_mode = {plan_cache_mode}")
+        driver = (await conn.get_raw_connection()).driver_connection
+        values = ", ".join(
+            Literal(compiled.params[name]).as_string(driver) for name in names
+        )
+        ((plan,),) = (
+            await conn.exec_driver_sql(
+                f"EXPLAIN (ANALYZE, FORMAT JSON) EXECUTE claim({values})"
+            )
+        ).all()
+        # A prepared statement outlives the transaction; the plan mode does not.
+        await conn.exec_driver_sql("DEALLOCATE claim")
+        await session.rollback()
+    # The pick walks its index past the leased rows and stops: what a
+    # claim costs must not grow with how much is waiting behind it.
+    assert most_rows(plan[0]["Plan"]) == limit + leased
+
+
+class Mixed(Base, Workflow):
+    """A workflow with runs due on time and runs holding the event they wait for."""
+
+    __tablename__ = "wf_claim_mixed"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String)
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+async def test_a_claim_takes_the_longest_due_however_they_came_due(runtime):
+    now = datetime.datetime.now(datetime.UTC)
+    ahead = now + datetime.timedelta(hours=1)
+
+    def ago(minutes: int) -> datetime.datetime:
+        return now - datetime.timedelta(minutes=minutes)
+
+    quiet = {
+        "next_step": None,
+        "wake_at": None,
+        "waiting_for": None,
+        "pending_event": None,
+    }
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(delete(Mixed))
+        await session.execute(
+            insert(Mixed),
+            [
+                quiet | row | {"attempts": 0, "wf_version": 0}
+                for row in (
+                    {"name": "timed-4m", "next_step": "work", "wake_at": ago(4)},
+                    {"name": "timed-1m", "next_step": "work", "wake_at": ago(1)},
+                    # Holding its answer: due whatever its wake_at reads, and
+                    # first where it has none.
+                    {"name": "held", "waiting_for": "work", "pending_event": HELD},
+                    {
+                        "name": "held-3m",
+                        "waiting_for": "work",
+                        "pending_event": HELD,
+                        "wake_at": ago(3),
+                    },
+                    {
+                        "name": "held-2m",
+                        "next_step": "work",
+                        "waiting_for": "work",
+                        "pending_event": HELD,
+                        "wake_at": ago(2),
+                    },
+                    {"name": "later", "next_step": "work", "wake_at": ahead},
+                    {"name": "waiting", "waiting_for": "work", "wake_at": ahead},
+                    {"name": "parked", "next_step": "work"},
+                    {"name": "finished"},
+                )
+            ],
+        )
+
+    async def names(claimed: list[claim_module.Claimed]) -> list[str]:
+        async with runtime.session_factory() as session:
+            found = await session.execute(
+                select(Mixed.name)
+                .where(Mixed.id.in_([taken.pk[0] for taken in claimed]))
+                .order_by(Mixed.wake_at, Mixed.id)
+            )
+            return list(found.scalars())
+
+    # A held event's claim makes the row due as it takes it, so those sort last.
+    assert await names(await claim(runtime, Mixed, 3)) == [
+        "timed-4m",
+        "held",
+        "held-3m",
+    ]
+    assert await names(await claim(runtime, Mixed, 8)) == ["timed-1m", "held-2m"]
+    assert await claim(runtime, Mixed, 8) == []

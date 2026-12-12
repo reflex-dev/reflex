@@ -1,3 +1,48 @@
+## v0.12.0 (2026-12-09)
+
+### Features
+
+- `rx.form.control` now accepts `rx.text_area`, `rx.el.input`, `rx.el.textarea` and `rx.el.select` as its child, besides `rx.input` and `rx.debounce_input`, and renders a child as the control without `as_child=True`. ([#7859](https://github.com/reflex-dev/reflex/issues/7859))
+- Add an `alt` prop to `rx.avatar` for the image's alternative text. Previously `alt=` was turned into a CSS property and never reached the image. ([#7931](https://github.com/reflex-dev/reflex/issues/7931))
+
+### Bug Fixes
+
+- `rx.input(type="hidden")` and `rx.input(hidden=...)` no longer leave an empty bar on the page: the input's Radix wrapper is now hidden while the input is hidden, also when `hidden` or `type` comes from state or a script changes it. A `display` you set on the input still wins. ([#6876](https://github.com/reflex-dev/reflex/issues/6876))
+- Ship a `py.typed` marker so type checkers such as mypy read the package's bundled `.pyi` stubs instead of treating it as untyped. ([#7710](https://github.com/reflex-dev/reflex/issues/7710))
+- `rx.form.field` and `rx.form.control` tell form compilation that a form control takes the field's `name`, so a control named only by its field no longer triggers the id-based submission deprecation warning or a `TypedDict` form field mismatch. ([#7724](https://github.com/reflex-dev/reflex/issues/7724))
+- The primitive dialog (`reflex_components_radix.primitives.dialog`) no longer rejects other children of `DialogRoot`, a `DialogTrigger` or `DialogPortal` nested in other elements, or a `DialogContent` and `DialogOverlay` outside a `DialogPortal`: like Radix, it only needs them inside the root, and a content and overlay without a portal render in place. ([#8047](https://github.com/reflex-dev/reflex/issues/8047))
+
+### Documentation
+
+- Fix the `side` prop description of `rx.tooltip`, `rx.dropdown_menu.content` and `rx.context_menu.content`, which ran two sentences together and, on the menus, described the tooltip and gave the tooltip's default. The dropdown menu now states its "bottom" default. ([#7930](https://github.com/reflex-dev/reflex/issues/7930))
+
+
+## v0.11.0 (2026-11-11)
+
+### Bug Fixes
+
+- `rx.callout` now accepts a component as `icon`, such as `rx.icon("info")` or an `rx.cond`/`rx.match` of icons, instead of raising `TypeError`. An icon name no longer also lands in the callout's CSS as an `icon` property. ([#7716](https://github.com/reflex-dev/reflex/issues/7716))
+
+
+## v0.10.1 (2026-10-26)
+
+### Features
+
+- `checkbox_group` and `checkbox_cards` now support a controlled `value` with `on_value_change`, and the native form props that `radio_group` and `radio_cards` already have. ([#7345](https://github.com/reflex-dev/reflex/issues/7345))
+- Expose `FormData` on the form namespace as `rx.form.FormData`. The `rx.form` stub now declares the namespace as a class, so `rx.form.FormData[str, str]` works in type annotations; calls such as `rx.form(...)` and `rx.form.root(...)` type the same as before. ([#7386](https://github.com/reflex-dev/reflex/issues/7386))
+
+### Bug Fixes
+
+- Avoid Emotion's unsafe `:first-child` SSR warning for Radix Accordion items in development mode. ([#7098](https://github.com/reflex-dev/reflex/issues/7098))
+- `rx.input`'s `auto_complete` now takes the HTML autocomplete value, such as `"off"` or `"email"`, which used to raise a `TypeError`. A bool still works and now becomes `"on"` or `"off"`; before, React dropped it and browser autocomplete stayed on. ([#7418](https://github.com/reflex-dev/reflex/issues/7418))
+- Forward progress values to the Radix Root so its state and ARIA attributes reflect the displayed progress. ([#7431](https://github.com/reflex-dev/reflex/issues/7431))
+- Remove the `as_child` prop from `rx.radio_cards.root` and `rx.radio_cards.item`. Radix Themes does not accept `asChild` on either component: on the root it crashed the page or dropped the grid container, and on the item it did nothing. ([#7555](https://github.com/reflex-dev/reflex/issues/7555))
+
+### Miscellaneous
+
+- Update the Radix primitives to the versions bundled with the current `radix-ui` release that Radix Themes depends on (accordion 1.3.1, dialog 1.3.1, form 0.3.0, progress 1.2.1, slider 1.6.1), so apps load a single copy of each primitive. ([#7645](https://github.com/reflex-dev/reflex/issues/7645))
+
+
 ## v0.10.0 (2026-10-08)
 
 ### Breaking Changes

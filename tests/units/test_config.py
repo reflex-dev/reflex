@@ -8,9 +8,9 @@ import sys
 import textwrap
 import threading
 import time
-from collections.abc import Generator
 from pathlib import Path
-from typing import Any
+from types import ModuleType
+from typing import Any, cast
 
 import pytest
 import reflex_base.config
@@ -18,6 +18,7 @@ from pytest_mock import MockerFixture
 from reflex_base.constants import Endpoint, Env
 from reflex_base.plugins import Plugin
 from reflex_base.plugins.sitemap import SitemapPlugin
+from reflex_base.registry import RegistrationContext
 from reflex_base.utils.exceptions import ConfigError, InvalidPluginConfigError
 
 import reflex as rx
@@ -67,6 +68,137 @@ def test_frozen_lockfile_default(base_config_values):
     assert config.frozen_lockfile is True
 
 
+def test_trusted_proxy_hops_defaults_to_zero(base_config_values):
+    """Do not trust client-controlled forwarded headers by default."""
+    assert rx.Config(**base_config_values).trusted_proxy_hops == 0
+
+
+def test_event_loop_blocking_threshold_defaults_to_development_threshold(
+    base_config_values,
+):
+    """Enable useful blocking diagnostics by default in development."""
+    config = rx.Config(**base_config_values)
+    assert config.event_loop_blocking_threshold == pytest.approx(0.2)
+
+
+@pytest.mark.parametrize("threshold", [-1, float("inf"), float("nan"), True, "1", None])
+def test_event_loop_blocking_threshold_must_be_non_negative_finite(
+    base_config_values, threshold
+):
+    """Reject invalid event-loop blocking thresholds."""
+    with pytest.raises(
+        ConfigError,
+        match="event_loop_blocking_threshold must be a non-negative finite number",
+    ):
+        rx.Config(**base_config_values, event_loop_blocking_threshold=threshold)
+
+
+def test_event_loop_blocking_detection_can_be_disabled(base_config_values):
+    """Allow apps to disable event-loop blocking detection with 0."""
+    config = rx.Config(**base_config_values, event_loop_blocking_threshold=0)
+    assert config.event_loop_blocking_threshold == 0
+
+
+def test_event_loop_blocking_detection_can_be_disabled_from_env(
+    base_config_values, monkeypatch: pytest.MonkeyPatch
+):
+    """Allow the environment to disable event-loop blocking detection."""
+    monkeypatch.setenv("REFLEX_EVENT_LOOP_BLOCKING_THRESHOLD", "0")
+    config = rx.Config(**base_config_values)
+    assert config.update_from_env()["event_loop_blocking_threshold"] == 0
+
+
+def test_browser_call_timeout_can_wait_without_a_limit(
+    base_config_values, monkeypatch: pytest.MonkeyPatch
+):
+    """The awaited browser call timeout is None for no limit, or seconds from the environment."""
+    assert rx.Config(**base_config_values).browser_call_timeout == pytest.approx(30)
+    assert (
+        rx.Config(**base_config_values, browser_call_timeout=None).browser_call_timeout
+        is None
+    )
+    # A grace period of 0 fails a disconnected tab's calls at once.
+    assert (
+        rx.Config(
+            **base_config_values, browser_call_grace_period=0
+        ).browser_call_grace_period
+        == 0
+    )
+    monkeypatch.setenv("REFLEX_BROWSER_CALL_TIMEOUT", "12.5")
+    monkeypatch.setenv("REFLEX_BROWSER_CALL_GRACE_PERIOD", "0.5")
+    updated = rx.Config(**base_config_values).update_from_env()
+    assert (
+        updated["browser_call_timeout"],
+        updated["browser_call_grace_period"],
+    ) == (12.5, 0.5)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        *(
+            pytest.param(
+                "browser_call_timeout",
+                value,
+                f"browser_call_timeout is {value!r}, but awaited browser calls "
+                "need a positive, finite number of seconds to wait for a result. "
+                "Set browser_call_timeout in rxconfig.py to a number of seconds "
+                "such as 30, or to None to wait without a limit.",
+                id=f"timeout={value!r}",
+            )
+            for value in (0, -1, float("inf"), float("nan"), True, "30")
+        ),
+        *(
+            pytest.param(
+                "browser_call_grace_period",
+                value,
+                f"browser_call_grace_period is {value!r}, but awaited browser "
+                "calls need a non-negative, finite number of seconds to wait for "
+                "a disconnected tab to reconnect. Set browser_call_grace_period "
+                "in rxconfig.py to a number of seconds such as 5, or to 0 to fail "
+                "the calls as soon as their tab disconnects.",
+                id=f"grace_period={value!r}",
+            )
+            for value in (-1, float("inf"), float("nan"), True, None)
+        ),
+    ],
+)
+def test_browser_call_seconds_must_be_finite(
+    base_config_values, field: str, value: Any, message: str
+):
+    """An invalid browser call timeout or grace period fails at startup."""
+    with pytest.raises(ConfigError) as err:
+        rx.Config(**base_config_values, **{field: value})
+    assert str(err.value) == message
+
+
+def test_browser_call_seconds_are_checked_from_the_environment(
+    base_config_values, monkeypatch: pytest.MonkeyPatch
+):
+    """A negative grace period from the environment fails at startup too."""
+    monkeypatch.setenv("REFLEX_BROWSER_CALL_GRACE_PERIOD", "-1")
+    with pytest.raises(ConfigError) as err:
+        rx.Config(**base_config_values)
+    assert str(err.value) == (
+        "browser_call_grace_period is -1.0, but awaited browser calls need a "
+        "non-negative, finite number of seconds to wait for a disconnected tab "
+        "to reconnect. Set browser_call_grace_period in rxconfig.py to a number "
+        "of seconds such as 5, or to 0 to fail the calls as soon as their tab "
+        "disconnects."
+    )
+
+
+@pytest.mark.parametrize("trusted_proxy_hops", [-1, True, False, 1.5, "2", None])
+def test_trusted_proxy_hops_must_be_non_negative(
+    base_config_values, trusted_proxy_hops
+):
+    """Reject invalid trusted proxy hop counts."""
+    with pytest.raises(
+        ConfigError, match="trusted_proxy_hops must be a non-negative integer"
+    ):
+        rx.Config(**base_config_values, trusted_proxy_hops=trusted_proxy_hops)
+
+
 def test_react_compiler_default(base_config_values):
     """Keep React Compiler disabled unless the app opts in.
 
@@ -75,6 +207,95 @@ def test_react_compiler_default(base_config_values):
     """
     assert rx.Config(**base_config_values).react_compiler is False
     assert rx.Config(**base_config_values, react_compiler=True).react_compiler is True
+
+
+@pytest.mark.parametrize("react_compiler", [False, True])
+def test_warns_that_react_compiler_is_experimental(
+    base_config_values: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    react_compiler: bool,
+):
+    """Warn once that React Compiler is experimental, only when it is enabled.
+
+    Args:
+        base_config_values: Config values.
+        monkeypatch: Fixture for resetting the warn-once flag.
+        caplog: Captured log records.
+        react_compiler: Whether React Compiler is enabled.
+    """
+    monkeypatch.setattr(reflex_base.config, "_warned_react_compiler", False)
+    rx.Config(**base_config_values, react_compiler=react_compiler)
+    rx.Config(**base_config_values, react_compiler=react_compiler)
+
+    warnings = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.WARNING and "experimental" in record.getMessage()
+    ]
+    assert len(warnings) == int(react_compiler)
+
+
+def test_auto_memoize_default(base_config_values):
+    """Keep Reflex auto-memoization enabled unless the app opts out.
+
+    Args:
+        base_config_values: Config values.
+    """
+    assert rx.Config(**base_config_values).auto_memoize is True
+    assert rx.Config(**base_config_values, auto_memoize=False).auto_memoize is False
+
+
+@pytest.mark.parametrize("from_env", [False, True])
+@pytest.mark.parametrize(
+    ("auto_memoize", "react_compiler"),
+    [(True, False), (True, True), (False, True), (False, False)],
+)
+def test_warns_when_all_memoization_is_disabled(
+    base_config_values: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    from_env: bool,
+    auto_memoize: bool,
+    react_compiler: bool,
+):
+    """Warn once, only when the effective config disables both memoization options.
+
+    Args:
+        base_config_values: Config values.
+        monkeypatch: Fixture for overriding environment variables and resetting
+            the warn-once flag.
+        caplog: Captured log records.
+        from_env: Whether environment variables override opposite config values.
+        auto_memoize: Effective Reflex memoization setting.
+        react_compiler: Effective React Compiler setting.
+    """
+    values = {"auto_memoize": auto_memoize, "react_compiler": react_compiler}
+    if from_env:
+        for name, value in values.items():
+            monkeypatch.setenv(f"REFLEX_{name.upper()}", str(value))
+        values = {name: not value for name, value in values.items()}
+
+    monkeypatch.setattr(reflex_base.config, "_warned_auto_memoize", False)
+    *_, config = [
+        rx.Config(
+            **base_config_values,
+            auto_memoize=values["auto_memoize"],
+            react_compiler=values["react_compiler"],
+        )
+        for _ in range(2)
+    ]
+
+    assert config.auto_memoize is auto_memoize
+    assert config.react_compiler is react_compiler
+    warnings = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.WARNING and "auto_memoize" in record.getMessage()
+    ]
+    assert len(warnings) == int(not auto_memoize and not react_compiler)
+    if warnings:
+        assert "react_compiler=True" in warnings[0]
 
 
 @pytest.mark.parametrize(
@@ -88,6 +309,7 @@ def test_react_compiler_default(base_config_values):
         ("REFLEX_API_URL", "https://mybackend.com:8000"),
         ("REFLEX_DEPLOY_URL", "https://myfrontend.com"),
         ("REFLEX_BACKEND_HOST", "127.0.0.1"),
+        ("REFLEX_TRUSTED_PROXY_HOPS", 2),
         ("REFLEX_DB_URL", "postgresql://user:pass@localhost:5432/db"),
         ("REFLEX_REDIS_URL", "redis://localhost:6379"),
         ("REFLEX_TELEMETRY_ENABLED", False),
@@ -96,7 +318,10 @@ def test_react_compiler_default(base_config_values):
         ("REFLEX_FROZEN_LOCKFILE", True),
         ("REFLEX_REACT_COMPILER", False),
         ("REFLEX_REACT_COMPILER", True),
+        ("REFLEX_AUTO_MEMOIZE", False),
+        ("REFLEX_AUTO_MEMOIZE", True),
         ("REFLEX_DEFAULT_COLOR_MODE", "dark"),
+        ("REFLEX_EVENT_LOOP_BLOCKING_THRESHOLD", 0.35),
     ],
 )
 def test_update_from_env(
@@ -414,7 +639,7 @@ DEFAULT_CONFIG = rx.Config(app_name="a")
             {
                 "api_url": "http://localhost:8001",
                 "backend_port": 8001,
-                "deploy_url": "http://localhost:3001",
+                "deploy_url": None,
                 "frontend_port": 3001,
             },
         ),
@@ -426,7 +651,7 @@ DEFAULT_CONFIG = rx.Config(app_name="a")
             {
                 "api_url": "http://localhost:8002",
                 "backend_port": 8002,
-                "deploy_url": "http://localhost:3001",
+                "deploy_url": None,
                 "frontend_port": 3001,
             },
         ),
@@ -438,7 +663,7 @@ DEFAULT_CONFIG = rx.Config(app_name="a")
             {
                 "api_url": "http://localhost:8002",
                 "backend_port": 8002,
-                "deploy_url": "http://localhost:3005",
+                "deploy_url": None,
                 "frontend_port": 3005,
             },
         ),
@@ -948,6 +1173,136 @@ def test_get_config_ignores_another_project_on_sys_path(
     assert "rxconfig" not in sys.modules
 
 
+def _write_project(project: Path, rxconfig_source: str) -> Path:
+    """Create a project directory holding the given rxconfig.py.
+
+    Args:
+        project: The project directory to create.
+        rxconfig_source: The source of its rxconfig.py.
+
+    Returns:
+        The project directory.
+    """
+    project.mkdir()
+    (project / "rxconfig.py").write_text(rxconfig_source)
+    return project
+
+
+def _config_source(app_name: str) -> str:
+    """Build the source of an rxconfig.py that only sets an app name.
+
+    Args:
+        app_name: The app name the config sets.
+
+    Returns:
+        The rxconfig.py source.
+    """
+    return f"from reflex_base.config import Config\nconfig = Config(app_name={app_name!r})\n"
+
+
+def test_get_config_reuses_rxconfig_imported_through_symlink(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_config_modules: None
+):
+    """An rxconfig imported through a symlink to the project is reused, not run again.
+
+    Args:
+        tmp_path: The pytest tmp_path fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        clean_config_modules: Cleanup for the rxconfig module the import leaves behind.
+    """
+    project = _write_project(tmp_path / "project", _config_source("linked"))
+    link = tmp_path / "link"
+    try:
+        link.symlink_to(project, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks are not available")
+    monkeypatch.chdir(link)
+    monkeypatch.syspath_prepend(str(link))
+    monkeypatch.delitem(sys.modules, "rxconfig", raising=False)
+    rxconfig = importlib.import_module("rxconfig")
+
+    with RegistrationContext():
+        assert reflex_base.config.get_config() is rxconfig.config
+
+
+def test_get_config_loads_cwd_rxconfig_over_one_imported_from_another_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_config_modules: None
+):
+    """An rxconfig that project code imported from outside the cwd is not reused.
+
+    Args:
+        tmp_path: The pytest tmp_path fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        clean_config_modules: Cleanup for the rxconfig modules the test loads.
+    """
+    foreign = _write_project(tmp_path / "foreign", _config_source("foreign"))
+    project = _write_project(tmp_path / "project", _config_source("project"))
+    monkeypatch.syspath_prepend(str(foreign))
+    monkeypatch.chdir(project)
+    monkeypatch.delitem(sys.modules, "rxconfig", raising=False)
+    foreign_config = importlib.import_module("rxconfig").config
+
+    with RegistrationContext():
+        config = reflex_base.config.get_config()
+
+    assert foreign_config.app_name == "foreign"
+    assert config.app_name == "project"
+
+
+def test_get_config_loads_rxconfig_again_for_each_context(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_config_modules: None
+):
+    """An rxconfig that the loader itself executed is not shared with a new context.
+
+    Args:
+        tmp_path: The pytest tmp_path fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        clean_config_modules: Cleanup for the rxconfig module the loads leave behind.
+    """
+    project = _write_project(tmp_path / "project", _config_source("project"))
+    monkeypatch.chdir(project)
+
+    with RegistrationContext():
+        first = reflex_base.config.get_config()
+    with RegistrationContext():
+        second = reflex_base.config.get_config()
+
+    assert first.app_name == "project"
+    assert second.app_name == "project"
+    assert second is not first
+
+
+def test_partially_imported_rxconfig_reports_missing_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_config_modules: None
+):
+    """get_config() inside an rxconfig.py that project code is importing fails fast.
+
+    The module is in sys.modules without its config yet, so there is nothing to
+    reuse, and running rxconfig.py again would call get_config() again.
+
+    Args:
+        tmp_path: The pytest tmp_path fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        clean_config_modules: Cleanup for the rxconfig module the import leaves behind.
+    """
+    project = _write_project(
+        tmp_path / "project",
+        "from reflex_base.config import Config, get_config\n"
+        "get_config()\n"
+        "config = Config(app_name='partial')\n",
+    )
+    monkeypatch.chdir(project)
+    monkeypatch.syspath_prepend(str(project))
+    monkeypatch.delitem(sys.modules, "rxconfig", raising=False)
+
+    with RegistrationContext(), pytest.raises(AttributeError) as exc_info:
+        importlib.import_module("rxconfig")
+
+    assert exc_info.value.name == "config"
+    assert cast(ModuleType, exc_info.value.obj).__name__ == "rxconfig"
+    assert "rxconfig" not in sys.modules
+
+
 def test_get_config_loads_once_for_shared_context(monkeypatch: pytest.MonkeyPatch):
     """Concurrent first access to a shared context loads the config exactly once.
 
@@ -1130,35 +1485,6 @@ def test_get_config_accepts_explicit_project_root(
     monkeypatch.chdir(elsewhere)
 
     assert reflex_base.config._get_config(project).app_name == "explicit"
-
-
-@pytest.fixture
-def clean_config_modules() -> Generator[None, None, None]:
-    """Drop the modules and dep records a real rxconfig load leaves behind.
-
-    Yields:
-        None, once the module table is clean.
-    """
-    names = (
-        "rxconfig",
-        "side_module",
-        "chdir_dep_module",
-        "reload_dep_module",
-        "shared_helper",
-        "config_reload_state_module",
-        "failing_dep_module",
-        "kept_helper",
-        "failed_only_helper",
-        "initial_dep_module",
-        "later_dep_module",
-    )
-    try:
-        yield
-    finally:
-        for name in names:
-            sys.modules.pop(name, None)
-        reflex_base.config._config_module_deps.clear()
-        reflex_base.config._config_module_deps_root = None
 
 
 # Reruns: taking the prepended entry back out is itself a sys.path shrink, so
@@ -1684,3 +2010,48 @@ def test_get_config_reload_deprecated(mocker: MockerFixture):
         # The freshly loaded config stays cached on the context afterwards.
         assert reflex_base.config.get_config() is second
         deprecate.assert_called_once()
+
+
+def test_frontend_url_falls_back_to_localhost_frontend_port(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """frontend_url is deploy_url when set, otherwise localhost on the frontend port.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    monkeypatch.delenv("REFLEX_DEPLOY_URL", raising=False)
+    monkeypatch.delenv("REFLEX_FRONTEND_PORT", raising=False)
+    config = rx.Config(app_name="a")
+    assert config.deploy_url is None
+    assert config.frontend_url == "http://localhost:3000"
+
+    config = rx.Config(app_name="a", frontend_port=3005)
+    assert config.deploy_url is None
+    assert config.frontend_url == "http://localhost:3005"
+
+    config = rx.Config(app_name="a", deploy_url="https://example.com")
+    assert config.frontend_url == "https://example.com"
+
+
+def test_reload_config_failure_keeps_previous_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, forked_registration_context
+):
+    """A failing rxconfig.py reload leaves the context's previous config in place."""
+    rxconfig_path = tmp_path / "rxconfig.py"
+    rxconfig_path.write_text(
+        textwrap.dedent(
+            """
+            import reflex as rx
+            config = rx.Config(app_name="project1", state_explicit_event_handlers=True)
+            """
+        )
+    )
+    monkeypatch.chdir(tmp_path)
+
+    good_config = reflex_base.config.reload_config()
+    rxconfig_path.write_text("raise RuntimeError('broken rxconfig')\n")
+    with pytest.raises(RuntimeError, match="broken rxconfig"):
+        reflex_base.config.reload_config()
+    assert reflex_base.config.get_config() is good_config
+    assert reflex_base.config.get_state_explicit_event_handlers() is True
