@@ -2729,6 +2729,20 @@ def _read_in_explicit_memo(app: rx.App, label: str) -> None:
     app.add_page(lambda: label_card(), route="/")
 
 
+def _read_in_nested_memo(app: rx.App, label: str) -> None:
+    """Read state in an ``rx.memo`` that only another memo renders."""
+
+    @rx.memo
+    def inner_label() -> Component:
+        return rx.text(label)
+
+    @rx.memo
+    def outer_card() -> Component:
+        return rx.box(inner_label())
+
+    app.add_page(lambda: outer_card(), route="/")
+
+
 def _read_in_app_wrap(app: rx.App, label: str) -> None:
     """Read state in an app wrap."""
     app.extra_app_wraps[50, "StatefulBanner"] = lambda _: rx.el.div(label)
@@ -2755,6 +2769,7 @@ state_read_locations = pytest.mark.parametrize(
         pytest.param(_read_in_memoized_page_component, id="auto-memo"),
         pytest.param(_read_in_unmemoized_page_component, id="page"),
         pytest.param(_read_in_explicit_memo, id="explicit-memo"),
+        pytest.param(_read_in_nested_memo, id="nested-memo"),
         pytest.param(_read_in_app_wrap, id="app-wrap-memo"),
         pytest.param(_read_in_unmemoized_app_wrap, id="app-wrap-unmemoized"),
         pytest.param(_read_in_hydrate_fallback, id="hydrate-fallback-memo"),
@@ -2771,8 +2786,7 @@ def isolated_compile(
     preserve_memo_registries: None,
 ) -> None:
     """Compile in a private directory, registry and memo table without plugins."""
-    # Memos that other modules define at import time may read state, and every
-    # registered memo is compiled, so start from an empty table.
+    # Every registered memo is compiled, so leave out those other modules define.
     MEMOS.clear()
     monkeypatch.chdir(tmp_path)
     config = rx.Config(app_name="state_guard_test", plugins=[])
@@ -2805,8 +2819,12 @@ def test_compile_app_without_state_rejects_state_reads(
     app = rx.App(enable_state=False)
     add_state_read(app, state_label)
 
-    with pytest.raises(ReflexRuntimeError, match=r"at least one subclass of rx\.State"):
+    with pytest.raises(ReflexRuntimeError) as err:
         compiler.compile_app(app, dry_run=True, use_rich=False)
+    assert str(err.value) == (
+        "To access rx.State in frontend components, at least one subclass of "
+        "rx.State must be defined in the app."
+    )
 
 
 @state_read_locations
@@ -2828,7 +2846,34 @@ def test_compile_app_without_state_accepts_stateless_memos(
     mocker.patch("reflex.compiler.compiler.is_prod_mode", return_value=prod_mode)
     app = rx.App(enable_state=False)
     app.hydrate_fallback = rx.el.div("Hydrating...")
-    app.add_page(lambda: rx.button("ping", on_click=rx.console_log("ping")), route="/")
+    app.add_page(
+        lambda: rx.fragment(
+            rx.button("ping", on_click=rx.console_log("ping")),
+            rx.text("useStateContext("),
+        ),
+        route="/",
+    )
 
     assert compiler.compile_app(app, dry_run=True, use_rich=False) is True
     assert ((0, "StickyBadge") in app.app_wraps) is prod_mode
+
+
+def test_compile_app_without_state_ignores_unused_stateful_memos(state_label: str):
+    """A registered memo that reads state but that no module renders compiles.
+
+    Every registered memo is compiled, as a library's are when the app imports
+    it. ``static_card`` lands in the same module as ``unused_label``.
+    """
+
+    @rx.memo
+    def unused_label() -> Component:
+        return rx.text(state_label)
+
+    @rx.memo
+    def static_card() -> Component:
+        return rx.box("static")
+
+    app = rx.App(enable_state=False)
+    app.add_page(lambda: static_card(), route="/")
+
+    assert compiler.compile_app(app, dry_run=True, use_rich=False) is True
