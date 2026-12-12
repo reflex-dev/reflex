@@ -12,7 +12,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 from logging.config import fileConfig
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import sqlalchemy
 from alembic import command, context, util
@@ -247,7 +247,7 @@ def render_item(
     return False
 
 
-def configure(**kwargs: object) -> None:
+def configure(**kwargs: Any) -> None:
     """Configure the migration context with the app's models and settings.
 
     Args:
@@ -261,7 +261,7 @@ def configure(**kwargs: object) -> None:
         include_schemas=environment.ALEMBIC_INCLUDE_SCHEMAS.get(),
         # Emulate ALTER TABLE on sqlite by rebuilding the table.
         render_as_batch=True,
-        **kwargs,  # pyright: ignore [reportArgumentType]
+        **kwargs,
     )
 
 

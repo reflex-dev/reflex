@@ -23,12 +23,12 @@ import traceback
 import urllib.parse
 import uuid
 from collections.abc import (
-    AsyncIterator,
+    AsyncGenerator,
     Callable,
     Collection,
     Coroutine,
+    Generator,
     Iterable,
-    Iterator,
     Mapping,
     Sequence,
 )
@@ -815,7 +815,7 @@ _thresholds_before_deferral = gc.get_threshold()
 
 
 @contextlib.contextmanager
-def _defer_full_collections() -> Iterator[None]:
+def _defer_full_collections() -> Generator[None, None, None]:
     """Hold back the cyclic GC's automatic full collections for the block.
 
     A compile keeps every page's component tree alive until it returns, so each
@@ -1223,7 +1223,7 @@ class App(MiddlewareMixin, LifespanMixin):
         return stack
 
     @contextlib.asynccontextmanager
-    async def _setup_event_processor(self) -> AsyncIterator[None]:
+    async def _setup_event_processor(self) -> AsyncGenerator[None, None]:
         """Configure event processing with a fresh worker socket identity.
 
         Yields:
@@ -1495,8 +1495,9 @@ class App(MiddlewareMixin, LifespanMixin):
         """
         if route is not None:
             return format.format_route(route)
-        if isinstance(component, Callable):
-            return format.format_route(format.to_kebab_case(component.__name__))
+        name = getattr(component, "__name__", None)
+        if isinstance(name, str):
+            return format.format_route(format.to_kebab_case(name))
         return None
 
     def add_page(
@@ -1586,7 +1587,7 @@ class App(MiddlewareMixin, LifespanMixin):
         )
         route = self._page_route_key(component, route)
         if route is None:
-            msg = "Route must be set if component is not a callable."
+            msg = "Route must be set if component is not a callable with a __name__."
             raise exceptions.RouteValueError(msg)
 
         if route == constants.Page404.SLUG:
@@ -2319,7 +2320,7 @@ class App(MiddlewareMixin, LifespanMixin):
 
     @overload
     @deprecated("pass token as rx.BaseStateToken instead of str")
-    def modify_state(
+    def modify_state(  # ty:ignore[inconsistent-overload-implementation] https://github.com/astral-sh/ty/issues/2057
         self,
         token: str,
         background: bool = False,
@@ -2329,7 +2330,7 @@ class App(MiddlewareMixin, LifespanMixin):
     ) -> contextlib.AbstractAsyncContextManager[BaseState]: ...
 
     @overload
-    def modify_state(
+    def modify_state(  # ty:ignore[inconsistent-overload-implementation] https://github.com/astral-sh/ty/issues/2057
         self,
         token: BaseStateToken,
         background: bool = False,
@@ -2347,7 +2348,7 @@ class App(MiddlewareMixin, LifespanMixin):
         *,
         session_token: SessionToken | MISSING_TYPE | None = dataclasses.MISSING,
         **context: Unpack[StateModificationContext],
-    ) -> AsyncIterator[BaseState]:
+    ) -> AsyncGenerator[BaseState, None]:
         """Modify the state out of band.
 
         Args:
@@ -2534,7 +2535,7 @@ async def health(_request: Request) -> JSONResponse:
             - "db" (bool or str): Database status - True, False, or "NA".
             - "redis" (bool or str): Redis status - True, False, or "NA".
     """
-    health_status = {"status": True}
+    health_status: dict[str, bool | None] = {"status": True}
     status_code = 200
 
     tasks = []

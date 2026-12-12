@@ -31,7 +31,7 @@ from reflex_base.utils.exceptions import (
     StateSerializationError,
     StateTooLargeError,
 )
-from reflex_base.utils.format import to_snake_case
+from reflex_base.utils.format import callable_name, to_snake_case
 from reflex_base.vars.base import (
     ComputedVar,
     EvenMoreBasicBaseState,
@@ -136,7 +136,7 @@ def _cache_per_class(
     Returns:
         A method that computes its value once per class.
     """
-    cache_key = fn.__name__
+    cache_key = callable_name(fn)
 
     @functools.wraps(fn)
     def wrapped(cls: type[StateNode]) -> RETURN:
@@ -491,7 +491,7 @@ class StateNode(EvenMoreBasicBaseState):
             msg = f"Only one parent state of is allowed. Found {parent_states} parents of {cls}."
             raise ValueError(msg)
         # The first non-mixin state in the mro is our parent.
-        return next(
+        return next(  # ty:ignore[invalid-explicit-return]
             (base for base in cls.__mro__[1:] if _is_tree_state(base)),
             None,
         )
@@ -505,7 +505,7 @@ class StateNode(EvenMoreBasicBaseState):
             The root state.
         """
         parent_state = cls.get_parent_state()
-        return cls if parent_state is None else parent_state.get_root_state()  # pyright: ignore[reportReturnType]
+        return cls if parent_state is None else parent_state.get_root_state()  # ty:ignore[invalid-explicit-return]
 
     @classmethod
     def get_substates(cls) -> set[type[BaseState]]:
@@ -559,10 +559,10 @@ class StateNode(EvenMoreBasicBaseState):
             path = tuple(path.split("."))
 
         if len(path) == 0:
-            return cls  # pyright: ignore[reportReturnType]
+            return cls  # ty:ignore[invalid-explicit-return]
         if path[0] == cls.get_name():
             if len(path) == 1:
-                return cls  # pyright: ignore[reportReturnType]
+                return cls  # ty:ignore[invalid-explicit-return]
             path = path[1:]
         for substate in cls.get_substates():
             if path[0] == substate.get_name():
@@ -588,13 +588,13 @@ class StateNode(EvenMoreBasicBaseState):
             if path[index] == state.get_name():
                 index += 1
                 if index == len(path):
-                    return state  # pyright: ignore[reportReturnType]
+                    return state  # ty:ignore[invalid-explicit-return]
             if path[index] not in state.substates:
                 msg = f"Invalid path: {path[index:]}"
                 raise ValueError(msg)
             state = state.substates[path[index]]
             index += 1
-        return state  # pyright: ignore[reportReturnType]
+        return state  # ty:ignore[invalid-explicit-return]
 
     def _get_root_state(self) -> BaseState:
         """Get the root state of the state tree.
@@ -605,7 +605,7 @@ class StateNode(EvenMoreBasicBaseState):
         parent_state = self
         while parent_state.parent_state is not None:
             parent_state = parent_state.parent_state
-        return parent_state  # pyright: ignore[reportReturnType]
+        return parent_state  # ty:ignore[invalid-explicit-return]
 
     async def get_state(self, state_cls: type[T_STATE]) -> T_STATE:
         """Get the instance of a state class in this state's tree.
@@ -616,7 +616,7 @@ class StateNode(EvenMoreBasicBaseState):
         Returns:
             The instance of state_cls in the tree.
         """
-        return self._get_root_state().get_substate(state_cls.get_full_name().split("."))  # pyright: ignore[reportReturnType]
+        return self._get_root_state().get_substate(state_cls.get_full_name().split("."))  # ty:ignore[invalid-explicit-return]
 
     def get_value(self, key: str) -> Any:
         """Get the value of a field (without proxying).
@@ -822,7 +822,7 @@ class StateNode(EvenMoreBasicBaseState):
             if activate:
                 stack.callback(EventContext.reset, EventContext.set(ctx))
             live_root = await stack.enter_async_context(
-                ctx.modify_state(BaseStateToken(ident=ctx.token, cls=type(self)))  # pyright: ignore[reportArgumentType]
+                ctx.modify_state(BaseStateToken(ident=ctx.token, cls=type(self)))  # ty:ignore[invalid-argument-type]
             )
             if type(live_root) is State and not live_root.router_data:
                 # The tree expired while the lock was released: rehydrate it, so
@@ -860,7 +860,7 @@ class StateNode(EvenMoreBasicBaseState):
             ImmutableStateError: If this state cannot take the place of its
                 instance in the locked tree.
         """
-        live = await live_root.get_state(type(self))  # pyright: ignore[reportArgumentType]
+        live = await live_root.get_state(type(self))  # ty:ignore[invalid-argument-type]
         if not self._stands_for(live):
             msg = (
                 f"{type(self).__name__} was linked to a shared state after this "
@@ -872,7 +872,7 @@ class StateNode(EvenMoreBasicBaseState):
             # This state stands for its own class in the locked tree.
             if type(kept) is type(self):
                 continue
-            live = await live_root.get_state(type(kept))  # pyright: ignore[reportArgumentType]
+            live = await live_root.get_state(type(kept))
             # A private copy of a state linked since it was fetched stays out:
             # it must not overwrite the linked state the locked tree holds.
             if kept._stands_for(live):
@@ -940,9 +940,9 @@ class StateNode(EvenMoreBasicBaseState):
             # A state that never looked its tree's lock up has no `_tree_lock`.
             object.__setattr__(self, name, getattr(other, name, None))
         for substate in self.substates.values():
-            substate.parent_state = self  # pyright: ignore[reportAttributeAccessIssue]
+            substate.parent_state = self  # ty:ignore[invalid-assignment]
         if self.parent_state is not None:
-            self.parent_state.substates[self.get_name()] = self  # pyright: ignore[reportArgumentType]
+            self.parent_state.substates[self.get_name()] = self  # ty:ignore[invalid-assignment]
         elif (ctx := self._event_context) is not None:
             # The lock held on the tree covers its new root.
             ctx.state_locks.replace_root(other, self)

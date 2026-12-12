@@ -19,7 +19,7 @@ import weakref
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
-from typing import Any, TypedDict, cast
+from typing import Any, TypedDict
 
 import pytest
 import pytest_asyncio
@@ -107,7 +107,7 @@ def _restore_registry(cls: type[BaseState], name: str, value: Any) -> None:
     current = getattr(cls, name)
     if isinstance(current, (dict, set)):
         current.clear()
-        current.update(value)  # pyright: ignore[reportArgumentType]
+        current.update(value)
     else:
         setattr(cls, name, value)
 
@@ -521,7 +521,7 @@ def _expire_token(state_manager: StateManager, token: str) -> None:
         state_manager._purge_token(BaseStateToken(ident=token, cls=State))
         return
     assert isinstance(state_manager, StateManagerRedis)
-    keys = state_manager.redis._internals["keys"]  # pyright: ignore[reportAttributeAccessIssue]
+    keys = state_manager.redis._internals["keys"]  # ty:ignore[missing-attribute]
     for key in [key for key in keys if key.startswith(token.encode())]:
         del keys[key]
 
@@ -1874,7 +1874,7 @@ async def test_rehydrate_resolves_dynamic_route_args_of_the_incoming_event(
 
         @event
         def load_item(self):
-            item_id = self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+            item_id = self.item_id  # ty:ignore[missing-attribute]
             self.seen = [*self.seen, f"{self.router.url.path}|{item_id}"]
 
         @event
@@ -2043,7 +2043,7 @@ async def test_backend_exception_handler_events_parent_under_failed_span(
             pass
 
     def recover_from(_ex: Exception) -> EventSpec:
-        return cast("EventSpec", RecoverState.recover())
+        return RecoverState.recover()
 
     real_base_state_processor.backend_exception_handler = recover_from
     async with real_base_state_processor as processor:
@@ -2488,7 +2488,7 @@ class _SlowModelImport(importlib.abc.MetaPathFinder, importlib.abc.Loader):
         """
         self.imported = True
         time.sleep(self.seconds)
-        module.Model = type("Model", (), {})  # pyright: ignore[reportAttributeAccessIssue]
+        module.Model = type("Model", (), {})  # ty:ignore[missing-attribute]
 
 
 async def test_dict_arg_handler_first_event_does_not_block_on_the_model_import(
@@ -2513,8 +2513,8 @@ async def test_dict_arg_handler_first_event_does_not_block_on_the_model_import(
     slow_import = _SlowModelImport(seconds=0.3)
     # Record the current entries first, so teardown restores (or removes) them.
     for namespace, key in ((sys.modules, "reflex.model"), (vars(rx), "model")):
-        monkeypatch.setitem(namespace, key, None)
-        monkeypatch.delitem(namespace, key)
+        monkeypatch.setitem(namespace, key, None)  # ty:ignore[invalid-argument-type]
+        monkeypatch.delitem(namespace, key)  # ty:ignore[invalid-argument-type]
     monkeypatch.setattr(sys, "meta_path", [slow_import, *sys.meta_path])
     monkeypatch.setenv("REFLEX_ENV_MODE", constants.Env.DEV.value)
     real_base_state_processor.event_loop_blocking_threshold = 0.05
@@ -2587,7 +2587,7 @@ def test_prepare_event_payload_falls_back_to_form_data_dict(caplog):
 def test_prepare_event_payload_falls_back_when_hints_do_not_resolve():
     """Unresolvable annotations still never expose the wrapped form entries."""
 
-    def handler(self, form_data: "_UndefinedFormData"):  # noqa: F821 # pyright: ignore[reportUndefinedVariable]
+    def handler(self, form_data: "_UndefinedFormData"):  # noqa: F821  # ty:ignore[unresolved-reference]
         pass
 
     payload = _prepare_event_payload(
@@ -2634,7 +2634,7 @@ async def test_hydrate_and_load_single_lock_cycle(
         on_load=CookieState.on_load_handler,
     )
     wired_app._compile_page("index")
-    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name  # pyright: ignore[reportCallIssue]
+    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name
     cookie_key = f"{CookieState.get_full_name()}.flavor{FIELD_MARKER}"
     state_name = State.get_full_name()
     hydrated_key = CompileVars.IS_HYDRATED + FIELD_MARKER
@@ -2732,7 +2732,7 @@ async def test_hydrate_and_load_survives_raising_computed_vars(
     real_base_state_processor.backend_exception_handler = recover
     wired_app.backend_exception_handler = recover
     boot = _boot_event(
-        Event.from_event_type(State.hydrate_and_load())[0].name,  # pyright: ignore[reportCallIssue]
+        Event.from_event_type(State.hydrate_and_load())[0].name,
         {},
     )
     async with real_base_state_processor as processor:
@@ -2810,7 +2810,7 @@ async def test_hydrate_and_load_survives_raising_cookie_dependent_var(
     wired_app.backend_exception_handler = recover
     cookie_key = f"{AuthState.get_full_name()}.auth{FIELD_MARKER}"
     boot = _boot_event(
-        Event.from_event_type(State.hydrate_and_load())[0].name,  # pyright: ignore[reportCallIssue]
+        Event.from_event_type(State.hydrate_and_load())[0].name,
         {"vars": {cookie_key: "expired"}},
     )
     async with real_base_state_processor as processor:
@@ -2913,7 +2913,7 @@ async def test_hydrate_and_load_reports_raising_var_like_an_event_error(
     wired_app.backend_exception_handler = handler
     cookie_key = f"{AuthState.get_full_name()}.auth{FIELD_MARKER}"
     boot = _boot_event(
-        Event.from_event_type(State.hydrate_and_load())[0].name,  # pyright: ignore[reportCallIssue]
+        Event.from_event_type(State.hydrate_and_load())[0].name,
         {"vars": {cookie_key: "expired"}},
     )
     with caplog.at_level(logging.ERROR):
@@ -2968,7 +2968,7 @@ async def test_hydrate_and_load_diffs_against_compiled_defaults(
 
     wired_app.add_page(lambda: rx.text(CookieState.flavor), route="/")
     wired_app._compile_page("index")
-    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name  # pyright: ignore[reportCallIssue]
+    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name
     cookie_key = f"{CookieState.get_full_name()}.flavor{FIELD_MARKER}"
     state_name = State.get_full_name()
     compiled = compile_state(State)
@@ -3093,7 +3093,7 @@ async def test_hydrate_and_load_survives_var_raising_on_uncached_defaults(
     real_base_state_processor.backend_exception_handler = errors.append
     wired_app.backend_exception_handler = errors.append
     boot = _boot_event(
-        Event.from_event_type(State.hydrate_and_load())[0].name,  # pyright: ignore[reportCallIssue]
+        Event.from_event_type(State.hydrate_and_load())[0].name,
         {"hashes": hashes},
     )
     service["up"] = False
@@ -3156,7 +3156,7 @@ async def test_hydrate_keeps_storage_write_guard_for_mismatched_substate(
     compiled = compile_state(State)
     hashes = state_snapshot_hashes(compiled)
     hashes[sorted(compiled).index(StorageState.get_full_name()) + 1] = "mismatch"
-    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name  # pyright: ignore[reportCallIssue]
+    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name
 
     async with real_base_state_processor as processor:
         await (
@@ -3235,7 +3235,7 @@ async def test_hydrate_delivers_computed_var_mutations(
         if asynchronous:
 
             @rx.var(cache=cached)
-            async def checked(self) -> str:  # pyright: ignore[reportRedeclaration]
+            async def checked(self) -> str:
                 """Validate storage asynchronously.
 
                 Returns:
@@ -3272,7 +3272,7 @@ async def test_hydrate_delivers_computed_var_mutations(
     payload: dict[str, Any] = {"vars": {f"{name}.{key}": "bad"}}
     if with_hashes:
         payload["hashes"] = hashes
-    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name  # pyright: ignore[reportCallIssue]
+    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name
 
     async with real_base_state_processor as processor:
         await (
@@ -3367,7 +3367,7 @@ async def test_hydrate_passes_client_storage_through_get_delta(
     payload: dict[str, Any] = {"vars": {f"{name}.{key}": "stale"}}
     if with_hashes:
         payload["hashes"] = state_snapshot_hashes(compile_state(State))
-    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name  # pyright: ignore[reportCallIssue]
+    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name
 
     async with real_base_state_processor as processor:
         await (
@@ -3433,7 +3433,7 @@ async def test_hydrate_computes_client_storage_dependents_once(
         route="/",
     )
     wired_app._compile_page("index")
-    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name  # pyright: ignore[reportCallIssue]
+    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name
     payload = {"vars": {f"{StorageState.get_full_name()}.value{FIELD_MARKER}": "abc"}}
 
     async def hydrate(payload: dict[str, Any]) -> collections.Counter[str]:
@@ -3516,7 +3516,7 @@ async def test_hydrate_cleans_client_storage_when_get_delta_raises(
     real_base_state_processor.backend_exception_handler = handled.append
     wired_app.add_page(lambda: rx.text(StorageState.value), route="/")
     wired_app._compile_page("index")
-    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name  # pyright: ignore[reportCallIssue]
+    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name
     payload = {"vars": {f"{StorageState.get_full_name()}.{key}": "abc"}}
 
     async with real_base_state_processor as processor:
@@ -3571,7 +3571,7 @@ async def test_navigation_does_not_cancel_the_hydrate_snapshot(
     wired_app.add_page(
         lambda: rx.text("b"), route="/page-b", on_load=CounterState.load_b
     )
-    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name  # pyright: ignore[reportCallIssue]
+    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name
     count_key = "count" + FIELD_MARKER
     root_ctx = real_base_state_processor._root_context
     assert root_ctx is not None
@@ -3649,7 +3649,7 @@ async def test_reconnect_cancels_stale_on_load_without_load_events(
         lambda: rx.text("slow"), route="/", on_load=SlowLoadState.slow_load
     )
     wired_app.add_page(lambda: rx.text("plain"), route="/plain")
-    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name  # pyright: ignore[reportCallIssue]
+    boot_name = Event.from_event_type(State.hydrate_and_load())[0].name
 
     async with real_base_state_processor as processor:
         stale = await processor.enqueue(
@@ -4040,7 +4040,7 @@ async def test_hydrate_delivers_storage_override_assignments(
 
     DependentState.computed_vars["sibling"].add_dependency(
         DependentState,
-        StorageState.value,  # pyright: ignore[reportArgumentType]
+        StorageState.value,  # ty:ignore[invalid-argument-type]
     )
     wired_app.add_page(
         lambda: rx.text(
@@ -7189,7 +7189,7 @@ async def test_await_browser_call_under_the_lock_or_with_a_callback_raises(
                 except EventHandlerTypeError as ex:
                     errors["async with self"] = str(ex)
             try:
-                await rx.call_function("() => 1", callback=rx.console_log)
+                await rx.call_function("() => 1", callback=rx.console_log)  # ty:ignore[invalid-argument-type] https://github.com/astral-sh/ty/issues/4098
             except EventHandlerTypeError as ex:
                 errors["callback"] = str(ex)
 

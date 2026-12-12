@@ -24,7 +24,7 @@ class WidgetState(rx.State):
             value: One of ``cards``, ``list`` and ``table``.
         """
         if value in LAYOUTS:
-            self.layout = value
+            self.layout = value  # ty:ignore[invalid-assignment] https://github.com/astral-sh/ty/issues/5082
 
     @rx.event
     def next_shape(self):
@@ -55,7 +55,7 @@ class WidgetState(rx.State):
         self.clicks = 0
 
 
-@rx.dynamic
+@rx.dynamic  # ty:ignore[deprecated]
 def shape_badge(state: WidgetState) -> rx.Component:
     """Build a component on the server from the state, with rx.dynamic.
 

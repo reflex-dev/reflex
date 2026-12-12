@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import inspect
 import time
-from collections.abc import Coroutine, Iterator, Mapping
+from collections.abc import Coroutine, Generator, Mapping
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
@@ -82,7 +82,7 @@ _pending_delta_records: ContextVar[list[_DeltaRecord] | None] = ContextVar(
 
 
 @contextlib.contextmanager
-def _suppress_delta_recording() -> Iterator[None]:
+def _suppress_delta_recording() -> Generator[None, None, None]:
     """Stop delta values built in this block from counting as sent to the client.
 
     For a delta that is computed for its side effects and then discarded, whose
@@ -283,7 +283,7 @@ async def _drop_unchanged_delta_value(
     return _record_or_drop_delta_value(
         cvar,
         instance,
-        await cvar.__get__(instance, type(instance)),  # pyright: ignore[reportCallIssue, reportArgumentType]
+        await cvar.__get__(instance, type(instance)),  # ty:ignore[no-matching-overload]
         token,
         state_name,
         key,

@@ -199,7 +199,7 @@ class BaseStateToken(StateToken["BaseState"]):
         """
         from reflex_base.state.node import StateNode
 
-        return StateNode._deserialize(data, fp)  # pyright: ignore[reportReturnType]
+        return StateNode._deserialize(data, fp)  # ty:ignore[invalid-explicit-return]
 
     @classmethod
     def get_and_reset_touched_state(cls, state: BaseState) -> bool:
@@ -250,7 +250,7 @@ class BaseStateToken(StateToken["BaseState"]):
 
         client_token, _, state_path = legacy_token.partition("_")
         try:
-            state_cls = root_state.get_class_substate(tuple(state_path.split(".")))  # type: ignore[union-attr]
+            state_cls = root_state.get_class_substate(tuple(state_path.split(".")))
         except ValueError as err:
             msg = (
                 "Invalid legacy state token: no state found for the state path. Expected "

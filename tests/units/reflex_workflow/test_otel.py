@@ -76,7 +76,7 @@ def attempt_records() -> Generator[list[logging.LogRecord], None, None]:
     """
     records: list[logging.LogRecord] = []
     handler = logging.Handler()
-    handler.emit = records.append  # pyright: ignore[reportAttributeAccessIssue]
+    handler.emit = records.append  # ty:ignore[invalid-assignment]
     logger = otel.attempt_logger
     level = logger.level
     logger.addHandler(handler)
@@ -261,7 +261,7 @@ def test_record_landed_survives_a_handler_that_raises_on_every_record(
         raise RuntimeError(msg)
 
     handler = logging.Handler()
-    handler.emit = lambda record: None  # pyright: ignore[reportAttributeAccessIssue]
+    handler.emit = lambda record: None
     handler.addFilter(refuse)
     parent = logging.getLogger("reflex_workflow")
     parent.addHandler(handler)
@@ -1289,7 +1289,7 @@ def test_a_raising_trace_point_logs_instead_of_raising(
     assert record.getMessage() == (
         "reflex_workflow could not record attempt 1 of expense.submit"
     )
-    assert record.exc_info is not None
+    assert record.exc_info
     assert isinstance(record.exc_info[1], RuntimeError)
 
 
