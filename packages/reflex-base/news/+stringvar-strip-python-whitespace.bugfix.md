@@ -1,0 +1,1 @@
+`StringVar.strip()`, `lstrip()` and `rstrip()` with no argument now remove the characters Python's `str.strip()` removes, including the file, group, record and unit separators and NEL, and keep a leading or trailing zero width no-break space.
