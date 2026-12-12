@@ -909,6 +909,10 @@ class StateManagerRedis(StateManager):
                     redis_lock_key, lock_id, self.lock_expiration
                 ):
                     return None
+                # A lapse during the awaits above broke only the leases there
+                # were, so a lease registered after it would run unbroken.
+                if not self._lock_updates_subscribed.is_set():
+                    return None
                 # The lease owns the lock from here, with no await left that
                 # could fail before it does.
                 self._cached_states[lock_key] = state
