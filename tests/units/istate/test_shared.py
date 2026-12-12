@@ -3,7 +3,9 @@
 import asyncio
 import dataclasses
 import hashlib
+import operator
 import pickle
+import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import cast
@@ -29,7 +31,7 @@ from reflex.istate.shared import (
     _do_update_other_tokens,
     _patch_state,
 )
-from reflex.state import BaseState, State
+from reflex.state import BaseState, State, StateUpdate
 from reflex.utils.token_manager import (
     LocalTokenManager,
     RedisTokenManager,
@@ -65,19 +67,25 @@ def redis_manager(mock_redis):
         return RedisTokenManager(mock_redis)
 
 
-def _mock_app(token_manager) -> tuple[Mock, list[str]]:
-    """Create a mock app recording the tokens passed to modify_state.
+def _mock_app(
+    token_manager, links: dict[str, dict[str, str]] | None = None
+) -> tuple[Mock, list[str]]:
+    """Create a mock app recording the tokens whose modify_state finished.
+
+    Args:
+        token_manager: The token manager of the app's event namespace.
+        links: The links of each client's root state, by client token.
 
     Returns:
-        The mock app and the list collecting modified token idents.
+        The mock app and the list collecting the idents of finished updates.
     """
     modified_tokens: list[str] = []
 
     @asynccontextmanager
     async def modify_state(token, previous_dirty_vars=None, *, session_token):
         assert session_token is SessionToken.SYSTEM
+        yield Mock(_reflex_internal_links=(links or {}).get(token.ident, {}))
         modified_tokens.append(token.ident)
-        yield Mock()
 
     app = Mock()
     app.modify_state = modify_state
@@ -86,7 +94,11 @@ def _mock_app(token_manager) -> tuple[Mock, list[str]]:
     return app, modified_tokens
 
 
-async def _run_update_other_tokens(app, affected_tokens: set[str]) -> None:
+async def _run_update_other_tokens(
+    app,
+    affected_tokens: set[str],
+    events_by_token: dict[str, list[tuple[str, list[Event]]]] | None = None,
+) -> None:
     """Run _do_update_other_tokens against a mock app and await its tasks."""
     with patch("reflex_base.registry.RegistrationContext.get") as mock_get:
         mock_get.return_value = Mock(app=app)
@@ -94,6 +106,7 @@ async def _run_update_other_tokens(app, affected_tokens: set[str]) -> None:
             affected_tokens=affected_tokens,
             previous_dirty_vars={},
             state_type=State,
+            events_by_token=events_by_token,
         )
     await asyncio.gather(*tasks)
 
@@ -131,6 +144,47 @@ async def test_update_other_tokens_redis_cross_instance(redis_manager, mock_redi
     # Locally owned sockets are authoritative and never require a redis lookup.
     local_key = redis_manager._get_redis_key("local")
     assert local_key not in [call.args[0] for call in mock_redis.get.call_args_list]
+
+
+async def test_update_other_tokens_sends_events_after_the_update():
+    """A connected client gets the events of the link tokens it still links to.
+
+    They go out after the update of its state. A client that linked its state
+    to another token since gets none of the old token's events, and a
+    disconnected client none at all.
+    """
+    manager = LocalTokenManager()
+    for sid, token in enumerate(("stays", "left")):
+        manager.token_to_socket[token] = SocketRecord(
+            instance_id=manager.instance_id, sid=f"sid{sid}"
+        )
+    app, modified_tokens = _mock_app(
+        manager,
+        links={"stays": {"room_state": "room"}, "left": {"room_state": "lobby"}},
+    )
+    sent: list[tuple[str, bool, StateUpdate]] = []
+
+    async def emit_update(update: StateUpdate, token: str) -> None:  # noqa: RUF029
+        sent.append((token, token in modified_tokens, update))
+
+    app.event_namespace.emit_update = emit_update
+    room_events = [Event(name="_call_function", payload={"function": "room"})]
+    lobby_events = [Event(name="_call_function", payload={"function": "lobby"})]
+
+    await _run_update_other_tokens(
+        app,
+        {"stays", "left", "gone"},
+        events_by_token={
+            "stays": [("room", room_events)],
+            "left": [("room", room_events), ("lobby", lobby_events)],
+            "gone": [("room", room_events)],
+        },
+    )
+
+    assert sorted(sent, key=operator.itemgetter(0)) == [
+        ("left", True, StateUpdate(events=lobby_events)),
+        ("stays", True, StateUpdate(events=room_events)),
+    ]
 
 
 async def test_no_fan_out_without_linked_clients():
@@ -506,6 +560,145 @@ async def test_taking_a_lock_records_no_fetched_state(
         assert dict(ctx.state_locks.fetched) == {}
     finally:
         EventContext.reset(context_token)
+
+
+def _fan_out_events(
+    fan_out: Mock,
+) -> tuple[set[str], dict[str, list[tuple[str, list[Event]]]]]:
+    """Get the tokens and the events of the last fan-out.
+
+    Args:
+        fan_out: The mock standing in for _do_update_other_tokens.
+
+    Returns:
+        The tokens to update, and the events to send to each of them with
+        the link token whose state sent them.
+    """
+    kwargs = fan_out.call_args.kwargs
+    return kwargs["affected_tokens"], kwargs["events_by_token"]
+
+
+@pytest.mark.asyncio
+async def test_send_to_linked_clients(
+    monkeypatch: pytest.MonkeyPatch,
+    clean_registration_context: RegistrationContext,
+    state_manager: StateManager,
+    mock_base_state_event_processor: BaseStateEventProcessor,
+):
+    """An event sends frontend events to the other clients linked to a token.
+
+    The events ride the fan-out of the event, also when it changes nothing.
+    The sending client and the clients linked to another token get none, and
+    an event that raises sends nothing; server code changing the shared state
+    reaches every linked client.
+
+    Args:
+        monkeypatch: Restore root metadata changed by defining shared states.
+        clean_registration_context: Isolate the temporary shared state classes.
+        state_manager: The state manager under test.
+        mock_base_state_event_processor: Processes the clients' events.
+    """
+    links = State.get_fields()["_reflex_internal_links"]
+    monkeypatch.setattr(links, "default", links.default)
+    monkeypatch.setattr(links, "default_factory", links.default_factory)
+    monkeypatch.setattr(
+        State, "_always_dirty_substates", State._always_dirty_substates.copy()
+    )
+
+    class Room(rx.SharedState):
+        x: int = 0
+
+        @rx.event
+        async def link(self, link_token: str):
+            """Link the room to a token.
+
+            Args:
+                link_token: The token to link to.
+            """
+            await self._link_to(link_token)
+
+        @rx.event
+        def announce(self, text: str):
+            """Send a log message to the other clients in the room.
+
+            Args:
+                text: The message.
+            """
+            self._send_to_linked_clients(rx.console_log(text))
+
+        @rx.event
+        def announce_and_fail(self, text: str):
+            """Queue a log message for the other clients, then raise.
+
+            Args:
+                text: The message.
+
+            Raises:
+                ValueError: Always.
+            """
+            self._send_to_linked_clients(rx.console_log(text))
+            msg = "failed"
+            raise ValueError(msg)
+
+    # The disk manager keeps the states of earlier tests.
+    alice, bob, carol = (f"{name}-{uuid.uuid4()}" for name in ("a", "b", "c"))
+    room, lobby = f"room-{uuid.uuid4()}", f"lobby-{uuid.uuid4()}"
+
+    async def run(token: str, handler: str, **payload) -> None:
+        async with mock_base_state_event_processor as processor:
+            await processor.enqueue(
+                token,
+                Event(
+                    name=f"{Room.get_full_name()}.{handler}",
+                    payload=payload,
+                    router_data={RouteVar.CLIENT_TOKEN: token, RouteVar.PATH: "/"},
+                ),
+            )
+
+    with patch("reflex.istate.shared._do_update_other_tokens") as fan_out:
+        await run(alice, "link", link_token=room)
+        await run(bob, "link", link_token=room)
+        await run(carol, "link", link_token=lobby)
+        fan_out.reset_mock()
+        await run(alice, "announce", text="hi")
+        assert fan_out.call_count == 1
+        assert _fan_out_events(fan_out) == (
+            {bob},
+            {bob: [(room, Event.from_event_type(rx.console_log("hi")))]},
+        )
+
+        fan_out.reset_mock()
+        handled: list[Exception] = []
+        monkeypatch.setattr(
+            mock_base_state_event_processor, "backend_exception_handler", handled.append
+        )
+        await run(alice, "announce_and_fail", text="lost")
+        assert [(type(ex), ex.args) for ex in handled] == [(ValueError, ("failed",))]
+        fan_out.assert_not_called()
+
+        fan_out.reset_mock()
+        async with state_manager.modify_state_with_links(
+            Room.shared_state_token(room)
+        ) as shared_root:
+            (await shared_root.get_state(Room))._send_to_linked_clients(
+                rx.console_log("all")
+            )
+        sent = [(room, Event.from_event_type(rx.console_log("all")))]
+        assert fan_out.call_count == 1
+        assert _fan_out_events(fan_out) == ({alice, bob}, {alice: sent, bob: sent})
+
+    async with state_manager.modify_state(
+        BaseStateToken(ident=alice, cls=Room)
+    ) as root:
+        private = await root.get_state(Room)
+        with pytest.raises(ReflexRuntimeError) as err:
+            private._send_to_linked_clients(rx.console_log("lost"))
+    assert err.value.args == (
+        (
+            "Can only send events to linked clients from an event handler,"
+            " or inside `async with self` in a background task."
+        ),
+    )
 
 
 @dataclasses.dataclass

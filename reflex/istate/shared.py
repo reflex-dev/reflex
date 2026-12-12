@@ -4,13 +4,13 @@ import asyncio
 import contextlib
 import hashlib
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from dataclasses import MISSING
 from typing import TYPE_CHECKING, Self, TypeVar
 from urllib.parse import quote
 
 from reflex_base.constants import ROUTER_DATA, ROUTER_VARS
-from reflex_base.event import Event, get_hydrate_event
+from reflex_base.event import Event, IndividualEventType, get_hydrate_event
 from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import SHARED_TOKEN_PREFIX, SessionToken
@@ -20,7 +20,13 @@ from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.exceptions import ReflexRuntimeError
 from reflex_base.vars.base import _owner_state
 
-from reflex.state import BaseState, OnLoadInternalState, State, _override_base_method
+from reflex.state import (
+    BaseState,
+    OnLoadInternalState,
+    State,
+    StateUpdate,
+    _override_base_method,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +76,7 @@ def _do_update_other_tokens(
     affected_tokens: set[str],
     previous_dirty_vars: dict[str, set[str]],
     state_type: type[BaseState],
+    events_by_token: Mapping[str, list[tuple[str, list[Event]]]] | None = None,
 ) -> list[asyncio.Task]:
     """Update other clients after a shared state update.
 
@@ -79,6 +86,8 @@ def _do_update_other_tokens(
         affected_tokens: The tokens to update.
         previous_dirty_vars: The dirty vars to apply to other clients.
         state_type: The type of the shared state.
+        events_by_token: The frontend events to send to a token after its update,
+            each with the link token whose state sent them.
 
     Returns:
         The list of asyncio tasks created to perform the updates.
@@ -95,12 +104,25 @@ def _do_update_other_tokens(
         # delta to the owning instance if the socket lives elsewhere.
         if not await token_manager.is_token_connected(token):
             return
+        events: list[Event] = []
         async with app.modify_state(
             BaseStateToken(ident=token, cls=state_type),
             previous_dirty_vars=previous_dirty_vars,
             session_token=SessionToken.SYSTEM,
-        ):
-            pass
+        ) as root_state:
+            if events_by_token and (sent := events_by_token.get(token)):
+                # Checked under the client's lock: a client that left a link
+                # token since the sending event gets none of its events.
+                links = getattr(root_state, "_reflex_internal_links", None) or {}
+                events = [
+                    event
+                    for link_token, link_events in sent
+                    if link_token in links.values()
+                    for event in link_events
+                ]
+        # After the delta, so the events see the changes made before them.
+        if events:
+            await event_namespace.emit_update(StateUpdate(events=events), token=token)
 
     for affected_token in affected_tokens:
         # TODO: remove disconnected clients after some time.
@@ -176,12 +198,16 @@ class SharedStateBaseInternal(State):
         "_exit_stack",
         "_held_locks",
         "_held_locks_lock",
+        "_linked_client_events",
         "_previous_dirty_vars",
     )
     if TYPE_CHECKING:
         _exit_stack: contextlib.AsyncExitStack | None
         _held_locks: dict[str, dict[type[BaseState], BaseState]] | None
         _held_locks_lock: asyncio.Lock
+        # The events this event sends to the clients linked to a state, set
+        # with the held locks.
+        _linked_client_events: list[tuple["SharedState", list[Event]]] | None
         # The dirty vars of the last event, applied to linked clients; None
         # outside of shared states.
         _previous_dirty_vars: set[str] | None
@@ -197,6 +223,7 @@ class SharedStateBaseInternal(State):
         self._exit_stack = None
         self._held_locks = None
         self._held_locks_lock = asyncio.Lock()
+        self._linked_client_events = None
         self._previous_dirty_vars = None
 
     @_override_base_method
@@ -446,8 +473,10 @@ class SharedStateBaseInternal(State):
             raise ReflexRuntimeError(msg)
         holder._exit_stack = exit_stack = contextlib.AsyncExitStack()
         holder._held_locks = {}
+        holder._linked_client_events = linked_client_events = []
         current_dirty_vars: dict[str, set[str]] = {}
         affected_tokens: set[str] = set()
+        events_by_token: dict[str, list[tuple[str, list[Event]]]] = {}
         try:
             # Entered before any lock is taken, so a failure (or a cancellation
             # while waiting on a later linked token's lock) releases the locks
@@ -479,6 +508,7 @@ class SharedStateBaseInternal(State):
                         linked_state.dirty_vars.update(dv)
                         linked_state._mark_dirty()
                 yield None
+                own_token = self.rx_router_session.client_token
                 # Collect dirty vars and other affected clients that need to be updated.
                 for linked_state in self._held_locks_linked_states():
                     if linked_state._previous_dirty_vars is not None:
@@ -492,7 +522,7 @@ class SharedStateBaseInternal(State):
                         affected_tokens.update(
                             token
                             for token in linked_state._linked_from
-                            if token != self.rx_router_session.client_token
+                            if token != own_token
                         )
                 # When modifying a shared token directly (empty _reflex_internal_links),
                 # the held locks will be empty. Check SharedState substates for linked
@@ -510,11 +540,18 @@ class SharedStateBaseInternal(State):
                     shared_state_base_internal._collect_shared_token_updates(
                         affected_tokens, current_dirty_vars
                     )
+                for linked_state, events in linked_client_events:
+                    sent = (linked_state._linked_to, events)
+                    for token in linked_state._linked_from:
+                        if token != own_token:
+                            events_by_token.setdefault(token, []).append(sent)
+                affected_tokens.update(events_by_token)
         finally:
-            # Both reset together: one is never set without the other, and the
-            # held states belong to other clients' trees.
+            # Reset together: none is set without the others, and the held
+            # states belong to other clients' trees.
             holder._exit_stack = None
             holder._held_locks = None
+            holder._linked_client_events = None
 
         # Only propagate dirty vars when we are not already propagating from
         # another state, and only when some other client is linked: every event
@@ -525,6 +562,7 @@ class SharedStateBaseInternal(State):
                 affected_tokens=affected_tokens,
                 previous_dirty_vars=current_dirty_vars,
                 state_type=type(self),
+                events_by_token=events_by_token,
             )
 
     def _collect_shared_token_updates(
@@ -582,6 +620,29 @@ class SharedState(SharedStateBaseInternal, mixin=True):
             msg = "A shared state token cannot be empty."
             raise ReflexRuntimeError(msg)
         return BaseStateToken(ident=_shared_ident(token), cls=cls)
+
+    def _send_to_linked_clients(self, *events: IndividualEventType[()]) -> None:
+        """Send frontend events to the other clients linked to this state's token.
+
+        Each connected client receives them after the changes of the current
+        event, with the update of its linked state, and runs an event handler
+        among them as an event of its own. The client whose event sends them
+        is left out; return them from its event handler to reach it too.
+
+        Args:
+            events: The events to send, such as ``rx.toast.info("...")``.
+
+        Raises:
+            ReflexRuntimeError: If called outside an event handler, or outside
+                ``async with self`` in a background task.
+        """
+        if (queued := self._linked_locks_holder()._linked_client_events) is None:
+            msg = (
+                "Can only send events to linked clients from an event handler,"
+                " or inside `async with self` in a background task."
+            )
+            raise ReflexRuntimeError(msg)
+        queued.append((self, Event.from_event_type(events)))
 
     @_override_base_method
     def _stands_for(self, live: Self) -> bool:
