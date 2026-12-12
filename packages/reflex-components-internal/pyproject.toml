@@ -17,7 +17,7 @@ classifiers = [
 ]
 dependencies = [
     "reflex >= 0.11.0",
-    "reflex-base >= 0.12.1.dev0",
+    "reflex-base >= 0.12.0",
 ]
 
 [tool.hatch.version]
