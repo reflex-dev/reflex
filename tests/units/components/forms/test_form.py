@@ -421,7 +421,7 @@ def test_form_field_without_name_rejects_parts_needing_one(
     part, part_name, field_props
 ):
     """Radix throws in the browser for an unnamed part, so fail at compile time."""
-    with pytest.raises(ValueError, match="takes its `name`") as excinfo:
+    with pytest.raises(ValueError) as excinfo:
         rx.form.field(part(), **field_props)
     assert str(excinfo.value) == (
         f"rx.form.{part_name} takes its `name` from the enclosing rx.form.field, "
@@ -473,20 +473,20 @@ def test_form_field_without_name_accepts_parts_passed_to_a_memo():
 
 
 @pytest.mark.parametrize(
-    "create_part",
+    ("create_part", "class_name"),
     [
-        rx.form.field,
-        rx.form.label,
-        rx.form.control,
-        rx.form.message,
-        rx.form.validity_state,
+        (rx.form.field, "Field "),
+        (rx.form.label, "Label "),
+        (rx.form.control, "Control "),
+        (rx.form.message, "Message "),
+        (rx.form.validity_state, "Validitystate "),
     ],
 )
-def test_form_part_name_is_passed_to_radix(create_part):
+def test_form_part_name_is_passed_to_radix(create_part, class_name):
     """Every part reads its name from a prop, not from its style."""
     part = create_part(name="email")
-    assert 'name:"email"' in part.render()["props"]
-    assert "name" not in part.style
+    assert part.render()["props"] == [f'className:"{class_name}"', 'name:"email"']
+    assert part.style == {}
 
 
 def test_on_submit_typed_dict_accepts_form_field_name():
