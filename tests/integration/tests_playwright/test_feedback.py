@@ -1,0 +1,722 @@
+"""Integration test for the feedback plugin: record the tab, comment, and submit."""
+
+from __future__ import annotations
+
+import io
+import json
+import re
+from collections.abc import Generator
+from datetime import UTC, datetime
+
+import pytest
+from PIL import Image
+from playwright.sync_api import Dialog, Page, Playwright, expect
+from reflex_feedback import FeedbackMetadata
+
+import reflex as rx
+from reflex.testing import AppHarness, AppHarnessProd
+
+# Chromium shares the current tab, the microphone and a fake camera without
+# asking, so a recording starts unattended.
+CAPTURE_ARGS = [
+    "--auto-accept-this-tab-capture",
+    "--use-fake-ui-for-media-stream",
+    "--use-fake-device-for-media-stream",
+]
+
+# What the browser has kept of the recording: how many chunks of video and
+# frames, and the text of each note.
+SAVED = """() => new Promise((resolve) => {
+    const request = indexedDB.open("reflex-feedback");
+    request.onsuccess = () => {
+        const stores = ["chunks", "frames", "recordings"];
+        const transaction = request.result.transaction(stores);
+        const [chunks, frames, recordings] = [
+            transaction.objectStore("chunks").count(),
+            transaction.objectStore("frames").count(),
+            transaction.objectStore("recordings").getAll(),
+        ];
+        transaction.oncomplete = () => resolve({
+            chunks: chunks.result,
+            frames: frames.result,
+            notes: recordings.result.flatMap(
+                (recording) => recording.state.comments.map((c) => c.text),
+            ),
+        });
+    };
+})"""
+
+# The sessionStorage key naming the recording a tab is making.
+STORAGE_KEY = "reflex-feedback"
+
+
+def _wait_for_saved(page: Page, *, chunks: int = 0, frames: int = 0):
+    """Wait for the browser to have kept some of the recording.
+
+    Args:
+        page: The recording page.
+        chunks: The chunks of video to wait for.
+        frames: The comments' frames to wait for.
+    """
+    saved = {}
+    for _ in range(100):
+        saved = page.evaluate(SAVED)
+        if saved["chunks"] >= chunks and saved["frames"] >= frames:
+            return
+        page.wait_for_timeout(100)
+    pytest.fail(f"The browser kept {saved}, not {chunks} chunks and {frames} frames.")
+
+
+def FeedbackApp():
+    import dataclasses
+    import json
+    from collections.abc import Sequence
+    from datetime import datetime
+
+    import reflex_feedback
+
+    import reflex as rx
+    from reflex.utils.exceptions import ImmutableStateError
+
+    # What the handler received: the metadata's class and its fields as JSON
+    # (times in ISO 8601), each file's name, bytes and type, the tab's client
+    # token, the user's name, and whether the state was read-only.
+    received: list[tuple] = []
+
+    class UserState(rx.State):
+        name: str = ""
+        submissions: int = 0
+
+        @rx.event
+        def sign_in(self):
+            self.name = "Ada"
+
+        @rx.event(background=True)
+        async def receive_feedback(
+            self,
+            metadata: reflex_feedback.FeedbackMetadata,
+            artifacts: Sequence[reflex_feedback.FeedbackArtifact],
+        ):
+            try:
+                self.submissions = -1
+            except ImmutableStateError:
+                read_only = True
+            else:
+                read_only = False
+            received.append((
+                type(metadata),
+                json.loads(
+                    json.dumps(dataclasses.asdict(metadata), default=datetime.isoformat)
+                ),
+                [(a.filename, a.file.read(), a.content_type) for a in artifacts],
+                self.router.session.client_token,
+                self.name,
+                read_only,
+            ))
+            async with self:
+                self.submissions += 1
+
+    def index():
+        return rx.el.main(
+            rx.el.h1("Feedback test"),
+            rx.link("Other page", href="/other"),
+            rx.el.button("Sign in", on_click=UserState.sign_in),
+            rx.el.p(UserState.name, id="name"),
+            rx.el.p(UserState.submissions, id="submissions"),
+            rx.el.p(UserState.router.session.client_token, id="client-token"),
+            rx.el.div(
+                "A card to comment on",
+                id="card",
+                style={"width": "300px", "height": "120px"},
+            ),
+        )
+
+    def other():
+        return rx.el.p("The other page", id="other")
+
+    app = rx.App()
+    app.add_page(index)
+    app.add_page(other)
+
+    # Set after rx.App(), which reloads the config from rxconfig.py.
+    config = rx.config.get_config()
+    config.plugins = [
+        rx.plugins.RadixThemesPlugin(),
+        reflex_feedback.FeedbackPlugin(on_feedback_received=UserState.receive_feedback),
+    ]
+
+
+@pytest.fixture(scope="module")
+def feedback_app(tmp_path_factory) -> Generator[AppHarness, None, None]:
+    """Start the feedback app.
+
+    Args:
+        tmp_path_factory: pytest tmp_path_factory fixture.
+
+    Yields:
+        The running app harness.
+    """
+    with AppHarnessProd.create(
+        root=tmp_path_factory.mktemp("feedback"), app_source=FeedbackApp
+    ) as harness:
+        assert harness.app_instance is not None, "app is not running"
+        yield harness
+
+
+@pytest.fixture
+def capture_page(
+    playwright: Playwright, feedback_app: AppHarness
+) -> Generator[Page, None, None]:
+    """A page in a Chromium that may record its own tab, on another site than the backend.
+
+    The page is served from localhost and the backend from 127.0.0.1, so the
+    browser sends the backend only its partitioned cookies.
+
+    Args:
+        playwright: The Playwright instance.
+        feedback_app: The running app.
+
+    Yields:
+        The page.
+    """
+    browser = playwright.chromium.launch(args=CAPTURE_ARGS)
+    context = browser.new_context(viewport={"width": 1200, "height": 800})
+    yield context.new_page()
+    browser.close()
+
+
+def _session_cookies(page: Page) -> list[tuple[bool | None, str | None]]:
+    """Get the session cookies the browser holds for the backend.
+
+    Args:
+        page: A page of the app.
+
+    Returns:
+        Whether each is hidden from scripts, and the site it is partitioned by.
+    """
+    return [
+        (cookie.get("httpOnly"), cookie.get("partitionKey"))
+        for cookie in page.context.cookies(rx.config.get_config().api_url)
+        if cookie.get("name", "").startswith("__Host-reflex_session_")
+    ]
+
+
+def _open_app(feedback_app: AppHarness, page: Page) -> str:
+    """Open the app's index page, on another site than the backend, once it has a session.
+
+    Args:
+        feedback_app: The running app.
+        page: The page to open it in.
+
+    Returns:
+        The frontend's URL, as the page has it.
+    """
+    assert feedback_app.frontend_url is not None
+    frontend_url = feedback_app.frontend_url.replace("127.0.0.1", "localhost")
+    # The backend, running in this process, trusts the page's origin as it
+    # would a deploy_url on another site.
+    rx.config.get_config().deploy_url = frontend_url
+    page.goto(frontend_url)
+    expect(page.locator("#client-token")).not_to_have_text("")
+    # The socket, which brings the token, may connect before the request that
+    # sets the session's cookie is answered.
+    for _ in range(100):
+        if _session_cookies(page):
+            return frontend_url
+        page.wait_for_timeout(100)
+    pytest.fail("The browser has no session cookie.")
+
+
+def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page):
+    """A recording with a comment, across a navigation, reaches the event handler.
+
+    The background handler runs in the sender's state, read-only, and updates
+    their page by entering it.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    assert feedback_app.app_module is not None
+    received = feedback_app.app_module.received
+    sent = len(received)
+    frontend_url = _open_app(feedback_app, page)
+    client_token = page.locator("#client-token")
+    # The session is a partitioned cookie of the backend's site, which the
+    # browser sends with the upload because it asks for credentials.
+    assert _session_cookies(page) == [(True, "http://localhost")]
+
+    launcher = page.get_by_role("button", name="Feedback")
+    launcher.click()
+    toolbar = page.get_by_role("toolbar", name="Feedback recording")
+    expect(toolbar).to_be_visible()
+    expect(launcher).to_be_hidden()
+
+    page.get_by_role("button", name="Add comment").click()
+    card = page.locator("#card").bounding_box()
+    assert card is not None
+    page.mouse.move(card["x"] + 10, card["y"] + 10)
+    page.mouse.down()
+    page.mouse.move(card["x"] + 110, card["y"] + 60, steps=5)
+    page.mouse.up()
+    page.get_by_role("textbox", name="Comment 1").fill("The card is too plain")
+    # Leaving the note captures its frame.
+    page.mouse.click(1100, 600)
+
+    # Signing in shows the name above the card, moving it down: the comment's
+    # box follows it.
+    page.get_by_role("button", name="Sign in").click()
+    expect(page.locator("#name")).to_have_text("Ada")
+    page.wait_for_function(
+        """top => {
+            const card = document.getElementById("card").getBoundingClientRect();
+            const box = document.querySelector(".rxfb-comment").getBoundingClientRect();
+            return card.top > top && box.top - card.top === 10;
+        }""",
+        arg=card["y"],
+    )
+    moved = page.locator("#card").bounding_box()
+    box = page.locator(".rxfb-comment").bounding_box()
+    assert moved is not None
+    assert box is not None
+    assert (box["x"] - moved["x"], box["y"] - moved["y"]) == (10, 10)
+
+    # A box over empty space is anchored to an element every page keeps.
+    page.get_by_role("button", name="Add comment").click()
+    page.mouse.move(900, 500)
+    page.mouse.down()
+    page.mouse.move(1000, 550, steps=5)
+    page.mouse.up()
+    page.get_by_role("textbox", name="Comment 2").fill("Empty space")
+
+    # The recording carries on across client-side navigation, which leaving the
+    # second note starts, while the comments stay on the page they were made on.
+    page.get_by_role("link", name="Other page").click()
+    expect(page.locator("#other")).to_be_visible()
+    expect(toolbar).to_be_visible()
+    expect(page.locator(".rxfb-comment").first).to_be_hidden()
+    expect(page.locator(".rxfb-comment").nth(1)).to_be_hidden()
+
+    # Reloading ends the tab's capture, so the browser asks first. The reloaded
+    # page keeps the recording and its comments, and continuing it records a
+    # second video.
+    dialogs: list[str] = []
+
+    def accept(dialog: Dialog):
+        dialogs.append(dialog.type)
+        dialog.accept()
+
+    page.on("dialog", accept)
+    # The browser keeps the video a second at a time, and a frame once it is
+    # encoded: wait for the second that has the navigation, and both frames.
+    _wait_for_saved(page, chunks=page.evaluate(SAVED)["chunks"] + 1, frames=2)
+    page.reload()
+
+    assert dialogs == ["beforeunload"]
+    expect(toolbar.locator(".rxfb-status")).to_have_text(
+        "Reloading the page paused the recording."
+    )
+    expect(toolbar.get_by_role("button")).to_have_text([
+        "Continue recording",
+        "Send",
+        "Discard",
+    ])
+    expect(launcher).to_be_hidden()
+    expect(page.locator(".rxfb-comment")).to_have_count(2)
+    expect(
+        page.get_by_role("textbox", name="Comment 2", include_hidden=True)
+    ).to_have_value("Empty space")
+    page.get_by_role("button", name="Continue recording").click()
+    expect(page.get_by_role("button", name="Add comment")).to_be_visible()
+    # A video is sent once it has recorded a chunk.
+    _wait_for_saved(page, chunks=page.evaluate(SAVED)["chunks"] + 1)
+
+    # A copy of the tab copies its sessionStorage, which names the recording:
+    # the copy leaves the recording to the tab making it, and starts afresh.
+    recording_id = page.evaluate(f"sessionStorage.getItem({STORAGE_KEY!r})")
+    duplicate = page.context.new_page()
+    duplicate.add_init_script(
+        f"sessionStorage.setItem({STORAGE_KEY!r}, {json.dumps(recording_id)})"
+    )
+    duplicate.goto(page.url)
+    expect(duplicate.get_by_role("button", name="Feedback")).to_be_visible(
+        timeout=10_000
+    )
+    expect(duplicate.get_by_role("toolbar")).to_have_count(0)
+    assert duplicate.evaluate(f"sessionStorage.getItem({STORAGE_KEY!r})") is None
+    duplicate.close()
+
+    page.get_by_role("button", name="Stop").click()
+    expect(page.get_by_text("Thanks! Your feedback was sent.")).to_be_visible(
+        timeout=20_000
+    )
+    expect(launcher).to_be_visible(timeout=10_000)
+    page.go_back()
+    expect(page.locator("#submissions")).to_have_text("1")
+
+    # The upload, and so the handler, finished before the browser said thanks.
+    assert len(received) == sent + 1
+    metadata_type, metadata, artifacts, token, name, read_only = received[-1]
+    assert metadata_type is FeedbackMetadata
+    assert (token, name, read_only) == (client_token.inner_text(), "Ada", True)
+    assert [name for name, _, _ in artifacts] == [
+        "video-1.webm",
+        "video-2.webm",
+        "comment-1.webp",
+        "comment-2.webp",
+    ]
+    (
+        (video_name, video, video_type),
+        (resumed_name, resumed, resumed_type),
+        (frame_name, frame, frame_type),
+        (second_name, second_frame, second_type),
+    ) = artifacts
+    # WebM (EBML) videos, before and after the reload, and WebP images.
+    assert [
+        (video_name, video_type, video[:4]),
+        (resumed_name, resumed_type, resumed[:4]),
+    ] == [
+        ("video-1.webm", "video/webm", b"\x1a\x45\xdf\xa3"),
+        ("video-2.webm", "video/webm", b"\x1a\x45\xdf\xa3"),
+    ]
+    assert (frame_name, frame_type, frame[:4], frame[8:12]) == (
+        "comment-1.webp",
+        "image/webp",
+        b"RIFF",
+        b"WEBP",
+    )
+    assert (second_name, second_type, second_frame[:4], second_frame[8:12]) == (
+        "comment-2.webp",
+        "image/webp",
+        b"RIFF",
+        b"WEBP",
+    )
+    # Its frame shows the page the note was left on: the top edge of its box,
+    # orange, where the next page is blank. The image is lossy, so the colour is
+    # checked by its channels rather than exactly.
+    image = Image.open(io.BytesIO(second_frame)).convert("RGB")
+    row = image.crop((920, 500, 981, 501)).tobytes()
+    edge = [tuple(row[x * 3 : x * 3 + 3]) for x in (0, 30, 60)]
+    assert [red - blue > 100 for red, _, blue in edge] == [True, True, True], edge
+    # Ids, times and sizes vary between runs: they are taken from what was
+    # received, and checked for their form or against each other.
+    assert re.fullmatch(r"[0-9a-f]{32}", metadata["id"])
+    assert (
+        datetime.fromisoformat(metadata["received_at"]).tzinfo
+        == datetime.fromisoformat(metadata["started_at"]).tzinfo
+        == UTC
+    )
+    base = frontend_url.rstrip("/")
+    comment, second = metadata["comments"]
+    frame_record, second_record = comment["frame"], second["frame"]
+    navigated_ms = metadata["navigations"][1]["time_ms"]
+    # The reloaded page's URL, as the server answers it, is noted when
+    # recording continues.
+    reloaded_ms = metadata["navigations"][2]["time_ms"]
+    first_video, second_video = metadata["recordings"]
+    # The second note is left by following the link, so its frame is taken as
+    # the page changes, at the time it was left. The first video ends at the
+    # reload, within a second (a chunk) of it, and the second starts after it.
+    assert (
+        0
+        < comment["time_ms"]
+        <= frame_record["time_ms"]
+        < second["time_ms"]
+        <= second_record["time_ms"]
+        <= navigated_ms
+        < first_video["duration_ms"]
+        < second_video["time_ms"]
+        <= reloaded_ms
+    )
+    assert (
+        metadata["duration_ms"] == second_video["time_ms"] + second_video["duration_ms"]
+    )
+    assert metadata == {
+        "id": metadata["id"],
+        "received_at": metadata["received_at"],
+        "started_at": metadata["started_at"],
+        "duration_ms": metadata["duration_ms"],
+        "page": {
+            "url": f"{base}/",
+            "title": "Feedbackapp | Index",
+            "user_agent": page.evaluate("navigator.userAgent"),
+            "viewport": {"width": 1200, "height": 800},
+            "device_pixel_ratio": 1,
+        },
+        "recordings": [
+            {
+                "filename": "video-1.webm",
+                "time_ms": 0,
+                "duration_ms": first_video["duration_ms"],
+                "mime_type": "video/webm;codecs=vp8,opus",
+                "size": len(video),
+                "microphone": True,
+                "tab_audio": True,
+            },
+            {
+                "filename": "video-2.webm",
+                "time_ms": second_video["time_ms"],
+                "duration_ms": second_video["duration_ms"],
+                "mime_type": "video/webm;codecs=vp8,opus",
+                "size": len(resumed),
+                "microphone": True,
+                "tab_audio": True,
+            },
+        ],
+        "navigations": [
+            {"time_ms": 0, "url": f"{base}/"},
+            {"time_ms": navigated_ms, "url": f"{base}/other"},
+            {"time_ms": reloaded_ms, "url": f"{base}/other/"},
+        ],
+        "comments": [
+            {
+                "id": 1,
+                "time_ms": comment["time_ms"],
+                "text": "The card is too plain",
+                "url": f"{base}/",
+                "rect": {
+                    "x": round(card["x"]) + 10,
+                    "y": round(card["y"]) + 10,
+                    "width": 100,
+                    "height": 50,
+                },
+                "viewport": {"width": 1200, "height": 800},
+                "anchor": {"selector": "#card", "x": 10, "y": 10},
+                "frame": {
+                    "filename": "comment-1.webp",
+                    "time_ms": frame_record["time_ms"],
+                    "text": "The card is too plain",
+                    "width": 1200,
+                    "height": 800,
+                    "mime_type": "image/webp",
+                    "size": len(frame),
+                },
+            },
+            {
+                "id": 2,
+                "time_ms": second["time_ms"],
+                "text": "Empty space",
+                "url": f"{base}/",
+                "rect": {"x": 900, "y": 500, "width": 100, "height": 50},
+                "viewport": {"width": 1200, "height": 800},
+                "anchor": {"selector": "body > div:nth-of-type(1)", "x": 900, "y": 500},
+                "frame": {
+                    "filename": "comment-2.webp",
+                    "time_ms": second_record["time_ms"],
+                    "text": "Empty space",
+                    "width": 1200,
+                    "height": 800,
+                    "mime_type": "image/webp",
+                    "size": len(second_frame),
+                },
+            },
+        ],
+    }
+
+
+# Shares the tab without its sound and blocks the microphone, as a user who
+# turns off the tab's audio in the browser's prompt and refuses the microphone.
+SILENT_CAPTURE = """
+const devices = navigator.mediaDevices;
+const getDisplayMedia = devices.getDisplayMedia.bind(devices);
+devices.getDisplayMedia = (options) => getDisplayMedia({...options, audio: false});
+devices.getUserMedia = () =>
+    Promise.reject(new DOMException("Blocked", "NotAllowedError"));
+"""
+
+
+def test_record_without_sound(feedback_app: AppHarness, capture_page: Page):
+    """A recording with neither the tab's sound nor the microphone has a video.
+
+    Chromium records nothing while the recording's audio has no source, so the
+    plugin feeds it silence.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    assert feedback_app.app_module is not None
+    received = feedback_app.app_module.received
+    sent = len(received)
+    page.add_init_script(SILENT_CAPTURE)
+    frontend_url = _open_app(feedback_app, page)
+
+    page.get_by_role("button", name="Feedback").click()
+    expect(page.locator(".rxfb-mic")).to_have_text("Muted")
+    _wait_for_saved(page, chunks=1)
+    page.get_by_role("button", name="Stop").click()
+    expect(page.get_by_text("Thanks! Your feedback was sent.")).to_be_visible(
+        timeout=20_000
+    )
+
+    assert len(received) == sent + 1
+    metadata_type, metadata, artifacts, _, _, _ = received[-1]
+    assert metadata_type is FeedbackMetadata
+    [(video_name, video, video_type)] = artifacts
+    assert (video_name, video_type, video[:4]) == (
+        "video-1.webm",
+        "video/webm",
+        b"\x1a\x45\xdf\xa3",
+    )
+    [recording] = metadata["recordings"]
+    base = frontend_url.rstrip("/")
+    assert metadata == {
+        "id": metadata["id"],
+        "received_at": metadata["received_at"],
+        "started_at": metadata["started_at"],
+        "duration_ms": recording["duration_ms"],
+        "page": {
+            "url": f"{base}/",
+            "title": "Feedbackapp | Index",
+            "user_agent": page.evaluate("navigator.userAgent"),
+            "viewport": {"width": 1200, "height": 800},
+            "device_pixel_ratio": 1,
+        },
+        "recordings": [
+            {
+                "filename": "video-1.webm",
+                "time_ms": 0,
+                "duration_ms": recording["duration_ms"],
+                "mime_type": "video/webm;codecs=vp8,opus",
+                "size": len(video),
+                "microphone": False,
+                "tab_audio": False,
+            }
+        ],
+        "navigations": [{"time_ms": 0, "url": f"{base}/"}],
+        "comments": [],
+    }
+
+
+# Keeps each AudioContext and microphone stream the page makes, and fails the
+# first MediaRecorder, as a browser that cannot record the stream would.
+FAILING_FIRST_RECORDER = """
+window.__contexts = [];
+window.__mics = [];
+const NativeAudioContext = window.AudioContext;
+window.AudioContext = class extends NativeAudioContext {
+    constructor(...args) {
+        super(...args);
+        window.__contexts.push(this);
+    }
+};
+const devices = navigator.mediaDevices;
+const getUserMedia = devices.getUserMedia.bind(devices);
+devices.getUserMedia = async (constraints) => {
+    const mic = await getUserMedia(constraints);
+    window.__mics.push(mic);
+    return mic;
+};
+let fail = true;
+window.MediaRecorder = class extends window.MediaRecorder {
+    constructor(...args) {
+        if (fail) {
+            fail = false;
+            throw new DOMException("No recorder", "NotSupportedError");
+        }
+        super(...args);
+    }
+};
+"""
+
+
+def test_failed_start_and_ended_microphone(
+    feedback_app: AppHarness, capture_page: Page
+):
+    """A recording that fails to start leaves no audio running, and a microphone that ends can be turned on again.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    page.add_init_script(FAILING_FIRST_RECORDER)
+    _open_app(feedback_app, page)
+    launcher = page.get_by_role("button", name="Feedback")
+
+    launcher.click()
+    expect(page.locator(".rxfb-status")).to_have_text(
+        "Recording could not start: NotSupportedError: No recorder"
+    )
+    page.wait_for_function("window.__contexts.length === 1")
+    page.wait_for_function("window.__contexts[0].state === 'closed'", timeout=5_000)
+
+    page.get_by_role("button", name="Dismiss").click()
+    launcher.click()
+    mic = page.locator(".rxfb-mic")
+    expect(mic).to_have_attribute("aria-label", "Mute microphone")
+    assert page.evaluate("window.__contexts.map((context) => context.state)") == [
+        "closed",
+        "running",
+    ]
+
+    # The browser ends the track when the device goes away or access is
+    # revoked; stopping it does not fire `ended`, so the test fires it.
+    page.evaluate("""() => {
+        const track = window.__mics[0].getAudioTracks()[0];
+        track.stop();
+        track.dispatchEvent(new Event("ended"));
+    }""")
+    expect(mic).to_have_attribute(
+        "aria-label", "The microphone stopped. Click to turn it on again."
+    )
+    expect(mic).to_have_text("Muted")
+    mic.click()
+    expect(mic).to_have_attribute("aria-label", "Mute microphone")
+    assert page.evaluate("window.__mics.length") == 2
+
+
+# Keeps the recorder from handing over any video until it stops, so nothing but
+# typing a note can keep its text.
+NO_CHUNKS = """
+const start = MediaRecorder.prototype.start;
+MediaRecorder.prototype.start = function () { start.call(this); };
+"""
+
+
+def test_reload_keeps_note_being_written(feedback_app: AppHarness, capture_page: Page):
+    """A note still being written when the page reloads keeps its text.
+
+    It has no frame yet, and gets none when the recording stops on another page,
+    which would show that page instead of the one the note is about.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    assert feedback_app.app_module is not None
+    received = feedback_app.app_module.received
+    sent = len(received)
+    page.add_init_script(NO_CHUNKS)
+    _open_app(feedback_app, page)
+    page.get_by_role("button", name="Feedback").click()
+    page.get_by_role("button", name="Add comment").click()
+    page.mouse.move(900, 500)
+    page.mouse.down()
+    page.mouse.move(1000, 550, steps=5)
+    page.mouse.up()
+    page.get_by_role("textbox", name="Comment 1").fill("Half a thou")
+    page.wait_for_timeout(500)
+    assert page.evaluate(SAVED) == {"chunks": 0, "frames": 0, "notes": ["Half a thou"]}
+
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.reload()
+    expect(page.get_by_role("textbox", name="Comment 1")).to_have_value("Half a thou")
+
+    page.get_by_role("button", name="Continue recording").click()
+    expect(page.get_by_role("button", name="Add comment")).to_be_visible()
+    page.get_by_role("link", name="Other page").click()
+    expect(page.locator("#other")).to_be_visible()
+    page.get_by_role("button", name="Stop").click()
+    expect(page.get_by_text("Thanks! Your feedback was sent.")).to_be_visible(
+        timeout=20_000
+    )
+    assert len(received) == sent + 1
+    _, metadata, artifacts, _, _, _ = received[-1]
+    assert [filename for filename, _, _ in artifacts] == ["video-1.webm"]
+    assert [(c["text"], c["frame"]) for c in metadata["comments"]] == [
+        ("Half a thou", None)
+    ]

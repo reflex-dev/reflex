@@ -1,4 +1,5 @@
 import json
+import logging
 import shutil
 import subprocess
 
@@ -164,6 +165,23 @@ def test_plotly_layout_var_data_is_preserved(plotly_fig: go.Figure):
     assert var_data is not None
     assert "layout" in var_data.field_name
     assert str(layout) in str(rendered.special_props[-1])
+
+
+def test_plotly_optional_figure_var_does_not_warn(caplog: pytest.LogCaptureFixture):
+    """An optional figure from state renders without the None deprecation warning."""
+
+    class OptionalFigureState(rx.State):
+        figure: go.Figure | None = None
+
+    figure = rx.Var.create(OptionalFigureState.figure)
+    with caplog.at_level(logging.WARNING):
+        component = rx.plotly(data=figure, template=None)
+
+    assert [record.getMessage() for record in caplog.records] == []
+    assert (
+        str(component._render().special_props[-1])
+        == f"_rxPlotlyMapboxToMap({figure.to(dict)!s})"
+    )
 
 
 def test_plotly_map_imports_and_locale(plotly_fig: go.Figure):

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import builtins
 import contextlib
 import dataclasses
@@ -46,8 +45,15 @@ from reflex_base.event import (
 )
 from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
+from reflex_base.state.delta import (
+    _DROP_FROM_DELTA,
+    DeltaMapping,
+    _computed_value,
+    _replay_client_storage,
+    _resolve_delta,
+    _snapshot_errors,
+)
 from reflex_base.state.delta import Delta as Delta
-from reflex_base.state.delta import DeltaMapping, _replay_client_storage, _resolve_delta
 from reflex_base.state.node import StateNode, _entering_context, _serialize_type
 from reflex_base.state.node import is_serializable as is_serializable
 from reflex_base.state.proxy import MutableProxy as MutableProxy
@@ -91,7 +97,7 @@ from reflex.istate.data import (
     URLData,
 )
 from reflex.istate.storage import ClientStorageBase
-from reflex.utils import console, format, types
+from reflex.utils import console, format, telemetry, types
 from reflex.utils.exec import is_testing_env
 
 # Shared empty router defaults. Each is a frozen dataclass whose members are
@@ -1599,6 +1605,21 @@ class BaseState(StateNode, state_root=True):
             raise StateMismatchError(msg)
         return substate
 
+    def _linked_class(self, state_cls: type[BaseState]) -> type[BaseState] | None:
+        """Get the class, state_cls or a parent of it, that this root state links to a shared state.
+
+        Linking swaps in the whole subtree of the linked state. The tree holds
+        it only while its lock is held, and the client's private copy of it
+        otherwise.
+
+        Args:
+            state_cls: The state class.
+
+        Returns:
+            None: only the app's root state links states.
+        """
+        return None
+
     async def get_state(self, state_cls: type[T_STATE]) -> T_STATE:
         """Get an instance of the state associated with this token.
 
@@ -1609,29 +1630,49 @@ class BaseState(StateNode, state_root=True):
 
         Returns:
             The instance of state_cls associated with this state's client_token.
+
+        Raises:
+            ImmutableStateError: If state_cls is linked to a shared state and
+                the running event of this state's client does not hold the
+                lock on its tree.
         """
-        # Fast case - if this state instance is already cached, get_substate from root state.
         root = self._get_root_state()
-        try:
-            state = self._get_state_from_cache(state_cls, root)
-        except ValueError:
-            # Slow case - fetch missing parent states from redis.
-            state = await self._get_state_from_redis(state_cls)
         running = EventContext._context_var.get(None)
+        fetched = None
         if (
             (running is None or id(root) not in running.state_locks.held_roots)
             and (ctx := _entering_context(root)) is not None
-            # Not a state the framework gets for itself while this task takes
-            # or releases a lock through the context the state would enter.
-            and asyncio.current_task() not in ctx.state_locks.locking
+            # Not a state the framework gets for itself while this task, or the
+            # one that started it, takes or releases a lock through the
+            # context the state would enter: like an async computed var
+            # resolved while linked states are patched in, before the lock is
+            # recorded as held.
+            and not ctx.state_locks.taking_part()
             # A tree of a token the client is linked to is bound to the
             # client's context as well, but is not the tree its states enter.
             and _tree_lock_of(root).token == ctx.token
         ):
             # Not locked by the running event: read-only until a state of this
-            # tree is entered, which may reload it. The latest instance stands
-            # for its state: one fetched before a reload is a stale copy.
-            ctx.state_locks.fetched[type(state)] = state
+            # tree is entered, which may reload it.
+            if running is ctx and root._linked_class(state_cls) is not None:
+                # Only the lock patches the linked state into the tree, which
+                # holds the client's private copy otherwise.
+                msg = (
+                    f"{state_cls.__name__} is linked to a shared state, which a "
+                    "background task can only get inside `async with self`."
+                )
+                raise ImmutableStateError(msg)
+            fetched = ctx.state_locks.fetched
+        # Fast case - if this state instance is already cached, get_substate from root state.
+        try:
+            state = self._get_state_from_cache(state_cls, root)
+        except ValueError:
+            # Slow case - fetch missing parent states from redis.
+            state = await self._get_state_from_redis(state_cls)
+        if fetched is not None:
+            # The latest instance stands for its state: one fetched before a
+            # reload is a stale copy.
+            fetched[type(state)] = state
         return state
 
     async def _get_resolved_delta(self) -> Delta:
@@ -1732,23 +1773,26 @@ class BaseState(StateNode, state_root=True):
             for prop_name in self.base_vars
         }
         if initial and include_computed:
+            # Include initial computed vars; hydration leaves out those that raise.
             computed_vars = {
-                # Include initial computed vars.
-                prop_name: (
-                    cv._initial_value
+                prop_name: value
+                for prop_name, cv in self.computed_vars.items()
+                if not cv._backend
+                and (
+                    value := cv._initial_value
                     if is_computed_var(cv)
                     and not isinstance(cv._initial_value, types.Unset)
-                    else self.get_value(prop_name)
+                    else _computed_value(self, prop_name)
                 )
-                for prop_name, cv in self.computed_vars.items()
-                if not cv._backend
+                is not _DROP_FROM_DELTA
             }
         elif include_computed:
+            # A hydration snapshot leaves out computed vars that raise.
             computed_vars = {
-                # Include the computed vars.
-                prop_name: self.get_value(prop_name)
+                prop_name: value
                 for prop_name, cv in self.computed_vars.items()
                 if not cv._backend
+                and (value := _computed_value(self, prop_name)) is not _DROP_FROM_DELTA
             }
         else:
             computed_vars = {}
@@ -1925,6 +1969,24 @@ class State(BaseState):
     _reflex_internal_links: dict[str, str] | None = None
 
     @_override_base_method
+    def _linked_class(self, state_cls: type[BaseState]) -> type[BaseState] | None:
+        """Get the class, state_cls or a parent of it, that this root state links to a shared state.
+
+        Args:
+            state_cls: The state class.
+
+        Returns:
+            The nearest of state_cls and its parents that the client links to
+            a shared state, or None.
+        """
+        if not (links := self._reflex_internal_links):
+            return None
+        cls: type[BaseState] | None = state_cls
+        while cls is not None and cls.get_full_name() not in links:
+            cls = cls.get_parent_state()
+        return cls
+
+    @_override_base_method
     async def _get_state_from_redis(self, state_cls: type[T_STATE]) -> T_STATE:
         """Get a state instance from redis with linking support.
 
@@ -1934,19 +1996,18 @@ class State(BaseState):
         Returns:
             The instance of state_cls associated with this state's client_token.
         """
-        if (
-            self._reflex_internal_links
-            and (
-                linked_token := self._reflex_internal_links.get(
-                    state_cls.get_full_name()
-                )
-            )
-            is not None
-        ):
+        if (linked_cls := self._linked_class(state_cls)) is not None:
             from reflex.istate.shared import SharedStateBaseInternal
 
             shared_base = await self.get_state(SharedStateBaseInternal)
-            return await shared_base._resolve_linked_state(state_cls, linked_token)  # type: ignore[return-value]
+            linked_state = await shared_base._resolve_linked_state(
+                linked_cls,
+                self._reflex_internal_links[linked_cls.get_full_name()],  # pyright: ignore[reportOptionalSubscript]
+            )
+            if linked_cls is state_cls:
+                return linked_state  # pyright: ignore[reportReturnType]
+            # A substate of the linked state, which came with it.
+            return linked_state._get_state_from_cache(state_cls)
         return await super()._get_state_from_redis(state_cls)
 
     @event
@@ -1996,6 +2057,11 @@ class State(BaseState):
         handlers then gets ``on_load_internal``, which only locks its leaf
         substate.
 
+        A frontend computed var that raises while the snapshot or a follow-up
+        delta is built is left out of it, and the first such error goes to the
+        app's backend exception handler, so that one broken state does not stop
+        the hydration of every page.
+
         Args:
             vars: Client storage vars set in the browser, keyed by fully
                 qualified var name.
@@ -2006,7 +2072,9 @@ class State(BaseState):
                 everything else is sent in full.
 
         Returns:
-            ``on_load_internal`` if the current page has on_load handlers.
+            The events the backend exception handler returned for a computed var
+            that raised, followed by ``on_load_internal`` if the current page
+            has on_load handlers.
         """
         from reflex_base.event.context import EventContext
 
@@ -2018,27 +2086,69 @@ class State(BaseState):
         # the reset defaults above must not be written back to the browser.
         self.is_hydrated = False
         ctx = EventContext.get()
+        app = RegistrationContext.get().app
+        errors: list[Exception] = []
         if ctx.emit_delta_impl is not None:
-            delta = await _resolve_delta(self.dict())
-            if hashes:
-                delta = await _diff_against_initial_state(type(self), delta, hashes)
-            # Include the guard and values changed while resolving the snapshot.
-            for state_name, changes in (await self._get_resolved_delta()).items():
-                delta.setdefault(state_name, {}).update(changes)
-            await ctx.emit_delta(delta=delta)
-            # Follow-up corrections must be allowed to write browser storage.
-            self.dirty_vars.discard(constants.CompileVars.IS_HYDRATED)
-            if applied:
-                delta = await _get_client_storage_delta(self, applied)
+            errors_token = _snapshot_errors.set(errors)
+            try:
+                delta = await _resolve_delta(self.dict())
+                if hashes:
+                    delta = await _diff_against_initial_state(type(self), delta, hashes)
+                # Include the guard and values changed while resolving the snapshot.
+                for state_name, changes in (await self._get_resolved_delta()).items():
+                    delta.setdefault(state_name, {}).update(changes)
                 await ctx.emit_delta(delta=delta)
-        if not RegistrationContext.get().app.get_load_events(self.rx_router_url.path):
+                # Follow-up corrections must be allowed to write browser storage.
+                self.dirty_vars.discard(constants.CompileVars.IS_HYDRATED)
+                if applied:
+                    delta = await _get_client_storage_delta(self, applied)
+                    await ctx.emit_delta(delta=delta)
+            finally:
+                _snapshot_errors.reset(errors_token)
+        # Only once the deltas went out, so a handler that raises cannot hold
+        # them back.
+        events = _report_hydration_error(errors)
+        if not app.get_load_events(self.rx_router_url.path):
             self.is_hydrated = True
-            return None
+            return events or None
         # A separate superseding event, so a navigation can cancel the page's
         # stale on_load work without cancelling this snapshot. The previous
         # page's unfinished on_load chain was already cancelled when this
         # event was enqueued (see BaseStateEventProcessor._supersede_previous).
-        return [OnLoadInternalState.on_load_internal]
+        events.append(OnLoadInternalState.on_load_internal)
+        return events
+
+
+def _report_hydration_error(
+    errors: list[Exception],
+) -> list[Event | EventSpec | event.EventCallback]:
+    """Report the first error hydration recorded as the event processor reports an event's error.
+
+    A var reading a raising var raises for the same cause, and hydration computes
+    such vars again for its follow-up deltas, so one error is reported, as for an
+    event that raises. The error goes to telemetry and to the backend exception
+    handler; a handler that raises is logged, so that it cannot stop the page load.
+
+    Args:
+        errors: The errors of the computed vars hydration left out.
+
+    Returns:
+        The events the handler returned.
+    """
+    if not errors:
+        return []
+    telemetry.send_error(errors[0], context="backend")
+    try:
+        handled = RegistrationContext.get().app.backend_exception_handler(errors[0])
+    except Exception:
+        logger.exception(
+            "The backend exception handler raised while reporting a computed var "
+            "that hydration left out:"
+        )
+        return []
+    if handled is None:
+        return []
+    return [*handled] if isinstance(handled, list) else [handled]
 
 
 async def _get_client_storage_delta(
@@ -2182,18 +2292,26 @@ async def _diff_against_initial_state(
 
     Returns:
         The delta with unchanged vars removed for every state whose compiled
-        defaults match the backend's, and left untouched for the others.
+        defaults match the backend's, and left untouched for the others, or
+        for all of them when a default computed var raises.
     """
     cached = _initial_snapshot_cache.get(root_cls)
     if cached is None or cached.n_state_classes != len(all_base_state_classes):
         # No compile happened in this process, or state classes were defined
         # after the last snapshot: compute the defaults the same way.
-        cache_initial_snapshot(
-            root_cls,
-            await _resolve_delta(
+        errors: list[Exception] = []
+        errors_token = _snapshot_errors.set(errors)
+        try:
+            defaults = await _resolve_delta(
                 root_cls(_reflex_internal_init=True).dict(initial=True)
-            ),
-        )
+            )
+        finally:
+            _snapshot_errors.reset(errors_token)
+        if errors:
+            # A default the compiled frontend holds could not be computed here:
+            # send everything, and compute the defaults again next time.
+            return delta
+        cache_initial_snapshot(root_cls, defaults)
         cached = _initial_snapshot_cache[root_cls]
     if len(hashes) != len(cached.hashes) + 1 or hashes[0] != cached.names_digest:
         # The frontend was compiled against a different set of states, or the
