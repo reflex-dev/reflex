@@ -1,0 +1,1 @@
+`rx.form.field` without a `name` now raises a `ValueError` at compile time when a label, control, message or validity state in it needs one. Rendering such a field already crashed the page in the browser. Give the field a `name`.
