@@ -5,6 +5,7 @@ import json
 import socket
 import sys
 import time
+import traceback
 import urllib.request
 from email.message import Message
 from types import SimpleNamespace
@@ -382,7 +383,9 @@ async def test_capture_async_diagnostics_formats_each_frame_once(tmp_path):
         for line in task_info["stack"]
     )
     assert ", in test_capture_async_diagnostics_formats_each_frame_once" in stack
-    assert stack.count(", in <module>") == 1
+    # A pytest-xdist worker's bootstrap nests several module frames.
+    module_frames = sum(frame.name == "<module>" for frame in traceback.extract_stack())
+    assert stack.count(", in <module>") == module_frames
 
 
 def test_lifecycle_app_source_uses_public_api_transformer():
