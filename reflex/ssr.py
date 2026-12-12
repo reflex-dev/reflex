@@ -43,22 +43,39 @@ logger = logging.getLogger(__name__)
 # Sentinel token/session id used for the stateless SSR render.
 SSR_TOKEN = "__ssr__"
 
+# The headers a render keeps: ones a browser sets itself, which any caller could
+# send on its own requests anyway. The body is the caller's to write, so a header
+# a reverse proxy vouches for, such as an identity header, could be forged in it.
+_FORWARDED_HEADERS = frozenset({
+    "accept-language",
+    "host",
+    "origin",
+    "referer",
+    "user-agent",
+})
+
 
 def _build_router_data(
-    app: App, path: str, search: str, headers: dict[str, str], client_ip: str
+    app: App, path: str, search: str, headers: dict[str, str]
 ) -> dict[str, Any]:
     """Build the ``router_data`` dict for a stateless SSR render.
+
+    The render runs for an anonymous request: it keeps only the headers in
+    ``_FORWARDED_HEADERS``, and its client IP is unknown, since the request
+    comes from the render tier or whoever posts to the endpoint.
 
     Args:
         app: The app, used to resolve the concrete path to a route pattern.
         path: The browser path, below frontend_path (e.g. ``/app/blog/hello``).
         search: The URL query string (e.g. ``?q=reflex``).
         headers: The forwarded request headers.
-        client_ip: The client IP address.
 
     Returns:
         A ``router_data`` dict with the same shape ``process()`` produces.
     """
+    headers = {
+        name: value for name, value in headers.items() if name in _FORWARDED_HEADERS
+    }
     # Routes and the origin are relative to frontend_path, as the client sends them.
     page_path = path.removeprefix(get_config().frontend_path.rstrip("/")) or "/"
     resolved_route = app.router(page_path) or "404"
@@ -76,7 +93,7 @@ def _build_router_data(
             "origin": headers.get("origin", headers.get("host", "http://localhost")),
             **headers,
         },
-        constants.RouteVar.CLIENT_IP: client_ip,
+        constants.RouteVar.CLIENT_IP: "0.0.0.0",
     }
     router_data[constants.RouteVar.QUERY] = format.format_query_params(router_data)
     return router_data
@@ -192,13 +209,7 @@ def ssr_data(app: App):
         # vars can't be set without a parent.
         state = State(_reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
 
-        router_data = _build_router_data(
-            app,
-            path,
-            search,
-            headers,
-            request.client.host if request.client else "0.0.0.0",
-        )
+        router_data = _build_router_data(app, path, search, headers)
         # Assigning router_data recomputes dependent DynamicRouteVars.
         state.router_data = router_data
         state.router = RouterData.from_router_data(router_data)

@@ -242,10 +242,7 @@ export async function loader({ request }) {
     const url = new URL(request.url);
     const res = await fetch(getBackendURL(env.SSR_DATA), {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(request.headers.get("cookie") ? { Cookie: request.headers.get("cookie") } : {}),
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         path: url.pathname,
         search: url.search,

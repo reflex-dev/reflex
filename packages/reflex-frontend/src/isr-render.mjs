@@ -53,13 +53,10 @@ app.post("/", async (req, res) => {
     const url = new URL(path, "http://reflex-isr-render.local");
     const request = new Request(url, {
       method: "GET",
+      // No visitor's cookies or headers: the page is cached for every visitor.
       headers: {
         "User-Agent": "ReflexISRRenderer/1.0",
         Accept: "text/html",
-        // Forward the caller's cookies so authenticated/personalized loaders
-        // resolve the same way they would for the original visitor, if the
-        // page-server chooses to pass them along.
-        ...(req.body?.cookie ? { Cookie: String(req.body.cookie) } : {}),
       },
     });
 
