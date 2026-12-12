@@ -621,13 +621,15 @@ def test_defaults_without_an_untyped_sql_literal(
     assert len(_versions(project)) == 2
 
 
-def test_default_reading_the_inserted_row(
+def test_default_raising_for_the_migration(
     project: Path, caplog: pytest.LogCaptureFixture
 ):
-    """A default that takes the INSERT's context has no value for existing rows.
+    """A default that raises when the migration evaluates it gives no value for existing rows.
 
-    A NOT NULL column with such a default is refused, and a nullable one is
-    added without a server default, as for a default with no SQL literal form.
+    Like one reading the inserted row from the INSERT's context, which it does
+    not get there. A NOT NULL column with such a default is refused, and a
+    nullable one is added without a server default, as for a default with no
+    SQL literal form.
     """
     t1 = "    t1: Mapped[str] = mapped_column()"
     _write_app(project, "sqlalchemy", t1)
@@ -649,9 +651,26 @@ def test_default_reading_the_inserted_row(
     assert _errors(caplog) == [
         (
             "Cannot add the NOT NULL column 'thing.code' with a default that raised "
-            f"when called outside an INSERT ({failure}): the migration has no value "
-            "for rows that a database already holds. Set server_default=... or make "
-            "the column nullable."
+            f"when evaluated for the migration ({failure}): the migration has no "
+            "value for rows that a database already holds. Set server_default=... or "
+            "make the column nullable."
+        )
+    ]
+    assert len(_versions(project)) == 1
+    caplog.clear()
+
+    _write_app(
+        project,
+        "sqlalchemy",
+        f"{t1}\n    score: Mapped[int] = mapped_column(default=lambda: dict()['no'])",
+    )
+    _db("makemigrations", "--message", "raising", exit_code=1)
+    assert _errors(caplog) == [
+        (
+            "Cannot add the NOT NULL column 'thing.score' with a default that raised "
+            "when evaluated for the migration (KeyError: 'no'): the migration has no "
+            "value for rows that a database already holds. Set server_default=... or "
+            "make the column nullable."
         )
     ]
     assert len(_versions(project)) == 1
@@ -662,7 +681,7 @@ def test_default_reading_the_inserted_row(
     assert _warnings(caplog, "") == [
         (
             "The column 'thing.code' is added without a server default, since its "
-            f"default raised when called outside an INSERT ({failure}): existing "
+            f"default raised when evaluated for the migration ({failure}): existing "
             "rows will hold NULL. Review the revision before running reflex db "
             "migrate."
         )

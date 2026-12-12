@@ -134,11 +134,11 @@ def add_column_with_server_default(
     column can be added to a table that already holds data. A callable default
     is evaluated once, when the migration script is generated. A NOT NULL
     column is refused rather than added without a value when its default has no
-    SQL literal form, like a JSON list, when its default raises outside an
-    INSERT, like one reading the inserted row from its context, or when its only
-    default is a dataclass ``default_factory``, which is not on the column. A
-    nullable column whose default gives no SQL literal is added without one,
-    with a warning that existing rows will hold NULL.
+    SQL literal form, like a JSON list, or raises when evaluated, like one that
+    reads the inserted row from the INSERT's context, or when its only default
+    is a dataclass ``default_factory``, which is not on the column. A nullable
+    column whose default gives no SQL literal is added without one, with a
+    warning that existing rows will hold NULL.
 
     Args:
         context: The migration context.
@@ -151,7 +151,7 @@ def add_column_with_server_default(
 
     Raises:
         CommandError: If the column is NOT NULL and its default has no SQL
-            literal form or raises outside an INSERT, or its only default is a
+            literal form or raises when evaluated, or its only default is a
             dataclass ``default_factory``.
     """
     column = op.column
@@ -162,13 +162,11 @@ def add_column_with_server_default(
         try:
             value = default.arg(None) if default.is_callable else default.arg
         except Exception as err:
-            # SQLAlchemy calls a default that takes an argument with the INSERT's
-            # execution context, to read the row being inserted; here it gets None.
+            # A default that takes an argument, for example, gets None here instead
+            # of the INSERT's execution context, which it reads the inserted row from.
             failure = f"{type(err).__name__}: {err}"
-            cause = (
-                f"with a default that raised when called outside an INSERT ({failure})"
-            )
-            reason = f"its default raised when called outside an INSERT ({failure})"
+            cause = f"with a default that raised when evaluated for the migration ({failure})"
+            reason = f"its default raised when evaluated for the migration ({failure})"
         else:
             # The column's type renders values like an Enum member as the column
             # stores them; the untyped literal keeps working where the type rejects one.
