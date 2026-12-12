@@ -26,6 +26,7 @@ reflex cloud scan path/to/app
 ```
 
 The command zips your app source, skipping dependency and build directories (`.web`, `node_modules`, `.venv`, `__pycache__`, and similar), submits it for review, and waits for the results.
+Hidden files and folders, whose names start with `.` (such as `.env`), are skipped too, so they are never uploaded.
 
 ## Reading the Results
 
