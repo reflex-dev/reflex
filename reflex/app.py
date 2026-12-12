@@ -22,6 +22,7 @@ import time
 import traceback
 import urllib.parse
 import uuid
+from collections import deque
 from collections.abc import (
     AsyncIterator,
     Callable,
@@ -56,6 +57,10 @@ from reflex_base.event import (
 )
 from reflex_base.event.context import EventContext, _authorize_server_access
 from reflex_base.event.processor import BaseStateEventProcessor, EventProcessor
+from reflex_base.event.processor.base_state_processor import (
+    _process_middleware,
+    process_event,
+)
 from reflex_base.event.processor.browser_calls import (
     RID_KEY,
     ClientToken,
@@ -69,6 +74,7 @@ from reflex_base.session import (
     SessionTokenManager,
     authorize,
 )
+from reflex_base.state.delta import _resolve_delta
 from reflex_base.state.token import BaseStateToken
 from reflex_base.telemetry_context import CompileTrigger, TelemetryContext
 from reflex_base.utils import memo_paths
@@ -108,9 +114,10 @@ from reflex._upload import UploadFile as UploadFile
 from reflex.app_mixins import AppMixin, LifespanMixin, MiddlewareMixin
 from reflex.compiler import compiler
 from reflex.compiler.compiler import readable_name_from_component
-from reflex.istate.data import SessionData
+from reflex.istate.data import RouterData, SessionData
 from reflex.istate.manager import StateManager, StateModificationContext
 from reflex.route import (
+    extract_route_params,
     get_route_args,
     replace_brackets_with_keywords,
     verify_route_validity,
@@ -1401,6 +1408,12 @@ class App(MiddlewareMixin, LifespanMixin):
             health,
             methods=["GET"],
         )
+        if config.runtime_ssr:
+            self._api.add_route(
+                config.prepend_backend_path(str(constants.Endpoint.SSR_DATA)),
+                ssr_data(self),
+                methods=["POST"],
+            )
 
     async def _issue_session(self, request: Request) -> Response:
         """Issue a browser session using the current public URLs.
@@ -2040,9 +2053,9 @@ class App(MiddlewareMixin, LifespanMixin):
         pinned = {i.rpartition("@")[0] for i in page_imports if "@" in i}
         page_imports = {i for i in page_imports if i not in pinned}
 
-        frontend_packages = get_config().frontend_packages
+        config = get_config()
         filtered_frontend_packages = []
-        for package in frontend_packages:
+        for package in config.frontend_packages:
             if package in page_imports:
                 logger.warning(
                     f"React packages and their dependencies are inferred from Component.library and Component.lib_dependencies, remove `{package}` from `frontend_packages`"
@@ -2050,7 +2063,12 @@ class App(MiddlewareMixin, LifespanMixin):
                 continue
             filtered_frontend_packages.append(package)
         page_imports.update(filtered_frontend_packages)
-        js_runtimes.install_frontend_packages(page_imports, get_config())
+        if config.runtime_ssr:
+            page_imports.update(
+                f"{name}@{version}"
+                for name, version in constants.PackageJson.SSR_DEPENDENCIES.items()
+            )
+        js_runtimes.install_frontend_packages(page_imports, config)
 
     @staticmethod
     def _get_frontend_package_name(import_name: str) -> str | None:
@@ -2559,6 +2577,171 @@ async def health(_request: Request) -> JSONResponse:
         status_code = 503
 
     return JSONResponse(content=health_status, status_code=status_code)
+
+
+async def _run_ssr_on_load(
+    app: App,
+    state: BaseState,
+    router_data: dict[str, Any],
+    session: SessionToken,
+    path: str,
+) -> None:
+    """Run on_load events and the backend events they chain on the ephemeral SSR state.
+
+    As in the live session, each event passes through the app's middleware and
+    runs in an event context holding the state, so a handler can await another.
+    Frontend events and background tasks are left to the browser's live session.
+
+    Args:
+        app: The app whose page is rendered.
+        state: The ephemeral root state instance.
+        router_data: The router data of the rendered page.
+        session: The request's session, owning the client token in router_data.
+        path: The URL path (for error logging).
+    """
+    queue = deque(Event.from_event_type(app.get_load_events(path)))
+
+    async def enqueue(token: str, *events: Event) -> tuple[()]:  # noqa: RUF029
+        queue.extend(events)
+        return ()
+
+    ctx = EventContext(
+        token=router_data[constants.RouteVar.CLIENT_TOKEN],
+        session_token=session,
+        state_manager=app.state_manager,
+        enqueue_impl=enqueue,
+        middleware=app,
+        router_data=router_data,
+    )
+    ctx.state_locks.hold(ctx.token, state, asyncio.current_task())
+    with ctx:
+        while queue:
+            event = queue.popleft()
+            try:
+                *substate_path, name = event.name.split(".")
+                substate = state.get_substate(substate_path)
+                handler = substate.event_handlers[name]
+                if handler.is_background or await _process_middleware(
+                    ctx, state, event
+                ):
+                    continue
+                await process_event(handler, event.payload, substate, root_state=state)
+            except Exception:
+                logger.warning(
+                    f"SSR on_load handler failed for {path}: {traceback.format_exc()}"
+                )
+
+
+# The headers a render keeps: ones a browser sets itself, which any caller could
+# send on its own requests anyway. The body is the caller's to write, so a header
+# a reverse proxy vouches for, such as an identity header, could be forged in it.
+_SSR_HEADERS = frozenset({"accept-language", "host", "origin", "referer", "user-agent"})
+
+
+def ssr_data(app: App):
+    """SSR data loader endpoint.
+
+    Creates an ephemeral state, sets route params, runs on_load handlers,
+    and returns the serialized state for server-side rendering. The render
+    runs for an anonymous request: it keeps only the headers in
+    ``_SSR_HEADERS`` and leaves the client IP unknown, since the request
+    comes from the render server or whoever posts to the endpoint.
+
+    Args:
+        app: The app to get SSR data for.
+
+    Returns:
+        The SSR data handler function.
+    """
+
+    async def ssr_data_handler(request: Request) -> Response:
+        """Handle an SSR data request.
+
+        Args:
+            request: The Starlette request object.
+
+        Returns:
+            Response with the serialized state as JSON.
+        """
+        body = await request.json()
+
+        # The browser path and query string, including frontend_path.
+        path, _, search = body.get("path", "/").partition("?")
+        headers = {
+            name: value
+            for name, value in body.get("headers", {}).items()
+            if name in _SSR_HEADERS
+        }
+
+        if not app._state:
+            return Response(
+                content='{"state": null}',
+                media_type="application/json",
+            )
+
+        # Create an ephemeral state instance (no persistent session).
+        # Use State (root) rather than app._state which may be a subclass
+        # with inherited vars that can't be set without a parent.
+        state = State(_reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
+
+        # The router and router data take the path relative to frontend_path,
+        # as the client sends it; the loader only runs below that basename.
+        page_path = path.removeprefix(get_config().frontend_path.rstrip("/")) or "/"
+
+        # Resolve the route pattern from the concrete path.
+        resolved_route = app.router(page_path) or "404"
+
+        # Extract route params from the path by matching against the route pattern.
+        # e.g. route="blog/[slug]", path="/blog/hello-world" => {"slug": "hello-world"}
+        params = extract_route_params(page_path, resolved_route)
+
+        # A new session owning only its own client token, as a new tab gets, so
+        # the page's on_load handlers reach no other client's state.
+        sessions = app._session_token_manager
+        session = sessions.create()
+
+        # Build router_data dict (same structure as process() uses).
+        router_data = {
+            constants.RouteVar.PATH: "/" + resolved_route.removeprefix("/"),
+            constants.RouteVar.ORIGIN: f"{page_path}?{search}" if search else page_path,
+            # Route params win over query values, as in the client's router data.
+            constants.RouteVar.QUERY: {
+                **dict(urllib.parse.parse_qsl(search, keep_blank_values=True)),
+                **params,
+            },
+            constants.RouteVar.CLIENT_TOKEN: sessions.create_client_token(session),
+            constants.RouteVar.SESSION_ID: "__ssr__",
+            constants.RouteVar.HEADERS: {
+                "origin": headers.get(
+                    "origin", headers.get("host", "http://localhost")
+                ),
+                **headers,
+            },
+            constants.RouteVar.CLIENT_IP: "0.0.0.0",
+        }
+        router_data[constants.RouteVar.QUERY] = format.format_query_params(router_data)
+
+        # Set router data on the state — this triggers DynamicRouteVar recomputation.
+        state.router_data = router_data
+        state.router = RouterData.from_router_data(router_data)
+
+        await _run_ssr_on_load(app, state, router_data, session, path)
+
+        # Serialize the full state tree for the frontend, async vars awaited.
+        full_state = await _resolve_delta(state.dict())
+
+        # Use Reflex's json serializer to handle custom types (RouterData, etc.)
+        json_str = format.json_dumps({"state": full_state})
+
+        return Response(
+            content=json_str,
+            media_type="application/json",
+            headers={
+                "Cache-Control": "no-cache",
+            },
+        )
+
+    return ssr_data_handler
 
 
 def _utf8_size(data: str) -> int:
@@ -3126,6 +3309,21 @@ class EventNamespace(AsyncNamespace):
             if (path := router_data.get(constants.RouteVar.PATH))
             else "404"
         ).removeprefix("/")
+        # Server-side extraction of dynamic route params as a fallback.
+        # When the SPA shell is served for a direct page visit, the client
+        # may not have route params yet (React Router lazy route discovery
+        # hasn't completed), so extract them from the pathname to ensure
+        # on_load handlers receive correct params like slug, id, etc.
+        if path:
+            server_params = extract_route_params(
+                path, router_data[constants.RouteVar.PATH]
+            )
+            if server_params:
+                query = router_data.get(constants.RouteVar.QUERY, {})
+                for key, value in server_params.items():
+                    if not query.get(key):
+                        query[key] = value
+                router_data[constants.RouteVar.QUERY] = query
         if not otel.enabled:
             future = await self.app.event_processor.enqueue(
                 token, event, request_id=request_id, session_token=session
