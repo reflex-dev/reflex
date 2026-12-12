@@ -132,7 +132,8 @@ def parse_sentinel_url(url: str) -> SentinelUrl:
     ``redis+sentinel://[[username][:password]@]host[:port][,host[:port]...]/service_name[/db][?option=value...]``,
     or ``rediss+sentinel://`` for TLS to the Sentinels and the master. The
     credentials, the database and every option but the Sentinel ones below
-    apply to the master, with the meaning they have in a redis:// URL.
+    apply to the master, with the meaning they have in a redis:// URL, except
+    the pool's ``max_connections`` and ``timeout``, which the environment sets.
     ``sentinel_username``, ``sentinel_password``, ``sentinel_socket_timeout``
     and ``min_other_sentinels`` configure the connections to the Sentinels.
 
@@ -188,6 +189,16 @@ def parse_sentinel_url(url: str) -> SentinelUrl:
     del connection_kwargs["host"]
     if connection_kwargs.pop("connection_class", None) is not None:
         connection_kwargs["ssl"] = True
+    if pool_options := sorted(
+        {"max_connections", "timeout"} & connection_kwargs.keys()
+    ):
+        msg = (
+            f"REFLEX_REDIS_URL must not set {' or '.join(pool_options)} for Sentinel: "
+            "REFLEX_REDIS_MAX_CONNECTIONS and REFLEX_REDIS_POOL_TIMEOUT set the "
+            "pool's limits, which Reflex checks against its subscriptions and the "
+            "state lock."
+        )
+        raise ValueError(msg)
 
     timeout = _parse_number(
         sentinel_options,
@@ -548,8 +559,7 @@ def create_sentinel_client(
     Args:
         url: The Sentinel URL.
         kwargs: Connection options, which options in the URL override.
-        pool_limits: The max connections and the time to wait for a free one,
-            which ``max_connections`` and ``timeout`` in the URL override.
+        pool_limits: The max connections and the time to wait for a free one.
 
     Returns:
         The client.
@@ -562,21 +572,18 @@ def create_sentinel_client(
         min_other_sentinels=parsed.min_other_sentinels,
         sentinel_kwargs={**parsed.sentinel_kwargs, "retry": Retry(NoBackoff(), 0)},
     )
-    max_connections, timeout = pool_limits
-    connection_kwargs = {
-        "max_connections": max_connections,
-        "timeout": timeout,
-        **kwargs,
-        **parsed.connection_kwargs,
-    }
+    connection_kwargs = {**kwargs, **parsed.connection_kwargs}
     connection_kwargs["connection_class"] = (
         _SentinelManagedSSLConnection
         if connection_kwargs.pop("ssl", False)
         else _SentinelManagedConnection
     )
+    max_connections, timeout = pool_limits
     return sentinel.master_for(
         parsed.service_name,
         connection_pool_class=_SentinelConnectionPool,
+        max_connections=max_connections,
+        timeout=timeout,
         **connection_kwargs,
     )
 
