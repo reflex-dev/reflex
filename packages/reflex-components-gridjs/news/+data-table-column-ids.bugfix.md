@@ -1,0 +1,1 @@
+`rx.data_table` no longer leaves columns blank when dict rows use keys like "Route": a string column now uses its name as the Grid.js column id, so row keys must match the column name (`columns=["Name"]` with rows keyed `"name"` no longer matches).
