@@ -840,6 +840,11 @@ class StateManagerRedis(StateManager):
         # Opportunistically reuse existing lock.
         if lock_key in self._local_leases:
             async with self._cached_states_locks[lock_key]:
+                # Serving a cached state awaits no I/O, so without this
+                # back-to-back modifications of a leased token would starve
+                # every other task, including the lease's expiry and the
+                # contention notices that break it, which the check below sees.
+                await asyncio.sleep(0)
                 if await self._get_local_lease(lock_key) is not None:
                     if (cached_state := self._cached_states.get(lock_key)) is not None:
                         if isinstance(token, BaseStateToken):
