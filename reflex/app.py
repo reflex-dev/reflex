@@ -2632,11 +2632,20 @@ async def _run_ssr_on_load(
                 )
 
 
+# The headers a render keeps: ones a browser sets itself, which any caller could
+# send on its own requests anyway. The body is the caller's to write, so a header
+# a reverse proxy vouches for, such as an identity header, could be forged in it.
+_SSR_HEADERS = frozenset({"accept-language", "host", "origin", "referer", "user-agent"})
+
+
 def ssr_data(app: App):
     """SSR data loader endpoint.
 
     Creates an ephemeral state, sets route params, runs on_load handlers,
-    and returns the serialized state for server-side rendering.
+    and returns the serialized state for server-side rendering. The render
+    runs for an anonymous request: it keeps only the headers in
+    ``_SSR_HEADERS`` and leaves the client IP unknown, since the request
+    comes from the render server or whoever posts to the endpoint.
 
     Args:
         app: The app to get SSR data for.
@@ -2658,7 +2667,11 @@ def ssr_data(app: App):
 
         # The browser path and query string, including frontend_path.
         path, _, search = body.get("path", "/").partition("?")
-        headers = body.get("headers", {})
+        headers = {
+            name: value
+            for name, value in body.get("headers", {}).items()
+            if name in _SSR_HEADERS
+        }
 
         if not app._state:
             return Response(
@@ -2704,9 +2717,7 @@ def ssr_data(app: App):
                 ),
                 **headers,
             },
-            constants.RouteVar.CLIENT_IP: (
-                request.client.host if request.client else "0.0.0.0"
-            ),
+            constants.RouteVar.CLIENT_IP: "0.0.0.0",
         }
         router_data[constants.RouteVar.QUERY] = format.format_query_params(router_data)
 

@@ -156,10 +156,7 @@ export async function loader({ request }) {
   try {
     const res = await fetch(backendUrl, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(request.headers.get("cookie") ? { "Cookie": request.headers.get("cookie") } : {}),
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         path: pathname + search,
         headers: Object.fromEntries(request.headers),

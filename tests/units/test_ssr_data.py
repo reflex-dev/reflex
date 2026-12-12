@@ -521,29 +521,66 @@ async def test_ssr_data_on_load_error_graceful():
 
 
 @pytest.mark.asyncio
-async def test_ssr_data_headers_forwarded():
-    """Request headers are set on the state's router headers."""
+async def test_ssr_data_request_is_anonymous():
+    """The render keeps only headers a browser sets itself, and no client IP.
 
-    class HeaderState(rx.State):
-        pass
+    The body is the caller's to write, so a header a reverse proxy vouches for,
+    such as an identity header it strips and sets on every request, could be
+    forged in it, and the address the request came from is the proxy's or the
+    render server's.
+    """
+
+    class IdentityState(rx.State):
+        user: str = "unset"
+        ip: str = "unset"
+
+        @rx.event
+        def on_load_identity(self):
+            self.user = self.router.headers.raw_headers.get("x-forwarded-user", "")
+            self.ip = self.router.session.client_ip
 
     app = App()
-    app._state = HeaderState
-    app.add_page(lambda: rx.text("h"), route="/")
-
-    handler = ssr_data(app)
-    response = await handler(
-        _make_request(
-            "/", headers={"user-agent": "Googlebot", "origin": "https://example.com"}
-        )
+    app._state = IdentityState
+    app.add_page(
+        lambda: rx.text(IdentityState.user),
+        route="/",
+        on_load=IdentityState.on_load_identity,
     )
+
+    request = _make_request(
+        "/",
+        headers={
+            "host": "app.example.com",
+            "origin": "https://app.example.com",
+            "referer": "https://search.example.com/",
+            "user-agent": "Googlebot",
+            "accept-language": "de-DE",
+            "x-forwarded-user": "alice",
+            "x-forwarded-for": "203.0.113.7",
+            "authorization": "Bearer stolen",
+            "cookie": "session=alice",
+        },
+    )
+    request.client.host = "10.0.0.5"
+    response = await ssr_data(app)(request)
 
     assert response.status_code == 200
     data = _parse_response(response)
-    root_name = rx.State.get_full_name()
-    assert data["state"][root_name]["rx_router_headers_rx_state_"] == {
-        "host": "",
-        "origin": "https://example.com",
+    assert data["state"][IdentityState.get_full_name()] == {
+        "user_rx_state_": "",
+        "ip_rx_state_": "0.0.0.0",
+    }
+    root = data["state"][rx.State.get_full_name()]
+    kept = {
+        "host": "app.example.com",
+        "origin": "https://app.example.com",
+        "referer": "https://search.example.com/",
+        "user-agent": "Googlebot",
+        "accept-language": "de-DE",
+    }
+    assert root["rx_router_headers_rx_state_"] == {
+        "host": "app.example.com",
+        "origin": "https://app.example.com",
         "upgrade": "",
         "connection": "",
         "pragma": "",
@@ -553,8 +590,16 @@ async def test_ssr_data_headers_forwarded():
         "sec_websocket_key": "",
         "sec_websocket_extensions": "",
         "accept_encoding": "",
-        "accept_language": "",
-        "raw_headers": {"origin": "https://example.com", "user-agent": "Googlebot"},
+        "accept_language": "de-DE",
+        "raw_headers": kept,
+    }
+    session = root["rx_router_session_rx_state_"]
+    # Each request gets a new client token.
+    assert is_client_token(session["client_token"])
+    assert {**session, "client_token": "<token>"} == {
+        "client_token": "<token>",
+        "client_ip": "0.0.0.0",
+        "session_id": "__ssr__",
     }
 
 
@@ -601,31 +646,3 @@ async def test_ssr_data_cache_control_header():
     response = await handler(_make_request("/"))
 
     assert response.headers["cache-control"] == "no-cache"
-
-
-@pytest.mark.asyncio
-async def test_ssr_data_client_ip():
-    """The client IP from the request is set in the state."""
-
-    class IpState(rx.State):
-        pass
-
-    app = App()
-    app._state = IpState
-    app.add_page(lambda: rx.text("ip"), route="/")
-
-    handler = ssr_data(app)
-    request = _make_request("/")
-    request.client.host = "10.0.0.42"
-    response = await handler(request)
-
-    assert response.status_code == 200
-    data = _parse_response(response)
-    session = data["state"][rx.State.get_full_name()]["rx_router_session_rx_state_"]
-    # Each request gets a new client token.
-    assert is_client_token(session["client_token"])
-    assert {**session, "client_token": "<token>"} == {
-        "client_token": "<token>",
-        "client_ip": "10.0.0.42",
-        "session_id": "__ssr__",
-    }
