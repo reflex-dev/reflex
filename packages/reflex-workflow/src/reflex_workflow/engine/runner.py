@@ -177,6 +177,7 @@ class Runner:
                     held,
                     late=taken.late,
                     reclaimed=taken.reclaimed,
+                    row=taken.run,
                 )
             )
             self.inflight.add(task)
