@@ -627,13 +627,21 @@ class _SessionTransaction(Transaction):
     async def load_statement(self, statement: Select[Any]) -> list[Any]:
         """Load the instances an ORM select names, on the session.
 
+        Detached as they are loaded rather than when the session closes: a
+        session that commits first expires what it still holds, unless its
+        factory was told not to, and an expired instance that is detached can
+        no longer be read at all.
+
         Args:
             statement: The select.
 
         Returns:
             The instances.
         """
-        return list((await self.session.execute(statement)).unique().scalars())
+        loaded = list((await self.session.execute(statement)).unique().scalars())
+        # Everything the select brought in, the rows its eager loads read too.
+        self.session.expunge_all()
+        return loaded
 
 
 class _DriverTransaction(Transaction):

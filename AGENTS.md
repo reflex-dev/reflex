@@ -92,6 +92,11 @@ workspace excludes it, and nothing builds or releases it on its own. A change
 under its `src/` is a change to reflex-base (`extra-source-dirs` in
 `[tool.reflex-release]`), so its news fragment goes in `packages/reflex-base/news/`.
 
+reflex-feedback's browser module (`packages/reflex-feedback/src/reflex_feedback/feedback.js`),
+which its plugin writes into an app's `.web`, is checked here too: vitest and
+`tsconfig.json` map `$/utils/feedback` to it, and `npm run lint` lints it with
+`packages/reflex-feedback/lint.biome.jsonc` (biome lints only below a config).
+
 Reach for these when behavior can only be observed at runtime and an integration
 test would be indirect or impossible to set up — provider teardown, SSR vs. client
 branches, subscription bookkeeping. Prefer a Playwright test when the thing you

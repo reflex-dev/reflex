@@ -27,7 +27,9 @@ from sqlalchemy import (
     PrimaryKeyConstraint,
     String,
     UniqueConstraint,
+    and_,
     func,
+    or_,
     text,
     update,
 )
@@ -77,6 +79,9 @@ class Onboarding(Base, Workflow):
     ref: Mapped[str] = mapped_column(String, default=lambda: uuid.uuid4().hex)
     slot: Mapped[str] = mapped_column(String, default="")
     email: Mapped[str] = mapped_column(String, default=lambda: uuid.uuid4().hex)
+    rank: Mapped[int] = mapped_column(default=0)
+    score: Mapped[int] = mapped_column(default=0)
+    code: Mapped[str] = mapped_column("referral_code", String, default="")
 
     @step
     async def welcome(self):
@@ -91,6 +96,11 @@ class Onboarding(Base, Workflow):
             text: The event's content.
         """
         return
+
+
+# Declared in the order they are read in, as a leaderboard's would be.
+Index("ix_handles_onboarding_rank", Onboarding.rank.desc())
+Index("ix_handles_onboarding_score", Onboarding.score.desc().nulls_last())
 
 
 class Deferred(Base, Workflow):
@@ -370,6 +380,129 @@ def test_key_must_be_one_unique_column_of_the_row():
     assert _refusal(Onboarding, Seat.team) == (
         f"TypeError: key= must be one column of Onboarding, not {Seat.team!r}."
     )
+
+
+UNINDEXED = [
+    # The second column of a constraint, which an index on the pair cannot find.
+    (Onboarding, (Onboarding.seat == 1,), ("seat",)),
+    (Onboarding, (Onboarding.seat.in_([1, 2]),), ("seat",)),
+    # Indexed only as lower(email), which a comparison of the column cannot use.
+    (Onboarding, (Onboarding.email == "a@b.c",), ("email",)),
+    (
+        Onboarding,
+        (Onboarding.seat == 1, Onboarding.email == "a@b.c"),
+        ("seat", "email"),
+    ),
+    (
+        Onboarding,
+        (and_(Onboarding.seat == 1, Onboarding.email == "a@b.c"),),
+        ("seat", "email"),
+    ),
+    (Seat, (Seat.seat == 1,), ("seat",)),
+    (Onboarding, (Onboarding.code == "c",), ("referral_code",)),
+    # Whether an indexed column is null narrows little: most rows agree.
+    (Onboarding, (Onboarding.seat == 1, Onboarding.next_step.is_not(None)), ("seat",)),
+    (Onboarding, (Onboarding.seat == 1, Onboarding.waiting_for.is_(None)), ("seat",)),
+    # Whatever leads an index, a constraint or the key answers for the lookup.
+    (Onboarding, (Onboarding.id == 1,), ()),
+    (Onboarding, (Onboarding.user_id == "u",), ()),
+    (Onboarding, (Onboarding.note == "n",), ()),
+    (Onboarding, (Onboarding.ref == "r",), ()),
+    (Onboarding, (Onboarding.slot == "s",), ()),
+    (Onboarding, (Onboarding.team == "t",), ()),
+    # In whatever order the index keeps it.
+    (Onboarding, (Onboarding.rank == 1,), ()),
+    (Onboarding, (Onboarding.score == 1,), ()),
+    (Seat, (Seat.team == "t",), ()),
+    # As it does when it is only one of the conditions, or bounds a range.
+    (Onboarding, (Onboarding.seat == 1, Onboarding.team == "t"), ()),
+    (Onboarding, (Onboarding.seat == 1, Onboarding.note > "n"), ()),
+    # A range on its own addresses no run in particular.
+    (Onboarding, (Onboarding.seat > 1,), ()),
+    (Onboarding, (Onboarding.seat != 1,), ()),
+    # Nothing is said of what cannot be judged from the model.
+    (Onboarding, (or_(Onboarding.seat == 1, Onboarding.email == "a@b.c"),), ()),
+    (Onboarding, (func.lower(Onboarding.email) == "a@b.c",), ()),
+    (Onboarding, (Onboarding.seat == Seat.seat,), ()),
+    (Onboarding, (Onboarding.seat == 1, func.lower(Onboarding.email) == "a@b.c"), ()),
+    (Onboarding, (), ()),
+]
+
+
+@pytest.mark.parametrize(("cls", "where", "columns"), UNINDEXED)
+def test_a_lookup_no_index_answers_names_its_columns(cls, where, columns):
+    assert handles.unindexed(cls, where) == columns
+
+
+def test_a_fan_outs_children_are_not_a_lookup_to_warn_about():
+    parent = Onboarding(id=7)
+    assert handles.unindexed(Onboarding, parent.children(Onboarding).where) == ()
+
+
+def advice(*columns: str) -> str:
+    """The warning for a lookup by these columns of Onboarding.
+
+    Args:
+        *columns: The columns it names, in the order written.
+
+    Returns:
+        The message, word for word.
+    """
+    return (
+        f"Onboarding.by(...) looks up runs by {' and '.join(columns)}, which no "
+        "index on handles_onboarding leads with, so every call reads the whole "
+        f"table. Give {' or '.join(columns)} index=True (or unique=True) and "
+        "migrate."
+    )
+
+
+def test_an_unindexed_lookup_is_warned_about_once(monkeypatch, caplog):
+    monkeypatch.setattr(handles, "_advised", set())
+    with caplog.at_level("WARNING", logger=handles.logger.name):
+        for _ in range(3):
+            handles.advise_index(Onboarding, (Onboarding.seat == 1,))
+        handles.advise_index(Onboarding, (Onboarding.user_id == "u",))
+        handles.advise_index(Onboarding, (Onboarding.email == "a@b.c",))
+        # The same lookup, whichever way round it is written.
+        handles.advise_index(
+            Onboarding, (Onboarding.seat == 1, Onboarding.email == "a@b.c")
+        )
+        handles.advise_index(
+            Onboarding, (Onboarding.email == "a@b.c", Onboarding.seat == 1)
+        )
+        # Named as the model names it, not as the database does.
+        handles.advise_index(Onboarding, (Onboarding.code == "c",))
+    assert [record.getMessage() for record in caplog.records] == [
+        advice("seat"),
+        advice("email"),
+        advice("seat", "email"),
+        advice("code"),
+    ]
+
+
+OPERATIONS = {
+    "get": lambda handle: handle.get(),
+    "all": lambda handle: handle.all(),
+    "run": lambda handle: handle.run(Onboarding.welcome),
+    "deliver": lambda handle: handle.deliver(Onboarding.answer("hello")),
+    "cancel": lambda handle: handle.cancel(),
+}
+
+
+@needs_postgres
+@in_module_loop
+@pytest.mark.usefixtures("workflows")
+@pytest.mark.parametrize("operation", list(OPERATIONS))
+async def test_every_handle_operation_warns_of_an_unindexed_lookup(
+    operation: str, monkeypatch, caplog
+):
+    monkeypatch.setattr(handles, "_advised", set())
+    with caplog.at_level("WARNING", logger=handles.logger.name):
+        await OPERATIONS[operation](Onboarding.by(Onboarding.seat == -1))
+        await OPERATIONS[operation](Onboarding.by(Onboarding.user_id == "nobody"))
+    assert [record.getMessage() for record in caplog.records] == [
+        advice("seat"),
+    ]
 
 
 class UniqueViolation(Exception):
