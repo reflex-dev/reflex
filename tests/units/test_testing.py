@@ -514,9 +514,12 @@ def test_app_harness_restart_waits_for_the_new_frontend(tmp_path, monkeypatch):
     monkeypatch.setattr(harness, "_wait_frontend", wait_frontend)
 
     harness.start()
-
-    assert seen_at_wait == [None]
-    assert harness.frontend_url == "http://127.0.0.1:3001/"
+    try:
+        assert seen_at_wait == [None]
+        assert harness.frontend_url == "http://127.0.0.1:3001/"
+    finally:
+        harness.stop()
+    assert gc.get_freeze_count() == 0
 
 
 def test_app_harness_reload_forgets_states_of_every_app_module(tmp_path, monkeypatch):
