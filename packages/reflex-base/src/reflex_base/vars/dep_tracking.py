@@ -105,6 +105,9 @@ class DependencyTracker:
 
     dependencies: dict[str, set[str]] = dataclasses.field(default_factory=dict)
 
+    # Attribute names looked up on a state that resolved to nothing to track.
+    unresolved: set[str] = dataclasses.field(default_factory=set)
+
     scan_status: ScanStatus = dataclasses.field(default=ScanStatus.SCANNING)
     top_of_stack: str | None = dataclasses.field(default=None)
 
@@ -144,6 +147,7 @@ class DependencyTracker:
         """
         for state_name, dep_name in tracker.dependencies.items():
             self.dependencies.setdefault(state_name, set()).update(dep_name)
+        self.unresolved.update(tracker.unresolved)
 
     def get_tracked_local(self, local_name: str) -> type[BaseState] | ModuleType:
         """Get the value of a local name tracked in the current function scope.
@@ -229,6 +233,8 @@ class DependencyTracker:
             self.dependencies.setdefault(target_state.get_full_name(), set()).add(
                 instruction.argval
             )
+        else:
+            self.unresolved.add(instruction.argval)
 
     def _get_globals(self) -> dict[str, Any]:
         """Get the globals of the function.

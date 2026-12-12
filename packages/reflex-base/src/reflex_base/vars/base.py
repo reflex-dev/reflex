@@ -3233,6 +3233,24 @@ class ComputedVar(Var[RETURN_TYPE]):
             A dictionary mapping state names to the set of variable names
             accessed by the given obj.
         """
+        return self._dep_analysis(objclass, obj)[0]
+
+    def _dep_analysis(
+        self,
+        objclass: type[BaseState],
+        obj: FunctionType | CodeType | None = None,
+    ) -> tuple[dict[str, set[str]], frozenset[str] | None]:
+        """Determine var dependencies, and the names a new var could change them by.
+
+        Args:
+            objclass: the class obj this ComputedVar is attached to.
+            obj: the object to disassemble (defaults to the fget function).
+
+        Returns:
+            The dependencies as ``_deps`` returns them, and the attribute names
+            looked up on a state that resolved to nothing, or None when the
+            analysis failed.
+        """
         from .dep_tracking import DependencyTracker
 
         d = {}
@@ -3243,26 +3261,25 @@ class ComputedVar(Var[RETURN_TYPE]):
                 d[objclass.get_full_name()] = d.pop(None)
 
         if not self._auto_deps:
-            return d
+            return d, frozenset()
 
         if obj is None:
             fget = self._fget
             if fget is not None:
                 obj = cast(FunctionType, fget)
             else:
-                return d
+                return d, frozenset()
 
         try:
-            return DependencyTracker(
-                func=obj, state_cls=objclass, dependencies=d
-            ).dependencies
+            tracker = DependencyTracker(func=obj, state_cls=objclass, dependencies=d)
         except Exception as e:
             logger.warning(
                 "Failed to automatically determine dependencies for computed var "
                 f"{objclass.__name__}.{self._name}: {e}. "
                 "Set auto_deps=False and provide accurate deps=['var1', 'var2'] to suppress this warning."
             )
-            return d
+            return d, None
+        return tracker.dependencies, frozenset(tracker.unresolved)
 
     def mark_dirty(self, instance: StateNode) -> None:
         """Mark this ComputedVar as dirty.

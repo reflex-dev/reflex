@@ -8846,3 +8846,91 @@ def test_state_update_serializes_every_field():
         field.name: {field.name: 1} for field in dataclasses.fields(StateUpdate)
     }
     assert json.loads(json_dumps(StateUpdate(**fields))) == fields
+
+
+def _dependency_tables(root: type[BaseState]) -> dict[str, Any]:
+    """Collect the dependency tables of a state tree.
+
+    Args:
+        root: The root state.
+
+    Returns:
+        Each state's var dependencies and potentially dirty states, by name.
+    """
+    tables = {}
+    pending = [root]
+    while pending:
+        state = pending.pop()
+        tables[state.get_full_name()] = (
+            {var: set(deps) for var, deps in state._var_dependencies.items()},
+            set(state._potentially_dirty_states),
+        )
+        pending.extend(state.get_substates())
+    return tables
+
+
+@pytest.mark.parametrize("reader_first", [True, False])
+@pytest.mark.parametrize("one_call", [True, False])
+@pytest.mark.usefixtures("forked_registration_context")
+def test_dynamic_route_arg_dependencies_ignore_substate_order(
+    monkeypatch: pytest.MonkeyPatch, reader_first: bool, one_call: bool
+):
+    """A computed var reading a route arg through another substate depends on it.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+        reader_first: Whether the reading substate is visited before the owner.
+        one_call: Whether all route args are installed in one call.
+    """
+
+    class ArgRoot(BaseState):
+        pass
+
+    class ArgOwner(ArgRoot):
+        def _route_item(self) -> str:
+            return self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+
+    class ArgReader(ArgRoot):
+        @rx.var
+        async def item(self) -> str:
+            return (await self.get_state(ArgOwner))._route_item()
+
+        @rx.var
+        def both(self) -> str:
+            return self.item_id + self.page_id  # pyright: ignore[reportAttributeAccessIssue]
+
+    class ArgReaderChild(ArgReader):
+        @rx.var
+        def nested(self) -> str:
+            return self.both + self.page_id  # pyright: ignore[reportAttributeAccessIssue]
+
+    order = [ArgReader, ArgOwner] if reader_first else [ArgOwner, ArgReader]
+    get_substates = ArgRoot.get_substates.__func__  # pyright: ignore[reportFunctionMemberAccess]
+    monkeypatch.setattr(
+        ArgRoot,
+        "get_substates",
+        classmethod(lambda cls: order if cls is ArgRoot else get_substates(cls)),
+    )
+
+    args = {
+        "page_id": constants.RouteArgType.SINGLE,
+        "item_id": constants.RouteArgType.SINGLE,
+    }
+    if one_call:
+        ArgRoot.setup_dynamic_args(args)
+    else:
+        for name, arg_type in args.items():
+            ArgRoot.setup_dynamic_args({name: arg_type})
+
+    reader = ArgReader.get_full_name()
+    child = ArgReaderChild.get_full_name()
+    assert ArgRoot._var_dependencies["item_id"] == {(reader, "item"), (reader, "both")}
+    assert ArgRoot._var_dependencies["page_id"] == {(reader, "both"), (child, "nested")}
+
+    installed = _dependency_tables(ArgRoot)
+    for state in (ArgRoot, ArgOwner, ArgReader, ArgReaderChild):
+        state._var_dependencies = {}
+        state._potentially_dirty_states = set()
+    for state in (ArgRoot, ArgOwner, ArgReader, ArgReaderChild):
+        state._init_var_dependency_dicts()
+    assert installed == _dependency_tables(ArgRoot)
