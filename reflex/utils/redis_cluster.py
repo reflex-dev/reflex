@@ -192,17 +192,33 @@ class _RedisCluster(RedisCluster):
         Returns:
             The command's reply.
         """
-        self._ensure_primary_watch()
         retry = copy.copy(self.retry)
         # SlotNotCoveredError, which redis-py retries too, is no RedisError.
         retry.update_supported_errors(self.ERRORS_ALLOW_RETRY)  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
         return await retry.call_with_retry(
-            functools.partial(super().execute_command, *args, **kwargs),
+            functools.partial(self._execute_watched, *args, **kwargs),
             self._after_failure,
         )
 
+    async def _execute_watched(self, *args: Any, **kwargs: Any) -> Any:
+        """Run one attempt of a command, watching the primaries in the background.
+
+        Each attempt starts a watch unless one is running: a retry holds no
+        connection during its backoff, so the watch may have ended by then, and
+        redis-py closes the client on some errors, which stops it.
+
+        Args:
+            args: The command and its arguments.
+            kwargs: The options of the cluster client's execute_command.
+
+        Returns:
+            The command's reply.
+        """
+        self._ensure_primary_watch()
+        return await super().execute_command(*args, **kwargs)
+
     async def _after_failure(self, error: Exception) -> None:
-        """Raise an error that redis-py's cluster client does not retry, or go on watching.
+        """Raise an error that redis-py's cluster client does not retry.
 
         Args:
             error: The error of a command.
@@ -212,8 +228,6 @@ class _RedisCluster(RedisCluster):
         """
         if type(error) not in self.ERRORS_ALLOW_RETRY:
             raise error
-        # redis-py closes the client on some of these errors, which stops the watch.
-        self._ensure_primary_watch()
 
     def pipeline(self, *args: Any, **kwargs: Any) -> ClusterPipeline:
         """Create a pipeline, watching the primaries in the background.

@@ -681,6 +681,38 @@ async def test_cluster_client_retries_with_backoff(monkeypatch: pytest.MonkeyPat
     assert sleeps == [0.5, 0.5]
 
 
+async def test_cluster_client_watches_a_retry_after_the_watch_ended(
+    watched: tuple[_RedisCluster, mock.Mock], monkeypatch: pytest.MonkeyPatch
+):
+    """A retry gets a watch of its own when the last one ended during the backoff."""
+    client, _ = watched
+    monkeypatch.setattr(redis_cluster, "PRIMARY_CHECK_INTERVAL", 0.01)
+    monkeypatch.setattr(client, "_check_primaries", mock.AsyncMock())
+    watches: list[asyncio.Task[None] | None] = []
+
+    async def command(*_args: Any, **_kwargs: Any) -> str:  # noqa: RUF029
+        watches.append(client._primary_watch)
+        if len(watches) == 1:
+            msg = "down"
+            raise RedisConnectionError(msg)
+        return "OK"
+
+    async def sleep(_seconds: float) -> None:
+        # No command holds a connection during the backoff, so the watch ends.
+        assert watches[0] is not None
+        await asyncio.wait_for(watches[0], timeout=1)
+
+    monkeypatch.setattr(RedisCluster, "execute_command", command)
+    monkeypatch.setattr(redis.asyncio.retry, "sleep", sleep)
+
+    assert await client.execute_command("GET", "key") == "OK"
+    retried = watches[1]
+    assert retried is not None
+    assert retried is not watches[0]
+    assert not retried.done()
+    await asyncio.wait_for(retried, timeout=1)
+
+
 async def test_cluster_client_raises_other_errors_at_once(
     monkeypatch: pytest.MonkeyPatch,
 ):
