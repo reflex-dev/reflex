@@ -5,6 +5,7 @@ import contextlib
 import copy
 import dataclasses
 import datetime
+import decimal
 import enum
 import functools
 import gc
@@ -42,7 +43,7 @@ from reflex_base.registry import RegistrationContext
 from reflex_base.state.delta import Delta, _resolve_delta, _suppress_delta_recording
 from reflex_base.state.proxy import MutableProxy
 from reflex_base.state.token import BaseStateToken
-from reflex_base.utils import format, types
+from reflex_base.utils import format, serializers, types
 from reflex_base.utils.exceptions import (
     EventHandlerValueError,
     InvalidLockWarningThresholdError,
@@ -54,6 +55,7 @@ from reflex_base.utils.exceptions import (
     StateTooLargeError,
     StateValueError,
     UnretrievableVarValueError,
+    UnsettableVarValueError,
 )
 from reflex_base.utils.format import json_dumps
 from reflex_base.vars.base import Field, Var, computed_var, field
@@ -82,6 +84,7 @@ from reflex.state import (
     _apply_client_storage_vars,
     _frontend_schema,
     _get_client_storage_delta,
+    _js_number_string,
     _load_events_for_page,
     _override_base_method,
     _shared_storage_groups,
@@ -98,7 +101,7 @@ from .states import GenState
 pytest.importorskip("pydantic")
 
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_serializer
 from pydantic import BaseModel as Base
 
 from tests.units.states.mutation import MutableTestState
@@ -6992,19 +6995,340 @@ async def test_get_var_value(
     }
 
     # Regression for https://github.com/reflex-dev/reflex/issues/6629: a Var
-    # operation / derived var (arithmetic, indexed or item access) must not
-    # silently return the value of its first constituent field. Such vars have
-    # no retrievable value, so raise instead of returning a plausible-but-wrong one.
+    # operation must not silently return the value of its first constituent
+    # field. Arithmetic has no retrievable value, so it raises instead of
+    # returning a plausible-but-wrong one; indexed and item access resolve to
+    # the value they read.
     with pytest.raises(UnretrievableVarValueError):
         await state.get_var_value(TestState.num1 + TestState.num2)
-    with pytest.raises(UnretrievableVarValueError):
-        # array[0] is a Var operation at runtime, though statically typed as the element.
-        await state.get_var_value(TestState.array[0])  # pyright: ignore[reportArgumentType]
-    with pytest.raises(UnretrievableVarValueError):
-        await state.get_var_value(TestState.mapping["a"])
+    # array[0] is a Var operation at runtime, though statically typed as the element.
+    assert await state.get_var_value(TestState.array[0]) == 1  # pyright: ignore[reportArgumentType]
+    assert await state.get_var_value(TestState.mapping["a"]) == [1, 2, 3]
 
     # Computed vars are derived but state-bound, so they remain resolvable.
     assert await state.get_var_value(TestState.sum) == pytest.approx(42 + 3.15)
+
+
+@pytest.mark.asyncio
+async def test_get_var_value_reads_into_fields(
+    state_manager: StateManager, substate_token: BaseStateToken
+):
+    """A var reading into a field resolves to what it reads, as on the frontend.
+
+    Args:
+        state_manager: The state manager to use.
+        substate_token: Token for the substate used by state_manager.
+    """
+    state = await state_manager.get_state(substate_token)
+    assert isinstance(state, TestState)
+
+    assert await state.get_var_value(TestState.obj.prop2) == "hello"  # pyright: ignore[reportArgumentType]
+    assert await state.get_var_value(TestState.complex[2].prop1) == 42  # pyright: ignore[reportArgumentType]
+    assert await state.get_var_value(TestState.mapping["b"][-1]) == 6
+    # A key that is a var is resolved first.
+    assert await state.get_var_value(TestState.mapping[TestState.map_key]) == [1, 2, 3]  # pyright: ignore[reportArgumentType]
+    # A literal resolves without any state, and a var it holds to its value.
+    assert await state.get_var_value(rx.Var.create({"a": [1, 2]})["a"][1]) == 2
+    held = rx.Var.create([TestState.mapping])[0].to(dict[str, list[int]])
+    assert await state.get_var_value(held["b"]) == [4, 5, 6]
+    # A key of a literal that is a var reads as its value, a later entry winning.
+    keyed = rx.Var.create({"a": 0, TestState.map_key: 1, "b": 2})
+    assert await state.get_var_value(keyed["a"]) == 1
+    assert await state.get_var_value(keyed["b"]) == 2
+    # A literal renders a set sorted, so its indexes read in that order.
+    assert await state.get_var_value(rx.Var.create({8, 1}).to_array()[0]) == 1
+    # A missing key reads as None, and so does everything read past it.
+    assert await state.get_var_value(TestState.array[3]) is None  # pyright: ignore[reportArgumentType]
+    assert await state.get_var_value(TestState.mapping["c"][0]) is None
+
+    child_state = await state.get_state(ChildState)
+    child_state.mapping = {"a": [7]}
+    assert await state.get_var_value(ChildState.mapping["a"][0]) == 7
+
+
+@pytest.mark.asyncio
+async def test_set_var_value(
+    state_manager: StateManager, substate_token: BaseStateToken
+):
+    """set_var_value sets what get_var_value reads and marks the field dirty.
+
+    Args:
+        state_manager: The state manager to use.
+        substate_token: Token for the substate used by state_manager.
+    """
+    state = await state_manager.get_state(substate_token)
+    assert isinstance(state, TestState)
+    state._clean()
+
+    await state.set_var_value(TestState.num1, 7)
+    assert state.num1 == 7
+    assert state.dirty_vars == {"num1", "sum"}
+
+    state._clean()
+    await state.set_var_value(TestState.obj.prop1, 7)  # pyright: ignore[reportArgumentType]
+    assert state.obj.prop1 == 7
+    assert state.dirty_vars == {"obj"}
+
+    state._clean()
+    await state.set_var_value(TestState.mapping[TestState.map_key][0], 7)  # pyright: ignore[reportArgumentType]
+    assert state.mapping == {"a": [7, 2, 3], "b": [4, 5, 6]}
+    assert state.dirty_vars == {"mapping"}
+
+    child_state = await state.get_state(ChildState)
+    child_state._clean()
+    await state.set_var_value(ChildState.count, 7)
+    assert child_state.count == 7
+    assert child_state.dirty_vars == {"count"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("var", "reason"),
+    [
+        (TestState.sum, "computed vars are read-only"),
+        (Var(_js_expr="undefined"), "not associated with any state"),
+        (TestState.num1 + TestState.num2, "not associated with any state"),
+        (TestState.mapping["c"][0], "the object to set it on is None"),
+    ],
+    ids=["computed", "no_state", "operation", "none_on_the_way"],
+)
+async def test_set_var_value_rejects_what_it_cannot_set(
+    var: Var,
+    reason: str,
+    state_manager: StateManager,
+    substate_token: BaseStateToken,
+):
+    """set_var_value raises for a var it cannot set, naming the var and why.
+
+    Args:
+        var: The var to set.
+        reason: Why the var cannot be set.
+        state_manager: The state manager to use.
+        substate_token: Token for the substate used by state_manager.
+    """
+    state = await state_manager.get_state(substate_token)
+
+    with pytest.raises(UnsettableVarValueError) as err:
+        await state.set_var_value(var, 0)
+
+    assert str(err.value) == f"Unable to set value for {var._js_expr}: {reason}."
+
+
+@pytest.mark.asyncio
+async def test_var_value_through_tuples_and_sets() -> None:
+    """Tuples and sets read like the arrays they are sent as, but are not set through.
+
+    Neither is wrapped in a MutableProxy, so a change made through one would mark
+    no field dirty and reach no frontend; set_var_value refuses it unchanged.
+    """
+
+    class TupleAndSetState(BaseState):
+        rows: rx.Field[tuple[list[int], ...]] = rx.field(default_factory=lambda: ([1],))
+        tags: rx.Field[set[str]] = rx.field(default_factory=lambda: {"x"})
+        numbers: rx.Field[set[int]] = rx.field(default_factory=lambda: {8, 1})
+
+    state = TupleAndSetState(_reflex_internal_init=True)  # pyright: ignore [reportCallIssue]
+    row_item = TupleAndSetState.rows[0][0]
+    tag = TupleAndSetState.tags.to_array()[0]
+
+    assert await state.get_var_value(row_item) == 1
+    assert await state.get_var_value(tag) == "x"
+    # State sends a set in its own order, unlike a literal, which sorts it.
+    first_number = await state.get_var_value(TupleAndSetState.numbers.to_array()[0])
+    assert first_number == serializers.serialize_set(state.get_value("numbers"))[0]
+
+    with pytest.raises(UnsettableVarValueError) as err:
+        await state.set_var_value(row_item, 7)
+    assert str(err.value) == (
+        f"Unable to set value for {row_item._js_expr}: "
+        "the object to set it on is not tracked for changes."
+    )
+    with pytest.raises(UnsettableVarValueError) as err:
+        await state.set_var_value(tag, "y")
+    assert str(err.value) == (
+        f"Unable to set value for {tag._js_expr}: "
+        "set values do not support item assignment."
+    )
+    assert state.rows == ([1],)
+    assert state.tags == {"x"}
+    assert state.dirty_vars == set()
+
+
+@pytest.mark.asyncio
+async def test_var_value_indexes_like_array_at() -> None:
+    """An index reads and sets the item ``Array.prototype.at`` reads on the frontend.
+
+    It truncates a fractional index toward zero, a Decimal one too, and reads
+    NaN as 0. An index past either end reads as None, and set_var_value refuses
+    it before anything is marked dirty.
+    """
+
+    class IndexState(BaseState):
+        index: rx.Field[int | float] = rx.field(1.5)
+        decimal_index: rx.Field[decimal.Decimal] = rx.field(decimal.Decimal("1.5"))
+        items: rx.Field[list[str]] = rx.field(default_factory=lambda: ["a", "b", "c"])
+
+    state = IndexState(_reflex_internal_init=True)  # pyright: ignore [reportCallIssue]
+    item = IndexState.items[IndexState.index]
+
+    assert await state.get_var_value(item) == "b"
+    state.index = -1.5
+    assert await state.get_var_value(item) == "c"
+    state.index = math.nan
+    assert await state.get_var_value(item) == "a"
+    state.index = math.inf
+    assert await state.get_var_value(item) is None
+    # State sends a Decimal as a float.
+    decimal_item = IndexState.items[IndexState.decimal_index]  # pyright: ignore[reportArgumentType, reportCallIssue]
+    assert await state.get_var_value(decimal_item) == "b"
+
+    state.index = 1.5
+    await state.set_var_value(item, "x")
+    assert state.items == ["a", "x", "c"]
+
+    state._clean()
+    past_end = IndexState.items[3]
+    with pytest.raises(UnsettableVarValueError) as err:
+        await state.set_var_value(past_end, "y")
+    assert str(err.value) == (
+        f"Unable to set value for {past_end._js_expr}: 3 is not an index of its 3 items."
+    )
+    assert state.items == ["a", "x", "c"]
+    assert state.dirty_vars == set()
+
+
+@pytest.mark.asyncio
+async def test_get_var_value_reads_literal_keys_as_js_names_them() -> None:
+    """A literal mapping is read by the property names of the JS object it renders as.
+
+    JS names each key with a string, so keys equal in Python may differ there and
+    keys that differ in Python may be one, the later entry winning.
+    """
+
+    class KeyState(BaseState):
+        flag: rx.Field[bool] = rx.field(True)
+        tiny: rx.Field[float] = rx.field(1e-7)
+
+    state = KeyState(_reflex_internal_init=True)  # pyright: ignore [reportCallIssue]
+
+    flagged = rx.Var.create({1: "one", KeyState.flag: "flag"})
+    assert await state.get_var_value(flagged[1]) == "one"
+    assert await state.get_var_value(flagged["true"]) == "flag"
+    one = rx.Var.create({1: "one", "1": "string one"})
+    assert await state.get_var_value(one[1]) == "string one"
+    assert await state.get_var_value(rx.Var.create({None: "null"})["null"]) == "null"
+    tiny = rx.Var.create({KeyState.tiny: "tiny"})
+    assert await state.get_var_value(tiny["1e-7"]) == "tiny"
+
+
+class LiteralKey(enum.Enum):
+    """An enum whose members key a literal mapping."""
+
+    LETTER = "a"
+    NUMBER = 2
+
+
+@pytest.mark.parametrize(
+    ("key", "rendered", "name"),
+    [
+        (LiteralKey.LETTER, '"a"', "a"),
+        (LiteralKey.NUMBER, "2", "2"),
+        (datetime.date(2026, 1, 2), '"2026-01-02"', "2026-01-02"),
+        (Path("/x/y"), '"/x/y"', "/x/y"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_get_var_value_reads_serialized_literal_keys(
+    key: Any, rendered: str, name: str
+) -> None:
+    """A key that is no JS primitive is named by the value it serializes to, as it renders.
+
+    Args:
+        key: The key of the literal mapping.
+        rendered: The JS expression the key renders as.
+        name: The property name the JS object gives the key.
+    """
+    state = BaseState(_reflex_internal_init=True)  # pyright: ignore [reportCallIssue]
+    mapping = rx.Var.create({key: "value"})
+
+    assert str(mapping) == f'({{ [{rendered}] : "value" }})'
+    assert await state.get_var_value(mapping[name]) == "value"
+
+
+class ShoutedUser(BaseModel):
+    """A model that serializes its name in upper case."""
+
+    name: str
+
+    @field_serializer("name")
+    def _shout(self, name: str) -> str:
+        return name.upper()
+
+
+@pytest.mark.asyncio
+async def test_get_var_value_reads_into_literal_items_as_they_render() -> None:
+    """A key of a model a literal holds is read off the model as it serializes.
+
+    The model itself reads as the literal holds it, and one held by a state var
+    stays the tracked object the state holds.
+    """
+
+    class UserState(BaseState):
+        user: rx.Field[ShoutedUser] = rx.field(
+            default_factory=lambda: ShoutedUser(name="bob")
+        )
+
+    state = UserState(_reflex_internal_init=True)  # pyright: ignore [reportCallIssue]
+    alice = ShoutedUser(name="alice")
+    users = rx.Var.create([alice])
+
+    assert str(users) == '[({ ["name"] : "ALICE" })]'
+    assert await state.get_var_value(rx.Var.create(alice).name) == "ALICE"  # pyright: ignore[reportAttributeAccessIssue]
+    assert await state.get_var_value(users[0].name) == "ALICE"
+    by_key = rx.Var.create({"user": alice})["user"]
+    assert await state.get_var_value(by_key.name) == "ALICE"  # pyright: ignore[reportAttributeAccessIssue]
+    assert await state.get_var_value(users[0]) is alice
+
+    held = await state.get_var_value(rx.Var.create([UserState.user])[0])
+    assert isinstance(held, MutableProxy)
+    state._clean()
+    held.name = "carol"
+    assert state.user == ShoutedUser(name="carol")
+    assert state.dirty_vars == {"user"}
+
+
+@pytest.mark.parametrize(
+    ("number", "expected"),
+    [
+        (0.0, "0"),
+        (-0.0, "0"),
+        (1.0, "1"),
+        (-1.5, "-1.5"),
+        (100.0, "100"),
+        (1.5e-5, "0.000015"),
+        (0.000001, "0.000001"),
+        (1e-7, "1e-7"),
+        (1.25e-7, "1.25e-7"),
+        (5e-324, "5e-324"),
+        (1e20, "100000000000000000000"),
+        (123456789012345680000.0, "123456789012345680000"),
+        (1e21, "1e+21"),
+        (1.5e300, "1.5e+300"),
+        (2.0**60, "1152921504606847000"),
+        (0.1 + 0.2, "0.30000000000000004"),
+        (math.nan, "NaN"),
+        (math.inf, "Infinity"),
+        (-math.inf, "-Infinity"),
+    ],
+)
+def test_js_number_string(number: float, expected: str) -> None:
+    """Numbers are formatted as JS ``String(number)`` formats them.
+
+    Args:
+        number: The number.
+        expected: What node prints for ``String(number)``.
+    """
+    assert _js_number_string(number) == expected
 
 
 @pytest.mark.asyncio
