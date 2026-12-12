@@ -5,12 +5,12 @@ import contextlib
 import dataclasses
 import functools
 import logging
-import tempfile
 import time
 from collections.abc import AsyncIterator
 from hashlib import md5
 from pathlib import Path
 from typing import Any, Generic, cast
+from uuid import uuid4
 
 from reflex_base.environment import state_manager_disk_debounce
 from typing_extensions import Unpack, override
@@ -44,22 +44,14 @@ def _atomic_write_bytes(target: Path, data: bytes) -> None:
         target: Destination file path.
         data: Serialized bytes to persist.
     """
-    tmp_path: Path | None = None
+    tmp_path = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
     try:
-        with tempfile.NamedTemporaryFile(
-            mode="wb",
-            dir=target.parent,
-            prefix=f".{target.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as tmp_file:
-            tmp_path = Path(tmp_file.name)
+        with tmp_path.open("xb") as tmp_file:
             tmp_file.write(data)
         tmp_path.replace(target)
     except BaseException:
-        if tmp_path is not None:
-            with contextlib.suppress(OSError):
-                tmp_path.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            tmp_path.unlink(missing_ok=True)
         raise
 
 

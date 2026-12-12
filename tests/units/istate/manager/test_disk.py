@@ -658,7 +658,7 @@ async def test_failed_write_keeps_committed_state(
             The opened file, wrapped to fail writes when opened for writing.
         """
         opened = real_open(file, mode, *args, **kwargs)
-        return _FailingWriter(opened) if "w" in mode else opened
+        return _FailingWriter(opened) if set(mode) & set("wxa+") else opened
 
     monkeypatch.setattr(io, "open", failing_open)
     with pytest.raises(OSError, match=r"^disk full$"):
