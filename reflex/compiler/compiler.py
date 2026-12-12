@@ -1331,6 +1331,100 @@ def _read_stateful_pages_marker() -> list[str] | None:
         raise
 
 
+# What utils/transport.js exports. utils/state.js re-exports all of it, and
+# component packages written before the transport had a module of its own
+# still import these names from there.
+_TRANSPORT_EXPORTS = frozenset({
+    "applyDelta",
+    "applyEvent",
+    "applyRestEvent",
+    "connect",
+    "evalReactComponent",
+    "getBackendURL",
+    "getToken",
+    "hydrateClientStorage",
+    "isBackendDisabled",
+    "isStateful",
+    "processEvent",
+    "queueEventIfSocketExists",
+    "queueEvents",
+    "useEventLoop",
+    "waitForSession",
+    "warmUpTransport",
+})
+
+
+def _backend_imports(
+    compile_ctx: CompileContext,
+    app_root_imports: ParsedImportDict,
+    document_imports: ParsedImportDict,
+    memo_imports: Mapping[tuple[str, str | None], ParsedImportDict],
+    hydrate_fallback_export: str | None = None,
+) -> list[str]:
+    """List the compiled modules that import the backend transport.
+
+    Memos register for the whole process, so only those the pages, the app
+    root, the document head and the hydrate fallback import, directly or
+    through another memo, are checked. A transport name imported through the
+    re-exports of utils/state.js counts as well.
+
+    Args:
+        compile_ctx: The compile context holding the compiled pages.
+        app_root_imports: The imports of the app root.
+        document_imports: The imports of the document head components.
+        memo_imports: The imports of each memo body, keyed by the
+            ``(library, symbol)`` other modules import the memo by.
+        hydrate_fallback_export: The memo the app root re-exports as its
+            hydrate fallback, which no import names.
+
+    Returns:
+        One line per module, naming it and what it imports from the transport.
+    """
+    transport = f"$/{constants.Dirs.TRANSPORT_PATH}"
+    state = f"$/{constants.Dirs.STATE_PATH}"
+    modules = [
+        (
+            f"page {route!r}",
+            page_ctx.frontend_imports or page_ctx.merged_imports(collapse=True),
+        )
+        for route, page_ctx in compile_ctx.compiled_pages.items()
+    ]
+    modules.extend((
+        ("the app root", app_root_imports),
+        ("the document head", document_imports),
+    ))
+    reached: set[tuple[str, str | None]] = set()
+    if hydrate_fallback_export is not None:
+        fallback = (
+            memo_paths.unmirrored_library_specifier(hydrate_fallback_export),
+            hydrate_fallback_export,
+        )
+        reached.add(fallback)
+        modules.append(("the hydrate fallback", memo_imports.get(fallback, {})))
+    checked = 0
+    while checked < len(modules):
+        _, imports = modules[checked]
+        checked += 1
+        for library, fields in imports.items():
+            for var in fields:
+                key = (library, var.tag)
+                if key not in reached and (body := memo_imports.get(key)) is not None:
+                    reached.add(key)
+                    modules.append((f"memo {var.tag!r}", body))
+    lines = []
+    for module, imports in modules:
+        names = {
+            tag
+            for var in imports.get(state, ())
+            if (tag := var.tag) and tag in _TRANSPORT_EXPORTS
+        }
+        if transport not in imports and not names:
+            continue
+        names.update(tag for var in imports.get(transport, ()) if (tag := var.tag))
+        lines.append(f"{module}: {', '.join(sorted(names))}")
+    return lines
+
+
 # Every state read compiles to a ``useStateContext`` hook imported from here.
 _CONTEXT_REGISTRY = f"$/{constants.Dirs.UTILS}/context-registry"
 
@@ -1553,7 +1647,8 @@ def compile_app(
 
     app_wrappers = _resolve_app_wrap_components(app, compile_ctx.app_wrap_components)
     app_root = _memoize_stateful_app_wraps(app._app_root(app_wrappers), compile_ctx)
-    all_imports = utils.merge_imports(all_imports, app_root._get_all_imports())
+    app_root_imports = app_root._get_all_imports()
+    all_imports = utils.merge_imports(all_imports, app_root_imports)
     # Fail on a read in a page or the app root before the memos compile.
     _check_no_state_reads(app, (all_imports,), {})
     state_roots = [all_imports]
@@ -1594,6 +1689,31 @@ def compile_app(
     _check_no_state_reads(app, state_roots, memo_body_imports)
     compile_results.extend(memo_component_files)
     all_imports = utils.merge_imports(all_imports, memo_components_imports)
+
+    # Without state nothing connects, so code that needs the backend would
+    # fail in the browser; utils/transport.js is where all of it lives.
+    if app._state is None and (
+        backend_imports := _backend_imports(
+            compile_ctx,
+            app_root_imports,
+            utils.merge_imports(
+                *(component._get_all_imports() for component in app.head_components)
+            ),
+            memo_body_imports,
+            hydrate_fallback_export,
+        )
+    ):
+        progress.stop()
+        msg = (
+            "These modules use the backend, which an app with state disabled "
+            "(`rx.App(enable_state=False)`) does not have:\n  "
+            + "\n  ".join(backend_imports)
+            + f"\nThey import these names from $/{constants.Dirs.TRANSPORT_PATH}, "
+            f"directly or through $/{constants.Dirs.STATE_PATH}, for example with "
+            "`rx.get_upload_url`. Remove `enable_state=False` or the components "
+            "and vars that use the backend."
+        )
+        raise ReflexRuntimeError(msg)
     progress.advance(task)
 
     compile_results.append(
