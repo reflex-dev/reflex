@@ -174,6 +174,14 @@ async def _next(messages: AsyncGenerator[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _change(kind: str) -> dict[str, Any]:
+    """Build the message the listener yields when its subscription changes.
+
+    Args:
+        kind: psubscribe or punsubscribe.
+
+    Returns:
+        The message.
+    """
     return {"type": kind, "pattern": None, "channel": b"", "data": 0}
 
 
