@@ -6,10 +6,50 @@ are skipped wholesale where it is missing.
 """
 
 import importlib.util
+import os
+import urllib.parse
 
 import pytest
 
 collect_ignore_glob = [] if importlib.util.find_spec("sqlalchemy") else ["*"]
+
+
+def _worker_database(url: str, worker: str) -> str:
+    """Return the URL of a database of this pytest-xdist worker's own, creating it.
+
+    Workers sharing one database would create and drop the same tables at once.
+    The role in the URL needs the CREATEDB privilege the first time.
+
+    Args:
+        url: The postgresql:// URL of the database the tests were given.
+        worker: The pytest-xdist worker id, such as ``gw0``.
+
+    Returns:
+        The URL with the worker id appended to the database name.
+    """
+    import psycopg
+    from psycopg import sql
+
+    parts = urllib.parse.urlsplit(url)
+    name = f"{urllib.parse.unquote(parts.path.lstrip('/'))}_{worker}"
+    with psycopg.connect(url, autocommit=True) as connection:
+        if (
+            connection.execute(
+                "SELECT 1 FROM pg_database WHERE datname = %s", (name,)
+            ).fetchone()
+            is None
+        ):
+            connection.execute(
+                sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name))
+            )
+    return parts._replace(path=f"/{urllib.parse.quote(name)}").geturl()
+
+
+# The test modules read this when pytest imports them, after this conftest.
+if (url := os.environ.get("REFLEX_TEST_POSTGRES")) and (
+    worker := os.environ.get("PYTEST_XDIST_WORKER")
+):
+    os.environ["REFLEX_TEST_POSTGRES"] = _worker_database(url, worker)
 
 
 @pytest.fixture(scope="module", autouse=True)
