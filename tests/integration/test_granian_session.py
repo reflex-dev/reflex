@@ -1,8 +1,12 @@
 """Browser session transport against a real Granian ASGI server."""
 
 import asyncio
+import contextlib
+import json
 import re
+from abc import ABC, abstractmethod
 from pathlib import Path
+from typing import Any, Literal
 from unittest.mock import Mock
 
 import httpx
@@ -11,14 +15,208 @@ import socketio
 from granian.constants import Interfaces
 from granian.server.embed import Server
 from reflex_base.registry import RegistrationContext
+from websockets.asyncio.client import ClientConnection, connect
+from websockets.exceptions import ConnectionClosed
 
 import reflex as rx
+from reflex.event_namespace import (
+    CONNECT_MESSAGE,
+    HANDSHAKE_MESSAGE,
+    PING_MESSAGE,
+    PONG_MESSAGE,
+)
 from reflex.istate.manager.memory import StateManagerMemory
 from reflex.state import BaseState
 
 
+class _EventSocket(ABC):
+    """A client of the backend's event socket that queues what the server sends.
+
+    Attributes:
+        tokens: The client tokens that the server assigns.
+        sessions: The exchange credentials that the server sends.
+        updates: The state updates.
+    """
+
+    def __init__(self, namespace: str):
+        """Prepare the queues of one client.
+
+        Args:
+            namespace: The event namespace, which is also its path.
+        """
+        self.namespace = namespace
+        self.tokens: asyncio.Queue[str] = asyncio.Queue()
+        self.sessions: asyncio.Queue[str] = asyncio.Queue()
+        self.updates: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+
+    def _queue(self, name: str) -> asyncio.Queue | None:
+        """Get the queue that collects a server message.
+
+        Args:
+            name: The message name.
+
+        Returns:
+            The queue, or None for a message that the test does not watch.
+        """
+        return {
+            "new_token": self.tokens,
+            "session_token": self.sessions,
+            "event": self.updates,
+        }.get(name)
+
+    @abstractmethod
+    async def connect(
+        self, origin: str, token: str | None = None, cookie: str | None = None
+    ) -> None:
+        """Open the socket as a tab does.
+
+        Args:
+            origin: The backend origin, which the tab's page shares.
+            token: The client token to present, if any.
+            cookie: The session cookie to send, if any.
+        """
+
+    @abstractmethod
+    async def emit(self, name: str, data: Any) -> None:
+        """Send a message.
+
+        Args:
+            name: The message name.
+            data: Its payload.
+        """
+
+    @abstractmethod
+    async def disconnect(self) -> None:
+        """Close the socket."""
+
+
+class _SocketIOEventSocket(_EventSocket):
+    """The Socket.IO transport's client."""
+
+    def __init__(self, namespace: str):
+        """Register the queued messages with a Socket.IO client.
+
+        Args:
+            namespace: The event namespace, which is also its path.
+        """
+        super().__init__(namespace)
+        self._client = socketio.AsyncClient(reconnection=False)
+        for name in ("new_token", "session_token", "event"):
+            queue = self._queue(name)
+            assert queue is not None
+            self._client.on(name, queue.put_nowait, namespace=namespace)
+
+    async def connect(
+        self, origin: str, token: str | None = None, cookie: str | None = None
+    ) -> None:
+        """Connect the Socket.IO client and its namespace.
+
+        Args:
+            origin: The backend origin, which the tab's page shares.
+            token: The client token to present, if any.
+            cookie: The session cookie to send, if any.
+        """
+        headers = {"Origin": origin}
+        if cookie is not None:
+            headers["Cookie"] = cookie
+        await self._client.connect(
+            origin,
+            headers=headers,
+            auth={"token": token} if token else None,
+            namespaces=[self.namespace],
+            socketio_path=self.namespace,
+            transports=["websocket"],
+        )
+
+    async def emit(self, name: str, data: Any) -> None:
+        """Emit a Socket.IO event on the namespace.
+
+        Args:
+            name: The event name.
+            data: Its payload.
+        """
+        await self._client.emit(name, data, namespace=self.namespace)
+
+    async def disconnect(self) -> None:
+        """Disconnect the Socket.IO client."""
+        await self._client.disconnect()
+
+
+class _WebsocketEventSocket(_EventSocket):
+    """The plain WebSocket transport's client."""
+
+    def __init__(self, namespace: str):
+        """Prepare a client without a connection.
+
+        Args:
+            namespace: The event namespace, which is also its path.
+        """
+        super().__init__(namespace)
+        self._ws: ClientConnection | None = None
+        self._reader: asyncio.Task | None = None
+
+    async def connect(
+        self, origin: str, token: str | None = None, cookie: str | None = None
+    ) -> None:
+        """Dial the event websocket, send the connect frame and wait for the handshake.
+
+        Args:
+            origin: The backend origin, which the tab's page shares.
+            token: The client token to present, if any.
+            cookie: The session cookie to send, if any.
+        """
+        headers = {"Origin": origin}
+        if cookie is not None:
+            headers["Cookie"] = cookie
+        url = re.sub(r"^http", "ws", origin) + f"{self.namespace}/"
+        self._ws = await connect(url, additional_headers=headers, proxy=None)
+        auth = {"token": token} if token else {}
+        await self._ws.send(json.dumps([CONNECT_MESSAGE, auth]))
+        handshake = asyncio.get_running_loop().create_future()
+        self._reader = asyncio.create_task(self._read(self._ws, handshake))
+        await asyncio.wait_for(handshake, 5)
+
+    async def _read(self, ws: ClientConnection, handshake: asyncio.Future) -> None:
+        """Queue the server's messages and answer its pings until the socket closes.
+
+        Args:
+            ws: The connection.
+            handshake: Resolved once the server acknowledges the connect.
+        """
+        with contextlib.suppress(ConnectionClosed):
+            async for frame in ws:
+                name, *args = json.loads(frame)
+                if name == HANDSHAKE_MESSAGE:
+                    handshake.set_result(None)
+                elif name == PING_MESSAGE:
+                    await ws.send(json.dumps([PONG_MESSAGE]))
+                elif (queue := self._queue(name)) is not None:
+                    queue.put_nowait(args[0] if args else None)
+
+    async def emit(self, name: str, data: Any) -> None:
+        """Send a message frame.
+
+        Args:
+            name: The message name.
+            data: Its payload.
+        """
+        assert self._ws is not None
+        await self._ws.send(json.dumps([name, data]))
+
+    async def disconnect(self) -> None:
+        """Close the websocket and wait for the reader to finish."""
+        if self._ws is not None:
+            await self._ws.close()
+        if self._reader is not None:
+            await self._reader
+
+
+@pytest.mark.parametrize("transport", ["websocket", "socketio"])
 async def test_granian_session_roundtrip(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, unused_tcp_port: int
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    unused_tcp_port: int,
+    transport: Literal["websocket", "socketio"],
 ):
     """Socket state works before cookie exchange and survives a bound reconnect.
 
@@ -26,13 +224,15 @@ async def test_granian_session_roundtrip(
         monkeypatch: Environment and test-only compilation overrides.
         tmp_path: Isolated backend working directory.
         unused_tcp_port: Ephemeral port selected by pytest.
+        transport: The event transport under test.
     """
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "enforce")
     monkeypatch.setenv("REFLEX_SECRET_KEY", "s" * 32)
     origin = f"http://127.0.0.1:{unused_tcp_port}"
     (tmp_path / "rxconfig.py").write_text(
-        f"import reflex as rx\nconfig = rx.Config(app_name='granian_session', api_url={origin!r})\n",
+        "import reflex as rx\nconfig = rx.Config("
+        f"app_name='granian_session', api_url={origin!r}, transport={transport!r})\n",
         encoding="utf-8",
     )
     exchange_started, release_exchange = asyncio.Event(), asyncio.Event()
@@ -83,11 +283,11 @@ async def test_granian_session_roundtrip(
         )
         server_task = asyncio.create_task(server.serve())
         namespace = registry.config.get_event_namespace()
-        tokens, sessions, updates = asyncio.Queue(), asyncio.Queue(), asyncio.Queue()
-        client = socketio.AsyncClient(reconnection=False)
-        client.on("new_token", tokens.put_nowait, namespace=namespace)
-        client.on("session_token", sessions.put_nowait, namespace=namespace)
-        client.on("event", updates.put_nowait, namespace=namespace)
+        client = (
+            _SocketIOEventSocket(namespace)
+            if transport == "socketio"
+            else _WebsocketEventSocket(namespace)
+        )
         exchange_task = None
 
         async def increment(expected):
@@ -97,12 +297,10 @@ async def test_granian_session_roundtrip(
                 expected: The expected counter value.
             """
             await client.emit(
-                "event",
-                {"name": f"{CounterState.get_full_name()}.increment"},
-                namespace=namespace,
+                "event", {"name": f"{CounterState.get_full_name()}.increment"}
             )
             while True:
-                update = await asyncio.wait_for(updates.get(), 5)
+                update = await asyncio.wait_for(client.updates.get(), 5)
                 if (
                     update["delta"]
                     .get(CounterState.get_full_name(), {})
@@ -124,14 +322,9 @@ async def test_granian_session_roundtrip(
                     await asyncio.sleep(0.025)
                 else:
                     pytest.fail("Granian did not become ready")
-                await client.connect(
-                    origin,
-                    namespaces=[namespace],
-                    socketio_path=namespace,
-                    transports=["websocket"],
-                )
-                token = await asyncio.wait_for(tokens.get(), 5)
-                credential = await asyncio.wait_for(sessions.get(), 5)
+                await client.connect(origin)
+                token = await asyncio.wait_for(client.tokens.get(), 5)
+                credential = await asyncio.wait_for(client.sessions.get(), 5)
                 exchange_task = asyncio.create_task(
                     http.post(
                         "/_reflex/session",
@@ -170,17 +363,10 @@ async def test_granian_session_roundtrip(
                     await asyncio.sleep(0.025)
                 else:
                     pytest.fail("Disconnected socket retained its client token")
-                await client.connect(
-                    origin,
-                    headers={"Cookie": cookie},
-                    auth={"token": token},
-                    namespaces=[namespace],
-                    socketio_path=namespace,
-                    transports=["websocket"],
-                )
+                await client.connect(origin, token=token, cookie=cookie)
                 await increment(2)
-                assert tokens.empty()
-                assert sessions.empty()
+                assert client.tokens.empty()
+                assert client.sessions.empty()
         finally:
             release_exchange.set()
             if exchange_task is not None:

@@ -1,6 +1,7 @@
 """Test fixtures."""
 
 import collections
+import contextlib
 import dataclasses
 import enum
 import io
@@ -32,6 +33,7 @@ from reflex_base.event import Event, EventSpec
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor import BaseStateEventProcessor, EventProcessor
 from reflex_base.registry import RegistrationContext
+from reflex_base.session import SessionTokenManager
 from reflex_base.utils import log
 
 from reflex.app import App
@@ -216,6 +218,63 @@ def mock_app(app_module_mock: mock.Mock, app: App) -> App:
     """
     app_module_mock.app = app
     return app
+
+
+@pytest.fixture
+def namespace_app(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
+    """A mock app for an event namespace, with a local token manager.
+
+    Redis is disabled so token linking cannot leak into a shared Redis. Browser
+    sessions are off; a test of them sets the mode it covers.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+
+    Returns:
+        The mock app.
+    """
+    monkeypatch.setattr(prerequisites, "check_redis_used", lambda: False)
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "off")
+    app = mock.Mock()
+    app._state = None
+    app._channels = {}
+    app.set_contexts = contextlib.nullcontext
+    app.router = mock.Mock(return_value=None)
+    app._session_token_manager = SessionTokenManager("test", secrets=(b"s" * 32,))
+    # Like the EventFuture enqueue returns, which a dev namespace adds a done
+    # callback to.
+    app.event_processor.enqueue = mock.AsyncMock(return_value=mock.Mock())
+    return app
+
+
+@pytest.fixture
+def linked_state(namespace_app: mock.Mock) -> mock.Mock:
+    """The state a namespace app loads when a connect links its token.
+
+    Each load is recorded on ``namespace_app.state_manager.modify_state``.
+
+    Args:
+        namespace_app: The mock app.
+
+    Returns:
+        The state.
+    """
+    namespace_app._state = mock.Mock()
+    state = mock.Mock(router_data={})
+    namespace_app.state_manager.modify_state = mock.Mock(
+        return_value=mock.AsyncMock(__aenter__=mock.AsyncMock(return_value=state))
+    )
+    return state
+
+
+@pytest.fixture
+def boot_event() -> dict[str, Any]:
+    """The hydrate event a frontend sends with its connect.
+
+    Returns:
+        The event payload.
+    """
+    return {"name": "state.hydrate_and_load", "payload": {}, "router_data": {}}
 
 
 @pytest.fixture(scope="session")
@@ -781,6 +840,33 @@ def metric_points(
         for metric in sm.metrics
         if metric.name == name
         for point in metric.data.data_points
+    ]
+
+
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+def logged_records(
+    caplog: pytest.LogCaptureFixture, level: int
+) -> list[tuple[str, int, str, BaseException | None]]:
+    """List the captured records at or above a level, with each uuid as ``<sid>``.
+
+    Args:
+        caplog: The log capture fixture.
+        level: The lowest level to list.
+
+    Returns:
+        Each record's logger, level, message and attached exception.
+    """
+    return [
+        (
+            record.name,
+            record.levelno,
+            _UUID.sub("<sid>", record.getMessage()),
+            record.exc_info[1] if record.exc_info else None,
+        )
+        for record in caplog.records
+        if record.levelno >= level
     ]
 
 

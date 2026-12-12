@@ -87,13 +87,14 @@ REFLEX_API_URL=http://localhost:8000 reflex run --env prod --frontend-only --fro
 ```
 
 Alternatively, put a reverse proxy in front of both processes and route the
-backend routes (`/_event`, `/ping`, `/_upload`, `/_health`, and every path
-under `/_reflex/`) to the backend port, as the `Caddyfile`s in the container
-examples below do. Forward the whole `/_reflex/` prefix rather than
-`/_reflex/session` alone: reflex-enterprise already serves routes there, such
-as `/_reflex/cookies/sync`, `/_reflex/auth/token`, `/_reflex/mcp` and
-`/_reflex/event/...`, and a proxy that forwards the prefix needs no change for
-the backend routes that later releases add under it.
+backend routes (`/_event` and `/_event/*`, `/ping`, `/_upload`, `/_health`, and
+every path under `/_reflex/`) to the backend port, as the `Caddyfile`s in the
+container examples below do. The event websocket is dialed at `/_event/`; it
+must be proxied as a websocket upgrade. Forward the whole `/_reflex/` prefix
+rather than `/_reflex/session` alone: reflex-enterprise already serves routes
+there, such as `/_reflex/cookies/sync`, `/_reflex/auth/token`, `/_reflex/mcp`
+and `/_reflex/event/...`, and a proxy that forwards the prefix needs no change
+for the backend routes that later releases add under it.
 
 Instances of Reflex 0.9 and 0.10 cannot share a state store, whether Redis or
 the disk state manager's directory. A 0.10 instance loads state saved by 0.9,

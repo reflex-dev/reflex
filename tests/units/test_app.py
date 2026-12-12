@@ -20,16 +20,15 @@ import threading
 import traceback
 import unittest.mock
 import uuid
-from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine, Generator
+from collections.abc import AsyncGenerator, Coroutine, Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext as does_not_raise
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal
 from unittest.mock import AsyncMock, Mock
 
 import httpx2
 import pytest
-import pytest_asyncio
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -39,16 +38,14 @@ from reflex_base import constants as base_constants
 from reflex_base import otel
 from reflex_base.components.component import Component
 from reflex_base.config import get_config
-from reflex_base.constants import Templates
 from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.event import Event, EventSpec
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor import BaseStateEventProcessor, EventProcessor
-from reflex_base.event.processor.browser_calls import ClientToken, PageId, RequestId
 from reflex_base.event.processor.event_processor import QueueShutDown
 from reflex_base.plugins import CompileContext, CompilerHooks, PageContext, Plugin
 from reflex_base.registry import RegistrationContext
-from reflex_base.session import SHARED_TOKEN_PREFIX, SessionToken, SessionTokenManager
+from reflex_base.session import SessionToken, SessionTokenManager
 from reflex_base.state.token import BaseStateToken
 from reflex_base.style import Style
 from reflex_base.utils import exceptions, format, memo_paths
@@ -61,8 +58,6 @@ from reflex_components_core.core import _upload as upload_module
 from reflex_components_core.core.upload import selected_files
 from reflex_components_radix.themes.typography.text import Text
 from reflex_otel import ReflexInstrumentor
-from socketio import ASGIApp as EngineIOApp
-from socketio import AsyncServer
 from starlette.applications import Starlette
 from starlette.datastructures import FormData, Headers, UploadFile
 from starlette.exceptions import HTTPException
@@ -80,15 +75,9 @@ from reflex.app import (
     _DEFERRED_FULL_COLLECTION_THRESHOLD,
     App,
     ComponentCallable,
-    EventNamespace,
     _cors_allowed_origins,
-    _decode_asgi_headers,
     _defer_full_collections,
-    _DrainOversizedBodyMiddleware,
     _RootMiddleware,
-    _sio_dumps,
-    _sio_loads,
-    _SocketSession,
     default_overlay_component,
 )
 from reflex.compiler.compiler import (
@@ -99,7 +88,8 @@ from reflex.compiler.compiler import (
 )
 from reflex.compiler.plugins import default_page_plugins
 from reflex.environment import environment
-from reflex.istate.data import HeaderData, RouterData, URLData
+from reflex.event_namespace import WebsocketEventNamespace
+from reflex.istate.data import RouterData, URLData
 from reflex.istate.manager.disk import StateManagerDisk
 from reflex.istate.manager.memory import StateManagerMemory
 from reflex.istate.manager.redis import StateManagerRedis
@@ -123,9 +113,8 @@ from reflex.utils.token_manager import (
 )
 from tests.units.exception_handler_helpers import logged
 from tests.units.field_errors import backend_var_error
-from tests.units.reflex_base.event.processor.test_browser_calls import PAGE_REPLACED
 
-from .conftest import active_tracer, chdir, metric_points
+from .conftest import chdir
 from .mock_redis import mock_redis
 from .states import GenState
 from .states.upload import (
@@ -5283,7 +5272,7 @@ async def test_modify_state_emits_only_to_connected_tokens(
     Args:
         monkeypatch: Restore root metadata changed by defining a shared state.
         clean_registration_context: Isolate the temporary shared state class.
-        caplog: Capture the warnings of the app.
+        caplog: Capture the warnings of the event namespace.
     """
     links = State.get_fields()["_reflex_internal_links"]
     monkeypatch.setattr(links, "default", links.default)
@@ -5302,7 +5291,7 @@ async def test_modify_state_emits_only_to_connected_tokens(
             token="", state_manager=state_manager, enqueue_impl=AsyncMock()
         )
     )
-    event_namespace = app._event_namespace = EventNamespace("/event", app)
+    event_namespace = app._event_namespace = WebsocketEventNamespace("/event", app)
     event_namespace._token_manager = LocalTokenManager()
     emit = event_namespace.emit = AsyncMock()
     with app.set_contexts():
@@ -5337,19 +5326,20 @@ async def test_modify_state_emits_only_to_connected_tokens(
         await asyncio.gather(*UPDATE_OTHER_CLIENT_TASKS)
         return [call.kwargs["to"] for call in emit.await_args_list]
 
-    def app_warnings() -> list[str]:
-        """Get the warnings logged by the app.
+    def namespace_warnings() -> list[str]:
+        """Get the warnings logged by the event namespace.
 
         Returns:
-            The messages of the reflex.app warning records.
+            The messages of the reflex.event_namespace warning records.
         """
         return [
             record.getMessage()
             for record in caplog.records
-            if record.name == "reflex.app" and record.levelno == logging.WARNING
+            if record.name == "reflex.event_namespace"
+            and record.levelno == logging.WARNING
         ]
 
-    with caplog.at_level(logging.WARNING, logger="reflex.app"):
+    with caplog.at_level(logging.WARNING, logger="reflex.event_namespace"):
         assert await modify("client", link="shared") == ["client-sid"]
         assert await modify("client", count=1) == ["client-sid"]
         # The shared token gets no emit; its linked client gets the fan-out.
@@ -5363,11 +5353,13 @@ async def test_modify_state_emits_only_to_connected_tokens(
         assert await modify("expired", count=6) == ["expired-sid"]
 
         assert await modify("gone", count=7) == []
-        assert app_warnings() == []
+        assert namespace_warnings() == []
 
         await event_namespace.emit_update(StateUpdate(), token="gone")
     assert emit.await_count == 0
-    assert app_warnings() == ["Attempting to send delta to disconnected client 'gone'"]
+    assert namespace_warnings() == [
+        "Attempting to send delta to disconnected client 'gone'"
+    ]
 
 
 def test_set_contexts_no_event_processor(isolated_context: contextvars.Context):
@@ -5754,138 +5746,6 @@ def test_call_marks_later_dev_backend_worker_as_hot_reload(
     assert compile_mock.call_args.kwargs["trigger"] == "hot_reload"
 
 
-def test_decode_asgi_headers():
-    """_decode_asgi_headers decodes raw ASGI header pairs into a str dict."""
-    assert _decode_asgi_headers([]) == {}
-    assert _decode_asgi_headers([
-        (b"host", b"example.com"),
-        (b"x-forwarded-for", b"10.0.0.1, 10.0.0.2"),
-    ]) == {
-        "host": "example.com",
-        "x-forwarded-for": "10.0.0.1, 10.0.0.2",
-    }
-    # Repeated cookie fields are joined with "; " (RFC 9113 section 8.2.3).
-    assert _decode_asgi_headers([
-        (b"cookie", b"a=1"),
-        (b"cookie", b"b=2"),
-    ]) == {"cookie": "a=1; b=2"}
-    # Any other repeated field is joined in order with ", " (RFC 9110 section 5.3).
-    assert _decode_asgi_headers([
-        (b"x-forwarded-for", b"10.0.0.1"),
-        (b"accept", b"text/html"),
-        (b"x-forwarded-for", b"10.0.0.2, 10.0.0.3"),
-    ]) == {
-        "x-forwarded-for": "10.0.0.1, 10.0.0.2, 10.0.0.3",
-        "accept": "text/html",
-    }
-    # Names and values are decoded as UTF-8.
-    assert _decode_asgi_headers([(b"x-name", "café".encode())]) == {"x-name": "café"}
-    # Invalid UTF-8 values fall back to Latin-1 instead of aborting the connect.
-    assert _decode_asgi_headers([(b"x-name", b"\xe9")]) == {"x-name": "\u00e9"}
-
-
-def test_static_router_data_keeps_every_repeated_header_field(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """Repeated cookie and x-forwarded-for fields all reach the router data."""
-    monkeypatch.setattr("reflex.app.get_config", lambda: Mock(trusted_proxy_hops=2))
-    router_data = EventNamespace("/event", Mock())._build_static_router_data(
-        "sid1",
-        {
-            "asgi.scope": {
-                "headers": [
-                    (b"cookie", b"sid=1"),
-                    (b"x-forwarded-for", b"203.0.113.7"),
-                    (b"cookie", b"other=2"),
-                    (b"x-forwarded-for", b"10.0.0.2"),
-                ],
-                "client": ("127.0.0.1", 1234),
-            }
-        },
-    )
-
-    headers = router_data[constants.RouteVar.HEADERS]
-    assert headers["cookie"] == "sid=1; other=2"
-    assert headers["x-forwarded-for"] == "203.0.113.7, 10.0.0.2"
-    # The original client hop comes first, not the proxy that added the second field.
-    assert router_data[constants.RouteVar.CLIENT_IP] == "203.0.113.7"
-    assert HeaderData.from_router_data(router_data).cookie == "sid=1; other=2"
-
-
-@pytest.mark.parametrize(
-    ("trusted_proxy_hops", "forwarded_for", "peer_ip", "expected_ip"),
-    [
-        (0, "6.6.6.6, 203.0.113.7", "10.0.0.2", "10.0.0.2"),
-        (1, "203.0.113.7", "10.0.0.2", "203.0.113.7"),
-        (2, "6.6.6.6, 203.0.113.7, 10.0.0.2", "127.0.0.1", "203.0.113.7"),
-        (2, "203.0.113.7", "10.0.0.2", "10.0.0.2"),
-        (1, "203.0.113.7:51234", "10.0.0.2", "203.0.113.7"),
-        (1, "[2001:db8::1]:443", "10.0.0.2", "2001:db8::1"),
-        (1, "[2001:db8::1]", "10.0.0.2", "2001:db8::1"),
-        (1, "2001:db8:0:0:0:0:0:1", "10.0.0.2", "2001:db8::1"),
-        (1, "6.6.6.6, not an ip <script>", "10.0.0.2", "10.0.0.2"),
-        (1, "[2001:db8::1", "10.0.0.2", "10.0.0.2"),
-        (1, "[2001:db8::1]junk", "10.0.0.2", "10.0.0.2"),
-        (1, "[2001:db8::1]:", "10.0.0.2", "10.0.0.2"),
-        (1, "203.0.113.7:garbage", "10.0.0.2", "10.0.0.2"),
-        (1, "203.0.113.7:", "10.0.0.2", "10.0.0.2"),
-        (1, "203.0.113.7:65536", "10.0.0.2", "10.0.0.2"),
-        (1, "[2001:db8::1]:100000", "10.0.0.2", "10.0.0.2"),
-        (1, "::ffff:203.0.113.7", "10.0.0.2", "203.0.113.7"),
-        (1, "[::ffff:203.0.113.7]:443", "10.0.0.2", "203.0.113.7"),
-        (1, "fe80::1%not an ip <script>", "10.0.0.2", "10.0.0.2"),
-        (1, "[fe80::1%eth0]:443", "10.0.0.2", "10.0.0.2"),
-    ],
-)
-def test_static_router_data_resolves_client_ip_from_trusted_proxy_hops(
-    monkeypatch: pytest.MonkeyPatch,
-    trusted_proxy_hops: int,
-    forwarded_for: str,
-    peer_ip: str,
-    expected_ip: str,
-):
-    """Only configured rightmost forwarded hops determine the client IP."""
-    monkeypatch.setattr(
-        "reflex.app.get_config",
-        lambda: Mock(trusted_proxy_hops=trusted_proxy_hops),
-    )
-    router_data = EventNamespace("/event", Mock())._build_static_router_data(
-        "sid1",
-        {
-            "asgi.scope": {
-                "headers": [(b"x-forwarded-for", forwarded_for.encode())],
-                "client": (peer_ip, 1234),
-            }
-        },
-    )
-
-    assert router_data[constants.RouteVar.CLIENT_IP] == expected_ip
-
-
-def test_static_router_data_logs_ignored_forwarded_client_ip(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-):
-    """A forwarded entry that is not an IP address is logged and ignored."""
-    monkeypatch.setattr("reflex.app.get_config", lambda: Mock(trusted_proxy_hops=1))
-    with caplog.at_level(logging.DEBUG, logger="reflex.app"):
-        router_data = EventNamespace("/event", Mock())._build_static_router_data(
-            "sid1",
-            {
-                "asgi.scope": {
-                    "headers": [(b"x-forwarded-for", b"not an ip <script>")],
-                    "client": ("10.0.0.2", 1234),
-                }
-            },
-        )
-
-    assert router_data[constants.RouteVar.CLIENT_IP] == "10.0.0.2"
-    assert [
-        record.getMessage()
-        for record in caplog.records
-        if record.name == "reflex.app" and record.levelno == logging.DEBUG
-    ] == ["Ignoring X-Forwarded-For entry 'not an ip <script>': not an IP address."]
-
-
 def test_call_ignores_stale_marker_without_dev_backend_reload(
     compilable_app: tuple[App, Path],
     mocker: MockerFixture,
@@ -5953,1198 +5813,6 @@ def test_compile_registers_plugin_routes(
     assert "from-plugin" in app._unevaluated_pages
     assert "from-plugin" in app._pages
     assert app._plugin_routes_registered
-
-
-@pytest.fixture
-def event_namespace() -> EventNamespace:
-    """An EventNamespace with a mock app and one linked client session.
-
-    Returns:
-        The event namespace.
-    """
-    namespace = EventNamespace(namespace="/_event", app=Mock())
-    namespace.sid_to_token["known_sid"] = "some_token"
-    return namespace
-
-
-@pytest.fixture
-def frontend_errors(event_namespace: EventNamespace) -> list[str]:
-    """Capture exceptions routed to the app's frontend exception handler.
-
-    Args:
-        event_namespace: The event namespace.
-
-    Returns:
-        The captured exception messages.
-    """
-    errors: list[str] = []
-    event_namespace.app.frontend_exception_handler = lambda exc: errors.append(str(exc))
-    return errors
-
-
-@pytest.fixture
-def client_error_console() -> Generator[dict[str, list[str]], None, None]:
-    """Capture messages logged through the app's logger, keyed by level.
-
-    Yields:
-        Captured messages keyed by log level.
-    """
-    captured: dict[str, list[str]] = {"error": [], "warn": [], "debug": []}
-    level_keys = {
-        logging.ERROR: "error",
-        logging.WARNING: "warn",
-        logging.DEBUG: "debug",
-    }
-
-    class _CaptureHandler(logging.Handler):
-        def emit(self, record: logging.LogRecord):
-            key = level_keys.get(record.levelno)
-            if key is not None:
-                captured[key].append(record.getMessage())
-
-    app_logger = logging.getLogger("reflex.app")
-    handler = _CaptureHandler(level=logging.DEBUG)
-    previous_level = app_logger.level
-    app_logger.addHandler(handler)
-    app_logger.setLevel(logging.DEBUG)
-    yield captured
-    app_logger.removeHandler(handler)
-    app_logger.setLevel(previous_level)
-
-
-@pytest.mark.asyncio
-async def test_client_error_dispatch_missing_reports_actionable_error(
-    event_namespace: EventNamespace, frontend_errors: list[str]
-):
-    """A dispatch_function_missing error reports the substate and remediation steps.
-
-    Args:
-        event_namespace: The event namespace.
-        frontend_errors: Captured frontend exception handler messages.
-    """
-    await event_namespace.on_client_error(
-        "known_sid",
-        {
-            "error_type": constants.ClientErrorType.DISPATCH_MISSING,
-            "message": "Cannot process state update",
-            "substate": "reflex___state____state.my___state____my_state",
-        },
-    )
-    assert len(frontend_errors) == 1
-    message = frontend_errors[0]
-    assert "reflex___state____state.my___state____my_state" in message
-    assert "skipped" in message.lower()
-    assert "rebuild" in message.lower()
-
-
-@pytest.mark.asyncio
-async def test_client_error_generic_reports_type_and_message(
-    event_namespace: EventNamespace, frontend_errors: list[str]
-):
-    """A generic client error reports the error type and message.
-
-    Args:
-        event_namespace: The event namespace.
-        frontend_errors: Captured frontend exception handler messages.
-    """
-    await event_namespace.on_client_error(
-        "known_sid",
-        {
-            "error_type": constants.ClientErrorType.STATE_UPDATE,
-            "message": "boom",
-        },
-    )
-    assert len(frontend_errors) == 1
-    message = frontend_errors[0]
-    assert constants.ClientErrorType.STATE_UPDATE in message
-    assert "boom" in message
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("payload", ["not a dict", None, ["list"], 42])
-async def test_client_error_malformed_payload_is_ignored(
-    event_namespace: EventNamespace,
-    frontend_errors: list[str],
-    payload: Any,
-):
-    """Non-dict payloads are dropped without raising or reporting errors.
-
-    Args:
-        event_namespace: The event namespace.
-        frontend_errors: Captured frontend exception handler messages.
-        payload: The malformed payload to send.
-    """
-    await event_namespace.on_client_error("known_sid", payload)
-    assert not frontend_errors
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("sid", ["known_sid", "unknown_sid"])
-async def test_client_error_no_argument_emit_is_ignored(
-    event_namespace: EventNamespace,
-    frontend_errors: list[str],
-    client_error_console: dict[str, list[str]],
-    sid: str,
-):
-    """A payload-less client_error emit is dropped like any malformed payload.
-
-    python-socketio dispatches ``emit("client_error")`` without a payload as
-    ``on_client_error(sid)``, so a missing ``data`` argument must not raise a
-    TypeError before the anti-abuse guards run.
-
-    Args:
-        event_namespace: The event namespace.
-        frontend_errors: Captured frontend exception handler messages.
-        client_error_console: Captured console messages.
-        sid: The Socket.IO session id to report from.
-    """
-    await event_namespace.on_client_error(sid)
-    assert not frontend_errors
-    assert not client_error_console["error"]
-    assert not client_error_console["warn"]
-
-
-@pytest.mark.asyncio
-async def test_client_error_unknown_sid_does_not_report_error(
-    event_namespace: EventNamespace,
-    frontend_errors: list[str],
-    client_error_console: dict[str, list[str]],
-):
-    """Errors from sockets without a linked token are not reported.
-
-    Args:
-        event_namespace: The event namespace.
-        frontend_errors: Captured frontend exception handler messages.
-        client_error_console: Captured console messages.
-    """
-    await event_namespace.on_client_error(
-        "unknown_sid",
-        {
-            "error_type": constants.ClientErrorType.STATE_UPDATE,
-            "message": "spam from unauthenticated socket",
-        },
-    )
-    assert not frontend_errors
-    assert not client_error_console["error"]
-
-
-@pytest.mark.asyncio
-async def test_client_error_values_are_sanitized_and_truncated(
-    event_namespace: EventNamespace, frontend_errors: list[str]
-):
-    """Control characters are stripped and long messages truncated before reporting.
-
-    Args:
-        event_namespace: The event namespace.
-        frontend_errors: Captured frontend exception handler messages.
-    """
-    evil = "\x1b[31mINJECT\x1b[0m\nFAKE LOG LINE\t" + "A" * 5000
-    await event_namespace.on_client_error(
-        "known_sid",
-        {"error_type": "custom_type", "message": evil},
-    )
-    assert len(frontend_errors) == 1
-    message = frontend_errors[0]
-    assert "\x1b" not in message
-    assert "\n" not in message
-    assert "\t" not in message
-    assert len(message) < 700
-
-
-@pytest.mark.asyncio
-async def test_client_error_reporting_is_rate_limited_per_sid(
-    event_namespace: EventNamespace, frontend_errors: list[str]
-):
-    """A single session cannot flood the backend logs with error reports.
-
-    Args:
-        event_namespace: The event namespace.
-        frontend_errors: Captured frontend exception handler messages.
-    """
-    for _ in range(20):
-        await event_namespace.on_client_error(
-            "known_sid",
-            {"error_type": "custom_type", "message": "spam"},
-        )
-    assert len(frontend_errors) == EventNamespace._MAX_CLIENT_ERRORS_PER_SID
-    # Disconnecting removes the counter so the mapping cannot grow unboundedly.
-    task = event_namespace.on_disconnect("known_sid")
-    if task is not None:
-        await task
-    assert "known_sid" not in event_namespace._client_error_counts
-
-
-@pytest.mark.asyncio
-async def test_client_error_reporting_bounded_across_reconnects(
-    event_namespace: EventNamespace,
-    frontend_errors: list[str],
-    client_error_console: dict[str, list[str]],
-):
-    """Reconnecting with fresh SIDs does not grant an unlimited report budget.
-
-    Args:
-        event_namespace: The event namespace.
-        frontend_errors: Captured frontend exception handler messages.
-        client_error_console: Captured console messages.
-    """
-    for reconnect in range(50):
-        sid = f"sid_{reconnect}"
-        event_namespace.sid_to_token[sid] = f"token_{reconnect}"
-        for _ in range(5):
-            await event_namespace.on_client_error(
-                sid, {"error_type": "custom_type", "message": "spam"}
-            )
-    assert len(frontend_errors) == EventNamespace._MAX_CLIENT_ERRORS_PER_WINDOW
-    # Suppression is not silent: one warning is logged when the cap trips, so
-    # a flooding client cannot invisibly starve reports from other sessions.
-    assert (
-        len([
-            msg for msg in client_error_console["warn"] if "suppressing" in msg.lower()
-        ])
-        == 1
-    )
-    # Once the window elapses, errors are reported again (not silenced forever).
-    event_namespace._client_error_window_start -= (
-        EventNamespace._CLIENT_ERROR_WINDOW_SECONDS + 1
-    )
-    event_namespace.sid_to_token["sid_fresh"] = "token_fresh"
-    await event_namespace.on_client_error(
-        "sid_fresh", {"error_type": "custom_type", "message": "after window"}
-    )
-    assert len(frontend_errors) == EventNamespace._MAX_CLIENT_ERRORS_PER_WINDOW + 1
-
-
-def test_client_error_event_name_matches_handler():
-    """python-socketio dispatches events to on_<event> methods by naming
-    convention; this pins the handler to SocketEvent.CLIENT_ERROR.
-    """
-    assert (
-        f"on_{constants.SocketEvent.CLIENT_ERROR}"
-        == EventNamespace.on_client_error.__name__
-    )
-
-
-def test_client_error_constants_match_frontend():
-    """The socket event and error types are duplicated as literals in state.js.
-
-    Nothing at runtime keeps the two definitions in sync, so pin them here.
-    """
-    state_js = (Templates.Dirs.WEB_TEMPLATE / "utils/state.js").read_text()
-    assert (
-        f'const CLIENT_ERROR_EVENT = "{constants.SocketEvent.CLIENT_ERROR}"' in state_js
-    )
-    assert (
-        f'const ERROR_TYPE_DISPATCH_MISSING = "{constants.ClientErrorType.DISPATCH_MISSING}"'
-        in state_js
-    )
-    assert (
-        f'const ERROR_TYPE_STATE_UPDATE = "{constants.ClientErrorType.STATE_UPDATE}"'
-        in state_js
-    )
-
-
-@pytest_asyncio.fixture
-async def event_namespace_with_processor_mock(
-    attached_mock_event_context: EventContext,
-) -> AsyncGenerator[EventNamespace, None]:
-    """An EventNamespace whose app has a mocked event processor.
-
-    Args:
-        attached_mock_event_context: The active event context.
-
-    Yields:
-        The EventNamespace instance.
-    """
-    app = App()
-    # State locks are taken through the event context, so the app shares its
-    # state manager, as it does when the event processor creates the context.
-    app._state_manager = attached_mock_event_context.state_manager
-    app._event_processor = Mock(
-        enqueue=AsyncMock(),
-        _root_context=EventContext(
-            token="", state_manager=app.state_manager, enqueue_impl=AsyncMock()
-        ),
-    )
-    app._session_token_manager = SessionTokenManager("test", secrets=(b"s" * 32,))
-    event_namespace = EventNamespace("/event", app)
-    event_namespace.emit = AsyncMock()
-    token_manager = event_namespace._token_manager
-    yield event_namespace
-    # The token manager is backed by redis when one is configured; drop the
-    # tokens these tests link so they do not show up in another test's
-    # enumeration of the shared instance. Awaited rather than run in a fresh
-    # loop via asyncio.run: the redis client is bound to the test's loop.
-    await token_manager.disconnect_all()
-
-
-@pytest.mark.parametrize("owner", ["current", "replacement", "remote", "missing"])
-async def test_disconnect_only_cancels_current_local_socket(
-    event_namespace_with_processor_mock: EventNamespace,
-    owner: str,
-):
-    """A stale disconnect must not cancel a replacement connection's page load.
-
-    Args:
-        event_namespace_with_processor_mock: Namespace with a mocked processor.
-        owner: The socket currently owning the client token.
-    """
-    namespace = event_namespace_with_processor_mock
-    manager = namespace._token_manager
-    manager.sid_to_token["old-sid"] = "token"
-    if owner != "missing":
-        manager.token_to_socket["token"] = SocketRecord(
-            instance_id="remote" if owner == "remote" else manager.instance_id,
-            sid="new-sid" if owner == "replacement" else "old-sid",
-        )
-    manager.disconnect_token = AsyncMock()
-    cleanup = namespace.on_disconnect("old-sid")
-    assert cleanup is not None
-    await cleanup
-    cancel = cast(Mock, namespace.app.event_processor._on_disconnect)
-    if owner == "current":
-        cancel.assert_called_once_with("token")
-    else:
-        cancel.assert_not_called()
-    assert namespace.on_disconnect("unknown-sid") is None
-
-
-def _connect_environ() -> dict[str, Any]:
-    return {
-        "asgi.scope": {
-            "headers": [
-                (b"origin", b"http://localhost:3000"),
-                (b"user-agent", b"test-agent"),
-            ],
-            "client": ("127.0.0.1", 1234),
-        },
-    }
-
-
-def _client_event_payload() -> dict[str, Any]:
-    return {
-        "name": "state.hydrate",
-        "router_data": {"pathname": "/", "query": {}, "asPath": "/"},
-        "payload": {},
-    }
-
-
-@pytest.mark.asyncio
-async def test_on_event_uses_connect_time_router_data(
-    token: str,
-    event_namespace_with_processor_mock: EventNamespace,
-):
-    """on_event merges the connection-scoped router_data gathered at connect.
-
-    Headers, client IP, and session id are computed once in on_connect; the
-    per-event path must not re-read the connection environ at all.
-
-    Args:
-        token: A token.
-        event_namespace_with_processor_mock: The event namespace fixture.
-    """
-    event_namespace = event_namespace_with_processor_mock
-    await event_namespace.on_connect("sid1", _connect_environ(), {"token": token})
-    assert "sid1" in event_namespace._static_router_data
-
-    # The per-event path must not re-read the connection environ.
-    event_namespace.app.sio = Mock(
-        get_environ=Mock(side_effect=AssertionError("environ must not be consulted"))
-    )
-    await event_namespace.on_event("sid1", _client_event_payload())
-
-    enqueue_mock = cast(AsyncMock, event_namespace.app.event_processor.enqueue)
-    enqueue_mock.assert_called_once()
-    assert (
-        enqueue_mock.call_args.kwargs["session_token"]
-        is event_namespace._sessions["sid1"].session
-    )
-    enqueued_token, event = enqueue_mock.call_args[0]
-    assert enqueued_token == token
-    assert event.router_data[constants.RouteVar.CLIENT_TOKEN] == token
-    assert event.router_data[constants.RouteVar.SESSION_ID] == "sid1"
-    assert event.router_data[constants.RouteVar.CLIENT_IP] == "127.0.0.1"
-    assert event.router_data[constants.RouteVar.HEADERS] == {
-        "origin": "http://localhost:3000",
-        "user-agent": "test-agent",
-        "asgi-scope-client": "127.0.0.1",
-    }
-    assert event.router_data[constants.RouteVar.PATH] == "/404"
-    assert event.router_data[constants.RouteVar.QUERY] == {}
-
-    # Disconnect drops the cached connection data.
-    event_namespace.on_disconnect("sid1")
-    assert "sid1" not in event_namespace._static_router_data
-
-
-def test_result_event_matches_handler_and_frontend():
-    """The result socket event reaches on_result, under the name state.js emits."""
-    assert f"on_{constants.SocketEvent.RESULT}" == EventNamespace.on_result.__name__
-    state_js = (Templates.Dirs.WEB_TEMPLATE / "utils/state.js").read_text()
-    (frontend_name,) = re.findall(
-        r'^const RESULT_EVENT = "(.*)";$', state_js, re.MULTILINE
-    )
-    assert frontend_name == constants.SocketEvent.RESULT
-
-
-def test_connect_page_key_matches_frontend():
-    """The page id rides in the CONNECT auth packet under the key on_connect reads."""
-    state_js = (Templates.Dirs.WEB_TEMPLATE / "utils/state.js").read_text()
-    assert re.findall(r"^ {6}(\w+): PAGE_ID,$", state_js, re.MULTILINE) == [
-        constants.CompileVars.CONNECT_AUTH_PAGE
-    ]
-
-
-@pytest.mark.asyncio
-async def test_on_result_settles_a_call_by_its_request_id(
-    event_namespace_with_processor_mock: EventNamespace,
-):
-    """A result goes to the call with its rid from any socket; a malformed one is dropped.
-
-    Args:
-        event_namespace_with_processor_mock: Namespace with a mocked processor.
-    """
-    namespace = event_namespace_with_processor_mock
-    resolve = cast(Mock, namespace.app.event_processor._browser_calls.resolve)
-    outcome = {"rid": "r1", "json": "1"}
-    # The tab may have been given a new token since, so the sid is not consulted.
-    await namespace.on_result("unknown-sid", outcome)
-    resolve.assert_called_once_with("r1", outcome)
-
-    resolve.reset_mock()
-    await namespace.on_result("sid1")
-    await namespace.on_result("sid1", ["r1"])
-    await namespace.on_result("sid1", {"rid": 1, "json": "1"})
-    resolve.assert_not_called()
-
-
-def test_page_of_only_for_a_live_socket_on_this_instance(
-    event_namespace_with_processor_mock: EventNamespace,
-):
-    """Browser calls go only to a tab whose socket is live on this instance.
-
-    Args:
-        event_namespace_with_processor_mock: Namespace with a mocked processor.
-    """
-    namespace = event_namespace_with_processor_mock
-    manager = namespace._token_manager
-    manager.token_to_socket["local"] = SocketRecord(
-        instance_id=manager.instance_id, sid="sid1"
-    )
-    manager.token_to_socket["remote"] = SocketRecord(instance_id="other", sid="sid2")
-    namespace._sid_pages["sid1"] = PageId("p1")
-    tokens = [ClientToken(token) for token in ("local", "remote", "missing")]
-    assert [namespace._page_of(token) for token in tokens] == ["p1", None, None]
-    # A socket that disconnected has no page, before its token is unlinked.
-    namespace.on_disconnect("sid1")
-    assert namespace._page_of(tokens[0]) is None
-
-
-async def _start_browser_call(
-    namespace: EventNamespace, processor: EventProcessor
-) -> tuple[asyncio.Task[Any], RequestId]:
-    """Start an awaited browser call to token ``tok`` and wait for its event to reach the socket.
-
-    Args:
-        namespace: The namespace the event is emitted on.
-        processor: The event processor that makes the call.
-
-    Returns:
-        The task awaiting the call, and its request id.
-    """
-    sent = asyncio.Event()
-    emit = cast(AsyncMock, namespace.emit)
-    emit.reset_mock(side_effect=True)
-    emit.side_effect = lambda *_args, **_kwargs: sent.set()
-    assert processor._root_context is not None
-    call_frontend = processor._root_context.call_frontend_impl
-    assert call_frontend is not None
-    task = asyncio.create_task(
-        call_frontend(ClientToken("tok"), Event(name="_call_script", payload={}), None)
-    )
-    await sent.wait()
-    (update,) = [call.args[1] for call in emit.await_args_list]
-    return task, update.events[0].payload["rid"]
-
-
-def _namespace_with_browser_calls() -> tuple[EventNamespace, EventProcessor]:
-    """Make an event namespace whose app awaits browser calls with a real event processor.
-
-    Returns:
-        The namespace, with a recording emit, and the processor.
-    """
-    app = App()
-    namespace = EventNamespace("/event", app)
-    namespace._token_manager = LocalTokenManager()
-    namespace.emit = AsyncMock()
-    processor = app._event_processor = EventProcessor(browser_call_grace_period=5)
-    processor.configure(event_namespace=namespace)
-    return namespace, processor
-
-
-async def _disconnect(namespace: EventNamespace, sid: str) -> None:
-    """Disconnect a socket and wait for its token to be unlinked.
-
-    Args:
-        namespace: The event namespace.
-        sid: The Socket.IO session id.
-    """
-    cleanup = namespace.on_disconnect(sid)
-    assert cleanup is not None
-    await cleanup
-
-
-async def _refused_connect(
-    namespace: EventNamespace,
-    sid: str,
-    page: str,
-    during_boot: Callable[[], Awaitable[Any]] | None = None,
-) -> None:
-    """Connect token ``tok`` from a page with a boot event that fails, refusing the connect.
-
-    Args:
-        namespace: The event namespace.
-        sid: The Socket.IO session id.
-        page: The page load the socket connects from.
-        during_boot: Run while the boot event is processed, before it fails.
-    """
-
-    async def refuse(sid: str, data: Any) -> None:
-        if during_boot is not None:
-            await during_boot()
-        msg = "bad boot event"
-        raise ValueError(msg)
-
-    namespace.on_event = AsyncMock(side_effect=refuse)
-    boot = {"name": "state.hydrate_and_load", "payload": {}, "router_data": {}}
-    with pytest.raises(ValueError, match=r"^bad boot event$"):
-        await namespace.on_connect(
-            sid, {}, {"token": "tok", "page": page, "event": boot}
-        )
-
-
-@pytest.mark.asyncio
-async def test_browser_calls_follow_their_page_across_socket_connects():
-    """An awaited call survives its page reconnecting, and fails at once when the page is gone.
-
-    The socket's connect and disconnect handlers tell the event processor
-    which page load each token's socket belongs to.
-    """
-    namespace, processor = _namespace_with_browser_calls()
-
-    async with processor:
-        await namespace.on_connect("sid1", {}, {"token": "tok", "page": "p1"})
-        reconnected, rid = await _start_browser_call(namespace, processor)
-        # Another tab connecting with the token while its socket is live is a
-        # duplicate, given a new token: it does not fail the first tab's call.
-        await namespace.on_connect("dup", {}, {"token": "tok", "page": "p9"})
-        assert namespace.sid_to_token["dup"] != "tok"
-        await _disconnect(namespace, "sid1")
-        await namespace.on_connect("sid2", {}, {"token": "tok", "page": "p1"})
-        await namespace.on_result("sid2", {"rid": rid, "json": "1"})
-        assert await reconnected == 1
-
-        reloaded, _ = await _start_browser_call(namespace, processor)
-        await _disconnect(namespace, "sid2")
-        await namespace.on_connect("sid3", {}, {"token": "tok", "page": "p2"})
-        with pytest.raises(exceptions.BrowserDisconnectedError) as exc_info:
-            await reloaded
-        assert str(exc_info.value) == PAGE_REPLACED
-
-        # A reload connecting before its dropped socket is unlinked from the
-        # token is given a new token, but its page is gone all the same.
-        reloaded_early, _ = await _start_browser_call(namespace, processor)
-        cleanup = namespace.on_disconnect("sid3")
-        await namespace.on_connect("sid4", {}, {"token": "tok", "page": "p3"})
-        assert namespace.sid_to_token["sid4"] != "tok"
-        assert await _disconnected(reloaded_early) == (
-            exceptions.BrowserDisconnectedError,
-            PAGE_REPLACED,
-        )
-        assert cleanup is not None
-        await cleanup
-    assert processor._browser_calls._tabs == {}
-
-
-async def _disconnected(task: asyncio.Task[Any]) -> tuple[type[BaseException], str]:
-    """Wait for a browser call to fail, without hanging on one that never does.
-
-    Args:
-        task: The task awaiting the call.
-
-    Returns:
-        The type and message of the exception the call raised.
-    """
-    done, _ = await asyncio.wait([task], timeout=1)
-    assert done == {task}
-    exc = task.exception()
-    assert exc is not None
-    return type(exc), str(exc)
-
-
-@pytest.mark.asyncio
-async def test_a_frontend_without_a_page_id_fails_browser_calls_at_once():
-    """A tab whose frontend predates awaited calls sends no page id, and a call to it fails at once.
-
-    That frontend runs the script but never sends its result back, so the call
-    would otherwise wait out its whole timeout.
-    """
-    namespace, processor = _namespace_with_browser_calls()
-    assert processor._root_context is not None
-    call_frontend = processor._root_context.call_frontend_impl
-    assert call_frontend is not None
-    async with processor:
-        await namespace.on_connect("sid1", {}, {"token": "tok"})
-        emit = cast(AsyncMock, namespace.emit)
-        emit.reset_mock()
-        call = call_frontend(
-            ClientToken("tok"), Event(name="_call_script", payload={}), None
-        )
-        with pytest.raises(exceptions.BrowserDisconnectedError) as exc_info:
-            await asyncio.wait_for(call, 1)
-    assert str(exc_info.value) == (
-        "`_call_script` cannot run in the browser tab: the page runs a frontend "
-        "built by an older version of Reflex, which cannot return a result. "
-        "Rebuild the frontend (restart `reflex run`, or export the app again) "
-        "and reload the page."
-    )
-    emit.assert_not_awaited()
-    assert processor._browser_calls._futures == {}
-
-
-@pytest.mark.asyncio
-async def test_a_refused_reconnect_keeps_browser_calls_waiting_for_their_page():
-    """A connect whose boot event fails counts as a disconnect for the tab's calls.
-
-    A call can start while the boot event runs, but a refused connect never
-    reaches on_disconnect: the calls must still fail once another page
-    connects with the token.
-    """
-    namespace, processor = _namespace_with_browser_calls()
-    during_boot: list[asyncio.Task[Any]] = []
-
-    async def start_call() -> None:
-        during_boot.append((await _start_browser_call(namespace, processor))[0])
-
-    replaced = (exceptions.BrowserDisconnectedError, PAGE_REPLACED)
-    async with processor:
-        await namespace.on_connect("sid1", {}, {"token": "tok", "page": "p1"})
-        before_drop, _ = await _start_browser_call(namespace, processor)
-        await _disconnect(namespace, "sid1")
-        await _refused_connect(namespace, "sid2", "p1")
-        await namespace.on_connect("sid3", {}, {"token": "tok", "page": "p2"})
-        assert await _disconnected(before_drop) == replaced
-
-        await _disconnect(namespace, "sid3")
-        await _refused_connect(namespace, "sid4", "p2", during_boot=start_call)
-        await namespace.on_connect("sid5", {}, {"token": "tok", "page": "p3"})
-        assert await _disconnected(during_boot[0]) == replaced
-    assert processor._browser_calls._tabs == {}
-
-
-@pytest.mark.asyncio
-async def test_refused_reconnects_do_not_extend_the_grace_period():
-    """The grace period runs from the disconnect until a connect is accepted.
-
-    A tab whose connects keep being refused retries faster than the grace
-    period: restarting it on each would keep its calls waiting forever.
-    """
-    namespace, processor = _namespace_with_browser_calls()
-    tabs = processor._browser_calls._tabs
-    async with processor:
-        await namespace.on_connect("sid1", {}, {"token": "tok", "page": "p1"})
-        call, rid = await _start_browser_call(namespace, processor)
-        await _disconnect(namespace, "sid1")
-        timer = tabs[ClientToken("tok")].grace_timer
-        assert timer is not None
-        for sid in ("sid2", "sid3"):
-            await _refused_connect(namespace, sid, "p1")
-            assert tabs[ClientToken("tok")].grace_timer is timer
-            assert not timer.cancelled()
-        # A socket without a token is no tab coming back.
-        await namespace.on_connect("no-token", {}, {"page": "p1"})
-        assert not timer.cancelled()
-        await namespace.on_connect("sid4", {}, {"token": "tok", "page": "p1"})
-        assert timer.cancelled()
-        assert tabs[ClientToken("tok")].grace_timer is None
-        await namespace.on_result("sid4", {"rid": rid, "json": "1"})
-        assert await call == 1
-    assert tabs == {}
-
-
-@pytest.mark.asyncio
-async def test_a_tab_reconnecting_under_a_new_token_keeps_its_browser_calls():
-    """A tab whose old socket lingers half-open reconnects under a new token; reaping the old socket does not fail its calls.
-
-    The server still links the token to the old socket, so the reconnect of
-    the same page load is given a new token, and the old socket disconnects
-    only when its pings time out.
-    """
-    namespace, processor = _namespace_with_browser_calls()
-    processor.browser_call_grace_period = 0
-    async with processor:
-        await namespace.on_connect("sid1", {}, {"token": "tok", "page": "p1"})
-        call, rid = await _start_browser_call(namespace, processor)
-        await namespace.on_connect("sid2", {}, {"token": "tok", "page": "p1"})
-        assert namespace.sid_to_token["sid2"] != "tok"
-        await _disconnect(namespace, "sid1")
-        await asyncio.sleep(0)
-        assert not call.done()
-        await namespace.on_result("sid2", {"rid": rid, "json": b"1"})
-        assert await call == 1
-    assert processor._browser_calls._tabs == {}
-
-
-@pytest.mark.asyncio
-async def test_link_token_to_sid_records_the_connecting_identity(
-    token: str,
-    event_namespace_with_processor_mock: EventNamespace,
-    mocker: MockerFixture,
-):
-    """The session var carries the token the state was loaded under.
-
-    Duplicate-token handling hands back a fresh token, and the state is loaded
-    under it. Leaving `rx_router_session.client_token` empty until the first event
-    would let anything reading it in between -- a background task, a
-    shared-state link -- address the wrong state tree.
-
-    Args:
-        token: A token.
-        event_namespace_with_processor_mock: The event namespace fixture.
-        mocker: pytest-mock fixture.
-    """
-    event_namespace = event_namespace_with_processor_mock
-    state = Mock()
-    state.router_data = {}
-    mocker.patch.object(
-        event_namespace.app.state_manager,
-        "modify_state",
-        Mock(return_value=AsyncMock(__aenter__=AsyncMock(return_value=state))),
-    )
-
-    # No duplicate: the connecting token is recorded.
-    await event_namespace.link_token_to_sid("sid1", token)
-    assert state.router_data[constants.RouteVar.CLIENT_TOKEN] == token
-    assert state.rx_router_session.client_token == token
-    assert state.rx_router_session.session_id == "sid1"
-
-    # Duplicate: the *new* token is recorded, not the one the client sent.
-    # The duplicate branch emits the replacement token to the client, which
-    # needs a server the bare namespace does not have.
-    event_namespace.emit = AsyncMock()  # pyright: ignore[reportAttributeAccessIssue]
-    new_token = "a-fresh-token"
-    mocker.patch.object(
-        event_namespace._token_manager,
-        "link_token_to_sid",
-        AsyncMock(return_value=new_token),
-    )
-    await event_namespace.link_token_to_sid("sid2", token)
-    assert state.router_data[constants.RouteVar.CLIENT_TOKEN] == new_token
-    assert state.rx_router_session.client_token == new_token
-    assert state.rx_router_session.session_id == "sid2"
-
-
-@pytest.mark.asyncio
-async def test_link_token_to_sid_updates_a_state_an_earlier_event_held(
-    token: str,
-    event_namespace_with_processor_mock: EventNamespace,
-):
-    """Reconnecting updates the session of a state an earlier event had locked.
-
-    The in-memory state manager hands back the same instance, still bound to
-    the event context that last held its lock.
-
-    Args:
-        token: A token.
-        event_namespace_with_processor_mock: The event namespace fixture.
-    """
-    event_namespace = event_namespace_with_processor_mock
-    app = event_namespace.app
-    assert app._state is not None
-    state_token = BaseStateToken(ident=token, cls=app._state)
-    async with app._event_processor._root_context.fork(token=token).modify_state(  # pyright: ignore[reportOptionalMemberAccess]
-        state_token
-    ):
-        pass
-
-    await event_namespace.link_token_to_sid("sid1", token)
-
-    # Read as the next event does: with oplock, a lease holder writes back
-    # lazily, so `get_state` could still read the stored copy.
-    async with app.state_manager.modify_state(state_token) as state:
-        assert state.rx_router_session.session_id == "sid1"
-        assert state.rx_router_session.client_token == token
-
-
-@pytest.mark.asyncio
-async def test_on_event_does_not_share_the_cached_headers(
-    token: str,
-    event_namespace_with_processor_mock: EventNamespace,
-):
-    """Each event gets its own headers mapping, not the cached one.
-
-    The headers reach `state.router_data`, a plain mutable dict, so sharing
-    the cached mapping would let a handler mutating it corrupt the connection
-    cache for every later event on the socket.
-
-    Args:
-        token: A token.
-        event_namespace_with_processor_mock: The event namespace fixture.
-    """
-    event_namespace = event_namespace_with_processor_mock
-    await event_namespace.on_connect("sid1", _connect_environ(), {"token": token})
-    cached_headers = event_namespace._static_router_data["sid1"][
-        constants.RouteVar.HEADERS
-    ]
-
-    await event_namespace.on_event("sid1", _client_event_payload())
-    enqueue_mock = cast(AsyncMock, event_namespace.app.event_processor.enqueue)
-    _, event = enqueue_mock.call_args[0]
-    event_headers = event.router_data[constants.RouteVar.HEADERS]
-
-    assert event_headers == cached_headers
-    assert event_headers is not cached_headers
-    # Mutating what the handler sees must not reach the connection cache.
-    event_headers["user-agent"] = "mutated"
-    assert cached_headers["user-agent"] == "test-agent"
-
-    enqueue_mock.reset_mock()
-    await event_namespace.on_event("sid1", _client_event_payload())
-    _, next_event = enqueue_mock.call_args[0]
-    assert (
-        next_event.router_data[constants.RouteVar.HEADERS]["user-agent"] == "test-agent"
-    )
-
-
-@pytest.mark.asyncio
-async def test_on_event_falls_back_to_environ_without_connect(
-    token: str,
-    event_namespace_with_processor_mock: EventNamespace,
-):
-    """on_event computes and caches the static router_data if connect was missed.
-
-    Args:
-        token: A token.
-        event_namespace_with_processor_mock: The event namespace fixture.
-    """
-    event_namespace = event_namespace_with_processor_mock
-    await event_namespace._token_manager.link_token_to_sid(token, "sid1")
-    event_namespace.app.sio = Mock(get_environ=Mock(return_value=_connect_environ()))
-
-    await event_namespace.on_event("sid1", _client_event_payload())
-    await event_namespace.on_event("sid1", _client_event_payload())
-
-    # The environ is only consulted once; the result is cached for the sid.
-    event_namespace.app.sio.get_environ.assert_called_once()
-    enqueue_mock = cast(AsyncMock, event_namespace.app.event_processor.enqueue)
-    assert enqueue_mock.call_count == 2
-    for call in enqueue_mock.call_args_list:
-        assert call.kwargs["session_token"] is None
-        _, event = call[0]
-        assert event.router_data[constants.RouteVar.SESSION_ID] == "sid1"
-        assert (
-            event.router_data[constants.RouteVar.HEADERS]["user-agent"] == "test-agent"
-        )
-
-
-@pytest.mark.parametrize("mode", ["off", "warn", "enforce"])
-@pytest.mark.parametrize("cookie", ["missing", "invalid", "valid"])
-@pytest.mark.parametrize("client", ["missing", "bound", "foreign", "shared"])
-async def test_connect_session_authorization(
-    event_namespace_with_processor_mock: EventNamespace,
-    monkeypatch: pytest.MonkeyPatch,
-    mocker: MockerFixture,
-    mode: str,
-    cookie: str,
-    client: str,
-):
-    """Connection tokens are replaced before state access when enforcement requires it.
-
-    A token in the namespace of shared states is replaced in every mode, so a
-    client never connects to the state of a shared token.
-
-    Args:
-        event_namespace_with_processor_mock: The connected namespace fixture.
-        monkeypatch: Environment fixture.
-        mocker: Mock fixture.
-        mode: The authorization policy.
-        cookie: The cookie validity.
-        client: The incoming client token's binding.
-    """
-    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", mode)
-    namespace = event_namespace_with_processor_mock
-    manager = namespace.app._session_token_manager
-    browser_session = manager.create()
-    if client == "missing":
-        incoming = ""
-    elif client == "shared":
-        incoming = f"{SHARED_TOKEN_PREFIX}lobby"
-    else:
-        incoming = manager.create_client_token(
-            browser_session if client == "bound" else manager.create()
-        )
-    state = Mock(router_data={})
-    accesses = []
-
-    @contextlib.asynccontextmanager
-    async def modify_state(token):
-        """Check authorization at the first state access.
-
-        Args:
-            token: The requested state token.
-
-        Yields:
-            A minimal mutable state.
-        """
-        context = EventContext.get()
-        assert context.token == token.ident
-        socket_session = namespace._sessions.get("sid")
-        assert context.session_token is (
-            socket_session.session if socket_session is not None else None
-        )
-        if mode == "enforce":
-            assert context.session_token is not None
-            assert context.session_token.authorizes(token.ident)
-        accesses.append(token.ident)
-        yield state
-
-    mocker.patch.object(namespace.app.state_manager, "modify_state", modify_state)
-    scope = _connect_environ()["asgi.scope"]
-    scope["type"] = "websocket"
-    if cookie != "missing":
-        credential = manager.encode(browser_session) if cookie == "valid" else "invalid"
-        scope["headers"].append((
-            b"cookie",
-            f"__Host-{manager.cookie_name}={credential}".encode(),
-        ))
-
-    async def connect(scope, receive, send):
-        """Pass the validated handshake into Socket.IO."""
-        await namespace.on_connect("sid", {"asgi.scope": scope}, {"token": incoming})
-
-    await SessionMiddleware(connect, manager)(scope, AsyncMock(), AsyncMock())
-    emitted = {
-        call.args[0]: call.args[1]
-        for call in cast(AsyncMock, namespace.emit).call_args_list
-    }
-    replacement_expected = client in ("missing", "shared") or (
-        mode == "enforce" and (cookie != "valid" or client != "bound")
-    )
-    assert ("new_token" in emitted) is replacement_expected
-    assert ("session_token" in emitted) is (mode != "off" and cookie != "valid")
-    if mode != "off":
-        session = namespace._sessions["sid"].session
-        if cookie == "valid":
-            assert session.id == browser_session.id
-        if "session_token" in emitted:
-            issued = manager.decode(emitted["session_token"], exchange=True)
-            assert issued is not None
-            assert issued.id == session.id
-    else:
-        assert not namespace._sessions
-    token = emitted.get("new_token", incoming)
-    assert accesses == ([token] if token else [])
-    if token:
-        assert namespace.sid_to_token["sid"] == token
-
-
-async def test_link_rejects_foreign_client_before_state_access(
-    event_namespace_with_processor_mock: EventNamespace,
-    monkeypatch: pytest.MonkeyPatch,
-    mocker: MockerFixture,
-):
-    """Direct token linking must not load or register an unauthorized client.
-
-    Args:
-        event_namespace_with_processor_mock: The namespace fixture.
-        monkeypatch: Environment fixture.
-        mocker: Mock fixture.
-    """
-    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "enforce")
-    namespace = event_namespace_with_processor_mock
-    manager = namespace.app._session_token_manager
-    namespace._sessions["sid"] = _SocketSession(manager.create(), 0, False)
-    foreign_token = manager.create_client_token(manager.create())
-    link = mocker.patch.object(
-        namespace._token_manager, "link_token_to_sid", new_callable=AsyncMock
-    )
-    modify = mocker.patch.object(namespace.app.state_manager, "modify_state")
-    with pytest.raises(exceptions.SessionAuthorizationError):
-        await namespace.link_token_to_sid("sid", foreign_token)
-    link.assert_not_called()
-    modify.assert_not_called()
-
-
-async def test_duplicate_client_stays_bound_to_session(
-    event_namespace_with_processor_mock: EventNamespace,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """Duplicate-tab replacement tokens retain the requesting session's binding.
-
-    Args:
-        event_namespace_with_processor_mock: The namespace fixture.
-        monkeypatch: Environment fixture.
-    """
-    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "enforce")
-    namespace = event_namespace_with_processor_mock
-    manager = namespace.app._session_token_manager
-    session = manager.create()
-    token = manager.create_client_token(session)
-    environ = _connect_environ()
-    environ["asgi.scope"]["reflex.session"] = session
-    await namespace.on_connect("sid1", environ, {"token": token})
-    await namespace.on_connect("sid2", environ, {"token": token})
-    replacement = namespace.sid_to_token["sid2"]
-    assert replacement != token
-    assert session.authorizes(replacement)
-    assert namespace.sid_to_token["sid1"] == token
-    cast(AsyncMock, namespace.emit).assert_awaited_once_with(
-        "new_token", replacement, to="sid2"
-    )
-
-
-async def test_session_refresh_notice_is_throttled(
-    event_namespace_with_processor_mock: EventNamespace,
-    mocker: MockerFixture,
-):
-    """A connection requests cookie refresh at the interval, preserving event context.
-
-    Args:
-        event_namespace_with_processor_mock: The namespace fixture.
-        mocker: Mock fixture.
-    """
-    namespace = event_namespace_with_processor_mock
-    manager = namespace.app._session_token_manager
-    session = manager.create()
-    token = manager.create_client_token(session)
-    environ = _connect_environ()
-    environ["asgi.scope"]["reflex.session"] = session
-    await namespace.on_connect("sid", environ, {"token": token})
-    now = mocker.patch(
-        "reflex.app.time.time",
-        return_value=session.issued_at + manager.refresh_interval - 1,
-    )
-    await namespace.on_event("sid", _client_event_payload())
-    cast(AsyncMock, namespace.emit).assert_not_called()
-    now.return_value += 2
-    await namespace.on_event("sid", _client_event_payload())
-    await namespace.on_event("sid", _client_event_payload())
-    cast(AsyncMock, namespace.emit).assert_awaited_once_with(
-        "session_refresh", to="sid"
-    )
-    enqueue = cast(AsyncMock, namespace.app.event_processor.enqueue)
-    assert all(
-        call.kwargs["session_token"] is session for call in enqueue.call_args_list
-    )
-    task = namespace.on_disconnect("sid")
-    if task is not None:
-        await task
-    assert "sid" not in namespace._sessions
-
-
-async def test_socket_without_cookie_renews_its_session_in_band(
-    event_namespace_with_processor_mock,
-    mocker,
-):
-    """A socket that connected without a cookie renews through an exchange credential."""
-    namespace = event_namespace_with_processor_mock
-    manager = namespace.app._session_token_manager
-    # A cookie lifetime below the maximum session age leaves room to renew.
-    mocker.patch.object(manager, "ttl", 100)
-    await namespace.on_connect("sid", _connect_environ())
-    session = namespace._sessions["sid"].session
-    token = namespace.sid_to_token["sid"]
-    emitted = cast(AsyncMock, namespace.emit)
-    mocker.patch("reflex_base.session.time.time", return_value=session.expires_at + 1)
-    assert manager.decode(manager.encode(session)) is None
-    await namespace.on_session_refresh("sid")
-    credential = emitted.call_args.args[1]
-    # The socket credential is for one exchange and is not valid as a cookie.
-    assert manager.decode(credential) is None
-    renewed = manager.decode(credential, exchange=True)
-    assert renewed is not None
-    assert renewed.id == session.id
-    assert renewed.authorizes(token)
-    # The stored session has the full lifetime; the credential has one minute.
-    stored = namespace._sessions["sid"].session
-    assert stored.id == renewed.id
-    assert stored.expires_at > renewed.expires_at
-    emitted.reset_mock()
-    task = namespace.on_disconnect("sid")
-    if task is not None:
-        await task
-    await namespace.on_session_refresh("sid")
-    emitted.assert_not_called()
-
-
-async def test_socket_with_cookie_never_gets_a_credential(
-    event_namespace_with_processor_mock,
-    mocker,
-):
-    """A socket that connected with a cookie renews over HTTP, also after expiry.
-
-    The backend keeps the session as it was at connect and cannot see later
-    renewals of the cookie. The session endpoint can: it renews a valid cookie
-    and issues a new session for an expired one.
-    """
-    namespace = event_namespace_with_processor_mock
-    manager = namespace.app._session_token_manager
-    mocker.patch.object(manager, "ttl", 100)
-    session = manager.create()
-    environ = _connect_environ()
-    environ["asgi.scope"]["reflex.session"] = session
-    await namespace.on_connect(
-        "sid", environ, {"token": manager.create_client_token(session)}
-    )
-    emitted = cast(AsyncMock, namespace.emit)
-    emitted.reset_mock()
-    mocker.patch("reflex.app.time.time", return_value=session.expires_at + 1)
-
-    await namespace.on_session_refresh("sid")
-
-    emitted.assert_awaited_once_with("session_token", None, to="sid")
-    assert namespace._sessions["sid"].session is session
-
-
-@pytest.mark.parametrize("cookie", [True, False])
-async def test_session_refresh_sends_credential_only_without_a_valid_cookie(
-    event_namespace_with_processor_mock: EventNamespace,
-    cookie: bool,
-):
-    """A socket that connected with a valid cookie renews it over HTTP.
-
-    The browser holds that credential in an HttpOnly cookie, so the socket does
-    not send it to page scripts. A socket that connected without a cookie gets
-    the credential in-band, because the browser has no other copy.
-
-    Args:
-        event_namespace_with_processor_mock: The namespace fixture.
-        cookie: Whether the socket connected with a valid session cookie.
-    """
-    namespace = event_namespace_with_processor_mock
-    manager = namespace.app._session_token_manager
-    environ = _connect_environ()
-    session = manager.create() if cookie else None
-    environ["asgi.scope"]["reflex.session"] = session
-    await namespace.on_connect("sid", environ)
-    emitted = cast(AsyncMock, namespace.emit)
-    emitted.reset_mock()
-
-    await namespace.on_session_refresh("sid")
-
-    emitted.assert_awaited_once()
-    event, credential = emitted.call_args.args
-    assert event == "session_token"
-    if cookie:
-        assert credential is None
-        assert namespace._sessions["sid"].session is session
-    else:
-        renewed = manager.decode(credential, exchange=True)
-        assert renewed is not None
-        assert renewed.id == namespace._sessions["sid"].session.id
-    task = namespace.on_disconnect("sid")
-    if task is not None:
-        await task
-    assert "sid" not in namespace._sessions
 
 
 @pytest.mark.parametrize("mode", ["off", "warn", "enforce"])
@@ -7231,55 +5899,6 @@ async def test_shared_state_link_never_reaches_client_state(
     await asyncio.gather(*UPDATE_OTHER_CLIENT_TASKS)
 
 
-async def test_socket_sends_a_session_past_its_maximum_age_to_the_endpoint(
-    event_namespace_with_processor_mock: EventNamespace,
-    mocker: MockerFixture,
-):
-    """A socket whose session reached the maximum age renews at the session endpoint.
-
-    Args:
-        event_namespace_with_processor_mock: The namespace fixture.
-        mocker: Mock fixture.
-    """
-    namespace = event_namespace_with_processor_mock
-    manager = namespace.app._session_token_manager
-    await namespace.on_connect("sid", _connect_environ())
-    session = namespace._sessions["sid"].session
-    emitted = cast(AsyncMock, namespace.emit)
-    emitted.reset_mock()
-    mocker.patch(
-        "reflex.app.time.time", return_value=session.created_at + manager.max_age
-    )
-
-    await namespace.on_session_refresh("sid")
-
-    # The session endpoint issues the new session; the socket sends no credential.
-    emitted.assert_awaited_once_with("session_token", None, to="sid")
-    assert namespace._sessions["sid"].session is session
-
-
-async def test_failed_token_link_leaves_no_socket_session(
-    event_namespace_with_processor_mock: EventNamespace,
-    mocker: MockerFixture,
-):
-    """A connect that fails while linking its token keeps no session record.
-
-    A refused connect never reaches on_disconnect, so nothing else removes it.
-
-    Args:
-        event_namespace_with_processor_mock: The namespace fixture.
-        mocker: Mock fixture.
-    """
-    namespace = event_namespace_with_processor_mock
-    mocker.patch.object(
-        namespace, "link_token_to_sid", side_effect=RuntimeError("link failed")
-    )
-    with pytest.raises(RuntimeError) as error:
-        await namespace.on_connect("sid", _connect_environ())
-    assert str(error.value) == "link failed"
-    assert namespace._sessions == {}
-
-
 def test_session_manager_uses_the_configured_lifetimes(
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -7300,176 +5919,6 @@ def test_session_manager_uses_the_configured_lifetimes(
     app._add_default_endpoints()
     manager = app._session_token_manager
     assert (manager.ttl, manager.refresh_interval, manager.max_age) == (100, 25, 300)
-
-
-@pytest.mark.parametrize("mode", ["off", "warn", "enforce"])
-async def test_connect_needs_no_event_context(
-    monkeypatch: pytest.MonkeyPatch, mode: str
-):
-    """A socket connects when no event context is set.
-
-    A harness that drives the namespace directly, such as the benchmarks, has
-    no request scope.
-
-    Args:
-        monkeypatch: Environment fixture.
-        mode: The session token mode.
-    """
-    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", mode)
-    app = App(_state=State)
-    app._state_manager = StateManagerMemory()
-    app._session_token_manager = SessionTokenManager("connect", secrets=(b"s" * 32,))
-    namespace = EventNamespace("/event", app)
-    namespace._token_manager = LocalTokenManager()
-    namespace.emit = AsyncMock()
-
-    await namespace.on_connect("sid", _connect_environ())
-
-    token = namespace.sid_to_token["sid"]
-    assert namespace.token_to_sid == {token: "sid"}
-    assert ("sid" in namespace._sessions) is (mode != "off")
-
-
-def _dropped_result_warning(label: str) -> str:
-    """The full warning for a frontend event whose return value is dropped.
-
-    Args:
-        label: How the warning names the handler.
-
-    Returns:
-        The expected warning message.
-    """
-    return (
-        f"Event handler {label} returned a value, but it was triggered from the "
-        "frontend, so the value is dropped: only backend code that awaits the "
-        "handler receives its return value. Return None or events to chain from "
-        "a handler used as an event trigger."
-    )
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("outcome", "warns"),
-    [
-        (42, True),
-        ({"rows": []}, True),
-        (None, False),
-        ([], False),
-        ("raise", False),
-        ("cancel", False),
-    ],
-)
-async def test_on_event_warns_once_in_dev_when_a_frontend_result_is_dropped(
-    token: str,
-    clean_registration_context: RegistrationContext,
-    event_namespace_with_processor_mock: EventNamespace,
-    mocker: MockerFixture,
-    outcome: Any,
-    warns: bool,
-):
-    """A value returned by a handler the frontend triggered warns, once per handler.
-
-    Only backend code awaiting a handler receives its return value. ``[]`` is
-    how a handler said "no events" before return values were results, so it
-    does not warn.
-
-    Args:
-        token: A token.
-        clean_registration_context: Keeps the test's state out of the shared
-            registration context; the app below is created inside it.
-        event_namespace_with_processor_mock: The event namespace fixture.
-        mocker: pytest-mock fixture.
-        outcome: What the event's future resolves to, or how it ends.
-        warns: Whether the dropped value is warned about.
-    """
-
-    class DroppedResultState(rx.State):
-        @rx.event
-        def handler(self):
-            pass
-
-    event_namespace = event_namespace_with_processor_mock
-    assert event_namespace.app._registration_context is clean_registration_context
-    await event_namespace._token_manager.link_token_to_sid(token, "sid1")
-    event_namespace.app.sio = Mock(get_environ=Mock(return_value=_connect_environ()))
-    warn = mocker.patch("reflex.app.logger.warning")
-    loop = asyncio.get_running_loop()
-    futures = [loop.create_future(), loop.create_future()]
-    enqueue_mock = cast(AsyncMock, event_namespace.app.event_processor.enqueue)
-    enqueue_mock.side_effect = futures
-    payload = {
-        **_client_event_payload(),
-        "name": format.format_event_handler(
-            DroppedResultState.event_handlers["handler"]
-        ),
-    }
-    for future in futures:
-        await event_namespace.on_event("sid1", payload)
-        if outcome == "raise":
-            future.set_exception(ValueError("handler failed"))
-        elif outcome == "cancel":
-            future.cancel()
-        else:
-            future.set_result(outcome)
-    await asyncio.sleep(0)
-
-    if not warns:
-        warn.assert_not_called()
-        return
-    warn.assert_called_once_with(
-        _dropped_result_warning(
-            "test_on_event_warns_once_in_dev_when_a_frontend_result_is_dropped"
-            ".<locals>.DroppedResultState.handler"
-        )
-    )
-
-
-@pytest.mark.asyncio
-async def test_on_event_does_not_watch_frontend_results_in_prod(
-    token: str,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """In prod, a frontend event's future gets no callback: the check is dev only.
-
-    Args:
-        token: A token.
-        monkeypatch: pytest monkeypatch fixture.
-    """
-    monkeypatch.setenv("REFLEX_ENV_MODE", constants.Env.PROD.value)
-    app = App()
-    future = Mock()
-    app._event_processor = Mock(enqueue=AsyncMock(return_value=future))
-    event_namespace = EventNamespace("/event", app)
-    try:
-        await event_namespace._token_manager.link_token_to_sid(token, "sid1")
-        event_namespace.app.sio = Mock(
-            get_environ=Mock(return_value=_connect_environ())
-        )
-        await event_namespace.on_event("sid1", _client_event_payload())
-    finally:
-        await event_namespace._token_manager.disconnect_all()
-    cast(AsyncMock, app.event_processor.enqueue).assert_awaited_once()
-    future.add_done_callback.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_dropped_result_warning_names_an_unregistered_event(  # noqa: RUF029
-    event_namespace_with_processor_mock: EventNamespace,
-    mocker: MockerFixture,
-):
-    """An event missing from the app's registry is named by its event name.
-
-    Args:
-        event_namespace_with_processor_mock: The event namespace fixture.
-        mocker: pytest-mock fixture.
-    """
-    warn = mocker.patch("reflex.app.logger.warning")
-    future = asyncio.get_running_loop().create_future()
-    future.set_result(42)
-    event_namespace_with_processor_mock._warn_dropped_result(
-        "unregistered_state.handler", future
-    )
-    warn.assert_called_once_with(_dropped_result_warning("unregistered_state.handler"))
 
 
 @pytest.mark.parametrize("compile_raises", [False, True])
@@ -7507,314 +5956,6 @@ def test_compile_releases_memo_naming_caches(
     assert not _hash_str_encodings
 
 
-@pytest.mark.asyncio
-async def test_on_connect_processes_boot_event_from_auth(
-    event_namespace_with_processor_mock: EventNamespace,
-):
-    """The hydrate event carried in the socket.io CONNECT packet is processed on connect.
-
-    As the connection's first event it records the new sid and token on the
-    state, so the connect does not load and save the state tree for that
-    first; a connect without a boot event still does.
-
-    Args:
-        event_namespace_with_processor_mock: The event namespace with session support.
-    """
-    event_namespace = event_namespace_with_processor_mock
-    event_namespace._token_manager = Mock()
-    event_namespace._token_manager.link_token_to_sid = AsyncMock(return_value=None)
-    event_namespace.on_event = AsyncMock()
-    state = Mock(router_data={})
-    modify_state = event_namespace.app.state_manager.modify_state = Mock(
-        return_value=AsyncMock(__aenter__=AsyncMock(return_value=state))
-    )
-    boot_event = {"name": "state.hydrate_and_load", "payload": {}, "router_data": {}}
-
-    await event_namespace.on_connect(
-        "new_sid", {}, {"event": boot_event, "token": "abc"}
-    )
-    event_namespace._token_manager.link_token_to_sid.assert_awaited_once_with(
-        "abc", "new_sid", token_factory=unittest.mock.ANY
-    )
-    event_namespace.on_event.assert_awaited_once_with("new_sid", boot_event)
-    modify_state.assert_not_called()
-
-    # Without a boot event nothing is processed, and the connect records the
-    # new sid and token on the state itself.
-    event_namespace.on_event.reset_mock()
-    await event_namespace.on_connect("new_sid", {}, {"token": "abc"})
-    await event_namespace.on_connect("new_sid", {}, {"event": None, "token": "abc"})
-    event_namespace.on_event.assert_not_awaited()
-    assert modify_state.call_count == 2
-    assert state.router_data[constants.RouteVar.SESSION_ID] == "new_sid"
-    assert state.router_data[constants.RouteVar.CLIENT_TOKEN] == "abc"
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("environ", "auth", "kept"),
-    [
-        # The frontend sends the token in the CONNECT auth payload.
-        ({}, {"token": "abc"}, True),
-        # A URL token next to it is ignored.
-        ({"QUERY_STRING": "token=url"}, {"token": "abc"}, True),
-        # A token only in the URL is not read: the client gets a new one.
-        ({"QUERY_STRING": "EIO=4&token=abc"}, None, False),
-        ({"QUERY_STRING": "token=abc"}, {"event": None}, False),
-        # A client-supplied token that is not a string is not used.
-        ({}, {"token": 123}, False),
-    ],
-)
-async def test_on_connect_reads_token_from_auth_payload(
-    event_namespace_with_processor_mock: EventNamespace,
-    monkeypatch: pytest.MonkeyPatch,
-    environ: dict[str, str],
-    auth: dict[str, Any] | None,
-    kept: bool,
-):
-    """The client token comes from the CONNECT auth payload, never the socket URL.
-
-    Warn mode keeps any presented token, so a replaced token means none was read.
-
-    Args:
-        event_namespace_with_processor_mock: The event namespace with session support.
-        monkeypatch: The pytest monkeypatch fixture.
-        environ: The handshake request information.
-        auth: The CONNECT auth payload.
-        kept: Whether the connect keeps the token "abc" instead of issuing one.
-    """
-    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "warn")
-    event_namespace = event_namespace_with_processor_mock
-    event_namespace._token_manager = Mock()
-    event_namespace._token_manager.link_token_to_sid = AsyncMock(return_value=None)
-    event_namespace.app.state_manager.modify_state = Mock(
-        return_value=AsyncMock(__aenter__=AsyncMock(return_value=Mock(router_data={})))
-    )
-
-    await event_namespace.on_connect("new_sid", environ, auth)
-
-    emitted = cast(AsyncMock, event_namespace.emit).await_args_list
-    issued = [call.args[1] for call in emitted if call.args[0] == "new_token"]
-    assert [call.args[0] for call in emitted] == (
-        ["session_token"] if kept else ["new_token", "session_token"]
-    )
-    event_namespace._token_manager.link_token_to_sid.assert_awaited_once_with(
-        "abc" if kept else issued[0], "new_sid", token_factory=unittest.mock.ANY
-    )
-
-
-@pytest.mark.asyncio
-async def test_on_connect_accepts_non_utf8_header_value(
-    event_namespace: EventNamespace, monkeypatch: pytest.MonkeyPatch
-):
-    """A non-UTF-8 request header value does not abort websocket connect.
-
-    Args:
-        event_namespace: The event namespace.
-        monkeypatch: Pytest monkeypatch fixture.
-    """
-    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "off")
-    event_namespace._token_manager = Mock()
-    event_namespace._token_manager.link_token_to_sid = AsyncMock(return_value=None)
-    event_namespace.on_event = AsyncMock()
-
-    await event_namespace.on_connect(
-        "new_sid",
-        {"asgi.scope": {"headers": [(b"x-name", b"\xe9")]}},
-        {"event": {"name": "state.hydrate_and_load", "payload": {}}, "token": "abc"},
-    )
-
-    assert (
-        event_namespace._static_router_data["new_sid"][constants.RouteVar.HEADERS][
-            "x-name"
-        ]
-        == "é"
-    )
-
-
-def _schema_checking_namespace(
-    event_namespace: EventNamespace, backend_schema: str
-) -> tuple[AsyncMock, AsyncMock]:
-    """Prepare an event namespace for on_connect with a known backend schema.
-
-    Args:
-        event_namespace: The event namespace.
-        backend_schema: The frontend schema hash the backend's state tree has.
-
-    Returns:
-        The mocks installed as the namespace's ``on_event`` and ``emit``.
-    """
-    event_namespace._token_manager = Mock()
-    event_namespace._token_manager.link_token_to_sid = AsyncMock(return_value=None)
-    on_event = event_namespace.on_event = AsyncMock()
-    emit = event_namespace.emit = AsyncMock()
-    cast(Any, event_namespace.app)._state = Mock(
-        _to_frontend_schema=Mock(return_value=backend_schema)
-    )
-    return on_event, emit
-
-
-@pytest.mark.asyncio
-async def test_on_connect_reports_state_schema_mismatch(
-    event_namespace: EventNamespace,
-    caplog: pytest.LogCaptureFixture,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """A frontend compiled for another state tree is told once, and still hydrates.
-
-    Args:
-        event_namespace: The event namespace.
-        caplog: pytest fixture capturing backend log records.
-        monkeypatch: Environment fixture.
-    """
-    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "off")
-    on_event, emit = _schema_checking_namespace(event_namespace, "backend-schema")
-    boot_event = {"name": "state.hydrate_and_load", "payload": {}, "router_data": {}}
-
-    with caplog.at_level(logging.WARNING, logger="reflex"):
-        await event_namespace.on_connect(
-            "new_sid",
-            {},
-            {"event": boot_event, "state_schema": "frontend-schema", "token": "abc"},
-        )
-
-    emit.assert_awaited_once_with(
-        "state_mismatch",
-        {"backend": "backend-schema", "reload_cooldown_ms": 10_000},
-        to="new_sid",
-    )
-    on_event.assert_awaited_once_with("new_sid", boot_event)
-    app_warnings = [
-        r.getMessage()
-        for r in caplog.records
-        if r.name == "reflex.app" and r.levelno == logging.WARNING
-    ]
-    assert len(app_warnings) == 1
-    assert "frontend-schema" in app_warnings[0]
-    assert "backend-schema" in app_warnings[0]
-    assert "new_sid" in app_warnings[0]
-
-    # The client-supplied hash is sanitized and bounded before it is logged.
-    caplog.clear()
-    await event_namespace.on_connect(
-        "new_sid",
-        {},
-        {
-            "event": boot_event,
-            "state_schema": "x\nforged line [bold]" + "y" * 500,
-            "token": "abc",
-        },
-    )
-    (message,) = [
-        r.getMessage()
-        for r in caplog.records
-        if r.name == "reflex.app" and r.levelno == logging.WARNING
-    ]
-    assert "forged" in message
-    assert "\n" not in message
-    assert "\\[bold]" in message
-    assert "(truncated)" in message
-    assert len(message) < 400
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "auth",
-    [
-        pytest.param(
-            {
-                "event": {"name": "state.hydrate_and_load"},
-                "state_schema": "same",
-                "token": "abc",
-            },
-            id="matching",
-        ),
-        pytest.param(
-            {"event": {"name": "state.hydrate_and_load"}, "token": "abc"},
-            id="old-frontend",
-        ),
-        pytest.param(None, id="no-auth"),
-    ],
-)
-async def test_on_connect_sends_no_mismatch_without_one(
-    event_namespace: EventNamespace,
-    attached_mock_event_context: EventContext,
-    auth: dict[str, Any] | None,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """A matching or missing frontend schema sends nothing to the client.
-
-    Args:
-        event_namespace: The event namespace.
-        attached_mock_event_context: The active event context, which takes the state lock.
-        auth: The CONNECT auth payload.
-        monkeypatch: Environment fixture.
-    """
-    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "off")
-    on_event, emit = _schema_checking_namespace(event_namespace, "same")
-    state = Mock(router_data={})
-    cast(Any, event_namespace.app).set_contexts = contextlib.nullcontext
-    monkeypatch.setattr(
-        attached_mock_event_context.state_manager,
-        "modify_state",
-        Mock(return_value=AsyncMock(__aenter__=AsyncMock(return_value=state))),
-    )
-
-    await event_namespace.on_connect("new_sid", {}, auth)
-
-    # A client without auth only gets a token, never a schema mismatch.
-    assert [call.args[0] for call in emit.await_args_list] == (
-        [] if auth else ["new_token"]
-    )
-    assert on_event.await_count == (1 if auth else 0)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("linked_token", "has_processor"), [("abc", True), ("abc", False), (None, True)]
-)
-async def test_on_connect_unlinks_token_when_boot_event_fails(
-    event_namespace_with_processor_mock: EventNamespace,
-    linked_token: str | None,
-    has_processor: bool,
-):
-    """A boot event that fails to process drops the sid/token link before refusing the connect.
-
-    The linked token's browser calls wait for its tab again, as after a disconnect.
-
-    Args:
-        event_namespace_with_processor_mock: The event namespace with session support.
-        linked_token: The token the sid is linked to, if any.
-        has_processor: Whether the app has an event processor.
-    """
-    event_namespace = event_namespace_with_processor_mock
-    event_namespace._token_manager = Mock()
-    event_namespace._token_manager.link_token_to_sid = AsyncMock(return_value=None)
-    event_namespace._token_manager.disconnect_token = AsyncMock()
-    event_namespace._token_manager.sid_to_token = (
-        {} if linked_token is None else {"new_sid": linked_token}
-    )
-    event_namespace.on_event = AsyncMock(side_effect=ValueError("bad boot event"))
-    processor = Mock(browser_call_grace_period=5) if has_processor else None
-    event_namespace.app._event_processor = processor
-
-    with pytest.raises(ValueError, match=r"^bad boot event$"):
-        await event_namespace.on_connect(
-            "new_sid", {}, {"event": {"name": "x"}, "token": "abc"}
-        )
-    tokens = [] if linked_token is None else [linked_token]
-    assert event_namespace._token_manager.disconnect_token.await_args_list == [
-        unittest.mock.call(token, "new_sid") for token in tokens
-    ]
-    if processor is not None:
-        assert processor._browser_calls.disconnect.call_args_list == [
-            unittest.mock.call(token, 5) for token in tokens
-        ]
-    # The connection-scoped router data cached for the refused sid goes too.
-    assert "new_sid" not in event_namespace._static_router_data
-    assert "new_sid" not in event_namespace._sessions
-
-
 def test_call_app_wraps_with_otel_asgi_middleware():
     """The app's ASGI callable is wrapped when instrumentation installs a middleware."""
     app = App()
@@ -7826,129 +5967,6 @@ def test_call_app_wraps_with_otel_asgi_middleware():
     finally:
         otel.disable()
     assert wrapped == [api]
-
-
-def test_sio_json_records_message_sizes(otel_metrics):
-    """Socket.IO packet serialization records UTF-8 sizes in both directions."""
-    data = _sio_dumps({"a": "é"}, separators=(",", ":"))
-    assert data == '{"a":"é"}'
-    assert _sio_loads(data) == {"a": "é"}
-    assert _sio_loads(data.encode()) == {"a": "é"}
-    # ASCII payloads take the fast path that sizes without encoding a copy.
-    ascii_data = _sio_dumps({"b": "x"}, separators=(",", ":"))
-    assert _sio_loads(ascii_data) == {"b": "x"}
-    points = {
-        p.attributes[otel.ATTR_NETWORK_IO_DIRECTION]: p.sum
-        for p in metric_points(otel_metrics, otel.METRIC_WEBSOCKET_MESSAGE_SIZE)
-    }
-    size = len(data.encode())
-    assert size == len(data) + 1
-    assert points == {
-        "transmit": size + len(ascii_data),
-        "receive": 2 * size + len(ascii_data),
-    }
-
-
-@pytest.mark.asyncio
-async def test_on_event_uses_frontend_traceparent(otel_exporter):
-    """A traceparent in the event payload becomes the parent of the event span."""
-    mock_app = unittest.mock.Mock()
-    mock_app.router.return_value = "/"
-    mock_app.sio.get_environ.return_value = {
-        "asgi.scope": {"headers": [], "client": ("127.0.0.1", 1)}
-    }
-    seen: list = []
-
-    async def enqueue(token, event, request_id=None, *, session_token):
-        assert session_token is None
-        await asyncio.sleep(0)
-        seen.append(trace.get_current_span().get_span_context())
-        return Mock()
-
-    mock_app.event_processor.enqueue = enqueue
-    ns = EventNamespace(namespace="/", app=mock_app)
-    ns._token_manager.sid_to_token["sid"] = "tok"
-
-    traceparent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
-    with active_tracer().start_as_current_span("websocket"):
-        await ns.on_event("sid", {"name": "state.h", "traceparent": traceparent})
-        await ns.on_event("sid", {"name": "state.h"})
-    remote, fresh = seen
-    assert f"{remote.trace_id:032x}" == "0af7651916cd43dd8448eb211c80319c"
-    assert not fresh.is_valid
-
-
-def _request_id_namespace() -> tuple[EventNamespace, list[tuple[Event, Any]]]:
-    """An event namespace whose processor records each enqueued event and request id.
-
-    Returns:
-        The namespace and the list it records into.
-    """
-    mock_app = unittest.mock.Mock()
-    mock_app.router.return_value = "/"
-    mock_app.sio.get_environ.return_value = {
-        "asgi.scope": {"headers": [], "client": ("127.0.0.1", 1)}
-    }
-    seen: list[tuple[Event, Any]] = []
-
-    async def enqueue(token, event, request_id=None, *, session_token):  # noqa: RUF029
-        seen.append((event, request_id))
-        return unittest.mock.Mock()
-
-    mock_app.event_processor.enqueue = enqueue
-    ns = EventNamespace(namespace="/", app=mock_app)
-    ns._token_manager.sid_to_token["sid"] = "tok"
-    return ns, seen
-
-
-@pytest.mark.asyncio
-async def test_on_event_forwards_the_request_id():
-    """The frontend's request id reaches the processor and stays off the Event."""
-    ns, seen = _request_id_namespace()
-    await ns.on_event("sid", {"name": "state.h", "id": "ab12:7"})
-    await ns.on_event("sid", {"name": "state.h"})
-    (with_id, request_id), (without_id, no_request_id) = seen
-    assert request_id == "ab12:7"
-    assert no_request_id is None
-    assert not hasattr(with_id, "id")
-    assert with_id.name == without_id.name == "state.h"
-
-
-@pytest.mark.asyncio
-async def test_on_event_with_request_id_does_not_watch_for_a_dropped_result():
-    """A frontend event with a request id gets its value back, so nothing is dropped."""
-    ns, _ = _request_id_namespace()
-    ns._warn_dropped_results = True
-    futures: list[unittest.mock.Mock] = []
-
-    async def enqueue(token, event, request_id=None, *, session_token):  # noqa: RUF029
-        futures.append(unittest.mock.Mock())
-        return futures[-1]
-
-    ns.app.event_processor.enqueue = enqueue  # pyright: ignore[reportAttributeAccessIssue]
-    await ns.on_event("sid", {"name": "state.h", "id": "ab12:7"})
-    await ns.on_event("sid", {"name": "state.h"})
-    with_id, without_id = futures
-    with_id.add_done_callback.assert_not_called()
-    without_id.add_done_callback.assert_called_once()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("request_id", [7, "", "x" * 65, ["a"]])
-async def test_on_event_rejects_a_malformed_request_id(request_id: Any):
-    """A request id that is not a short non-empty string is a malformed event.
-
-    Args:
-        request_id: The malformed id.
-    """
-    ns, seen = _request_id_namespace()
-    with pytest.raises(exceptions.EventDeserializationError) as raised:
-        await ns.on_event("sid", {"name": "state.h", "id": request_id})
-    assert str(raised.value) == (
-        "Event request id must be a non-empty string of at most 64 characters, "
-        f"got {request_id!r}."
-    )
-    assert not seen
 
 
 @pytest.mark.asyncio
@@ -8050,28 +6068,6 @@ async def test_upload_handler_span_joins_the_request_trace(
     assert f"{request_parent.span_id:016x}" == "b7ad6b7169203331"
     assert f"{handler_context.trace_id:032x}" == "0af7651916cd43dd8448eb211c80319c"
     assert handler_parent.span_id == request_context.span_id
-
-
-@pytest.mark.asyncio
-@pytest.mark.usefixtures("attached_mock_event_context")
-async def test_connect_disconnect_counts_connections(otel_metrics):
-    """Connect and disconnect adjust the open connection gauge."""
-    mock_app = unittest.mock.Mock()
-    mock_app._state = None
-    mock_app._session_token_manager = SessionTokenManager(
-        "metrics", secrets=(b"s" * 32,)
-    )
-    ns = EventNamespace(namespace="/", app=mock_app)
-    ns.emit = unittest.mock.AsyncMock()
-    await ns.on_connect("sid1", {}, {"token": "t1"})
-    await ns.on_connect("sid2", {}, {"token": "t2"})
-    task = ns.on_disconnect("sid1")
-    if task is not None:
-        await task
-    (point,) = metric_points(otel_metrics, otel.METRIC_WEBSOCKET_CONNECTIONS)
-    assert point.value == 1
-    # Release t2 so a shared token store (redis) does not leak into other tests.
-    await ns._token_manager.disconnect_all()
 
 
 def test_compile_installs_browser_plugin(
@@ -8309,6 +6305,106 @@ def test_write_stateful_pages_marker_concurrent_readers_see_valid_json(
     assert json.loads(marker.read_text()) == routes
 
 
+class _ProbeChannel(rx.channels.Channel):
+    """A channel that ignores everything, for registration tests."""
+
+    name = "probe"
+
+    async def on_message(self, session, event, data, buffers) -> None:
+        """Ignore inbound messages."""
+        return
+
+
+def test_register_channel_serves_the_channel():
+    """A registered channel is reachable by name for the transport."""
+    app = App(enable_state=True)
+    channel = _ProbeChannel()
+
+    app.register_channel(channel)
+
+    assert app._channels == {"probe": channel}
+
+
+def test_register_channel_rejects_a_duplicate_name():
+    """Two channels cannot claim the same name."""
+    app = App(enable_state=True)
+    app.register_channel(_ProbeChannel())
+
+    with pytest.raises(RuntimeError) as exc_info:
+        app.register_channel(_ProbeChannel())
+    assert str(exc_info.value) == "A channel named 'probe' is already registered."
+
+
+def _app_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """Get the warnings reflex.app logged.
+
+    Args:
+        caplog: The captured log records.
+
+    Returns:
+        The messages of the reflex.app warning records.
+    """
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "reflex.app" and record.levelno == logging.WARNING
+    ]
+
+
+@pytest.mark.parametrize("state", [None, State])
+def test_register_channel_skips_without_the_event_websocket(
+    state: type[State] | None, caplog: pytest.LogCaptureFixture
+):
+    """Without state there is no transport, whatever `_state` was passed.
+
+    A supplied `_state` does not set one up on its own: `enable_state=False`
+    skips the setup that creates the event namespace and its route. A package
+    registering its channel from a plugin cannot know that, so the app warns
+    and keeps serving rather than failing to start.
+    """
+    with RegistrationContext.get().fork():
+        app = App(_state=state, enable_state=False)
+    assert app.event_namespace is None
+
+    with caplog.at_level(logging.WARNING, logger="reflex.app"):
+        app.register_channel(_ProbeChannel())
+
+    assert app._channels == {}
+    assert _app_warnings(caplog) == [
+        (
+            "Channel 'probe' is not served: it needs the event websocket, "
+            "which exists only when state is enabled "
+            "(rx.App(enable_state=True), the default)."
+        )
+    ]
+
+
+def test_register_channel_skips_without_the_websocket_transport(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    """Channels are a plain-WebSocket feature; Socket.IO cannot carry them.
+
+    The namespace's capability is patched rather than a Socket.IO app built:
+    that would need the optional python-socketio package, which this check
+    has nothing to do with.
+    """
+    app = App(enable_state=True)
+    assert app.event_namespace is not None
+    monkeypatch.setattr(app.event_namespace, "supports_channels", False)
+
+    with caplog.at_level(logging.WARNING, logger="reflex.app"):
+        app.register_channel(_ProbeChannel())
+
+    assert app._channels == {}
+    assert _app_warnings(caplog) == [
+        (
+            "Channel 'probe' is not served: it requires the plain WebSocket "
+            "transport; remove the transport setting in rxconfig.py or set "
+            'transport="websocket".'
+        )
+    ]
+
+
 async def test_await_inside_app_modify_state_runs_inline(app_with_processor: App):
     """A handler awaited inside ``modify_state`` runs on the locked state.
 
@@ -8399,16 +6495,23 @@ def test_cors_allowed_origins_from_env_is_explicit(
 
 
 def test_cors_and_socketio_use_resolved_origins(
-    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    event_transport: EventTransport,
 ):
-    """Both the HTTP middleware and the Socket.IO server use the resolved origins.
+    """Both the HTTP middleware and the event websocket use the resolved origins.
 
     Args:
         mocker: The pytest mocker fixture.
         monkeypatch: The pytest monkeypatch fixture.
+        event_transport: The transport serving the event websocket.
     """
     monkeypatch.delenv("REFLEX_CORS_ALLOWED_ORIGINS", raising=False)
-    config = rx.Config(app_name="cors_app", deploy_url="https://example.com")
+    config = rx.Config(
+        app_name="cors_app",
+        deploy_url="https://example.com",
+        transport=event_transport,
+    )
     mocker.patch("reflex.app.get_config", return_value=config)
     mocker.patch("reflex.app.is_prod_mode", return_value=True)
 
@@ -8435,6 +6538,7 @@ def test_cors_and_socketio_use_resolved_origins(
 def test_cors_middleware_enforces_resolved_origins(
     mocker: MockerFixture,
     monkeypatch: pytest.MonkeyPatch,
+    event_transport: EventTransport,
     deploy_url: str,
     origin: str,
     allowed: bool,
@@ -8444,13 +6548,16 @@ def test_cors_middleware_enforces_resolved_origins(
     Args:
         mocker: The pytest mocker fixture.
         monkeypatch: The pytest monkeypatch fixture.
+        event_transport: The transport serving the event websocket.
         deploy_url: The configured deploy_url.
         origin: The Origin header of the request.
         allowed: Whether the preflight should succeed.
     """
     monkeypatch.delenv("REFLEX_CORS_ALLOWED_ORIGINS", raising=False)
     monkeypatch.delenv("REFLEX_DEPLOY_URL", raising=False)
-    config = rx.Config(app_name="cors_app", deploy_url=deploy_url)
+    config = rx.Config(
+        app_name="cors_app", deploy_url=deploy_url, transport=event_transport
+    )
     mocker.patch("reflex.app.get_config", return_value=config)
     mocker.patch("reflex.app.is_prod_mode", return_value=True)
 
@@ -8466,26 +6573,27 @@ def test_cors_middleware_enforces_resolved_origins(
 
     app = App(_state=rx.State)
     app._setup_state()
-    assert app.sio is not None
-    environ = {"HTTP_ORIGIN": origin, "wsgi.url_scheme": "http", "HTTP_HOST": "api"}
-    assert (origin in app.sio.eio._cors_allowed_origins(environ)) is allowed
+    assert _socket_accepts(app, origin, "api") is allowed
 
 
 def test_cors_left_unconfigured_in_prod_without_deploy_url(
-    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    event_transport: EventTransport,
 ):
     """Without deploy_url in prod mode, only same-origin requests reach the backend.
 
     No CORS middleware is installed, so browsers refuse cross-origin reads, and
-    Socket.IO accepts only the backend's own origin.
+    the event websocket accepts only the backend's own origin.
 
     Args:
         mocker: The pytest mocker fixture.
         monkeypatch: The pytest monkeypatch fixture.
+        event_transport: The transport serving the event websocket.
     """
     monkeypatch.delenv("REFLEX_CORS_ALLOWED_ORIGINS", raising=False)
     monkeypatch.delenv("REFLEX_DEPLOY_URL", raising=False)
-    config = rx.Config(app_name="cors_app")
+    config = rx.Config(app_name="cors_app", transport=event_transport)
     mocker.patch("reflex.app.get_config", return_value=config)
     mocker.patch("reflex.app.is_prod_mode", return_value=True)
 
@@ -8506,27 +6614,45 @@ def test_cors_left_unconfigured_in_prod_without_deploy_url(
     assert not isinstance(asgi_app.app, CORSMiddleware)
 
 
+EventTransport = Literal["websocket", "socketio"]
+
+
+@pytest.fixture(params=["websocket", "socketio"])
+def event_transport(request: pytest.FixtureRequest) -> EventTransport:
+    """The transport serving the event websocket; both apply one origin policy.
+
+    Args:
+        request: The pytest fixture request.
+
+    Returns:
+        The transport name.
+    """
+    return request.param
+
+
 def _socket_app(
     mocker: MockerFixture,
     monkeypatch: pytest.MonkeyPatch,
+    transport: EventTransport,
     prod: bool = True,
     **config_kwargs: Any,
 ) -> App:
-    """Build an app whose Socket.IO server resolves origins from the given config.
+    """Build an app whose event websocket resolves origins from the given config.
 
     Args:
         mocker: The pytest mocker fixture.
         monkeypatch: The pytest monkeypatch fixture.
+        transport: The transport serving the event websocket.
         prod: Whether to resolve in prod mode.
         **config_kwargs: Extra config values.
 
     Returns:
-        The app, with its Socket.IO server set up.
+        The app, with its event websocket set up.
     """
     monkeypatch.delenv("REFLEX_CORS_ALLOWED_ORIGINS", raising=False)
     monkeypatch.delenv("REFLEX_DEPLOY_URL", raising=False)
     monkeypatch.delenv("REFLEX_TRUSTED_PROXY_HOPS", raising=False)
-    config = rx.Config(app_name="cors_app", **config_kwargs)
+    config = rx.Config(app_name="cors_app", transport=transport, **config_kwargs)
     mocker.patch("reflex.app.get_config", return_value=config)
     mocker.patch("reflex.app.is_prod_mode", return_value=prod)
     app = App(_state=rx.State)
@@ -8535,24 +6661,30 @@ def _socket_app(
 
 
 def _socket_accepts(app: App, origin: str, host: str, *headers: str) -> bool:
-    """Whether the app's Socket.IO server accepts a handshake from origin.
+    """Whether the app's event websocket accepts a handshake from origin.
 
     Args:
-        app: The app with a set-up Socket.IO server.
+        app: The app with a set-up event websocket.
         origin: The Origin header of the handshake.
         host: The Host header of the handshake.
         *headers: Extra "Name: value" request headers.
 
     Returns:
-        Whether engine.io lets the origin through.
+        Whether the transport lets the origin through.
     """
-    environ = {"HTTP_ORIGIN": origin, "HTTP_HOST": host}
+    request_headers = {"host": host}
     for header in headers:
         name, value = header.split(": ", 1)
+        request_headers[name.lower()] = value
+    if app.sio is None:
+        namespace = app.event_namespace
+        assert isinstance(namespace, WebsocketEventNamespace)
+        return namespace._origin_allowed(origin, request_headers)
+    environ = {"HTTP_ORIGIN": origin}
+    for name, value in request_headers.items():
         environ["HTTP_" + name.upper().replace("-", "_")] = value
     # engine.io's ASGI driver derives the scheme from X-Forwarded-Proto only.
     environ["wsgi.url_scheme"] = environ.get("HTTP_X_FORWARDED_PROTO", "http")
-    assert app.sio is not None
     allowed = app.sio.eio._cors_allowed_origins(environ)
     # None means engine.io allows any origin.
     return allowed is None or origin in allowed
@@ -8674,6 +6806,7 @@ _XFH_APP = "X-Forwarded-Host: app.example.com"
 def test_socketio_prod_default_accepts_own_host_behind_tls_proxy(
     mocker: MockerFixture,
     monkeypatch: pytest.MonkeyPatch,
+    event_transport: EventTransport,
     origin: str,
     host: str,
     headers: tuple[str, ...],
@@ -8690,13 +6823,14 @@ def test_socketio_prod_default_accepts_own_host_behind_tls_proxy(
     Args:
         mocker: The pytest mocker fixture.
         monkeypatch: The pytest monkeypatch fixture.
+        event_transport: The transport serving the event websocket.
         origin: The Origin header of the handshake.
         host: The Host header of the handshake.
         headers: Extra request headers.
         hops: The configured trusted_proxy_hops.
         accepted: Whether the handshake should be accepted.
     """
-    app = _socket_app(mocker, monkeypatch, trusted_proxy_hops=hops)
+    app = _socket_app(mocker, monkeypatch, event_transport, trusted_proxy_hops=hops)
     assert _socket_accepts(app, origin, host, *headers) is accepted
 
 
@@ -8733,7 +6867,11 @@ def test_session_exchange_reads_trusted_forwarded_host(
     """
     monkeypatch.setenv("REFLEX_ENV_MODE", "prod")
     app = _socket_app(
-        mocker, monkeypatch, trusted_proxy_hops=hops, cors_allowed_origins=["*"]
+        mocker,
+        monkeypatch,
+        "websocket",
+        trusted_proxy_hops=hops,
+        cors_allowed_origins=["*"],
     )
     mocker.patch.object(app, "_compile")
     manager = app._session_token_manager
@@ -8769,7 +6907,7 @@ def test_session_cookies_read_trusted_forwarded_proto(
         plain_cookie: Whether the plain cookie is expected as well.
     """
     monkeypatch.setenv("REFLEX_ENV_MODE", "prod")
-    app = _socket_app(mocker, monkeypatch, trusted_proxy_hops=hops)
+    app = _socket_app(mocker, monkeypatch, "websocket", trusted_proxy_hops=hops)
     mocker.patch.object(app, "_compile")
     manager = app._session_token_manager
     with TestClient(app(), base_url="http://origin.internal:8000") as client:
@@ -8856,6 +6994,7 @@ def test_session_cookies_read_trusted_forwarded_proto(
 def test_socketio_origins_with_deploy_url_or_explicit_list(
     mocker: MockerFixture,
     monkeypatch: pytest.MonkeyPatch,
+    event_transport: EventTransport,
     prod: bool,
     config_kwargs: dict[str, Any],
     origin: str,
@@ -8867,13 +7006,14 @@ def test_socketio_origins_with_deploy_url_or_explicit_list(
     Args:
         mocker: The pytest mocker fixture.
         monkeypatch: The pytest monkeypatch fixture.
+        event_transport: The transport serving the event websocket.
         prod: Whether to resolve in prod mode.
         config_kwargs: Extra config values.
         origin: The Origin header of the handshake.
         host: The Host header of the handshake.
         accepted: Whether the handshake should be accepted.
     """
-    app = _socket_app(mocker, monkeypatch, prod=prod, **config_kwargs)
+    app = _socket_app(mocker, monkeypatch, event_transport, prod=prod, **config_kwargs)
     assert _socket_accepts(app, origin, host) is accepted
 
 
@@ -8936,6 +7076,7 @@ def test_socketio_origins_with_deploy_url_or_explicit_list(
 def test_socketio_rejection_warns_once_with_fix(
     mocker: MockerFixture,
     monkeypatch: pytest.MonkeyPatch,
+    event_transport: EventTransport,
     caplog: pytest.LogCaptureFixture,
     config_kwargs: dict[str, Any],
     origin: str,
@@ -8951,6 +7092,7 @@ def test_socketio_rejection_warns_once_with_fix(
     Args:
         mocker: The pytest mocker fixture.
         monkeypatch: The pytest monkeypatch fixture.
+        event_transport: The transport serving the event websocket.
         caplog: The pytest log capture fixture.
         config_kwargs: Extra config values.
         origin: The Origin header of the handshake.
@@ -8958,7 +7100,7 @@ def test_socketio_rejection_warns_once_with_fix(
         headers: Extra request headers.
         hint: Text the warning must contain.
     """
-    app = _socket_app(mocker, monkeypatch, **config_kwargs)
+    app = _socket_app(mocker, monkeypatch, event_transport, **config_kwargs)
     with caplog.at_level(logging.WARNING, logger="reflex.app"):
         assert not _socket_accepts(app, origin, host, *headers)
         assert not _socket_accepts(app, origin, host, *headers)
@@ -8974,6 +7116,7 @@ def test_socketio_rejection_warns_once_with_fix(
 def test_socketio_rejection_names_forwarded_proto_mismatch(
     mocker: MockerFixture,
     monkeypatch: pytest.MonkeyPatch,
+    event_transport: EventTransport,
     caplog: pytest.LogCaptureFixture,
 ):
     """An http origin rejected only for a trusted https X-Forwarded-Proto is named as such.
@@ -8981,9 +7124,10 @@ def test_socketio_rejection_names_forwarded_proto_mismatch(
     Args:
         mocker: The pytest mocker fixture.
         monkeypatch: The pytest monkeypatch fixture.
+        event_transport: The transport serving the event websocket.
         caplog: The pytest log capture fixture.
     """
-    app = _socket_app(mocker, monkeypatch, trusted_proxy_hops=1)
+    app = _socket_app(mocker, monkeypatch, event_transport, trusted_proxy_hops=1)
     with caplog.at_level(logging.WARNING, logger="reflex.app"):
         assert not _socket_accepts(
             app, "http://app.test:3341", "app.test:3341", _XFP_HTTPS
@@ -9014,6 +7158,7 @@ def test_socketio_rejection_names_forwarded_proto_mismatch(
 def test_event_websocket_handshake_behind_tls_proxy(
     mocker: MockerFixture,
     monkeypatch: pytest.MonkeyPatch,
+    event_transport: EventTransport,
     config_kwargs: dict[str, Any],
     origin: str,
     accepted: bool,
@@ -9023,19 +7168,23 @@ def test_event_websocket_handshake_behind_tls_proxy(
     Args:
         mocker: The pytest mocker fixture.
         monkeypatch: The pytest monkeypatch fixture.
+        event_transport: The transport serving the event websocket.
         config_kwargs: Extra config values.
         origin: The Origin header of the handshake.
         accepted: Whether the handshake should be accepted.
     """
-    app = _socket_app(mocker, monkeypatch, **config_kwargs)
+    app = _socket_app(mocker, monkeypatch, event_transport, **config_kwargs)
     mocker.patch.object(app, "_compile")
     # The proxy forwards plain ws with the public Host and no forwarded headers.
     client = TestClient(app())
     headers = {"Origin": origin, "Upgrade": "websocket"}
-    url = f"ws://app.example.com{constants.Endpoint.EVENT}/?EIO=4&transport=websocket"
+    url = f"ws://app.example.com{constants.Endpoint.EVENT}/"
+    if event_transport == "socketio":
+        url += "?EIO=4&transport=websocket"
     if accepted:
         with client.websocket_connect(url, headers=headers) as ws:
-            assert ws.receive_text().startswith("0")
+            if event_transport == "socketio":
+                assert ws.receive_text().startswith("0")
     else:
         with (
             pytest.raises(WebSocketDisconnect),
@@ -9047,6 +7196,7 @@ def test_event_websocket_handshake_behind_tls_proxy(
 def test_socketio_rejection_warning_bounds_logged_headers(
     mocker: MockerFixture,
     monkeypatch: pytest.MonkeyPatch,
+    event_transport: EventTransport,
     caplog: pytest.LogCaptureFixture,
 ):
     """The rejection warning cuts oversized Origin and Host values.
@@ -9054,263 +7204,15 @@ def test_socketio_rejection_warning_bounds_logged_headers(
     Args:
         mocker: The pytest mocker fixture.
         monkeypatch: The pytest monkeypatch fixture.
+        event_transport: The transport serving the event websocket.
         caplog: The pytest log capture fixture.
     """
-    app = _socket_app(mocker, monkeypatch)
+    app = _socket_app(mocker, monkeypatch, event_transport)
     long_host = "h" * 5000
     with caplog.at_level(logging.WARNING, logger="reflex.app"):
         assert not _socket_accepts(app, f"https://{long_host}.evil", long_host)
     (warning,) = [r.getMessage() for r in caplog.records if r.name == "reflex.app"]
     assert len(warning) < 2000
-
-
-def _polling_engine_app(max_size: int):
-    """Build the socket ASGI app the way ``App._setup_state`` mounts it.
-
-    Args:
-        max_size: Value for engine.io's ``max_http_buffer_size``.
-
-    Returns:
-        A (socket.io ASGI app, engine.io server) pair for a fresh engine.io
-        server.
-    """
-    sio = AsyncServer(
-        async_mode="asgi",
-        max_http_buffer_size=max_size,
-        async_handlers=False,
-    )
-    return EngineIOApp(sio, socketio_path=""), sio.eio
-
-
-async def _asgi_http_call(
-    app,
-    method: str,
-    query_string: str,
-    body: bytes = b"",
-    chunk_size: int = 65536,
-    path: str = "/",
-):
-    """Drive one HTTP request through an ASGI app with a chunked body.
-
-    Args:
-        app: The ASGI app to call.
-        method: The HTTP method.
-        query_string: The raw query string.
-        body: The request body.
-        chunk_size: Size of each http.request message body chunk.
-        path: The request path.
-
-    Returns:
-        A tuple of (status, response body, request bytes consumed from receive).
-    """
-    chunks = [body[i : i + chunk_size] for i in range(0, len(body), chunk_size)] or [
-        b""
-    ]
-    sent = []
-    consumed = 0
-    index = 0
-
-    async def receive():  # noqa: RUF029
-        """Yield the request body one chunk at a time, then disconnect.
-
-        Returns:
-            http.request messages for each chunk, then http.disconnect.
-        """
-        nonlocal consumed, index
-        if index < len(chunks):
-            chunk = chunks[index]
-            index += 1
-            consumed += len(chunk)
-            return {
-                "type": "http.request",
-                "body": chunk,
-                "more_body": index < len(chunks),
-            }
-        return {"type": "http.disconnect"}
-
-    async def send(message):  # noqa: RUF029
-        """Record an outgoing ASGI message.
-
-        Args:
-            message: The ASGI message sent by the app.
-        """
-        sent.append(message)
-
-    headers = []
-    if method == "POST":
-        headers.append((b"content-length", str(len(body)).encode()))
-    scope = {
-        "type": "http",
-        "asgi": {"version": "3.0"},
-        "http_version": "1.1",
-        "method": method,
-        "scheme": "http",
-        "path": path,
-        "raw_path": path.encode(),
-        "query_string": query_string.encode("latin-1"),
-        "root_path": "",
-        "headers": headers,
-        "client": ("127.0.0.1", 12345),
-        "server": ("127.0.0.1", 8000),
-    }
-    await app(scope, receive, send)
-    status = next(m["status"] for m in sent if m["type"] == "http.response.start")
-    response_body = b"".join(
-        m.get("body", b"") for m in sent if m["type"] == "http.response.body"
-    )
-    return status, response_body, consumed
-
-
-async def _polling_handshake(app, path: str = "/") -> str:
-    """Open an engine.io polling session.
-
-    Args:
-        app: The ASGI app serving engine.io.
-        path: The request path.
-
-    Returns:
-        The query string that addresses the new session.
-    """
-    status, response_body, _ = await _asgi_http_call(
-        app, "GET", "EIO=4&transport=polling", path=path
-    )
-    assert status == 200
-    sid = re.search(r'"sid":"([^"]+)"', response_body.decode())
-    assert sid is not None
-    return f"EIO=4&transport=polling&sid={sid.group(1)}"
-
-
-async def _oversized_post(app, query_string: str, path: str = "/"):
-    """POST a 1000-byte body in 100-byte chunks, failing after 10 seconds.
-
-    Args:
-        app: The ASGI app serving engine.io.
-        query_string: The query string that addresses the session.
-        path: The request path.
-
-    Returns:
-        A tuple of (status, response body, request bytes consumed from receive).
-    """
-    return await asyncio.wait_for(
-        _asgi_http_call(
-            app, "POST", query_string, b"x" * 1000, chunk_size=100, path=path
-        ),
-        timeout=10,
-    )
-
-
-async def test_engineio_rejects_oversized_polling_post_without_draining_body():
-    """Document the engine.io behavior _DrainOversizedBodyMiddleware works around.
-
-    engine.io rejects a polling POST larger than max_http_buffer_size with 400
-    without reading the request body, stranding the client mid-send.
-    """
-    app, _ = _polling_engine_app(max_size=100)
-    query = await _polling_handshake(app)
-
-    # Park a poll so engine.io can deliver its CLOSE packet and answer the POST.
-    poll_task = asyncio.create_task(_asgi_http_call(app, "GET", query))
-    await asyncio.sleep(0.1)
-
-    status, _, consumed = await _oversized_post(app, query)
-    poll_status, _, _ = await asyncio.wait_for(poll_task, timeout=5)
-    assert status == 400
-    assert poll_status == 200
-    assert consumed < 1000
-
-
-async def test_drain_oversized_body_middleware_drains_and_rejects_oversized_post():
-    """Oversized polling POST bodies are drained so the client can finish sending."""
-    socket_app, eio = _polling_engine_app(max_size=100)
-    app = _DrainOversizedBodyMiddleware(socket_app, eio)
-    query = await _polling_handshake(app)
-
-    # A parked poll still receives the CLOSE packet of the rejected session.
-    poll_task = asyncio.create_task(_asgi_http_call(app, "GET", query))
-    await asyncio.sleep(0.1)
-
-    status, _, consumed = await _oversized_post(app, query)
-    poll_status, _, _ = await asyncio.wait_for(poll_task, timeout=5)
-    assert status == 400
-    assert poll_status == 200
-    assert consumed == 1000
-
-    # The reconnect handshake is served normally after the rejected POST.
-    await _polling_handshake(app)
-
-
-async def test_drain_oversized_body_middleware_answers_post_without_parked_poll():
-    """The oversized POST is answered even when no poll is in flight.
-
-    The rejection must not wait for a poll to consume the session CLOSE packet.
-    """
-    socket_app, eio = _polling_engine_app(max_size=100)
-    app = _DrainOversizedBodyMiddleware(socket_app, eio)
-    query = await _polling_handshake(app)
-
-    status, response_body, consumed = await _oversized_post(app, query)
-    assert status == 400
-    assert response_body == b'"Bad Request"'
-    assert consumed == 1000
-
-    # A later poll learns the session is gone instead of the POST hanging.
-    poll_status, _, _ = await asyncio.wait_for(
-        _asgi_http_call(app, "GET", query), timeout=5
-    )
-    assert poll_status == 400
-
-
-async def test_drain_oversized_body_middleware_closes_session_for_non_utf8_query():
-    """A query string that is not UTF-8 still closes the rejected session."""
-    socket_app, eio = _polling_engine_app(max_size=100)
-    app = _DrainOversizedBodyMiddleware(socket_app, eio)
-    query = await _polling_handshake(app)
-
-    status, _, _ = await _oversized_post(app, f"{query}&x=\xff")
-    assert status == 400
-    assert eio.sockets[query.rpartition("=")[2]].closed
-
-
-async def test_app_event_endpoint_drains_oversized_polling_post():
-    """The App's event endpoint drains and answers an oversized polling POST."""
-    app = App(
-        enable_state=False,
-        sio=AsyncServer(async_mode="asgi", max_http_buffer_size=100),
-    )
-    app._enable_state()
-    assert app._api is not None
-    path = f"{constants.Endpoint.EVENT}/"
-    query = await _polling_handshake(app._api, path)
-
-    status, _, consumed = await _oversized_post(app._api, query, path)
-    assert status == 400
-    assert consumed == 1000
-
-
-async def test_drain_oversized_body_middleware_passes_regular_requests_through():
-    """Requests within the size limit reach the downstream app untouched."""
-    received = []
-
-    async def echo_app(scope, receive, send):
-        """Echo app that records the first request body and replies 200.
-
-        Args:
-            scope: The ASGI connection scope.
-            receive: The ASGI receive callable.
-            send: The ASGI send callable.
-        """
-        received.append(await receive())
-        await send({"type": "http.response.start", "status": 200, "headers": []})
-        await send({"type": "http.response.body", "body": b"ok"})
-
-    app = _DrainOversizedBodyMiddleware(echo_app, _polling_engine_app(100)[1])
-    status, response_body, _ = await _asgi_http_call(app, "POST", "", b"hello")
-    assert status == 200
-    assert response_body == b"ok"
-    assert received[0]["body"] == b"hello"
-
-    status, _, _ = await _asgi_http_call(app, "GET", "", b"")
-    assert status == 200
 
 
 def test_client_state_conflicting_defaults_fail_the_compile(
