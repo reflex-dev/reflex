@@ -499,6 +499,9 @@ class BaseState(StateNode, state_root=True):
     # Set of states which might need to be recomputed if vars in this state change.
     _potentially_dirty_states: ClassVar[set[str]] = set()
 
+    # Per computed var, the names a newly added var could change its dependencies by.
+    _unresolved_dep_names: ClassVar[builtins.dict[str, frozenset[str] | None]] = {}
+
     if TYPE_CHECKING:
         # The parent state.
         parent_state: BaseState | None = field(default=None, is_var=False)
@@ -722,6 +725,7 @@ class BaseState(StateNode, state_root=True):
 
         # Initialize per-class var dependency tracking.
         cls._var_dependencies = {}
+        cls._unresolved_dep_names = {}
         cls._init_var_dependency_dicts()
 
         all_base_state_classes[cls.get_full_name()] = None
@@ -1009,7 +1013,7 @@ class BaseState(StateNode, state_root=True):
         return get_type_hints(cls, localns=localns)
 
     @classmethod
-    def _init_var_dependency_dicts(cls):
+    def _init_var_dependency_dicts(cls, added_vars: frozenset[str] | None = None):
         """Initialize the var dependency tracking dicts.
 
         Allows the state to know which vars each ComputedVar depends on and
@@ -1017,6 +1021,11 @@ class BaseState(StateNode, state_root=True):
 
         Additional updates tracking dicts for vars and substates that always
         need to be recomputed.
+
+        Args:
+            added_vars: Names of vars just added to the state tree. When given,
+                only the computed vars these names could add a dependency to
+                are analyzed again.
         """
         cls._frontend_var_names = frozenset(cls.base_vars).union(
             name for name, cvar in cls.computed_vars.items() if not cvar._backend
@@ -1030,7 +1039,14 @@ class BaseState(StateNode, state_root=True):
             if not cvar._cache:
                 # Do not perform dep calculation when cache=False (these are always dirty).
                 continue
-            for state_name, dvar_set in cvar._deps(objclass=cls).items():
+            if added_vars is not None:
+                unresolved = cls._unresolved_dep_names.get(cvar_name)
+                if unresolved is not None and unresolved.isdisjoint(added_vars):
+                    continue
+            deps, cls._unresolved_dep_names[cvar_name] = cvar._dep_analysis(
+                objclass=cls
+            )
+            for state_name, dvar_set in deps.items():
                 if constants.ROUTER in dvar_set:
                     # `router` names the switchboard, which has no field of its
                     # own: depend on the per-field router vars instead. The Var
@@ -1304,7 +1320,23 @@ class BaseState(StateNode, state_root=True):
     def _update_substate_vars(cls, vars_to_add: builtins.dict[str, Var]):
         """Update the inherited vars of substates recursively when new vars are added.
 
-        Also updates the var dependency tracking dicts after adding vars.
+        Then updates the var dependency tracking dicts of every state, once all
+        substates have the new vars, so no analysis sees a state without them.
+
+        Args:
+            vars_to_add: names to Var instances to add to substates
+        """
+        cls._inherit_substate_vars(vars_to_add)
+        added_vars = frozenset(vars_to_add)
+        pending = [cls.get_root_state()]
+        while pending:
+            state = pending.pop()
+            state._init_var_dependency_dicts(added_vars)
+            pending.extend(state.get_substates())
+
+    @classmethod
+    def _inherit_substate_vars(cls, vars_to_add: builtins.dict[str, Var]):
+        """Add new vars to the inherited vars of substates recursively.
 
         Args:
             vars_to_add: names to Var instances to add to substates
@@ -1312,9 +1344,7 @@ class BaseState(StateNode, state_root=True):
         for substate_class in cls.get_substates():
             for name, var in vars_to_add.items():
                 substate_class.vars.setdefault(name, var)
-            substate_class._update_substate_vars(vars_to_add)
-        # Reinitialize dependency tracking dicts.
-        cls._init_var_dependency_dicts()
+            substate_class._inherit_substate_vars(vars_to_add)
 
     @classmethod
     def _dynamic_route_arg_types(cls) -> builtins.dict[str, str]:
