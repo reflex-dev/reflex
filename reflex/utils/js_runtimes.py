@@ -14,7 +14,6 @@ from reflex_base.config import Config, get_config
 from reflex_base.environment import environment
 from reflex_base.utils.decorator import cached_procedure, once
 from reflex_base.utils.exceptions import SystemPackageMissingError
-from rich.markup import escape
 
 from reflex.utils import console, frontend_skeleton, net, path_ops, processes
 from reflex.utils.prerequisites import get_web_dir, windows_check_onedrive_in_path
@@ -556,9 +555,8 @@ def _run_initial_install(
         root_dir = Path.cwd() / constants.Bun.ROOT_LOCKFILE_DIR
         logger.error(
             "The persisted lockfile is out of sync with the recovered "
-            f"package.json. Delete the [bold]{escape(str(root_dir))}[/bold] directory "
-            "and rerun so Reflex regenerates it from scratch.",
-            extra={"rich": True},
+            f"package.json. Delete the {root_dir} directory "
+            "and rerun so Reflex regenerates it from scratch."
         )
         raise SystemExit(1)
 

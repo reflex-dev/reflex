@@ -836,6 +836,10 @@ class EnvironmentVariables:
     # dev reload-capable worker boots from other backend starts. Never set in prod.
     REFLEX_DEV_BACKEND_RELOAD_ACTIVE: EnvVar[bool] = env_var(False, internal=True)
 
+    # Set by the `reflex run` dev backend and AppHarness to have the app factory
+    # compile the frontend. Any other backend start only evaluates the pages.
+    REFLEX_BACKEND_COMPILES_FRONTEND: EnvVar[bool] = env_var(False, internal=True)
+
     # Whether to run app harness tests in headless mode.
     APP_HARNESS_HEADLESS: EnvVar[bool] = env_var(False)
 

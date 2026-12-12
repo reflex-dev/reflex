@@ -614,6 +614,11 @@ class TestEnvironmentVariables:
             environment.REFLEX_DEV_BACKEND_RELOAD_ACTIVE.name
             == "__REFLEX_DEV_BACKEND_RELOAD_ACTIVE"
         )
+        assert (
+            environment.REFLEX_BACKEND_COMPILES_FRONTEND.name
+            == "__REFLEX_BACKEND_COMPILES_FRONTEND"
+        )
+        assert environment.REFLEX_BACKEND_COMPILES_FRONTEND.get() is False
 
     def test_performance_mode_enum(self):
         """Test PerformanceMode enum."""
