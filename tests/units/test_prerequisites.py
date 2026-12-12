@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 import uuid
-from collections.abc import Callable, Generator
+from collections.abc import AsyncGenerator, Callable, Generator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -3093,6 +3093,80 @@ def redis_url(monkeypatch: pytest.MonkeyPatch) -> str:
     return url
 
 
+@dataclass
+class _FakeRedis:
+    """A redis server that answers +OK and fails SET commands with queued faults.
+
+    A fault is an error reply, or None to close the connection unanswered.
+    """
+
+    faults: list[bytes | None]
+    connections: int = 0
+    sets: int = 0
+
+    async def serve(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        """Answer the commands of one client connection.
+
+        Args:
+            reader: The connection's reader.
+            writer: The connection's writer.
+        """
+        self.connections += 1
+        try:
+            while header := await reader.readline():
+                args = []
+                for _ in range(int(header[1:])):
+                    length = int((await reader.readline())[1:])
+                    args.append((await reader.readexactly(length + 2))[:-2])
+                reply = b"+OK\r\n"
+                if args[0].upper() == b"HELLO":
+                    # redis-py 8 opens each connection with HELLO 3.
+                    reply = b"%1\r\n+proto\r\n:3\r\n"
+                elif args[0].upper() == b"SET":
+                    self.sets += 1
+                    if self.faults:
+                        reply = self.faults.pop(0)
+                        if reply is None:
+                            return
+                writer.write(reply)
+                await writer.drain()
+        finally:
+            writer.close()
+
+
+@pytest.fixture
+async def fake_redis(monkeypatch: pytest.MonkeyPatch) -> AsyncGenerator[_FakeRedis]:
+    """Point get_redis and get_redis_sync at a fake redis server.
+
+    The clients a test builds must be closed before it ends.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+
+    Yields:
+        The fake server.
+    """
+    fake = _FakeRedis(faults=[])
+    server = await asyncio.start_server(fake.serve, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    monkeypatch.setattr(
+        prerequisites, "parse_redis_url", lambda: f"redis://127.0.0.1:{port}"
+    )
+    monkeypatch.delenv("REFLEX_REDIS_MAX_CONNECTIONS", raising=False)
+    monkeypatch.delenv("REFLEX_REDIS_POOL_TIMEOUT", raising=False)
+    async with server:
+        yield fake
+
+
+_FAILOVER_FAULTS = {
+    "connection-closed": None,
+    "loading": b"-LOADING Redis is loading the dataset in memory\r\n",
+    "readonly": b"-READONLY You can't write against a read only replica.\r\n",
+}
+
+
 def test_redis_clients_have_no_socket_timeout(
     redis_url: str, monkeypatch: pytest.MonkeyPatch
 ):
@@ -3103,6 +3177,102 @@ def test_redis_clients_have_no_socket_timeout(
     for client in (default, capped, prerequisites.get_redis_sync()):
         assert client is not None
         assert client.connection_pool.connection_kwargs["socket_timeout"] is None
+
+
+@pytest.mark.parametrize(
+    "error_name",
+    ["ConnectionError", "BusyLoadingError", "ReadOnlyError", "TimeoutError"],
+)
+async def test_redis_client_retries_failover_errors(
+    redis_url: str, monkeypatch: pytest.MonkeyPatch, error_name: str
+):
+    """Errors of a failover or a restarting server are retried with a backoff."""
+    import redis.asyncio.retry
+    from redis import exceptions
+
+    sleep = mock.AsyncMock()
+    monkeypatch.setattr(redis.asyncio.retry, "sleep", sleep)
+    client = prerequisites.get_redis()
+    assert client is not None
+    retry = client.connection_pool.connection_kwargs["retry"]
+    error = getattr(exceptions, error_name)
+    command = mock.AsyncMock(side_effect=[error, error, error, "OK"])
+
+    assert await retry.call_with_retry(command, mock.AsyncMock()) == "OK"
+    assert command.await_count == 4
+    delays = [call.args[0] for call in sleep.await_args_list]
+    assert len(delays) == 3
+    assert all(0 < delay <= 1 for delay in delays)
+
+
+@pytest.mark.parametrize(
+    "fault", _FAILOVER_FAULTS.values(), ids=_FAILOVER_FAULTS.keys()
+)
+async def test_redis_client_command_reconnects_through_a_failover(
+    fake_redis: _FakeRedis, monkeypatch: pytest.MonkeyPatch, fault: bytes | None
+):
+    """A command that hits a failover reconnects after a backoff and succeeds."""
+    import redis.asyncio.retry
+
+    sleep = mock.AsyncMock()
+    monkeypatch.setattr(redis.asyncio.retry, "sleep", sleep)
+    fake_redis.faults = [fault] * 5
+    client = prerequisites.get_redis()
+    assert client is not None
+    try:
+        assert await client.set("key", "value")
+    finally:
+        await client.aclose()
+
+    assert fake_redis.sets == 6
+    assert fake_redis.connections == 6
+    assert sleep.await_count == 5
+
+
+@pytest.mark.parametrize(
+    "fault", _FAILOVER_FAULTS.values(), ids=_FAILOVER_FAULTS.keys()
+)
+async def test_redis_sync_client_command_reconnects_through_a_failover(
+    fake_redis: _FakeRedis, monkeypatch: pytest.MonkeyPatch, fault: bytes | None
+):
+    """The sync client rides out a failover the same way."""
+    import redis.retry
+
+    sleep = mock.Mock()
+    monkeypatch.setattr(redis.retry, "sleep", sleep)
+    fake_redis.faults = [fault] * 5
+    client = prerequisites.get_redis_sync()
+    assert client is not None
+    try:
+        assert await asyncio.to_thread(client.set, "key", "value")
+    finally:
+        client.close()
+
+    assert fake_redis.sets == 6
+    assert fake_redis.connections == 6
+    assert sleep.call_count == 5
+
+
+async def test_redis_clients_raise_other_errors_at_once(fake_redis: _FakeRedis):
+    """A deterministic error such as a ResponseError is raised without a retry."""
+    from redis.exceptions import ResponseError
+
+    fake_redis.faults = [b"-ERR unknown command 'SET'\r\n"] * 2
+    client = prerequisites.get_redis()
+    sync_client = prerequisites.get_redis_sync()
+    assert client is not None
+    assert sync_client is not None
+    try:
+        with pytest.raises(ResponseError):
+            await client.set("key", "value")
+        with pytest.raises(ResponseError):
+            await asyncio.to_thread(sync_client.set, "key", "value")
+    finally:
+        await client.aclose()
+        sync_client.close()
+
+    assert fake_redis.sets == 2
+    assert fake_redis.connections == 2
 
 
 async def test_redis_client_cancel_mid_send_always_ends_task():
@@ -3209,7 +3379,6 @@ def test_get_redis_explicit_pool_timeout_is_not_shrunk(
 def test_get_redis_max_connections(redis_url: str, monkeypatch: pytest.MonkeyPatch):
     """REFLEX_REDIS_MAX_CONNECTIONS caps the pool and makes it wait instead of raise."""
     from redis.asyncio import BlockingConnectionPool
-    from redis.exceptions import RedisError
 
     monkeypatch.setenv("REFLEX_REDIS_MAX_CONNECTIONS", "3")
     monkeypatch.setenv("REFLEX_REDIS_POOL_TIMEOUT", "5")
@@ -3221,7 +3390,7 @@ def test_get_redis_max_connections(redis_url: str, monkeypatch: pytest.MonkeyPat
     assert isinstance(pool, BlockingConnectionPool)
     assert pool.max_connections == 3
     assert pool.timeout == 5
-    assert pool.connection_kwargs["retry_on_error"] == [RedisError]
+    assert pool.connection_kwargs["retry"].get_retries() == 8
     assert redis.auto_close_connection_pool
 
 
