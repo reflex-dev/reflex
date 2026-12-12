@@ -146,6 +146,31 @@ def test_run_backend_manages_nocompile_marker(
     assert marker.exists() is frontend_present
 
 
+@pytest.mark.parametrize("frontend_present", [False, True])
+def test_run_backend_asks_workers_to_compile_only_with_a_frontend(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    frontend_present: bool,
+) -> None:
+    """Only a dev backend running with a frontend has its workers compile it (#8189)."""
+    flag = environment.REFLEX_BACKEND_COMPILES_FRONTEND
+    monkeypatch.setenv(flag.name, str(not frontend_present))
+    seen_by_server = []
+    mocker.patch.object(exec_utils, "get_web_dir", return_value=tmp_path / "missing")
+    mocker.patch.object(exec_utils, "should_use_granian", return_value=False)
+    mocker.patch.object(
+        exec_utils,
+        "run_uvicorn_backend",
+        side_effect=lambda *args: seen_by_server.append(flag.getenv()),
+    )
+    mocker.patch.object(exec_utils, "notify_backend")
+
+    exec_utils.run_backend("127.0.0.1", 8000, frontend_present=frontend_present)
+
+    assert seen_by_server == [frontend_present]
+
+
 def test_run_backend_skips_app_preload_for_spawn(
     tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:

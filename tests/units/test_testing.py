@@ -223,6 +223,66 @@ def test_app_harness_initialize_reloads_existing_imported_app(
     harness_mocks.get_and_validate_app.assert_called_once_with(reload=True)
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(None, id="compiles"),
+        pytest.param(RuntimeError("compile failed"), id="compile-fails"),
+    ],
+)
+def test_app_harness_initialize_asks_for_frontend_compile(
+    tmp_path, preserve_memo_registries, harness_mocks, monkeypatch, error
+):
+    """The harness asks the app factory to compile the frontend, for that call only (#8189).
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+        preserve_memo_registries: restores global memo registries after the test
+        harness_mocks: shared AppHarness mock setup
+        monkeypatch: pytest monkeypatch fixture
+        error: what the app factory raises, if anything
+    """
+    flag = environment.REFLEX_BACKEND_COMPILES_FRONTEND
+    monkeypatch.delenv(flag.name, raising=False)
+    monkeypatch.setattr(
+        reflex.utils.prerequisites,
+        "initialize_frontend_dependencies",
+        lambda: None,
+    )
+    seen_by_app = []
+
+    def create_asgi_app():
+        """Record the flag the app factory sees.
+
+        Returns:
+            The ASGI app.
+
+        Raises:
+            RuntimeError: When the test asks the compile to fail.
+        """
+        seen_by_app.append(flag.getenv())
+        if error is not None:
+            raise error
+        return mock.sentinel.asgi_app
+
+    harness_mocks.get_and_validate_app.return_value.app.side_effect = create_asgi_app
+    harness = AppHarness.create(root=tmp_path / "plain_app")
+    try:
+        if error is None:
+            harness._initialize_app()
+        else:
+            with pytest.raises(RuntimeError, match=r"^compile failed$"):
+                harness._initialize_app()
+
+        assert harness.app_asgi is (None if error else mock.sentinel.asgi_app)
+        assert seen_by_app == [True]
+        assert flag.getenv() is None
+    finally:
+        # `_initialize_app` attaches a new context without a matching __exit__.
+        if harness._registry_token is not None:
+            RegistrationContext.reset(harness._registry_token)
+
+
 def test_app_harness_frontend_env_has_development_condition(
     tmp_path, monkeypatch: pytest.MonkeyPatch, harness_mocks
 ) -> None:

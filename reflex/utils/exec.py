@@ -611,6 +611,8 @@ def run_backend(
             nocompile.touch()
         else:
             nocompile.unlink(missing_ok=True)
+    # Inherited by the reload workers, which recompile a frontend only if one runs.
+    environment.REFLEX_BACKEND_COMPILES_FRONTEND.set(frontend_present)
 
     if not frontend_present:
         notify_backend(host)

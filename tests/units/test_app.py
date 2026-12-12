@@ -5754,6 +5754,92 @@ def test_call_marks_later_dev_backend_worker_as_hot_reload(
     assert compile_mock.call_args.kwargs["trigger"] == "hot_reload"
 
 
+@pytest.mark.parametrize(
+    ("compiles_frontend", "nocompile", "route_files", "leftover"),
+    [
+        pytest.param(None, False, [], [], id="asgi-server"),
+        pytest.param("false", False, [], [], id="flag-off"),
+        pytest.param(None, True, [], ["nocompile"], id="asgi-server-stale-marker"),
+        pytest.param("true", True, [], [], id="first-dev-worker"),
+        pytest.param(
+            "true", False, ["[404]._index.jsx", "_index.jsx"], [], id="hot-reload"
+        ),
+    ],
+)
+def test_call_compiles_frontend_only_when_asked(
+    compilable_app: tuple[App, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    compiles_frontend: str | None,
+    nocompile: bool,
+    route_files: list[str],
+    leftover: list[str],
+):
+    """A backend that nothing asked to compile evaluates pages and writes no frontend (#8189)."""
+    monkeypatch.delenv(environment.REFLEX_SKIP_COMPILE.name, raising=False)
+    flag = environment.REFLEX_BACKEND_COMPILES_FRONTEND.name
+    if compiles_frontend is None:
+        monkeypatch.delenv(flag, raising=False)
+    else:
+        monkeypatch.setenv(flag, compiles_frontend)
+    app, web_dir = compilable_app
+    if nocompile:
+        (web_dir / constants.NOCOMPILE_FILE).touch()
+    app.add_page(lambda: rx.el.div("Index"), route="/")
+
+    app()
+
+    routes_dir = web_dir / constants.Dirs.PAGES / constants.Dirs.ROUTES
+    assert sorted(path.name for path in routes_dir.glob("*")) == route_files
+    assert cast("Mock", app._get_frontend_packages).called is bool(route_files)
+    assert sorted(app._evaluated_pages) == [constants.Page404.SLUG, "index"]
+    marker = web_dir / constants.Dirs.BACKEND / constants.Dirs.STATEFUL_PAGES
+    assert json.loads(marker.read_text()) == []
+    if not route_files:
+        # Outside the backend's own directory, only the fixture's files remain.
+        assert sorted(
+            path.relative_to(web_dir).as_posix()
+            for path in web_dir.rglob("*")
+            if path.is_file() and path.parent.name != constants.Dirs.BACKEND
+        ) == [*leftover, "package.json", "postcss.config.js"]
+
+
+@pytest.mark.parametrize("telemetry_enabled", [False, True])
+def test_compile_forwards_backend_only(
+    compilable_app: tuple[App, Path],
+    mocker: MockerFixture,
+    clean_registration_context,
+    telemetry_enabled: bool,
+):
+    """``_compile`` hands ``backend_only`` to the compiler with or without telemetry.
+
+    Args:
+        compilable_app: compilable_app fixture.
+        mocker: pytest mocker object.
+        clean_registration_context: Fresh registration context so the
+            `_get_config` mock below is not masked by a cached config.
+        telemetry_enabled: Whether the compile runs inside a telemetry context.
+    """
+    conf = rx.Config(app_name="testing", telemetry_enabled=telemetry_enabled)
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    app, _ = compilable_app
+    compile_app = mocker.patch(
+        "reflex.compiler.compiler.compile_app", return_value=False
+    )
+
+    app._compile(trigger="backend_startup", backend_only=True)
+
+    assert compile_app.call_args_list == [
+        unittest.mock.call(
+            app,
+            prerender_routes=False,
+            dry_run=False,
+            use_rich=True,
+            compile_initial_state=True,
+            backend_only=True,
+        )
+    ]
+
+
 def test_decode_asgi_headers():
     """_decode_asgi_headers decodes raw ASGI header pairs into a str dict."""
     assert _decode_asgi_headers([]) == {}

@@ -2472,7 +2472,7 @@ def test_install_drops_nothing_for_a_custom_named_bun_binary(
 
 @pytest.mark.usefixtures("install_packages_env")
 def test_run_initial_install_frozen_lockfile_error_helpful_message(monkeypatch, caplog):
-    """A frozen-lockfile mismatch surfaces a 'delete reflex.lock/package.json' hint."""
+    """A frozen-lockfile mismatch surfaces a markup-free 'delete reflex.lock' hint."""
 
     class _FakeProcess:
         returncode = 1
@@ -2493,8 +2493,16 @@ def test_run_initial_install_frozen_lockfile_error_helpful_message(monkeypatch, 
     with pytest.raises(SystemExit):
         js_runtimes._run_initial_install("bun", env={}, frozen_lockfile=True)
 
-    assert "out of sync" in caplog.text
-    assert constants.Bun.ROOT_LOCKFILE_DIR in caplog.text
+    message = (
+        "The persisted lockfile is out of sync with the recovered package.json. "
+        f"Delete the {Path.cwd() / constants.Bun.ROOT_LOCKFILE_DIR} directory "
+        "and rerun so Reflex regenerates it from scratch."
+    )
+    # Plain text: a backend outside the reflex CLI has no handler to render markup.
+    assert [
+        (record.getMessage(), getattr(record, "rich", False))
+        for record in caplog.records
+    ] == [(message, False)]
 
 
 @pytest.mark.usefixtures("install_packages_env")

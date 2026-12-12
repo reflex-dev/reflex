@@ -187,6 +187,23 @@ def test_compile_app_backend_only_ignores_stale_stateful_pages_marker(tmp_path, 
     assert json.loads((tmp_path / constants.Dirs.STATEFUL_PAGES).read_text()) == []
 
 
+def test_compile_app_backend_only_does_not_ask_the_app_to_compile(tmp_path, mocker):
+    """``backend_only`` evaluates the pages without consulting the app's compile markers (#8189)."""
+    from reflex.app import App
+
+    mocker.patch("reflex.utils.prerequisites.get_backend_dir", return_value=tmp_path)
+    app = App(enable_state=False)
+    app.add_page(lambda: rx.el.div("Report"), route="/report")
+    should_compile = mocker.patch.object(app, "_should_compile", return_value=True)
+
+    assert compiler.compile_app(app, use_rich=False, backend_only=True) is False
+
+    assert should_compile.call_count == 0
+    assert app._pages == {}
+    assert app._evaluated_pages == {"report", constants.Page404.SLUG}
+    assert json.loads((tmp_path / constants.Dirs.STATEFUL_PAGES).read_text()) == []
+
+
 @pytest.mark.parametrize(
     ("fields", "test_default", "test_rest"),
     [

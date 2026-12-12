@@ -795,7 +795,8 @@ class EnvironmentVariables:
     REFLEX_PERSIST_WEB_DIR: EnvVar[bool] = env_var(False)
 
     # The execution mode of the app. `reflex run` and `reflex export` set it from
-    # their `--env` option, so do not set it yourself.
+    # their `--env` option, so do not set it yourself with those commands. Set it
+    # to `prod` when starting an ASGI server directly, which has no `--env` option.
     REFLEX_ENV_MODE: EnvVar[constants.Env] = env_var(constants.Env.DEV)
 
     # App secret keys, newest first, separated by commas. `reflex run` generates
@@ -835,6 +836,10 @@ class EnvironmentVariables:
     # Inherited by uvicorn/granian reload workers so the backend can distinguish
     # dev reload-capable worker boots from other backend starts. Never set in prod.
     REFLEX_DEV_BACKEND_RELOAD_ACTIVE: EnvVar[bool] = env_var(False, internal=True)
+
+    # Set by the `reflex run` dev backend and AppHarness to have the app factory
+    # compile the frontend. Any other backend start only evaluates the pages.
+    REFLEX_BACKEND_COMPILES_FRONTEND: EnvVar[bool] = env_var(False, internal=True)
 
     # Whether to run app harness tests in headless mode.
     APP_HARNESS_HEADLESS: EnvVar[bool] = env_var(False)

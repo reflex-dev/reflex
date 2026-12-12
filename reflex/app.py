@@ -1259,6 +1259,10 @@ class App(MiddlewareMixin, LifespanMixin):
     def __call__(self) -> ASGIApp:
         """Run the backend api instance.
 
+        The frontend is compiled only when the framework asks for it, as the
+        ``reflex run`` dev backend does. Any other start, such as an ASGI server
+        running the app directly, only evaluates the pages the backend needs.
+
         Returns:
             The backend api.
 
@@ -1277,6 +1281,7 @@ class App(MiddlewareMixin, LifespanMixin):
         self._compile(
             prerender_routes=should_prerender_routes(),
             trigger=trigger,
+            backend_only=not environment.REFLEX_BACKEND_COMPILES_FRONTEND.get(),
         )
 
         # In preview mode the frontend is served as a mounted static bundle rather
@@ -2218,6 +2223,7 @@ class App(MiddlewareMixin, LifespanMixin):
         use_rich: bool = True,
         trigger: CompileTrigger | None = None,
         compile_initial_state: bool = True,
+        backend_only: bool = False,
     ):
         """Compile the app and output it to the pages folder.
 
@@ -2229,6 +2235,8 @@ class App(MiddlewareMixin, LifespanMixin):
                 on the ``compile`` telemetry event.
             compile_initial_state: Whether a skipped compile still serializes
                 the initial state.
+            backend_only: Whether to skip the frontend compile and evaluate
+                only the pages the backend needs.
 
         Raises:
             ReflexRuntimeError: When any page uses state, but no rx.State subclass is defined.
@@ -2252,6 +2260,7 @@ class App(MiddlewareMixin, LifespanMixin):
                         dry_run=dry_run,
                         use_rich=use_rich,
                         compile_initial_state=compile_initial_state,
+                        backend_only=backend_only,
                     )
                     return
 
@@ -2264,6 +2273,7 @@ class App(MiddlewareMixin, LifespanMixin):
                             dry_run=dry_run,
                             use_rich=use_rich,
                             compile_initial_state=compile_initial_state,
+                            backend_only=backend_only,
                         )
                     except Exception as exc:
                         ctx.set_exception(exc)

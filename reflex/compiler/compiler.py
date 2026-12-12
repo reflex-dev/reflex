@@ -1323,6 +1323,7 @@ def compile_app(
     dry_run: bool = False,
     use_rich: bool = True,
     compile_initial_state: bool = True,
+    backend_only: bool = False,
 ) -> bool:
     """Compile an app using the compiler plugin pipeline.
 
@@ -1333,6 +1334,8 @@ def compile_app(
         use_rich: Whether to use rich progress bars.
         compile_initial_state: Whether a skipped compile still serializes the
             initial state. The ``reflex db`` commands only need the pages evaluated.
+        backend_only: Whether to take the backend-only path without asking the
+            app whether to compile.
 
     Returns:
         ``True`` when a real frontend compile ran, ``False`` when the call
@@ -1346,7 +1349,7 @@ def compile_app(
     _register_plugin_routes(app, config.plugins)
     app._pages = {}
 
-    should_compile = app._should_compile()
+    should_compile = not backend_only and app._should_compile()
     # Without the registry a compile saves, the libraries the frontend bundles
     # are derived from the compiler plugins' page hooks, which need every page.
     derive_libraries = (
