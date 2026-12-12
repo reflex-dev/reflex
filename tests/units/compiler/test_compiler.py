@@ -3117,6 +3117,38 @@ class _CardB(Component):
     tag = "Card"
 
 
+class _WidgetA(Component):
+    """The default export of a library, imported as ``WidgetA``."""
+
+    library = "widget-lib"
+    tag = "WidgetA"
+    is_default = True
+
+
+class _WidgetB(Component):
+    """The same default export, imported as ``WidgetB``."""
+
+    library = "widget-lib"
+    tag = "WidgetB"
+    is_default = True
+
+
+class _CardAsWidget(Component):
+    """A card imported under the alias ``Widget``."""
+
+    library = "card-lib-a"
+    tag = "Card"
+    alias = "Widget"
+
+
+class _BoxAsWidget(Component):
+    """Another export of the same library, imported under the same alias."""
+
+    library = "card-lib-a"
+    tag = "Box"
+    alias = "Widget"
+
+
 class _ClientCardA(NoSSRComponent):
     """A card from one library, imported on the client only."""
 
@@ -3199,6 +3231,8 @@ def test_auto_memos_of_explicit_memos_with_clashing_imports_get_separate_modules
         (_ClientCardA, _ClientCardB),
         (_CardA, _ClientCardB),
         (_ClientCardA, _CardA),
+        (_WidgetA, _WidgetB),
+        (_CardAsWidget, _BoxAsWidget),
     ],
 )
 def test_auto_memos_routes_share_with_clashing_imports_get_separate_modules(
@@ -3207,11 +3241,13 @@ def test_auto_memos_routes_share_with_clashing_imports_get_separate_modules(
     """Memos the same routes load share a module only where their imports agree.
 
     A client-only component declares its name with a dynamic import instead of
-    importing it, which clashes like an import does.
+    importing it, which clashes like an import does. A module imports a
+    library's default export under one name only, and binds a name to one
+    export only.
 
     Args:
         card: The component one memo renders.
-        other_card: A component of the same name another memo renders.
+        other_card: A component whose import clashes with ``card``'s.
     """
 
     def page() -> Component:

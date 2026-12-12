@@ -626,10 +626,11 @@ def _split_clashing_auto_memos(
 ) -> list[list[str]]:
     """Split auto memos into groups that can share a module.
 
-    Two memos importing one name from different libraries, such as two
-    ``Card`` components, would bind it twice in one module. A dynamic import
-    declares its name instead, so it binds it alike only with the same
-    statement.
+    Two memos importing one name differently, such as two ``Card`` components
+    from different libraries, would bind it twice in one module, and so would
+    two memos importing a library's default export under different names. A
+    dynamic import declares its name instead, so it binds it alike only with
+    the same statement.
 
     Args:
         tags: The tags of the memos, in the order to place them.
@@ -640,21 +641,23 @@ def _split_clashing_auto_memos(
     Returns:
         The tags of each group, the group of the first memo first.
     """
-    groups: list[tuple[list[str], dict[str, str]]] = []
+    # Each name a memo binds maps to its import, and each library path it
+    # imports a default export from maps to that import.
+    groups: list[tuple[list[str], dict[str | tuple[str, str], object]]] = []
     for tag in tags:
-        bindings = {
-            name: library
-            for library, fields in auto_memo_imports[tag].items()
-            for var in fields
-            if (name := var.alias or var.tag)
-        }
+        bindings: dict[str | tuple[str, str], object] = {}
+        for library, fields in auto_memo_imports[tag].items():
+            for var in fields:
+                if name := var.alias or var.tag:
+                    bindings[name] = (library, var)
+                if var.is_default:
+                    bindings[library, var.package_path] = var
         for statement in auto_memo_dynamic_imports.get(tag, ()):
             if (declared := _DYNAMIC_IMPORT_NAME.match(statement)) is not None:
                 bindings[declared[1]] = statement
         for group in groups:
             if all(
-                group[1].get(name, library) == library
-                for name, library in bindings.items()
+                group[1].get(key, value) == value for key, value in bindings.items()
             ):
                 break
         else:
