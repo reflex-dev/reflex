@@ -56,6 +56,7 @@ logging.addLevelName(SUCCESS, "SUCCESS")
 # across the ``reflex_*`` top-level names, so an omitted root escapes the
 # hierarchy entirely (no level gating, no reflex sinks, no file capture).
 PACKAGE_LOGGER_NAMES = (
+    "reflex_auth",
     "reflex_base",
     "reflex_cli",
     "reflex_components_core",

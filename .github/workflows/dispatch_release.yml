@@ -83,6 +83,10 @@ on:
         description: "hatch-reflex-pyi"
         type: boolean
         default: false
+      reflex_auth:
+        description: "reflex-auth"
+        type: boolean
+        default: false
       reflex_base:
         description: "reflex-base"
         type: boolean
@@ -197,6 +201,7 @@ jobs:
           PACKAGES: >-
             ${{ inputs.reflex && 'reflex' || '' }}
             ${{ inputs.hatch_reflex_pyi && 'hatch-reflex-pyi' || '' }}
+            ${{ inputs.reflex_auth && 'reflex-auth' || '' }}
             ${{ inputs.reflex_base && 'reflex-base' || '' }}
             ${{ inputs.reflex_build_sdk && 'reflex-build-sdk' || '' }}
             ${{ inputs.reflex_components_code && 'reflex-components-code' || '' }}
