@@ -614,6 +614,45 @@ def _reachable_auto_memos(
     return tags
 
 
+def _split_clashing_auto_memos(
+    tags: Iterable[str],
+    auto_memo_imports: dict[str, dict[str, list[ImportVar]]],
+) -> list[list[str]]:
+    """Split auto memos into groups that can share a module.
+
+    Two memos importing one name from different libraries, such as two
+    ``Card`` components, would bind it twice in one module.
+
+    Args:
+        tags: The tags of the memos, in the order to place them.
+        auto_memo_imports: The imports of each auto memo, by tag.
+
+    Returns:
+        The tags of each group, the group of the first memo first.
+    """
+    groups: list[tuple[list[str], dict[str, str]]] = []
+    for tag in tags:
+        bindings = {
+            name: library
+            for library, fields in auto_memo_imports[tag].items()
+            for var in fields
+            if (name := var.alias or var.tag)
+        }
+        for group in groups:
+            if all(
+                group[1].get(name, library) == library
+                for name, library in bindings.items()
+            ):
+                break
+        else:
+            group = ([], {})
+            groups.append(group)
+        group_tags, group_bindings = group
+        group_tags.append(tag)
+        group_bindings.update(bindings)
+    return [group_tags for group_tags, _ in groups]
+
+
 def _place_auto_memos(
     auto_memo_imports: dict[str, dict[str, list[ImportVar]]],
     module_imports: dict[str, dict[str, list[ImportVar]]],
@@ -624,6 +663,9 @@ def _place_auto_memos(
     A memo that one route loads is defined in that route's module, a memo that
     the app root loads in the app root's module, and the memos loaded by the
     same set of routes share a module, so a page loads no memo it doesn't use.
+    Memos whose imports clash are split across modules (see
+    :func:`_split_clashing_auto_memos`): the groups after the first go to
+    shared modules named after the memos they hold.
 
     Args:
         auto_memo_imports: The imports of each auto memo, by tag.
@@ -648,12 +690,15 @@ def _place_auto_memos(
         by_users[frozenset({app_root} if app_root in routes else routes)].append(tag)
     holders: dict[str, tuple[str, ...]] = {}
     for routes, tags in by_users.items():
-        segments = (
-            next(iter(routes))
-            if len(routes) == 1
-            else memo_paths.shared_memo_segments(tags)
-        )
-        holders.update(dict.fromkeys(tags, segments))
+        for index, group in enumerate(
+            _split_clashing_auto_memos(sorted(tags), auto_memo_imports)
+        ):
+            segments = (
+                next(iter(routes))
+                if len(routes) == 1 and not index
+                else memo_paths.shared_memo_segments(group)
+            )
+            holders.update(dict.fromkeys(group, segments))
     return holders
 
 
@@ -752,7 +797,8 @@ def _compile_memo_components(
     :func:`_place_auto_memos`). Each page imports its auto memos from its own
     route module at ``.web/utils/components/routes/<page>.jsx``, which defines
     the memos only that page uses and re-exports the others from modules at
-    ``.web/utils/components/shared/<hash>.jsx``, one per set of routes.
+    ``.web/utils/components/shared/<hash>.jsx``, one per set of routes (more
+    where the memos' imports clash).
 
     Args:
         memos: The memos to compile.

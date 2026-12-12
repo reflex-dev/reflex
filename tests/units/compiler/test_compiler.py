@@ -3097,6 +3097,106 @@ def test_explicit_memo_keeps_its_source_module_and_places_its_auto_memos():
     }
 
 
+class _CardA(Component):
+    """A card from one library."""
+
+    library = "card-lib-a"
+    tag = "Card"
+
+
+class _CardB(Component):
+    """A card another library exports under the same name."""
+
+    library = "card-lib-b"
+    tag = "Card"
+
+
+def _card_memo(card: type[Component], module: str):
+    """An ``@rx.memo`` whose card, shown under a condition, gets an auto memo.
+
+    Args:
+        card: The card component.
+        module: The module the memo reports it was defined in.
+
+    Returns:
+        The memo.
+    """
+
+    def card_memo(label: rx.Var[str]) -> Component:
+        return rx.box(
+            rx.cond(
+                _PlacementState.flag,
+                card.create(label, on_mount=rx.console_log(label)),
+            )
+        )
+
+    card_memo.__module__ = module
+    return rx.memo(card_memo)
+
+
+@pytest.mark.usefixtures("preserve_memo_registries")
+def test_auto_memos_of_explicit_memos_with_clashing_imports_get_separate_modules():
+    """Auto memos importing one name from two libraries never share a module."""
+    memos = {
+        _CardA: _card_memo(_CardA, "site.cards_a"),
+        _CardB: _card_memo(_CardB, "site.cards_b"),
+    }
+
+    build = _compile_memo_layout(
+        {
+            "index": lambda: Fragment.create(
+                memos[_CardA](label="a"), memos[_CardB](label="b")
+            )
+        },
+        memos=[memo._definition for memo in memos.values()],
+    )
+
+    scoped = {
+        type(definition.component): definition.export_name
+        for definition in build.ctx.auto_memo_components.values()
+    }
+    first, second = sorted(scoped.values())
+    holders = {first: _route_module("index"), second: _shared_module([second])}
+    explicit = {}
+    for card, memo in memos.items():
+        module = memo._definition.source_module
+        assert module is not None
+        explicit[memo_paths.library_for(module, "")] = _MemoModule(
+            defines=(memo_paths.mirrored_symbol(memo._definition.export_name, module),),
+            imports=((holders[scoped[card]], (scoped[card],)),),
+        )
+    assert build.modules == {
+        **explicit,
+        _route_module("index"): _MemoModule(defines=(first,)),
+        _shared_module([second]): _MemoModule(defines=(second,)),
+    }
+
+
+def test_auto_memos_routes_share_with_clashing_imports_get_separate_modules():
+    """Memos the same routes load share a module only where their imports agree."""
+
+    def page() -> Component:
+        return Fragment.create(
+            rx.foreach(_PlacementState.items, lambda item: _CardA.create(item)),
+            rx.foreach(_PlacementState.others, lambda item: _CardB.create(item)),
+        )
+
+    build = _compile_memo_layout({"index": page, "b": page})
+
+    first, second = sorted(build.tags("index"))
+    assert build.tags("b") == {first, second}
+    reexports = (
+        (_shared_module([first]), (first,)),
+        (_shared_module([second]), (second,)),
+    )
+    assert build.modules == {
+        _route_module("b"): _MemoModule(reexports=reexports),
+        _route_module("index"): _MemoModule(reexports=reexports),
+        _shared_module([first]): _MemoModule(defines=(first,)),
+        _shared_module([second]): _MemoModule(defines=(second,)),
+    }
+
+
 def test_auto_memos_the_app_root_uses_live_in_its_module():
     """A memo the app root loads is defined in its module, which every page loads."""
     build = _compile_memo_layout(
