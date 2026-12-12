@@ -568,6 +568,27 @@ class EventContext(BaseContext):
         """
         return await self.enqueue_impl(self.token, *event)
 
+    async def enqueue_detached(self, *event: Event) -> Sequence[EventFuture]:
+        """Enqueue event handlers as independent root chains.
+
+        Unlike :meth:`enqueue`, events enqueued here are not parented on the
+        current handler's ``txid``, so cancelling or superseding the current
+        chain will not cancel them.
+
+        Args:
+            event: The events to enqueue.
+
+        Returns:
+            One future per event, each resolving to its handler's return value.
+        """
+        # Forking from a context with an empty txid produces parent_txid=None.
+        detached_ctx = dataclasses.replace(self, txid="", parent_txid=None)
+        token = type(self).set(detached_ctx)
+        try:
+            return await detached_ctx.enqueue_impl(self.token, *event)
+        finally:
+            type(self).reset(token)
+
 
 _start_thread = threading.Thread.start
 

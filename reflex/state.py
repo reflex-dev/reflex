@@ -36,6 +36,7 @@ from reflex_base.environment import auto_reload_cooldown
 from reflex_base.event import (
     _UNDECORATED_STATE_METHOD_MARKER,
     BACKGROUND_TASK_MARKER,
+    DETACHED_MARKER,
     EVENT_ACTIONS_MARKER,
     SUPERSEDES_MARKER,
     Event,
@@ -429,6 +430,7 @@ _STACKED_HANDLER_ATTRIBUTES = (
     "__annotations__",
     BACKGROUND_TASK_MARKER,
     SUPERSEDES_MARKER,
+    DETACHED_MARKER,
     EVENT_ACTIONS_MARKER,
 )
 

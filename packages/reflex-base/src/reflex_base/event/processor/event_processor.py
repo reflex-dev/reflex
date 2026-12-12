@@ -640,6 +640,12 @@ class EventProcessor:
                     raise RuntimeError(msg) from le
         elif event.router_data:
             ev_ctx = dataclasses.replace(ev_ctx, router_data=event.router_data)
+        try:
+            registered = RegistrationContext.get().event_handlers.get(event.name)
+        except LookupError:
+            registered = None
+        if registered is not None and registered.handler.detached:
+            ev_ctx = dataclasses.replace(ev_ctx, parent_txid=None)
         queue = self._ensure_queue_task()
         txid = ev_ctx.txid
         parent_future = (
