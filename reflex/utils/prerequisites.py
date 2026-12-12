@@ -513,6 +513,10 @@ def get_redis() -> Redis | None:
     if (redis_url := parse_redis_url()) is None:
         return None
     kwargs = _redis_client_kwargs()
+    if redis_url.startswith(_redis_sentinel_schemes()):
+        from reflex.utils.redis_client import create_sentinel_client
+
+        return create_sentinel_client(redis_url, kwargs, _redis_pool_limits())
     max_connections, timeout = _redis_pool_limits()
     pool = BlockingConnectionPool.from_url(
         redis_url, max_connections=max_connections, timeout=timeout, **kwargs
@@ -531,9 +535,24 @@ def get_redis_sync() -> RedisSync | None:
     except ImportError:
         logger.debug("Redis package not installed.")
         return None
-    if (redis_url := parse_redis_url()) is not None:
-        return RedisSync.from_url(redis_url, **_redis_client_kwargs())
-    return None
+    if (redis_url := parse_redis_url()) is None:
+        return None
+    if redis_url.startswith(_redis_sentinel_schemes()):
+        from reflex.utils.redis_client import create_sentinel_client_sync
+
+        return create_sentinel_client_sync(redis_url, _redis_client_kwargs())
+    return RedisSync.from_url(redis_url, **_redis_client_kwargs())
+
+
+def _redis_sentinel_schemes() -> tuple[str, ...]:
+    """The URL prefixes of a master monitored by Redis Sentinel.
+
+    Returns:
+        The prefixes.
+    """
+    from reflex.utils.redis_client import SENTINEL_SCHEMES
+
+    return tuple(f"{scheme}://" for scheme in SENTINEL_SCHEMES)
 
 
 def parse_redis_url() -> str | None:
@@ -548,8 +567,16 @@ def parse_redis_url() -> str | None:
     config = get_config()
     if not config.redis_url:
         return None
-    if not config.redis_url.startswith(("redis://", "rediss://", "unix://")):
-        msg = "REFLEX_REDIS_URL must start with 'redis://', 'rediss://', or 'unix://'."
+    if not config.redis_url.startswith((
+        "redis://",
+        "rediss://",
+        "unix://",
+        *_redis_sentinel_schemes(),
+    )):
+        msg = (
+            "REFLEX_REDIS_URL must start with 'redis://', 'rediss://', 'unix://', "
+            "'redis+sentinel://' or 'rediss+sentinel://'."
+        )
         raise ValueError(msg)
     return config.redis_url
 

@@ -11,7 +11,7 @@ from collections import Counter
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from types import ModuleType
 from typing import Any, cast
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, call
 
 import pytest
 import pytest_asyncio
@@ -23,13 +23,14 @@ from reflex_base.vars.base import computed_var
 
 from reflex.istate.manager.redis import (
     _RELEASE_LOCK_SCRIPT,
+    NOTIFY_KEYSPACE_EVENTS,
     StateManagerRedis,
     _CachedStateLock,
     _default_lock_expiration,
     _default_oplock_hold_time_ms,
 )
 from reflex.state import BaseState
-from reflex.utils import prerequisites
+from reflex.utils import prerequisites, redis_pubsub
 from tests.units.mock_redis import mock_redis, real_redis
 
 
@@ -2704,6 +2705,163 @@ async def test_dev_unwritten_state_keeps_recomputing_cached_vars(
         assert isinstance(state, UnwrittenCachedState)
         assert (state.count, state.data) == (99, ["a"])
     await reloaded_state_manager.close()
+
+
+async def test_lock_subscription_sets_keyspace_config_each_time():
+    """Each subscription configures keyspace notifications, which a new server may lack."""
+    redis = mock_redis()
+    manager = StateManagerRedis(redis=redis)
+    await manager._ensure_lock_task_subscribed()
+    assert manager._lock_task is not None
+    manager._lock_task.cancel()
+    await asyncio.wait({manager._lock_task})
+
+    await manager._ensure_lock_task_subscribed()
+
+    config_set = redis.config_set
+    assert isinstance(config_set, AsyncMock)
+    assert (
+        config_set.await_args_list
+        == [call("notify-keyspace-events", NOTIFY_KEYSPACE_EVENTS)] * 2
+    )
+    await manager.close()
+
+
+class _ControlledSubscription:
+    """A lock subscription whose messages a test sends."""
+
+    def __init__(self):
+        """Create the subscription."""
+        self.messages: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+
+    async def __aenter__(self) -> "_ControlledSubscription":
+        """Enter the subscription.
+
+        Returns:
+            The subscription.
+        """
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        """Leave the subscription.
+
+        Args:
+            exc_info: The exception raised in the block, if any.
+        """
+
+    async def psubscribe(self, *patterns: str, **handlers: Any) -> None:
+        """Take the patterns, which the test does not need.
+
+        Args:
+            patterns: The patterns without a handler.
+            handlers: The patterns with a handler.
+        """
+
+    async def listen(self) -> AsyncGenerator[dict[str, Any]]:
+        """Pass on the messages the test sends.
+
+        Yields:
+            The messages.
+        """
+        while True:
+            yield await self.messages.get()
+
+
+async def test_lock_subscription_lapse(monkeypatch: pytest.MonkeyPatch):
+    """A lapsed subscription breaks the leases, and its return wakes the waiters.
+
+    Contention notifications may be lost while it lapses, and releases may
+    have been lost before it returned.
+    """
+    subscription = _ControlledSubscription()
+    monkeypatch.setattr(
+        redis_pubsub, "pubsub", lambda redis, keyspace_events=None: subscription
+    )
+    manager = StateManagerRedis(redis=mock_redis())
+    manager._ensure_lock_task()
+    lease = asyncio.create_task(asyncio.Event().wait())
+    try:
+        async with manager._lock_waiter(b"token_lock") as waiter:
+            subscription.messages.put_nowait({"type": "psubscribe"})
+            await asyncio.wait_for(manager._lock_updates_subscribed.wait(), timeout=1)
+            assert waiter.is_set()
+
+            manager._local_leases["token"] = lease
+            subscription.messages.put_nowait({"type": "punsubscribe"})
+            await asyncio.wait({lease}, timeout=1)
+            assert lease.cancelled()
+            assert not manager._lock_updates_subscribed.is_set()
+    finally:
+        manager._local_leases.clear()
+        lease.cancel()
+        await manager.close()
+
+
+@pytest.mark.parametrize("resubscribed", [False, True])
+async def test_lease_not_taken_when_the_subscription_lapses_while_it_starts(
+    monkeypatch: pytest.MonkeyPatch, resubscribed: bool
+):
+    """A lease the lapse could not break is not taken.
+
+    The lapse breaks the leases there are. One that registers after it would
+    run unbroken while a contender's notification may not reach it, or may have
+    been lost during the lapse when the subscription is back already.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+        resubscribed: Whether the subscription is back before the lease registers.
+    """
+    subscription = _ControlledSubscription()
+    monkeypatch.setattr(
+        redis_pubsub, "pubsub", lambda redis, keyspace_events=None: subscription
+    )
+    manager = StateManagerRedis(redis=mock_redis())
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=RedisTestState)
+    lapsed = asyncio.Event()
+    lock_updates_lapsed = manager._lock_updates_lapsed
+
+    def lapse() -> None:
+        """Let the test know the subscription lapsed."""
+        lock_updates_lapsed()
+        lapsed.set()
+
+    async def extend_lock(lock_key: bytes, lock_id: bytes, px: int) -> bool:
+        """Lapse the subscription while the lock is extended.
+
+        Args:
+            lock_key: The lock's key.
+            lock_id: The lock's ID.
+            px: The new expiration.
+
+        Returns:
+            Whether the lock was extended.
+        """
+        subscription.messages.put_nowait({"type": "punsubscribe"})
+        await asyncio.wait_for(lapsed.wait(), timeout=1)
+        if resubscribed:
+            subscription.messages.put_nowait({"type": "psubscribe"})
+            await asyncio.wait_for(manager._lock_updates_subscribed.wait(), timeout=1)
+        return True
+
+    monkeypatch.setattr(manager, "_lock_updates_lapsed", lapse)
+    monkeypatch.setattr(manager, "_n_lock_contenders", AsyncMock(return_value=0))
+    monkeypatch.setattr(manager, "_extend_lock", extend_lock)
+    manager._ensure_lock_task()
+    try:
+        subscription.messages.put_nowait({"type": "psubscribe"})
+        await asyncio.wait_for(manager._lock_updates_subscribed.wait(), timeout=1)
+
+        async with contextlib.AsyncExitStack() as cleanup_ctx:
+            lease = await manager._create_lease_break_task(
+                token, b"lock-id", cleanup_ctx
+            )
+
+        assert lease is None
+        assert manager._local_leases == {}
+    finally:
+        for task in manager._local_leases.values():
+            task.cancel()
+        await manager.close()
 
 
 @pytest.mark.asyncio
