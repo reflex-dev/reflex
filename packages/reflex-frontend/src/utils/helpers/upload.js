@@ -2,6 +2,33 @@ import env from "$/env.json";
 import { parseJson } from "$/utils/helpers/json";
 
 /**
+ * Compare ordinary hosts conservatively without a public suffix list.
+ * Different suffixes prove different sites. Equal suffixes are inconclusive.
+ * @param {string} hostname
+ */
+const siteSuffix = (hostname) =>
+  /^(?:\d+\.\d+\.\d+\.\d+|\[.+\])$/.test(hostname)
+    ? hostname
+    : hostname.replace(/\.$/, "").split(".").slice(-2).join(".");
+
+const isCrossSiteHttpFrame = () => {
+  const { protocol, hostname, ancestorOrigins } = window.location;
+  if (protocol !== "http:" || window.top === window.self) {
+    return false;
+  }
+  const suffix = siteSuffix(hostname);
+  return Array.from(ancestorOrigins ?? []).some((origin) => {
+    if (origin === "null") {
+      return false;
+    }
+    const ancestor = new URL(origin);
+    return (
+      ancestor.protocol !== protocol || siteSuffix(ancestor.hostname) !== suffix
+    );
+  });
+};
+
+/**
  * Upload files to the server.
  *
  * @param state The state to apply the delta to.
@@ -152,8 +179,9 @@ export const uploadFiles = async (
           if (devMode) {
             error.rejection = `The server rejected the upload (${xhr.status}): ${xhr.responseText.slice(0, 200)}`;
           } else if (xhr.status === 403) {
-            error.rejection =
-              "Your session has expired. Reload the page and try again.";
+            error.rejection = isCrossSiteHttpFrame()
+              ? "Plain HTTP can prevent this app from keeping a session in a cross-site frame. Open it directly or serve it over HTTPS."
+              : "Your session has expired. Reload the page and try again.";
           } else {
             error.rejection = "The server rejected the upload.";
           }
