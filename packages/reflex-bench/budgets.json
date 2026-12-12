@@ -1,12 +1,316 @@
 {
-  "schema": "reflex-bench-budgets/1",
+  "schema": "reflex-bench-budgets/2",
   "budgets": {
     "size.export[app=playground]": {
-      "initial_gzip": 392000,
-      "initial_brotli": 323000,
-      "total_gzip": 4410000,
-      "chunks": 422,
-      "node_modules": 759000000
+      "initial_gzip": {
+        "max": 88400,
+        "measured": 84145,
+        "note": "Was 392,000: tightened to the measured value + 5 %."
+      },
+      "initial_brotli": {
+        "max": 54300,
+        "measured": 51711,
+        "note": "Was 323,000: tightened to the measured value + 5 %."
+      },
+      "total_gzip": {
+        "max": 4500000,
+        "measured": 4282084,
+        "note": "Was 4,410,000: tightened to the measured value + 5 %."
+      },
+      "chunks": {
+        "max": 427,
+        "measured": 406,
+        "note": "Was 422: tightened to the measured value + 5 %."
+      },
+      "node_modules": {
+        "max": 759000000,
+        "measured": 543993251,
+        "enforce": false,
+        "note": "Moves with the releases of the frontend packages' dependencies, whatever the pull request changed: reported."
+      }
+    },
+    "size.export[app=blank]": {
+      "js_gzip": {
+        "max": 180000,
+        "measured": 163907,
+        "note": "PR #8037, step 1: 170.8 kB."
+      }
+    },
+    "size.export[app=el_stateless]": {
+      "first_page_js_gzip": {
+        "max": 130800,
+        "measured": 124502,
+        "note": "The JS a browser loads for /, under the 135,000 of PR #8037 since the app has enable_state=False and its root loads no event runtime. The measured value + 5 %."
+      },
+      "js_gzip": {
+        "max": 131100,
+        "measured": 124780,
+        "note": "Every file of the build, the looser bound: an app without state bundles utils/state.js only for a page with an event handler. The measured value + 5 %."
+      }
+    },
+    "size.export[app=el_stateful]": {
+      "js_gzip": {
+        "max": 163000,
+        "measured": 155207,
+        "note": "PR #8037, step 3: 153.9 kB with no toast. 155,207 B after main's #7853 (inline rx.download through a blob url, in state.js); max is the measured value + 5 %."
+      }
+    },
+    "size.export[app=ui_button]": {
+      "js_gzip": {
+        "max": 158200,
+        "measured": 150634,
+        "note": "PR #8037, step 16: an rx.ui-only app, 149.6 kB. 150,634 B after main's #8080 (react-router 8.5.3, in every app); max is the measured value + 5 %."
+      },
+      "css_gzip": {
+        "max": 8100,
+        "measured": 7712,
+        "note": "The measured value + 5 %."
+      },
+      "emotion_files": {
+        "max": 0,
+        "measured": 0,
+        "note": "PR #8037, step 16: no script of an rx.ui page ships Emotion."
+      }
+    },
+    "size.export[app=kitchen_sink_ui]": {
+      "css_gzip": {
+        "max": 23800,
+        "measured": 22649,
+        "note": "rx.ui on UI SDK, PR #8037: the measured value + 5 %."
+      },
+      "js_gzip": {
+        "max": 282700,
+        "measured": 269221,
+        "note": "rx.ui on UI SDK, PR #8037: the measured value + 5 %. The parts of @ui-sdk/react and @ui-sdk/core its components with behaviour render; it was 171,008 with the scripts they replaced."
+      },
+      "emotion_files": {
+        "max": 0,
+        "measured": 0,
+        "note": "PR #8037, step 16."
+      }
+    },
+    "size.export[app=kitchen_sink_ui_sdk]": {
+      "css_gzip": {
+        "max": 18900,
+        "measured": 18003,
+        "note": "rx.ui under UI SDK's look: the measured value + 5 %. UI SDK's stylesheet and the tokens of the theme, with no scale of Radix Themes."
+      },
+      "js_gzip": {
+        "max": 276600,
+        "measured": 263421,
+        "note": "rx.ui under UI SDK's look: the measured value + 5 %."
+      },
+      "emotion_files": {
+        "max": 0,
+        "measured": 0,
+        "note": "rx.ui under UI SDK's look."
+      }
+    },
+    "size.export[app=kitchen_sink_rx]": {
+      "js_gzip": {
+        "max": 252800,
+        "measured": 240702,
+        "note": "The measured value + 5 %."
+      },
+      "css_gzip": {
+        "max": 86600,
+        "measured": 82431,
+        "note": "The measured value + 5 %."
+      }
+    },
+    "lighthouse.mobile[app=blank]": {
+      "simulate_lcp": {
+        "max": 1.5,
+        "measured": 1.354,
+        "enforce": false,
+        "note": "PR #8037, step 2: the blank app's LCP, 1.21 s simulated."
+      },
+      "devtools_lcp": {
+        "max": 2.0,
+        "measured": 1.746,
+        "enforce": false,
+        "note": "PR #8037, step 2: the blank app's LCP, 1.75 s throttled."
+      },
+      "simulate_score": {
+        "min": 0.95,
+        "measured": 1.0,
+        "enforce": false
+      },
+      "devtools_score": {
+        "min": 0.9,
+        "measured": 0.99,
+        "enforce": false
+      },
+      "devtools_tbt": {
+        "max": 0.2,
+        "measured": 0.0,
+        "enforce": false
+      },
+      "simulate_cls": {
+        "max": 0.1,
+        "measured": 0.0,
+        "enforce": false
+      }
+    },
+    "lighthouse.mobile[app=el_stateless]": {
+      "simulate_lcp": {
+        "max": 1.5,
+        "measured": 0.771,
+        "enforce": false
+      },
+      "devtools_lcp": {
+        "max": 2.0,
+        "measured": 1.254,
+        "enforce": false
+      },
+      "simulate_score": {
+        "min": 0.95,
+        "measured": 1.0,
+        "enforce": false
+      },
+      "devtools_score": {
+        "min": 0.9,
+        "measured": 1.0,
+        "enforce": false
+      },
+      "devtools_tbt": {
+        "max": 0.2,
+        "measured": 0.0,
+        "enforce": false
+      },
+      "simulate_cls": {
+        "max": 0.1,
+        "measured": 0.0,
+        "enforce": false
+      }
+    },
+    "lighthouse.mobile[app=el_stateful]": {
+      "simulate_lcp": {
+        "max": 1.5,
+        "measured": 0.758,
+        "enforce": false
+      },
+      "devtools_lcp": {
+        "max": 2.0,
+        "measured": 1.256,
+        "enforce": false
+      },
+      "simulate_score": {
+        "min": 0.95,
+        "measured": 1.0,
+        "enforce": false
+      },
+      "devtools_score": {
+        "min": 0.9,
+        "measured": 1.0,
+        "enforce": false
+      },
+      "devtools_tbt": {
+        "max": 0.2,
+        "measured": 0.0,
+        "enforce": false
+      },
+      "simulate_cls": {
+        "max": 0.1,
+        "measured": 0.0,
+        "enforce": false
+      }
+    },
+    "lighthouse.mobile[app=ui_button]": {
+      "simulate_lcp": {
+        "max": 1.5,
+        "measured": 0.757,
+        "enforce": false
+      },
+      "devtools_lcp": {
+        "max": 2.0,
+        "measured": 1.304,
+        "enforce": false
+      },
+      "simulate_score": {
+        "min": 0.95,
+        "measured": 1.0,
+        "enforce": false
+      },
+      "devtools_score": {
+        "min": 0.9,
+        "measured": 1.0,
+        "enforce": false
+      },
+      "devtools_tbt": {
+        "max": 0.2,
+        "measured": 0.0,
+        "enforce": false
+      },
+      "simulate_cls": {
+        "max": 0.1,
+        "measured": 0.0,
+        "enforce": false
+      }
+    },
+    "lighthouse.mobile[app=kitchen_sink_rx]": {
+      "simulate_lcp": {
+        "max": 1.5,
+        "measured": 1.356,
+        "enforce": false
+      },
+      "devtools_lcp": {
+        "max": 2.0,
+        "measured": 1.808,
+        "enforce": false
+      },
+      "simulate_score": {
+        "min": 0.9,
+        "measured": 0.94,
+        "enforce": false
+      },
+      "devtools_score": {
+        "min": 0.75,
+        "measured": 0.82,
+        "enforce": false
+      },
+      "devtools_tbt": {
+        "max": 0.8,
+        "measured": 0.656,
+        "enforce": false
+      },
+      "simulate_cls": {
+        "max": 0.1,
+        "measured": 0.0,
+        "enforce": false
+      }
+    },
+    "lighthouse.mobile[app=kitchen_sink_ui]": {
+      "simulate_lcp": {
+        "max": 1.5,
+        "measured": 0.913,
+        "enforce": false
+      },
+      "devtools_lcp": {
+        "max": 2.0,
+        "measured": 1.497,
+        "enforce": false
+      },
+      "simulate_score": {
+        "min": 0.95,
+        "measured": 1.0,
+        "enforce": false
+      },
+      "devtools_score": {
+        "min": 0.9,
+        "measured": 0.99,
+        "enforce": false
+      },
+      "devtools_tbt": {
+        "max": 0.2,
+        "measured": 0.074,
+        "enforce": false
+      },
+      "simulate_cls": {
+        "max": 0.1,
+        "measured": 0.0,
+        "enforce": false
+      }
     }
   }
 }

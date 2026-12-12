@@ -1,0 +1,1 @@
+An rx.ui control whose value is client state (`rx.client_state`) is plainly controlled again: a change its handler refuses shows the real value at once, instead of the refused one for five seconds. The hold for a value to come back is kept for values of the backend state.

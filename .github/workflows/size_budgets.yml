@@ -8,23 +8,17 @@ concurrency:
 
 # Bundle bytes are deterministic, so they gate every pull request on a standard
 # runner: no statistics, no dedicated benchmark machine, no secrets. No branch
-# filter on pull_request, so stacked pull requests are checked too.
+# filter on pull_request, so stacked pull requests are checked too, and no path
+# filter, so the gate always reports (the changes job filters instead).
 on:
   pull_request:
-    paths:
-      - "reflex/**"
-      - "packages/**"
-      - "examples/playground/**"
-      - "pyproject.toml"
-      - "uv.lock"
-      - ".github/workflows/size_budgets.yml"
-      - ".github/actions/setup_build_env/**"
   push:
     branches: ["main"]
     paths:
       - "reflex/**"
       - "packages/**"
       - "examples/playground/**"
+      - "examples/pages/**"
       - "pyproject.toml"
       - "uv.lock"
       - ".github/workflows/size_budgets.yml"
@@ -39,9 +33,38 @@ defaults:
     shell: bash
 
 jobs:
+  # A path filter on the pull_request trigger would leave the required gate
+  # unreported on a pull request it skips; filtered here, the job below skips
+  # and the gate passes.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ steps.filter.outputs.changed }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/changed_paths
+        id: filter
+        with:
+          paths: |
+            reflex/**
+            packages/**
+            examples/playground/**
+            examples/pages/**
+            pyproject.toml
+            uv.lock
+            .github/workflows/size_budgets.yml
+            .github/actions/setup_build_env/**
+
   size-budgets:
     name: size-budgets
-    timeout-minutes: 20
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
       # fetch-tags/fetch-depth: the workspace packages derive their versions from git.
@@ -55,17 +78,40 @@ jobs:
         with:
           python-version: "3.14"
           run-uv-sync: true
-      # With CI=true, `run` fails only when the export fails (nothing is
-      # compared without --baseline); `budgets check` is the gate.
-      - name: Export the playground and measure its size
+      # The playground and every app of examples/pages. With CI=true, `run`
+      # fails only when an export fails (nothing is compared without
+      # --baseline); `budgets check` is the gate.
+      - name: Export the apps and measure their size
         env:
           RUN_KIND: ${{ github.event_name == 'pull_request' && 'pr' || 'ci' }}
         run: uv run --no-sync reflex-bench run 'size.*' --json size-result.json --no-save --kind "$RUN_KIND"
+      - name: Report the page weights
+        if: always()
+        run: |
+          if [ -f size-result.json ]; then
+            {
+              echo '### Page weight'
+              uv run --no-sync reflex-bench export size-result.json --to pages
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Check the size budgets
-        run: uv run --no-sync reflex-bench budgets check size-result.json
+        run: uv run --no-sync reflex-bench budgets check size-result.json --only 'size.*'
       - name: Upload the result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: size-result
           path: size-result.json
+
+  # The one status check the branch rules require from this workflow.
+  size-budgets-gate:
+    needs: [changes, size-budgets]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci_gate
+        with:
+          needs: ${{ toJSON(needs) }}

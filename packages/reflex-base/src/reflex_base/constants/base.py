@@ -33,6 +33,10 @@ class Dirs(SimpleNamespace):
     UTILS = "utils"
     # The name of the state file.
     STATE_PATH = UTILS + "/state"
+    # The name of the refs file: the registry of the refs of elements with an
+    # id, apart from the state file so that registering one bundles no event
+    # runtime.
+    REFS_PATH = UTILS + "/refs"
     # The name of the components file, where memos that can't be mirrored to a
     # user module (``__main__``, unsafe names) get one file per memo.
     COMPONENTS_PATH = UTILS + "/components"
@@ -40,6 +44,8 @@ class Dirs(SimpleNamespace):
     CONTEXTS_PATH = UTILS + "/context"
     # The name of the client state file.
     CLIENT_STATE_PATH = UTILS + "/client_state"
+    # The directory of the modules that expose a library to dynamic components.
+    DYNAMIC_LIBRARIES_PATH = UTILS + "/dynamic_libraries"
     # The name of the output directory.
     BUILD_DIR = "build"
     # The name of the static files directory.

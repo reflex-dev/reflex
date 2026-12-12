@@ -381,8 +381,8 @@ def test_markdown_doc_routes_edit_their_own_source(routes_fixture):
     edit_prefix = "https://github.com/reflex-dev/reflex/edit/main/"
     venv = Path(sys.prefix).resolve()
     for route, actual in doc_markdown_sources.items():
-        if route.endswith("-ll"):
-            # Low-level sources are served for the copy button, not as routes.
+        if route.endswith(("-ll", "-ui")):
+            # Variant sources are served for the copy button, not as routes.
             continue
         actual_path = Path(actual).resolve()
         if not actual_path.is_relative_to(REPO_ROOT) or actual_path.is_relative_to(

@@ -216,6 +216,7 @@ def generate_markdown_file_entries() -> tuple[MarkdownFileEntry, ...]:
         all_docs,
         doc_route_from_path,
         doc_title_from_path,
+        library_variant_suffix,
         manual_titles,
     )
     from reflex_docs.whitelist import _check_whitelisted_path
@@ -232,7 +233,8 @@ def generate_markdown_file_entries() -> tuple[MarkdownFileEntry, ...]:
             section=_section_for_path(Path(route.strip("/") + ".md")),
         )
         for virtual_path, source_path in sorted(all_docs.items())
-        if not virtual_path.endswith(("-style.md", "-ll.md"))
+        if not virtual_path.endswith("-style.md")
+        if library_variant_suffix(virtual_path) is None
         if _check_whitelisted_path(route := doc_route_from_path(virtual_path))
         if (resolved := Path(source_path)).is_file()
     ])

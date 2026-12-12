@@ -24,29 +24,30 @@ exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for 
 exclude-newer-span = "P7D"
 
 [options.exclude-newer-package]
-certifi = "2026-10-21T00:00:00Z"
+reflex-components-plotly = false
+reflex-hosting-cli = false
+reflex-components-moment = false
+reflex-components-sonner = false
 hatch-reflex-pyi = false
+xy = false
 pillow = "2026-10-21T00:00:00Z"
+reflex-components-gridjs = false
+reflex-components-react-player = false
 reflex = false
-reflex-base = false
-reflex-build-sdk = false
+reflex-enterprise = false
 reflex-components-code = false
+reflex-components-recharts = false
 reflex-components-core = false
 reflex-components-dataeditor = false
-reflex-components-gridjs = false
+reflex-base = false
+reflex-components-markdown = false
+virtualenv = "2026-10-23T00:00:00Z"
+reflex-build-sdk = false
+certifi = "2026-10-21T00:00:00Z"
 reflex-components-internal = false
 reflex-components-lucide = false
-reflex-components-markdown = false
-reflex-components-moment = false
-reflex-components-plotly = false
 reflex-components-radix = false
-reflex-components-react-player = false
-reflex-components-recharts = false
-reflex-components-sonner = false
-reflex-enterprise = false
-reflex-hosting-cli = false
-virtualenv = "2026-10-23T00:00:00Z"
-xy = false
+reflex-components-ui = false
 
 [manifest]
 members = [
@@ -68,6 +69,7 @@ members = [
     "reflex-components-react-player",
     "reflex-components-recharts",
     "reflex-components-sonner",
+    "reflex-components-ui",
     "reflex-docgen",
     "reflex-docs-app",
     "reflex-docs-bundle",
@@ -3989,6 +3991,9 @@ testing = [
     { name = "selenium" },
     { name = "uvicorn" },
 ]
+ui = [
+    { name = "reflex-components-ui" },
+]
 
 [package.dev-dependencies]
 bench = [
@@ -4032,6 +4037,7 @@ dev = [
     { name = "pyyaml" },
     { name = "reflex-bench" },
     { name = "reflex-build-sdk", extra = ["aiohttp", "httpx", "httpx2", "triggers"] },
+    { name = "reflex-components-ui" },
     { name = "reflex-docgen" },
     { name = "reflex-feedback" },
     { name = "reflex-otel" },
@@ -4079,6 +4085,7 @@ requires-dist = [
     { name = "reflex-components-react-player", editable = "packages/reflex-components-react-player" },
     { name = "reflex-components-recharts", editable = "packages/reflex-components-recharts" },
     { name = "reflex-components-sonner", editable = "packages/reflex-components-sonner" },
+    { name = "reflex-components-ui", marker = "extra == 'ui'", editable = "packages/reflex-components-ui" },
     { name = "reflex-hosting-cli", editable = "packages/reflex-hosting-cli" },
     { name = "rich", specifier = ">=13,<16" },
     { name = "selenium", marker = "extra == 'testing'", specifier = ">=4.0.0,<5.0" },
@@ -4087,7 +4094,7 @@ requires-dist = [
     { name = "typing-extensions", specifier = ">=4.13.0" },
     { name = "uvicorn", marker = "extra == 'testing'", specifier = ">=0.34.0,<1.0" },
 ]
-provides-extras = ["db", "pydantic", "testing"]
+provides-extras = ["db", "pydantic", "testing", "ui"]
 
 [package.metadata.requires-dev]
 bench = [
@@ -4130,6 +4137,7 @@ dev = [
     { name = "pyyaml" },
     { name = "reflex-bench", editable = "packages/reflex-bench" },
     { name = "reflex-build-sdk", extras = ["aiohttp", "httpx", "httpx2", "triggers"], editable = "packages/reflex-build-sdk" },
+    { name = "reflex-components-ui", editable = "packages/reflex-components-ui" },
     { name = "reflex-docgen", editable = "packages/reflex-docgen" },
     { name = "reflex-feedback", editable = "packages/reflex-feedback" },
     { name = "reflex-otel", editable = "packages/reflex-otel" },
@@ -4410,6 +4418,22 @@ requires-dist = [
 ]
 
 [[package]]
+name = "reflex-components-ui"
+source = { editable = "packages/reflex-components-ui" }
+dependencies = [
+    { name = "reflex-base" },
+    { name = "reflex-components-core" },
+    { name = "reflex-components-lucide" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "reflex-base", editable = "packages/reflex-base" },
+    { name = "reflex-components-core", editable = "packages/reflex-components-core" },
+    { name = "reflex-components-lucide", editable = "packages/reflex-components-lucide" },
+]
+
+[[package]]
 name = "reflex-docgen"
 source = { editable = "packages/reflex-docgen" }
 dependencies = [
@@ -4440,7 +4464,7 @@ dependencies = [
     { name = "pandas" },
     { name = "plotly" },
     { name = "python-frontmatter" },
-    { name = "reflex", extra = ["db"] },
+    { name = "reflex", extra = ["db", "ui"] },
     { name = "reflex-components-internal" },
     { name = "reflex-docgen" },
     { name = "reflex-enterprise" },
@@ -4474,7 +4498,7 @@ requires-dist = [
     { name = "pandas" },
     { name = "plotly" },
     { name = "python-frontmatter" },
-    { name = "reflex", extras = ["db"], editable = "." },
+    { name = "reflex", extras = ["db", "ui"], editable = "." },
     { name = "reflex-components-internal", editable = "packages/reflex-components-internal" },
     { name = "reflex-docgen", editable = "packages/reflex-docgen" },
     { name = "reflex-enterprise", specifier = ">=0.9.9" },

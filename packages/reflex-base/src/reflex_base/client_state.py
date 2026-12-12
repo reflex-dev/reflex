@@ -246,7 +246,7 @@ def _collect_declarations() -> Iterator[None]:
 # and devtools can inspect.
 _client_state_store_set = FunctionStringVar.create(
     f"refs[{json.dumps(CLIENT_STATE_REF)}].set",
-    _var_data=VarData(imports={f"$/{Dirs.STATE_PATH}": [ImportVar(tag="refs")]}),
+    _var_data=VarData(imports={f"$/{Dirs.REFS_PATH}": [ImportVar(tag="refs")]}),
 )
 
 

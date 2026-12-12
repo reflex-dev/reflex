@@ -674,7 +674,8 @@ def format_library_name(library_fullname: str | dict[str, Any]) -> str:
         library_fullname: The library reference, either as a string or a dictionary with a 'name' key.
 
     Returns:
-        The name without the @version if it was part of the name
+        The name without the @version if it was part of the name, and with
+        the subpath that follows a version: ``pkg@1.0/sub`` is ``pkg/sub``.
 
     Raises:
         KeyError: If library_fullname is a dictionary without a 'name' key.
@@ -695,11 +696,32 @@ def format_library_name(library_fullname: str | dict[str, Any]) -> str:
     if library_fullname.startswith("https://"):
         return library_fullname
 
-    lib, at, version = library_fullname.rpartition("@")
+    lib, _, specifier = library_fullname.rpartition("@")
     if not lib:
-        lib = at + version
-
+        return library_fullname
+    _, slash, subpath = specifier.partition("/")
+    if slash and not is_location_specifier(specifier):
+        return f"{lib}/{subpath}"
     return lib
+
+
+def is_location_specifier(specifier: str) -> bool:
+    """Check whether a dependency specifier points at a location.
+
+    A location specifier names where a package comes from (a local path, a
+    protocol like ``file:``/``github:``/``git+ssh:``, or a git ref) instead of
+    naming a version. Its slashes belong to the location, so it must be kept
+    whole rather than split into a version and a package subpath.
+
+    Args:
+        specifier: The part of an import name following ``package@``.
+
+    Returns:
+        Whether the specifier is a location rather than a version or dist-tag.
+    """
+    return (
+        ":" in specifier or "#" in specifier or specifier.startswith((".", "/", "~/"))
+    )
 
 
 _serialize: Callable[[Any], Any] | None = None

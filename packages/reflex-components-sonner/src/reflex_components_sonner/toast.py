@@ -30,9 +30,27 @@ LiteralPosition = Literal[
     "bottom-right",
 ]
 
+
+class ToasterRequest(Component):
+    """An empty app wrap that asks the app for its toaster.
+
+    A toast call carries it in its var data, so compiling the call into a page
+    tells the compiler that the app sends a toast. It renders an empty fragment
+    wherever it is left in place.
+    """
+
+    library = "react"
+    tag = "Fragment"
+
+
 toast_ref = Var(
     _js_expr="refs['__toast']",
-    _var_data=VarData(imports={f"$/{Dirs.STATE_PATH}": [ImportVar(tag="refs")]}),
+    _var_data=VarData(
+        imports={f"$/{Dirs.REFS_PATH}": [ImportVar(tag="refs")]},
+        # Not create(): that imports reflex-components-core, which depends on
+        # this package and so is absent when it is installed or built alone.
+        app_wraps=[(44, ToasterRequest._create([]))],
+    ),
 )
 
 _TOAST_STYLE_PROP_ALIASES = (
@@ -238,7 +256,7 @@ class Toaster(Component):
             _js_expr=f"{toast_ref} = toast",
             _var_data=VarData(
                 imports={
-                    "$/utils/state": [ImportVar(tag="refs")],
+                    f"$/{Dirs.REFS_PATH}": [ImportVar(tag="refs")],
                     self.library: [ImportVar(tag="toast", install=False)],
                 }
             ),

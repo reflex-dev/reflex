@@ -22,6 +22,36 @@ from reflex.state import State
 STATE_JS_TEMPLATE = Templates.Dirs.WEB_TEMPLATE / "utils" / "state.js"
 
 
+def app_root_loaders(code: str) -> list[str]:
+    """Get the loaders an app root gives its optional libraries.
+
+    Args:
+        code: The source of the app root.
+
+    Returns:
+        Every entry of its ``loaders`` object, in order.
+    """
+    lines = code.splitlines()
+    start = lines.index("  const loaders = {")
+    return [line.strip() for line in lines[start + 1 : lines.index("  };", start)]]
+
+
+def loader(library: str, alias: str) -> str:
+    """Write the loader an app root gives an optional library.
+
+    Args:
+        library: The library.
+        alias: The name of the module the library is loaded from.
+
+    Returns:
+        The entry of the ``loaders`` object.
+    """
+    return (
+        f'"{library}": () => import("$/utils/dynamic_libraries/{alias}")'
+        ".then((module) => module.default),"
+    )
+
+
 def test_dynamic_component_codegen_rewrites_bundled_library_subpath() -> None:
     """Bundled Lucide subpaths resolve through their own window namespaces."""
     with RegistrationContext():
@@ -41,10 +71,15 @@ def test_dynamic_component_codegen_rewrites_bundled_library_subpath() -> None:
     assert (
         "const {DynamicIcon} = window.__reflex['lucide-react/dynamic.mjs']"
     ) in dynamic_code
-    assert (
-        "import * as lucide_react_dist_esm_icons_apple_mjs "
-        'from "lucide-react/dist/esm/icons/apple.mjs";'
-    ) in app_root_code
+    assert app_root_loaders(app_root_code) == [
+        loader("@emotion/react", "emotion_react"),
+        loader("lucide-react", "lucide_react"),
+        loader(
+            "lucide-react/dist/esm/icons/apple.mjs",
+            "lucide_react_dist_esm_icons_apple_mjs",
+        ),
+        loader("lucide-react/dynamic.mjs", "lucide_react_dynamic_mjs"),
+    ]
 
 
 def test_lazy_dynamic_component_lists_only_its_optional_libraries(mocker) -> None:
@@ -70,7 +105,15 @@ def test_lazy_dynamic_component_lists_only_its_optional_libraries(mocker) -> Non
     )
     assert default_only_code.split("\n", 1)[0] == "//__reflex_evaluate:[]"
     # The app can load the unused library, but the icon does not request it.
-    assert '"unused-library": () => import("unused-library")' in app_root_code
+    assert app_root_loaders(app_root_code) == [
+        loader("@emotion/react", "emotion_react"),
+        loader("unused-library", "unused_library"),
+        loader("lucide-react", "lucide_react"),
+        loader(
+            "lucide-react/dist/esm/icons/apple.mjs",
+            "lucide_react_dist_esm_icons_apple_mjs",
+        ),
+    ]
 
 
 @pytest.mark.parametrize("reactive", [False, True])
@@ -101,11 +144,23 @@ def test_component_registration_bundles_subpaths_before_serialization(
         prototype = ComponentWithSlot.create(slot=rx.hstack(rx.el.div(icon)))
     else:
         prototype = icon
-    subpath = (
-        "lucide-react/dynamic.mjs"
+    subpath, alias = (
+        ("lucide-react/dynamic.mjs", "lucide_react_dynamic_mjs")
         if reactive
-        else "lucide-react/dist/esm/icons/apple.mjs"
+        else (
+            "lucide-react/dist/esm/icons/apple.mjs",
+            "lucide_react_dist_esm_icons_apple_mjs",
+        )
     )
+    libraries = {
+        "direct": [],
+        "nested": [loader("@radix-ui/themes", "radix_ui_themes")],
+        "libraryless": [loader("@radix-ui/themes", "radix_ui_themes")],
+        "prop": [
+            loader("slot-library", "slot_library"),
+            loader("@radix-ui/themes", "radix_ui_themes"),
+        ],
+    }[placement]
     with RegistrationContext() as context:
         bundle_library(prototype)
         bundle_library(prototype)
@@ -113,8 +168,11 @@ def test_component_registration_bundles_subpaths_before_serialization(
         with context.fork():
             _reset_bundled_libraries_for_compile()
             _, app_root_code = compiler.compile_app_root(rx.el.div())
-            assert f'from "{subpath}";' in app_root_code
-            assert 'from "lucide-react";' not in app_root_code
+            assert app_root_loaders(app_root_code) == [
+                loader("@emotion/react", "emotion_react"),
+                *libraries,
+                loader(subpath, alias),
+            ]
             assert RegistrationContext.get().bundled_libraries.count(subpath) == 1
             code = serializers.serialize(prototype)
         assert isinstance(code, str)
@@ -130,10 +188,13 @@ def test_explicit_subpath_registration_does_not_require_package_root(reactive: b
         reactive: Whether the component uses a named dynamic-icon import.
     """
     icon = rx.icon(Var("icon_name").to(str)) if reactive else rx.icon("apple")
-    subpath = (
-        "lucide-react/dynamic.mjs"
+    subpath, alias = (
+        ("lucide-react/dynamic.mjs", "lucide_react_dynamic_mjs")
         if reactive
-        else "lucide-react/dist/esm/icons/apple.mjs"
+        else (
+            "lucide-react/dist/esm/icons/apple.mjs",
+            "lucide_react_dist_esm_icons_apple_mjs",
+        )
     )
     with RegistrationContext() as context:
         bundle_library(subpath)
@@ -141,7 +202,10 @@ def test_explicit_subpath_registration_does_not_require_package_root(reactive: b
         _, app_root_code = compiler.compile_app_root(rx.el.div())
         code = serializers.serialize(icon)
         assert "lucide-react" not in context.bundled_libraries
-    assert f'from "{subpath}";' in app_root_code
+    assert app_root_loaders(app_root_code) == [
+        loader("@emotion/react", "emotion_react"),
+        loader(subpath, alias),
+    ]
     assert isinstance(code, str)
     assert f"window.__reflex['{subpath}']" in code
     assert "cdn.jsdelivr.net/npm/lucide-react" not in code
@@ -211,14 +275,44 @@ def test_initial_state_components_bundle_their_imports(lazy: bool, mocker):
             subpath = f"lucide-react/dist/esm/icons/{icon}.mjs"
             assert subpath in context.bundled_libraries
             assert f"window.__reflex['{subpath}'].default" in context_code
-            assert (
-                f'() => import("{subpath}")' if lazy else f'from "{subpath}";'
-            ) in root_code
             assert subpath not in context._explicit_bundled_libraries
             assert any(
                 field.package_path == f"/dist/esm/icons/{icon}.mjs" and field.install
                 for field in lucide_imports
             )
+        libraries = [
+            ("@emotion/react", "emotion_react"),
+            ("@radix-ui/themes", "radix_ui_themes"),
+            *(
+                (
+                    f"lucide-react/dist/esm/icons/{icon}.mjs",
+                    f"lucide_react_dist_esm_icons_{icon}_mjs",
+                )
+                for icon in ("apple", "lamp", "tag", "book")
+            ),
+            ("initial-only-library", "initial_only_library"),
+        ]
+        if lazy:
+            assert app_root_loaders(root_code) == [
+                loader(library, alias) for library, alias in libraries
+            ]
+        else:
+            assert [
+                line
+                for line in root_code.splitlines()
+                if line.startswith("import * as")
+            ] == [
+                'import * as React from "react";',
+                'import * as emotion_react from "@emotion/react";',
+                'import * as utils_context from "$/utils/context";',
+                'import * as utils_context_registry from "$/utils/context-registry";',
+                'import * as utils_state from "$/utils/state";',
+                'import * as utils_refs from "$/utils/refs";',
+                *(
+                    f'import * as {alias} from "{library}";'
+                    for library, alias in libraries[1:]
+                ),
+            ]
         assert "cdn.jsdelivr.net/npm/lucide-react" not in context_code
         assert (
             "const InitialWidget = window.__reflex['initial-only-library'].default"
@@ -326,8 +420,10 @@ def test_component_registration_uses_import_var_subpath(library: str, is_default
         with context.fork() as forked:
             _reset_bundled_libraries_for_compile()
             _, app_root_code = compiler.compile_app_root(rx.el.div())
-            assert f'from "{root}";' not in app_root_code
-            assert f'from "{subpath}";' in app_root_code
+            assert app_root_loaders(app_root_code) == [
+                loader("@emotion/react", "emotion_react"),
+                loader(subpath, "test_library_deep_mjs"),
+            ]
             assert root not in forked.bundled_libraries
             code = serializers.serialize(component)
             assert root not in forked.bundled_libraries
@@ -463,12 +559,12 @@ def test_dynamic_component_codegen_wires_event_handlers() -> None:
 
     assert isinstance(code, str)
     assert code.startswith("//__reflex_evaluate")
-    assert "const {Fragment,useEffect}" in code
+    assert "const {Fragment,createElement: jsx,useEffect}" in code
     # ``addEvents`` is now a module-level callable in ``$/utils/context``;
     # no more ``useContext(EventLoopContext)`` hoist needed for dispatch.
     assert "const {addEvents} = window.__reflex['$/utils/context']" in code
     assert (
-        "const {ReflexEvent,applyEventActions,pyOr} = window.__reflex['$/utils/state']"
+        "const {ReflexEvent,applyEventActions} = window.__reflex['$/utils/state']"
         in code
     )
     assert "useContext(EventLoopContext)" not in code
@@ -531,10 +627,10 @@ def test_dynamic_component_codegen_wires_state_var_counter_events() -> None:
     assert "RadixThemesText" in code
     assert 'justify:"center"' in code
     assert 'gap:"5"' in code
-    assert "const {Fragment,useEffect}" in code
+    assert "const {Fragment,createElement: jsx,useEffect}" in code
     assert "const {addEvents} = window.__reflex['$/utils/context']" in code
     assert (
-        "const {ReflexEvent,applyEventActions,pyOr} = window.__reflex['$/utils/state']"
+        "const {ReflexEvent,applyEventActions} = window.__reflex['$/utils/state']"
         in code
     )
     assert "useContext(EventLoopContext)" not in code
@@ -545,3 +641,40 @@ def test_dynamic_component_codegen_wires_state_var_counter_events() -> None:
     assert '({ ["count"] : -1 }), ({  })' in code
     assert '({ ["count"] : 1 }), ({  })' in code
     assert 'jsx(RadixThemesText, ({as:"p",size:"9"}), 0)' in code
+
+
+def test_dynamic_component_reads_the_registry_of_refs_from_the_window(mocker) -> None:
+    """A dynamic element with an id registers its ref through a default library.
+
+    Every app root puts the default libraries in window.__reflex, so the
+    component lists nothing to load and its ref hook is always defined.
+    """
+    mocker.patch(
+        "reflex_base.config._get_config",
+        return_value=rx.Config(
+            app_name="dynamic_refs", frontend_lazy_bundled_libraries=True
+        ),
+    )
+    with RegistrationContext():
+        code = serializers.serialize(rx.el.section("Docs", id="docs"))
+        _, app_root_code = compiler.compile_app_root(rx.el.div())
+    assert code == (
+        "//__reflex_evaluate:[]\n"
+        "const React = window.__reflex.react;\n"
+        "\n"
+        "const {Fragment,createElement: jsx,useEffect} = window.__reflex['react']\n"
+        "const {useRegisteredRef} = window.__reflex['$/utils/refs']\n"
+        "\n"
+        "export default function MySSRComponent () {\n"
+        '  const ref_docs = useRegisteredRef("ref_docs");\n'
+        "  return (\n"
+        '    (jsx("section", ({id:"docs",ref:ref_docs}), "Docs"))\n'
+        "  )\n"
+        "}"
+    )
+    assert app_root_loaders(app_root_code) == [
+        loader("@emotion/react", "emotion_react")
+    ]
+    assert [
+        line.strip() for line in app_root_code.splitlines() if "utils_refs" in line
+    ] == ['import * as utils_refs from "$/utils/refs";', '"$/utils/refs": utils_refs,']

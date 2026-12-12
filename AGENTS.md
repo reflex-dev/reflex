@@ -23,8 +23,11 @@ uv run python scripts/check_min_deps.py                          # validate each
 uv run python scripts/check_min_deps.py --check-dev-pins [pkg]    # fail if pkg (default: all) declares an unpublishable *.dev dependency pin (the publish workflow runs the same gate via `reflex-release check-dev-pins`)
 uv run reflex-release sync                                       # regenerate the release workflows after editing [tool.reflex-release] or the reflex-release templates
 uv run python scripts/make_pyi.py                                # regenerate .pyi stubs
+uv run python scripts/ui_agent_docs.py                           # regenerate the agent docs of rx.ui (--check: fail when stale)
 uv run pre-commit run --all-files                                # all pre-commit hooks
 npm --prefix packages/reflex-frontend ci && npm --prefix packages/reflex-frontend run check   # frontend package: lint, type-check (JSDoc) and unit tests
+npm --prefix packages/reflex-components-ui/js ci && npm --prefix packages/reflex-components-ui/js run check   # rx.ui javascript: lint, type-check (JSDoc), generated files and unit tests
+uv run python scripts/ui_parity.py [component]                   # rx.ui parity harness: look and behaviour against the Radix components, in Chromium (--all-engines adds Firefox and WebKit)
 ```
 
 ## Layout
