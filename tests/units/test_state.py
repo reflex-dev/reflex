@@ -101,7 +101,7 @@ from .states import GenState
 pytest.importorskip("pydantic")
 
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_serializer
 from pydantic import BaseModel as Base
 
 from tests.units.states.mutation import MutableTestState
@@ -7219,6 +7219,48 @@ async def test_get_var_value_reads_literal_keys_as_js_names_them() -> None:
     assert await state.get_var_value(rx.Var.create({None: "null"})["null"]) == "null"
     tiny = rx.Var.create({KeyState.tiny: "tiny"})
     assert await state.get_var_value(tiny["1e-7"]) == "tiny"
+
+
+class ShoutedUser(BaseModel):
+    """A model that serializes its name in upper case."""
+
+    name: str
+
+    @field_serializer("name")
+    def _shout(self, name: str) -> str:
+        return name.upper()
+
+
+@pytest.mark.asyncio
+async def test_get_var_value_reads_into_literal_items_as_they_render() -> None:
+    """A key of a model a literal holds is read off the model as it serializes.
+
+    The model itself reads as the literal holds it, and one held by a state var
+    stays the tracked object the state holds.
+    """
+
+    class UserState(BaseState):
+        user: rx.Field[ShoutedUser] = rx.field(
+            default_factory=lambda: ShoutedUser(name="bob")
+        )
+
+    state = UserState(_reflex_internal_init=True)  # pyright: ignore [reportCallIssue]
+    alice = ShoutedUser(name="alice")
+    users = rx.Var.create([alice])
+
+    assert str(users) == '[({ ["name"] : "ALICE" })]'
+    assert await state.get_var_value(rx.Var.create(alice).name) == "ALICE"  # pyright: ignore[reportAttributeAccessIssue]
+    assert await state.get_var_value(users[0].name) == "ALICE"
+    by_key = rx.Var.create({"user": alice})["user"]
+    assert await state.get_var_value(by_key.name) == "ALICE"  # pyright: ignore[reportAttributeAccessIssue]
+    assert await state.get_var_value(users[0]) is alice
+
+    held = await state.get_var_value(rx.Var.create([UserState.user])[0])
+    assert isinstance(held, MutableProxy)
+    state._clean()
+    held.name = "carol"
+    assert state.user == ShoutedUser(name="carol")
+    assert state.dirty_vars == {"user"}
 
 
 @pytest.mark.parametrize(

@@ -83,6 +83,7 @@ from reflex_base.utils.types import _isinstance
 from reflex_base.vars import Field, VarData, field
 from reflex_base.vars.base import (
     DynamicRouteVar,
+    LiteralVar,
     Var,
     _declared_value,
     _inherited_value,
@@ -1893,6 +1894,12 @@ class BaseState(StateNode, state_root=True):
         for key in keys:
             if isinstance(key, Var):
                 key = await self.get_var_value(key)
+            # A literal holds an object, such as a model, as is, but renders it as
+            # the literal var made of it, which serializes it.
+            if from_literal and not isinstance(value, (Mapping, Sequence, AbstractSet)):
+                value, from_literal = await self._resolve_var_value(
+                    LiteralVar.create(value)
+                )
             if from_literal and isinstance(value, Mapping):
                 value = await self._literal_object(value)
                 key = _js_property_key(key)
