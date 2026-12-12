@@ -32,6 +32,7 @@ from reflex_base.event import (
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor.browser_calls import ClientToken
 from reflex_base.event.processor.event_processor import (
+    _REQUEUED,
     EventProcessor,
     EventQueueEntry,
     _done_record,
@@ -39,7 +40,9 @@ from reflex_base.event.processor.event_processor import (
 )
 from reflex_base.event.processor.future import EventFuture
 from reflex_base.registry import RegisteredEventHandler
+from reflex_base.session import SessionToken
 from reflex_base.state.token import BaseStateToken
+from reflex_base.utils.compat import MISSING_TYPE
 from reflex_base.utils.exceptions import BrowserDisconnectedError, EventHandlerTypeError
 from reflex_base.utils.form import form_data_as_dict, transform_form_data
 from reflex_base.utils.format import format_event_handler
@@ -968,6 +971,147 @@ class BaseStateEventProcessor(EventProcessor):
         """
         return {}
 
+    @functools.cached_property
+    def _awaiting_hydrate(
+        self,
+    ) -> dict[str, list[tuple[EventQueueEntry, RegisteredEventHandler]]]:
+        """Client events set aside until their client hydrated its new state.
+
+        Returns:
+            The queue entries and their handlers indexed by client token, in
+            arrival order.
+        """
+        return {}
+
+    @functools.cached_property
+    def _connected_clients(self) -> set[str]:
+        """Client tokens that hydrated on their connection and did not disconnect since.
+
+        Only a hydrate adds a token: an event the client sent just before it
+        disconnected can still arrive after ``_on_disconnect``, and must not
+        wait for a hydrate that will not come.
+
+        Returns:
+            The client tokens.
+        """
+        return set()
+
+    async def _await_client_hydrate(
+        self, entry: EventQueueEntry, registered_handler: RegisteredEventHandler
+    ) -> bool:
+        """Set a client's event aside until the client hydrated its new state.
+
+        A hydrate on the backend resets the browser storage vars (cookies,
+        local and session storage), which only the client can send again. A
+        connected client is asked to send its hydrate event, and the event is
+        queued again once that hydrate runs.
+
+        Args:
+            entry: The queue entry of an event that found a new state, or that
+                its client sent while earlier events wait.
+            registered_handler: The registered handler for the event.
+
+        Returns:
+            Whether the event waits for the client's hydrate.
+        """
+        ctx = entry.ctx
+        if (
+            not entry.from_client
+            or ctx.emit_event_impl is None
+            or ctx.token not in self._connected_clients
+        ):
+            return False
+        waiting = self._awaiting_hydrate.setdefault(ctx.token, [])
+        waiting.append((entry, registered_handler))
+        # Events the client sent before the request reached it arrive before its
+        # hydrate, so they wait for the same one.
+        if len(waiting) == 1:
+            await ctx.emit_event(Event(name=CompileVars.REHYDRATE))
+        return True
+
+    def _resume_awaiting_hydrate(self, token: str) -> None:
+        """Queue the events set aside for a client's hydrate again.
+
+        They go right behind the client's running event, ahead of the events it
+        sent later, and wait only once: one that still finds a new state is
+        rehydrated on the backend.
+
+        Args:
+            token: The client token.
+        """
+        waiting = self._awaiting_hydrate.pop(token, None)
+        if waiting is None:
+            return
+        token_queue = self._token_queues.get(token)
+        position = 1
+        for entry, registered_handler in waiting:
+            resumed = dataclasses.replace(entry, from_client=False)
+            if token_queue and not registered_handler.handler.is_background:
+                token_queue.insert(position, (resumed, registered_handler))
+                position += 1
+            elif (holding := self._tasks.get(entry.ctx.txid)) is not None:
+                # A disconnect while the event's own task is still finishing:
+                # _tasks tracks one task per txid, so queue it after that one.
+                holding.add_done_callback(
+                    functools.partial(self._queue_resumed, resumed)
+                )
+            else:
+                self._queue_resumed(resumed)
+
+    def _queue_resumed(
+        self, entry: EventQueueEntry, _task: asyncio.Task | None = None
+    ) -> None:
+        """Put an event that waited for its client's hydrate back on the queue.
+
+        Args:
+            entry: The resumed queue entry.
+            _task: The finished task that held the entry, when called back by it.
+        """
+        if self._queue is not None:
+            self._queue.put_nowait(entry)
+
+    async def enqueue(
+        self,
+        token: str,
+        event: Event,
+        ev_ctx: EventContext | None = None,
+        *,
+        request_id: str | None = None,
+        session_token: SessionToken | MISSING_TYPE | None = dataclasses.MISSING,
+        from_client: bool = False,
+    ) -> EventFuture:
+        """Enqueue an event to be processed.
+
+        Args:
+            token: The client token associated with the event.
+            event: The event to be enqueued.
+            ev_ctx: The event context to use for this event.
+            request_id: The frontend's id for the event, so the values its
+                handler yields or returns are sent back to the caller.
+            session_token: The session authorizing the event, or omitted to inherit it.
+            from_client: Whether the connected client of ``token`` sent the event.
+
+        Returns:
+            An EventFuture that resolves to the result of the associated task.
+        """
+        if from_client and event.name == CompileVars.REHYDRATE:
+            # A frontend built before this request sends the frontend event it
+            # does not know back, and no hydrate follows.
+            self._resume_awaiting_hydrate(token)
+            future = EventFuture(txid="")
+            future.set_result(None)
+            return future
+        if from_client and event.name in _hydrate_event_names():
+            self._connected_clients.add(token)
+        return await super().enqueue(
+            token,
+            event,
+            ev_ctx,
+            request_id=request_id,
+            session_token=session_token,
+            from_client=from_client,
+        )
+
     async def _rehydrate(self, root_state: BaseState):
         """Rehydrate the state by calling the hydrate event handler.
 
@@ -1060,6 +1204,8 @@ class BaseStateEventProcessor(EventProcessor):
     def _on_disconnect(self, token: str) -> None:
         """Cancel hydration and unfinished page-load chains for a disconnected client.
 
+        Events that waited for the client's hydrate are queued again.
+
         Args:
             token: The disconnected client token.
         """
@@ -1069,6 +1215,9 @@ class BaseStateEventProcessor(EventProcessor):
             future.cancel()
         for future in self._superseded.pop((on_load_name, token), {}).values():
             future.cancel()
+        # No hydrate is coming from this connection any more.
+        self._connected_clients.discard(token)
+        self._resume_awaiting_hydrate(token)
 
     async def _execute_event(
         self, *, entry: EventQueueEntry, registered_handler: RegisteredEventHandler
@@ -1102,10 +1251,20 @@ class BaseStateEventProcessor(EventProcessor):
             if otel.enabled:
                 otel.record_state_acquired(acquire_start, event)
             previous_router_data = state.router_data
+            if self._awaiting_hydrate and event.name in _hydrate_event_names():
+                # Under the lock, so the resumed events run after this hydrate.
+                self._resume_awaiting_hydrate(ctx.token)
             # Compatibility hack rehydrate the state before processing this event.
             needs_to_rehydrate = bool(
                 not previous_router_data and event.name not in _hydrate_event_names()
             )
+            # A backend event, which no client hydrates for, may have routed the
+            # new state since: the client's later events still wait behind its
+            # earlier ones and its hydrate.
+            if (
+                needs_to_rehydrate or ctx.token in self._awaiting_hydrate
+            ) and await self._await_client_hydrate(entry, registered_handler):
+                return _REQUEUED
 
             # re-assign only when the value is set and different
             if router_data and previous_router_data != router_data:

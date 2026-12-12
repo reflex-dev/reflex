@@ -7859,8 +7859,9 @@ async def test_on_event_uses_frontend_traceparent(otel_exporter):
     }
     seen: list = []
 
-    async def enqueue(token, event, request_id=None, *, session_token):
+    async def enqueue(token, event, request_id=None, *, session_token, from_client):
         assert session_token is None
+        assert from_client is True
         await asyncio.sleep(0)
         seen.append(trace.get_current_span().get_span_context())
         return Mock()
@@ -7891,7 +7892,7 @@ def _request_id_namespace() -> tuple[EventNamespace, list[tuple[Event, Any]]]:
     }
     seen: list[tuple[Event, Any]] = []
 
-    async def enqueue(token, event, request_id=None, *, session_token):  # noqa: RUF029
+    async def enqueue(token, event, request_id=None, *, session_token, from_client):  # noqa: RUF029
         seen.append((event, request_id))
         return unittest.mock.Mock()
 
@@ -7921,7 +7922,7 @@ async def test_on_event_with_request_id_does_not_watch_for_a_dropped_result():
     ns._warn_dropped_results = True
     futures: list[unittest.mock.Mock] = []
 
-    async def enqueue(token, event, request_id=None, *, session_token):  # noqa: RUF029
+    async def enqueue(token, event, request_id=None, *, session_token, from_client):  # noqa: RUF029
         futures.append(unittest.mock.Mock())
         return futures[-1]
 

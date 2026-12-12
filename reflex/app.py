@@ -3128,12 +3128,20 @@ class EventNamespace(AsyncNamespace):
         ).removeprefix("/")
         if not otel.enabled:
             future = await self.app.event_processor.enqueue(
-                token, event, request_id=request_id, session_token=session
+                token,
+                event,
+                request_id=request_id,
+                session_token=session,
+                from_client=True,
             )
         else:
             with otel.remote_context(fields):
                 future = await self.app.event_processor.enqueue(
-                    token, event, request_id=request_id, session_token=session
+                    token,
+                    event,
+                    request_id=request_id,
+                    session_token=session,
+                    from_client=True,
                 )
         # With a request id the value goes back to the frontend caller. An event
         # the frontend sends on its own, such as on_load, has none and drops it.
