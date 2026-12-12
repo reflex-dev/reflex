@@ -11,6 +11,7 @@ from reflex_base.components.component import (
     ComponentNamespace,
     field,
 )
+from reflex_base.components.memo import MemoComponent
 from reflex_base.event import EventHandler, no_args_event_spec
 from reflex_base.utils.form import FormData as _FormData
 from reflex_base.utils.format import to_snake_case
@@ -63,9 +64,8 @@ def _has_name(component: Component) -> bool:
         False when the name is missing or statically empty, which Radix treats
         as missing.
     """
-    name = getattr(component, "name", None)
-    if name is None:
-        name = component.custom_attrs.get("name")
+    # Custom attributes override the props they share a name with.
+    name = component.custom_attrs.get("name", getattr(component, "name", None))
     if isinstance(name, LiteralVar):
         name = name._decode()
     return isinstance(name, Var) or bool(name)
@@ -79,13 +79,14 @@ def _iter_unnamed_field_parts(component: BaseComponent) -> Iterator[FormComponen
 
     Yields:
         Each label, control, message and validity state taking its name from the
-        form field, except those of a nested form field.
+        form field, except those of a nested form field or passed to a memo,
+        whose body may render them in a form field of its own.
     """
     children = list(component.children)
     if isinstance(component, Component):
         children.extend(component._get_components_in_props())
     for child in children:
-        if isinstance(child, FormField):
+        if isinstance(child, (FormField, MemoComponent)):
             continue
         if isinstance(
             child, (FormLabel, FormControl, FormMessage, FormValidityState)
@@ -154,6 +155,10 @@ class FormLabel(FormComponent):
     tag = "Label"
 
     alias = "RadixFormLabel"
+
+    name: Var[str] = field(
+        doc="The name of the field the label belongs to, in place of the name of the enclosing form field."
+    )
 
     def add_style(self) -> dict[str, Any] | None:
         """Add style to the component.
@@ -278,6 +283,10 @@ class FormValidityState(FormComponent):
 
     tag = "ValidityState"
     alias = "RadixFormValidityState"
+
+    name: Var[str] = field(
+        doc="The name of the field to read the validity of, in place of the name of the enclosing form field."
+    )
 
 
 class FormSubmit(FormComponent):

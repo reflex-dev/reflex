@@ -1,1 +1,1 @@
-`rx.form.field` without a `name` now raises a `ValueError` at compile time when a label, control, message or validity state in it needs one. Previously the page crashed in the browser.
+`rx.form.field` without a `name` now raises a `ValueError` at compile time when a label, control, message or validity state in it needs one. Previously the page crashed in the browser. `rx.form.label` and `rx.form.validity_state` now pass their own `name` to Radix instead of treating it as a style.

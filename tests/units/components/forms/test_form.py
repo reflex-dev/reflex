@@ -392,7 +392,15 @@ def test_form_control_name_is_passed_to_radix_and_names_its_child():
     )
 
 
-@pytest.mark.parametrize("field_props", [{}, {"name": None}, {"name": ""}])
+@pytest.mark.parametrize(
+    "field_props",
+    [
+        {},
+        {"name": None},
+        {"name": ""},
+        {"name": "email", "custom_attrs": {"name": ""}},
+    ],
+)
 @pytest.mark.parametrize(
     ("part", "part_name"),
     [
@@ -430,6 +438,7 @@ def test_form_field_without_name_rejects_parts_needing_one(
             rx.form.label("Email", name="email"),
             rx.form.control(rx.input(), name="email"),
             rx.form.message("Required", name="email"),
+            rx.form.validity_state(name="email"),
         ),
         lambda: rx.form.field(
             rx.form.label("Email"), name=Var(_js_expr="dynamic_name", _var_type=str)
@@ -438,6 +447,10 @@ def test_form_field_without_name_rejects_parts_needing_one(
         lambda: rx.form.field(
             rx.form.validity_state(custom_attrs={"name": "email"}),
         ),
+        # Custom attributes override the prop.
+        lambda: rx.form.field(
+            rx.form.label("Email"), name="", custom_attrs={"name": "email"}
+        ),
         # The nested field names its own parts.
         lambda: rx.form.field(rx.form.field(rx.form.label("Email"), name="email")),
     ],
@@ -445,6 +458,35 @@ def test_form_field_without_name_rejects_parts_needing_one(
 def test_form_field_accepts_parts_with_a_name(create_field):
     """A field needs no name when every part in it has one, or may at runtime."""
     assert isinstance(create_field(), FormField)
+
+
+@pytest.mark.usefixtures("preserve_memo_registries")
+def test_form_field_without_name_accepts_parts_passed_to_a_memo():
+    """A memo's body may render its children in a named field, so do not reject."""
+
+    @rx.memo
+    def memoized_form_field(children: rx.Var[rx.Component]) -> rx.Component:
+        return rx.form.field(children, name="email")
+
+    form_field = rx.form.field(memoized_form_field(rx.form.label("Email")))
+    assert isinstance(form_field, FormField)
+
+
+@pytest.mark.parametrize(
+    "create_part",
+    [
+        rx.form.field,
+        rx.form.label,
+        rx.form.control,
+        rx.form.message,
+        rx.form.validity_state,
+    ],
+)
+def test_form_part_name_is_passed_to_radix(create_part):
+    """Every part reads its name from a prop, not from its style."""
+    part = create_part(name="email")
+    assert 'name:"email"' in part.render()["props"]
+    assert "name" not in part.style
 
 
 def test_on_submit_typed_dict_accepts_form_field_name():
