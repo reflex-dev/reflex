@@ -1,5 +1,6 @@
 """Unit tests for the included testing tools."""
 
+import gc
 import subprocess
 import sys
 import threading
@@ -85,6 +86,74 @@ def test_app_harness(tmp_path):
         assert harness.frontend_process.poll() is None
 
     assert harness.frontend_process.poll() is not None
+
+
+def _stub_start_steps(monkeypatch, harness: AppHarness, step) -> None:
+    """Replace the steps of `AppHarness.start()` with one stand-in.
+
+    Args:
+        monkeypatch: pytest monkeypatch fixture
+        harness: The harness to stub.
+        step: The stand-in each step calls.
+    """
+    for name in (
+        "_initialize_app",
+        "_start_backend",
+        "_start_frontend",
+        "_wait_frontend",
+    ):
+        monkeypatch.setattr(harness, name, step)
+
+
+def test_app_harness_freezes_the_started_app_until_stopped(tmp_path, monkeypatch):
+    """The heap is frozen once the app has started, and unfrozen when it stops.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+        monkeypatch: pytest monkeypatch fixture
+    """
+    harness = AppHarness.create(root=tmp_path)
+    # Python 3.12 starts with its immortal tuples frozen.
+    frozen_before = gc.get_freeze_count()
+    frozen_while_starting = []
+    _stub_start_steps(
+        monkeypatch,
+        harness,
+        lambda: frozen_while_starting.append(gc.get_freeze_count()),
+    )
+    monkeypatch.setattr(harness, "_reload_state_module", lambda: None)
+
+    try:
+        harness.start()
+        frozen_while_running = gc.get_freeze_count()
+    finally:
+        harness.stop()
+
+    assert frozen_while_starting == [frozen_before] * 4
+    assert frozen_while_running > frozen_before
+    assert gc.get_freeze_count() == 0
+
+
+def test_app_harness_unfreezes_when_a_stop_step_raises(tmp_path, monkeypatch):
+    """A failing cleanup step does not leave the heap frozen.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+        monkeypatch: pytest monkeypatch fixture
+    """
+    harness = AppHarness.create(root=tmp_path)
+    _stub_start_steps(monkeypatch, harness, lambda: None)
+    harness.start()
+    # Quitting the browsers is the one step stop() always runs.
+    harness._frontends.append(
+        mock.Mock(quit=mock.Mock(side_effect=RuntimeError("cleanup failed")))
+    )
+
+    with pytest.raises(RuntimeError) as exc_info:
+        harness.stop()
+
+    assert exc_info.value.args == ("cleanup failed",)
+    assert gc.get_freeze_count() == 0
 
 
 @pytest.fixture
@@ -445,9 +514,12 @@ def test_app_harness_restart_waits_for_the_new_frontend(tmp_path, monkeypatch):
     monkeypatch.setattr(harness, "_wait_frontend", wait_frontend)
 
     harness.start()
-
-    assert seen_at_wait == [None]
-    assert harness.frontend_url == "http://127.0.0.1:3001/"
+    try:
+        assert seen_at_wait == [None]
+        assert harness.frontend_url == "http://127.0.0.1:3001/"
+    finally:
+        harness.stop()
+    assert gc.get_freeze_count() == 0
 
 
 def test_app_harness_reload_forgets_states_of_every_app_module(tmp_path, monkeypatch):

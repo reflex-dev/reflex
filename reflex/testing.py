@@ -7,6 +7,7 @@ import contextlib
 import contextvars
 import dataclasses
 import functools
+import gc
 import inspect
 import logging
 import os
@@ -477,6 +478,10 @@ class AppHarness:
                     f"Stopping the harness after it failed to start also failed: {stop_error!r}"
                 )
             raise
+        # The app lives until stop(): full collections skip it instead of walking
+        # it, which stalls the backend's event loop in a large app.
+        gc.collect()
+        gc.freeze()
         return self
 
     @staticmethod
@@ -510,6 +515,8 @@ class AppHarness:
         Safe to call more than once, and after a ``start()`` that failed part
         way: only what is still running is stopped.
         """
+        # First, so the collector can free this app even if a step below raises.
+        gc.unfreeze()
         try:
             import psutil
         except ImportError as exc:
