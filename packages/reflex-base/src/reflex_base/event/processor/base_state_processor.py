@@ -522,14 +522,14 @@ async def _resolve_delta(
     """
     try:
         # Resolving suspends on async computed vars. While inline runs
-        # exist (this one included), a gathered sibling can assign a
-        # field meanwhile, after the delta was snapshotted; the clean
-        # below would drop that value unsent, so pick late assignments
-        # up until none happened during the resolve. A plain event has
-        # no inline runs and skips this. The clean runs before the emit:
+        # exist (this one included) or tasks share the lock, a sibling
+        # can assign a field meanwhile, after the delta was snapshotted;
+        # the clean below would drop that value unsent, so pick late
+        # assignments up until none happened during the resolve. A plain
+        # event has neither and skips this. The clean runs before the emit:
         # a write during the emit's await re-dirties its field instead
         # of being cleaned, and the next flush sends it.
-        concurrent = bool(ctx.inline_tasks)
+        concurrent = bool(ctx.inline_tasks or ctx.state_locks.sharers)
         seen = _written_snapshot(root_state) if concurrent else {}
         delta = await root_state._get_resolved_delta()
         while concurrent and _written_since(
@@ -909,12 +909,12 @@ async def process_event(
     # costs no message of its own: sent separately, it cut throughput by a
     # third under load. The request does not wait for the events it chains.
     ctx = EventContext.get()
-    # The inline runs the handler started still change the locked tree: the
-    # request completes once they are done, as the lock release would wait.
-    # Yield once first, so a run scheduled right before returning registers.
+    # The inline runs the handler started and the tasks sharing its lock still
+    # change the locked tree: the request completes once they are done, as the
+    # lock release would wait. Yield once first, so one scheduled right before
+    # returning registers.
     await asyncio.sleep(0)
-    if ctx.inline_tasks:
-        await ctx._finish_inline_tasks()
+    await ctx._finish_inline_tasks()
     await ctx.emit_result(
         _done_record(request_id, events if is_result else None),
         delta=await _resolve_delta(ctx, flush_root),
@@ -1091,12 +1091,14 @@ class BaseStateEventProcessor(EventProcessor):
         # and inherits the producing view's through fork().
         router_data = ctx.router_data
         acquire_start = perf_counter() if otel.enabled else 0.0
-        # Get the state for the session exclusively.
+        # Get the state for the session exclusively. A regular handler shares
+        # the lock with the tasks it starts, which it may be waiting for.
         async with ctx.modify_state(
             BaseStateToken(
                 ident=ctx.token,
                 cls=registered_handler.states[0],
             ),
+            shared=not registered_handler.handler.is_background,
             event=entry.event,
         ) as state:
             if otel.enabled:
