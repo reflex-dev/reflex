@@ -130,6 +130,9 @@ class Runner:
         # itself rather than a count of them, so nothing has to raise two to
         # the power of how long a database has been down.
         self.unanswered: datetime.timedelta | None = None
+        # When this worker last asked when work is next due, on the monotonic
+        # clock; None until it has.
+        self.asked: float | None = None
         self.stopping = False
         # Where the next pass starts, so a busy table cannot always go first.
         self.turn = 0
@@ -241,18 +244,7 @@ class Runner:
             # something woke the loop during the pass: a step that finished
             # meanwhile may have left its next one due, and the wake that says
             # so sends the loop round for another pass instead.
-            #
-            # A worker running all it may has nothing to ask: it can take
-            # nothing until a step ends, and a step ending wakes it. Asking
-            # anyway is a query per wake, and with work backed up every run
-            # started and every step committed anywhere is a wake, so the
-            # workers that are furthest behind would be the ones asking most.
-            seconds = min(
-                self.max_idle_interval.total_seconds()
-                if len(self.inflight) >= self.max_concurrency
-                else await self.until_something_is_due(),
-                self.until_resample(),
-            )
+            seconds = min(await self.until_next_look(), self.until_resample())
             if not self.inflight and not wake.is_set():
                 await self.runtime.settled.record()
             # Against the wall clock rather than one timeout of that length: a
@@ -272,6 +264,61 @@ class Runner:
                     await asyncio.wait_for(
                         wake.wait(), min(left, self.max_idle_interval.total_seconds())
                     )
+
+    async def until_next_look(self) -> float:
+        """Return how long to wait after a pass that took nothing.
+
+        A worker running all it may has nothing to ask for itself: it can take
+        nothing until a step ends, and a step ending wakes it. Asking anyway is
+        a query per wake, and with work backed up every run started and every
+        step committed anywhere is a wake, so the workers that are furthest
+        behind would be the ones asking most. It asks for its gauge alone, and
+        then no less often than the gauge is owed an answer: what it is told
+        may be hours off, and work that arrives unannounced meanwhile is due
+        now. A database that could not answer is owed nothing sooner than its
+        backoff, which a full worker keeps to like any other.
+
+        Returns:
+            Seconds.
+        """
+        seconds = self.until_asking_while_full()
+        if seconds > 0:
+            return seconds
+        seconds = await self.until_something_is_due()
+        if len(self.inflight) >= self.max_concurrency:
+            return min(seconds, self.asking_period().total_seconds())
+        return seconds
+
+    def until_asking_while_full(self) -> float:
+        """Return how long this worker may go without asking when work is next due.
+
+        Only a worker running all it may can go without: asking tells it
+        nothing it could act on. What it would have learned is still what the
+        next-due gauge reports, though, and a full worker is the one whose
+        gauge matters most: work that arrives while its steps run is due now,
+        whatever the last answer said. So with telemetry on it still asks, once
+        per ``asking_period`` rather than once per wake.
+
+        Returns:
+            Seconds, zero when it should ask now.
+        """
+        if len(self.inflight) < self.max_concurrency:
+            return 0.0
+        if not otel.enabled:
+            return self.max_idle_interval.total_seconds()
+        if self.asked is None:
+            return 0.0
+        waited = time.monotonic() - self.asked
+        return max(0.0, self.asking_period().total_seconds() - waited)
+
+    def asking_period(self) -> datetime.timedelta:
+        """Return how often a full worker asks when work is next due, for its gauge.
+
+        Returns:
+            ``poll_interval``, or the backoff while the database is not
+            answering, which is never shorter.
+        """
+        return self.unanswered or self.poll_interval
 
     async def until_something_is_due(self) -> float:
         """Return how long to wait before looking again, when nothing was taken.
@@ -304,6 +351,7 @@ class Runner:
         """
         floor = self.poll_interval
         cap = self.max_idle_interval
+        self.asked = time.monotonic()
         try:
             due = await next_due(
                 self.runtime, self.workflows, self.runnable, self._mine()
