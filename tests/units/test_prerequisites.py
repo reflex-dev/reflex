@@ -197,6 +197,8 @@ def test_check_latest_package_version_records_current_version(
         "not-a-datetime",
         str(datetime.now() + timedelta(days=1)),
     ],
+    # A timestamp id differs between pytest-xdist workers, which it rejects.
+    ids=["not-a-datetime", "future"],
 )
 def test_check_latest_package_version_repairs_invalid_timestamp(
     version_check_file: Path,
