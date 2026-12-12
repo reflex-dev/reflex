@@ -3,6 +3,9 @@
 from enum import Enum
 from types import SimpleNamespace
 
+# The name of the setvar event handler.
+SETVAR = "setvar"
+
 
 class Endpoint(Enum):
     """Endpoints for the reflex backend API."""
@@ -48,6 +51,7 @@ class SocketEvent(SimpleNamespace):
     PING = "ping"
     EVENT = "event"
     CLIENT_ERROR = "client_error"
+    SCHEME_MISMATCH = "scheme_mismatch"
     # Sent by the browser with the result of a call the backend awaits
     # (must match RESULT_EVENT in packages/reflex-frontend/src/utils/state.js).
     RESULT = "result"
