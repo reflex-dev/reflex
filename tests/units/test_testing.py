@@ -1,5 +1,8 @@
 """Unit tests for the included testing tools."""
 
+import contextlib
+import os
+import signal
 import subprocess
 import sys
 import threading
@@ -18,7 +21,12 @@ import reflex.constants
 import reflex.reflex as reflex_cli
 import reflex.testing as reflex_testing
 import reflex.utils.prerequisites
-from reflex.testing import AppHarness, AppHarnessProd
+from reflex.testing import (
+    FRONTEND_POPEN_ARGS,
+    STOP_THREAD_JOIN_TIMEOUT,
+    AppHarness,
+    AppHarnessProd,
+)
 from reflex.utils.exec import should_prerender_routes
 
 
@@ -533,3 +541,255 @@ def test_app_harness_reload_forgets_states_of_a_custom_app_module_package(
     harness._reload_state_module()
 
     assert state not in rx.State.get_substates()
+
+
+def test_app_harness_stop_continues_when_driver_quit_raises(tmp_path):
+    """AppHarness.stop() runs every teardown step even if driver.quit() raises.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+    """
+    harness = AppHarness.create(root=tmp_path, app_name="stop_error_app")
+    driver_error = RuntimeError("browser crashed")
+    failing_driver = mock.Mock()
+    failing_driver.quit.side_effect = driver_error
+    healthy_driver = mock.Mock()
+    harness._frontends = [failing_driver, healthy_driver]
+
+    outer_ctx = RegistrationContext.ensure_context()
+    inner_ctx = RegistrationContext()
+    harness._registry_token = RegistrationContext.set(inner_ctx)
+
+    backend = SimpleNamespace(should_exit=False)
+    harness.backend = backend  # pyright: ignore [reportAttributeAccessIssue]
+    backend_thread = mock.Mock()
+    harness.backend_thread = backend_thread
+    frontend_output_thread = mock.Mock()
+    harness.frontend_output_thread = frontend_output_thread
+
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        stdout=subprocess.PIPE,
+        **FRONTEND_POPEN_ARGS,
+    )
+    harness.frontend_process = proc
+
+    try:
+        with pytest.raises(RuntimeError) as exc_info:
+            harness.stop()
+        assert exc_info.value is driver_error
+        failing_driver.quit.assert_called_once_with()
+        healthy_driver.quit.assert_called_once_with()
+        assert harness._frontends == []
+        assert RegistrationContext.get() is outer_ctx
+        assert backend.should_exit is True
+        assert proc.poll() is not None
+        backend_thread.join.assert_called_once_with()
+        frontend_output_thread.join.assert_called_once_with(
+            timeout=STOP_THREAD_JOIN_TIMEOUT
+        )
+    finally:
+        if RegistrationContext.get() is not outer_ctx and harness._registry_token:
+            RegistrationContext.reset(harness._registry_token)
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+def test_app_harness_stop_collects_multiple_teardown_errors(tmp_path, monkeypatch):
+    """AppHarness.stop() collects multiple teardown failures in an ExceptionGroup.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+        monkeypatch: pytest monkeypatch fixture
+    """
+    harness = AppHarness.create(root=tmp_path, app_name="stop_multi_error_app")
+    harness._registry_token = RegistrationContext.set(RegistrationContext())
+    err1 = RuntimeError("driver 1 failed")
+    err2 = OSError("driver 2 failed")
+    err3 = ValueError("reload failed")
+
+    driver1 = mock.Mock()
+    driver1.quit.side_effect = err1
+    driver2 = mock.Mock()
+    driver2.quit.side_effect = err2
+    harness._frontends = [driver1, driver2]
+
+    monkeypatch.setattr(harness, "_reload_state_module", mock.Mock(side_effect=err3))
+    backend = SimpleNamespace(should_exit=False)
+    harness.backend = backend  # pyright: ignore [reportAttributeAccessIssue]
+    backend_thread = mock.Mock()
+    harness.backend_thread = backend_thread
+    frontend_output_thread = mock.Mock()
+    harness.frontend_output_thread = frontend_output_thread
+
+    with pytest.raises(ExceptionGroup) as exc_info:
+        harness.stop()
+
+    assert exc_info.value.message == "Errors occurred while stopping AppHarness"
+    assert exc_info.value.exceptions == (err1, err2, err3)
+    assert harness._frontends == []
+    assert backend.should_exit is True
+    backend_thread.join.assert_called_once_with()
+    frontend_output_thread.join.assert_called_once_with(
+        timeout=STOP_THREAD_JOIN_TIMEOUT
+    )
+
+
+def test_app_harness_prod_stop_joins_frontend_thread_when_super_stop_raises(tmp_path):
+    """AppHarnessProd.stop() joins frontend_thread even if AppHarness.stop() raises.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+    """
+    harness = AppHarnessProd.create(root=tmp_path, app_name="stop_prod_error_app")
+    driver_error = RuntimeError("browser crashed")
+    failing_driver = mock.Mock()
+    failing_driver.quit.side_effect = driver_error
+    harness._frontends = [failing_driver]
+
+    frontend_server = SimpleNamespace(should_exit=False)
+    harness.frontend_server = frontend_server  # pyright: ignore [reportAttributeAccessIssue]
+    frontend_thread = mock.Mock()
+    harness.frontend_thread = frontend_thread
+
+    with pytest.raises(RuntimeError) as exc_info:
+        harness.stop()
+
+    assert exc_info.value is driver_error
+    assert frontend_server.should_exit is True
+    frontend_thread.join.assert_called_once_with()
+
+
+def test_app_harness_stop_bounds_frontend_output_thread_join(tmp_path, monkeypatch):
+    """AppHarness.stop() does not hang if frontend_output_thread stays blocked.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+        monkeypatch: pytest monkeypatch fixture
+    """
+    monkeypatch.setattr(reflex_testing, "STOP_THREAD_JOIN_TIMEOUT", 0.05)
+    harness = AppHarness.create(root=tmp_path, app_name="stop_bounded_join_app")
+    driver_error = RuntimeError("browser crashed")
+    failing_driver = mock.Mock()
+    failing_driver.quit.side_effect = driver_error
+    harness._frontends = [failing_driver]
+
+    release_reader = threading.Event()
+    output_thread = threading.Thread(target=release_reader.wait, daemon=True)
+    output_thread.start()
+    harness.frontend_output_thread = output_thread
+
+    try:
+        with pytest.raises(RuntimeError) as exc_info:
+            harness.stop()
+        assert exc_info.value is driver_error
+    finally:
+        release_reader.set()
+        output_thread.join(timeout=1)
+
+
+@pytest.mark.skipif(IS_WINDOWS, reason="POSIX process groups only")
+def test_app_harness_stop_unblocks_output_thread_when_launcher_exited(tmp_path):
+    """AppHarness.stop() kills orphaned children holding stdout when launcher exited.
+
+    The orphaned child ignores SIGTERM, so stop() has to escalate to SIGKILL.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+    """
+    harness = AppHarness.create(root=tmp_path, app_name="stop_orphan_child_app")
+    child_code = (
+        "import signal, time; "
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+        "print('ready', flush=True); "
+        "time.sleep(60)"
+    )
+    spawn_child = (
+        "import subprocess, sys; "
+        f"subprocess.Popen([sys.executable, '-c', {child_code!r}])"
+    )
+    launcher = subprocess.Popen(
+        [sys.executable, "-c", spawn_child],
+        stdout=subprocess.PIPE,
+        **FRONTEND_POPEN_ARGS,
+    )
+    launcher.wait(timeout=5)
+    assert launcher.stdout is not None
+    assert launcher.stdout.readline() == b"ready\n"
+
+    def drain_stdout() -> None:
+        """Read the launcher's stdout until EOF."""
+        assert launcher.stdout is not None
+        while launcher.stdout.readline():
+            pass
+
+    output_thread = threading.Thread(target=drain_stdout, daemon=True)
+    output_thread.start()
+    harness.frontend_process = launcher
+    harness.frontend_output_thread = output_thread
+
+    try:
+        harness.stop()
+        assert not output_thread.is_alive()
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(launcher.pid, signal.SIGKILL)
+        output_thread.join(timeout=1)
+        launcher.stdout.close()
+
+
+@pytest.mark.skipif(IS_WINDOWS, reason="POSIX process groups only")
+def test_app_harness_stop_does_not_wait_for_stdout_eof_when_launcher_exited(
+    tmp_path, monkeypatch
+):
+    """AppHarness.stop() returns when a detached descendant still holds stdout.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+        monkeypatch: pytest monkeypatch fixture
+    """
+    monkeypatch.setattr(reflex_testing, "STOP_THREAD_JOIN_TIMEOUT", 0.05)
+    harness = AppHarness.create(root=tmp_path, app_name="stop_detached_child_app")
+    spawn_detached_child = (
+        "import subprocess, sys; "
+        "child = subprocess.Popen("
+        "[sys.executable, '-c', 'import time; time.sleep(60)'], "
+        "start_new_session=True); "
+        "print(child.pid, flush=True)"
+    )
+    launcher = subprocess.Popen(
+        [sys.executable, "-c", spawn_detached_child],
+        stdout=subprocess.PIPE,
+        **FRONTEND_POPEN_ARGS,
+    )
+    launcher.wait(timeout=5)
+    assert launcher.stdout is not None
+    detached_pid = int(launcher.stdout.readline())
+
+    output_thread = threading.Thread(target=launcher.stdout.read, daemon=True)
+    output_thread.start()
+    harness.frontend_process = launcher
+    harness.frontend_output_thread = output_thread
+
+    stop_errors: list[BaseException] = []
+
+    def run_stop() -> None:
+        """Run harness.stop() and save any exception it raises."""
+        try:
+            harness.stop()
+        except BaseException as exc:
+            stop_errors.append(exc)
+
+    stop_thread = threading.Thread(target=run_stop, daemon=True)
+    try:
+        stop_thread.start()
+        stop_thread.join(timeout=10)
+        assert not stop_thread.is_alive()
+        assert stop_errors == []
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(detached_pid, signal.SIGKILL)
+        output_thread.join(timeout=1)
+        stop_thread.join(timeout=1)
+        launcher.stdout.close()

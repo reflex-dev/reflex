@@ -64,6 +64,7 @@ if TYPE_CHECKING:
 # The timeout (minutes) to check for the port.
 DEFAULT_TIMEOUT = 15
 POLL_INTERVAL = 0.25
+STOP_THREAD_JOIN_TIMEOUT = 5
 FRONTEND_POPEN_ARGS = {}
 T = TypeVar("T")
 TimeoutType = int | float | None
@@ -84,6 +85,26 @@ def _get_uvicorn():
         )
         raise ImportError(msg) from exc
     return uvicorn
+
+
+def _process_group_members(psutil: Any, pgid: int) -> list[Any]:
+    """Find the processes left in a POSIX process group, excluding its leader.
+
+    Args:
+        psutil: The imported psutil module.
+        pgid: The process group id, which is also the leader's pid.
+
+    Returns:
+        The psutil processes other than the leader whose process group is pgid.
+    """
+    members = []
+    for proc in psutil.process_iter():
+        if proc.pid == pgid:
+            continue
+        with contextlib.suppress(OSError):
+            if os.getpgid(proc.pid) == pgid:
+                members.append(proc)
+    return members
 
 
 if platform.system() == "Windows":
@@ -138,6 +159,7 @@ class AppHarness:
     frontend_output_thread: threading.Thread | None = None
     backend_thread: threading.Thread | None = None
     backend: uvicorn.Server | None = None
+    _frontend_group_cleanup_done: bool = False
     _frontends: list[WebDriver] = dataclasses.field(default_factory=list)
     _registry_token: contextvars.Token[RegistrationContext] | None = None
     _base_registration_context: ClassVar[RegistrationContext] | None = None
@@ -404,6 +426,7 @@ class AppHarness:
         print("Frontend starting...")  # for pytest diagnosis #noqa: T201
 
         # Start the frontend.
+        self._frontend_group_cleanup_done = False
         self.frontend_process = reflex.utils.processes.new_process(
             _frontend_dev_command(),
             cwd=self.app_path / reflex.utils.prerequisites.get_web_dir(),
@@ -449,7 +472,9 @@ class AppHarness:
                 if not line:
                     break
 
-        self.frontend_output_thread = threading.Thread(target=consume_frontend_output)
+        self.frontend_output_thread = threading.Thread(
+            target=consume_frontend_output, daemon=True
+        )
         self.frontend_output_thread.start()
 
     def start(self) -> Self:
@@ -504,11 +529,73 @@ class AppHarness:
         """
         return self.start()
 
+    def _stop_frontend_process(self, psutil: Any) -> None:
+        """Terminate the frontend process group and its child processes.
+
+        Args:
+            psutil: The imported psutil module.
+        """
+        if self.frontend_process is None:
+            return
+        launcher_gone = False
+        try:
+            # https://stackoverflow.com/a/70565806
+            frontend_children = psutil.Process(self.frontend_process.pid).children(
+                recursive=True,
+            )
+        except psutil.NoSuchProcess:
+            # The launcher already exited, but children left in its process group
+            # may still hold stdout open; stop them too.
+            launcher_gone = True
+            frontend_children = (
+                []
+                if sys.platform == "win32"
+                else _process_group_members(psutil, self.frontend_process.pid)
+            )
+        if launcher_gone:
+            # A reaped launcher can still have descendants in its process group.
+            # Only scan once so a later stop() cannot target a reused group id.
+            if self._frontend_group_cleanup_done:
+                return
+            self._frontend_group_cleanup_done = True
+        else:
+            if sys.platform == "win32":
+                self.frontend_process.terminate()
+            else:
+                with contextlib.suppress(ProcessLookupError):
+                    pgrp = os.getpgid(self.frontend_process.pid)
+                    os.killpg(pgrp, signal.SIGTERM)
+        # kill any remaining child processes
+        for child in frontend_children:
+            # It's okay if the process is already gone.
+            with contextlib.suppress(psutil.NoSuchProcess):
+                child.terminate()
+        _, still_alive = psutil.wait_procs(frontend_children, timeout=3)
+        for child in still_alive:
+            # It's okay if the process is already gone.
+            with contextlib.suppress(psutil.NoSuchProcess):
+                child.kill()
+        if launcher_gone:
+            # Reap the launcher without waiting for stdout EOF: a descendant
+            # outside its process group may still hold the pipe open.
+            self.frontend_process.wait()
+            return
+        # wait for main process to exit
+        self.frontend_process.communicate()
+        # The group was signalled and its children stopped; don't scan it again
+        # on a later stop(), when the group id may have been reused.
+        self._frontend_group_cleanup_done = True
+
     def stop(self) -> None:
         """Stop the frontend and backend servers.
 
         Safe to call more than once, and after a ``start()`` that failed part
         way: only what is still running is stopped.
+
+        Raises:
+            ImportError: If `psutil` is not installed.
+            Exception: If a single teardown step fails.
+            ExceptionGroup: If multiple teardown steps fail.
         """
         try:
             import psutil
@@ -519,54 +606,57 @@ class AppHarness:
             )
             raise ImportError(msg) from exc
 
+        errors: list[Exception] = []
+
+        def _run_step(step: Callable[[], object]) -> None:
+            """Run a teardown step and save any exception.
+
+            Args:
+                step: The teardown step to run.
+            """
+            try:
+                step()
+            except Exception as exc:
+                errors.append(exc)
+
         # Quit browsers first to avoid any lingering events being sent during shutdown.
         for driver in self._frontends:
-            driver.quit()
+            _run_step(driver.quit)
         self._frontends.clear()
 
         # Only a harness that registered an app of its own has states to forget;
         # otherwise they would be the caller's.
         if self._registry_token is not None:
-            self._reload_state_module()
-            RegistrationContext.reset(self._registry_token)
-            self._registry_token = None
+            token = self._registry_token
+            _run_step(self._reload_state_module)
+
+            def _reset_registry() -> None:
+                """Restore the previous registration context and clear its saved token."""
+                RegistrationContext.reset(token)
+                self._registry_token = None
+
+            _run_step(_reset_registry)
 
         if self.backend is not None:
             self.backend.should_exit = True
-        # A reaped process has a returncode: it was stopped already.
-        if (
-            self.frontend_process is not None
-            and self.frontend_process.returncode is None
+        if self.frontend_process is not None and (
+            self.frontend_process.returncode is None
+            or (sys.platform != "win32" and not self._frontend_group_cleanup_done)
         ):
-            # https://stackoverflow.com/a/70565806
-            try:
-                frontend_children = psutil.Process(self.frontend_process.pid).children(
-                    recursive=True
-                )
-            except psutil.NoSuchProcess:
-                # It exited on its own, e.g. the frontend failed to start.
-                frontend_children = []
-            if sys.platform == "win32":
-                self.frontend_process.terminate()
-            else:
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(os.getpgid(self.frontend_process.pid), signal.SIGTERM)
-            # kill any remaining child processes
-            for child in frontend_children:
-                # It's okay if the process is already gone.
-                with contextlib.suppress(psutil.NoSuchProcess):
-                    child.terminate()
-            _, still_alive = psutil.wait_procs(frontend_children, timeout=3)
-            for child in still_alive:
-                # It's okay if the process is already gone.
-                with contextlib.suppress(psutil.NoSuchProcess):
-                    child.kill()
-            # wait for main process to exit
-            self.frontend_process.communicate()
+            _run_step(lambda: self._stop_frontend_process(psutil))
         if self.backend_thread is not None:
-            self.backend_thread.join()
+            _run_step(self.backend_thread.join)
         if self.frontend_output_thread is not None:
-            self.frontend_output_thread.join()
+            frontend_output_thread = self.frontend_output_thread
+            _run_step(
+                lambda: frontend_output_thread.join(timeout=STOP_THREAD_JOIN_TIMEOUT)
+            )
+
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            msg = "Errors occurred while stopping AppHarness"
+            raise ExceptionGroup(msg, errors)
 
     def __exit__(self, *excinfo) -> None:
         """Contextmanager protocol for `stop()`.
@@ -992,6 +1082,8 @@ class AppHarnessProd(AppHarness):
         """Stop the frontend and backend servers."""
         if self.frontend_server is not None:
             self.frontend_server.should_exit = True
-        super().stop()
-        if self.frontend_thread is not None:
-            self.frontend_thread.join()
+        try:
+            super().stop()
+        finally:
+            if self.frontend_thread is not None:
+                self.frontend_thread.join()
