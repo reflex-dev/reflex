@@ -435,6 +435,10 @@ def test_upload_callbacks(
 
     page.locator("#clear-selection").click()
     expect(page.locator("#selected-upload")).to_have_text("[]")
+    if action is not None:
+        # The clicked toast leaves with an animation; on a loaded runner it can
+        # still be on the page when the next one opens, and two buttons match.
+        expect(page.get_by_role("button", name=action, exact=True)).to_have_count(0)
     page.locator(f"#{trigger}").click()
     if action is not None:
         page.get_by_role("button", name=action, exact=True).click()
