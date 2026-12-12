@@ -62,6 +62,7 @@ from reflex_base.event.processor.browser_calls import (
     PageId,
     RequestId,
 )
+from reflex_base.event.scope import event_scope, resolve_delta_in_scope
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import (
     SHARED_TOKEN_PREFIX,
@@ -1803,18 +1804,29 @@ class App(MiddlewareMixin, LifespanMixin):
 
         class_names = [type(plugin).__name__ for plugin in plugins]
         duplicated = {name for name in class_names if class_names.count(name) > 1}
-        for index, (plugin, class_name) in enumerate(
-            zip(plugins, class_names, strict=True)
-        ):
-            plugin_name = (
-                f"{class_name} (plugins[{index}])"
-                if class_name in duplicated
-                else class_name
-            )
+        plugin_names = [
+            f"{name} (plugins[{index}])" if name in duplicated else name
+            for index, name in enumerate(class_names)
+        ]
+        for plugin, plugin_name in zip(plugins, plugin_names, strict=True):
             plugin.register_route(
                 app_type=type(self),
                 add_page=make_add_page(plugin_name),
                 has_app_page=has_app_page,
+            )
+
+        # Second pass: let plugins derive pages from the app's registered pages
+        # (e.g. one localized route per locale). Shares the same staged
+        # registrar; the ``pages`` snapshot is app pages only (register_route
+        # contributions are staged, not yet in _unevaluated_pages), so plugins
+        # never fan out each other's contributions.
+        expand_pages = tuple(self._unevaluated_pages.values())
+        for plugin, plugin_name in zip(plugins, plugin_names, strict=True):
+            plugin.expand_routes(
+                app_type=type(self),
+                add_page=make_add_page(plugin_name),
+                has_app_page=has_app_page,
+                pages=expand_pages,
             )
 
         # This state assignment is only required for tests using the
@@ -2405,9 +2417,15 @@ class App(MiddlewareMixin, LifespanMixin):
             async with modify_state(
                 token, previous_dirty_vars=previous_dirty_vars, **context
             ) as state:
+                root_state = state._get_root_state()
                 # No other event handler can modify the state while in this context.
-                yield state
-                delta = await state._get_resolved_delta()
+                # Like an event, the block runs in the client's event scope (e.g.
+                # its i18n locale), also for the handlers it awaits.
+                async with event_scope(root_state):
+                    yield state
+                # Re-derived from the state the block changed, as computed vars
+                # are recomputed during delta resolution.
+                delta = await resolve_delta_in_scope(root_state, state)
                 state._clean()
                 if delta:
                     # When the frontend vars are modified emit the delta to the frontend.

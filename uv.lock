@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11, <4.0"
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
@@ -45,6 +45,7 @@ reflex-components-recharts = false
 reflex-components-sonner = false
 reflex-enterprise = false
 reflex-hosting-cli = false
+reflex-i18n = false
 virtualenv = "2026-10-23T00:00:00Z"
 xy = false
 
@@ -73,6 +74,7 @@ members = [
     "reflex-docs-bundle",
     "reflex-feedback",
     "reflex-hosting-cli",
+    "reflex-i18n",
     "reflex-integrations-docs",
     "reflex-otel",
     "reflex-release",
@@ -386,6 +388,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/9a/8e/82a0fe20a541c03148528be8cac2408564a6c9a0cc7e9171802bc1d26985/attrs-26.1.0.tar.gz", hash = "sha256:d03ceb89cb322a8fd706d4fb91940737b6642aa36998fe130a9bc96c985eff32", size = 952055, upload-time = "2026-03-19T14:22:25.026Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/64/b4/17d4b0b2a2dc85a6df63d1157e028ed19f90d4cd97c36717afef2bc2f395/attrs-26.1.0-py3-none-any.whl", hash = "sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309", size = 67548, upload-time = "2026-03-19T14:22:23.645Z" },
+]
+
+[[package]]
+name = "babel"
+version = "2.19.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/32/44/744169ce3677a541439bc9506ef08bd85674e9d6e3895ebe5a87ff65fb7a/babel-2.19.0.tar.gz", hash = "sha256:fddd2cbbbac7c299af3c2880be23609c331bd94f0912baca6cb0abfe054dfc27", size = 10695455, upload-time = "2026-11-24T20:14:32.427Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/71/3b/ddf4b07be846bfa361683729b5948c9c61a87fbdf09e69540d8e586bb7c5/babel-2.19.0-py3-none-any.whl", hash = "sha256:6d49734aed1d595b2c065d012174df8c83964692f26fc461702281634dd7555b", size = 10983582, upload-time = "2026-11-24T20:14:30.163Z" },
 ]
 
 [[package]]
@@ -4034,6 +4045,7 @@ dev = [
     { name = "reflex-build-sdk", extra = ["aiohttp", "httpx", "httpx2", "triggers"] },
     { name = "reflex-docgen" },
     { name = "reflex-feedback" },
+    { name = "reflex-i18n" },
     { name = "reflex-otel" },
     { name = "reflex-release" },
     { name = "reflex-site-shared" },
@@ -4132,6 +4144,7 @@ dev = [
     { name = "reflex-build-sdk", extras = ["aiohttp", "httpx", "httpx2", "triggers"], editable = "packages/reflex-build-sdk" },
     { name = "reflex-docgen", editable = "packages/reflex-docgen" },
     { name = "reflex-feedback", editable = "packages/reflex-feedback" },
+    { name = "reflex-i18n", editable = "packages/reflex-i18n" },
     { name = "reflex-otel", editable = "packages/reflex-otel" },
     { name = "reflex-release", editable = "packages/reflex-release" },
     { name = "reflex-site-shared", editable = "packages/reflex-site-shared" },
@@ -4553,6 +4566,22 @@ requires-dist = [
     { name = "platformdirs", specifier = ">=3.10.0,<5.0" },
     { name = "reflex-build-sdk", extras = ["httpx2"], editable = "packages/reflex-build-sdk" },
     { name = "rich", specifier = ">=13,<16" },
+]
+
+[[package]]
+name = "reflex-i18n"
+source = { editable = "packages/reflex-i18n" }
+dependencies = [
+    { name = "babel" },
+    { name = "reflex" },
+    { name = "reflex-base" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "babel", specifier = ">=2.14.0,<3.0" },
+    { name = "reflex", editable = "." },
+    { name = "reflex-base", editable = "packages/reflex-base" },
 ]
 
 [[package]]
