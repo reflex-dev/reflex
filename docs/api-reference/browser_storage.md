@@ -267,41 +267,37 @@ def app_settings():
             ComplexLocalStorageState.data.error_messages,
             rx.text,
         ),
-        rx.form.field(
-            rx.flex(
-                rx.form.label(
-                    "Theme",
-                    rx.input(
-                        value=ComplexLocalStorageState.data.theme,
-                        on_change=lambda v: ComplexLocalStorageState.set_field(
-                            "theme", v
-                        ),
+        rx.flex(
+            rx.el.label(
+                "Theme",
+                rx.input(
+                    value=ComplexLocalStorageState.data.theme,
+                    on_change=lambda v: ComplexLocalStorageState.set_field("theme", v),
+                ),
+            ),
+            rx.el.label(
+                "Sidebar Visible",
+                rx.switch(
+                    checked=ComplexLocalStorageState.data.sidebar_visible,
+                    on_change=lambda v: ComplexLocalStorageState.set_field(
+                        "sidebar_visible",
+                        v,
                     ),
                 ),
-                rx.form.label(
-                    "Sidebar Visible",
-                    rx.switch(
-                        checked=ComplexLocalStorageState.data.sidebar_visible,
-                        on_change=lambda v: ComplexLocalStorageState.set_field(
-                            "sidebar_visible",
-                            v,
-                        ),
+            ),
+            rx.el.label(
+                "Update Frequency (seconds)",
+                rx.input(
+                    value=ComplexLocalStorageState.data.update_frequency,
+                    on_change=lambda v: ComplexLocalStorageState.set_field(
+                        "update_frequency",
+                        v,
                     ),
                 ),
-                rx.form.label(
-                    "Update Frequency (seconds)",
-                    rx.input(
-                        value=ComplexLocalStorageState.data.update_frequency,
-                        on_change=lambda v: ComplexLocalStorageState.set_field(
-                            "update_frequency",
-                            v,
-                        ),
-                    ),
-                ),
-                rx.dialog.close(rx.button("Save", type="submit")),
-                gap=2,
-                direction="column",
-            )
+            ),
+            rx.dialog.close(rx.button("Save", type="submit")),
+            gap=2,
+            direction="column",
         ),
         on_submit=lambda _: ComplexLocalStorageState.save_settings(),
     )
