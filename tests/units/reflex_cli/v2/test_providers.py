@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from click.testing import CliRunner
 from pytest_mock import MockFixture
 from reflex_build_sdk.types import GcpStatus
+from reflex_cli.utils import console
 from reflex_cli.v2.providers import providers_cli
+from rich.console import Console
 
 from .utils import api_error, fake_client, gcp_connection, provider_account
 
@@ -130,9 +133,17 @@ def test_providers_list_empty(mocker: MockFixture):
 
 
 # Wide enough that a service account email is not wrapped across table rows.
-_WIDE = {"COLUMNS": "200"}
+@pytest.fixture
+def wide_console(monkeypatch: pytest.MonkeyPatch):
+    """Give the CLI console room for long values, whatever COLUMNS it last read.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    monkeypatch.setattr(console, "_console", Console(width=200, highlight=False))
 
 
+@pytest.mark.usefixtures("wide_console")
 def test_providers_list_shows_the_runtime_service_account(mocker: MockFixture):
     """A connection's runtime identity is listed; without one, the default is."""
     client = _authed(mocker)
@@ -151,7 +162,7 @@ def test_providers_list_shows_the_runtime_service_account(mocker: MockFixture):
         ),
     ]
 
-    result = runner.invoke(providers_cli, ["list"], env=_WIDE)
+    result = runner.invoke(providers_cli, ["list"])
 
     assert result.exit_code == 0, result.output
     assert "us-prod" in result.output
@@ -162,6 +173,7 @@ def test_providers_list_shows_the_runtime_service_account(mocker: MockFixture):
     assert "(project default)" in result.output
 
 
+@pytest.mark.usefixtures("wide_console")
 def test_providers_list_falls_back_for_a_non_admin(mocker: MockFixture):
     """A member who cannot read the accounts still gets the connection names."""
     client = _authed(mocker)
@@ -171,7 +183,7 @@ def test_providers_list_falls_back_for_a_non_admin(mocker: MockFixture):
         return_value=[gcp_connection("us-prod", is_default=True)],
     )
 
-    result = runner.invoke(providers_cli, ["list"], env=_WIDE)
+    result = runner.invoke(providers_cli, ["list"])
 
     assert result.exit_code == 0, result.output
     assert "us-prod" in result.output
@@ -181,6 +193,7 @@ def test_providers_list_falls_back_for_a_non_admin(mocker: MockFixture):
     assert connections.call_args.kwargs["org_id"] == "org-1"
 
 
+@pytest.mark.usefixtures("wide_console")
 def test_providers_status_separates_a_refusal_from_a_failed_read(
     mocker: MockFixture,
 ):
@@ -191,7 +204,7 @@ def test_providers_status_separates_a_refusal_from_a_failed_read(
     )
     client.api.providers.accounts.side_effect = api_error(500, "boom")
 
-    result = runner.invoke(providers_cli, ["status"], env=_WIDE)
+    result = runner.invoke(providers_cli, ["status"])
 
     assert result.exit_code == 0, result.output
     assert "(unavailable)" in result.output
@@ -201,6 +214,7 @@ def test_providers_status_separates_a_refusal_from_a_failed_read(
     assert "ready for deploys" in result.output
 
 
+@pytest.mark.usefixtures("wide_console")
 def test_providers_status_names_a_permission_gap_as_one(mocker: MockFixture):
     """A 403 is exactly the case the "needs org admin" label is for."""
     client = _authed(mocker)
@@ -209,7 +223,7 @@ def test_providers_status_names_a_permission_gap_as_one(mocker: MockFixture):
     )
     client.api.providers.accounts.side_effect = api_error(403, "no permission")
 
-    result = runner.invoke(providers_cli, ["status"], env=_WIDE)
+    result = runner.invoke(providers_cli, ["status"])
 
     assert result.exit_code == 0, result.output
     assert "(needs org admin)" in result.output
@@ -244,6 +258,7 @@ def test_providers_list_json_has_one_shape_either_way(mocker: MockFixture):
     ]
 
 
+@pytest.mark.usefixtures("wide_console")
 def test_providers_list_reports_the_fallback_failure(mocker: MockFixture):
     """A failed fallback says what failed, not the refusal that led to it."""
     client = _authed(mocker)
@@ -253,7 +268,7 @@ def test_providers_list_reports_the_fallback_failure(mocker: MockFixture):
         side_effect=RuntimeError("gateway timeout"),
     )
 
-    result = runner.invoke(providers_cli, ["list"], env=_WIDE)
+    result = runner.invoke(providers_cli, ["list"])
 
     assert result.exit_code == 1
     # Both halves: what was tried, and why it was tried in the first place.
@@ -273,6 +288,7 @@ def test_providers_list_other_error_exits_nonzero(mocker: MockFixture):
     fallback.assert_not_called()
 
 
+@pytest.mark.usefixtures("wide_console")
 def test_providers_connections_is_the_same_listing(mocker: MockFixture):
     """`providers connections` is the name the deploy flag points at."""
     client = _authed(mocker)
@@ -280,12 +296,13 @@ def test_providers_connections_is_the_same_listing(mocker: MockFixture):
         provider_account("us-prod", is_default=True)
     ]
 
-    result = runner.invoke(providers_cli, ["connections"], env=_WIDE)
+    result = runner.invoke(providers_cli, ["connections"])
 
     assert result.exit_code == 0, result.output
     assert "us-prod" in result.output
 
 
+@pytest.mark.usefixtures("wide_console")
 def test_providers_status_lists_the_connections(mocker: MockFixture):
     """Status names the connections a deploy can select between."""
     client = _authed(mocker)
@@ -301,7 +318,7 @@ def test_providers_status_lists_the_connections(mocker: MockFixture):
         )
     ]
 
-    result = runner.invoke(providers_cli, ["status"], env=_WIDE)
+    result = runner.invoke(providers_cli, ["status"])
 
     assert result.exit_code == 0, result.output
     assert "us-prod" in result.output
@@ -328,6 +345,7 @@ def test_providers_status_expired_token_says_to_log_in(mocker: MockFixture):
     assert "reflex login" in result.output
 
 
+@pytest.mark.usefixtures("wide_console")
 def test_providers_status_enrichment_expired_token_says_to_log_in(
     mocker: MockFixture,
 ):
@@ -338,7 +356,7 @@ def test_providers_status_enrichment_expired_token_says_to_log_in(
     )
     client.api.providers.accounts.side_effect = api_error(401, "expired")
 
-    result = runner.invoke(providers_cli, ["status"], env=_WIDE)
+    result = runner.invoke(providers_cli, ["status"])
 
     assert result.exit_code == 1
     assert "reflex login" in result.output
