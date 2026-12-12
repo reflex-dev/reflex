@@ -2797,13 +2797,19 @@ async def test_lock_subscription_lapse(monkeypatch: pytest.MonkeyPatch):
         await manager.close()
 
 
+@pytest.mark.parametrize("resubscribed", [False, True])
 async def test_lease_not_taken_when_the_subscription_lapses_while_it_starts(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, resubscribed: bool
 ):
     """A lease the lapse could not break is not taken.
 
     The lapse breaks the leases there are. One that registers after it would
-    run unbroken while a contender's notification may not reach it.
+    run unbroken while a contender's notification may not reach it, or may have
+    been lost during the lapse when the subscription is back already.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+        resubscribed: Whether the subscription is back before the lease registers.
     """
     subscription = _ControlledSubscription()
     monkeypatch.setattr(
@@ -2832,6 +2838,9 @@ async def test_lease_not_taken_when_the_subscription_lapses_while_it_starts(
         """
         subscription.messages.put_nowait({"type": "punsubscribe"})
         await asyncio.wait_for(lapsed.wait(), timeout=1)
+        if resubscribed:
+            subscription.messages.put_nowait({"type": "psubscribe"})
+            await asyncio.wait_for(manager._lock_updates_subscribed.wait(), timeout=1)
         return True
 
     monkeypatch.setattr(manager, "_lock_updates_lapsed", lapse)

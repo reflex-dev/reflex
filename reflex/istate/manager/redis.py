@@ -285,6 +285,9 @@ class StateManagerRedis(StateManager):
         default_factory=asyncio.Event,
         init=False,
     )
+    # Counts the confirmed subscriptions, so a lease can tell one that lapsed
+    # and came back while it started.
+    _lock_updates_generation: int = dataclasses.field(default=0, init=False)
     _lock_task: asyncio.Task | None = dataclasses.field(default=None, init=False)
 
     # Whether debug prints are enabled.
@@ -889,6 +892,7 @@ class StateManagerRedis(StateManager):
             # subscriber must be listening before contenders are counted below.
             # Until it is, update without a lease rather than wait for it.
             return None
+        generation = self._lock_updates_generation
 
         # No await between creating the lock and entering it, which registers its user.
         if (state_lock := self._cached_states_locks.get(lock_key)) is None:
@@ -910,8 +914,13 @@ class StateManagerRedis(StateManager):
                 ):
                     return None
                 # A lapse during the awaits above broke only the leases there
-                # were, so a lease registered after it would run unbroken.
-                if not self._lock_updates_subscribed.is_set():
+                # were, and a contender's notification may have been lost in
+                # it even if the subscription is back, so a lease registered
+                # now could run unbroken.
+                if (
+                    not self._lock_updates_subscribed.is_set()
+                    or self._lock_updates_generation != generation
+                ):
                     return None
                 # The lease owns the lock from here, with no await left that
                 # could fail before it does.
@@ -1049,6 +1058,7 @@ class StateManagerRedis(StateManager):
                 # Notifications are only delivered once redis confirms the subscription.
                 async for message in pubsub.listen():
                     if message["type"] == redis_pubsub.PSUBSCRIBE:
+                        self._lock_updates_generation += 1
                         self._lock_updates_subscribed.set()
                         # Releases while the subscription was lapsed went unnoticed.
                         for lock_key in list(self._lock_waiters):
