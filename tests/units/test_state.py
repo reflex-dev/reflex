@@ -7221,6 +7221,40 @@ async def test_get_var_value_reads_literal_keys_as_js_names_them() -> None:
     assert await state.get_var_value(tiny["1e-7"]) == "tiny"
 
 
+class LiteralKey(enum.Enum):
+    """An enum whose members key a literal mapping."""
+
+    LETTER = "a"
+    NUMBER = 2
+
+
+@pytest.mark.parametrize(
+    ("key", "rendered", "name"),
+    [
+        (LiteralKey.LETTER, '"a"', "a"),
+        (LiteralKey.NUMBER, "2", "2"),
+        (datetime.date(2026, 1, 2), '"2026-01-02"', "2026-01-02"),
+        (Path("/x/y"), '"/x/y"', "/x/y"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_get_var_value_reads_serialized_literal_keys(
+    key: Any, rendered: str, name: str
+) -> None:
+    """A key that is no JS primitive is named by the value it serializes to, as it renders.
+
+    Args:
+        key: The key of the literal mapping.
+        rendered: The JS expression the key renders as.
+        name: The property name the JS object gives the key.
+    """
+    state = BaseState(_reflex_internal_init=True)  # pyright: ignore [reportCallIssue]
+    mapping = rx.Var.create({key: "value"})
+
+    assert str(mapping) == f'({{ [{rendered}] : "value" }})'
+    assert await state.get_var_value(mapping[name]) == "value"
+
+
 class ShoutedUser(BaseModel):
     """A model that serializes its name in upper case."""
 

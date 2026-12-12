@@ -78,7 +78,7 @@ from reflex_base.utils.exceptions import (
 )
 from reflex_base.utils.exceptions import ImmutableStateError as ImmutableStateError
 from reflex_base.utils.log import dedupe_once
-from reflex_base.utils.serializers import serializer
+from reflex_base.utils.serializers import serialize, serializer
 from reflex_base.utils.types import _isinstance
 from reflex_base.vars import Field, VarData, field
 from reflex_base.vars.base import (
@@ -365,8 +365,8 @@ def _js_property_key(key: Any) -> Any:
         key: The key.
 
     Returns:
-        The property name, or the key itself if it is no string, number, bool
-        or None.
+        The property name, or the key itself if it neither is nor serializes to
+        a string, number, bool or None.
     """
     if isinstance(key, str):
         return key
@@ -378,6 +378,11 @@ def _js_property_key(key: Any) -> Any:
         return str(int(key))
     if isinstance(key, (float, decimal.Decimal)):
         return _js_number_string(float(key))
+    # Any other key renders as the literal var of its serialized value, such as
+    # an enum member's value or a date's ISO string.
+    serialized = serialize(key)
+    if isinstance(serialized, (str, int, float)):
+        return _js_property_key(serialized)
     return key
 
 
