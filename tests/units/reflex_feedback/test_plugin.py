@@ -28,7 +28,7 @@ from reflex.state import StateUpdate
 
 RECEIVED_AT = datetime(2026, 12, 8, 12, 30, 15, tzinfo=UTC)
 SUBMISSION_ID = "0" * 32
-METADATA = {
+METADATA: dict[str, Any] = {
     "started_at": "2026-12-08T12:29:00.000Z",
     "duration_ms": 75000,
     "page": {
