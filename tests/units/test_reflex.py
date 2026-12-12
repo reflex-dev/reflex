@@ -27,6 +27,7 @@ from reflex_base import constants
 from reflex_base.environment import environment
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils import log
+from rich.console import Console
 
 from reflex import reflex
 from reflex.minify import _get_minify_json_path, clear_config_cache, get_state_full_path
@@ -923,15 +924,20 @@ def test_lookup_accepts_both_root_prefix_spellings(temp_minify_json, cli_runner)
         ], f"{prefix}: {result.output}"
 
 
-def test_lookup_fails_without_minify_json(temp_minify_json, cli_runner):
+def test_lookup_fails_without_minify_json(
+    temp_minify_json, cli_runner, monkeypatch: pytest.MonkeyPatch
+):
     """Test that lookup fails gracefully when minify.json is missing."""
     from reflex.reflex import cli
 
     clear_config_cache()
-    # Wide enough that the path, whose length varies, is not wrapped.
-    result = cli_runner.invoke(
-        cli, ["minify", "lookup", "a.b"], env={"COLUMNS": "1000"}
+    # Wide enough that the path, whose length varies, is not wrapped. A COLUMNS
+    # set for the invocation would not do: a console created while COLUMNS was
+    # set keeps that width.
+    monkeypatch.setattr(
+        log, "_console_stderr", Console(stderr=True, highlight=False, width=1000)
     )
+    result = cli_runner.invoke(cli, ["minify", "lookup", "a.b"])
 
     assert result.exit_code == 1
     assert result.output == (
