@@ -8957,4 +8957,6 @@ def test_dynamic_route_arg_replacing_a_property_reanalyzes_its_readers():
 
     ShadowRoot.setup_dynamic_args({"slug": constants.RouteArgType.SINGLE})
 
-    assert (ShadowRoot.get_full_name(), "shown") in ShadowRoot._var_dependencies["slug"]
+    assert ShadowRoot._var_dependencies["slug"] == {
+        (ShadowRoot.get_full_name(), "shown")
+    }
