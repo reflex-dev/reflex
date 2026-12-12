@@ -24,15 +24,25 @@ CAPTURE_ARGS = [
     "--use-fake-device-for-media-stream",
 ]
 
-# How many chunks of video the browser has kept.
-SAVED_CHUNKS = """() => new Promise((resolve) => {
+# What the browser has kept of the recording: how many chunks of video and
+# frames, and the text of each note.
+SAVED = """() => new Promise((resolve) => {
     const request = indexedDB.open("reflex-feedback");
     request.onsuccess = () => {
-        const count = request.result
-            .transaction("chunks")
-            .objectStore("chunks")
-            .count();
-        count.onsuccess = () => resolve(count.result);
+        const stores = ["chunks", "frames", "recordings"];
+        const transaction = request.result.transaction(stores);
+        const [chunks, frames, recordings] = [
+            transaction.objectStore("chunks").count(),
+            transaction.objectStore("frames").count(),
+            transaction.objectStore("recordings").getAll(),
+        ];
+        transaction.oncomplete = () => resolve({
+            chunks: chunks.result,
+            frames: frames.result,
+            notes: recordings.result.flatMap(
+                (recording) => recording.state.comments.map((c) => c.text),
+            ),
+        });
     };
 })"""
 
@@ -40,18 +50,21 @@ SAVED_CHUNKS = """() => new Promise((resolve) => {
 STORAGE_KEY = "reflex-feedback"
 
 
-def _wait_for_saved_chunks(page: Page, count: int):
-    """Wait for the browser to have kept some chunks of video.
+def _wait_for_saved(page: Page, *, chunks: int = 0, frames: int = 0):
+    """Wait for the browser to have kept some of the recording.
 
     Args:
         page: The recording page.
-        count: The chunks to wait for.
+        chunks: The chunks of video to wait for.
+        frames: The comments' frames to wait for.
     """
-    for _ in range(50):
-        if page.evaluate(SAVED_CHUNKS) >= count:
+    saved = {}
+    for _ in range(100):
+        saved = page.evaluate(SAVED)
+        if saved["chunks"] >= chunks and saved["frames"] >= frames:
             return
         page.wait_for_timeout(100)
-    pytest.fail(f"The browser kept fewer than {count} chunks of video.")
+    pytest.fail(f"The browser kept {saved}, not {chunks} chunks and {frames} frames.")
 
 
 def FeedbackApp():
@@ -172,6 +185,22 @@ def capture_page(
     browser.close()
 
 
+def _session_cookies(page: Page) -> list[tuple[bool | None, str | None]]:
+    """Get the session cookies the browser holds for the backend.
+
+    Args:
+        page: A page of the app.
+
+    Returns:
+        Whether each is hidden from scripts, and the site it is partitioned by.
+    """
+    return [
+        (cookie.get("httpOnly"), cookie.get("partitionKey"))
+        for cookie in page.context.cookies(rx.config.get_config().api_url)
+        if cookie.get("name", "").startswith("__Host-reflex_session_")
+    ]
+
+
 def _open_app(feedback_app: AppHarness, page: Page) -> str:
     """Open the app's index page, on another site than the backend, once it has a session.
 
@@ -189,7 +218,13 @@ def _open_app(feedback_app: AppHarness, page: Page) -> str:
     rx.config.get_config().deploy_url = frontend_url
     page.goto(frontend_url)
     expect(page.locator("#client-token")).not_to_have_text("")
-    return frontend_url
+    # The socket, which brings the token, may connect before the request that
+    # sets the session's cookie is answered.
+    for _ in range(100):
+        if _session_cookies(page):
+            return frontend_url
+        page.wait_for_timeout(100)
+    pytest.fail("The browser has no session cookie.")
 
 
 def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page):
@@ -205,16 +240,12 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
     page = capture_page
     assert feedback_app.app_module is not None
     received = feedback_app.app_module.received
+    sent = len(received)
     frontend_url = _open_app(feedback_app, page)
     client_token = page.locator("#client-token")
     # The session is a partitioned cookie of the backend's site, which the
     # browser sends with the upload because it asks for credentials.
-    api_url = rx.config.get_config().api_url
-    assert [
-        (c.get("httpOnly"), c.get("partitionKey"))
-        for c in page.context.cookies(api_url)
-        if c.get("name", "").startswith("__Host-reflex_session_")
-    ] == [(True, "http://localhost")]
+    assert _session_cookies(page) == [(True, "http://localhost")]
 
     launcher = page.get_by_role("button", name="Feedback")
     launcher.click()
@@ -277,8 +308,9 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
         dialog.accept()
 
     page.on("dialog", accept)
-    # The browser keeps the video a second at a time: wait for the first.
-    _wait_for_saved_chunks(page, 1)
+    # The browser keeps the video a second at a time, and a frame once it is
+    # encoded: wait for the second that has the navigation, and both frames.
+    _wait_for_saved(page, chunks=page.evaluate(SAVED)["chunks"] + 1, frames=2)
     page.reload()
 
     assert dialogs == ["beforeunload"]
@@ -298,8 +330,7 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
     page.get_by_role("button", name="Continue recording").click()
     expect(page.get_by_role("button", name="Add comment")).to_be_visible()
     # A video is sent once it has recorded a chunk.
-    saved = page.evaluate(SAVED_CHUNKS)
-    _wait_for_saved_chunks(page, saved + 1)
+    _wait_for_saved(page, chunks=page.evaluate(SAVED)["chunks"] + 1)
 
     # A copy of the tab copies its sessionStorage, which names the recording:
     # the copy leaves the recording to the tab making it, and starts afresh.
@@ -325,8 +356,8 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
     expect(page.locator("#submissions")).to_have_text("1")
 
     # The upload, and so the handler, finished before the browser said thanks.
-    assert len(received) == 1
-    metadata_type, metadata, artifacts, token, name, read_only = received[0]
+    assert len(received) == sent + 1
+    metadata_type, metadata, artifacts, token, name, read_only = received[-1]
     assert metadata_type is FeedbackMetadata
     assert (token, name, read_only) == (client_token.inner_text(), "Ada", True)
     assert [name for name, _, _ in artifacts] == [
@@ -514,7 +545,7 @@ def test_record_without_sound(feedback_app: AppHarness, capture_page: Page):
 
     page.get_by_role("button", name="Feedback").click()
     expect(page.locator(".rxfb-mic")).to_have_text("Muted")
-    _wait_for_saved_chunks(page, 1)
+    _wait_for_saved(page, chunks=1)
     page.get_by_role("button", name="Stop").click()
     expect(page.get_by_text("Thanks! Your feedback was sent.")).to_be_visible(
         timeout=20_000
@@ -635,3 +666,57 @@ def test_failed_start_and_ended_microphone(
     mic.click()
     expect(mic).to_have_attribute("aria-label", "Mute microphone")
     assert page.evaluate("window.__mics.length") == 2
+
+
+# Keeps the recorder from handing over any video until it stops, so nothing but
+# typing a note can keep its text.
+NO_CHUNKS = """
+const start = MediaRecorder.prototype.start;
+MediaRecorder.prototype.start = function () { start.call(this); };
+"""
+
+
+def test_reload_keeps_note_being_written(feedback_app: AppHarness, capture_page: Page):
+    """A note still being written when the page reloads keeps its text.
+
+    It has no frame yet, and gets none when the recording stops on another page,
+    which would show that page instead of the one the note is about.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    assert feedback_app.app_module is not None
+    received = feedback_app.app_module.received
+    sent = len(received)
+    page.add_init_script(NO_CHUNKS)
+    _open_app(feedback_app, page)
+    page.get_by_role("button", name="Feedback").click()
+    page.get_by_role("button", name="Add comment").click()
+    page.mouse.move(900, 500)
+    page.mouse.down()
+    page.mouse.move(1000, 550, steps=5)
+    page.mouse.up()
+    page.get_by_role("textbox", name="Comment 1").fill("Half a thou")
+    page.wait_for_timeout(500)
+    assert page.evaluate(SAVED) == {"chunks": 0, "frames": 0, "notes": ["Half a thou"]}
+
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.reload()
+    expect(page.get_by_role("textbox", name="Comment 1")).to_have_value("Half a thou")
+
+    page.get_by_role("button", name="Continue recording").click()
+    expect(page.get_by_role("button", name="Add comment")).to_be_visible()
+    page.get_by_role("link", name="Other page").click()
+    expect(page.locator("#other")).to_be_visible()
+    page.get_by_role("button", name="Stop").click()
+    expect(page.get_by_text("Thanks! Your feedback was sent.")).to_be_visible(
+        timeout=20_000
+    )
+    assert len(received) == sent + 1
+    _, metadata, artifacts, _, _, _ = received[-1]
+    assert [filename for filename, _, _ in artifacts] == ["video-1.webm"]
+    assert [(c["text"], c["frame"]) for c in metadata["comments"]] == [
+        ("Half a thou", None)
+    ]

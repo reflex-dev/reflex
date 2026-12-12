@@ -404,8 +404,13 @@ export async function stopFeedback() {
   endDrawing(s);
   for (const comment of s.comments) {
     comment.input.readOnly = true;
-    // A note still being edited has not had its frame taken.
-    if (s.capture && comment.input.value !== comment.capturedText)
+    // A note still being edited has not had its frame taken, nor has one a
+    // reload cut short: on another page, a frame would not show it.
+    if (
+      s.capture &&
+      comment.url === location.href &&
+      comment.input.value !== comment.capturedText
+    )
       captureFrame(s, comment);
   }
   setStatus(s, "Finishing…", []);
@@ -1170,6 +1175,8 @@ function showComment(s, fields) {
     capturedText: null,
     capturing: Promise.resolve(),
   };
+  // Kept as it is typed, as a reload does not leave the note first.
+  input.addEventListener("input", () => void save(s));
   // Leaving the note is when the user is done adding or editing it.
   input.addEventListener("blur", () => {
     if (s.capture && !s.stopping && input.value !== comment.capturedText)
