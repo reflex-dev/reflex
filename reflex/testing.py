@@ -631,6 +631,7 @@ class AppHarness:
             _run_step(self._reload_state_module)
 
             def _reset_registry() -> None:
+                """Restore the previous registration context and clear its saved token."""
                 RegistrationContext.reset(token)
                 self._registry_token = None
 
