@@ -386,7 +386,8 @@ def test_single_page_sidebar_link_has_selected_background(page: Page, width: int
 
 def test_sidebar_click_preserves_scroll_position(page: Page):
     """Selecting a visible page must not recenter the scrollable sidebar."""
-    page.set_viewport_size({"width": 1440, "height": 700})
+    # Tall enough that Webhooks is visible with the sidebar scrolled to the top.
+    page.set_viewport_size({"width": 1440, "height": 1000})
     page.goto(f"{PREVIEW_URL}/docs/ai/files/", wait_until="networkidle")
     sidebar = page.locator("#sidebar-container")
     target = sidebar.get_by_role("link", name="Webhooks", exact=True)
@@ -479,3 +480,61 @@ def test_prop_type_chips_stay_inside_their_column(page: Page, width: int):
             .map(chip => chip.textContent);
     }""")
     assert overflow == []
+
+
+@pytest.mark.parametrize("focus", ["summary", "link"])
+def test_escape_closes_mobile_menu(page: Page, focus: str):
+    """Escape closes the open mobile menu from its toggle or a link inside it.
+
+    Focus returns to the toggle, since a focused link would otherwise be hidden.
+    """
+    page.set_viewport_size({"width": 390, "height": 900})
+    page.goto(f"{PREVIEW_URL}/docs/")
+    menu = page.locator("details.docs-navbar-menu")
+    toggle = menu.locator("summary")
+    toggle.click()
+    expect(menu).to_have_attribute("open", "")
+    if focus == "link":
+        menu.get_by_role("link", name="Framework").focus()
+    else:
+        toggle.focus()
+    page.keyboard.press("Escape")
+    expect(menu).not_to_have_attribute("open", "")
+    expect(toggle).to_be_focused()
+
+
+@pytest.mark.parametrize("width", [390, 1165, 1440])
+@pytest.mark.parametrize("color_mode", ["light", "dark"])
+def test_radar_allocation_matches_controls(page: Page, width: int, color_mode: str):
+    """Keyboard allocation stays in budget and chart labels remain inside its SVG."""
+    page.set_viewport_size({"width": width, "height": 1000})
+    page.add_init_script(f"localStorage.setItem('theme', '{color_mode}')")
+    page.goto(f"{PREVIEW_URL}/docs/library/graphing/charts/radarchart/")
+    demo = page.locator(".docs-demo-preview").filter(has=page.get_by_role("slider"))
+    sliders = demo.get_by_role("slider")
+    expect(sliders).to_have_count(6)
+    strength = sliders.nth(0)
+    expect(strength).to_have_attribute("aria-valuenow", "15")
+    strength.focus()
+    strength.press("End")
+    expect(strength).to_have_attribute("aria-valuenow", "25")
+    expect(demo.get_by_text("Remaining points: 0", exact=True)).to_be_visible()
+    strength.press("End")
+    expect(strength).to_have_attribute("aria-valuenow", "25")
+    strength.press("ArrowLeft")
+    expect(strength).to_have_attribute("aria-valuenow", "24")
+    expect(demo.get_by_text("Remaining points: 1", exact=True)).to_be_visible()
+    strength.press("Home")
+    expect(strength).to_have_attribute("aria-valuenow", "0")
+    expect(demo.get_by_text("Remaining points: 25", exact=True)).to_be_visible()
+    sliders.nth(1).press("End")
+    expect(sliders.nth(1)).to_have_attribute("aria-valuenow", "40")
+    expect(demo.get_by_text("Remaining points: 0", exact=True)).to_be_visible()
+    labels = demo.locator(".recharts-polar-angle-axis-tick-value")
+    expect(labels).to_have_count(6)
+    assert labels.evaluate_all("""labels => labels.every(label => {
+        const bounds = label.getBoundingClientRect();
+        const chart = label.ownerSVGElement.getBoundingClientRect();
+        return bounds.left >= chart.left && bounds.right <= chart.right &&
+               bounds.top >= chart.top && bounds.bottom <= chart.bottom;
+    })""")

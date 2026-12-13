@@ -250,7 +250,7 @@ handlers work on `rx.plotly.map` as on the full component.
 
 ### Migrating Mapbox figures
 
-`rx.plotly.mapbox` is deprecated as of Reflex 0.11.1 and will be removed in Reflex
+`rx.plotly.mapbox` is deprecated as of Reflex 0.12.0 and will be removed in Reflex
 1.0. Migrate
 `go.Scattermapbox`, `go.Choroplethmapbox` and `go.Densitymapbox` to `go.Scattermap`,
 `go.Choroplethmap` and `go.Densitymap`. Plotly Express provides the corresponding
