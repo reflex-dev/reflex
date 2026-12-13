@@ -76,6 +76,10 @@ def _make_app(sio: Any = None) -> SimpleNamespace:
         # Not started, like an app before its lifespan: no page loads to cancel.
         _event_processor=None,
         sio=sio,
+        # The namespace passes on only events naming a registered handler.
+        _registration_context=SimpleNamespace(
+            event_handlers={_EVENT_FIELDS["name"]: mock.sentinel.handler}
+        ),
         router=lambda _path: None,
         event_processor=SimpleNamespace(enqueue=enqueue),
         enqueued=enqueued,
