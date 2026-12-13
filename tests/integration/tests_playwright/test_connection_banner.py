@@ -262,9 +262,12 @@ def test_a_tab_whose_token_another_worker_claimed_reconnects_with_a_new_token(
     sid = token_manager.token_to_sid[token]
     page_id = token_manager.token_to_socket[token].page
 
+    key = token_manager._get_redis_key(token)
     claim = pickle.dumps(SocketRecord(instance_id="another-worker", sid="its-sid"))
-    redis.set(token_manager._get_redis_key(token), claim, ex=60)
-    assert connection_banner._poll_for(lambda: sid not in token_manager.sid_to_token)
+    # Each write notifies anew, should the keyspace subscriber miss one.
+    assert connection_banner._poll_for(
+        lambda: redis.set(key, claim, ex=60) and sid not in token_manager.sid_to_token
+    )
 
     # The event goes down with the connection, and the tab starts over.
     increment_button.click()
@@ -281,7 +284,7 @@ def test_a_tab_whose_token_another_worker_claimed_reconnects_with_a_new_token(
             page=page_id,
         )
     )
-    assert redis.get(token_manager._get_redis_key(token)) == claim
+    assert redis.get(key) == claim
 
 
 def test_a_tab_reconnecting_before_its_old_socket_is_dropped_keeps_its_token(
