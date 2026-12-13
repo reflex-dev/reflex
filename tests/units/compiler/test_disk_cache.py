@@ -657,6 +657,7 @@ def test_write_and_load_manifest(tmp_path, monkeypatch):
         entry = manifest["pages"][route]
         # the manifest is pure bookkeeping: dep set + app-wrap keys + flags
         assert set(entry) == {
+            "observed",
             "declared",
             "deps",
             "component_counts",
@@ -2737,6 +2738,7 @@ def test_update_manifest_for_misses_keeps_complete_imports(tmp_path, monkeypatch
     page = _FakePage(route="/a", component=_page_a)
     page_ctx = SimpleNamespace(
         root_component=rx.el.div(),
+        source_files=set(),
         app_wrap_components={},
         frontend_imports={},
         memo_uses={},
