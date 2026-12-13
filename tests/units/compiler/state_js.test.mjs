@@ -93,6 +93,7 @@ async function setup({
     TextDecoder,
     URLSearchParams,
     performance,
+    crypto,
     localStorage,
     ...(browser ? { window, document } : {}),
     queueMicrotask: (fn) => microtasks.push(fn),
