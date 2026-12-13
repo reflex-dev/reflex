@@ -1059,6 +1059,8 @@ async def test_no_renewal_runs_without_a_positive_token_expiration(
     await asyncio.sleep(0.05)
 
     assert renew.await_count == 0
+    record = manager.token_to_socket["token1"]
+    assert await manager._store_socket_record("token1", record) is False
 
 
 @pytest.fixture(params=["local", "redis"])
