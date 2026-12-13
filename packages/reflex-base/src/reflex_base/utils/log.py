@@ -890,6 +890,10 @@ def _exclude_paths_from_frame_info() -> list[Path]:
         reflex_base,
     ]
 
+    # Zip archives are left out: from Python 3.13, pkgutil raises KeyError for
+    # one on sys.path, such as a Windows console-script launcher, once
+    # importlib.invalidate_caches() has run.
+    package_dirs = [entry for entry in sys.path if Path(entry).is_dir()]
     modules_paths = [file for m in exclude_modules if m and (file := m.__file__)] + [
         spec.origin
         for m in [
@@ -898,7 +902,7 @@ def _exclude_paths_from_frame_info() -> list[Path]:
             # The component packages split out of reflex, e.g. reflex_components_core.
             *(
                 info.name
-                for info in pkgutil.iter_modules()
+                for info in pkgutil.iter_modules(package_dirs)
                 if info.name.startswith("reflex_components_")
             ),
         ]

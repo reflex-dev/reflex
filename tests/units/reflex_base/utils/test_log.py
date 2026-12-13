@@ -1,10 +1,14 @@
 """Tests for the standard logging pipeline in reflex_base.utils.log."""
 
+import importlib
+import inspect
 import json
 import logging
 import os
 import subprocess
 import sys
+import zipfile
+import zipimport
 from pathlib import Path
 from unittest import mock
 
@@ -538,6 +542,30 @@ def test_component_packages_are_framework_code():
     """A file in a split-out ``reflex_components_*`` package is not a user call site."""
     assert log._is_framework_filename(forms.__file__)
     assert log._is_framework_filename(reflex_components_lucide.__file__)
+
+
+def test_framework_roots_survive_invalidated_zip_on_sys_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """Framework roots are listed past a zip archive on sys.path after cache invalidation.
+
+    A Windows console-script launcher is such an archive. From Python 3.13,
+    invalidating the import caches drops zipimport's cached directory of it,
+    which pkgutil reads without refilling.
+    """
+    launcher = tmp_path / "launcher.exe"
+    with zipfile.ZipFile(launcher, "w") as archive:
+        archive.writestr("__main__.py", "")
+    monkeypatch.syspath_prepend(str(launcher))
+    # The importer the launcher's own startup leaves cached for it.
+    monkeypatch.setitem(
+        sys.path_importer_cache, str(launcher), zipimport.zipimporter(str(launcher))
+    )
+    compute_roots = inspect.unwrap(log._exclude_paths_from_frame_info)
+    roots = compute_roots()
+    importlib.invalidate_caches()
+
+    assert compute_roots() == roots
 
 
 def test_deprecate_skips_frames_compiled_from_strings(capsys):
