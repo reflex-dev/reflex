@@ -75,12 +75,40 @@ def NavigationBeforeConnectApp():
         def other_load(self):
             self.loads.append("other")
 
+    class CommittedRoute(rx.Fragment):
+        """Publishes the route React committed last as window.__committedPath.
+
+        Its effect runs in the same flush as the one that hands the event loop
+        the route its connect frame sends, which lags the URL: React Router
+        pushes the URL before it renders the navigation.
+        """
+
+        def add_imports(self) -> dict[str, str]:
+            """Import the hooks the route is read with.
+
+            Returns:
+                The import dict.
+            """
+            return {"react": "useEffect", "react-router": "useLocation"}
+
+        def add_hooks(self) -> list[str | rx.Var]:
+            """Record the route from an effect.
+
+            Returns:
+                The hooks.
+            """
+            return [
+                "const committedLocation = useLocation();",
+                "useEffect(() => { window.__committedPath = committedLocation.pathname; }, [committedLocation]);",
+            ]
+
     app = rx.App()
 
     def page_content():
         return rx.vstack(
             rx.foreach(NavigationState.loads, lambda item: rx.text(item)),
             rx.link("Other", href="/other", id="other-link"),
+            CommittedRoute.create(),
         )
 
     app.add_page(page_content, route="/slow", on_load=NavigationState.slow_load)
@@ -122,6 +150,9 @@ def test_navigation_before_socket_connect_uses_current_route(
 
     page.get_by_role("link", name="Other").click()
     expect(page).to_have_url(f"{frontend_url}/other")
+    # A connect opening between the URL change and the commit is a separate
+    # race; this test covers a connect that completes after the navigation.
+    page.wait_for_function(r"/^\/other\/?$/.test(window.__committedPath)")
 
     assert page.evaluate("window.__releaseEventSockets()") == 1, page_errors
 
