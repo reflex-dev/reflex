@@ -955,6 +955,45 @@ async def test_no_record_is_left_for_a_socket_that_disconnects_meanwhile(
     assert await _stored_record(manager, "token1") is None
 
 
+async def test_a_cancelled_restore_still_deletes_the_record_it_undoes(
+    redis_token_manager: RedisTokenManager, monkeypatch: pytest.MonkeyPatch
+):
+    """Cancelling a restore while it undoes itself does not leave the record behind.
+
+    Shutdown cancels the renewal, which may be undoing a restore that the
+    disconnect of the socket overtook. The delete is run again where the
+    cancellation cannot stop it.
+    """
+    manager = redis_token_manager
+    await manager.link_token_to_sid("token1", "sid1")
+    await manager.redis.delete(manager._get_redis_key("token1"))
+    store = manager._store_socket_record
+
+    async def store_after_disconnect(*args: Any, **kwargs: Any) -> bool:
+        await manager.disconnect_token("token1", "sid1")
+        return await store(*args, **kwargs)
+
+    monkeypatch.setattr(manager, "_store_socket_record", store_after_disconnect)
+    evaluate = manager.redis.eval
+    stalled = asyncio.Event()
+
+    async def stall_first_eval(*args: Any) -> Any:
+        if not stalled.is_set():
+            stalled.set()
+            await asyncio.Event().wait()
+        return await evaluate(*args)
+
+    monkeypatch.setattr(manager.redis, "eval", stall_first_eval)
+    restore = asyncio.create_task(manager._handle_socket_record_del("token1"))
+    await stalled.wait()
+
+    restore.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await restore
+
+    assert await _stored_record(manager, "token1") is None
+
+
 async def test_a_connected_sockets_record_outlives_the_token_expiration(
     redis_token_manager: RedisTokenManager,
 ):

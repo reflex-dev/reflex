@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import functools
 import logging
 import pickle
 import uuid
@@ -311,19 +312,39 @@ class RedisTokenManager(LocalTokenManager):
                 await self._get_token_owner(token, refresh=True)
             elif self.token_to_socket.get(token) != socket_record:
                 # The socket disconnected while the restore was in flight, and
-                # its delete may have landed first. Delete the restored record
-                # unless a newer one replaced it, as a lock release would.
-                try:
-                    await self.redis.eval(
-                        _RELEASE_LOCK_SCRIPT,
-                        1,
-                        self._get_redis_key(token),
-                        pickle.dumps(socket_record),
-                    )
-                except Exception as e:
-                    logger.error(f"Redis error deleting token: {e}")
+                # its delete may have landed first.
+                await self._delete_socket_record_if_held(token, socket_record)
         else:
             self.token_to_socket.pop(token, None)
+
+    async def _delete_socket_record_if_held(
+        self, token: str, socket_record: SocketRecord
+    ) -> None:
+        """Delete a token's record from redis while it is the given one, logging errors.
+
+        A newer record, from a relink or another instance's claim, stays. A
+        cancellation waits for the delete to finish before it propagates.
+
+        Args:
+            token: The client token.
+            socket_record: The record to delete.
+        """
+        delete = functools.partial(
+            self.redis.eval,
+            _RELEASE_LOCK_SCRIPT,
+            1,
+            self._get_redis_key(token),
+            pickle.dumps(socket_record),
+        )
+        try:
+            await delete()
+        except asyncio.CancelledError:
+            # The delete may not have reached redis, so run it again where the
+            # cancellation cannot stop it, as the state manager's lock release does.
+            await asyncio.shield(delete())
+            raise
+        except Exception as e:
+            logger.error(f"Redis error deleting token: {e}")
 
     async def _subscribe_socket_record_updates(self) -> None:
         """Subscribe to Redis keyspace notifications for socket record updates."""
