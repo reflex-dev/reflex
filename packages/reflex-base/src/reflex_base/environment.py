@@ -300,8 +300,8 @@ _EnumT = TypeVar("_EnumT", bound=enum.Enum)
 def interpret_enum_env(value: str, field_type: type[_EnumT], field_name: str) -> _EnumT:
     """Interpret an enum environment variable value.
 
-    A member's value matches first, then the string form of a value that is not
-    a string, so an ``IntEnum`` reads ``1`` back as ``EnvVar.set`` writes it.
+    A member's value matches first, then a value that is not a string in the
+    form ``EnvVar.set`` writes it, such as ``1`` for an ``IntEnum`` member.
     Failing those, a member's name matches, exactly or else ignoring case if
     that names only one member.
 
@@ -323,7 +323,7 @@ def interpret_enum_env(value: str, field_type: type[_EnumT], field_name: str) ->
         value_error = ve
     members = field_type.__members__
     for member in members.values():
-        if str(member.value) == value:
+        if _serialize_env_value(member.value) == value:
             return member
     if (member := members.get(value)) is not None:
         return member

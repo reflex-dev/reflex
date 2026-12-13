@@ -744,9 +744,15 @@ class _Level(enum.IntEnum):
     HIGH = 2
 
 
-def test_interpret_enum_env_reads_a_non_str_value_from_its_string_form() -> None:
+class _Delay(enum.Enum):
+    SHORT = timedelta(seconds=30)
+    LONG = timedelta(minutes=5)
+
+
+def test_interpret_enum_env_reads_a_non_str_value_in_the_form_set_writes() -> None:
     """The value of an ``IntEnum`` member is an int, never the str in the env."""
     assert interpret_enum_env("1", _Level, "TEST_FIELD") is _Level.LOW
+    assert interpret_enum_env("300s", _Delay, "TEST_FIELD") is _Delay.LONG
     assert interpret_env_var_value("2:1", list[_Level], "TEST_FIELD") == [
         _Level.HIGH,
         _Level.LOW,
@@ -756,22 +762,27 @@ def test_interpret_enum_env_reads_a_non_str_value_from_its_string_form() -> None
     assert str(exc_info.value) == "Invalid enum value: '3' for TEST_FIELD"
 
 
-def test_int_enum_env_var_round_trips_through_set(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("member", "expected_raw"), [(_Level.HIGH, "2"), (_Delay.LONG, "300s")]
+)
+def test_non_str_enum_env_var_round_trips_through_set(
+    monkeypatch: pytest.MonkeyPatch, member: enum.Enum, expected_raw: str
 ) -> None:
-    """``set`` writes an ``IntEnum`` member as its value, which ``get`` reads back.
+    """``set`` writes a member as its value, in the form ``get`` reads back.
 
     Args:
         monkeypatch: pytest monkeypatch fixture.
+        member: The member to set.
+        expected_raw: The value written to the environment.
     """
     # registers the variable with monkeypatch, which removes it after the test
-    monkeypatch.setenv("TEST_LEVEL_ROUNDTRIP", "")
-    env_var_instance = EnvVar("TEST_LEVEL_ROUNDTRIP", _Level.LOW, _Level)
+    monkeypatch.setenv("TEST_ENUM_ROUNDTRIP", "")
+    env_var_instance = EnvVar("TEST_ENUM_ROUNDTRIP", None, type(member))
 
-    env_var_instance.set(_Level.HIGH)  # type: ignore[arg-type]
+    env_var_instance.set(member)  # type: ignore[arg-type]
 
-    assert os.environ["TEST_LEVEL_ROUNDTRIP"] == "2"
-    assert env_var_instance.get() is _Level.HIGH
+    assert os.environ["TEST_ENUM_ROUNDTRIP"] == expected_raw
+    assert env_var_instance.get() is member
 
 
 class _Color(enum.Enum):
@@ -817,6 +828,9 @@ def test_interpret_enum_env_reads_an_int_enum_member_name() -> None:
     assert interpret_enum_env("LOW", _Level, "TEST_FIELD") is _Level.LOW
     assert interpret_enum_env("high", _Level, "TEST_FIELD") is _Level.HIGH
     assert interpret_env_var_value(" low ", _Level | None, "TEST_FIELD") is _Level.LOW
+    # an enum listed before str in a union claims its member names
+    assert interpret_env_var_value("low", _Level | str, "TEST_FIELD") is _Level.LOW
+    assert interpret_env_var_value("lower", _Level | str, "TEST_FIELD") == "lower"
 
 
 def test_interpret_enum_list_reads_member_names() -> None:
