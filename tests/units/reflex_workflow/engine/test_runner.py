@@ -1659,14 +1659,10 @@ async def test_a_worker_whose_lease_was_taken_over_cannot_commit(
     )
     await wait_until(lambda: f"gated-start:{key}" in EVENTS)
 
-    # The first worker stalls past its lease, and a second worker takes the row over.
-    async with session_factory() as session, session.begin():
-        await session.execute(
-            update(Gated)
-            .where(Gated.key == key)
-            .values(claimed_until=func.now() - datetime.timedelta(seconds=1))
-        )
-    [second] = await claim.claim(rt, Gated, 1)
+    # The first worker's step stalls, and a second worker takes the row over.
+    # Taken by its key: the stalled step still renews its lease every third of
+    # it, so a lease ended here could be renewed before a claim found the row.
+    second = await claim_row(Gated, pk)
     fresh = asyncio.create_task(
         execute.execute(rt, Gated, pk, second.version, execute.Lease(second.until))
     )
@@ -1843,6 +1839,7 @@ async def claim_row(
         | Order
         | Animal
         | Fumbled
+        | Gated
     ],
     pk: list[int],
 ) -> claim.Claimed:
