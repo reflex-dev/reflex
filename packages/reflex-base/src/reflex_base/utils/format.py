@@ -724,56 +724,68 @@ def _get_serialize() -> Callable[[Any], Any]:
 
 
 @lru_cache
-def _get_json_encoder(
-    separators: tuple[str, str] | None,
-    sort_keys: bool = False,
-) -> json.JSONEncoder:
+def _get_json_encoder(separators: tuple[str, str] | None) -> json.JSONEncoder:
     """Get the JSON encoder that serializes values with the Reflex serializers.
 
     ``json.dumps`` builds a new encoder on every call when given any option, which
     dominates the cost of small payloads. Encoders keep no state between calls, so
-    one is shared per set of separators and key-sorting mode.
+    one is shared per set of separators.
 
     Args:
         separators: The item and key separators, or None for the default ones.
-        sort_keys: Whether dictionary keys should be sorted in the output.
 
     Returns:
         The shared encoder.
     """
     return json.JSONEncoder(
-        ensure_ascii=False,
-        default=_get_serialize(),
-        separators=separators,
-        sort_keys=sort_keys,
+        ensure_ascii=False, default=_get_serialize(), separators=separators
     )
 
 
-def json_dumps(
-    obj: Any,
-    separators: tuple[str, str] | None = None,
-    *,
-    sort_keys: bool = False,
-    **kwargs,
-) -> str:
+@lru_cache(maxsize=1)
+def _get_sorted_json_encoder() -> json.JSONEncoder:
+    """Get a shared JSON encoder with sorted keys for deterministic hashing.
+
+    Returns:
+        The shared sorted-key encoder.
+    """
+    return json.JSONEncoder(
+        ensure_ascii=False,
+        default=_get_serialize(),
+        sort_keys=True,
+    )
+
+
+def json_dumps_sorted(obj: Any) -> str:
+    """Serialize an object with sorted dictionary keys for deterministic hashing.
+
+    Args:
+        obj: The object to be serialized.
+
+    Returns:
+        A JSON string with sorted keys.
+    """
+    return _get_sorted_json_encoder().encode(obj)
+
+
+def json_dumps(obj: Any, separators: tuple[str, str] | None = None, **kwargs) -> str:
     """Takes an object and returns a jsonified string.
 
     Args:
         obj: The object to be serialized.
         separators: The item and key separators, as for json.dumps.
-        sort_keys: Whether dictionary keys should be sorted in the output.
         kwargs: Additional keyword arguments to pass to json.dumps.
 
     Returns:
         A string
     """
     if not kwargs and (separators is None or isinstance(separators, tuple)):
-        return _get_json_encoder(separators, sort_keys=sort_keys).encode(obj)
+        return _get_json_encoder(separators).encode(obj)
 
     kwargs.setdefault("ensure_ascii", False)
     kwargs.setdefault("default", _get_serialize())
 
-    return json.dumps(obj, separators=separators, sort_keys=sort_keys, **kwargs)
+    return json.dumps(obj, separators=separators, **kwargs)
 
 
 def collect_form_dict_names(form_dict: dict[str, Any]) -> dict[str, Any]:

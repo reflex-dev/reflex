@@ -68,7 +68,7 @@ from reflex_base.utils.exceptions import (
     VarDependencyError,
     VarTypeError,
 )
-from reflex_base.utils.format import format_state_name, json_dumps
+from reflex_base.utils.format import format_state_name, json_dumps, json_dumps_sorted
 from reflex_base.utils.imports import (
     ImmutableImportDict,
     ImmutableParsedImportDict,
@@ -2654,7 +2654,7 @@ def _delta_value_key(value: Any) -> Any:
         return (value_type, value)
     try:
         try:
-            serialized = json_dumps(value, sort_keys=True)
+            serialized = json_dumps_sorted(value)
         except TypeError:
             # Mixed-key dicts (e.g. `{1: "a", "b": 2}`) cannot be sorted in
             # Python, so fall back to unsorted serialization.
