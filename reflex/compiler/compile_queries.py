@@ -42,6 +42,9 @@ class CompileQueries(QueryGraph):
             Query keys consumed by the page.
         """
         sources = self.sources(entry["deps"], files)
+        for key, digest in entry.get("observed", {}).items():
+            self.record(key, digest)
+            sources.append(key)
         analysis = "analysis:" + route
         if not self.reuse(analysis, sources):
             self.combine(analysis, sources)

@@ -154,6 +154,9 @@ def watch_inputs(manifest: dict[str, Any]) -> tuple[set[Path], set[str]]:
     files: set[Path] = set()
     patterns: set[str] = set()
     for page in manifest.get("pages", {}).values():
+        for key in page.get("observed", {}):
+            if key.startswith("dir:"):
+                patterns.add(str(Path(key[4:]) / "*"))
         if declared := page.get("declared"):
             files.update(map(Path, declared["files"]))
             patterns.update(declared["globs"])

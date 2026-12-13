@@ -318,6 +318,7 @@ def _manifest_page_entry(
 
     return {
         "declared": declared_inputs(page.component, root),
+        "observed": getattr(page_ctx.source_files, "observed", {}),
         "component_counts": _count_components([page_ctx.root_component]),
         "deps": page_cache.page_dependency_entries(
             page_ctx, page.component, state_index, hasher, files, root

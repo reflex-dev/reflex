@@ -15,6 +15,7 @@ class PageRecord(TypedDict):
 
     deps: list[str]
     declared: DeclaredInputs | None
+    observed: dict[str, str]
     registration: str
     app_wraps: dict[str, str]
     component_counts: dict[str, int]
@@ -89,6 +90,11 @@ def _page(entry: object) -> TypeGuard[PageRecord]:
     state = entry["state_slice"]
     return (
         _strings(entry["deps"])
+        and _mapping(entry["observed"])
+        and all(
+            key.startswith(("env:", "dir:")) and "\0" not in key
+            for key in entry["observed"]
+        )
         and (
             declared is None
             or (

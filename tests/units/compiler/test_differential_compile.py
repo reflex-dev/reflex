@@ -57,9 +57,14 @@ def _outputs(web: Path) -> dict[Path, bytes]:
     }
 
 
+@pytest.mark.parametrize("declared", [True, False])
 @pytest.mark.parametrize("hinted", [False, True])
 def test_incremental_matches_clean_after_each_edit(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture, hinted: bool
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    hinted: bool,
+    declared: bool,
 ):
     """Replay a sequence through both the CLI and daemon validation paths.
 
@@ -68,6 +73,7 @@ def test_incremental_matches_clean_after_each_edit(
         monkeypatch: Fixture controlling module imports and build options.
         mocker: Fixture isolating external operations.
         hinted: Whether the daemon supplies the edited paths.
+        declared: Whether the page declares its environment and glob inputs.
     """
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("PAGE_LOCALE", raising=False)
@@ -80,7 +86,14 @@ def test_incremental_matches_clean_after_each_edit(
     )
     source = tmp_path / "differential.py"
     message = tmp_path / "message.md"
-    source.write_text(_APP)
+    base = (
+        _APP
+        if declared
+        else _APP.replace(
+            '@rx.compile_dependencies(files=["posts/*.md"], env=["PAGE_LOCALE"])', ""
+        )
+    )
+    source.write_text(base)
     message.write_text("one")
     cached = tmp_path / ".web"
 
@@ -124,19 +137,19 @@ def test_incremental_matches_clean_after_each_edit(
         yield None, []
         message.write_text("two")
         yield message, None
-        renamed = _APP.replace('route="/about"', 'route="/about", title="Team"')
+        renamed = base.replace('route="/about"', 'route="/about", title="Team"')
         for version in (
             renamed,
             renamed + 'app.add_page(about, route="/team")\n',
-            _APP,
+            base,
         ):
             source.write_text(version)
             yield source, None
-        source.write_text(_APP.replace('"About"', '"Who we are"'))
+        source.write_text(base.replace('"About"', '"Who we are"'))
         yield source, ["about"]
-        source.write_text(_APP)
+        source.write_text(base)
         yield source, ["about"]
-        source.write_text(_APP.replace("counter: int = 7", "counter: int = 8"))
+        source.write_text(base.replace("counter: int = 7", "counter: int = 8"))
         yield source, None
         (cached / "app/routes/_index.jsx").unlink()
         yield None, None

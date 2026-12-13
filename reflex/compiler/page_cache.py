@@ -8,9 +8,10 @@ set so only pages whose dependencies changed need to be recompiled.
 Reads are tracked through ``open``, ``io.open``, ``Path.open``,
 ``Path.read_text``/``read_bytes``, ``tokenize.open`` (``linecache`` and
 ``inspect.getsource``) and ``io.open_code`` (``pkgutil.get_data``), on the
-thread that evaluates the page. A page whose output depends on anything else
-(a read from a C extension or a worker thread, the environment, the clock, a
-directory listing, a subprocess) calls :func:`mark_volatile` while it
+thread that evaluates the page. Environment lookups and directory scans
+are fingerprinted separately. A page depending on anything else
+(a read from a C extension or a worker thread, the clock, a subprocess)
+calls :func:`mark_volatile` while it
 evaluates, and is then recompiled by every compile.
 """
 
@@ -25,6 +26,7 @@ import hashlib
 import importlib
 import importlib.util
 import io
+import json
 import os
 import re
 import sys
@@ -34,7 +36,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from importlib import metadata
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from reflex_base import constants
 from reflex_base.environment import environment
@@ -154,6 +156,52 @@ def _under_any(path: Path, roots: Iterable[Path]) -> bool:
 # A page's markdown/data dependencies are read lazily while the page is
 # evaluated. Track those reads only while ``record_reads`` is active, so the
 # idle overhead is one contextvar read.
+
+
+class SourceReads(set[str]):
+    """File reads plus value fingerprints captured at the point of observation."""
+
+    def __init__(self) -> None:
+        """Start a new page evaluation."""
+        super().__init__()
+        self.observed: dict[str, str] = {}
+
+
+def observation(key: str) -> str:
+    """Fingerprint an environment lookup or directory enumeration.
+
+    Args:
+        key: Input kind and variable name or absolute directory path.
+
+    Returns:
+        A digest that distinguishes absence, enumeration order and entry types.
+    """
+    kind, _, name = key.partition(":")
+    with _suspend_tracking():
+        if kind == "env":
+            value = os.environ.get(name)
+        else:
+            try:
+                with os.scandir(name) as entries:
+                    value = [
+                        (e.name, e.is_dir(), e.is_file(), e.is_symlink())
+                        for e in entries
+                    ]
+            except OSError as exc:
+                value = exc.errno
+        return hashlib.sha256(json.dumps(value).encode()).hexdigest()
+
+
+def _observe(key: str) -> None:
+    """Record a non-file input once, preserving the earliest observed value.
+
+    Args:
+        key: Input kind and name.
+    """
+    reads = _active_reads.get()
+    if isinstance(reads, SourceReads) and key not in reads.observed:
+        reads.observed[key] = observation(key)
+
 
 _active_reads: ContextVar[set[str] | None] = ContextVar("_active_reads", default=None)
 _patched = False
@@ -315,8 +363,7 @@ def mark_volatile() -> None:
     """Make the page being evaluated recompile on every compile.
 
     For a page whose output depends on an input the cache cannot see: a read
-    made by a C extension or on another thread, an environment variable, the
-    clock, a directory listing, a subprocess. A no-op outside a compile that
+    made by a C extension or on another thread, the clock, a subprocess. A no-op outside a compile that
     records dependencies.
     """
     if (target := _active_reads.get()) is not None:
@@ -492,6 +539,45 @@ def enable_read_tracking(root: Path | None = None) -> None:
         return
     _patched = True
 
+    orig_getitem = type(os.environ).__getitem__
+    orig_listdir = os.listdir
+    orig_scandir = os.scandir
+
+    def getitem(self: Any, key: Any):
+        if (
+            self is os.environ
+            and _active_reads.get() is not None
+            and isinstance(key, str)
+        ):
+            _observe("env:" + key)
+        return orig_getitem(self, key)
+
+    def observe_directory(path: Any):
+        if _active_reads.get() is None:
+            return
+        if isinstance(path, int):
+            mark_volatile()
+            return
+        with _suspend_tracking():
+            directory = Path(os.fsdecode(path) if path is not None else ".").absolute()
+            if _excluded(directory, _recorder_roots) or _is_python_install_file(
+                directory
+            ):
+                return
+        _observe("dir:" + str(directory))
+
+    def listdir(path: Any = None):
+        observe_directory(path)
+        return orig_listdir(path)
+
+    def scandir(path: Any = None):
+        observe_directory(path)
+        return orig_scandir(path)
+
+    type(os.environ).__getitem__ = getitem
+    os.listdir = listdir
+    os.scandir = scandir
+
     orig_read_text = Path.read_text
     orig_read_bytes = Path.read_bytes
     orig_path_open = Path.open
@@ -574,7 +660,7 @@ def record_reads():
     Yields:
         The set of resolved source-file path strings read within the block.
     """
-    reads: set[str] = set()
+    reads = SourceReads()
     token = _active_reads.set(reads)
     try:
         yield reads

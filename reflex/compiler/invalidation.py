@@ -77,8 +77,13 @@ def partition_pages(
     misses: list[PageDefinition] = []
     for page in pages:
         entry = manifest_pages[page.route]
-        if declarations_changed(page.component, entry.get("declared"), root):
-            logger.debug("Compile cache: declared inputs changed for %s", page.route)
+        if declarations_changed(page.component, entry.get("declared"), root) or any(
+            page_cache.observation(key) != digest
+            for key, digest in entry.get("observed", {}).items()
+        ):
+            logger.debug(
+                "Compile cache: observed or declared inputs changed for %s", page.route
+            )
             misses.append(page)
             continue
         deps = entry["deps"]
