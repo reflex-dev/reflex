@@ -1,1 +1,1 @@
-Under granian, a websocket the backend closes on its side now closes for the browser too, instead of staying open until the browser's heartbeat times out.
+Under granian, a websocket close that engine.io sends while it waits for the browser's next message now reaches the browser, instead of the browser staying connected until its heartbeat times out. engine.io sends one when a server-side close also queues the writer's end marker (`socket.queue.put(None)` after `socket.close(wait=False)`); `AsyncServer.disconnect()` does not, and still waits for the heartbeat.
