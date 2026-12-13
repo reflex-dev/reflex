@@ -138,11 +138,10 @@ if TYPE_CHECKING:
     from reflex_base.plugins import Plugin
     from reflex_base.plugins.base import AddPageProtocol
     from reflex_base.vars import Var
-    from socketio import AsyncServer
+    from socketio import AsyncServer as _SocketIOServer
 
     # Define custom types.
     ComponentCallable = Callable[[], Component | tuple[Component, ...] | str | Var]
-    _SocketIOServer = AsyncServer
 else:
     ComponentCallable = Callable[[], Component | tuple[Component, ...] | str]
     # Lets annotations resolve without the optional python-socketio package;
