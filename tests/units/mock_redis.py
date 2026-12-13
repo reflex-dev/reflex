@@ -9,6 +9,7 @@ from typing import Any
 from unittest.mock import AsyncMock, Mock
 
 from redis.asyncio import Redis
+from redis.exceptions import ResponseError
 from redis.typing import EncodableT, KeyT
 
 from reflex.istate.manager.redis import (
@@ -92,6 +93,9 @@ def mock_redis() -> Redis:
         px: int | None = None,
         nx: bool = False,
     ) -> bool:
+        if (ex is not None and ex <= 0) or (px is not None and px <= 0):
+            msg = "invalid expire time in 'set' command"
+            raise ResponseError(msg)
         _expire_keys()
         key = _key_bytes(key)
         if nx and key in keys:
