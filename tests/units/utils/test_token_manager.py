@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 from pytest_mock import MockerFixture
 from redis.asyncio.client import PubSub
+from redis.exceptions import RedisError
 from reflex_base.event.context import EventContext
 from reflex_base.session import SessionTokenManager
 
@@ -955,17 +956,24 @@ async def test_no_record_is_left_for_a_socket_that_disconnects_meanwhile(
     assert await _stored_record(manager, "token1") is None
 
 
-async def test_a_cancelled_restore_still_deletes_the_record_it_undoes(
-    redis_token_manager: RedisTokenManager, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("retry_fails", [False, True], ids=["retried", "retry-failed"])
+async def test_a_cancelled_restore_retries_the_delete_and_stays_cancelled(
+    redis_token_manager: RedisTokenManager,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    retry_fails: bool,
 ):
-    """Cancelling a restore while it undoes itself does not leave the record behind.
+    """Cancelling a restore while it undoes itself runs the delete again and ends cancelled.
 
     Shutdown cancels the renewal, which may be undoing a restore that the
     disconnect of the socket overtook. The delete is run again where the
-    cancellation cannot stop it.
+    cancellation cannot stop it. A redis error there is logged: in place of the
+    cancellation, the renewal loop would suppress it and run on, and shutdown
+    would wait for it.
     """
     manager = redis_token_manager
     await manager.link_token_to_sid("token1", "sid1")
+    record = manager.token_to_socket["token1"]
     await manager.redis.delete(manager._get_redis_key("token1"))
     store = manager._store_socket_record
 
@@ -981,6 +989,9 @@ async def test_a_cancelled_restore_still_deletes_the_record_it_undoes(
         if not stalled.is_set():
             stalled.set()
             await asyncio.Event().wait()
+        if retry_fails:
+            msg = "connection lost"
+            raise RedisError(msg)
         return await evaluate(*args)
 
     monkeypatch.setattr(manager.redis, "eval", stall_first_eval)
@@ -991,7 +1002,12 @@ async def test_a_cancelled_restore_still_deletes_the_record_it_undoes(
     with pytest.raises(asyncio.CancelledError):
         await restore
 
-    assert await _stored_record(manager, "token1") is None
+    assert await _stored_record(manager, "token1") == (record if retry_fails else None)
+    assert [
+        log.getMessage()
+        for log in caplog.records
+        if log.name == "reflex.utils.token_manager"
+    ] == (["Redis error deleting token: connection lost"] if retry_fails else [])
 
 
 async def test_a_connected_sockets_record_outlives_the_token_expiration(
