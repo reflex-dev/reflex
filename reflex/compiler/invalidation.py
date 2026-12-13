@@ -14,6 +14,8 @@ if TYPE_CHECKING:
 
     from reflex_base.plugins import PageDefinition
 
+    from reflex.compiler.compile_queries import CompileQueries
+
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +52,7 @@ def partition_pages(
     manifest: dict[str, Any],
     validator: page_cache.FileValidator,
     changed_hint: set[str] | None,
+    graph: CompileQueries | None = None,
 ) -> list[PageDefinition]:
     """Return the pages whose recorded dependencies changed.
 
@@ -64,6 +67,7 @@ def partition_pages(
         manifest: The loaded manifest.
         validator: The file validator bound to the manifest's file table.
         changed_hint: Resolved paths the watcher saw change, or None if unknown.
+        graph: Active revision for validating persisted page projections.
 
     Returns:
         The list of miss pages, in ``pages`` order.
@@ -78,13 +82,14 @@ def partition_pages(
             misses.append(page)
             continue
         deps = entry["deps"]
-        if (
+        hinted_hit = (
             changed_hint is not None
             and changed_hint.isdisjoint(deps)
             and page_cache.VOLATILE_DEP not in deps
+        )
+        if (not hinted_hit and not validator.unchanged(deps)) or (
+            graph is not None and not graph.hit(page.route, entry, manifest["files"])
         ):
-            continue
-        if not validator.unchanged(deps):
             misses.append(page)
     return misses
 

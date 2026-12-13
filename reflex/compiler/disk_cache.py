@@ -44,12 +44,12 @@ from reflex_base.utils.imports import ImportVar, merge_imports
 from reflex_components_core.core.upload import Upload
 
 from reflex.compiler import invalidation, page_cache, publication, reconciliation
+from reflex.compiler.compile_queries import CompileQueries, fingerprint
 from reflex.compiler.dependencies import declared_inputs
 from reflex.compiler.fingerprint import registration_digests as registration_digests
 from reflex.compiler.invalidation import partition_pages as partition_pages
 from reflex.compiler.manifest import validate
 from reflex.compiler.plugins import default_page_plugins
-from reflex.compiler.queries import QueryGraph
 from reflex.utils import console, prerequisites
 
 if TYPE_CHECKING:
@@ -64,7 +64,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 #: Bump when the manifest layout changes (old manifests are then ignored).
-_SCHEMA = 25
+_SCHEMA = 26
 #: Manifest filename under the web directory.
 _MANIFEST_FILE = "reflex_compile_cache.json"
 
@@ -435,18 +435,6 @@ def _module_digest(
     )
 
 
-def _memo_digest(keys: Sequence[str]) -> str:
-    """Fingerprint a page's contribution to the memo index.
-
-    Args:
-        keys: Sorted content-addressed auto memo tags.
-
-    Returns:
-        Digest of this page's references.
-    """
-    return hashlib.sha256(json_dumps(keys).encode()).hexdigest()
-
-
 def _with_hit_state_slices(
     snapshot: compiler_utils.ContextsSnapshot,
     manifest: dict[str, Any],
@@ -533,7 +521,7 @@ def load_manifest() -> dict[str, Any] | None:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
         return None
-    if not validate(data, _SCHEMA) or not QueryGraph.valid(data.get("queries")):
+    if not validate(data, _SCHEMA) or not CompileQueries.valid(data.get("queries")):
         return None
     page_cache.load_import_names_cache(data.get("import_names", {}))
     return data
@@ -711,15 +699,29 @@ def write_manifest(
                 files[path] = entry
                 globals_[label] = path
 
-        graph = QueryGraph()
+        graph = CompileQueries()
         graph.record(
-            "module", _module_digest(module_states["names"], contexts_snapshot)
+            "module",
+            _module_digest(module_states["names"], contexts_snapshot),
+            graph.sources(module_states["files"], files),
         )
         for route, record in pages_data.items():
-            graph.record("state:" + route, _slice_digest(record["state_slice"]))
-            graph.record("memos:" + route, _memo_digest(record["memo_keys"]))
-        graph.record("contexts", "")
-        graph.record("memo-index", "")
+            ctx = compile_ctx.compiled_pages[route]
+            graph.evaluate(
+                route,
+                ctx.output_code or "",
+                _serialize_imports(ctx.frontend_imports),
+                record["app_wraps"],
+                record["memo_keys"],
+            )
+            graph.bind(route, record, files, _slice_digest(record["state_slice"]))
+        graph.combine("contexts", ["module", *("state:" + r for r in pages_data)])
+        graph.combine("memo-index", ("memos:" + r for r in pages_data))
+        wraps = {
+            _wrap_key_str(key): _wrap_digest(component)
+            for key, component in compile_ctx.app_wrap_components.items()
+        }
+        graph.record("app-root", fingerprint(wraps), ("wraps:" + r for r in pages_data))
         entry_file = page_cache._app_entrypoint_file(root)
         manifest = {
             "schema": _SCHEMA,
@@ -758,10 +760,7 @@ def write_manifest(
             # insertion order) and the bundled libraries (see
             # ``_app_root_change``), plus the memo files the root uses.
             "app_root": {
-                "wraps": {
-                    _wrap_key_str(key): _wrap_digest(component)
-                    for key, component in compile_ctx.app_wrap_components.items()
-                },
+                "wraps": wraps,
                 "libraries": sorted(
                     RegistrationContext.ensure_context().bundled_libraries
                 ),
@@ -1456,7 +1455,7 @@ def try_incremental_rebuild(
     outputs = pending.files if pending is not None else {}
     if pending is not None:
         pending.plugin_sources = manifest["plugin_sources"]
-    graph = QueryGraph(manifest["queries"])
+    graph = CompileQueries(manifest["queries"])
     resolved_root = (root or Path.cwd()).resolve()
     # The states importing the app registered (no page has evaluated yet).
     page_states = _hit_page_states(manifest, set())
@@ -1487,7 +1486,7 @@ def try_incremental_rebuild(
             # They take names before any page, so every page's could shift.
             _log_fallback("the app's import-time dynamic states changed")
             return False
-    miss_pages = partition_pages(pages, manifest, validator, changed_hint)
+    miss_pages = partition_pages(pages, manifest, validator, changed_hint, graph)
     # User memo files are decided salsa-style: derive the files the current
     # memo registry demands and rewrite the ones whose stored record differs.
     # This catches what changed-file diffing structurally cannot: a memo
@@ -1547,6 +1546,7 @@ def try_incremental_rebuild(
     _enable_radix_for_hit_pages(compiler_plugins, manifest, miss_routes)
 
     from reflex.compiler import compiler
+    from reflex.compiler import utils as compiler_utils
 
     if miss_pages or dirty_memo_paths:
         # Match the full compile's clean bundling/memo state before compiling.
@@ -1622,11 +1622,24 @@ def try_incremental_rebuild(
             f"page {route!r} no longer registers a state other pages may use"
         )
         return miss_ctx if miss_ctx is not None else False
-    if miss_ctx is not None and (
-        reason := _app_root_change(manifest, pages, miss_ctx.compiled_pages)
-    ):
-        _fall_back_after_evaluation(reason)
-        return miss_ctx
+    changes = {}
+    if miss_ctx is not None:
+        for route, ctx in miss_ctx.compiled_pages.items():
+            changes[route] = graph.evaluate(
+                route,
+                ctx.output_code or "",
+                _serialize_imports(ctx.frontend_imports),
+                _record_app_wraps(ctx),
+                _memo_keys(ctx),
+            )
+        wrap_inputs = ["wraps:" + page.route for page in pages]
+        root_digest = fingerprint(manifest["app_root"]["wraps"])
+        graph.check_previous("app-root", root_digest)
+        if not graph.reuse("app-root", wrap_inputs):
+            if reason := _app_root_change(manifest, pages, miss_ctx.compiled_pages):
+                _fall_back_after_evaluation(reason)
+                return miss_ctx
+            graph.record("app-root", root_digest, wrap_inputs)
 
     # Write changed pages + their memo files; reuse everything else on disk.
     install_imports = _deserialize_imports(manifest["all_imports"])
@@ -1647,10 +1660,17 @@ def try_incremental_rebuild(
                         f"page {page.route!r} lost its output before write"
                     )
                     return False
-                _save_incremental_output(output_path, output_code, outputs)
-                memo_uses.update(page_ctx.memo_uses)
+                if (
+                    "jsx" in changes[page.route]
+                    or str(compiler_utils.resolve_path_of_web_dir(output_path))
+                    not in manifest["outputs"]
+                ):
+                    _save_incremental_output(output_path, output_code, outputs)
+                if "memos" in changes[page.route]:
+                    memo_uses.update(page_ctx.memo_uses)
                 miss_memo_keys[page.route] = _memo_keys(page_ctx)
-                miss_imports.append(page_ctx.frontend_imports)
+                if "imports" in changes[page.route]:
+                    miss_imports.append(page_ctx.frontend_imports)
             # Post-evaluation pass: the miss pages just evaluated, so memos
             # they own (registered during their evaluation, e.g. from modules
             # imported inside the page function) are now in the registry.
@@ -1677,7 +1697,10 @@ def try_incremental_rebuild(
             emitted_memo_files.append(mpath)
         # Merge once: re-merging the app-wide set per page re-walks its ~100k
         # entries each time.
-        install_imports = merge_imports(install_imports, *miss_imports, memo_imports)
+        if miss_imports or memo_imports:
+            install_imports = merge_imports(
+                install_imports, *miss_imports, memo_imports
+            )
 
     # Record which routes are stateful: miss pages from this compile, hit pages
     # from the manifest, so the stateful-pages marker is complete. We do NOT
@@ -1712,6 +1735,10 @@ def try_incremental_rebuild(
     # from the on-disk contexts file, so compare those first: a content-only
     # edit leaves them identical and the contexts file is reused untouched.
     contexts_snapshot: compiler_utils.ContextsSnapshot | None = None
+    if not module_states_changed:
+        module_states_changed = not graph.reuse(
+            "module", graph.sources(recorded_module_states["files"], manifest["files"])
+        )
     if module_states_changed or (
         miss_ctx is not None
         and any(
@@ -1720,12 +1747,12 @@ def try_incremental_rebuild(
         )
     ):
         contexts_snapshot = _contexts_snapshot(app)
-        inputs = []
+        inputs = ["module", *("state:" + page.route for page in pages)]
         if module_states_changed:
             graph.record(
                 "module", _module_digest(sorted(live_module_states), contexts_snapshot)
             )
-            inputs.append("module")
+
         if miss_ctx is not None:
             for route in miss_routes:
                 names = miss_ctx.stateful_routes.get(route)
@@ -1740,14 +1767,13 @@ def try_incremental_rebuild(
                 graph.check_previous(
                     key, _slice_digest(manifest["pages"][route]["state_slice"])
                 )
-                graph.record(key, _slice_digest(live))
-                inputs.append(key)
-        if not graph.needs_run("contexts", inputs):
+                graph.record(key, _slice_digest(live), ["page:" + route])
+        if graph.reuse("contexts", inputs):
             logger.info(
                 "Compile cache: unchanged frontend state; reusing contexts file"
             )
         else:
-            graph.record("contexts", "")
+            graph.combine("contexts", inputs)
             logger.info("Compile cache: frontend state changed; rebuilding contexts")
             from reflex_components_radix.plugin import RadixThemesPlugin
 
@@ -1785,8 +1811,6 @@ def try_incremental_rebuild(
 
     # The assets copy is cheap, idempotent, and excluded from dependency
     # tracking entirely, so it is always re-run.
-    from reflex.compiler import utils as compiler_utils
-
     compiler_utils._sync_app_assets(root)
 
     # Frontend packages + routing scaffolding (cheap, idempotent).
@@ -1806,16 +1830,12 @@ def try_incremental_rebuild(
     _save_incremental_output(
         constants.Dirs.ROUTES_MANIFEST, json.dumps(app._page_routes), outputs
     )
-    for route, keys in miss_memo_keys.items():
-        graph.record("memos:" + route, _memo_digest(keys))
-    if emitted_memo_files or graph.needs_run(
-        "memo-index", ("memos:" + route for route in miss_routes)
-    ):
+    memo_inputs = ["memos:" + page.route for page in pages]
+    if emitted_memo_files or not graph.reuse("memo-index", memo_inputs):
         reconciliation.reconcile_memo_files(
             manifest, miss_routes, miss_memo_keys, emitted_memo_files
         )
-        graph.record("memo-index", "")
-    manifest["queries"] = graph.dump()
+        graph.combine("memo-index", memo_inputs)
 
     # The next manifest merges three memo-record sources, mirroring salsa's
     # reuse of queries that did not re-run: route-owned entries whose owner
@@ -1857,6 +1877,16 @@ def try_incremental_rebuild(
             ),
             validator=validator,
         )
+        if module_states_changed:
+            graph.nodes["module"]["inputs"] = graph.sources(
+                manifest["module_states"]["files"], manifest["files"]
+            )
+        for route in miss_routes:
+            record = manifest["pages"][route]
+            graph.bind(
+                route, record, manifest["files"], _slice_digest(record["state_slice"])
+            )
+        manifest["queries"] = graph.dump()
     except Exception as exc:  # best-effort, like ``write_manifest``
         logger.warning(
             f"Compile cache: could not refresh manifest ({exc!r}). "

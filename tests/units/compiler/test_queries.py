@@ -12,21 +12,71 @@ def test_revalidation_backdates_unchanged_results():
     graph = QueryGraph()
     graph.record("state:a", "initial")
     graph.record("state:b", "second")
-    assert graph.needs_run("contexts", ["state:a", "state:b"])
-    graph.record("contexts", "out")
+    assert not graph.reuse("contexts", ["state:a", "state:b"])
+    graph.record("contexts", "out", ["state:a", "state:b"])
     data = json.loads(json.dumps(graph.dump()))
     next_run = QueryGraph(data)
     next_run.record("state:a", "initial")
-    assert not next_run.needs_run("contexts", ["state:a", "state:b"])
+    assert not next_run.reuse("contexts", ["state:a", "state:b"])
+    next_run.record("state:b", "second")
+    assert next_run.reuse("contexts", ["state:a", "state:b"])
     assert next_run.dump()["nodes"]["state:a"]["changed_at"] == 1
     assert next_run.dump()["nodes"]["state:a"]["verified_at"] == 2
-    assert next_run.dump()["nodes"]["state:b"]["verified_at"] == 1
+    assert next_run.dump()["nodes"]["state:b"]["verified_at"] == 2
     later = QueryGraph(next_run.dump())
     later.record("state:b", "different")
-    assert later.needs_run("contexts", ["state:a", "state:b"])
+    later.record("state:a", "initial")
+    assert not later.reuse("contexts", ["state:a", "state:b"])
 
 
 @pytest.mark.parametrize("bad", [None, {}, {"revision": 1, "nodes": {"a": {}}}])
 def test_invalid_query_history(bad):
     """A malformed query history must not permit a cache hit."""
     assert not QueryGraph.valid(bad)
+
+
+def test_rewired_query_backdates_only_the_result():
+    """Removing or reordering equal inputs must still evaluate the consumer."""
+    graph = QueryGraph()
+    for key in ("a", "b"):
+        graph.record(key, "same")
+    graph.record("page", "same", ["a", "b"])
+    graph.record("artifact", "same", ["page"])
+    current = QueryGraph(graph.dump())
+    for key in ("a", "b"):
+        current.record(key, "same")
+    assert not current.reuse("page", ["b", "a"])
+    assert not current.reuse("page", ["b"])
+    assert not current.record("page", "same", ["b"])
+    assert current.reuse("artifact", ["page"])
+    assert current.nodes["page"]["inputs"] == ["b"]
+    assert graph.nodes["page"]["inputs"] == ["a", "b"]
+
+
+def test_dangling_and_cyclic_edges_are_invalid():
+    """Edges must describe a closed DAG."""
+    graph = QueryGraph()
+    graph.record("a", "x", ["b"])
+    assert not QueryGraph.valid(graph.dump())
+    graph.record("b", "y", ["a"])
+    assert not QueryGraph.valid(graph.dump())
+
+
+def test_compiler_cutoff_preserves_independent_projections():
+    """Backend edits stop at a page whose rendered frontend is unchanged."""
+    from reflex.compiler.compile_queries import CompileQueries
+
+    graph = CompileQueries()
+    page = {"deps": ["view.py::index"], "registration": "route", "declared": None}
+    graph.evaluate("index", "old", {}, {}, [])
+    graph.bind("index", page, {"view.py::index": ["before"]}, "schema")
+    current = CompileQueries(graph.dump())
+    files = {"view.py::index": ["after"]}
+    assert not current.hit("index", page, files)
+    assert current.evaluate("index", "old", {}, {}, []) == set()
+    current.bind("index", page, files, "schema")
+    assert current.nodes["analysis:index"]["changed_at"] == 2
+    assert current.nodes["jsx:index"]["changed_at"] == 1
+    later = CompileQueries(current.dump())
+    assert later.hit("index", page, files)
+    assert later.evaluate("index", "new", {}, {}, []) == {"tree", "jsx"}
