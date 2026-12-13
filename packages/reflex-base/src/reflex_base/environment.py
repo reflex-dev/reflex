@@ -8,7 +8,7 @@ import importlib
 import logging
 import os
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
@@ -29,6 +29,9 @@ from reflex_base.constants.base import LogLevel
 from reflex_base.plugins import Plugin
 from reflex_base.utils.exceptions import EnvironmentVarValueError
 from reflex_base.utils.types import GenericType, is_union, value_inside_optional
+
+if TYPE_CHECKING:
+    from _typeshed import DataclassInstance
 
 logger = logging.getLogger(__name__)
 
@@ -545,8 +548,184 @@ def _serialize_env_value(value: Any) -> str:
     return str(value)
 
 
+def _serialize_env_var_value(value: Any, field_type: GenericType) -> str:
+    """Render a value of the given type in the form :func:`interpret_env_var_value` reads back.
+
+    Args:
+        value: The value to render.
+        field_type: The type the value is read back as.
+
+    Returns:
+        The rendered value.
+    """
+    if isinstance(value, enum.Enum):
+        value = value.value
+    if not isinstance(value, list):
+        return _serialize_env_value(value)
+    field_type = value_inside_optional(field_type)
+    annotated_metadata: tuple[Any, ...] = ()
+    if get_origin(field_type) is Annotated:
+        annotated_args = get_args(field_type)
+        annotated_metadata = annotated_args[1:]
+        field_type = annotated_args[0]
+    return _get_sequence_delimiter(
+        field_type, _get_sequence_options(annotated_metadata)
+    ).join(_serialize_env_value(v) for v in value)
+
+
+def _get_env_var_group_type(
+    field_type: GenericType,
+) -> type[DataclassInstance] | None:
+    """Get the dataclass a grouped environment variable reads each key into.
+
+    Args:
+        field_type: The type of the environment variable.
+
+    Returns:
+        ``D`` for ``dict[str, D]`` or ``Mapping[str, D]`` (optionally ``| None``)
+        where ``D`` is a dataclass, otherwise None.
+    """
+    # Most variables are a class, which a grouped type never is: plain reads stay cheap.
+    if isinstance(field_type, type):
+        return None
+    field_type = value_inside_optional(field_type)
+    if get_origin(field_type) not in (dict, Mapping):
+        return None
+    match get_args(field_type):
+        case (key_type, group_type) if (
+            key_type is str
+            and isinstance(group_type, type)
+            and dataclasses.is_dataclass(group_type)
+        ):
+            return group_type
+    return None
+
+
+@lru_cache
+def _get_env_var_group_fields(
+    group_type: type[DataclassInstance],
+) -> dict[str, tuple[dataclasses.Field, GenericType]]:
+    """Get the fields of a group dataclass by the name they take in a variable.
+
+    Types are resolved with their ``Annotated`` metadata, so a field's
+    ``SequenceOptions`` survive ``from __future__ import annotations``.
+
+    Args:
+        group_type: The dataclass.
+
+    Returns:
+        The fields ``__init__`` takes, with their resolved types, by upper case name.
+    """
+    type_hints = get_type_hints(group_type, include_extras=True)
+    return {
+        field.name.upper(): (field, type_hints[field.name])
+        for field in dataclasses.fields(group_type)
+        if field.init
+    }
+
+
+def _interpret_env_var_groups(name: str, group_type: type[DataclassInstance]) -> Any:
+    """Read the variables ``<name>__<KEY>__<FIELD>`` into one dataclass per key.
+
+    Each value is interpreted as the type of the field whose upper case name is
+    FIELD. Blank values count as unset.
+
+    Args:
+        name: The name of the grouped environment variable.
+        group_type: The dataclass each key's fields are passed to.
+
+    Returns:
+        The dataclass instances by lower case key, or None if no variable is set.
+
+    Raises:
+        EnvironmentVarValueError: If a variable name is malformed or not upper
+            case, names an unknown field, a value is invalid, or a key lacks a
+            required field.
+    """
+    prefix = f"{name}__"
+    fields = _get_env_var_group_fields(group_type)
+    group_values: dict[str, dict[str, Any]] = {}
+    # Sorted, so the first error reported does not depend on the environment's order.
+    for env_name, value in sorted(
+        (env_name, value)
+        for env_name, value in os.environ.items()
+        if env_name.startswith(prefix) and value.strip()
+    ):
+        rest = env_name.removeprefix(prefix)
+        key, _, env_field = rest.partition("__")
+        if not key or not env_field:
+            msg = f"Invalid environment variable name {env_name!r}: expected {prefix}<KEY>__<FIELD>."
+            raise EnvironmentVarValueError(msg)
+        if rest != rest.upper():
+            msg = f"Invalid environment variable name {env_name!r}: the key and field must be upper case."
+            raise EnvironmentVarValueError(msg)
+        if (field_info := fields.get(env_field)) is None:
+            msg = f"Invalid environment variable name {env_name!r}: {env_field} is not a field of {group_type.__name__}, expected one of {', '.join(fields)}."
+            raise EnvironmentVarValueError(msg)
+        field, field_type = field_info
+        group_values.setdefault(key, {})[field.name] = interpret_env_var_value(
+            value, field_type, env_name
+        )
+    if not group_values:
+        return None
+    groups = {}
+    for key, values in group_values.items():
+        for env_field, (field, _) in fields.items():
+            if (
+                field.name not in values
+                and field.default is dataclasses.MISSING
+                and field.default_factory is dataclasses.MISSING
+            ):
+                msg = f"Missing environment variable {prefix}{key}__{env_field} for the required field {field.name!r} of {group_type.__name__}."
+                raise EnvironmentVarValueError(msg)
+        groups[key.lower()] = group_type(**values)
+    return groups
+
+
+def _serialize_env_var_groups(
+    name: str, groups: Mapping[str, Any], group_type: type[DataclassInstance]
+) -> dict[str, str]:
+    """Render dataclasses by key as the variables ``<name>__<KEY>__<FIELD>``.
+
+    A field whose value is None is left out, so it reads back as its default.
+
+    Args:
+        name: The name of the grouped environment variable.
+        groups: The dataclass instances by lower case key.
+        group_type: The dataclass of the instances.
+
+    Returns:
+        The rendered values by variable name.
+
+    Raises:
+        ValueError: If a key would not read back as itself.
+    """
+    fields = _get_env_var_group_fields(group_type)
+    rendered = {}
+    for key, group in groups.items():
+        env_key = key.upper()
+        # The key of a variable ends at its first "__", so a "_" may not end it.
+        if not key or "__" in key or key.endswith("_") or env_key.lower() != key:
+            msg = f"Invalid key {key!r} for {name}: keys must be non-empty and lower case, and must neither contain '__' nor end with '_'."
+            raise ValueError(msg)
+        for env_field, (field, field_type) in fields.items():
+            value = getattr(group, field.name)
+            if value is not None:
+                rendered[f"{name}__{env_key}__{env_field}"] = _serialize_env_var_value(
+                    value, field_type
+                )
+    return rendered
+
+
 class EnvVar(Generic[T]):
-    """Environment variable."""
+    """Environment variable.
+
+    An environment variable of type ``dict[str, D]`` or ``Mapping[str, D]``,
+    where ``D`` is a dataclass, is grouped: it reads every variable
+    ``<NAME>__<KEY>__<FIELD>`` into a ``D`` per key, with each value interpreted
+    as the type of the field whose upper case name is FIELD. Keys are returned
+    in lower case, so ``NAME__MY_APP__TOKEN=abc`` reads as ``{"my_app": D(token="abc")}``.
+    """
 
     name: str
     default: Any
@@ -581,6 +760,8 @@ class EnvVar(Generic[T]):
         Returns:
             The environment variable value.
         """
+        if (group_type := _get_env_var_group_type(self.type_)) is not None:
+            return _interpret_env_var_groups(self.name, group_type)
         env_value = os.getenv(self.name, None)
         if env_value and env_value.strip():
             return self.interpret(env_value)
@@ -589,9 +770,17 @@ class EnvVar(Generic[T]):
     def is_set(self) -> bool:
         """Check if the environment variable is set.
 
+        A grouped variable is set when any of its variables is.
+
         Returns:
             True if the environment variable is set.
         """
+        if _get_env_var_group_type(self.type_) is not None:
+            prefix = f"{self.name}__"
+            return any(
+                env_name.startswith(prefix) and value.strip()
+                for env_name, value in os.environ.items()
+            )
         return bool(os.getenv(self.name, "").strip())
 
     def get(self) -> T:
@@ -608,27 +797,32 @@ class EnvVar(Generic[T]):
     def set(self, value: T | None) -> None:
         """Set the environment variable. None unsets the variable.
 
+        A grouped variable replaces all its variables with the fields of the
+        given dataclasses, by key. Fields that are None are left unset.
+
         Args:
             value: The value to set.
+
+        Raises:
+            TypeError: If a grouped variable is set to something other than a mapping.
         """
-        if value is None:
+        if (group_type := _get_env_var_group_type(self.type_)) is not None:
+            if value is not None and not isinstance(value, Mapping):
+                msg = f"{self.name} must be set to a mapping of {group_type.__name__} by key, not {type(value).__name__}."
+                raise TypeError(msg)
+            rendered = (
+                {}
+                if value is None
+                else _serialize_env_var_groups(self.name, value, group_type)
+            )
+            prefix = f"{self.name}__"
+            for env_name in [name for name in os.environ if name.startswith(prefix)]:
+                del os.environ[env_name]
+            os.environ.update(rendered)
+        elif value is None:
             _ = os.environ.pop(self.name, None)
         else:
-            if isinstance(value, enum.Enum):
-                value = value.value
-            if isinstance(value, list):
-                field_type = value_inside_optional(self.type_)
-                annotated_metadata: tuple[Any, ...] = ()
-                if get_origin(field_type) is Annotated:
-                    annotated_args = get_args(field_type)
-                    annotated_metadata = annotated_args[1:]
-                    field_type = annotated_args[0]
-                str_value = _get_sequence_delimiter(
-                    field_type, _get_sequence_options(annotated_metadata)
-                ).join(_serialize_env_value(v) for v in value)
-            else:
-                str_value = _serialize_env_value(value)
-            os.environ[self.name] = str_value
+            os.environ[self.name] = _serialize_env_var_value(value, self.type_)
         for callback in _SET_CALLBACKS.get(self.name, ()):
             callback()
 
