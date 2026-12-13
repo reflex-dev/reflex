@@ -1920,8 +1920,9 @@ def _handler_parameters(handler: EventHandler) -> list[tuple[str, str, bool]]:
     """Describe the parameters a frontend sends an event handler's arguments by.
 
     A frontend sends each argument under its parameter's name, so one built
-    for other parameters sends events the handler cannot be called with.
-    Annotations and default values are left out: they do not decide whether
+    for other parameters sends events the handler cannot be called with. Left
+    out are the state parameter and variadic parameters, which no argument is
+    sent by, and annotations and default values, which do not decide whether
     an event's payload binds to the handler.
 
     Args:
@@ -1932,7 +1933,9 @@ def _handler_parameters(handler: EventHandler) -> list[tuple[str, str, bool]]:
     """
     return [
         (parameter.name, parameter.kind.name, parameter.default is parameter.empty)
-        for parameter in handler._parameters.values()
+        for parameter in list(handler._parameters.values())[1:]
+        if parameter.kind
+        not in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
     ]
 
 

@@ -6344,7 +6344,11 @@ def _frontend_schema_with(*patches: contextlib.AbstractContextManager) -> str:
 
 
 def test_frontend_schema_ignores_defaults():
-    """A changed default keeps the compiled frontend compatible."""
+    """A changed default keeps the compiled frontend compatible.
+
+    So do a handler's annotations, the name of its state parameter and its
+    variadic parameters, which no argument is sent by.
+    """
     schema = FrontendSchemaRoot._to_frontend_schema()
     assert FrontendSchemaRoot._to_frontend_schema() is schema
 
@@ -6363,7 +6367,7 @@ def test_frontend_schema_ignores_defaults():
         == schema
     )
 
-    def bump(self, by: str = "2"):
+    def bump(state, by: str = "2", *args, **kwargs):
         """Take the same parameter with another annotation and default."""
 
     assert (
