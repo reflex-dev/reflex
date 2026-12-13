@@ -6100,6 +6100,8 @@ async def test_client_error_no_argument_emit_is_ignored(
         client_error_console: Captured console messages.
         sid: The Socket.IO session id to report from.
     """
+    # An unknown session's connection is closed, which takes the server.
+    AsyncServer(async_mode="asgi").register_namespace(event_namespace)
     await event_namespace.on_client_error(sid)
     assert not frontend_errors
     assert not client_error_console["error"]
@@ -6119,6 +6121,8 @@ async def test_client_error_unknown_sid_does_not_report_error(
         frontend_errors: Captured frontend exception handler messages.
         client_error_console: Captured console messages.
     """
+    # Its connection is closed instead, which takes the server.
+    AsyncServer(async_mode="asgi").register_namespace(event_namespace)
     await event_namespace.on_client_error(
         "unknown_sid",
         {
@@ -6812,17 +6816,30 @@ async def test_link_token_to_sid_updates_a_state_an_earlier_event_held(
 
 
 @pytest.mark.asyncio
-async def test_an_event_from_a_socket_whose_token_moved_closes_its_connection(
-    caplog: pytest.LogCaptureFixture,
+@pytest.mark.parametrize(
+    ("handler", "args"),
+    [
+        ("on_event", ({"name": "state.increment"},)),
+        ("on_ping", ()),
+        ("on_session_refresh", ()),
+        ("on_client_error", ({"error_type": "error", "message": "failed"},)),
+    ],
+    ids=["event", "ping", "session_refresh", "client_error"],
+)
+async def test_a_message_from_a_socket_whose_token_moved_closes_its_connection(
+    caplog: pytest.LogCaptureFixture, handler: str, args: tuple[Any, ...]
 ):
-    """A socket whose token another socket claimed is closed instead of ignored.
+    """A socket whose token another socket claimed is closed instead of served.
 
     Closing its engine.io connection, unlike a namespace disconnect, which the
     client does not retry, makes the client reconnect, and its token is then
-    a duplicate that gets replaced.
+    a duplicate that gets replaced. Only a browser call's result is still
+    taken from it.
 
     Args:
         caplog: The pytest log capture fixture.
+        handler: The namespace's handler for the message.
+        args: The message's arguments after the session id.
     """
     app = Mock()
     app.event_processor.enqueue = AsyncMock()
@@ -6832,9 +6849,10 @@ async def test_an_event_from_a_socket_whose_token_moved_closes_its_connection(
     # The asgi server's manager connects asynchronously.
     sid = await cast("Awaitable[str]", sio.manager.connect("eio", "/_event"))
     connection = sio.eio.sockets["eio"] = AsyncSocket(sio.eio, "eio")
+    namespace.emit = AsyncMock()
 
     with caplog.at_level(logging.DEBUG, logger="reflex.app"):
-        await namespace.on_event(sid, {"name": "state.increment"})
+        await getattr(namespace, handler)(sid, *args)
 
     assert connection.closed
     queued = [connection.queue.get_nowait() for _ in range(connection.queue.qsize())]
@@ -6844,6 +6862,8 @@ async def test_an_event_from_a_socket_whose_token_moved_closes_its_connection(
         None,
     ]
     app.event_processor.enqueue.assert_not_awaited()
+    namespace.emit.assert_not_awaited()
+    app.frontend_exception_handler.assert_not_called()
     assert [
         record.getMessage() for record in caplog.records if record.name == "reflex.app"
     ] == [f"Closing session {sid}, whose token moved to another socket."]
@@ -7121,6 +7141,8 @@ async def test_socket_without_cookie_renews_its_session_in_band(
 ):
     """A socket that connected without a cookie renews through an exchange credential."""
     namespace = event_namespace_with_processor_mock
+    # A refresh after the disconnect closes the connection, which takes the server.
+    AsyncServer(async_mode="asgi").register_namespace(namespace)
     manager = namespace.app._session_token_manager
     # A cookie lifetime below the maximum session age leaves room to renew.
     mocker.patch.object(manager, "ttl", 100)

@@ -2873,6 +2873,21 @@ class EventNamespace(AsyncNamespace):
             # closes the websocket once its writer takes this end marker.
             await connection.queue.put(None)
 
+    async def _close_if_token_moved(self, sid: str) -> bool:
+        """Close a session whose token moved to another socket, as on_event does.
+
+        Args:
+            sid: The Socket.IO session id.
+
+        Returns:
+            Whether the session was closed.
+        """
+        if sid in self.sid_to_token:
+            return False
+        logger.debug(f"Closing session {sid}, whose token moved to another socket.")
+        await self._close_connection(sid)
+        return True
+
     def _resume_browser_calls(self, sid: str) -> None:
         """End the grace period of the browser calls of a socket's token, its connect accepted.
 
@@ -2918,6 +2933,8 @@ class EventNamespace(AsyncNamespace):
         Args:
             sid: The Socket.IO session id requesting renewal.
         """
+        if await self._close_if_token_moved(sid):
+            return
         if (socket_session := self._sessions.get(sid)) is None:
             return
         manager = self.app._session_token_manager
@@ -3211,6 +3228,8 @@ class EventNamespace(AsyncNamespace):
         Args:
             sid: The Socket.IO session id.
         """
+        if await self._close_if_token_moved(sid):
+            return
         # Emit the test event.
         await self.emit(str(constants.SocketEvent.PING), "pong", to=sid)
 
@@ -3237,20 +3256,16 @@ class EventNamespace(AsyncNamespace):
                 ``on_client_error(sid)``; the malformed-payload guard below
                 then drops it without raising.
         """
+        if await self._close_if_token_moved(sid):
+            return
         if not isinstance(data, dict):
             logger.debug(f"Ignoring malformed client_error payload from SID {sid}.")
             return
 
-        # Check the sender and the rate limits before sanitizing: sanitizing is
-        # linear in the size of the client-supplied values, and reports that are
-        # dropped here must not cost more than the check itself.
-        if sid not in self.sid_to_token:
-            # Sockets without a linked token are not known clients; don't let
-            # them write error-level entries into the backend logs.
-            logger.debug(f"Ignoring client_error report from unknown SID {sid}.")
-            return
-
         # Rate limit per session so a client cannot flood the backend logs.
+        # Checked before sanitizing: sanitizing is linear in the size of the
+        # client-supplied values, and reports that are dropped here must not
+        # cost more than the check itself.
         error_count = self._client_error_counts.get(sid, 0)
         if error_count >= self._MAX_CLIENT_ERRORS_PER_SID:
             return
