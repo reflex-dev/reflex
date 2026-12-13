@@ -6271,8 +6271,12 @@ class FrontendSchemaChild(FrontendSchemaRoot):
         return self.name.upper()
 
     @rx.event
-    def bump(self):
-        """Do nothing: only the handler's name reaches the frontend."""
+    def bump(self, by: int = 1):
+        """Do nothing: only the handler's name and parameters reach the frontend.
+
+        Args:
+            by: Sent by its name, which the compiled frontend depends on.
+        """
 
 
 _FRONTEND_SCHEMA_SCRIPT = """
@@ -6290,7 +6294,7 @@ class Child(Root):
         return self.name.upper()
 
     @rx.event
-    def bump(self):
+    def bump(self, by: int = 1):
         pass
 
 print(Root._to_frontend_schema())
@@ -6359,6 +6363,19 @@ def test_frontend_schema_ignores_defaults():
         == schema
     )
 
+    def bump(self, by: str = "2"):
+        """Take the same parameter with another annotation and default."""
+
+    assert (
+        _frontend_schema_with(
+            patch.dict(
+                FrontendSchemaChild.event_handlers,
+                {"bump": EventHandler(fn=bump, state=FrontendSchemaChild)},
+            )
+        )
+        == schema
+    )
+
 
 @pytest.mark.parametrize(
     "change",
@@ -6373,6 +6390,9 @@ def test_frontend_schema_ignores_defaults():
         "computed_var_retyped",
         "event_handler_added",
         "event_handler_renamed",
+        "event_handler_parameter_added",
+        "event_handler_parameter_renamed",
+        "event_handler_parameter_made_required",
     ],
 )
 def test_frontend_schema_changes_with_tree_vars_and_handlers(change: str):
@@ -6400,6 +6420,19 @@ def test_frontend_schema_changes_with_tree_vars_and_handlers(change: str):
         values = {k: v for k, v in mapping.items() if k != old}
         return patch.dict(mapping, {**values, new: mapping[old]}, clear=True)
 
+    def bumped(fn: Callable[..., None]):
+        """Patch the ``bump`` handler to call ``fn``, which has other parameters.
+
+        Args:
+            fn: The function the handler calls instead.
+
+        Returns:
+            The patch context manager.
+        """
+        return patch.dict(
+            child.event_handlers, {"bump": EventHandler(fn=fn, state=child)}
+        )
+
     patches: list[contextlib.AbstractContextManager] = {
         "state_renamed": [
             patch.object(child, "get_full_name", classmethod(lambda cls: "renamed"))
@@ -6425,6 +6458,9 @@ def test_frontend_schema_changes_with_tree_vars_and_handlers(change: str):
             patch.dict(child.event_handlers, {"extra": child.event_handlers["bump"]})
         ],
         "event_handler_renamed": [renamed(child.event_handlers, "bump", "renamed")],
+        "event_handler_parameter_added": [bumped(lambda self, by=1, times=1: None)],
+        "event_handler_parameter_renamed": [bumped(lambda self, step=1: None)],
+        "event_handler_parameter_made_required": [bumped(lambda self, by: None)],
     }[change]
     assert _frontend_schema_with(*patches) != schema
     # The tree is back as it was once the patches are gone.

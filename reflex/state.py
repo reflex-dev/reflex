@@ -1816,10 +1816,11 @@ class BaseState(StateNode, state_root=True):
 
         For each state below (and including) this one: its full name, the
         names and types of its frontend vars (base and computed), and its
-        event handler names. Defaults and values are left out, so a frontend
-        compiled from one tree matches a backend running another exactly when
-        the two trees are compatible. The compiler writes this hash into the
-        frontend and the backend compares it on each socket connect.
+        event handlers with their parameters. Defaults and values are left
+        out, so a frontend compiled from one tree matches a backend running
+        another exactly when the two trees are compatible. The compiler
+        writes this hash into the frontend and the backend compares it on
+        each socket connect.
 
         Returns:
             The hash of the frontend schema.
@@ -1915,6 +1916,26 @@ def _loaded_substate(root: BaseState, state_name: str) -> BaseState | None:
     return state
 
 
+def _handler_parameters(handler: EventHandler) -> list[tuple[str, str, bool]]:
+    """Describe the parameters a frontend sends an event handler's arguments by.
+
+    A frontend sends each argument under its parameter's name, so one built
+    for other parameters sends events the handler cannot be called with.
+    Annotations and default values are left out: they do not decide whether
+    an event's payload binds to the handler.
+
+    Args:
+        handler: The event handler.
+
+    Returns:
+        The name and kind of each parameter, and whether it is required.
+    """
+    return [
+        (parameter.name, parameter.kind.name, parameter.default is parameter.empty)
+        for parameter in handler._parameters.values()
+    ]
+
+
 @functools.lru_cache
 def _frontend_schema(root: type[BaseState], context: RegistrationContext) -> str:
     """Hash the frontend schema of the state tree below ``root``.
@@ -1944,7 +1965,10 @@ def _frontend_schema(root: type[BaseState], context: RegistrationContext) -> str
                 for name, cvar in state.computed_vars.items()
                 if not cvar._backend
             ),
-            sorted(state.event_handlers),
+            sorted(
+                (name, _handler_parameters(handler))
+                for name, handler in state.event_handlers.items()
+            ),
         ]
 
     entries = []
