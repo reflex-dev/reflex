@@ -14,8 +14,10 @@ from unittest.mock import MagicMock, Mock
 import pytest
 from reflex_bench.drivers.events import CODECS, HANDSHAKE
 
+from reflex.testing import _EmbeddedServer
 from tests.benchmarks.support import idle_clients, socket_client
 from tests.benchmarks.support.apps import lifecycle_app_source
+from tests.benchmarks.support.baseline_server import BaselineSocketServer
 from tests.benchmarks.support.diagnostics import capture_async_diagnostics
 from tests.benchmarks.support.pipeline_trace import PipelineTrace, StageEvent
 from tests.benchmarks.support.report import (
@@ -377,11 +379,7 @@ def test_lifecycle_app_source_uses_public_api_transformer():
 
 
 def test_socket_client_round_trips_against_the_baseline_server():
-    """The bare substrate accepts the client's CONNECT auth payload and answers."""
-    pytest.importorskip("socketio")
-    pytest.importorskip("uvicorn")
-    from tests.benchmarks.support.baseline_server import BaselineSocketServer
-
+    """The bare substrate acknowledges the plain protocol's connect and answers."""
     with BaselineSocketServer({"delta": {"state": {"count": 1}}}) as baseline:
         result = asyncio.run(
             socket_client.run_socket_client(
@@ -393,17 +391,16 @@ def test_socket_client_round_trips_against_the_baseline_server():
     assert len(result.latencies_ms) == 2
 
 
-def test_baseline_server_startup_failure_surfaces_thread_exception(monkeypatch):
+def test_baseline_server_startup_failure_surfaces_thread_exception(
+    monkeypatch: pytest.MonkeyPatch,
+):
     """A server thread crash is reported instead of a bare startup timeout."""
-    pytest.importorskip("socketio")
-    uvicorn = pytest.importorskip("uvicorn")
-    from tests.benchmarks.support.baseline_server import BaselineSocketServer
 
-    def crash(self) -> None:
+    async def crash(self: _EmbeddedServer) -> None:  # noqa: RUF029
         """Simulate an immediate server crash.
 
         Args:
-            self: The uvicorn server.
+            self: The embedded server.
 
         Raises:
             RuntimeError: Always.
@@ -411,12 +408,16 @@ def test_baseline_server_startup_failure_surfaces_thread_exception(monkeypatch):
         msg = "boom during startup"
         raise RuntimeError(msg)
 
-    monkeypatch.setattr(uvicorn.Server, "run", crash)
+    monkeypatch.setattr(_EmbeddedServer, "_serve", crash)
     with (
-        pytest.raises(TimeoutError, match="boom during startup"),
+        pytest.raises(TimeoutError) as raised,
         BaselineSocketServer(response={}),
     ):
         pass
+    assert str(raised.value) == (
+        "Baseline socket server crashed during startup: "
+        "RuntimeError('boom during startup')"
+    )
 
 
 @pytest.mark.parametrize(("timeout", "interval"), [(None, 1.0), ("100ms", 0.05)])
