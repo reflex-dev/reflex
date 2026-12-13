@@ -4453,6 +4453,11 @@ def forgotten_work() -> Iterator[Callable[[], Coroutine[Any, Any, int]]]:
         return 1
 
     def make() -> Coroutine[Any, Any, int]:
+        """Make a coroutine and keep it to close after the test.
+
+        Returns:
+            The coroutine, not started.
+        """
         made.append(coroutine := work())
         return coroutine
 
