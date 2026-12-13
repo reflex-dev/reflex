@@ -193,9 +193,14 @@ def test_a_tab_whose_token_another_worker_claimed_reconnects_with_a_new_token(
     redis = get_redis_sync()
     assert redis is not None
     try:
+        key = token_manager._get_redis_key(token)
         claim = pickle.dumps(SocketRecord(instance_id="another-worker", sid="its-sid"))
-        redis.set(token_manager._get_redis_key(token), claim, ex=60)
-        assert browser_session._poll_for(lambda: sid not in token_manager.sid_to_token)
+        # Each write notifies anew, should the keyspace subscriber miss one.
+        assert browser_session._poll_for(
+            lambda: (
+                redis.set(key, claim, ex=60) and sid not in token_manager.sid_to_token
+            )
+        )
 
         # The event goes down with the connection, and the tab starts over.
         page.click("#increment")
@@ -211,7 +216,7 @@ def test_a_tab_whose_token_another_worker_claimed_reconnects_with_a_new_token(
                 page=page_id,
             )
         )
-        assert redis.get(token_manager._get_redis_key(token)) == claim
+        assert redis.get(key) == claim
     finally:
         redis.close()
 
