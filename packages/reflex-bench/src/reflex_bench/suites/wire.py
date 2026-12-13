@@ -148,8 +148,9 @@ class Hydration:
             hydration as its boot event, or on Socket.IO the namespace join
             and the hydration events.
         received_bytes: Frame bytes received: the handshake (on Socket.IO the
-            engine.io open and the namespace ack), a ``new_token`` if any, and
-            the deltas.
+            engine.io open and the namespace ack), the ``new_token`` and
+            ``session_token`` a backend with browser sessions sends a first
+            visit, and the deltas.
         sent_frames: The frames sent.
         received_frames: The frames received.
         largest_frame_bytes: The largest frame received.
@@ -260,7 +261,8 @@ class WireSession:
                 raise ProtocolError(msg)
             name = args[0]
             if name == "new_token":
-                # The token was in use; reflex hands out a new one.
+                # reflex hands out a new token: the session presented none it
+                # owns, or its token was in use.
                 self.token = args[1]
             elif name == "reload":
                 msg = "the server asked the page to reload"
@@ -318,7 +320,8 @@ class WireSession:
             _, size, args = await self._receive()
             largest = max(largest, size)
             if args[0] == HANDSHAKE:
-                # Opened; a new_token, when the server sends one, came before.
+                # Opened; new_token and session_token, when the server sends
+                # them, came before.
                 for name in codec.load_events:
                     await self._send(self._event(name, {}))
                 continue

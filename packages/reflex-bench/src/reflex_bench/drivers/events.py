@@ -13,7 +13,8 @@ protocol::
 
     client  GET /_event?token=<uuid4>
     client  ["_connect",{"event":{"name":"...hydrate_and_load",...}}]   the boot event
-    server  ["_handshake",{"ping_interval":...,"protocol":2,...}]  (a "new_token" may come first)
+    server  ["new_token","<token>"]  ["session_token","<credential>"]   (see below)
+    server  ["_handshake",{"ping_interval":...,"protocol":2,...}]
     client  ["event",{"name":...,"payload":...,"router_data":...,"token":...}]
     server  ["event",{"delta":{...},"events":[...],"final":...}]
     server  ["_ping"]   client  ["_pong"]
@@ -24,7 +25,7 @@ Socket.IO::
     client  GET /_event/?EIO=4&transport=websocket&token=<uuid4>
     server  0{"sid":...,"upgrades":[],"pingInterval":25000,"pingTimeout":...}
     client  40/_event,                            join the namespace
-    server  40/_event,{"sid":...}                 (a "new_token" event may come first)
+    server  40/_event,{"sid":...}                 (after "new_token" and "session_token")
     client  42/_event,["event",{"name":...,"payload":...,"router_data":...,"token":...}]
     server  42/_event,["event",{"delta":{...}}]   (0.8.23 adds "events" and "final")
     server  2   client  3                         engine.io ping and pong
@@ -37,6 +38,13 @@ Socket.IO it sends ``hydrate`` and ``on_load_internal`` once joined. Then it
 sends the plan's :class:`LinkEvent` if it has one (joining a shared state
 token), until a delta of the linked state acknowledges it. Every event carries
 the token: 0.8.23 requires it, later releases ignore it.
+
+A session is a browser's first visit: it holds no session cookie, and its
+connect carries no token in its auth payload, the only place a backend with
+browser sessions (0.12 on) reads one; the URL's token is for the releases
+before. Such a backend gives the session a token (``new_token``) and a session
+credential (``session_token``) before it acknowledges the connect, as it does a
+new tab.
 
 **Open, closed and fan-out loop.** In the open loop each session sends on a
 fixed schedule whatever the server does, late events are sent at once (never
@@ -1200,7 +1208,8 @@ class _Session:
             if not self._hydrated.is_set() and is_hydrated(delta):
                 self._hydrated.set()
         elif name == "new_token":
-            # The token was in use by another session; reflex hands out a new one.
+            # reflex hands out a new token: the session presented none it owns,
+            # or its token was in use by another session.
             self.token = args[1]
             self.frames = self._frames()
         elif name == "reload":
