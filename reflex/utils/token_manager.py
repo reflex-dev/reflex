@@ -380,7 +380,13 @@ class RedisTokenManager(LocalTokenManager):
         )
 
     def _ensure_socket_record_renewal(self) -> None:
-        """Ensure the task renewing this instance's socket records is running."""
+        """Ensure the task renewing this instance's socket records is running.
+
+        Redis refuses to store a record with a non-positive expiration, so
+        there is none to renew, and the renewal would run back to back.
+        """
+        if self.token_expiration <= 0:
+            return
         ensure_task(
             owner=self,
             task_attribute="_socket_record_renewal_task",
