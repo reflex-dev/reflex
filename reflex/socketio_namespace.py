@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from reflex_base import otel
 from reflex_base.utils.types import ASGIApp, Message, Receive, Scope, Send
 from socketio import ASGIApp as EngineIOApp
-from socketio import AsyncNamespace, AsyncServer
+from socketio import AsyncNamespace, AsyncServer, packet
 from starlette.datastructures import Headers
 
 from reflex.event_namespace import (
@@ -420,6 +420,42 @@ def create_socketio_app(
     return _HeaderMiddleware(_DrainOversizedBodyMiddleware(socket_app, app.sio.eio))
 
 
+# The packet types python-socketio passes to a namespace's handlers.
+_DISPATCHED_PACKET_TYPES = frozenset({
+    packet.CONNECT,
+    packet.DISCONNECT,
+    packet.EVENT,
+    packet.ACK,
+    packet.BINARY_EVENT,
+    packet.BINARY_ACK,
+})
+
+
+def _addressed_elsewhere(sio: AsyncServer, data: Any, own: str) -> bool:
+    """Whether a packet that failed dispatch was for another namespace on the server.
+
+    That namespace's handlers report their own failures, as python-socketio does.
+
+    Args:
+        sio: The Socket.IO server.
+        data: The engine.io message that carried the packet.
+        own: The Reflex event namespace.
+
+    Returns:
+        Whether the failure is another namespace's.
+    """
+    if len(sio.namespace_handlers) == 1 and not sio.handlers:
+        return False
+    if not isinstance(data, str):
+        # An attachment, whose namespace this cannot tell.
+        return True
+    try:
+        pkt = sio.packet_class(encoded_packet=data)  # pyright: ignore[reportCallIssue]
+    except Exception:
+        return False
+    return pkt.packet_type in _DISPATCHED_PACKET_TYPES and (pkt.namespace or "/") != own
+
+
 def _guard_packet_dispatch(sio: AsyncServer, namespace: BaseEventNamespace) -> None:
     """Close a socket whose packet python-socketio fails to dispatch.
 
@@ -438,6 +474,8 @@ def _guard_packet_dispatch(sio: AsyncServer, namespace: BaseEventNamespace) -> N
         try:
             await dispatch(eio_sid, data)
         except Exception as exc:
+            if _addressed_elsewhere(sio, data, namespace.namespace):
+                raise
             socket = sio.eio.sockets.get(eio_sid)
             # A polling payload carries several packets, and engine.io passes
             # on those after one that closed its socket.

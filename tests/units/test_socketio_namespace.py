@@ -1421,6 +1421,61 @@ async def test_a_packet_python_socketio_cannot_dispatch_ends_its_session_within_
     assert all(app.sio.eio.sockets[sid].closed for sid in sids)
 
 
+async def test_a_failure_in_another_namespace_stays_python_socketios_to_report(
+    monkeypatch: pytest.MonkeyPatch,
+    forked_registration_context: RegistrationContext,
+    caplog: pytest.LogCaptureFixture,
+):
+    """A packet for another namespace on the server is not the Reflex guard's to close.
+
+    Its handler's failure is reported as python-socketio does, and the socket
+    stays open; a packet of unknown type still closes it.
+    """
+    monkeypatch.setenv("REFLEX_TRANSPORT", "polling")
+    app = App(enable_state=False)
+    app._enable_state()
+    assert app._api is not None
+    assert app.sio is not None
+
+    def ping(sid: str, data: Any):
+        raise RuntimeError(data)
+
+    app.sio.on("ping", handler=ping, namespace="/custom")
+
+    path = f"{constants.Endpoint.EVENT}/"
+    query = await _polling_handshake(app._api, path)
+    sid = query.rpartition("=")[2]
+
+    with caplog.at_level(logging.WARNING):
+        for body in (b"40/custom,", b'42/custom,["ping","custom failure"]'):
+            status, _, _ = await _asgi_http_call(
+                app._api, "POST", query, body, path=path
+            )
+            assert status == 200
+        assert not app.sio.eio.sockets[sid].closed
+        status, _, _ = await _asgi_http_call(app._api, "POST", query, b"49", path=path)
+        assert status == 200
+
+    assert [
+        (name, level, message, repr(error))
+        for name, level, message, error in logged_records(caplog, logging.WARNING)
+    ] == [
+        (
+            "engineio.server",
+            logging.ERROR,
+            "message async handler error",
+            "RuntimeError('custom failure')",
+        ),
+        (
+            "reflex.event_namespace",
+            logging.ERROR,
+            f"Error handling a Socket.IO packet for session {sid}.",
+            "ValueError('Unknown packet type.')",
+        ),
+    ]
+    assert app.sio.eio.sockets[sid].closed
+
+
 async def test_drain_oversized_body_middleware_passes_regular_requests_through():
     """Requests within the size limit reach the downstream app untouched."""
     received = []
