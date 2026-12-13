@@ -1347,6 +1347,21 @@ def test_grouped_env_var_set_rejects_a_key_it_cannot_read_back(key: str):
     assert _test_clients_environ() == {"TEST_CLIENTS__POS__SECRET": "x"}
 
 
+@pytest.mark.usefixtures("grouped_environ")
+def test_grouped_env_var_set_keeps_the_group_when_the_os_refuses_a_variable():
+    """A variable the OS cannot store leaves the previous variables in place."""
+    os.environ["TEST_CLIENTS__POS__SECRET"] = "x"
+
+    with pytest.raises(ValueError) as error:
+        _ClientEnvironment.TEST_CLIENTS.set({
+            "pos": _Client(secret="y"),
+            "a=b": _Client(secret="z"),
+        })
+
+    assert str(error.value) == "illegal environment variable name"
+    assert _test_clients_environ() == {"TEST_CLIENTS__POS__SECRET": "x"}
+
+
 def test_grouped_env_var_set_rejects_a_value_that_is_not_a_mapping():
     """A grouped variable is set from a mapping of dataclasses by key."""
     with pytest.raises(TypeError) as error:

@@ -816,9 +816,21 @@ class EnvVar(Generic[T]):
                 else _serialize_env_var_groups(self.name, value, group_type)
             )
             prefix = f"{self.name}__"
-            for env_name in [name for name in os.environ if name.startswith(prefix)]:
+            previous = {
+                env_name: env_value
+                for env_name, env_value in os.environ.items()
+                if env_name.startswith(prefix)
+            }
+            for env_name in previous:
                 del os.environ[env_name]
-            os.environ.update(rendered)
+            try:
+                os.environ.update(rendered)
+            except ValueError:
+                # A "=" in a name or a NUL anywhere is refused: keep the group as it was.
+                for env_name in rendered:
+                    _ = os.environ.pop(env_name, None)
+                os.environ.update(previous)
+                raise
         elif value is None:
             _ = os.environ.pop(self.name, None)
         else:
