@@ -911,30 +911,43 @@ async def test_renewal_yields_a_token_another_instance_claimed(
     assert await _stored_record(manager, "token1") == claim
 
 
-async def test_renewal_leaves_no_record_for_a_socket_that_disconnects_meanwhile(
-    redis_token_manager: RedisTokenManager, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("during", ["renewal", "restore"])
+async def test_no_record_is_left_for_a_socket_that_disconnects_meanwhile(
+    redis_token_manager: RedisTokenManager,
+    monkeypatch: pytest.MonkeyPatch,
+    during: str,
 ):
-    """A record deleted by a disconnect while a renewal is in flight stays deleted.
+    """A record deleted by a disconnect while a renewal or restore is in flight stays deleted.
 
-    Restored, it would make the tab's reconnect look like a duplicate tab until
-    the record lapsed.
+    The disconnect's delete lands first. Restored after it, the record would
+    make the tab's reconnect look like a duplicate tab until the record lapsed.
     """
     manager = redis_token_manager
     await manager.link_token_to_sid("token1", "sid1")
-    pipeline = manager.redis.pipeline
+    if during == "restore":
+        await manager.redis.delete(manager._get_redis_key("token1"))
+        store = manager._store_socket_record
 
-    def pipeline_disconnecting_first(*args: Any, **kwargs: Any) -> Any:
-        pipe = pipeline(*args, **kwargs)
-        execute = pipe.execute
-
-        async def execute_after_disconnect() -> Any:
+        async def store_after_disconnect(*args: Any, **kwargs: Any) -> bool:
             await manager.disconnect_token("token1", "sid1")
-            return await execute()
+            return await store(*args, **kwargs)
 
-        pipe.execute = execute_after_disconnect  # pyright: ignore[reportAttributeAccessIssue]
-        return pipe
+        monkeypatch.setattr(manager, "_store_socket_record", store_after_disconnect)
+    else:
+        pipeline = manager.redis.pipeline
 
-    monkeypatch.setattr(manager.redis, "pipeline", pipeline_disconnecting_first)
+        def pipeline_disconnecting_first(*args: Any, **kwargs: Any) -> Any:
+            pipe = pipeline(*args, **kwargs)
+            execute = pipe.execute
+
+            async def execute_after_disconnect() -> Any:
+                await manager.disconnect_token("token1", "sid1")
+                return await execute()
+
+            pipe.execute = execute_after_disconnect  # pyright: ignore[reportAttributeAccessIssue]
+            return pipe
+
+        monkeypatch.setattr(manager.redis, "pipeline", pipeline_disconnecting_first)
 
     await manager._renew_socket_records()
 
