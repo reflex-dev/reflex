@@ -698,37 +698,76 @@ async def test_undeserializable_event_closes_connection(
 
 
 @pytest.mark.asyncio
-async def test_an_event_naming_no_handler_closes_the_session_quietly(
+async def test_events_naming_no_handler_are_dropped_and_reported_per_name(
     namespace: WebsocketEventNamespace,
     namespace_app: Mock,
     caplog: pytest.LogCaptureFixture,
 ):
-    """An event no handler is registered for ends the session, logged at debug.
+    """An event no handler is registered for is dropped, and its session kept.
 
-    Queued, it failed only in the event processor, which logged every one with
-    its traceback while the socket stayed open for the next.
+    A page left on an older version of the app sends one for a handler since
+    renamed or removed, from every tab. Its request fails with the error the
+    event processor gives it, and each name is warned about at its 1st,
+    10th... event across sessions, while every event is detailed at debug,
+    sanitized. A name of no handler name's shape counts as malformed.
     """
     namespace_app._registration_context = RegistrationContext()
     processor = namespace_app.event_processor = EventProcessor(
         graceful_shutdown_timeout=1
     ).configure(event_namespace=namespace)
-    unknown = ["event", {"name": "state.nope", "payload": {}}]
+    stale = ["event", {"name": "state.gone", "payload": {}}]
+    sessions = [
+        [*[stale] * 5, ["ping"]],
+        [
+            *[stale] * 4,
+            ["event", {"name": "state.gone", "payload": {}, "id": "r1"}],
+            ["event", {"name": "state.nope\x1b[31m", "payload": {}}],
+            ["ping"],
+        ],
+    ]
+    sent = []
 
-    with caplog.at_level(logging.DEBUG):
+    with caplog.at_level(logging.DEBUG, logger="reflex.event_namespace"):
         async with processor:
-            websocket = await serve(namespace, *[unknown] * 5, ["ping"])
-            await _drain_tasks()
+            for frames in sessions:
+                websocket = await serve(namespace, *frames)
+                await _drain_tasks()
+                assert websocket.close_code is None
+                sent.append(websocket.sent[1:])
+
+    request_failed = {
+        "results": [
+            {
+                "id": "r1",
+                "error": "KeyError: 'No registered handler found for event: state.gone'",
+            }
+        ]
+    }
+    assert sent == [[["ping", "pong"]], [["event", request_failed], ["ping", "pong"]]]
+
+    def detail(name: str) -> tuple[str, int, str, None]:
+        message = (
+            f"Dropped event {name} from session <sid>: no handler is registered "
+            "under that name."
+        )
+        return ("reflex.event_namespace", logging.DEBUG, message, None)
+
+    def report(name: str, events: str) -> tuple[str, int, str, None]:
+        message = (
+            f"Frontend event {name} names no registered handler and is dropped "
+            f"({events} so far). The frontend was likely built for another "
+            "version of the app."
+        )
+        return ("reflex.event_namespace", logging.WARNING, message, None)
 
     assert logged_records(caplog, logging.DEBUG) == [
-        (
-            "reflex.event_namespace",
-            logging.DEBUG,
-            "Closing session <sid>: socket event 'event' did not deserialize.",
-            None,
-        )
+        detail("state.gone"),
+        report("state.gone", "1 event"),
+        *[detail("state.gone")] * 9,
+        report("state.gone", "10 events"),
+        detail("state.nope [31m"),
+        report("<malformed>", "1 event"),
     ]
-    assert websocket.close_code == 1002
-    assert ["ping", "pong"] not in websocket.sent
 
 
 @pytest.mark.asyncio

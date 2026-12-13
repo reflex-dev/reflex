@@ -45,6 +45,8 @@ app = rx.App(
 
 The event comes with every connect and reconnect that hits a mismatch, also after a reload the app started itself. The reload cooldown only guards the reload Reflex does on its own, so an app that reloads needs its own guard against a reload loop. In development, the event is not dispatched, so try your listener with `reflex run --env prod` or an exported build.
 
+The page keeps sending events while it shows the banner, or before its reload. An event for a handler the backend does not have, for example one renamed or removed since the page was built, is dropped: the connection stays open, and a frontend request awaiting the event's result fails with an error. The backend warns about each such handler name at its 1st, 10th, 100th... event, details every one at debug level, and does not call `backend_exception_handler`, since no handler ran.
+
 Independently of that check, if a backend update names a substate that the compiled frontend does not recognize, Reflex skips that substate. Updates to known substates and subsequent events continue to work. Reflex warns in the browser console and reports each unknown substate to `frontend_exception_handler` once per connection. If the warning persists after a reload, rebuild the frontend and check that `api_url` points to the intended backend. Reflex only skips unknown substates; it does not reconcile other differences, such as a renamed state or a changed var.
 
 ```md alert warning

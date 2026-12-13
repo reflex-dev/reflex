@@ -30,6 +30,7 @@ from reflex_base.event.processor.browser_calls import (
     PageId,
     RequestId,
 )
+from reflex_base.event.processor.event_processor import _error_record
 from reflex_base.session import SHARED_TOKEN_PREFIX, SessionToken, authorize
 from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.types import is_non_string_sequence
@@ -588,26 +589,78 @@ _VERSION_SHAPE = re.compile(
 )
 # The md5 hex digest a state schema is.
 _SCHEMA_SHAPE = re.compile(r"[0-9a-f]{32}")
+# An event handler's full name, and the longest one counted by name.
+_EVENT_NAME_SHAPE = re.compile(r"[A-Za-z0-9_.]+", re.ASCII)
+_MAX_EVENT_NAME_LENGTH = 256
+
+
+@dataclasses.dataclass(slots=True)
+class _MismatchCounts:
+    """Counts the values frontends report that the backend does not match.
+
+    Clients repeat a value, so each one is due a warning at its 1st, 10th,
+    100th... report only. Past ``_MAX_MISMATCH_VALUES`` values, new ones count
+    as one, so a client inventing values grows neither the counts nor the log.
+    """
+
+    # The shape of a value a frontend reports; any other counts as malformed.
+    shape: re.Pattern[str]
+    # Longer values count as malformed too.
+    max_length: int = _MAX_MISMATCH_VALUE_LENGTH
+
+    counts: dict[str, int] = dataclasses.field(default_factory=dict)
+    # How many values are counted by name; the two catch-alls are not.
+    named: int = 0
+
+    def count(self, value: Any) -> tuple[str, int] | None:
+        """Count a report of a value.
+
+        Args:
+            value: The value the frontend reported, client-controlled.
+
+        Returns:
+            The name the value counts under, which leaves nothing to sanitize,
+            and its count so far, if the report is due a warning; else None.
+        """
+        if (
+            not isinstance(value, str)
+            or len(value) > self.max_length
+            or not self.shape.fullmatch(value)
+        ):
+            value = _MALFORMED
+        elif value not in self.counts:
+            if self.named < _MAX_MISMATCH_VALUES:
+                self.named += 1
+            else:
+                value = _OTHER
+        count = self.counts[value] = self.counts.get(value, 0) + 1
+        return (value, count) if str(count).rstrip("0") == "1" else None
+
+
+def _quantity(count: int, noun: str) -> str:
+    """Name a count of something.
+
+    Args:
+        count: How many.
+        noun: What, in the singular.
+
+    Returns:
+        The count with the noun, in the plural unless it is one.
+    """
+    return f"1 {noun}" if count == 1 else f"{count} {noun}s"
 
 
 @dataclasses.dataclass(slots=True)
 class _MismatchReports:
     """Reports connects from frontends built with another value than the backend's.
 
-    Reconnects repeat a value, so each value is warned about at its 1st, 10th,
-    100th... connect with the count so far, and every connect is detailed at
-    debug. Past ``_MAX_MISMATCH_VALUES`` values, new ones count as one, so a
-    client inventing values grows neither the counts nor the log.
+    Each value is warned about at its 1st, 10th, 100th... connect with the
+    count so far, and every connect is detailed at debug.
     """
 
     # What the value is, as the messages name it.
     subject: str
-    # The shape of a value a frontend reports; any other counts as malformed.
-    shape: re.Pattern[str]
-
-    counts: dict[str, int] = dataclasses.field(default_factory=dict)
-    # How many values are counted by name; the two catch-alls are not.
-    named: int = 0
+    counts: _MismatchCounts
 
     def report(self, sid: str, frontend: Any, backend: str) -> None:
         """Report a connect whose frontend was built with another value.
@@ -622,24 +675,11 @@ class _MismatchReports:
             f"{format.sanitize_client_log_value(frontend, _MAX_MISMATCH_VALUE_LENGTH)} "
             f"for session {sid} does not match the backend {self.subject} {backend}."
         )
-        if (
-            not isinstance(frontend, str)
-            or len(frontend) > _MAX_MISMATCH_VALUE_LENGTH
-            or not self.shape.fullmatch(frontend)
-        ):
-            frontend = _MALFORMED
-        elif frontend not in self.counts:
-            if self.named < _MAX_MISMATCH_VALUES:
-                self.named += 1
-            else:
-                frontend = _OTHER
-        count = self.counts[frontend] = self.counts.get(frontend, 0) + 1
-        if str(count).rstrip("0") == "1":
-            connects = "1 connect" if count == 1 else f"{count} connects"
-            # The shape leaves nothing in the value to sanitize.
+        if (due := self.counts.count(frontend)) is not None:
+            value, count = due
             logger.warning(
-                f"Frontend {self.subject} {frontend} does not match the backend "
-                f"{self.subject} {backend} ({connects} so far)."
+                f"Frontend {self.subject} {value} does not match the backend "
+                f"{self.subject} {backend} ({_quantity(count, 'connect')} so far)."
             )
 
 
@@ -761,8 +801,15 @@ class BaseEventNamespace(ABC):
         self._client_error_budget = self._error_budget("client_error reports")
         self._handler_error_budget = self._error_budget("handler errors")
         # Apart, so a flood of one cannot hide the other.
-        self._version_mismatches = _MismatchReports("version", _VERSION_SHAPE)
-        self._schema_mismatches = _MismatchReports("state schema", _SCHEMA_SHAPE)
+        self._version_mismatches = _MismatchReports(
+            "version", _MismatchCounts(_VERSION_SHAPE)
+        )
+        self._schema_mismatches = _MismatchReports(
+            "state schema", _MismatchCounts(_SCHEMA_SHAPE)
+        )
+        self._unknown_events = _MismatchCounts(
+            _EVENT_NAME_SHAPE, _MAX_EVENT_NAME_LENGTH
+        )
 
         # In dev, warn about values that handlers triggered from the frontend
         # return, which nothing receives. Read once: handle_event is the hot path.
@@ -1156,13 +1203,6 @@ class BaseEventNamespace(ABC):
         if not isinstance(event.name, str) or not isinstance(event.payload, dict):
             msg = "Event fields have invalid types."
             raise exceptions.EventDeserializationError(msg)
-        # A frontend built for this state tree names only registered handlers:
-        # the schema it connects with covers them. Queued, any other name fails
-        # only in the event processor, which logs each one with its traceback
-        # while the socket stays open for the next.
-        if self.app._registration_context.event_handlers.get(event.name) is None:
-            msg = f"No registered handler found for event: {event.name!r}."
-            raise exceptions.EventDeserializationError(msg)
 
         # The id the frontend gave this dispatch, to route the handler's
         # results back to it. A wire field, not part of the Event: events the
@@ -1174,6 +1214,10 @@ class BaseEventNamespace(ABC):
         ):
             msg = f"Event request id must be a non-empty string of at most {self._MAX_REQUEST_ID_LENGTH} characters, got {request_id!r}."
             raise exceptions.EventDeserializationError(msg)
+
+        if self.app._registration_context.event_handlers.get(event.name) is None:
+            await self._drop_unknown_event(sid, event.name, request_id)
+            return
 
         # Headers, client IP, and session id cannot change for the lifetime of
         # the connection; derive them once and cache them on its ASGI scope,
@@ -1223,6 +1267,42 @@ class BaseEventNamespace(ABC):
         if request_id is None and self._warn_dropped_results:
             future.add_done_callback(
                 functools.partial(self._warn_dropped_result, event.name)
+            )
+
+    async def _drop_unknown_event(
+        self, sid: str, name: str, request_id: str | None
+    ) -> None:
+        """Drop an event that names no registered handler, failing its request.
+
+        A page left on an older version of the app sends one for a handler
+        since renamed or removed, and was told about the mismatch when it
+        connected, so the session stays open for its other events. Its tabs
+        repeat the name, so each name is warned about at its 1st, 10th,
+        100th... event, as connect mismatches are, and every event is detailed
+        at debug. Queued, the event would fail only in the event processor,
+        which logs each one with its traceback.
+
+        Args:
+            sid: The session id.
+            name: The event name, client-controlled.
+            request_id: The frontend's id for the event, if it awaits a result.
+        """
+        logger.debug(
+            "Dropped event "
+            f"{format.sanitize_client_log_value(name, _MAX_EVENT_NAME_LENGTH)} "
+            f"from session {sid}: no handler is registered under that name."
+        )
+        if (due := self._unknown_events.count(name)) is not None:
+            counted, count = due
+            logger.warning(
+                f"Frontend event {counted} names no registered handler and is "
+                f"dropped ({_quantity(count, 'event')} so far). The frontend was "
+                "likely built for another version of the app."
+            )
+        if request_id is not None:
+            error = KeyError(f"No registered handler found for event: {name}")
+            await self.emit(
+                _EVENT, StateUpdate(results=[_error_record(request_id, error)]), to=sid
             )
 
     def _warn_dropped_result(self, name: str, future: asyncio.Future) -> None:

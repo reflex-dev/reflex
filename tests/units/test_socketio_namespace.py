@@ -36,7 +36,7 @@ from reflex.socketio_namespace import (
     _sio_dumps,
     _sio_loads,
 )
-from reflex.state import State
+from reflex.state import State, StateUpdate
 from reflex.utils.token_manager import LocalTokenManager, SocketRecord
 
 from .conftest import logged_records, metric_points
@@ -403,6 +403,60 @@ async def test_undeserializable_event_disconnects_the_session(
     namespace.disconnect.assert_awaited_once_with("sid1")
     namespace_app.event_processor.enqueue.assert_not_awaited()
     assert all(record.levelno <= logging.DEBUG for record in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_an_event_naming_no_handler_keeps_the_session(
+    namespace: EventNamespace, namespace_app: Mock, caplog: pytest.LogCaptureFixture
+):
+    """An event no handler is registered for is dropped without ending the session.
+
+    A Socket.IO client the server disconnects does not reconnect on its own,
+    so a click on a page left on an older version of the app would end its
+    session for good.
+    """
+    namespace_app._registration_context = RegistrationContext()
+    await namespace.on_connect(
+        "sid1", {"asgi.scope": {"headers": []}}, {"token": "tok1"}
+    )
+    namespace.disconnect = AsyncMock()
+    namespace.emit = AsyncMock()
+
+    with caplog.at_level(logging.DEBUG, logger="reflex.event_namespace"):
+        await namespace.on_event("sid1", {"name": "state.gone", "payload": {}})
+        await namespace.on_event(
+            "sid1", {"name": "state.gone", "payload": {}, "id": "r1"}
+        )
+
+    namespace.disconnect.assert_not_awaited()
+    namespace_app.event_processor.enqueue.assert_not_awaited()
+    assert namespace.emit.await_args_list == [
+        unittest.mock.call(
+            "event",
+            StateUpdate(
+                results=[
+                    {
+                        "id": "r1",
+                        "error": "KeyError: 'No registered handler found for "
+                        "event: state.gone'",
+                    }
+                ]
+            ),
+            to="sid1",
+        )
+    ]
+    dropped = (
+        "Dropped event state.gone from session sid1: no handler is registered "
+        "under that name."
+    )
+    reported = (
+        "Frontend event state.gone names no registered handler and is dropped "
+        "(1 event so far). The frontend was likely built for another version "
+        "of the app."
+    )
+    detail = ("reflex.event_namespace", logging.DEBUG, dropped, None)
+    report = ("reflex.event_namespace", logging.WARNING, reported, None)
+    assert logged_records(caplog, logging.DEBUG) == [detail, report, detail]
 
 
 @pytest.mark.asyncio
