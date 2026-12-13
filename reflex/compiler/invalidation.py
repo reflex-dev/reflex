@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -74,11 +75,12 @@ def partition_pages(
     """
     manifest_pages = manifest["pages"]
     root = Path(manifest.get("root", "."))
+    observation = cache(page_cache.observation)
     misses: list[PageDefinition] = []
     for page in pages:
         entry = manifest_pages[page.route]
         if declarations_changed(page.component, entry.get("declared"), root) or any(
-            page_cache.observation(key) != digest
+            observation(key) != digest
             for key, digest in entry.get("observed", {}).items()
         ):
             logger.debug(

@@ -316,13 +316,14 @@ def _manifest_page_entry(
     """
     from reflex.utils.telemetry_accounting import _count_components
 
+    deps = page_cache.page_dependency_entries(
+        page_ctx, page.component, state_index, hasher, files, root
+    )
     return {
         "declared": declared_inputs(page.component, root),
-        "observed": getattr(page_ctx.source_files, "observed", {}),
+        "observed": page_cache.observed_inputs(page_ctx.source_files, deps),
         "component_counts": _count_components([page_ctx.root_component]),
-        "deps": page_cache.page_dependency_entries(
-            page_ctx, page.component, state_index, hasher, files, root
-        ),
+        "deps": deps,
         # Everything the page was registered with (see ``_pages_mismatch``).
         "registration": registration,
         # The app wraps the page requires, by digest (see ``_app_root_change``).

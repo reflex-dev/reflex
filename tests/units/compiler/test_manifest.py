@@ -26,6 +26,8 @@ from .test_disk_cache import _compile, _FakePage, _page_a, _use_tmp_web_dir
         ("pages", {"a": None}),
         ("pages.a.dynamic_claims", [["state"]]),
         ("pages.a.declared", {"digest": None, "files": []}),
+        ("pages.a.observed", {"dir:bad\0path": "digest"}),
+        ("pages.a.observed", {"env:NAME": []}),
         ("pages.a.deps", [[]]),
         ("pages.a.state_slice", {"initial_state": {}, "client_storage": {}}),
     ],

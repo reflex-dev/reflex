@@ -37,11 +37,12 @@ def banner():
 app = rx.App()
 """
     for i in range(count):
+        event = ", on_click=Counter.increment" if i == 0 else ""
         extra = "banner()" if i % 2 == 0 else '"plain"'
         source += f"""
 def page_{i}():
     calls.append("{i}")
-    return rx.el.div("page-{i}-{single if i == 0 else 0}", {extra})
+    return rx.el.div("page-{i}-{single if i == 0 else 0}", {extra}{event})
 
 app.add_page(page_{i}, route="/p{i}")
 """

@@ -237,3 +237,41 @@ def test_random_edit_sequence(hinted: bool, edits: list[str]):
             clean = root / f"clean-{step}"
             build(clean, cache=False)
             assert _outputs(cached) == _outputs(clean), (step, operation)
+
+
+@pytest.mark.parametrize(
+    "loader",
+    [
+        'import functools\n@functools.lru_cache()\ndef label():\n    return os.getenv("PAGE_LOCALE", "en")',
+        'title = os.getenv("PAGE_LOCALE", "en")\ndef label():\n    return title',
+    ],
+)
+def test_shared_lookups_invalidate_consumers(tmp_path, monkeypatch, loader):
+    """A value read once per process must invalidate both rendered consumers."""
+    build = compiler_project(tmp_path, monkeypatch)
+    source = tmp_path / "differential.py"
+    source.write_text(f"""import os
+import reflex as rx
+calls = []
+{loader}
+
+def index():
+    calls.append("index")
+    return rx.el.p(label())
+
+def about():
+    calls.append("about")
+    return rx.el.span(label())
+
+app = rx.App()
+app.add_page(index, route="/")
+app.add_page(about, route="/about")
+""")
+    cached = tmp_path / ".web"
+    build(cached, cache=True)
+    assert build(cached, cache=True) == []
+    monkeypatch.setenv("PAGE_LOCALE", "fr")
+    assert build(cached, cache=True) == ["index", "about"]
+    clean = tmp_path / "clean"
+    build(clean, cache=False)
+    assert _outputs(cached) == _outputs(clean)

@@ -199,8 +199,51 @@ def _observe(key: str) -> None:
         key: Input kind and name.
     """
     reads = _active_reads.get()
-    if isinstance(reads, SourceReads) and key not in reads.observed:
+    if not isinstance(reads, SourceReads):
+        return
+    if key not in reads.observed:
         reads.observed[key] = observation(key)
+    # Module initialization and cached helpers may run only for the first
+    # consumer. Preserve their reads for the whole import closure.
+    with _suspend_tracking():
+        frame = sys._getframe(1)
+        while frame is not None:
+            # Framework setup reads configuration and scans its own working
+            # directories while importing an app. Those are not page inputs.
+            package = frame.f_globals.get("__package__")
+            if (
+                frame.f_code.co_filename != _THIS_FILE
+                and isinstance(package, str)
+                and package.partition(".")[0] in {"reflex", "reflex_base"}
+            ):
+                break
+            name = frame.f_code.co_name
+            if (
+                name == "<module>"
+                or hasattr(type(frame.f_globals.get(name)), "cache_info")
+            ) and (module := _recordable_module_file(frame.f_code.co_filename)):
+                _shared_observations.setdefault(module, {}).setdefault(
+                    key, reads.observed[key]
+                )
+            frame = frame.f_back
+
+
+def observed_inputs(reads: set[str], deps: Iterable[str]) -> dict[str, str]:
+    """Combine direct observations with those shared through imported modules.
+
+    Args:
+        reads: Page source recorder.
+        deps: Complete dependencies, including function slices.
+
+    Returns:
+        Input names and their observed digests.
+    """
+    observed = reads.observed.copy() if isinstance(reads, SourceReads) else {}
+    if _shared_observations:
+        for dep in deps:
+            if shared := _shared_observations.get(dep_file(dep)):
+                observed.update(shared)
+    return observed
 
 
 _active_reads: ContextVar[set[str] | None] = ContextVar("_active_reads", default=None)
@@ -281,12 +324,14 @@ _app_import_reads: dict[Path, set[str]] = {}
 #: module in its import closure, not only on the reads its own evaluation
 #: performed. The over-approximation is safe.
 _module_reads: dict[str, set[str]] = {}
+_shared_observations: dict[str, dict[str, str]] = {}
 _THIS_FILE = __file__
 
 
 def forget_module_reads() -> None:
     """Drop the reads attributed to modules (before first-party code reloads)."""
     _module_reads.clear()
+    _shared_observations.clear()
 
 
 @contextlib.contextmanager
@@ -527,7 +572,7 @@ def enable_read_tracking(root: Path | None = None) -> None:
     resolved_root = (root or Path.cwd()).resolve()
     if _recorder_root != resolved_root:
         _module_file_cache.clear()
-        _module_reads.clear()
+        forget_module_reads()
         _recorder_roots = first_party_roots(resolved_root)
     _recorder_root = resolved_root
 
@@ -1088,10 +1133,8 @@ def entrypoint_digest(path: str) -> str | None:
     functions defined in the module (each page tracks its own slice, see
     :func:`function_slice_digest`). Every import counts, a page's included:
     importing a module runs it. Class bodies run at import, so every class
-    counts. Also left out is what the syntax tree never holds (comments,
-    formatting). Two versions with the same digest differ only in their
-    pages, which the compile cache compares page by page; any other edit can
-    change every page.
+    counts, with runtime-only event bodies projected out. Formatting and
+    comments are absent from the AST. Each page checks its own slice.
 
     Args:
         path: The entry module's file.
