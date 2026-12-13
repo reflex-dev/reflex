@@ -53,10 +53,10 @@ def compiler_project(
         monkeypatch.setenv("REFLEX_COMPILE_CACHE", "1" if cache else "0")
         page_cache.clear_import_graph()
         page_cache.forget_module_reads()
-        with RegistrationContext():
+        with RegistrationContext(), pytest.MonkeyPatch.context() as modules:
             module = ModuleType(config.module)
             module.__file__ = str(source)
-            monkeypatch.setitem(sys.modules, config.module, module)
+            modules.setitem(sys.modules, config.module, module)
             code = compile(source.read_bytes(), str(source), "exec")
             if cache:
                 page_cache.enable_read_tracking()

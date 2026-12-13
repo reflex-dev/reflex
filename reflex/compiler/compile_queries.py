@@ -12,6 +12,8 @@ from reflex.compiler.queries import QueryGraph
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from reflex.compiler.queries import History
+
 
 def fingerprint(value: object) -> str:
     """Hash an ordered JSON projection, preserving wrapper and import order.
@@ -162,3 +164,24 @@ class CompileQueries(QueryGraph):
                 self.record(key, files.get(dep, ["volatile"])[0])
             sources.append(key)
         return sources
+
+    def dump(self) -> History:
+        """Drop inputs no longer read after a page changed its dependencies.
+
+        Returns:
+            This build's history, retaining inputs shared by any live consumer.
+        """
+        if self.revision > 1:
+            sources = {
+                dep
+                for key, node in self.nodes.items()
+                if key == "module" or key.startswith("analysis:")
+                for dep in node["inputs"]
+            }
+            self.nodes = {
+                key: node
+                for key, node in self.nodes.items()
+                if not key.startswith(("file:", "slice:", "dir:", "env:"))
+                or key in sources
+            }
+        return super().dump()

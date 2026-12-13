@@ -80,3 +80,20 @@ def test_compiler_cutoff_preserves_independent_projections():
     later = CompileQueries(current.dump())
     assert later.hit("index", page, files)
     assert later.evaluate("index", "new", {}, {}, []) == {"tree", "jsx"}
+
+
+def test_replacing_dependencies_retires_old_inputs():
+    """A dropped input, including its name, should leave published history."""
+    from reflex.compiler.compile_queries import CompileQueries
+
+    graph = CompileQueries()
+    page = {"deps": ["old"], "registration": "route", "declared": None}
+    graph.evaluate("index", "same", {}, {}, [])
+    graph.bind("index", page, {"old": ["x"]}, "schema")
+    current = CompileQueries(graph.dump())
+    current.evaluate("index", "same", {}, {}, [])
+    current.bind("index", {**page, "deps": ["new"]}, {"new": ["x"]}, "schema")
+    history = current.dump()
+    assert "file:old" not in history["nodes"]
+    assert history["nodes"]["analysis:index"]["inputs"] == ["file:new"]
+    assert QueryGraph.valid(history)
