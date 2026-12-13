@@ -78,7 +78,12 @@ def test_shared_module_state_is_available_to_a_second_app(
         "    count: int = 0\n"
         "    @rx.event\n"
         "    def increment(self):\n"
-        "        self.count += 1\n",
+        "        self.count += 1\n"
+        "class ReaderState(rx.State):\n"
+        "    @rx.var(deps=[SharedState.count], auto_deps=False)\n"
+        "    async def doubled(self) -> int:\n"
+        "        shared = await self.get_state(SharedState)\n"
+        "        return shared.count * 2\n",
         encoding="utf-8",
     )
     monkeypatch.syspath_prepend(str(tmp_path))
@@ -86,7 +91,7 @@ def test_shared_module_state_is_available_to_a_second_app(
 
     app_source = f"""
 import reflex as rx
-from {package_name}.state import SharedState
+from {package_name}.state import ReaderState, SharedState
 
 def index():
     return rx.vstack(
@@ -96,6 +101,7 @@ def index():
             id="session-token",
         ),
         rx.text(SharedState.count, id="shared-count"),
+        rx.text(ReaderState.doubled, id="shared-double"),
         rx.button("Increment", on_click=SharedState.increment, id="increment"),
     )
 
@@ -110,17 +116,23 @@ app.add_page(index)
 
     try:
         for app_name in ("shared_state_first", "shared_state_second"):
+            source = app_source
+            if app_name == "shared_state_first":
+                source += "\nclass ChildState(SharedState):\n    pass\n"
             with AppHarness.create(
                 root=tmp_path / app_name,
                 app_name=app_name,
-                app_source=app_source,
+                app_source=source,
             ) as harness:
                 assert harness.frontend_url is not None
                 page.goto(harness.frontend_url)
                 count = page.locator("#shared-count")
+                doubled = page.locator("#shared-double")
                 expect(count).to_have_text("0")
+                expect(doubled).to_have_text("0")
                 page.locator("#increment").click()
                 expect(count).to_have_text("1")
+                expect(doubled).to_have_text("2")
                 token = page.locator("#session-token").input_value()
                 assert token
                 token_manager = harness.token_manager()

@@ -515,17 +515,23 @@ def test_app_harness_preserves_newly_imported_shared_module_states(
         "class SharedState(rx.State):\n"
         "    count: int = 0\n"
         "    def increment(self):\n"
-        "        self.count += 1\n",
+        "        self.count += 1\n"
+        "class ReaderState(rx.State):\n"
+        "    @rx.var(deps=[SharedState.count], auto_deps=False)\n"
+        "    async def doubled(self) -> int:\n"
+        "        shared = await self.get_state(SharedState)\n"
+        "        return shared.count * 2\n",
         shared_module.__dict__,
     )
     shared_state = shared_module.__dict__["SharedState"]
+    reader_state = shared_module.__dict__["ReaderState"]
 
     app_states_module = ModuleType(f"{app_package}.states")
     monkeypatch.setitem(sys.modules, app_states_module.__name__, app_states_module)
     app_states_module.__dict__["rx"] = rx
+    app_states_module.__dict__["SharedState"] = shared_state
     exec(
-        "class AppState(rx.State):\n"
-        "    count: int = 0\n"
+        "class AppState(SharedState):\n"
         "    @rx.var(cache=False)\n"
         "    def computed(self) -> int:\n"
         "        return self.count\n",
@@ -553,6 +559,10 @@ def test_app_harness_preserves_newly_imported_shared_module_states(
         harness.stop()
 
         assert base.base_states[shared_state.get_full_name()] is shared_state
+        assert base.base_states[reader_state.get_full_name()] is reader_state
+        assert shared_state._var_dependencies == {
+            "count": {(reader_state.get_full_name(), "doubled")}
+        }
         assert any(
             registered.handler is shared_state.event_handlers["increment"]
             for registered in base.event_handlers.values()
