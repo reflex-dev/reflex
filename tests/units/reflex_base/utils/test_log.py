@@ -544,6 +544,26 @@ def test_component_packages_are_framework_code():
     assert log._is_framework_filename(reflex_components_lucide.__file__)
 
 
+def _put_zip_on_sys_path(
+    monkeypatch: pytest.MonkeyPatch, path: Path, files: dict[str, str]
+) -> None:
+    """Write a zip archive of the files and put it on sys.path with its importer cached.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+        path: Where to write the archive.
+        files: The content of each archive member, by name.
+    """
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+    monkeypatch.syspath_prepend(str(path))
+    # The importer an import through the archive leaves cached for it.
+    monkeypatch.setitem(
+        sys.path_importer_cache, str(path), zipimport.zipimporter(str(path))
+    )
+
+
 def test_framework_roots_survive_invalidated_zip_on_sys_path(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
@@ -553,19 +573,31 @@ def test_framework_roots_survive_invalidated_zip_on_sys_path(
     invalidating the import caches drops zipimport's cached directory of it,
     which pkgutil reads without refilling.
     """
-    launcher = tmp_path / "launcher.exe"
-    with zipfile.ZipFile(launcher, "w") as archive:
-        archive.writestr("__main__.py", "")
-    monkeypatch.syspath_prepend(str(launcher))
-    # The importer the launcher's own startup leaves cached for it.
-    monkeypatch.setitem(
-        sys.path_importer_cache, str(launcher), zipimport.zipimporter(str(launcher))
-    )
+    _put_zip_on_sys_path(monkeypatch, tmp_path / "launcher.exe", {"__main__.py": ""})
     compute_roots = inspect.unwrap(log._exclude_paths_from_frame_info)
     roots = compute_roots()
     importlib.invalidate_caches()
 
     assert compute_roots() == roots
+
+
+def test_component_package_in_zip_on_sys_path_is_framework_code(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """A ``reflex_components_*`` package imported from a zip archive is a framework root, also after cache invalidation."""
+    archive = tmp_path / "components.zip"
+    _put_zip_on_sys_path(
+        monkeypatch, archive, {"reflex_components_zipped/__init__.py": ""}
+    )
+    compute_roots = inspect.unwrap(log._exclude_paths_from_frame_info)
+    archive_root = archive.resolve()
+
+    def roots_in_archive() -> list[Path]:
+        return [root for root in compute_roots() if root.is_relative_to(archive_root)]
+
+    assert roots_in_archive() == [archive_root / "reflex_components_zipped"]
+    importlib.invalidate_caches()
+    assert roots_in_archive() == [archive_root / "reflex_components_zipped"]
 
 
 def test_deprecate_skips_frames_compiled_from_strings(capsys):
