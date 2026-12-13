@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import urllib.parse
 from collections.abc import Awaitable, MutableMapping
@@ -27,8 +28,6 @@ from reflex.event_namespace import (
 )
 
 if TYPE_CHECKING:
-    import asyncio
-
     from engineio import AsyncServer as AsyncEngineIOServer
     from reflex_base.config import Config
 
@@ -282,7 +281,13 @@ class EventNamespace(AsyncNamespace, BaseEventNamespace):
 
 
 class _HeaderMiddleware:
-    """Echo the websocket subprotocol on accept, which engineio does not."""
+    """Echo the websocket subprotocol on accept, and complete engine.io's closes.
+
+    engineio echoes no subprotocol. It closes a websocket from its writer
+    while its reader waits for the client's next message, and a server may not
+    complete a close sent while a receive is pending on it: granian then never
+    tells the client, which only notices at its heartbeat timeout.
+    """
 
     def __init__(self, app: ASGIApp):
         """Initialize the middleware.
@@ -303,10 +308,29 @@ class _HeaderMiddleware:
         Returns:
             The result of the wrapped app.
         """
+        if scope["type"] != "websocket":
+            return await self.app(scope, receive, send)
         original_send = send
+        original_receive = receive
+        # The task waiting for the client's next message, if one is.
+        receiving: asyncio.Task | None = None
+
+        async def tracked_receive() -> Message:
+            nonlocal receiving
+            receiving = asyncio.current_task()
+            try:
+                return await original_receive()
+            finally:
+                receiving = None
 
         async def modified_send(message: Message):
-            if message["type"] == "websocket.accept":
+            if message["type"] == "websocket.close" and receiving is not None:
+                # engine.io's reader takes the cancellation as the end of the
+                # connection.
+                receiver = receiving
+                receiver.cancel()
+                await asyncio.wait([receiver])
+            elif message["type"] == "websocket.accept":
                 if scope.get("subprotocols"):
                     # The following *does* say "subprotocol" instead of "subprotocols", intentionally.
                     message["subprotocol"] = scope["subprotocols"][0]
@@ -321,7 +345,7 @@ class _HeaderMiddleware:
 
             return await original_send(message)
 
-        return await self.app(scope, receive, modified_send)
+        return await self.app(scope, tracked_receive, modified_send)
 
 
 class _DrainOversizedBodyMiddleware:
