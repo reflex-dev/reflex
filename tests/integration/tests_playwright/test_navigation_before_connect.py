@@ -10,11 +10,15 @@ from reflex.testing import AppHarness
 # Keeps the event socket CONNECTING, as the page sees it, until released.
 # page.route_web_socket opens a held socket at once, and a plain WebSocket sends
 # its connect frame, with the route current then, as soon as it opens.
+# Socket.IO sends its CONNECT packet only after the Engine.IO handshake, its
+# first message, so a held socket can connect on release only once the event
+# its transport connects after is held.
 HOLD_EVENT_SOCKETS = """
 (() => {
   const NativeWebSocket = window.WebSocket;
   let releases = [];
-  window.__heldEventSockets = () => releases.length;
+  let heldConnectTriggers = 0;
+  window.__heldConnectTriggers = () => heldConnectTriggers;
   window.__releaseEventSockets = () => {
     const released = releases;
     releases = null;
@@ -27,12 +31,16 @@ HOLD_EVENT_SOCKETS = """
       if (releases === null || !String(url).includes("/_event")) {
         return;
       }
+      const connectTrigger = String(url).includes("EIO=") ? "message" : "open";
       let holding = true;
       const queued = [];
       const hold = (event) => {
         if (holding) {
           event.stopImmediatePropagation();
           queued.push(event);
+          if (event.type === connectTrigger) {
+            heldConnectTriggers++;
+          }
         }
       };
       this.addEventListener("open", hold);
@@ -146,7 +154,7 @@ def test_navigation_before_socket_connect_uses_current_route(
 
     page.goto(f"{frontend_url}/slow")
     expect(page.get_by_role("link", name="Other")).to_be_visible()
-    page.wait_for_function("window.__heldEventSockets() > 0", timeout=60000)
+    page.wait_for_function("window.__heldConnectTriggers() > 0", timeout=60000)
 
     page.get_by_role("link", name="Other").click()
     expect(page).to_have_url(f"{frontend_url}/other")
