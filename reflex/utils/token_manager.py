@@ -363,11 +363,10 @@ class RedisTokenManager(LocalTokenManager):
             # Duplicate exists somewhere - generate new token
             token = new_token = token_factory()
 
-        # Store in local dicts
-        socket_record = self.token_to_socket[token] = SocketRecord(
-            instance_id=self.instance_id, sid=sid
-        )
-        self.sid_to_token[sid] = token
+        # A record that lapsed while a socket here still held the token moves
+        # the token to this socket.
+        socket_record = SocketRecord(instance_id=self.instance_id, sid=sid)
+        self._link(token, socket_record)
 
         await self._store_socket_record(token, socket_record)
         # Return the new token if one was generated
@@ -572,7 +571,16 @@ class RedisTokenManager(LocalTokenManager):
             and self.sid_to_token.get(socket_record.sid) != token
         ):
             return None
-        # Drop the reverse mapping of a superseded record (client moved sids).
+        self._link(token, socket_record)
+        return socket_record
+
+    def _link(self, token: str, socket_record: SocketRecord) -> None:
+        """Map a token to its socket, unlinking the socket it moved from.
+
+        Args:
+            token: The client token.
+            socket_record: The token's current socket.
+        """
         if (
             (previous := self.token_to_socket.get(token)) is not None
             and previous.sid != socket_record.sid
@@ -581,7 +589,6 @@ class RedisTokenManager(LocalTokenManager):
             self.sid_to_token.pop(previous.sid, None)
         self.token_to_socket[token] = socket_record
         self.sid_to_token[socket_record.sid] = token
-        return socket_record
 
     async def is_token_connected(self, token: str) -> bool:
         """Whether the token has a connected client socket on any instance.

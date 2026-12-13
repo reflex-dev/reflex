@@ -780,6 +780,29 @@ async def test_socket_record_subscriber_restores_deleted_live_record():
     assert pickle.loads(cast("bytes", await redis.get(key))) == record
 
 
+async def test_relinking_a_lapsed_token_unlinks_its_previous_socket(
+    mocker: MockerFixture,
+):
+    """A token whose record lapsed moves to the socket that links it next.
+
+    The previous socket loses its link, so it stops receiving and sending
+    under the token; the expiry notification handled afterwards keeps it so.
+    """
+    manager = RedisTokenManager(mock_redis())
+    mocker.patch.object(manager, "_ensure_socket_record_task")
+    await manager.link_token_to_sid("token1", "sid1")
+    await manager.redis.pexpire(manager._get_redis_key("token1"), 0)
+
+    assert await manager.link_token_to_sid("token1", "sid2") is None
+    await manager._handle_socket_record_del("token1")
+
+    record = SocketRecord(instance_id=manager.instance_id, sid="sid2")
+    stored = await manager.redis.get(manager._get_redis_key("token1"))
+    assert manager.token_to_socket == {"token1": record}
+    assert manager.sid_to_token == {"sid2": "token1"}
+    assert pickle.loads(cast("bytes", stored)) == record
+
+
 @pytest.fixture
 def redis_url(monkeypatch: pytest.MonkeyPatch) -> str:
     """Return the Redis URL, with the test's socket records in their own keys.

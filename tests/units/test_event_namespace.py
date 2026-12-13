@@ -55,9 +55,10 @@ from reflex.event_namespace import (
 )
 from reflex.istate.data import HeaderData
 from reflex.session_middleware import SessionMiddleware
-from reflex.utils.token_manager import SocketRecord
+from reflex.utils.token_manager import RedisTokenManager, SocketRecord
 
 from .conftest import active_tracer, logged_records, metric_points
+from .mock_redis import mock_redis
 
 _DISCONNECT = object()
 
@@ -2384,6 +2385,77 @@ async def test_send_to_token_reports_a_socket_whose_token_moved_as_a_miss(
     assert channel_frames(live) == [["news", None, "probe"]]
     assert channel_frames(moved) == []
     assert namespace._connections["moved"].close_code == 1008
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("send", "sent_to_new"),
+    [
+        pytest.param(
+            lambda channel, session: channel.send_to_room("all", "news"),
+            [["news", None, "probe"]],
+            id="room",
+        ),
+        pytest.param(
+            lambda channel, session: channel.send_to_token("tok1", "news"),
+            [["news", None, "probe"]],
+            id="token",
+        ),
+        pytest.param(lambda channel, session: session.send("news"), [], id="session"),
+    ],
+)
+async def test_a_socket_whose_lapsed_token_relinked_here_is_closed_instead_of_sent_to(
+    namespace: WebsocketEventNamespace,
+    namespace_app: Mock,
+    mocker: MockerFixture,
+    send: Callable[[Channel, ChannelSession], Awaitable[Any]],
+    sent_to_new: list[Any],
+):
+    """Channel messages follow a token that a new socket on the same worker took over.
+
+    Once the token's redis record lapsed, a second socket connecting with the
+    token is linked to it rather than given a new one. The first socket's
+    channel sessions kept receiving room broadcasts, token sends and session
+    sends while state updates went to the new socket.
+    """
+
+    class RoomChannel(RecordingChannel):
+        name = "probe"
+
+        async def on_open(self, session: ChannelSession) -> None:
+            """Join a room."""
+            await super().on_open(session)
+            session.join("all")
+
+    channel = RoomChannel()
+    namespace_app._channels = {"probe": channel}
+    manager = namespace._token_manager = RedisTokenManager(mock_redis())
+    mocker.patch.object(manager, "ensure_lost_and_found_subscribed", AsyncMock())
+    # The record lapses unnoticed, as between its expiry and the notification.
+    mocker.patch.object(manager, "_ensure_socket_record_task")
+    old, new = FakeWebSocket(), FakeWebSocket()
+    old.feed([OPEN_MESSAGE, None, "probe"], disconnect=False)
+    serving_old = asyncio.create_task(namespace.handle_websocket(old))  # pyright: ignore[reportArgumentType]
+    await _until(lambda: len(channel.opened) == 1)
+    await manager.redis.pexpire(manager._get_redis_key("tok1"), 0)
+    new.feed([OPEN_MESSAGE, None, "probe"], disconnect=False)
+    serving_new = asyncio.create_task(namespace.handle_websocket(new))  # pyright: ignore[reportArgumentType]
+    await _until(lambda: len(channel.opened) == 2)
+    old_session, new_session = channel.opened
+    assert namespace.token_to_sid == {"tok1": new_session.sid}
+
+    await send(channel, old_session)
+    await _drain_tasks()
+
+    opened = [OPENED_MESSAGE, None, "probe"]
+    assert channel_frames(old) == [opened]
+    await asyncio.wait_for(serving_old, 1)
+    assert old.close_code == 1008
+    assert channel.closed == [old_session]
+    assert channel._rooms == {"all": {new_session}}
+    new.feed(connect=False)
+    await asyncio.wait_for(serving_new, 1)
+    assert channel_frames(new) == [opened, *sent_to_new]
 
 
 @pytest.mark.asyncio

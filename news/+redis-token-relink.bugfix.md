@@ -1,0 +1,1 @@
+With Redis, a connection whose token another connection on the same worker took over, after the token's socket record expired, stops handling events and channel messages under that token instead of carrying on while its state updates go to the other connection.

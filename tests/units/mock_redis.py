@@ -149,6 +149,10 @@ def mock_redis() -> Redis:
             return 1
         return 0
 
+    async def mock_exists(*names: KeyT) -> int:  # noqa: RUF029
+        _expire_keys()
+        return sum(_key_bytes(name) in keys for name in names)
+
     async def mock_getdel(key: KeyT) -> Any:
         value = await redis_mock.get(key)
         await redis_mock.delete(key)
@@ -320,6 +324,7 @@ def mock_redis() -> Redis:
     redis_mock.mget = mock_mget
     redis_mock.set = mock_set
     redis_mock.delete = mock_delete
+    redis_mock.exists = mock_exists
     redis_mock.getdel = mock_getdel
     redis_mock.sadd = mock_sadd
     redis_mock.srem = mock_srem
