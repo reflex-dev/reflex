@@ -1384,3 +1384,39 @@ def test_retargeting_to_identical_content_refreshes_watch_inputs(tmp_path):
     link.symlink_to(second)
     validator = page_cache.FileValidator({str(link): entry})
     assert validator.changed(str(link))
+
+
+def test_event_body_cutoff_preserves_frontend_contract(tmp_path):
+    """Backend logic changes independently of signatures, decorators and defaults."""
+    path = tmp_path / "counter.py"
+    source = """import reflex as rx
+class Counter(rx.State):
+    value: int = 0
+    @rx.event
+    def increment(self, step: int):
+        self.value += step
+
+def index():
+    return rx.button(Counter.value, on_click=Counter.increment(1))
+"""
+
+    def digests(text: str):
+        path.write_text(text)
+        return (
+            page_cache.entrypoint_digest(str(path)),
+            page_cache.function_slice_digest(str(path), "index"),
+        )
+
+    initial = digests(source)
+    assert initial == digests(source.replace("+= step", "-= step"))
+    for before, after in [
+        ("step: int", "step: float"),
+        ("@rx.event", "@custom"),
+        ("int = 0", "int = 1"),
+    ]:
+        assert all(
+            a != b
+            for a, b in zip(
+                initial, digests(source.replace(before, after)), strict=True
+            )
+        )

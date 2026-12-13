@@ -892,6 +892,53 @@ def _module_part(statement: ast.stmt) -> _ModulePart:
 _module_parts_cache: dict[str, tuple[StatKey, list[_ModulePart]]] = {}
 
 
+def _project_event_handlers(tree: ast.Module) -> None:
+    """Remove runtime-only event statements from a freshly parsed frontend AST.
+
+    Restrict this to direct State subclasses and plain Reflex event decorators.
+    Keep signatures, defaults, decorators and async/generator semantics. A
+    module accessing raw handler functions still requires their full bodies.
+
+    Args:
+        tree: Parsed module used exclusively for frontend slicing.
+    """
+    aliases = {
+        alias.asname or alias.name
+        for statement in tree.body
+        if isinstance(statement, ast.Import)
+        for alias in statement.names
+        if alias.name == "reflex"
+    }
+    if not aliases or any(
+        isinstance(node, ast.Attribute)
+        and node.attr in {"fn", "__code__", "__wrapped__"}
+        for node in ast.walk(tree)
+    ):
+        return
+    for cls in tree.body:
+        if not isinstance(cls, ast.ClassDef) or cls.decorator_list or cls.keywords:
+            continue
+        match cls.bases:
+            case [ast.Attribute(value=ast.Name(id=module), attr="State")] if (
+                module in aliases
+            ):
+                pass
+            case _:
+                continue
+        for method in cls.body:
+            if not isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            match method.decorator_list:
+                case [ast.Attribute(value=ast.Name(id=owner), attr="event")] if (
+                    owner == module
+                ):
+                    if not any(
+                        isinstance(n, (ast.Yield, ast.YieldFrom))
+                        for n in ast.walk(method)
+                    ):
+                        method.body = [ast.Pass()]
+
+
 def _module_parts(path: str) -> list[_ModulePart] | None:
     """Parse a module into slice parts, leaving out its page registrations.
 
@@ -910,6 +957,7 @@ def _module_parts(path: str) -> list[_ModulePart] | None:
         tree = ast.parse(Path(path).read_bytes())
     except (OSError, SyntaxError, ValueError):
         return None
+    _project_event_handlers(tree)
     parts = [_module_part(s) for s in tree.body if not _is_page_registration(s)]
     if key is not None:
         _module_parts_cache[path] = (key, parts)
