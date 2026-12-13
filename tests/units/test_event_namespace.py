@@ -1245,14 +1245,14 @@ async def test_version_mismatch_is_reported_at_1_10_100_connects(
     boot_event: dict[str, Any],
     caplog: pytest.LogCaptureFixture,
 ):
-    """A version that reconnects keep reporting warns at its 1st and 10th connect only.
+    """A version reconnecting clients keep reporting warns at its 1st, 10th and 100th connect.
 
     Each connect warned, so a client reconnecting in a loop added a warning
     each time. Every connect is still detailed at debug, with its session.
     """
     backend = constants.Reflex.VERSION
     with caplog.at_level(logging.DEBUG, logger="reflex.event_namespace"):
-        for _ in range(11):
+        for _ in range(101):
             await connect_mismatched(namespace, boot_event, version="0.0.1")
 
     detail = (
@@ -1269,9 +1269,10 @@ async def test_version_mismatch_is_reported_at_1_10_100_connects(
     assert logged_records(caplog, logging.DEBUG) == [
         detail,
         warning(1),
-        *[detail] * 8,
-        detail,
+        *[detail] * 9,
         warning(10),
+        *[detail] * 90,
+        warning(100),
         detail,
     ]
 

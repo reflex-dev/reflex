@@ -24,7 +24,7 @@ On a mismatch:
 - In production, the page reloads once to fetch the new frontend. The reload shares the `REFLEX_AUTO_RELOAD_COOLDOWN` (default 10 seconds) with the automatic reload on frontend errors, so a page never reloads in a loop. When a reload already happened inside the cooldown (the reload landed on the same mismatch, for example a cached page or mixed backend versions) the page shows a banner saying a new version of the app is available, with a reload button, and keeps working as well as it can.
 - In development, the frontend only logs a warning in the browser console. A backend hot reload can reconnect before the frontend dev server serves the rebuilt page, which gives a short-lived mismatch that resolves on its own.
 
-The backend logs one warning per mismatched connection.
+The backend logs a warning about each frontend state schema at its 1st, 10th, 100th... mismatched connection, with the number of connections so far, and details every mismatched connection, with its session, at debug level. It names at most 32 schemas per worker and counts any others together, so reconnecting tabs cannot flood the log. A frontend built by another Reflex version is reported the same way.
 
 An immediate reload can cost the user input not yet sent or an interaction in progress, for example when a rolling deploy reconnects every open tab to a new backend. Before it reloads or shows the banner, a production page dispatches a cancelable `reflex:state-mismatch` event on `window`, with the state schema hashes of the frontend and the backend in `event.detail.frontend` and `event.detail.backend`. A listener that calls `event.preventDefault()` skips both, and the app decides what to show and when to reload:
 
