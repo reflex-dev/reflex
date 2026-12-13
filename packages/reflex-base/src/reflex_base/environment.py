@@ -302,6 +302,8 @@ def interpret_enum_env(value: str, field_type: type[_EnumT], field_name: str) ->
 
     A member's value matches first, then the string form of a value that is not
     a string, so an ``IntEnum`` reads ``1`` back as ``EnvVar.set`` writes it.
+    Failing those, a member's name matches, exactly or else ignoring case if
+    that names only one member.
 
     Args:
         value: The environment variable value.
@@ -312,16 +314,30 @@ def interpret_enum_env(value: str, field_type: type[_EnumT], field_name: str) ->
         The matching member.
 
     Raises:
-        EnvironmentVarValueError: If the value is invalid.
+        EnvironmentVarValueError: If the value is invalid or matches the names
+            of several members ignoring case.
     """
     try:
         return field_type(value)
     except ValueError as ve:
         value_error = ve
-    for member in field_type.__members__.values():
+    members = field_type.__members__
+    for member in members.values():
         if str(member.value) == value:
             return member
-    msg = f"Invalid enum value: {value!r} for {field_name}"
+    if (member := members.get(value)) is not None:
+        return member
+    folded = value.casefold()
+    names = [name for name in members if name.casefold() == folded]
+    matches = [members[name] for name in names]
+    # Aliases of one member are no ambiguity. Compared by identity, since the
+    # members of an enum with an unhashable mixin type cannot go in a set.
+    if matches and all(match is matches[0] for match in matches):
+        return matches[0]
+    if matches:
+        msg = f"Ambiguous enum value: {value!r} for {field_name} matches {', '.join(names)} ignoring case"
+    else:
+        msg = f"Invalid enum value: {value!r} for {field_name}"
     raise EnvironmentVarValueError(msg) from value_error
 
 

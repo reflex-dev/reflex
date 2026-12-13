@@ -774,6 +774,89 @@ def test_int_enum_env_var_round_trips_through_set(
     assert env_var_instance.get() is _Role.ADMIN
 
 
+class _Color(enum.Enum):
+    RED = "#ff0000"
+    GREEN = "#00ff00"
+
+
+class _Swapped(enum.Enum):
+    ON = "OFF"
+    OFF = "ON"
+
+
+class _Cased(enum.Enum):
+    Mode = 1
+    MODE = 2
+
+
+class _Aliased(enum.Enum):
+    CRIMSON = 1
+    Crimson = 1  # noqa: PIE796 # an alias of CRIMSON
+
+
+def test_interpret_enum_env_reads_a_member_name() -> None:
+    """A name matches exactly, or ignoring case when that leaves one member."""
+    assert interpret_enum_env("RED", _Color, "TEST_FIELD") is _Color.RED
+    assert interpret_enum_env("green", _Color, "TEST_FIELD") is _Color.GREEN
+    assert interpret_enum_env("Green", _Color, "TEST_FIELD") is _Color.GREEN
+    assert interpret_enum_env("#ff0000", _Color, "TEST_FIELD") is _Color.RED
+    # an alias spelled like its canonical name in another case is one member
+    assert interpret_enum_env("crimson", _Aliased, "TEST_FIELD") is _Aliased.CRIMSON
+
+
+def test_interpret_enum_env_prefers_a_value_to_a_name() -> None:
+    """A value matches before a name, so existing values keep their meaning."""
+    assert interpret_enum_env("OFF", _Swapped, "TEST_FIELD") is _Swapped.ON
+    assert interpret_enum_env("ON", _Swapped, "TEST_FIELD") is _Swapped.OFF
+    # no value is "off", so the name matches ignoring case
+    assert interpret_enum_env("off", _Swapped, "TEST_FIELD") is _Swapped.OFF
+
+
+def test_interpret_enum_env_reads_an_int_enum_member_name() -> None:
+    """An ``IntEnum`` member is read by its name as well as by its value."""
+    assert interpret_enum_env("STAFF", _Role, "TEST_FIELD") is _Role.STAFF
+    assert interpret_enum_env("admin", _Role, "TEST_FIELD") is _Role.ADMIN
+    assert interpret_env_var_value(" staff ", _Role | None, "TEST_FIELD") is (
+        _Role.STAFF
+    )
+
+
+def test_interpret_enum_list_reads_member_names() -> None:
+    """Each item of an enum list is read by value or by name."""
+    assert interpret_env_var_value("staff:ADMIN:1", list[_Role], "TEST_FIELD") == [
+        _Role.STAFF,
+        _Role.ADMIN,
+        _Role.STAFF,
+    ]
+    assert interpret_env_var_value(
+        "red, Green",
+        Annotated[list[_Color], SequenceOptions(delimiter=",", strip=True)],
+        "TEST_FIELD",
+    ) == [_Color.RED, _Color.GREEN]
+
+
+def test_interpret_enum_env_rejects_a_name_matching_several_members() -> None:
+    """A name that matches several members only ignoring case picks none of them."""
+    assert interpret_enum_env("Mode", _Cased, "TEST_FIELD") is _Cased.Mode
+    assert interpret_enum_env("MODE", _Cased, "TEST_FIELD") is _Cased.MODE
+    with pytest.raises(EnvironmentVarValueError) as exc_info:
+        interpret_enum_env("mode", _Cased, "TEST_FIELD")
+    assert str(exc_info.value) == (
+        "Ambiguous enum value: 'mode' for TEST_FIELD matches Mode, MODE ignoring case"
+    )
+
+
+def test_interpret_enum_env_rejects_an_unknown_name() -> None:
+    """A string that is neither a value nor a name is still an error."""
+    for value in ("BLUE", "RE", "#FF0000"):
+        with pytest.raises(EnvironmentVarValueError) as exc_info:
+            interpret_enum_env(value, _Color, "TEST_FIELD")
+        assert str(exc_info.value) == f"Invalid enum value: {value!r} for TEST_FIELD"
+    with pytest.raises(EnvironmentVarValueError) as exc_info:
+        interpret_env_var_value("staff:guest", list[_Role], "TEST_FIELD")
+    assert str(exc_info.value) == "Invalid enum value: 'guest' for TEST_FIELD[1]"
+
+
 def test_timedelta_env_var_reads_a_duration(monkeypatch: pytest.MonkeyPatch) -> None:
     """A duration setting reads like any other typed environment variable.
 
