@@ -730,7 +730,9 @@ class EventHandler(EventActionsMixin):
         Read from the signature of the function itself, not of one it wraps: a
         decorator may supply arguments the wrapped function declares. The state
         is passed by position, to the first positional parameter, so a key
-        naming that parameter would pass it twice.
+        naming that parameter would pass it twice. No payload can fill another
+        positional-only parameter, a bug in the app that the call reports, so
+        the payload may name it and need not.
 
         Returns:
             The keys the payload may have, or None when the function takes any
@@ -751,7 +753,10 @@ class EventHandler(EventActionsMixin):
         for parameter in parameters:
             if parameter.kind is inspect.Parameter.VAR_KEYWORD:
                 takes_any = True
-            elif parameter.kind in _KEYWORD_PARAMETER_KINDS:
+            elif parameter.kind is inspect.Parameter.POSITIONAL_ONLY:
+                # No payload can fill it: leave the call to report that bug.
+                accepted.add(parameter.name)
+            elif parameter.kind is not inspect.Parameter.VAR_POSITIONAL:
                 accepted.add(parameter.name)
                 if parameter.default is parameter.empty:
                     required.add(parameter.name)
@@ -2868,10 +2873,6 @@ def args_specs_from_fields(
 _POSITIONAL_PARAMETER_KINDS = (
     inspect.Parameter.POSITIONAL_ONLY,
     inspect.Parameter.POSITIONAL_OR_KEYWORD,
-)
-_KEYWORD_PARAMETER_KINDS = (
-    inspect.Parameter.POSITIONAL_OR_KEYWORD,
-    inspect.Parameter.KEYWORD_ONLY,
 )
 # The parameter kinds that take any number of arguments, none included.
 _VARIADIC_PARAMETER_KINDS = (

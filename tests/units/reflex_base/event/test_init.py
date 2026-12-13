@@ -417,7 +417,7 @@ def _handler_given_its_db(self: Any, db: str, count: int):
 
 
 def _positional_only(self: Any, a: int, /, b: int, c: int = 0):
-    """Take ``a`` only by position, which a payload cannot fill."""
+    """Take ``a`` only by position, which no payload can fill: a bug in the app."""
 
 
 def _keyword_only(self: Any, *, a: int, b: int = 0):
@@ -449,7 +449,7 @@ def _varargs(*args: Any, b: int):
         ),
         (
             _positional_only,
-            (frozenset({"b", "c"}), frozenset(), frozenset({"b"})),
+            (frozenset({"a", "b", "c"}), frozenset(), frozenset({"b"})),
         ),
         (_with_kwargs, (None, frozenset({"self"}), frozenset({"a"}))),
         (_state_by_position_only, (None, frozenset(), frozenset())),
@@ -464,8 +464,10 @@ def test_payload_keys_follow_the_signature_the_handler_is_called_with(
     """A payload may and must have the keys the function itself binds by keyword.
 
     The state takes the first positional parameter, so a payload may not name
-    it unless it is positional-only. A decorator's wrapper is read, not the
-    function it wraps: it may supply what that one declares.
+    it unless it is positional-only. A payload may name another positional-only
+    parameter, and need not: no payload can fill one, so the call reports that
+    bug in the app. A decorator's wrapper is read, not the function it wraps:
+    it may supply what that one declares.
 
     Args:
         fn: The handler function.
