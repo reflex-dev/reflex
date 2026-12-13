@@ -27,9 +27,9 @@ available as `transport="socketio"` (or `"polling"`) with the optional extra,
 | Raised `REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE` | It counts UTF-8 bytes rather than characters, and Granian caps it at 16 MiB; run uvicorn for larger messages. |
 | Uses `AppHarness.backend` or `AppHarnessProd.frontend_server` in tests | Both are an embedded Granian server rather than a `uvicorn.Server`: wait for startup with `wait_started()` (`started` is deprecated), and drop uses of `servers`, `config`, `serve()` and the other uvicorn internals. `reflex[testing]` no longer installs uvicorn; add it yourself if your tests import it. |
 
-Browser tabs left open across the upgrade, and frontends exported with 0.12 or
-earlier and hosted separately, cannot reconnect: reload the tabs and re-export
-the frontend.
+Under the default transport, browser tabs left open across the upgrade, and
+frontends exported with 0.12 or earlier and hosted separately, cannot reconnect,
+as they speak Socket.IO: reload the tabs and re-export the frontend.
 
 Under the default transport `app.event_namespace` is a
 `WebsocketEventNamespace`. Its `emit(event, data, to=sid)` reaches one session,
