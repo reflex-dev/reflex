@@ -27,7 +27,7 @@ from socketio import AsyncServer
 
 import reflex as rx
 from reflex.app import App
-from reflex.event_namespace import _SocketSession
+from reflex.event_namespace import BaseEventNamespace, _SocketSession
 from reflex.istate.manager.memory import StateManagerMemory
 from reflex.session_middleware import SessionMiddleware
 from reflex.socketio_namespace import (
@@ -1367,6 +1367,58 @@ async def test_app_event_endpoint_drains_oversized_polling_post(
     status, _, consumed = await _oversized_post(app._api, query, path)
     assert status == 400
     assert consumed == 1000
+
+
+async def test_a_packet_python_socketio_cannot_dispatch_ends_its_session_within_the_budget(
+    monkeypatch: pytest.MonkeyPatch,
+    forked_registration_context: RegistrationContext,
+    caplog: pytest.LogCaptureFixture,
+):
+    """A packet python-socketio fails on closes its socket, logged within the error budget.
+
+    engine.io logged each failure with its traceback and kept the socket open
+    for the next packet, so a client could fill the log without limit.
+    """
+    monkeypatch.setenv("REFLEX_TRANSPORT", "polling")
+    app = App(enable_state=False)
+    app._enable_state()
+    assert app._api is not None
+    assert app.sio is not None
+    path = f"{constants.Endpoint.EVENT}/"
+    sids = []
+
+    with caplog.at_level(logging.WARNING):
+        for _ in range(BaseEventNamespace._MAX_CLIENT_ERRORS_PER_WINDOW + 1):
+            query = await _polling_handshake(app._api, path)
+            sids.append(query.rpartition("=")[2])
+            # Two engine.io messages, each a socket.io packet of unknown type:
+            # the socket closes on the first, and the second is not reported.
+            status, _, _ = await _asgi_http_call(
+                app._api, "POST", query, b"49\x1e49", path=path
+            )
+            assert status == 200
+
+    assert [
+        (name, level, message, repr(error))
+        for name, level, message, error in logged_records(caplog, logging.WARNING)
+    ] == [
+        *(
+            (
+                "reflex.event_namespace",
+                logging.ERROR,
+                f"Error handling a Socket.IO packet for session {sid}.",
+                "ValueError('Unknown packet type.')",
+            )
+            for sid in sids[:-1]
+        ),
+        (
+            "reflex.event_namespace",
+            logging.WARNING,
+            "More than 20 handler errors in 60s; suppressing further reports for this window.",
+            "None",
+        ),
+    ]
+    assert all(app.sio.eio.sockets[sid].closed for sid in sids)
 
 
 async def test_drain_oversized_body_middleware_passes_regular_requests_through():

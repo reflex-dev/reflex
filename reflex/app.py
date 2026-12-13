@@ -1094,6 +1094,7 @@ class App(MiddlewareMixin, LifespanMixin):
 
             # Register the event namespace with the socket.
             self.sio.register_namespace(self._event_namespace)  # pyright: ignore[reportOptionalMemberAccess]
+            socketio_namespace._guard_packet_dispatch(self.sio, self._event_namespace)  # pyright: ignore[reportArgumentType]
             # Mount the socket app with the API.
             if self._api:
                 self._api.mount(event_path, socket_app)

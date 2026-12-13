@@ -418,3 +418,38 @@ def create_socketio_app(
     # Drain oversized polling POST bodies before engine.io rejects them, so
     # the 400 response does not strand a half-sent request on the client.
     return _HeaderMiddleware(_DrainOversizedBodyMiddleware(socket_app, app.sio.eio))
+
+
+def _guard_packet_dispatch(sio: AsyncServer, namespace: BaseEventNamespace) -> None:
+    """Close a socket whose packet python-socketio fails to dispatch.
+
+    engine.io logs each such failure with its traceback and keeps the socket
+    open, so a client could repeat a malformed packet without limit. The
+    namespace handlers catch their own failures, so what reaches this is a
+    packet that does not decode or a connect that raised.
+
+    Args:
+        sio: The Socket.IO server the namespace is registered with.
+        namespace: The event namespace, whose handler error budget bounds the log.
+    """
+    dispatch = sio.eio.handlers["message"]
+
+    async def guarded_dispatch(eio_sid: str, data: Any) -> None:
+        try:
+            await dispatch(eio_sid, data)
+        except Exception as exc:
+            socket = sio.eio.sockets.get(eio_sid)
+            # A polling payload carries several packets, and engine.io passes
+            # on those after one that closed its socket.
+            if socket is None or socket.closing or socket.closed:
+                return
+            sid = sio.manager.sid_from_eio_sid(eio_sid, namespace.namespace) or eio_sid
+            namespace._log_handler_failure(
+                sid, f"Error handling a Socket.IO packet for session {sid}.", exc
+            )
+            await socket.close(wait=False)
+            # A socket that never connected the namespace gets no disconnect
+            # handler to drop its count.
+            namespace._handler_error_budget.forget(sid)
+
+    sio.eio.on("message", guarded_dispatch)

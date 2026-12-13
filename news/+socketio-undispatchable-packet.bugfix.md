@@ -1,0 +1,1 @@
+With the Socket.IO transport, a packet python-socketio cannot handle, such as one of an unknown type, now closes its connection and is logged within the error budget, instead of logging a traceback for each one while the connection stays open.
