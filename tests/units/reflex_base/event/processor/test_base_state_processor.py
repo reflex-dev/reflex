@@ -33,12 +33,17 @@ from reflex_base.event.context import EventContext
 from reflex_base.event.processor import BaseStateEventProcessor
 from reflex_base.event.processor.base_state_processor import (
     _prepare_event_payload,
+    _refuse_unbindable_payload,
     _transform_event_arg,
     _transform_event_payload,
 )
 from reflex_base.registry import RegistrationContext
 from reflex_base.state.token import BaseStateToken
-from reflex_base.utils.exceptions import BrowserDisconnectedError, EventHandlerTypeError
+from reflex_base.utils.exceptions import (
+    BrowserDisconnectedError,
+    EventHandlerTypeError,
+    EventPayloadMismatchError,
+)
 from reflex_base.utils.form import FORM_DATA_ENTRIES_KEY, FormData
 from reflex_base.utils.types import Receive, Scope, Send
 
@@ -2801,6 +2806,27 @@ async def test_chained_payload_the_handler_cannot_take_reaches_the_exception_han
         (TypeError, f"{target}() missing 1 required positional argument: 'count'")
     ]
     assert [r for r in caplog.records if r.name == _PROCESSOR_LOGGER] == []
+
+
+def test_payload_naming_the_state_parameter_is_refused_despite_kwargs():
+    """A handler taking any keyword still cannot take its state's by keyword.
+
+    The state is passed by position, so the call would get it twice.
+    """
+
+    def take_any(self, **kwargs):
+        """Take any keyword."""
+
+    handler = EventHandler(fn=take_any)
+    refused = _refuse_unbindable_payload(handler, {"self": 1, "a": 2})
+    assert (type(refused), str(refused)) == (
+        EventPayloadMismatchError,
+        (
+            f"Did not call event handler {take_any.__qualname__}: the event's "
+            "payload does not match its parameters (unexpected 'self')."
+        ),
+    )
+    assert _refuse_unbindable_payload(handler, {"a": 2}) is None
 
 
 async def test_payload_key_a_middleware_removes_does_not_refuse_the_event(

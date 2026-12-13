@@ -722,22 +722,29 @@ class EventHandler(EventActionsMixin):
         return inspect.iscoroutinefunction(self.fn)
 
     @cached_property
-    def _payload_keys(self) -> tuple[frozenset[str] | None, frozenset[str]]:
-        """The keys an event's payload may and must have to call the handler with.
+    def _payload_keys(
+        self,
+    ) -> tuple[frozenset[str] | None, frozenset[str], frozenset[str]]:
+        """The keys a payload may, may not and must have to call the handler with.
 
         Read from the signature of the function itself, not of one it wraps: a
         decorator may supply arguments the wrapped function declares. The state
-        is passed by position, to the first positional parameter.
+        is passed by position, to the first positional parameter, so a key
+        naming that parameter would pass it twice.
 
         Returns:
             The keys the payload may have, or None when the function takes any
-            keyword, and the keys it must have.
+            keyword; the keys it may not have even then; and the keys it must
+            have.
         """
         parameters = list(
             inspect.signature(self.fn, follow_wrapped=False).parameters.values()
         )
+        refused: frozenset[str] = frozenset()
         if parameters and parameters[0].kind in _POSITIONAL_PARAMETER_KINDS:
-            parameters = parameters[1:]
+            state = parameters.pop(0)
+            if state.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD:
+                refused = frozenset((state.name,))
         accepted: set[str] = set()
         required: set[str] = set()
         takes_any = False
@@ -748,7 +755,11 @@ class EventHandler(EventActionsMixin):
                 accepted.add(parameter.name)
                 if parameter.default is parameter.empty:
                     required.add(parameter.name)
-        return (None if takes_any else frozenset(accepted)), frozenset(required)
+        return (
+            (None if takes_any else frozenset(accepted)),
+            refused,
+            frozenset(required),
+        )
 
     @cached_property
     def supersedes(self) -> bool:

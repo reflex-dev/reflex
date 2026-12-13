@@ -428,6 +428,10 @@ def _with_kwargs(self: Any, a: int, **kwargs: Any):
     """Take any keyword besides ``a``."""
 
 
+def _state_by_position_only(self: Any, /, **kwargs: Any):
+    """Take any keyword, ``self`` too, as the state is passed by position."""
+
+
 def _varargs(*args: Any, b: int):
     """Take the state in ``args``."""
 
@@ -435,25 +439,37 @@ def _varargs(*args: Any, b: int):
 @pytest.mark.parametrize(
     ("fn", "expected"),
     [
-        (lambda self, a, b=1: None, (frozenset({"a", "b"}), frozenset({"a"}))),
-        (_keyword_only, (frozenset({"a", "b"}), frozenset({"a"}))),
-        (_positional_only, (frozenset({"b", "c"}), frozenset({"b"}))),
-        (_with_kwargs, (None, frozenset({"a"}))),
-        (_varargs, (frozenset({"b"}), frozenset({"b"}))),
-        (_handler_given_its_db, (None, frozenset())),
+        (
+            lambda self, a, b=1: None,
+            (frozenset({"a", "b"}), frozenset({"self"}), frozenset({"a"})),
+        ),
+        (
+            _keyword_only,
+            (frozenset({"a", "b"}), frozenset({"self"}), frozenset({"a"})),
+        ),
+        (
+            _positional_only,
+            (frozenset({"b", "c"}), frozenset(), frozenset({"b"})),
+        ),
+        (_with_kwargs, (None, frozenset({"self"}), frozenset({"a"}))),
+        (_state_by_position_only, (None, frozenset(), frozenset())),
+        (_varargs, (frozenset({"b"}), frozenset(), frozenset({"b"}))),
+        (_handler_given_its_db, (None, frozenset({"self"}), frozenset())),
     ],
 )
 def test_payload_keys_follow_the_signature_the_handler_is_called_with(
     fn: Callable[..., Any],
-    expected: tuple[frozenset[str] | None, frozenset[str]],
+    expected: tuple[frozenset[str] | None, frozenset[str], frozenset[str]],
 ):
     """A payload may and must have the keys the function itself binds by keyword.
 
-    The state takes the first positional parameter. A decorator's wrapper is
-    read, not the function it wraps: it may supply what that one declares.
+    The state takes the first positional parameter, so a payload may not name
+    it unless it is positional-only. A decorator's wrapper is read, not the
+    function it wraps: it may supply what that one declares.
 
     Args:
         fn: The handler function.
-        expected: The keys its payload may have, None for any, and must have.
+        expected: The keys its payload may have (None for any), may not have
+            and must have.
     """
     assert EventHandler(fn=fn)._payload_keys == expected

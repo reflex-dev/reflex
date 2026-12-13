@@ -481,16 +481,19 @@ def _refuse_unbindable_payload(
         The error to fail the event with, or None if the handler can be called
         with the payload.
     """
-    accepted, required = handler._payload_keys
+    accepted, refused, required = handler._payload_keys
     keys = payload.keys()
-    if (accepted is None or keys <= accepted) and required <= keys:
+    if (
+        keys.isdisjoint(refused) if accepted is None else keys <= accepted
+    ) and required <= keys:
         return None
+    unexpected = keys & refused if accepted is None else keys - accepted
     # The unexpected keys come from the client.
     detail = sanitize_client_log_value(
         "; ".join(
             f"{what} {', '.join(map(repr, names))}"
             for what, names in (
-                ("unexpected", [] if accepted is None else sorted(keys - accepted)),
+                ("unexpected", sorted(unexpected)),
                 ("missing", sorted(required - keys)),
             )
             if names
