@@ -2822,48 +2822,6 @@ async def test_backend_payload_the_handler_cannot_take_reaches_the_exception_han
     assert [r for r in caplog.records if r.name == _PROCESSOR_LOGGER] == []
 
 
-async def test_uploaded_payload_the_handler_cannot_take_is_refused(
-    wired_app: App,
-    real_base_state_processor: BaseStateEventProcessor,
-    token: str,
-):
-    """An upload's payload is the client's too, so it is refused like a socket event's.
-
-    The upload endpoint streams the event's deltas, and the stream raises the
-    refusal instead of the handler's call failing.
-
-    Args:
-        wired_app: The App wired to the processor's state manager.
-        real_base_state_processor: The unmocked BaseStateEventProcessor.
-        token: The client token.
-    """
-
-    class UploadingState(State):
-        runs: int = 0
-
-        @event
-        def set_count(self, count: int):
-            self.runs += 1
-
-    handled: list[Exception] = []
-    real_base_state_processor.backend_exception_handler = handled.append
-    async with real_base_state_processor as processor:
-        with pytest.raises(EventPayloadMismatchError) as refused:
-            async for _ in processor.enqueue_stream_delta(
-                token, _event_for(UploadingState, "set_count", {}), _from_client=True
-            ):
-                pass
-
-    async with _read_back(real_base_state_processor, token) as root:
-        assert (await root.get_state(UploadingState)).runs == 0
-    assert handled == []
-    name = UploadingState.event_handlers["set_count"].fn.__qualname__
-    assert str(refused.value) == (
-        f"Did not call event handler {name}: the event's payload does not match "
-        "its parameters (missing 'count')."
-    )
-
-
 def test_payload_naming_the_state_parameter_is_refused_despite_kwargs():
     """A handler taking any keyword still cannot take its state's by keyword.
 

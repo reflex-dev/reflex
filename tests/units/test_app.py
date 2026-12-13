@@ -1837,9 +1837,8 @@ async def test_upload_file_raises_client_disconnect_when_stream_send_fails(
 
     stream_closed = asyncio.Event()
 
-    async def enqueue_stream_delta(_token, _event, *, session_token, _from_client):
+    async def enqueue_stream_delta(_token, _event, *, session_token):
         assert session_token is request_mock.scope.get("reflex.session")
-        assert _from_client is True
         try:
             yield {"state": {"ok": True}}
             await asyncio.Event().wait()
@@ -1958,6 +1957,9 @@ async def _post_failing_upload(
     handler: str,
     token: str,
     processor: BaseStateEventProcessor,
+    *,
+    state: type[BaseState] = FileUploadState,
+    in_background: bool = False,
 ) -> tuple[httpx2.Response, list[tuple[Exception, list[str]]]]:
     """POST an upload to a failing handler through a real ASGI app.
 
@@ -1965,18 +1967,23 @@ async def _post_failing_upload(
     server would otherwise log a second time.
 
     Args:
-        handler: The FileUploadState handler to upload to.
+        handler: The handler of the state to upload to.
         token: The client token.
         processor: The event processor serving the upload.
+        state: The state of the handler.
+        in_background: Whether the handler runs in the background, so it
+            fails after the upload was answered; its report is awaited.
 
     Returns:
         The response, and each exception the backend exception handler
         received, with the names of its traceback's frames at that time.
     """
     handled: list[tuple[Exception, list[str]]] = []
+    reported = asyncio.Event()
 
     def _handle(ex: Exception) -> None:
         handled.append((ex, [f.name for f in traceback.extract_tb(ex.__traceback__)]))
+        reported.set()
 
     processor.backend_exception_handler = _handle
     api = Starlette(
@@ -1992,10 +1999,12 @@ async def _post_failing_upload(
             files=[("files", ("a.txt", b"data", "text/plain"))],
             headers={
                 "reflex-client-token": token,
-                "reflex-event-handler": f"{FileUploadState.get_full_name()}.{handler}",
+                "reflex-event-handler": f"{state.get_full_name()}.{handler}",
             },
         )
     await processor.join()
+    if in_background:
+        await asyncio.wait_for(reported.wait(), 2)
     return response, handled
 
 
@@ -2050,11 +2059,58 @@ async def test_upload_handler_error_after_update_ends_stream_with_error_frame(
     assert "yield_then_fail_upload" in frames
 
 
-async def _raise_queue_shut_down(  # noqa: RUF029
+@pytest.mark.asyncio
+@pytest.mark.parametrize("handler", ["buffered", "streamed"])
+async def test_stale_upload_reaches_the_backend_exception_handler(
     token: str,
-    event: Event,
-    session_token: SessionToken | None = None,
-    _from_client: bool = False,
+    forked_registration_context: RegistrationContext,
+    attached_mock_base_state_event_processor: BaseStateEventProcessor,
+    handler: str,
+):
+    """An upload without an argument its handler now requires fails the handler's call.
+
+    A page built before the handler gained the parameter sends one. Unlike a
+    socket event, the upload is not refused: it is one action of its user, who
+    must see it fail, so the TypeError reaches the backend exception handler,
+    on the buffered and the streaming path alike.
+
+    Args:
+        token: a Token.
+        forked_registration_context: The registration context the state joins.
+        attached_mock_base_state_event_processor: The event processor serving the upload.
+        handler: The handler uploaded to, buffered or streaming.
+    """
+
+    class StaleUploadState(State):
+        @rx.event
+        async def buffered(self, files: list[rx.UploadFile], count: int):
+            pass
+
+        @rx.event(background=True)
+        async def streamed(self, chunk_iter: rx.UploadChunkIterator, count: int):
+            async for _ in chunk_iter:
+                pass
+
+    response, handled = await _post_failing_upload(
+        handler,
+        token,
+        attached_mock_base_state_event_processor,
+        state=StaleUploadState,
+        in_background=handler == "streamed",
+    )
+    if handler == "buffered":
+        assert (response.status_code, response.text) == (
+            500,
+            "The upload handler raised an exception.",
+        )
+    qualname = StaleUploadState.event_handlers[handler].fn.__qualname__
+    assert [(type(error), str(error)) for error, _ in handled] == [
+        (TypeError, f"{qualname}() missing 1 required positional argument: 'count'")
+    ]
+
+
+async def _raise_queue_shut_down(  # noqa: RUF029
+    token: str, event: Event, session_token: SessionToken | None = None
 ) -> AsyncGenerator[Any]:
     """Fail like enqueue_stream_delta on a processor that is not running.
 
@@ -2062,7 +2118,6 @@ async def _raise_queue_shut_down(  # noqa: RUF029
         token: The client token.
         event: The upload event.
         session_token: The browser session of the upload.
-        _from_client: Whether the upload's payload came from the client.
 
     Yields:
         Nothing.

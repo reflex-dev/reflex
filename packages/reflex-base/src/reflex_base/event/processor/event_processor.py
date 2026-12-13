@@ -168,8 +168,9 @@ class EventQueueEntry:
 
     event: Event
     ctx: EventContext
-    # Whether a client built the payload, which is then checked against the
-    # handler's parameters: a mismatch is the client's, not a bug to report.
+    # Whether the socket received the event from a client, whose payload is
+    # then checked against the handler's parameters: a mismatch is the
+    # client's, not a bug to report.
     _from_client: bool = False
 
 
@@ -616,10 +617,10 @@ class EventProcessor:
                 request is completed exactly once. Applies to a context created
                 here, not to an ``ev_ctx`` passed in.
             session_token: The session authorizing the event, or omitted to inherit it.
-            _from_client: Internal, for the endpoints receiving events from the
-                browser: a payload the handler cannot be called with fails the
-                event without calling it, rather than reaching the backend
-                exception handler as a bug.
+            _from_client: Internal, for the socket endpoint receiving events
+                from the browser: a payload the handler cannot be called with
+                fails the event without calling it, rather than reaching the
+                backend exception handler as a bug.
 
         Returns:
             An EventFuture that resolves to the result of the associated task.
@@ -732,7 +733,6 @@ class EventProcessor:
         event: Event,
         *,
         session_token: SessionToken | MISSING_TYPE | None = dataclasses.MISSING,
-        _from_client: bool = False,
     ) -> AsyncGenerator[Mapping[str, Any]]:
         """Enqueue an event and yield the deltas its chain emits for ``token``.
 
@@ -752,7 +752,6 @@ class EventProcessor:
             token: The client token associated with the event.
             event: The event to be enqueued.
             session_token: The session authorizing the event, or omitted to inherit it.
-            _from_client: Internal, as for ``enqueue``.
 
         Yields:
             Deltas for the token emitted by the event handler and the events it chains.
@@ -798,7 +797,6 @@ class EventProcessor:
                 # (the upload request, a custom route).
                 otel_context=otel.capture_context(),
             ),
-            _from_client=_from_client,
         )
 
         async def _wait_for_chain() -> None:

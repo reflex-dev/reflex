@@ -1238,9 +1238,10 @@ class BaseStateEventProcessor(EventProcessor):
                 await self._rehydrate(root_state)
 
             # A frontend built for other parameters, or a script, can send a
-            # payload the handler cannot be called with. A payload that backend
-            # code built is not checked: the call's TypeError reports that bug
-            # to the backend exception handler.
+            # payload the handler cannot be called with over the socket, once
+            # per click. Other payloads are not checked: the call's TypeError
+            # reaches the backend exception handler, for a bug in backend code
+            # or for a single upload, whose user must see it fail.
             if entry._from_client:
                 refused = _refuse_unbindable_payload(
                     registered_handler.handler, event.payload
