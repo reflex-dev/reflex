@@ -1,7 +1,9 @@
 """The browser session keeps a tab's state across reloads on either transport."""
 
+import asyncio
 import json
 import pickle
+import threading
 from collections.abc import Generator
 from typing import Literal
 
@@ -186,6 +188,7 @@ def test_a_tab_whose_token_another_worker_claimed_reconnects_with_a_new_token(
     page.click("#increment")
     expect(page.locator("#count")).to_have_text("1")
     sid = token_manager.token_to_sid[token]
+    page_id = token_manager.token_to_socket[token].page
 
     redis = get_redis_sync()
     assert redis is not None
@@ -205,8 +208,80 @@ def test_a_tab_whose_token_another_worker_claimed_reconnects_with_a_new_token(
             SocketRecord(
                 instance_id=token_manager.instance_id,
                 sid=token_manager.token_to_sid[new_token],
+                page=page_id,
             )
         )
         assert redis.get(token_manager._get_redis_key(token)) == claim
     finally:
         redis.close()
+
+
+def test_a_tab_reconnecting_before_its_old_socket_is_dropped_keeps_its_token(
+    browser_session: AppHarness, page: Page, monkeypatch: pytest.MonkeyPatch
+):
+    """A tab that reconnects before the server dropped its old socket keeps its token and state.
+
+    The old socket's token cleanup is held back, as on a server that has not
+    yet seen the socket die. The reconnect comes from the same page load, so
+    it takes the token over, on either transport, instead of being given a new
+    one with a fresh state, and the late cleanup leaves the token with it.
+
+    Args:
+        browser_session: The running app harness.
+        page: Playwright page.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    assert browser_session.frontend_url is not None
+    # Offline emulation closes a socket to an address, but not to "localhost".
+    page.goto(browser_session.frontend_url.replace("localhost", "127.0.0.1"))
+    page.wait_for_function(f"Boolean({CLIENT_TOKEN_JS})")
+    token = page.evaluate(CLIENT_TOKEN_JS)
+    page.click("#increment")
+    expect(page.locator("#count")).to_have_text("1")
+    token_manager = browser_session.token_manager()
+    old_record = token_manager.token_to_socket[token]
+    disconnect_token = token_manager.disconnect_token
+    held_back: list[str] = []
+    cleaned_up: list[str] = []
+    release = threading.Event()
+
+    async def held_back_disconnect_token(token: str, sid: str) -> None:
+        held_back.append(sid)
+        await asyncio.to_thread(release.wait)
+        await disconnect_token(token, sid)
+        cleaned_up.append(sid)
+
+    monkeypatch.setattr(token_manager, "disconnect_token", held_back_disconnect_token)
+    try:
+        page.context.set_offline(True)
+        try:
+            assert browser_session._poll_for(lambda: held_back == [old_record.sid])
+        finally:
+            page.context.set_offline(False)
+        assert browser_session._poll_for(
+            lambda: token_manager.token_to_sid.get(token) not in (None, old_record.sid)
+        )
+        new_sid = token_manager.token_to_sid[token]
+        page.click("#increment")
+        expect(page.locator("#count")).to_have_text("2")
+    finally:
+        release.set()
+    assert browser_session._poll_for(lambda: cleaned_up == [old_record.sid])
+
+    page.click("#increment")
+    expect(page.locator("#count")).to_have_text("3")
+    assert page.evaluate(CLIENT_TOKEN_JS) == token
+    new_record = SocketRecord(
+        instance_id=token_manager.instance_id, sid=new_sid, page=old_record.page
+    )
+    assert token_manager.token_to_socket[token] == new_record
+    assert old_record.sid not in token_manager.sid_to_token
+    if isinstance(token_manager, RedisTokenManager):
+        redis = get_redis_sync()
+        assert redis is not None
+        try:
+            assert redis.get(token_manager._get_redis_key(token)) == pickle.dumps(
+                new_record
+            )
+        finally:
+            redis.close()

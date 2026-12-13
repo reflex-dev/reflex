@@ -18,7 +18,10 @@ from reflex.istate.manager.redis import (
     _RELEASE_LOCK_SCRIPT,
 )
 from reflex.utils import prerequisites
-from reflex.utils.token_manager import _RENEW_SOCKET_RECORD_SCRIPT
+from reflex.utils.token_manager import (
+    _CLAIM_SOCKET_RECORD_SCRIPT,
+    _RENEW_SOCKET_RECORD_SCRIPT,
+)
 
 WRONGTYPE_MESSAGE = "WRONGTYPE Operation against a key holding the wrong kind of value"
 
@@ -218,7 +221,9 @@ def mock_redis() -> Redis:
         in KEYS[1], less one when ARGV[1] is a member. The socket record
         renewal sets the expiration of the record in KEYS[1] to ARGV[2]
         seconds only while it holds ARGV[1], and returns 1 when it did, else
-        the record held.
+        the record held. The socket record claim stores ARGV[2] in KEYS[1]
+        with an expiration of ARGV[3] seconds while KEYS[1] is absent or holds
+        ARGV[1], and returns 1 when it did, else 0.
 
         Args:
             script: The Lua source, which must be one of the state manager's.
@@ -251,6 +256,11 @@ def mock_redis() -> Redis:
             if (held := await redis_mock.get(record_key)) != record:
                 return held
             return int(await redis_mock.pexpire(record_key, int(ex) * 1000))
+        if script == _CLAIM_SOCKET_RECORD_SCRIPT:
+            record_key, found, record, ex = keys_and_args
+            if (held := await redis_mock.get(record_key)) is not None and held != found:
+                return 0
+            return int(await redis_mock.set(record_key, record, ex=int(ex)))
         if script != _FENCED_SAVE_SCRIPT:
             msg = "mock_redis only emulates the state and token managers' scripts."
             raise NotImplementedError(msg)

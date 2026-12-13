@@ -1,0 +1,1 @@
+A tab that reconnects before the backend noticed its old connection drop now keeps its token, and with it its state, instead of starting over under a new one. A duplicated tab still gets a token of its own.

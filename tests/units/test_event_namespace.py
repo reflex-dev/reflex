@@ -51,6 +51,7 @@ from reflex.event_namespace import (
     WebsocketEventNamespace,
     _Connection,
     _decode_asgi_headers,
+    connect_auth,
     decode_channel_frame,
     encode_channel_frame,
 )
@@ -244,6 +245,70 @@ async def test_a_token_gone_before_the_handshake_closes_the_session(
 
     assert websocket.sent == []
     assert websocket.close_code == 1008
+
+
+@pytest.mark.asyncio
+async def test_a_tab_reconnecting_before_its_old_session_ended_takes_its_token_over(
+    namespace: WebsocketEventNamespace, caplog: pytest.LogCaptureFixture
+):
+    """A tab whose old session lingers half-open reconnects under its token.
+
+    The reconnect comes from the page load of the session holding the token:
+    it takes the token over instead of being given a new one, and the old
+    session is closed with 1008. Its disconnect leaves the token with the new
+    session.
+    """
+    old, new = FakeWebSocket(), FakeWebSocket()
+    for websocket in (old, new):
+        websocket.connect_frame = [CONNECT_MESSAGE, {"page": "p1", "token": "tok1"}]
+    old.feed(disconnect=False)
+    serving_old = asyncio.create_task(namespace.handle_websocket(old))  # pyright: ignore[reportArgumentType]
+    await _until(lambda: "tok1" in namespace.token_to_sid)
+    new.feed(disconnect=False)
+
+    with caplog.at_level(logging.DEBUG, logger="reflex"):
+        serving_new = asyncio.create_task(namespace.handle_websocket(new))  # pyright: ignore[reportArgumentType]
+        await asyncio.wait_for(serving_old, 1)
+        await _drain_tasks()
+
+    assert old.close_code == 1008
+    assert [frame[0] for frame in new.sent] == [HANDSHAKE_MESSAGE]
+    new_sid = namespace.token_to_sid["tok1"]
+    assert namespace.sid_to_token == {new_sid: "tok1"}
+    assert logged_records(caplog, logging.DEBUG) == [
+        (
+            "reflex.event_namespace",
+            logging.DEBUG,
+            "Closing session <sid>: its tab reconnected as session <sid>.",
+            None,
+        )
+    ]
+    new.feed(connect=False)
+    await asyncio.wait_for(serving_new, 1)
+    await _drain_tasks()
+    assert namespace.token_to_sid == {}
+
+
+@pytest.mark.parametrize(
+    ("page", "expected"),
+    [("p" * 64, "p" * 64), ("p" * 65, ""), (["p1"], "")],
+    ids=["longest", "too-long", "not-a-string"],
+)
+def test_a_page_load_id_that_is_no_short_string_counts_as_none(
+    page: Any, expected: str
+):
+    """A connect's page load id that is no string of at most 64 characters counts as none.
+
+    The token manager stores the id with the session's redis record, so a
+    client cannot make it large, and a page load that is none takes no token
+    over.
+    """
+    assert connect_auth({"page": page, "token": "tok1"}) == (
+        None,
+        None,
+        "tok1",
+        expected,
+    )
 
 
 @pytest.mark.asyncio

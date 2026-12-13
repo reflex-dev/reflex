@@ -83,6 +83,9 @@ _RESULT = str(constants.SocketEvent.RESULT)
 # The page load of a frontend that cannot return the results of the scripts
 # the backend awaits.
 _NO_PAGE = PageId("")
+# A page load id longer than this, which the frontend's UUIDs never are, is
+# ignored: the token manager stores it with the session's redis record.
+_MAX_PAGE_ID_LENGTH = 64
 
 # Frames carry no separator whitespace: it is pure overhead on the wire.
 _COMPACT = (",", ":")
@@ -237,7 +240,8 @@ def connect_auth(auth: Any) -> tuple[Any, Any, str, PageId]:
         The boot event and the state schema hash, each None if not carried, the
         client token, empty if not carried, and the id of the page load the tab
         connects from, empty from a frontend that cannot return the results of
-        the scripts the backend awaits.
+        the scripts the backend awaits, and in place of an id that is no string
+        of at most _MAX_PAGE_ID_LENGTH characters.
     """
     if not isinstance(auth, dict):
         return None, None, "", _NO_PAGE
@@ -247,7 +251,9 @@ def connect_auth(auth: Any) -> tuple[Any, Any, str, PageId]:
         auth.get(constants.CompileVars.CONNECT_AUTH_EVENT),
         auth.get(constants.CompileVars.CONNECT_AUTH_STATE_SCHEMA),
         token if isinstance(token, str) else "",
-        PageId(page) if isinstance(page, str) else _NO_PAGE,
+        PageId(page)
+        if isinstance(page, str) and len(page) <= _MAX_PAGE_ID_LENGTH
+        else _NO_PAGE,
     )
 
 
@@ -870,6 +876,15 @@ class BaseEventNamespace(ABC):
             to: The session id to emit to; every connected session if None.
         """
 
+    @abstractmethod
+    async def _close_connection(self, sid: str, reason: str) -> None:
+        """Close a session's connection, for its client to reconnect.
+
+        Args:
+            sid: The session id.
+            reason: Why the session closes, for the debug log.
+        """
+
     async def handle_connect(
         self,
         sid: str,
@@ -922,7 +937,7 @@ class BaseEventNamespace(ABC):
                 await self.emit("new_token", token, to=sid)
         try:
             new_token = await self.link_token_to_sid(
-                sid, token, update_state=update_state
+                sid, token, update_state=update_state, page=page
             )
             if (processor := self.app._event_processor) is not None:
                 # A tab that reloaded or left the page stopped its scripts;
@@ -1456,9 +1471,17 @@ class BaseEventNamespace(ABC):
         self.app.event_processor._browser_calls.resolve(RequestId(rid), data)
 
     async def link_token_to_sid(
-        self, sid: str, token: str, *, update_state: bool = True
+        self,
+        sid: str,
+        token: str,
+        *,
+        update_state: bool = True,
+        page: PageId = _NO_PAGE,
     ) -> str | None:
         """Link a token to a session id.
+
+        A session from the page load of the session holding the token takes
+        the token over, and the old session's connection is closed.
 
         Args:
             sid: The session id.
@@ -1467,10 +1490,12 @@ class BaseEventNamespace(ABC):
                 now. A connect that carries the boot event skips it: processed
                 as the session's first event, that records them without an
                 extra load and save of the whole state tree.
+            page: The page load the session connects from; see connect_auth.
 
         Returns:
             The new token the tab was given when its token is a duplicate, or None.
         """
+        holder = self._token_manager.token_to_socket.get(token)
         # Use TokenManager for duplicate detection and Redis support
         socket_session = self._sessions.get(sid)
         session = socket_session.session if socket_session is not None else None
@@ -1491,13 +1516,27 @@ class BaseEventNamespace(ABC):
                     token_factory=functools.partial(
                         self.app._session_token_manager.create_client_token, session
                     ),
+                    page=page,
                 )
         else:
-            new_token = await self._token_manager.link_token_to_sid(token, sid)
+            new_token = await self._token_manager.link_token_to_sid(
+                token, sid, page=page
+            )
 
         if new_token:
             # Duplicate detected, emit new token to client
             await self.emit("new_token", new_token, to=sid)
+        elif (
+            holder is not None
+            and holder.sid != sid
+            and holder.instance_id == self._token_manager.instance_id
+        ):
+            # The tab reconnected before its old session's disconnect was
+            # handled, and took the token over. Another worker closes its own
+            # session on that session's next frame.
+            await self._close_connection(
+                holder.sid, f"its tab reconnected as session {sid}"
+            )
 
         # Update client state to apply new sid/token for running background tasks.
         if update_state and self.app._state is not None:
@@ -1593,6 +1632,16 @@ class WebsocketEventNamespace(BaseEventNamespace):
         self._deliver(
             self._connections if to is None else (to,), _dumps([event, data]), event
         )
+
+    async def _close_connection(self, sid: str, reason: str) -> None:
+        """Close a session's connection, for its client to reconnect.
+
+        Args:
+            sid: The session id.
+            reason: Why the session closes, for the debug log.
+        """
+        if (connection := self._connections.get(sid)) is not None:
+            connection.close(_closing(sid, reason, 1008))
 
     async def _send_channel_message(
         self,
