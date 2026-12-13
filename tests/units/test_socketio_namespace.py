@@ -11,6 +11,8 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 import pytest_asyncio
+from engineio import packet as engineio_packet
+from engineio.async_socket import AsyncSocket
 from pytest_mock import MockerFixture
 from reflex_base import constants, otel
 from reflex_base.constants import Templates
@@ -422,6 +424,41 @@ async def test_undeserializable_event_disconnects_the_session(
     namespace.disconnect.assert_awaited_once_with("sid1")
     namespace_app.event_processor.enqueue.assert_not_awaited()
     assert all(record.levelno <= logging.DEBUG for record in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_an_event_from_a_socket_whose_token_moved_closes_its_connection(
+    namespace: EventNamespace, namespace_app: Mock, caplog: pytest.LogCaptureFixture
+):
+    """A socket whose token another socket claimed is closed instead of ignored.
+
+    As the plain transport closes it with 1008. Closing its engine.io
+    connection, unlike a namespace disconnect, which the client does not retry,
+    makes the client reconnect, and its token is then a duplicate that gets
+    replaced.
+    """
+    sio = AsyncServer(async_mode="asgi")
+    sio.register_namespace(namespace)
+    # The asgi server's manager connects asynchronously.
+    sid = await cast("Awaitable[str]", sio.manager.connect("eio", "/_event"))
+    connection = sio.eio.sockets["eio"] = AsyncSocket(sio.eio, "eio")
+
+    with caplog.at_level(logging.DEBUG, logger="reflex.socketio_namespace"):
+        await namespace.on_event(sid, _client_event())
+
+    assert connection.closed
+    queued = [connection.queue.get_nowait() for _ in range(connection.queue.qsize())]
+    # The close packet for a polling client, and the end of a websocket.
+    assert [None if pkt is None else pkt.packet_type for pkt in queued] == [
+        engineio_packet.CLOSE,
+        None,
+    ]
+    namespace_app.event_processor.enqueue.assert_not_awaited()
+    assert [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "reflex.socketio_namespace"
+    ] == [f"Closing session {sid}: its token is gone."]
 
 
 @pytest.mark.asyncio

@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import urllib.parse
 from collections.abc import Awaitable, MutableMapping
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from reflex_base import otel
 from reflex_base.utils.types import ASGIApp, Message, Receive, Scope, Send
@@ -32,6 +33,9 @@ if TYPE_CHECKING:
     from reflex_base.config import Config
 
     from reflex.app import App, _SocketOriginCheck
+
+
+logger = logging.getLogger(__name__)
 
 
 def _sio_dumps(obj: Any, **kwargs: Any) -> str:
@@ -185,6 +189,12 @@ class EventNamespace(AsyncNamespace, BaseEventNamespace):
             sid: The Socket.IO session id.
             data: The event data.
         """
+        if sid not in self._token_manager.sid_to_token:
+            # Another worker claimed the token, which drops its link here. As
+            # the plain transport does, close the connection, for the client
+            # to reconnect and get a token of its own.
+            await self._close_connection(sid, "its token is gone")
+            return
         # Inline rather than through _run_handler, which costs a coroutine
         # frame: this runs for every event.
         try:
@@ -194,6 +204,29 @@ class EventNamespace(AsyncNamespace, BaseEventNamespace):
                 raise
             if self._handler_failed(sid, f"socket event {_EVENT!r}", exc):
                 await self.disconnect(sid)
+
+    async def _close_connection(self, sid: str, reason: str) -> None:
+        """Close the engine.io connection of a session, for its client to reconnect.
+
+        A namespace disconnect would tell the client that the server ended the
+        session, which it does not retry.
+
+        Args:
+            sid: The Socket.IO session id.
+            reason: Why the session closes, for the debug log.
+        """
+        # At debug level, as the plain transport logs it: a client drives it.
+        logger.debug("Closing session %s: %s.", sid, reason)
+        # Registered with the server, as a namespace receiving events is.
+        server = cast("AsyncServer", self.server)
+        eio_sid = server.manager.eio_sid_from_sid(sid, self.namespace)
+        if (connection := server.eio.sockets.get(eio_sid)) is not None:
+            # Not waiting until the close packet is sent, which a stalled
+            # client would hold up.
+            await connection.close(wait=False)
+            # A websocket client ignores the close packet, and engine.io only
+            # closes the websocket once its writer takes this end marker.
+            await connection.queue.put(None)
 
     async def _run_handler(self, sid: str, event: str, handler: Awaitable[None]):
         """Await a socket event handler under the shared failure policy.

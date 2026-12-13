@@ -1,6 +1,7 @@
 """The browser session keeps a tab's state across reloads on either transport."""
 
 import json
+import pickle
 from collections.abc import Generator
 from typing import Literal
 
@@ -8,6 +9,8 @@ import pytest
 from playwright.sync_api import Browser, Page, expect
 
 from reflex.testing import AppHarness
+from reflex.utils.prerequisites import get_redis_sync
+from reflex.utils.token_manager import RedisTokenManager, SocketRecord
 from tests.integration.utils import CLIENT_TOKEN_JS, assert_loopback_session_cookies
 
 
@@ -158,3 +161,52 @@ def test_a_client_token_from_another_browser(
     page.goto(url)
     expect(page.locator("#count")).to_have_text("1")
     assert page.evaluate(CLIENT_TOKEN_JS) == token
+
+
+def test_a_tab_whose_token_another_worker_claimed_reconnects_with_a_new_token(
+    browser_session: AppHarness, page: Page
+):
+    """A tab whose token another worker claimed gets a token of its own on its next event.
+
+    The claim unlinks the tab's socket here. Its next event closes the
+    connection instead of being ignored, on either transport, and the
+    reconnect finds the token held by the other worker.
+
+    Args:
+        browser_session: The running app harness.
+        page: Playwright page.
+    """
+    token_manager = browser_session.token_manager()
+    if not isinstance(token_manager, RedisTokenManager):
+        pytest.skip("Only another worker, which takes redis, claims a connected token.")
+    assert browser_session.frontend_url is not None
+    page.goto(browser_session.frontend_url)
+    page.wait_for_function(f"Boolean({CLIENT_TOKEN_JS})")
+    token = page.evaluate(CLIENT_TOKEN_JS)
+    page.click("#increment")
+    expect(page.locator("#count")).to_have_text("1")
+    sid = token_manager.token_to_sid[token]
+
+    redis = get_redis_sync()
+    assert redis is not None
+    try:
+        claim = pickle.dumps(SocketRecord(instance_id="another-worker", sid="its-sid"))
+        redis.set(token_manager._get_redis_key(token), claim, ex=60)
+        assert browser_session._poll_for(lambda: sid not in token_manager.sid_to_token)
+
+        # The event goes down with the connection, and the tab starts over.
+        page.click("#increment")
+        page.wait_for_function(f"{CLIENT_TOKEN_JS} !== {json.dumps(token)}")
+        new_token = page.evaluate(CLIENT_TOKEN_JS)
+        expect(page.locator("#count")).to_have_text("0")
+        page.click("#increment")
+        expect(page.locator("#count")).to_have_text("1")
+        assert redis.get(token_manager._get_redis_key(new_token)) == pickle.dumps(
+            SocketRecord(
+                instance_id=token_manager.instance_id,
+                sid=token_manager.token_to_sid[new_token],
+            )
+        )
+        assert redis.get(token_manager._get_redis_key(token)) == claim
+    finally:
+        redis.close()

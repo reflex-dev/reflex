@@ -1167,11 +1167,11 @@ class BaseEventNamespace(ABC):
         """
         # Determine the token for this SID, without the property's call.
         if (token := self._token_manager.sid_to_token.get(sid)) is None:
-            # The mapping is dropped when another worker claims the token, so
-            # a live connection can reach this and keep sending. Log it per
-            # frame at debug, without the client-controlled payload: at
-            # warning level it would be a log flood and an injection vector
-            # both.
+            # The mapping is dropped when another worker claims the token.
+            # Both transports close such a connection before handing on its
+            # frames, so only a claim landing in between reaches this. Log it
+            # at debug, without the client-controlled payload: at warning
+            # level it would be a log flood and an injection vector both.
             logger.debug(f"Ignoring event from session {sid} with no linked token.")
             return
 
