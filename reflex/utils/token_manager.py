@@ -13,7 +13,10 @@ from collections.abc import AsyncIterator, Callable, Coroutine
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, cast
 
-from reflex.istate.manager.redis import enable_keyspace_notifications
+from reflex.istate.manager.redis import (
+    _RELEASE_LOCK_SCRIPT,
+    enable_keyspace_notifications,
+)
 from reflex.state import StateUpdate
 from reflex.utils import prerequisites
 from reflex.utils.tasks import ensure_task
@@ -291,7 +294,8 @@ class RedisTokenManager(LocalTokenManager):
         self-owned record still present locally was created by a newer link
         and refers to a live socket; the deletion is an expiration or an
         outdated notification, and the record is re-stored to keep it alive.
-        A cached foreign record is dropped and refetched on demand.
+        A restore that lands after the socket disconnected is undone. A cached
+        foreign record is dropped and refetched on demand.
 
         Args:
             token: The client token whose record was deleted.
@@ -305,6 +309,19 @@ class RedisTokenManager(LocalTokenManager):
                 # Adopt the newer record without waiting for its set
                 # notification, which may be lost across pubsub reconnects.
                 await self._get_token_owner(token, refresh=True)
+            elif self.token_to_socket.get(token) != socket_record:
+                # The socket disconnected while the restore was in flight, and
+                # its delete may have landed first. Delete the restored record
+                # unless a newer one replaced it, as a lock release would.
+                try:
+                    await self.redis.eval(
+                        _RELEASE_LOCK_SCRIPT,
+                        1,
+                        self._get_redis_key(token),
+                        pickle.dumps(socket_record),
+                    )
+                except Exception as e:
+                    logger.error(f"Redis error deleting token: {e}")
         else:
             self.token_to_socket.pop(token, None)
 
