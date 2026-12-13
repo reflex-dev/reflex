@@ -1093,6 +1093,13 @@ class BaseEventNamespace(ABC):
         if not isinstance(event.name, str) or not isinstance(event.payload, dict):
             msg = "Event fields have invalid types."
             raise exceptions.EventDeserializationError(msg)
+        # A frontend built for this state tree names only registered handlers:
+        # the schema it connects with covers them. Queued, any other name fails
+        # only in the event processor, which logs each one with its traceback
+        # while the socket stays open for the next.
+        if self.app._registration_context.event_handlers.get(event.name) is None:
+            msg = f"No registered handler found for event: {event.name!r}."
+            raise exceptions.EventDeserializationError(msg)
 
         # The id the frontend gave this dispatch, to route the handler's
         # results back to it. A wire field, not part of the Event: events the

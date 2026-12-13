@@ -1109,6 +1109,9 @@ async def test_on_event_does_not_watch_frontend_results_in_prod(
     """
     monkeypatch.setenv("REFLEX_ENV_MODE", constants.Env.PROD.value)
     app = App()
+    monkeypatch.setitem(
+        app._registration_context.event_handlers, _client_event()["name"], Mock()
+    )
     future = Mock()
     app._event_processor = Mock(enqueue=AsyncMock(return_value=future))
     namespace = EventNamespace("/event", app)
@@ -1395,16 +1398,22 @@ async def test_drain_oversized_body_middleware_passes_regular_requests_through()
 @pytest_asyncio.fixture
 async def event_namespace_with_processor_mock(
     attached_mock_event_context: EventContext,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncGenerator[EventNamespace, None]:
     """An EventNamespace whose app has a mocked event processor.
 
     Args:
         attached_mock_event_context: The active event context.
+        monkeypatch: pytest monkeypatch fixture.
 
     Yields:
         The EventNamespace instance.
     """
     app = App()
+    # The namespace only passes on events whose handler is registered.
+    monkeypatch.setitem(
+        app._registration_context.event_handlers, _client_event()["name"], Mock()
+    )
     # State locks are taken through the event context, so the app shares its
     # state manager, as it does when the event processor creates the context.
     app._state_manager = attached_mock_event_context.state_manager

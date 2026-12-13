@@ -24,6 +24,7 @@ from reflex_base import constants, otel
 from reflex_base.config import get_config
 from reflex_base.constants import Templates
 from reflex_base.event.context import EventContext
+from reflex_base.event.processor import EventProcessor
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import SHARED_TOKEN_PREFIX
 from starlette.routing import WebSocketRoute
@@ -694,6 +695,40 @@ async def test_undeserializable_event_closes_connection(
     namespace_app.event_processor.enqueue.assert_not_awaited()
     # Client-controlled input must not write above debug level.
     assert all(record.levelno <= logging.DEBUG for record in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_an_event_naming_no_handler_closes_the_session_quietly(
+    namespace: WebsocketEventNamespace,
+    namespace_app: Mock,
+    caplog: pytest.LogCaptureFixture,
+):
+    """An event no handler is registered for ends the session, logged at debug.
+
+    Queued, it failed only in the event processor, which logged every one with
+    its traceback while the socket stayed open for the next.
+    """
+    namespace_app._registration_context = RegistrationContext()
+    processor = namespace_app.event_processor = EventProcessor(
+        graceful_shutdown_timeout=1
+    ).configure(event_namespace=namespace)
+    unknown = ["event", {"name": "state.nope", "payload": {}}]
+
+    with caplog.at_level(logging.DEBUG):
+        async with processor:
+            websocket = await serve(namespace, *[unknown] * 5, ["ping"])
+            await _drain_tasks()
+
+    assert logged_records(caplog, logging.DEBUG) == [
+        (
+            "reflex.event_namespace",
+            logging.DEBUG,
+            "Closing session <sid>: socket event 'event' did not deserialize.",
+            None,
+        )
+    ]
+    assert websocket.close_code == 1002
+    assert ["ping", "pong"] not in websocket.sent
 
 
 @pytest.mark.asyncio
