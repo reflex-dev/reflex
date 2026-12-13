@@ -4726,11 +4726,15 @@ async def test_a_broken_on_idle_does_not_stop_the_worker(session_factory):
         raise RuntimeError(msg)
 
     await Resting.by().cancel()
+    # The module's worker waits on the same runtime's wake and clears it when
+    # it wakes, so a start that lands while this one is mid-pass can be missed:
+    # it then sleeps until it looks again, which this keeps short.
     worker = runner.Runner(
         runtime.current(),
         [Resting],
         4,
         datetime.timedelta(milliseconds=50),
+        max_idle_interval=datetime.timedelta(milliseconds=200),
         on_idle=broken,
     )
     loop = asyncio.create_task(worker.loop())
