@@ -6519,13 +6519,15 @@ async def test_a_count_blocked_on_the_only_connection_holds_up_no_claim_for_long
     async def count_runs(runtime_, cls, deadline=None) -> dict[str, int]:
         # Takes the pool's only connection, as the real count does, then never
         # answers: whatever the claims need is held until the budget runs out.
-        async with runtime_.store.reading() as tx:
-            await tx.execute(select(literal(1)))
-            began = time.monotonic()
-            try:
+        # Timed from the start, query included: it holds the connection too,
+        # and a stalled runner can keep it going past the budget by itself.
+        began = time.monotonic()
+        try:
+            async with runtime_.store.reading() as tx:
+                await tx.execute(select(literal(1)))
                 await asyncio.sleep(3600)
-            finally:
-                held.append(time.monotonic() - began)
+        finally:
+            held.append(time.monotonic() - began)
         return dict.fromkeys(otel.RUN_STATES, 0)
 
     monkeypatch.setattr(backlog, "count_runs", count_runs)
