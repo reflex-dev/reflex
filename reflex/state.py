@@ -48,6 +48,7 @@ from reflex_base.registry import RegistrationContext
 from reflex_base.state.delta import (
     _DROP_FROM_DELTA,
     DeltaMapping,
+    _close_coroutines,
     _computed_value,
     _replay_client_storage,
     _resolve_delta,
@@ -604,7 +605,12 @@ class BaseState(StateNode, state_root=True):
         Returns:
             The string representation of the state.
         """
-        return f"{type(self).__name__}({self.dict()})"
+        snapshot = self.dict()
+        try:
+            return f"{type(self).__name__}({snapshot})"
+        finally:
+            # It shows the coroutines of async computed vars, which nothing awaits.
+            _close_coroutines(*snapshot.values())
 
     @classmethod
     def _validate_module_name(cls) -> None:
@@ -1772,42 +1778,37 @@ class BaseState(StateNode, state_root=True):
             else self.get_value(prop_name)
             for prop_name in self.base_vars
         }
-        if initial and include_computed:
-            # Include initial computed vars; hydration leaves out those that raise.
-            computed_vars = {
-                prop_name: value
-                for prop_name, cv in self.computed_vars.items()
-                if not cv._backend
-                and (
-                    value := cv._initial_value
-                    if is_computed_var(cv)
-                    and not isinstance(cv._initial_value, types.Unset)
-                    else _computed_value(self, prop_name)
-                )
-                is not _DROP_FROM_DELTA
-            }
-        elif include_computed:
-            # A hydration snapshot leaves out computed vars that raise.
-            computed_vars = {
-                prop_name: value
-                for prop_name, cv in self.computed_vars.items()
-                if not cv._backend
-                and (value := _computed_value(self, prop_name)) is not _DROP_FROM_DELTA
-            }
-        else:
-            computed_vars = {}
-        variables = {**base_vars, **computed_vars}
-        d = {
-            self.get_full_name(): {
+        computed_vars: builtins.dict[str, Any] = {}
+        d: builtins.dict[str, Any] = {}
+        try:
+            if include_computed:
+                for prop_name, cv in self.computed_vars.items():
+                    if cv._backend:
+                        continue
+                    # An initial dict takes the initial value a computed var
+                    # declares; a hydration snapshot leaves out those that raise.
+                    value = (
+                        cv._initial_value
+                        if initial
+                        and is_computed_var(cv)
+                        and not isinstance(cv._initial_value, types.Unset)
+                        else _computed_value(self, prop_name)
+                    )
+                    if value is not _DROP_FROM_DELTA:
+                        computed_vars[prop_name] = value
+            variables = {**base_vars, **computed_vars}
+            d[self.get_full_name()] = {
                 k + FIELD_MARKER: variables[k] for k in sorted(variables)
-            },
-        }
-        for substate_d in [
-            v.dict(include_computed=include_computed, initial=initial, **kwargs)
-            for v in self.substates.values()
-        ]:
-            d.update(substate_d)
-
+            }
+            for v in self.substates.values():
+                d.update(
+                    v.dict(include_computed=include_computed, initial=initial, **kwargs)
+                )
+        except BaseException:
+            # Nothing resolves a dict that failed to build: close the coroutines
+            # made for it so far, or each warns that it was never awaited.
+            _close_coroutines(computed_vars, *d.values())
+            raise
         return d
 
     @classmethod

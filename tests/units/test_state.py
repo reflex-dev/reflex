@@ -19,7 +19,7 @@ import subprocess
 import sys
 import threading
 from collections import namedtuple
-from collections.abc import AsyncGenerator, Callable, Mapping
+from collections.abc import AsyncGenerator, Callable, Coroutine, Mapping
 from hashlib import md5
 from pathlib import Path
 from textwrap import dedent
@@ -6764,6 +6764,65 @@ def test_dict_and_get_delta():
             "bar" + FIELD_MARKER: "foo",
         }
     }
+
+
+def test_dict_closes_its_coroutines_when_a_substate_raises(
+    async_var_coroutines: Callable[[type[BaseState]], list[Coroutine[Any, Any, Any]]],
+):
+    """A snapshot that fails to build closes the async var coroutines it already made.
+
+    Nothing resolves such a snapshot, so each would warn that it was never awaited.
+
+    Args:
+        async_var_coroutines: Records the coroutines of async computed vars.
+    """
+
+    class AsyncSnapshotState(BaseState):
+        count: int = 0
+
+        @rx.var
+        async def doubled(self) -> int:
+            return self.count * 2
+
+    class RaisingSnapshotSubstate(AsyncSnapshotState):
+        _data: dict[str, str] = {}
+
+        @rx.var
+        def user(self) -> str:
+            return self._data["user"]
+
+    made = async_var_coroutines(AsyncSnapshotState)
+
+    with pytest.raises(KeyError, match=r"^'user'$"):
+        AsyncSnapshotState().dict()
+
+    assert [inspect.getcoroutinestate(c) for c in made] == [inspect.CORO_CLOSED]
+
+
+def test_repr_closes_the_coroutines_of_async_computed_vars(
+    async_var_coroutines: Callable[[type[BaseState]], list[Coroutine[Any, Any, Any]]],
+):
+    """The repr of a state closes the coroutines it makes of its async computed vars.
+
+    Logging a state, or an error reporter capturing it as a local, would
+    otherwise leave one per async var to warn that it was never awaited.
+
+    Args:
+        async_var_coroutines: Records the coroutines of async computed vars.
+    """
+
+    class AsyncReprState(BaseState):
+        count: int = 1
+
+        @rx.var
+        async def doubled(self) -> int:
+            return self.count * 2
+
+    made = async_var_coroutines(AsyncReprState)
+
+    repr(AsyncReprState())
+
+    assert [inspect.getcoroutinestate(c) for c in made] == [inspect.CORO_CLOSED]
 
 
 def test_dict_reads_stored_fields_from_instance_dict(monkeypatch: pytest.MonkeyPatch):
