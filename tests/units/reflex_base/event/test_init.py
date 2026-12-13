@@ -1,5 +1,6 @@
 """Tests for trigger-argument placeholders, the event chains built on them, and event specs."""
 
+import functools
 from collections.abc import Callable
 from typing import Any, cast
 
@@ -391,3 +392,68 @@ def test_a_callable_with_a_required_keyword_only_parameter_is_rejected() -> None
         "before the `*` so it takes one of the trigger's arguments.\n"
         "See https://reflex.dev/docs/events/event-arguments/"
     )
+
+
+def _with_db(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """Supply a handler's ``db`` argument, as a decorator below ``@rx.event`` can.
+
+    Args:
+        fn: The handler function, taking ``db``.
+
+    Returns:
+        The wrapper, which takes any keyword.
+    """
+
+    @functools.wraps(fn)
+    def wrapper(self: Any, **kwargs: Any) -> Any:
+        return fn(self, db="db", **kwargs)
+
+    return wrapper
+
+
+@_with_db
+def _handler_given_its_db(self: Any, db: str, count: int):
+    """Take a ``db`` that the decorator supplies."""
+
+
+def _positional_only(self: Any, a: int, /, b: int, c: int = 0):
+    """Take ``a`` only by position, which a payload cannot fill."""
+
+
+def _keyword_only(self: Any, *, a: int, b: int = 0):
+    """Take keyword-only arguments."""
+
+
+def _with_kwargs(self: Any, a: int, **kwargs: Any):
+    """Take any keyword besides ``a``."""
+
+
+def _varargs(*args: Any, b: int):
+    """Take the state in ``args``."""
+
+
+@pytest.mark.parametrize(
+    ("fn", "expected"),
+    [
+        (lambda self, a, b=1: None, (frozenset({"a", "b"}), frozenset({"a"}))),
+        (_keyword_only, (frozenset({"a", "b"}), frozenset({"a"}))),
+        (_positional_only, (frozenset({"b", "c"}), frozenset({"b"}))),
+        (_with_kwargs, (None, frozenset({"a"}))),
+        (_varargs, (frozenset({"b"}), frozenset({"b"}))),
+        (_handler_given_its_db, (None, frozenset())),
+    ],
+)
+def test_payload_keys_follow_the_signature_the_handler_is_called_with(
+    fn: Callable[..., Any],
+    expected: tuple[frozenset[str] | None, frozenset[str]],
+):
+    """A payload may and must have the keys the function itself binds by keyword.
+
+    The state takes the first positional parameter. A decorator's wrapper is
+    read, not the function it wraps: it may supply what that one declares.
+
+    Args:
+        fn: The handler function.
+        expected: The keys its payload may have, None for any, and must have.
+    """
+    assert EventHandler(fn=fn)._payload_keys == expected

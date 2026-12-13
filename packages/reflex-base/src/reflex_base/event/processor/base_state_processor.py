@@ -9,7 +9,8 @@ import inspect
 import logging
 import sys
 import warnings
-from collections.abc import Mapping, Sequence
+import weakref
+from collections.abc import Callable, Mapping, Sequence
 from enum import Enum
 from importlib.util import find_spec
 from time import perf_counter
@@ -40,9 +41,13 @@ from reflex_base.event.processor.event_processor import (
 from reflex_base.event.processor.future import EventFuture
 from reflex_base.registry import RegisteredEventHandler
 from reflex_base.state.token import BaseStateToken
-from reflex_base.utils.exceptions import BrowserDisconnectedError, EventHandlerTypeError
+from reflex_base.utils.exceptions import (
+    BrowserDisconnectedError,
+    EventHandlerTypeError,
+    EventPayloadMismatchError,
+)
 from reflex_base.utils.form import form_data_as_dict, transform_form_data
-from reflex_base.utils.format import format_event_handler
+from reflex_base.utils.format import format_event_handler, sanitize_client_log_value
 from reflex_base.utils.serializers import deserializers
 from reflex_base.utils.types import Unset, is_non_string_sequence
 
@@ -57,6 +62,16 @@ if find_spec("pydantic"):
     from pydantic import BaseModel as BaseModelV2
 else:
     BaseModelV2 = None
+
+# How many payloads each handler function received that could not be
+# transformed, and that it could not be called with, without keeping unloaded
+# handlers alive. Apart, so a flood of one cannot hide the other.
+_untransformed_payloads: weakref.WeakKeyDictionary[Callable[..., Any], int] = (
+    weakref.WeakKeyDictionary()
+)
+_unbindable_payloads: weakref.WeakKeyDictionary[Callable[..., Any], int] = (
+    weakref.WeakKeyDictionary()
+)
 
 
 @functools.lru_cache(maxsize=1)
@@ -404,6 +419,97 @@ def _transform_event_payload(
     return transformed
 
 
+def _due_events(
+    counts: weakref.WeakKeyDictionary[Callable[..., Any], int], fn: Callable[..., Any]
+) -> str | None:
+    """Count an event reported for a handler function.
+
+    A client can keep sending the same event, so only the 1st, 10th, 100th...
+    per handler is due a warning.
+
+    Args:
+        counts: The counts of one kind of report.
+        fn: The handler function.
+
+    Returns:
+        The count so far, as a number of events, if the report is due a
+        warning; else None.
+    """
+    count = counts[fn] = counts.get(fn, 0) + 1
+    if str(count).rstrip("0") != "1":
+        return None
+    return "1 event" if count == 1 else f"{count} events"
+
+
+def _report_untransformed_payload(handler: EventHandler, error: Exception) -> None:
+    """Report a payload that could not be transformed for the handler's annotations.
+
+    Due reports warn, with the count so far, and each one is detailed at debug.
+
+    Args:
+        handler: The event handler.
+        error: Why the payload could not be transformed.
+    """
+    fn = handler.fn
+    due = _due_events(_untransformed_payloads, fn)
+    if due is None and not logger.isEnabledFor(logging.DEBUG):
+        return
+    # The message quotes the values the client sent.
+    detail = sanitize_client_log_value(error)
+    name = fn.__qualname__
+    logger.debug(f"Error transforming event payload for handler {name}: {detail}")
+    if due is not None:
+        logger.warning(
+            f"Error transforming event payload for handler {name} "
+            f"({due} so far): {detail}"
+        )
+
+
+def _refuse_unbindable_payload(
+    handler: EventHandler, payload: Mapping[str, Any]
+) -> EventPayloadMismatchError | None:
+    """Refuse a payload with keys the handler cannot be called with.
+
+    No handler runs for it, so nothing goes to the backend exception handler.
+    Due refusals warn, with the count so far, and each one is detailed at debug.
+
+    Args:
+        handler: The event handler.
+        payload: The event payload.
+
+    Returns:
+        The error to fail the event with, or None if the handler can be called
+        with the payload.
+    """
+    accepted, required = handler._payload_keys
+    keys = payload.keys()
+    if (accepted is None or keys <= accepted) and required <= keys:
+        return None
+    # The unexpected keys come from the client.
+    detail = sanitize_client_log_value(
+        "; ".join(
+            f"{what} {', '.join(map(repr, names))}"
+            for what, names in (
+                ("unexpected", [] if accepted is None else sorted(keys - accepted)),
+                ("missing", sorted(required - keys)),
+            )
+            if names
+        )
+    )
+    fn = handler.fn
+    message = (
+        f"Did not call event handler {fn.__qualname__}: the event's payload does "
+        "not match its parameters"
+    )
+    logger.debug(f"{message} ({detail}).")
+    if (due := _due_events(_unbindable_payloads, fn)) is not None:
+        logger.warning(
+            f"{message} ({detail}; {due} so far). The frontend was likely built "
+            "for another version of the app."
+        )
+    return EventPayloadMismatchError(f"{message} ({detail}).")
+
+
 def _prepare_event_payload(
     handler: EventHandler, payload: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -426,9 +532,7 @@ def _prepare_event_payload(
             type_hints = types.get_type_hints(handler.fn)
         return _transform_event_payload(payload, type_hints)
     except Exception as ex:
-        logger.warning(
-            f"Error transforming event payload for handler {handler.fn.__qualname__}: {ex}"
-        )
+        _report_untransformed_payload(handler, ex)
         return {arg: form_data_as_dict(value) for arg, value in payload.items()}
 
 
@@ -1129,6 +1233,20 @@ class BaseStateEventProcessor(EventProcessor):
 
             if needs_to_rehydrate:
                 await self._rehydrate(root_state)
+
+            # A frontend built for other parameters, or a script, can send a
+            # payload the handler cannot be called with. Not a chained event:
+            # backend code built that payload, so the call's TypeError reports
+            # the bug to the backend exception handler.
+            if ctx.parent_txid is None:
+                refused = _refuse_unbindable_payload(
+                    registered_handler.handler, event.payload
+                )
+                if refused is not None:
+                    await _flush_failed_handler(
+                        root_state, registered_handler.handler.fn.__qualname__
+                    )
+                    raise refused
 
             # Process non-background events while holding the lock.
             if not registered_handler.handler.is_background:

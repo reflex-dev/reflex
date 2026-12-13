@@ -33,7 +33,10 @@ from reflex_base.event.processor.timeout import DrainTimeoutManager
 from reflex_base.registry import RegisteredEventHandler, RegistrationContext
 from reflex_base.session import SessionToken
 from reflex_base.utils.compat import MISSING_TYPE
-from reflex_base.utils.exceptions import BrowserDisconnectedError
+from reflex_base.utils.exceptions import (
+    BrowserDisconnectedError,
+    EventPayloadMismatchError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1357,6 +1360,9 @@ class EventProcessor:
                     # The caller awaiting the event received the exception:
                     # reporting is its failure path's, if it does not catch it.
                     return False
+            if isinstance(ex, EventPayloadMismatchError):
+                # Reported when the event was refused; no handler ran.
+                return False
             telemetry.send_error(ex, context="backend")
             if (
                 not task.get_name().startswith("reflex_backend_exception_handler|")

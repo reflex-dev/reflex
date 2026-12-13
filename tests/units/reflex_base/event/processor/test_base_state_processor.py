@@ -267,6 +267,8 @@ def real_base_state_processor(
 
     root_ctx = EventContext(
         token="",
+        # As ``configure`` does: the events forked from it are top-level.
+        txid="",
         state_manager=state_manager,
         enqueue_impl=_real_base_state_processor_obj.enqueue_many,
         emit_delta_impl=emit_delta_impl,
@@ -2301,6 +2303,7 @@ async def test_navigation_delta_elides_connection_scoped_router_vars(
 
 
 _FORM_DATA_ENTRIES = [["tag", "a"], ["name", "x"], ["tag", "b"]]
+_PROCESSOR_LOGGER = "reflex_base.event.processor.base_state_processor"
 
 
 @dataclasses.dataclass
@@ -2567,7 +2570,7 @@ def test_prepare_event_payload_falls_back_to_form_data_dict(caplog):
     def handler(self, form_data: _TagsRecord, count: int):
         pass
 
-    with caplog.at_level(logging.WARNING):
+    with caplog.at_level(logging.WARNING, logger=_PROCESSOR_LOGGER):
         payload = _prepare_event_payload(
             EventHandler(fn=handler),
             {
@@ -2581,7 +2584,262 @@ def test_prepare_event_payload_falls_back_to_form_data_dict(caplog):
         "form_data": {"tag": "b", "name": "x", "extra": "y"},
         "count": "3",
     }
-    assert "Error transforming event payload" in caplog.text
+    assert [record.getMessage() for record in caplog.records] == [
+        (
+            f"Error transforming event payload for handler {handler.__qualname__} "
+            "(1 event so far): Error transforming event argument 'form_data' with "
+            "value '{'__reflex_form_data__': [['tag', 'a'], ['name', 'x'], "
+            f"['tag', 'b'], ['extra', 'y']]}}' and type hint '{_TagsRecord!r}'"
+        )
+    ]
+
+
+def _event_for(state: type[BaseState], handler: str, payload: dict[str, Any]) -> Event:
+    """An event for a state's handler with a payload, as a frontend sends one.
+
+    Args:
+        state: The state.
+        handler: The name of the handler.
+        payload: The payload.
+
+    Returns:
+        The event.
+    """
+    return Event(
+        name=f"{state.get_full_name()}.{handler}",
+        payload=payload,
+        router_data={"pathname": "/", "asPath": "/", "query": {}},
+    )
+
+
+async def test_untransformable_payload_warns_at_log_scale_counts(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+    caplog: pytest.LogCaptureFixture,
+):
+    """A client repeating a payload that cannot be transformed adds no warning per event.
+
+    The handler still runs with the payload as sent. Its 1st and 10th such
+    event warn, with the count so far, and each is detailed at debug level.
+    The client's value is made safe for the log: its newline forges no line.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        token: The client token.
+        caplog: The pytest log capture fixture.
+    """
+
+    class UntransformableState(State):
+        runs: int = 0
+        received: str = ""
+
+        @event
+        def set_count(self, count: int):
+            self.runs += 1
+            self.received = repr(count)
+
+    name = UntransformableState.event_handlers["set_count"].fn.__qualname__
+    detail = (
+        "Error transforming event argument 'count' with value '1 2' and type "
+        "hint '<class 'int'>'"
+    )
+    caplog.set_level(logging.DEBUG, logger=_PROCESSOR_LOGGER)
+    async with real_base_state_processor as processor:
+        for _ in range(12):
+            await processor.enqueue(
+                token, _event_for(UntransformableState, "set_count", {"count": "1\n2"})
+            )
+        await processor.join(2)
+
+    async with _read_back(real_base_state_processor, token) as root:
+        state = await root.get_state(UntransformableState)
+        assert (state.runs, state.received) == (12, "'1\\n2'")
+    debug = (
+        logging.DEBUG,
+        f"Error transforming event payload for handler {name}: {detail}",
+    )
+    assert [
+        (record.levelno, record.getMessage())
+        for record in caplog.records
+        if record.name == _PROCESSOR_LOGGER
+    ] == [
+        debug,
+        (
+            logging.WARNING,
+            f"Error transforming event payload for handler {name} (1 event so far): {detail}",
+        ),
+        *[debug] * 9,
+        (
+            logging.WARNING,
+            f"Error transforming event payload for handler {name} (10 events so far): {detail}",
+        ),
+        debug,
+        debug,
+    ]
+
+
+async def test_frontend_payload_the_handler_cannot_take_is_refused(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    wire_log: list[tuple[str, Any]],
+    token: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """An event whose payload its handler cannot be called with is refused.
+
+    A page built before the handler's parameters changed sends one. The handler
+    is not called, so neither is the backend exception handler, and the request
+    fails with the error. The 1st and 10th refusal for the handler warn, with
+    the count so far, and each is detailed at debug level.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        wire_log: The ordered log of what reaches the frontend.
+        token: The client token.
+        monkeypatch: pytest monkeypatch fixture.
+        caplog: The pytest log capture fixture.
+    """
+    monkeypatch.setenv(environment.REFLEX_ENV_MODE.name, constants.Env.DEV.value)
+
+    class RefusingState(State):
+        runs: int = 0
+
+        @event
+        def set_count(self, count: int):
+            self.runs += 1
+
+    name = RefusingState.event_handlers["set_count"].fn.__qualname__
+    handled: list[Exception] = []
+    real_base_state_processor.backend_exception_handler = handled.append
+    caplog.set_level(logging.DEBUG, logger=_PROCESSOR_LOGGER)
+    async with real_base_state_processor as processor:
+        for request in range(11):
+            await processor.enqueue(
+                token,
+                _event_for(RefusingState, "set_count", {"amount": 1}),
+                request_id=f"r{request}",
+            )
+        await processor.enqueue(
+            token, _event_for(RefusingState, "set_count", {}), request_id="missing"
+        )
+        await processor.join(2)
+
+    async with _read_back(real_base_state_processor, token) as root:
+        assert (await root.get_state(RefusingState)).runs == 0
+    assert handled == []
+    message = (
+        f"Did not call event handler {name}: the event's "
+        "payload does not match its parameters"
+    )
+    renamed = "unexpected 'amount'; missing 'count'"
+    assert _records(wire_log, "r0") == [
+        {"id": "r0", "error": f"EventPayloadMismatchError: {message} ({renamed})."}
+    ]
+    assert _records(wire_log, "missing") == [
+        {
+            "id": "missing",
+            "error": f"EventPayloadMismatchError: {message} (missing 'count').",
+        }
+    ]
+    detail = (logging.DEBUG, f"{message} ({renamed}).")
+    hint = "The frontend was likely built for another version of the app."
+    assert [
+        (record.levelno, record.getMessage())
+        for record in caplog.records
+        if record.name == _PROCESSOR_LOGGER
+    ] == [
+        detail,
+        (logging.WARNING, f"{message} ({renamed}; 1 event so far). {hint}"),
+        *[detail] * 8,
+        detail,
+        (logging.WARNING, f"{message} ({renamed}; 10 events so far). {hint}"),
+        detail,
+        (logging.DEBUG, f"{message} (missing 'count')."),
+    ]
+
+
+async def test_chained_payload_the_handler_cannot_take_reaches_the_exception_handler(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+    caplog: pytest.LogCaptureFixture,
+):
+    """A handler chaining an event without a required argument is a backend bug.
+
+    Backend code built that payload, so the call fails and the backend
+    exception handler gets the error, as for any failing handler.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        token: The client token.
+        caplog: The pytest log capture fixture.
+    """
+
+    class ChainingState(State):
+        @event
+        def chain(self):
+            return ChainingState.target()
+
+        @event
+        def target(self, count: int):
+            pass
+
+    handled: list[Exception] = []
+    real_base_state_processor.backend_exception_handler = handled.append
+    caplog.set_level(logging.DEBUG, logger=_PROCESSOR_LOGGER)
+    async with real_base_state_processor as processor:
+        await processor.enqueue(token, _event_for(ChainingState, "chain", {}))
+        await processor.join(2)
+
+    target = ChainingState.event_handlers["target"].fn.__qualname__
+    assert [(type(ex), str(ex)) for ex in handled] == [
+        (TypeError, f"{target}() missing 1 required positional argument: 'count'")
+    ]
+    assert [r for r in caplog.records if r.name == _PROCESSOR_LOGGER] == []
+
+
+async def test_payload_key_a_middleware_removes_does_not_refuse_the_event(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+):
+    """The payload is checked once the middleware ran, which may change it.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        token: The client token.
+    """
+
+    class TokenMiddleware(Middleware):
+        async def preprocess(self, app, state, event) -> None:
+            event.payload.pop("csrf", None)
+
+    class CountState(State):
+        count: int = 0
+
+        @event
+        def set_count(self, count: int):
+            self.count = count
+
+    wired_app.add_middleware(TokenMiddleware())
+    handled: list[Exception] = []
+    real_base_state_processor.backend_exception_handler = handled.append
+    async with real_base_state_processor as processor:
+        await processor.enqueue(
+            token,
+            _event_for(CountState, "set_count", {"count": 3, "csrf": "secret"}),
+        )
+        await processor.join(2)
+
+    async with _read_back(real_base_state_processor, token) as root:
+        assert (await root.get_state(CountState)).count == 3
+    assert handled == []
 
 
 def test_prepare_event_payload_falls_back_when_hints_do_not_resolve():

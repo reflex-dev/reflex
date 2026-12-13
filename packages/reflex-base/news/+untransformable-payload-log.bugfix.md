@@ -1,0 +1,1 @@
+An event payload that cannot be converted to its handler's annotations now logs a warning only on the 1st, 10th, 100th... time per handler, with the count so far, instead of on every event, and the values the client sent are sanitized and shortened in the message. Each one is still logged at debug level.

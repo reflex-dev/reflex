@@ -722,6 +722,35 @@ class EventHandler(EventActionsMixin):
         return inspect.iscoroutinefunction(self.fn)
 
     @cached_property
+    def _payload_keys(self) -> tuple[frozenset[str] | None, frozenset[str]]:
+        """The keys an event's payload may and must have to call the handler with.
+
+        Read from the signature of the function itself, not of one it wraps: a
+        decorator may supply arguments the wrapped function declares. The state
+        is passed by position, to the first positional parameter.
+
+        Returns:
+            The keys the payload may have, or None when the function takes any
+            keyword, and the keys it must have.
+        """
+        parameters = list(
+            inspect.signature(self.fn, follow_wrapped=False).parameters.values()
+        )
+        if parameters and parameters[0].kind in _POSITIONAL_PARAMETER_KINDS:
+            parameters = parameters[1:]
+        accepted: set[str] = set()
+        required: set[str] = set()
+        takes_any = False
+        for parameter in parameters:
+            if parameter.kind is inspect.Parameter.VAR_KEYWORD:
+                takes_any = True
+            elif parameter.kind in _KEYWORD_PARAMETER_KINDS:
+                accepted.add(parameter.name)
+                if parameter.default is parameter.empty:
+                    required.add(parameter.name)
+        return (None if takes_any else frozenset(accepted)), frozenset(required)
+
+    @cached_property
     def supersedes(self) -> bool:
         """Whether a newer invocation supersedes an older one.
 
@@ -2825,6 +2854,14 @@ def args_specs_from_fields(
     }
 
 
+_POSITIONAL_PARAMETER_KINDS = (
+    inspect.Parameter.POSITIONAL_ONLY,
+    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+)
+_KEYWORD_PARAMETER_KINDS = (
+    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+    inspect.Parameter.KEYWORD_ONLY,
+)
 # The parameter kinds that take any number of arguments, none included.
 _VARIADIC_PARAMETER_KINDS = (
     inspect.Parameter.VAR_POSITIONAL,
