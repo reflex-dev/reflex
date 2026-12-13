@@ -22,16 +22,13 @@ import time
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from reflex_base import constants
 from reflex_base.environment import environment
 from reflex_base.utils import log
 
+from reflex.compiler import dependencies, page_cache
 from reflex.utils import path_ops
-
-if TYPE_CHECKING:
-    from reflex.compiler import page_cache
 
 logger = logging.getLogger(__name__)
 
@@ -213,18 +210,20 @@ def _iter_source_files(root: Path):
                 yield path.resolve()
 
 
-def _manifest_dependency_files() -> set[Path]:
-    """Every source dependency the last compile recorded, from the disk manifest.
+def _manifest_watch_inputs() -> tuple[set[Path], set[str]]:
+    """Collect both inferred and declared dependencies from one manifest.
 
     Returns:
-        Resolved dependency file paths (empty without a manifest).
+        Known files and glob patterns, both empty without a manifest.
     """
     from reflex.compiler import disk_cache
 
     manifest = disk_cache.load_manifest()
     if not manifest:
-        return set()
-    return {Path(dep) for dep in disk_cache.manifest_dependency_files(manifest)}
+        return set(), set()
+    files, globs = dependencies.watch_inputs(manifest)
+    files.update(map(Path, disk_cache.manifest_dependency_files(manifest)))
+    return files, globs
 
 
 def _external_dependency_files(roots: list[Path]) -> set[Path]:
@@ -240,7 +239,7 @@ def _external_dependency_files(roots: list[Path]) -> set[Path]:
     Returns:
         Resolved external dependency file paths to watch.
     """
-    return {p for p in _manifest_dependency_files() if not _under_roots(p, roots)}
+    return {p for p in _manifest_watch_inputs()[0] if not _under_roots(p, roots)}
 
 
 def _global_files(root: Path) -> set[Path]:
@@ -250,30 +249,16 @@ def _global_files(root: Path) -> set[Path]:
         root: The project root.
 
     Returns:
-        Resolved paths of rxconfig + lockfiles + package.json that exist.
+        Config and lockfile paths, including those that could appear later.
     """
-    from reflex.compiler import page_cache
-
     return {
-        (root / name).resolve()
+        p
         for name in page_cache._GLOBAL_FILES
-        if (root / name).exists()
+        for p in (root / name, (root / name).resolve())
     }
 
 
-def _mtime_ns(path: Path) -> int | None:
-    """Return the file's modification time in ns, or None if it can't be read.
-
-    Args:
-        path: The file to stat.
-
-    Returns:
-        The ``st_mtime_ns`` value, or None on error.
-    """
-    try:
-        return path.stat().st_mtime_ns
-    except OSError:
-        return None
+_Snapshot = dict[Path, page_cache.StatKey]
 
 
 @dataclass
@@ -286,8 +271,9 @@ class _WatchState:
     #: JSON/CSV/etc. file a page reads triggers a rebuild too.
     known: set[Path] = field(default_factory=set)
     globals_: set[Path] = field(default_factory=set)
+    globs: set[str] = field(default_factory=set)
     #: Last post-compile snapshot, reconciled once the watcher subscribes again.
-    checkpoint: dict[Path, int] | None = None
+    checkpoint: _Snapshot | None = None
 
     @classmethod
     def build(cls, roots: list[Path], root: Path) -> _WatchState:
@@ -300,10 +286,12 @@ class _WatchState:
         Returns:
             The populated watch state.
         """
+        files, globs = _manifest_watch_inputs()
         return cls(
             roots=roots,
             root=root,
-            known=_manifest_dependency_files(),
+            known=files,
+            globs=globs,
             globals_=_global_files(root),
         )
 
@@ -321,6 +309,7 @@ class _WatchState:
             them, the project root's global files and the assets directory.
         """
         targets: dict[Path, None] = dict.fromkeys([self.root, *self.roots])
+        targets.update(dict.fromkeys(dependencies.glob_roots(self.globs)))
         for dep in self.known:
             if not _under_roots(dep, self.roots):
                 targets[dep.parent] = None
@@ -344,6 +333,8 @@ class _WatchState:
             return False
         if path in self.globals_ or path in self.known:
             return True
+        if self.globs and dependencies.matches_glob(path, self.globs):
+            return True
         if (assets := self.assets) is not None and _under_roots(path, [assets]):
             return True
         return path.suffix in _WATCH_SUFFIXES and (
@@ -357,6 +348,7 @@ class _WatchState:
             The set of paths to stat.
         """
         paths: set[Path] = set(self.known)
+        paths.update(dependencies.glob_files(self.globs))
         for r in self.roots:
             paths.update(_iter_source_files(r))
         paths.update(
@@ -370,16 +362,16 @@ class _WatchState:
         return paths
 
 
-def _snapshot(paths: set[Path]) -> dict[Path, int]:
-    """Snapshot ``{path: mtime_ns}`` for the given files.
+def _snapshot(paths: set[Path]) -> _Snapshot:
+    """Snapshot ``{path: stat key}`` for the given files.
 
     Args:
         paths: The files to stat.
 
     Returns:
-        A mapping of file path to its modification time (unreadable files omitted).
+        A mapping of file path to its metadata (unreadable files omitted).
     """
-    return {p: m for p in paths if (m := _mtime_ns(p)) is not None}
+    return {p: key for p in paths if (key := page_cache._stat_key(p)) is not None}
 
 
 def _poll_changes(state: _WatchState, alive: Callable[[], bool]) -> set[Path] | None:
@@ -502,7 +494,7 @@ def _in_skipped_dir(path: Path, roots: Iterable[Path]) -> bool:
     return not _SKIP_DIRS.isdisjoint(parts)
 
 
-def _dependency_snapshot(state: _WatchState) -> dict[Path, int]:
+def _dependency_snapshot(state: _WatchState) -> _Snapshot:
     """Snapshot all watchable inputs while the OS watcher is stopped.
 
     Taken once per compile (around the watcher's teardown), never per idle
@@ -512,12 +504,12 @@ def _dependency_snapshot(state: _WatchState) -> dict[Path, int]:
         state: The watch state whose known dependencies to stat.
 
     Returns:
-        ``{path: mtime_ns}`` for every readable watched input.
+        ``{path: stat key}`` for every readable watched input.
     """
     return _snapshot(state.watch_paths())
 
 
-def _known_snapshot(state: _WatchState, snapshot: dict[Path, int]) -> dict[Path, int]:
+def _known_snapshot(state: _WatchState, snapshot: _Snapshot) -> _Snapshot:
     """Restrict a snapshot to recorded compile inputs.
 
     Only their edits are sure to trigger a compile; a backend worker waiting on
@@ -525,7 +517,7 @@ def _known_snapshot(state: _WatchState, snapshot: dict[Path, int]) -> dict[Path,
 
     Args:
         state: The watch state the snapshot was taken for.
-        snapshot: ``{path: mtime_ns}`` of the watched inputs.
+        snapshot: ``{path: stat key}`` of the watched inputs.
 
     Returns:
         The entries of ``snapshot`` for ``state.known``.
@@ -549,7 +541,7 @@ def _recorded_inputs(
         A validator for the manifest's file table and each recorded file's
         entries, or None without a manifest.
     """
-    from reflex.compiler import disk_cache, page_cache
+    from reflex.compiler import disk_cache
 
     if (manifest := disk_cache.load_manifest()) is None:
         return None
@@ -592,7 +584,7 @@ def _built_inputs(paths: set[Path]) -> set[Path]:
     return {path for path, keys in entries.items() if validator.unchanged(keys)}
 
 
-def _missed_changes(before: dict[Path, int], after: dict[Path, int]) -> set[Path]:
+def _missed_changes(before: _Snapshot, after: _Snapshot) -> set[Path]:
     """Inputs that changed between two dependency snapshots.
 
     Args:
@@ -600,7 +592,7 @@ def _missed_changes(before: dict[Path, int], after: dict[Path, int]) -> set[Path
         after: Snapshot taken once it is about to be re-armed.
 
     Returns:
-        The paths whose mtime differs (or that appeared/disappeared).
+        The paths whose metadata differs (or that appeared/disappeared).
     """
     return {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
 
@@ -685,7 +677,6 @@ def _reset_first_party(roots: list[Path]) -> None:
     from reflex_base.vars.base import reset_unique_variable_names
 
     import reflex.istate.dynamic as istate_dynamic
-    from reflex.compiler import page_cache
     from reflex.state import BaseState, _frontend_schema, all_base_state_classes
 
     # A purged module re-registers its memos when it re-imports; a renamed or
@@ -841,7 +832,7 @@ _COMPILE_LOCK_FILE = ".compile_in_progress"
 #: Give up waiting on the lock after this long (a wedged daemon must not hang
 #: the backend forever; its own watchdog is ``_COMPILE_TIMEOUT``).
 _LOCK_WAIT_TIMEOUT = _COMPILE_TIMEOUT + 10
-#: File (under the backend dir) holding ``{path: mtime_ns}`` of the compile
+#: File (under the backend dir) holding ``{path: stat key}`` of the compile
 #: inputs the frontend build reflects, so a backend reload worker can tell an
 #: edit the daemon has not compiled yet from one it has.
 _BUILT_INPUTS_FILE = ".compiled_inputs.json"
@@ -966,11 +957,11 @@ def _built_inputs_path() -> Path:
     return prerequisites.get_backend_dir() / _BUILT_INPUTS_FILE
 
 
-def _record_built_inputs(snapshot: dict[Path, int]) -> None:
+def _record_built_inputs(snapshot: _Snapshot) -> None:
     """Record the compile inputs the frontend build now reflects.
 
     Args:
-        snapshot: ``{path: mtime_ns}`` of the inputs the compile read.
+        snapshot: ``{path: stat key}`` of the inputs the compile read.
     """
     path = _built_inputs_path()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -994,7 +985,7 @@ def _record_built_inputs(snapshot: dict[Path, int]) -> None:
 
 
 def _built_inputs_current() -> bool:
-    """Whether every recorded compile input still has its built mtime.
+    """Whether every recorded compile input still has its built metadata.
 
     Returns:
         True when the build reflects the inputs (or nothing was recorded).
@@ -1005,7 +996,10 @@ def _built_inputs_current() -> bool:
         return True
     except (OSError, ValueError):
         return False
-    return all(_mtime_ns(Path(p)) == mtime for p, mtime in built.items())
+    return isinstance(built, dict) and all(
+        isinstance(key, list) and page_cache._stat_key(path) == tuple(key)
+        for path, key in built.items()
+    )
 
 
 def wait_for_compile(timeout: float = _LOCK_WAIT_TIMEOUT) -> None:
@@ -1045,8 +1039,6 @@ def _prepare_fork_parent(roots: list[Path]) -> None:
     Args:
         roots: The resolved reload roots.
     """
-    from reflex.compiler import page_cache
-
     _quiesce_parent()
     _first_party_module_names(roots)
     page_cache.warm_module_file_cache()

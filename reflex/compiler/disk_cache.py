@@ -16,7 +16,7 @@ compared against their recorded inputs and fall back to a full compile when a
 recompiled page changed them.
 
 Validation is stat-first (see :class:`page_cache.FileValidator`): an unchanged
-file is recognised from ``(mtime_ns, size)`` without being read, and when the
+file is recognised from its stat key without being read, and when the
 watcher reports which paths changed, pages depending on none of them are hits
 without even a stat.
 """
@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import functools
 import hashlib
 import json
 import logging
@@ -35,6 +34,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from reflex_base import constants
+from reflex_base.config import get_config
 from reflex_base.environment import environment
 from reflex_base.plugins import CompileContext, CompilerHooks, Plugin
 from reflex_base.registry import RegistrationContext
@@ -42,8 +42,13 @@ from reflex_base.utils import log
 from reflex_base.utils.format import json_dumps
 from reflex_base.utils.imports import ImportVar, merge_imports
 
-from reflex.compiler import page_cache
+from reflex.compiler import invalidation, page_cache, publication, reconciliation
+from reflex.compiler.dependencies import declared_inputs
+from reflex.compiler.fingerprint import registration_digests as registration_digests
+from reflex.compiler.invalidation import partition_pages as partition_pages
+from reflex.compiler.manifest import validate
 from reflex.compiler.plugins import default_page_plugins
+from reflex.compiler.queries import QueryGraph
 from reflex.utils import console, path_ops, prerequisites
 
 if TYPE_CHECKING:
@@ -58,7 +63,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 #: Bump when the manifest layout changes (old manifests are then ignored).
-_SCHEMA = 23
+_SCHEMA = 24
 #: Manifest filename under the web directory.
 _MANIFEST_FILE = "reflex_compile_cache.json"
 
@@ -75,7 +80,7 @@ def set_changed_hint(paths: Iterable[Path | str] | None) -> None:
         paths: The changed paths, or None when unknown.
     """
     global _changed_hint
-    _changed_hint = None if paths is None else {str(Path(p).resolve()) for p in paths}
+    _changed_hint = None if paths is None else page_cache.changed_paths(paths)
 
 
 #: Whether this compile predicts the ``reflex.istate.dynamic`` state names of
@@ -239,76 +244,6 @@ def _record_app_wraps(page_ctx: PageContext) -> dict[str, str]:
     }
 
 
-def _stable_value(value: Any) -> Any:
-    """Turn a page registration value into a process-independent JSON value.
-
-    Args:
-        value: A value ``add_page`` was given.
-
-    Returns:
-        A JSON-able value that is equal across processes for equal inputs.
-    """
-    from reflex_base.components.component import BaseComponent
-    from reflex_base.vars import Var
-
-    if value is None or isinstance(value, (str, int, float, bool)):
-        return value
-    if isinstance(value, Var):
-        return str(value)
-    if isinstance(value, BaseComponent):
-        return value.render()
-    if isinstance(value, dict):
-        return {str(key): _stable_value(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_stable_value(item) for item in value]
-    if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return {
-            field.name: _stable_value(getattr(value, field.name))
-            for field in dataclasses.fields(value)
-        }
-    if isinstance(value, functools.partial):
-        return [
-            _stable_value(value.func),
-            _stable_value(value.args),
-            _stable_value(value.keywords),
-        ]
-    if callable(value):
-        # Which function, not its body: a page function's body is a recorded
-        # dependency of the page, and load events only run on the backend.
-        return [
-            getattr(value, "__module__", None),
-            getattr(value, "__qualname__", None),
-        ]
-    return repr(value)
-
-
-def _registration_digest(page: PageDefinition) -> str:
-    """Digest everything a page was registered with.
-
-    Args:
-        page: The page definition.
-
-    Returns:
-        A digest of its route, metadata, load events and component.
-    """
-    return hashlib.sha256(json_dumps(_stable_value(page)).encode()).hexdigest()
-
-
-def registration_digests(pages: Iterable[PageDefinition]) -> dict[str, str]:
-    """Digest each page's registration before any page is evaluated.
-
-    Evaluation mutates component instances passed as pages (styles are
-    applied in place), so the digests are taken once, up front.
-
-    Args:
-        pages: The page definitions.
-
-    Returns:
-        Each route's registration digest.
-    """
-    return {page.route: _registration_digest(page) for page in pages}
-
-
 def _memo_keys(page_ctx: PageContext) -> list[str]:
     """The export names of the auto memos a page's output imports.
 
@@ -381,6 +316,7 @@ def _manifest_page_entry(
     from reflex.utils.telemetry_accounting import _count_components
 
     return {
+        "declared": declared_inputs(page.component, root),
         "component_counts": _count_components([page_ctx.root_component]),
         "deps": page_cache.page_dependency_entries(
             page_ctx, page.component, state_index, hasher, files, root
@@ -395,7 +331,7 @@ def _manifest_page_entry(
         # suffixes depend on evaluation order (see ``_with_dynamic_state_pages``).
         "dynamic_claims": _dynamic_claims(defined_states or ()),
         # The auto memos the page imports, each in its own content-addressed
-        # file (see ``_memo_file``); the files a rebuild may drop are the ones
+        # file (see ``reconciliation.memo_file``); the files a rebuild may drop are the ones
         # no page uses any more.
         "memo_keys": _memo_keys(page_ctx),
         # Whether the page enables the implicit Radix Themes plugin.
@@ -481,42 +417,33 @@ def _contexts_snapshot(app: App | None) -> compiler_utils.ContextsSnapshot | Non
     return compiler_utils.compile_contexts_snapshot(app._state)
 
 
-def _changed_state_config_route(
-    manifest: dict[str, Any],
-    miss_ctx: CompileContext,
-    snapshot: compiler_utils.ContextsSnapshot | None,
-    miss_routes: Iterable[str],
-) -> str | None:
-    """Find the first recompiled route whose contribution to contexts changed.
-
-    Compares each recompiled page's just-evaluated states against the slice
-    recorded in the manifest; a page without states contributes no slice, so
-    gaining or losing states counts as a change. Only these pages' states can
-    differ from the on-disk contexts file: hit pages' definitions are
-    unchanged by construction (all their dependency files still match).
+def _module_digest(
+    names: Sequence[str], snapshot: compiler_utils.ContextsSnapshot | None
+) -> str:
+    """Fingerprint the import-time contribution to the frontend state tree.
 
     Args:
-        manifest: The loaded compile manifest.
-        miss_ctx: The compile context of the recompiled pages.
-        snapshot: The ``_contexts_snapshot`` of the app, or None when there is
-            no state tree.
-        miss_routes: The recompiled routes.
+        names: Import-time state names.
+        snapshot: Live frontend state, when the app has one.
 
     Returns:
-        The first route requiring a contexts rebuild, or None if none do.
+        A digest including defaults, storage, and frontend schema.
     """
-    for route in miss_routes:
-        defined_states = miss_ctx.stateful_routes.get(route)
-        live = (
-            _state_slice(defined_states, *snapshot)
-            if defined_states and snapshot is not None
-            else None
-        )
-        if _slice_digest(manifest["pages"][route]["state_slice"]) != _slice_digest(
-            live
-        ):
-            return route
-    return None
+    return _slice_digest(
+        _state_slice(names, *snapshot) if snapshot is not None else None
+    )
+
+
+def _memo_digest(keys: Sequence[str]) -> str:
+    """Fingerprint a page's contribution to the memo index.
+
+    Args:
+        keys: Sorted content-addressed auto memo tags.
+
+    Returns:
+        Digest of this page's references.
+    """
+    return hashlib.sha256(json_dumps(keys).encode()).hexdigest()
 
 
 def _with_hit_state_slices(
@@ -603,9 +530,9 @@ def load_manifest() -> dict[str, Any] | None:
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
-    if not isinstance(data, dict) or data.get("schema") != _SCHEMA:
+    if not validate(data, _SCHEMA) or not QueryGraph.valid(data.get("queries")):
         return None
     page_cache.load_import_names_cache(data.get("import_names", {}))
     return data
@@ -676,8 +603,7 @@ def _write(manifest: dict[str, Any]) -> None:
         manifest: The manifest to write.
     """
     path = _manifest_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(_manifest_text(manifest), encoding="utf-8")
+    publication.atomic_write(path, _manifest_text(manifest))
 
 
 def write_manifest(
@@ -686,6 +612,7 @@ def write_manifest(
     install_imports: ParsedImportDict,
     root: Path | None = None,
     *,
+    outputs: publication.Inventory | None = None,
     plugin_sources: dict[str, str] | None = None,
     contexts_snapshot: compiler_utils.ContextsSnapshot | None = None,
     registrations: dict[str, str] | None = None,
@@ -705,12 +632,14 @@ def write_manifest(
             incremental rebuild reuses the on-disk app-wide files, so it must
             install from this complete set, not just the per-page union.
         root: Project root for fingerprinting. Defaults to cwd.
+        outputs: Fingerprints of the files published by the compiler.
         plugin_sources: Unmodified source content for plugin file modifiers.
         contexts_snapshot: The state-tree inputs used for the contexts output.
             When absent, a snapshot is captured for direct callers.
         registrations: Each route's registration digest, taken before any page
             evaluated; computed now when absent.
     """
+    _manifest_path().unlink(missing_ok=True)
     try:
         state_index, _ = page_cache.state_dependency_index(root)
         hasher = page_cache.make_hasher()
@@ -752,7 +681,9 @@ def write_manifest(
 
         # Post-evaluation and complete: the full compile evaluated every page,
         # so both import-owned and route-owned memos are recorded.
-        memo_files = _memo_state_entries(hasher, files, root, lambda _owner: True)
+        memo_files = reconciliation.memo_state_entries(
+            hasher, files, root, lambda _owner: True
+        )
 
         globals_: dict[str, str] = {"reflex": page_cache._reflex_version()}
         absent: list[str] = []
@@ -778,9 +709,22 @@ def write_manifest(
                 files[path] = entry
                 globals_[label] = path
 
+        graph = QueryGraph()
+        graph.record(
+            "module", _module_digest(module_states["names"], contexts_snapshot)
+        )
+        for route, record in pages_data.items():
+            graph.record("state:" + route, _slice_digest(record["state_slice"]))
+            graph.record("memos:" + route, _memo_digest(record["memo_keys"]))
+        graph.record("contexts", "")
+        graph.record("memo-index", "")
         entry_file = page_cache._app_entrypoint_file(root)
         manifest = {
             "schema": _SCHEMA,
+            "queries": graph.dump(),
+            "outputs": outputs
+            if outputs is not None
+            else publication.existing_pages(compile_ctx),
             # The app entry module apart from its page registrations (see
             # ``globals_mismatch``).
             "entry": {
@@ -999,67 +943,6 @@ def _pages_mismatch(
         if recorded[route]["registration"] != registrations[route]:
             return f"page {route!r} was registered differently"
     return None
-
-
-def _with_hinted_slices(
-    changed_hint: set[str] | None, manifest: dict[str, Any]
-) -> set[str] | None:
-    """Add the recorded function slices of the files the watcher reported.
-
-    Args:
-        changed_hint: Resolved paths the watcher saw change, or None if unknown.
-        manifest: The loaded manifest.
-
-    Returns:
-        The hint with every page dependency that reads a reported file.
-    """
-    if not changed_hint:
-        return changed_hint
-    return changed_hint | {
-        dep
-        for entry in manifest["pages"].values()
-        for dep in entry["deps"]
-        if page_cache.SLICE_SEPARATOR in dep
-        and page_cache.dep_file(dep) in changed_hint
-    }
-
-
-def partition_pages(
-    pages: Sequence[PageDefinition],
-    manifest: dict[str, Any],
-    validator: page_cache.FileValidator,
-    changed_hint: set[str] | None,
-) -> list[PageDefinition]:
-    """Return the pages whose recorded dependencies changed.
-
-    Globals and the page set are assumed already matched (see
-    :func:`globals_mismatch` and :func:`_pages_mismatch`), so a page is a
-    hit if every file in its recorded dependency set is unchanged. When the
-    watcher reported the changed paths, a page depending on none of them
-    skips the filesystem.
-
-    Args:
-        pages: The current page definitions.
-        manifest: The loaded manifest.
-        validator: The file validator bound to the manifest's file table.
-        changed_hint: Resolved paths the watcher saw change, or None if unknown.
-
-    Returns:
-        The list of miss pages, in ``pages`` order.
-    """
-    manifest_pages = manifest["pages"]
-    misses: list[PageDefinition] = []
-    for page in pages:
-        deps = manifest_pages[page.route]["deps"]
-        if (
-            changed_hint is not None
-            and changed_hint.isdisjoint(deps)
-            and page_cache.VOLATILE_DEP not in deps
-        ):
-            continue
-        if not validator.unchanged(deps):
-            misses.append(page)
-    return misses
 
 
 def _dynamic_claims(defined_states: Iterable[str]) -> list[list[str]]:
@@ -1367,230 +1250,6 @@ def _expand_miss_pages(
     return _with_dynamic_state_pages(miss_pages, pages, manifest)
 
 
-def _changed_dependency_files(
-    manifest: dict[str, Any],
-    validator: page_cache.FileValidator,
-    changed_hint: set[str] | None = None,
-) -> set[str]:
-    """Return every recorded dependency file whose content changed.
-
-    Args:
-        manifest: The loaded manifest.
-        validator: The file validator bound to the manifest's file table.
-        changed_hint: Resolved paths the watcher saw change, or None if unknown.
-
-    Returns:
-        The set of changed dependency file paths (a changed function slice
-        as its file).
-    """
-    candidates: Iterable[str] = {
-        path for entry in manifest["pages"].values() for path in entry["deps"]
-    }
-    if changed_hint is not None:
-        candidates = changed_hint.intersection(candidates)
-    return {page_cache.dep_file(path) for path in candidates if validator.changed(path)}
-
-
-def _module_source_file(module_name: str | None) -> str | None:
-    """Resolve a loaded module's source file path.
-
-    Args:
-        module_name: The dotted module name.
-
-    Returns:
-        The resolved file path string, or None.
-    """
-    file = getattr(sys.modules.get(module_name or ""), "__file__", None)
-    if not file:
-        return None
-    try:
-        return str(Path(file).resolve())
-    except OSError:
-        return None
-
-
-def _memo_output_path(source_module: str | None) -> str | None:
-    """Resolve the mirrored output file path for a user memo's source module.
-
-    Args:
-        source_module: The dotted module name that defined the memo.
-
-    Returns:
-        The absolute output path string, or None when the module can't be
-        mirrored (unmirrored memos compile to one file per memo instead).
-    """
-    from reflex_base.utils import memo_paths
-
-    from reflex.compiler import utils as compiler_utils
-
-    segments = memo_paths.module_to_mirrored_segments(source_module)
-    if segments is None:
-        return None
-    return compiler_utils.get_memo_module_path(segments)
-
-
-def _memo_file(tag: str) -> str:
-    """The content-addressed file of an auto memo.
-
-    Args:
-        tag: The memo's export name, derived from its rendered body.
-
-    Returns:
-        The absolute output path string.
-    """
-    from reflex.compiler import utils as compiler_utils
-
-    return compiler_utils.get_memo_component_path(tag)
-
-
-def _memo_state_entries(
-    hasher: Callable[[str], page_cache.FileEntry | None],
-    files: dict[str, page_cache.FileEntry],
-    root: Path | None,
-    include_owner: Callable[[str | None], bool],
-) -> dict[str, dict[str, Any]]:
-    """Describe the user-memo output files the current registry demands.
-
-    For each mirrored memo output file: the definitions landing in it, the
-    source module's first-party import closure (as file-table paths), and the
-    route owning the definitions (see ``registration_owner``) — None for memos
-    registered at module import. Import-owned entries are a pure function of
-    app import, so any process can compare them pre-evaluation; route-owned
-    entries only exist after their owner page evaluates, so they are compared
-    post-evaluation for recompiled routes and validated by their owner's
-    hit/miss status otherwise. Memos without a resolvable module file (exec'd
-    docs demos in synthetic modules) are excluded — they have no file to
-    track and are covered by the ``changed_files`` net in
-    :func:`_memo_defs_for_rewrite`.
-
-    Args:
-        hasher: A memoized path -> :func:`page_cache.file_entry` function.
-        files: File table extended with the closures' entries. Kept separate
-            from the manifest's own table until the rebuild has finished
-            validating against it (see :func:`_update_manifest_for_misses`).
-        root: Project root for the import-graph walk. None defaults to cwd.
-        include_owner: Predicate over a definition's ``owner_route`` deciding
-            which registry slice to describe.
-
-    Returns:
-        A JSON-able mapping of output path ->
-        ``def_keys``/``deps``/``owner_route``.
-    """
-    from reflex_base.components.memo import MEMOS
-
-    state: dict[str, dict[str, Any]] = {}
-    for (name, source_module), definition in MEMOS.items():
-        if not include_owner(definition.owner_route):
-            continue
-        path = _memo_output_path(source_module)
-        if path is None:
-            continue
-        entry = state.get(path)
-        if entry is None:
-            module_file = _module_source_file(source_module)
-            if module_file is None:
-                continue
-            deps: list[str] = []
-            for dep in sorted(page_cache.module_py_dependencies(module_file, root)):
-                dep_entry = hasher(dep)
-                if dep_entry is not None:
-                    files[dep] = dep_entry
-                    deps.append(dep)
-            entry = state[path] = {
-                "def_keys": [],
-                "deps": deps,
-                "owner_route": definition.owner_route,
-            }
-        entry["def_keys"].append([name, source_module])
-    for entry in state.values():
-        entry["def_keys"].sort()
-    return state
-
-
-def _memo_deps_changed(
-    deps: Sequence[str],
-    validator: page_cache.FileValidator,
-    changed_hint: set[str] | None,
-) -> bool:
-    """Whether any file in a memo record's import closure changed.
-
-    Args:
-        deps: The record's dependency paths.
-        validator: The file validator bound to the manifest's file table.
-        changed_hint: Resolved paths the watcher saw change, or None if unknown.
-
-    Returns:
-        True if a dependency's content changed since it was recorded.
-    """
-    if changed_hint is not None and changed_hint.isdisjoint(deps):
-        return False
-    return not validator.unchanged(deps)
-
-
-def _dirty_memo_paths(
-    state: dict[str, dict[str, Any]],
-    stored: dict[str, dict[str, Any]],
-    validator: page_cache.FileValidator,
-    changed_hint: set[str] | None,
-) -> set[str]:
-    """Return the demanded memo output files whose stored record is stale.
-
-    A record is stale when the registry's demand differs from what was stored
-    (a new or removed memo module, or a moved definition) or when a file in
-    its import closure changed (an edited memo body or helper).
-
-    Args:
-        state: The memo records the current registry demands.
-        stored: The manifest's memo records.
-        validator: The file validator bound to the manifest's file table.
-        changed_hint: Resolved paths the watcher saw change, or None if unknown.
-
-    Returns:
-        The output paths to rewrite.
-    """
-    return {
-        path
-        for path, entry in state.items()
-        if stored.get(path) != entry
-        or _memo_deps_changed(entry["deps"], validator, changed_hint)
-    }
-
-
-def _memo_defs_for_rewrite(
-    memo_uses: dict[tuple[str, str | None], Any],
-    dirty_paths: set[str],
-    changed_files: set[str],
-) -> list[Any]:
-    """Return the definitions of the memo files a rebuild writes.
-
-    User memo output is grouped one file per source module, so a rewrite
-    must carry every definition landing in that file: every user ``@rx.memo``
-    whose output file is being rewritten because its recorded memo state
-    changed (``dirty_paths``, see :func:`_dirty_memo_paths`), or whose module
-    file (a recorded page dependency) changed, which the pre-evaluation state
-    can't see for modules imported inside a page function. Auto memos are one
-    file each, so the recompiled pages' uses are written as they are.
-
-    Args:
-        memo_uses: The auto memos the recompiled pages use.
-        dirty_paths: Output paths whose stored memo state no longer matches.
-        changed_files: The recorded dependency files whose content changed.
-
-    Returns:
-        The memo definitions to compile, user memos first (matching the full
-        compile's emit order).
-    """
-    from reflex_base.components.memo import MEMOS
-
-    user_memos = [
-        memo
-        for (_, source_module), memo in MEMOS.items()
-        if _memo_output_path(source_module) in dirty_paths
-        or _module_source_file(source_module) in changed_files
-    ]
-    return [*user_memos, *memo_uses.values()]
-
-
 def _refresh_file_table(
     manifest: dict[str, Any], validator: page_cache.FileValidator
 ) -> bool:
@@ -1610,22 +1269,19 @@ def _refresh_file_table(
 
 
 def _save_incremental_output(
-    path: str | Path, code: str, outputs: dict[Path, str] | None
+    path: str | Path, code: str, outputs: dict[Path, str]
 ) -> None:
-    """Stage output for plugin processing or write it for a direct rebuild.
+    """Stage output until all fallback checks have passed.
 
     Args:
         path: Generated path relative to the web directory.
         code: Generated file content.
-        outputs: Output mapping supplied by the main compiler, if any.
+        outputs: Output mapping for the current attempt.
     """
     from reflex.compiler import utils as compiler_utils
 
     resolved = compiler_utils.resolve_path_of_web_dir(path)
-    if outputs is None:
-        compiler_utils.write_file(resolved, code)
-    else:
-        outputs[resolved] = code
+    outputs[resolved] = code
 
 
 def _app_root_change(
@@ -1687,36 +1343,6 @@ def _new_bundled_libraries(manifest: dict[str, Any]) -> set[str]:
     return set(live) - set(manifest["app_root"]["libraries"])
 
 
-def _reconcile_memo_files(
-    manifest: dict[str, Any],
-    miss_routes: set[str],
-    miss_memo_keys: dict[str, list[str]],
-    emitted: Iterable[str],
-) -> None:
-    """Update the memo file manifest and drop the auto memo files no page uses.
-
-    Args:
-        manifest: The loaded manifest, with the hit pages' entries.
-        miss_routes: The recompiled routes.
-        miss_memo_keys: The memo keys of each recompiled route, now.
-        emitted: The memo files this rebuild wrote.
-    """
-    from reflex.compiler import utils as compiler_utils
-
-    used = set(manifest["app_root"]["memo_keys"])
-    for route, entry in manifest["pages"].items():
-        used.update(
-            miss_memo_keys[route] if route in miss_routes else entry["memo_keys"]
-        )
-    dropped = {
-        _memo_file(tag)
-        for route in miss_routes
-        for tag in manifest["pages"][route]["memo_keys"]
-        if tag not in used
-    }
-    compiler_utils.reconcile_memo_manifest(emitted, dropped)
-
-
 def _enable_radix_for_hit_pages(
     compiler_plugins: Sequence[Plugin], manifest: dict[str, Any], miss_routes: set[str]
 ) -> None:
@@ -1755,7 +1381,7 @@ def try_incremental_rebuild(
     prerender_routes: bool,
     root: Path | None = None,
     use_rich: bool = True,
-    outputs: dict[Path, str] | None = None,
+    pending: publication.PendingBuild | None = None,
     registrations: dict[str, str] | None = None,
 ) -> bool | CompileContext:
     """Attempt a disk-cache-assisted partial rebuild; report whether it ran.
@@ -1771,7 +1397,7 @@ def try_incremental_rebuild(
     ``CompileContext.absorb``).
 
     User-memo output files are reconciled against the manifest's stored memo
-    record (see :func:`_memo_state_entries`): files whose record differs are
+    record (see :func:`reconciliation.memo_state_entries`): files whose record differs are
     rewritten. Auto memos are content-addressed, one file each, so the
     recompiled pages write theirs without touching any other page's; files
     no page uses any more are dropped.
@@ -1785,7 +1411,7 @@ def try_incremental_rebuild(
     On success, reports (at info level) how many pages were recompiled vs reused
     and, while recompiling, shows a progress bar over the changed pages so a hot
     reload makes the incremental work visible. The refreshed manifest is the
-    last output: with ``outputs`` it is staged after every other file, so a
+    last output. With ``pending`` it is staged separately, so a
     manifest on disk never vouches for files that were not written.
 
     Args:
@@ -1794,7 +1420,7 @@ def try_incremental_rebuild(
         prerender_routes: Whether to prerender routes.
         root: Project root for fingerprinting. Defaults to cwd.
         use_rich: Whether to use a rich progress bar (else a plain fallback).
-        outputs: Stage generated files here for plugin processing instead of writing.
+        pending: Stage files and metadata here for plugin processing instead of writing.
         registrations: Each route's registration digest, taken before any page
             evaluated; computed now when absent.
 
@@ -1813,8 +1439,8 @@ def try_incremental_rebuild(
     pages = list(app._unevaluated_pages.values())
     if registrations is None:
         registrations = registration_digests(pages)
-    validator = page_cache.FileValidator(manifest["files"])
-    changed_hint = _with_hinted_slices(_changed_hint, manifest)
+    validator = page_cache.FileValidator(manifest["files"], changed_hint=_changed_hint)
+    changed_hint = invalidation.with_hinted_slices(_changed_hint, manifest)
 
     if (reason := globals_mismatch(manifest, validator=validator, root=root)) or (
         reason := _pages_mismatch(pages, manifest, registrations)
@@ -1822,6 +1448,13 @@ def try_incremental_rebuild(
         _log_fallback(reason)
         return False
 
+    if not publication.valid(manifest["outputs"]):
+        _log_fallback("generated output missing or changed")
+        return False
+    outputs = pending.files if pending is not None else {}
+    if pending is not None:
+        pending.plugin_sources = manifest["plugin_sources"]
+    graph = QueryGraph(manifest["queries"])
     resolved_root = (root or Path.cwd()).resolve()
     # The states importing the app registered (no page has evaluated yet).
     page_states = _hit_page_states(manifest, set())
@@ -1863,11 +1496,11 @@ def try_incremental_rebuild(
     # re-evaluation feeds the post-evaluation comparison below.
     memo_hasher = page_cache.make_hasher()
     memo_files_table: dict[str, page_cache.FileEntry] = {}
-    memo_state = _memo_state_entries(
+    memo_state = reconciliation.memo_state_entries(
         memo_hasher, memo_files_table, resolved_root, lambda owner: owner is None
     )
     stored_memo_files = manifest["memo_files"]
-    dirty_memo_paths = _dirty_memo_paths(
+    dirty_memo_paths = invalidation.dirty_memo_paths(
         memo_state, stored_memo_files, validator, changed_hint
     )
     stale_owner_routes = {
@@ -1875,11 +1508,13 @@ def try_incremental_rebuild(
         for entry in stored_memo_files.values()
         if (owner := entry["owner_route"]) is not None
         and owner in manifest["pages"]
-        and _memo_deps_changed(entry["deps"], validator, changed_hint)
+        and invalidation.memo_deps_changed(entry["deps"], validator, changed_hint)
     }
     changed_files: set[str] = set()
     if miss_pages or dirty_memo_paths or stale_owner_routes:
-        changed_files = _changed_dependency_files(manifest, validator, changed_hint)
+        changed_files = invalidation.changed_dependency_files(
+            manifest, validator, changed_hint
+        )
         miss_pages = _expand_miss_pages(miss_pages, pages, manifest, stale_owner_routes)
         memo_note = (
             f"; rewriting {len(dirty_memo_paths)} memo file(s)"
@@ -2002,17 +1637,19 @@ def try_incremental_rebuild(
             # imported inside the page function) are now in the registry.
             # A brand-new such module has no stored record and must be
             # written; an unchanged one matches its record and is skipped.
-            eval_memo_state = _memo_state_entries(
+            eval_memo_state = reconciliation.memo_state_entries(
                 memo_hasher,
                 memo_files_table,
                 resolved_root,
                 lambda owner: owner in miss_routes,
             )
-            dirty_memo_paths = dirty_memo_paths | _dirty_memo_paths(
+            dirty_memo_paths = dirty_memo_paths | invalidation.dirty_memo_paths(
                 eval_memo_state, stored_memo_files, validator, changed_hint
             )
         memo_files, memo_imports = compiler.compile_memo_components(
-            _memo_defs_for_rewrite(memo_uses, dirty_memo_paths, changed_files)
+            reconciliation.memo_defs_for_rewrite(
+                memo_uses, dirty_memo_paths, changed_files
+            )
         )
         for mpath, mcode in memo_files:
             _save_incremental_output(mpath, mcode, outputs)
@@ -2038,6 +1675,8 @@ def try_incremental_rebuild(
     if miss_ctx is not None:
         compiler._register_compiled_pages(app, miss_ctx.compiled_pages)
 
+    # Retire the old generation before touching the first shared artifact.
+    _manifest_path().unlink(missing_ok=True)
     app._stateful_pages.update(stateful_routes)
     app._write_stateful_pages_marker()
     app._add_optional_endpoints()
@@ -2061,25 +1700,35 @@ def try_incremental_rebuild(
         )
     ):
         contexts_snapshot = _contexts_snapshot(app)
-        changed_route = (
-            "the app's states"
-            if module_states_changed
-            else _changed_state_config_route(
-                manifest, miss_ctx, contexts_snapshot, miss_routes
+        inputs = []
+        if module_states_changed:
+            graph.record(
+                "module", _module_digest(sorted(live_module_states), contexts_snapshot)
             )
-            if miss_ctx is not None
-            else None
-        )
-        if changed_route is None:
+            inputs.append("module")
+        if miss_ctx is not None:
+            for route in miss_routes:
+                names = miss_ctx.stateful_routes.get(route)
+                live = (
+                    _state_slice(names, *contexts_snapshot)
+                    if names and contexts_snapshot is not None
+                    else None
+                )
+                # A saved slice is also an input when rebuilding a different
+                # route. Never backdate a result against inconsistent history.
+                key = "state:" + route
+                graph.check_previous(
+                    key, _slice_digest(manifest["pages"][route]["state_slice"])
+                )
+                graph.record(key, _slice_digest(live))
+                inputs.append(key)
+        if not graph.needs_run("contexts", inputs):
             logger.info(
-                "Compile cache: recompiled pages define unchanged states; "
-                "reusing contexts file"
+                "Compile cache: unchanged frontend state; reusing contexts file"
             )
         else:
-            logger.info(
-                f"Compile cache: {changed_route!r} changed the state config; "
-                "rebuilding contexts"
-            )
+            graph.record("contexts", "")
+            logger.info("Compile cache: frontend state changed; rebuilding contexts")
             from reflex_components_radix.plugin import RadixThemesPlugin
 
             theme = next(
@@ -2130,13 +1779,26 @@ def try_incremental_rebuild(
         app._get_frontend_packages(install_imports)
     frontend_skeleton.update_react_router_config(prerender_routes=prerender_routes)
     frontend_skeleton.update_entry_client()
-    frontend_skeleton.initialize_vite_config()
+    _save_incremental_output(
+        constants.ReactRouter.VITE_CONFIG_FILE,
+        frontend_skeleton._compile_vite_config(get_config()),
+        outputs,
+    )
 
     # The route table the production static server reads.
     _save_incremental_output(
         constants.Dirs.ROUTES_MANIFEST, json.dumps(app._page_routes), outputs
     )
-    _reconcile_memo_files(manifest, miss_routes, miss_memo_keys, emitted_memo_files)
+    for route, keys in miss_memo_keys.items():
+        graph.record("memos:" + route, _memo_digest(keys))
+    if emitted_memo_files or graph.needs_run(
+        "memo-index", ("memos:" + route for route in miss_routes)
+    ):
+        reconciliation.reconcile_memo_files(
+            manifest, miss_routes, miss_memo_keys, emitted_memo_files
+        )
+        graph.record("memo-index", "")
+    manifest["queries"] = graph.dump()
 
     # The next manifest merges three memo-record sources, mirroring salsa's
     # reuse of queries that did not re-run: route-owned entries whose owner
@@ -2156,7 +1818,7 @@ def try_incremental_rebuild(
 
     # Refresh the manifest for the next process; it is the last output.
     try:
-        refreshed = _update_manifest_for_misses(
+        _update_manifest_for_misses(
             manifest,
             miss_ctx,
             miss_pages,
@@ -2185,9 +1847,14 @@ def try_incremental_rebuild(
         )
         # No manifest may vouch for the outputs about to be written.
         _manifest_path().unlink(missing_ok=True)
-        refreshed = False
-    if refreshed:
-        _save_incremental_output(_manifest_path(), _manifest_text(manifest), outputs)
+        if pending is None:
+            publication.publish(outputs, {})
+    else:
+        if pending is None:
+            publication.publish(outputs, manifest["outputs"])
+            _write(manifest)
+        else:
+            pending.manifest = manifest
 
     app._cached_component_counts = manifest_component_counts(manifest)
     return True
@@ -2241,7 +1908,7 @@ def _update_manifest_for_misses(
         contexts_snapshot: The app's ``_contexts_snapshot`` for slicing
             stateful pages, or None when no miss page was stateful.
         memo_state: The current user-memo file record to persist (see
-            :func:`_memo_state_entries`).
+            :func:`reconciliation.memo_state_entries`).
         memo_file_entries: File-table entries for the memo records' closures,
             withheld until validation finished.
         registrations: Each route's registration digest.

@@ -1311,3 +1311,76 @@ def test_function_slice_digest_counts_imports_no_definition_names(tmp_path):
     module.write_text(source.replace("text as widget", "heading as widget"))
     os.utime(module, ns=(1, 1))
     assert page_cache.function_slice_digest(str(module), "page_a") != before
+
+
+def test_hinted_file_rechecks_digest_and_source_caches(tmp_path, monkeypatch):
+    """An OS event overrides even a fully matching stat and warmed AST caches."""
+    source = tmp_path / "page.py"
+    source.write_text("import one\ndef page(): return 'a'\n")
+    file = str(source)
+    dep = f"{file}::page"
+    key = page_cache._stat_key(file)
+    entries = {}
+    for path in (file, dep):
+        entry = page_cache.file_entry(path)
+        assert entry is not None
+        entries[path] = entry
+    assert page_cache._module_import_names(file, "page") == ["one"]
+    source.write_text("import two\ndef page(): return 'b'\n")
+    monkeypatch.setattr(page_cache, "_stat_key", lambda path: key)
+    validator = page_cache.FileValidator(entries, changed_hint={file})
+    assert validator.changed(file)
+    assert validator.changed(dep)
+    assert page_cache._module_import_names(file, "page") == ["two"]
+
+
+def test_replaced_file_with_preserved_timestamp(tmp_path):
+    """A replacement can have the exact same size and mtime."""
+    path = tmp_path / "data.md"
+    path.write_text("old")
+    entry = page_cache.file_entry(str(path))
+    assert entry
+    replacement = tmp_path / "new.md"
+    replacement.write_text("new")
+    os.utime(replacement, ns=(entry[1], entry[1]))
+    replacement.replace(path)
+    assert page_cache.FileValidator({str(path): entry}).changed(str(path))
+
+
+def test_retargeted_read_keeps_logical_and_resolved_paths(tmp_path):
+    """Retargeting a symlink changes a page even when the old file survives."""
+    root = tmp_path.resolve()
+    link = root / "content.md"
+    first = root / "first"
+    second = root / "second"
+    first.write_text("old")
+    second.write_text("new")
+    try:
+        link.symlink_to(first)
+    except OSError as exc:
+        pytest.skip(f"symlinks unavailable: {exc}")
+    page_cache.enable_read_tracking(root=root)
+    with page_cache.record_reads() as reads:
+        link.read_text()
+    assert {str(link), str(first)} <= reads
+    link.unlink()
+    link.symlink_to(second)
+    assert {str(link), str(second)} <= page_cache.changed_paths([link])
+
+
+def test_retargeting_to_identical_content_refreshes_watch_inputs(tmp_path):
+    """Follow later edits at the new target even when current contents match."""
+    root = tmp_path.resolve()
+    first, second, link = root / "first", root / "second", root / "data.csv"
+    first.write_text("same")
+    second.write_text("same")
+    try:
+        link.symlink_to(first)
+    except OSError as exc:
+        pytest.skip(f"symlinks unavailable: {exc}")
+    entry = page_cache.file_entry(str(link))
+    assert entry
+    link.unlink()
+    link.symlink_to(second)
+    validator = page_cache.FileValidator({str(link): entry})
+    assert validator.changed(str(link))

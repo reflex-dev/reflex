@@ -21,7 +21,7 @@ from reflex_base.utils.format import to_snake_case
 from reflex_base.utils.imports import ImportVar
 
 import reflex as rx
-from reflex.compiler import disk_cache, page_cache
+from reflex.compiler import disk_cache, page_cache, reconciliation
 from reflex.compiler.plugins import default_page_plugins
 from reflex.compiler.utils import ContextsSnapshot
 from reflex.state import BaseState, _frontend_schema_entries
@@ -117,7 +117,7 @@ def _unregister_state(cls: type[BaseState]) -> None:
         delattr(istate_dynamic, cls.__name__)
 
 
-@pytest.mark.parametrize("edited_module", ["state", "helper"])
+@pytest.mark.parametrize("edited_module", ["state", "helper", "comment"])
 def test_imported_state_edit_rebuilds_the_contexts(
     tmp_path, monkeypatch, edited_module
 ):
@@ -169,11 +169,19 @@ def test_imported_state_edit_rebuilds_the_contexts(
         ctx = _compile(pages, app)
         assert not ctx.stateful_routes
         _stub_externals(app, monkeypatch)
-        disk_cache.write_manifest(ctx, pages, ctx.all_imports, root=tmp_path)
+        disk_cache.write_manifest(
+            ctx,
+            pages,
+            ctx.all_imports,
+            root=tmp_path,
+            contexts_snapshot=_scoped_contexts_snapshot(app),
+        )
         # The edit, then a fresh import of the app, as the daemon child does.
         _unregister_state(module.ImportedState)
         if edited_module == "state":
             module = load(code.replace("= DEFAULT", "= 'new default'"))
+        elif edited_module == "comment":
+            module = load(code + "# no frontend changes\n")
         else:
             helper_source.write_text("DEFAULT = 'new default'\n")
             helper.__dict__["DEFAULT"] = "new default"
@@ -188,6 +196,9 @@ def test_imported_state_edit_rebuilds_the_contexts(
             )
             is True
         )
+        if edited_module == "comment":
+            assert not captured
+            return
         [(initial, _, _)] = captured
         [values] = [
             values
@@ -264,7 +275,7 @@ def test_manifest_serializes_state_defaults_like_contexts(tmp_path, monkeypatch,
     }
     manifest = _manifest({"/date": {"state_slice": state_slice}})
     disk_cache._write(manifest)
-    loaded = disk_cache.load_manifest()
+    loaded = json.loads(disk_cache._manifest_path().read_text())
     assert loaded is not None
     assert loaded["pages"]["/date"]["state_slice"] == json.loads(
         json_dumps(state_slice)
@@ -344,7 +355,7 @@ def _stale_dep(manifest: dict, route: str, path: str) -> None:
         path: The dependency path.
     """
     manifest["pages"][route]["deps"] = [path]
-    manifest["files"][path] = ["stale-hash", 0, 0]
+    manifest["files"][path] = ["stale-hash", 0, 0, 0, 0]
 
 
 def _validator(manifest: dict) -> page_cache.FileValidator:
@@ -646,6 +657,7 @@ def test_write_and_load_manifest(tmp_path, monkeypatch):
         entry = manifest["pages"][route]
         # the manifest is pure bookkeeping: dep set + app-wrap keys + flags
         assert set(entry) == {
+            "declared",
             "deps",
             "component_counts",
             "app_wraps",
@@ -662,9 +674,9 @@ def test_write_and_load_manifest(tmp_path, monkeypatch):
         assert entry["memo_keys"] == []
         assert entry["radix"] is False
         assert entry["dynamic_claims"] == []
-        # every dependency has a file-table entry: [sha256, mtime_ns, size]
+        # every dependency has a file-table entry: [sha256, *stat_key]
         for dep in entry["deps"]:
-            digest, mtime_ns, size = manifest["files"][dep]
+            digest, mtime_ns, size, *_ = manifest["files"][dep]
             assert len(digest) == 64
             assert mtime_ns > 0
             assert size > 0
@@ -2220,7 +2232,7 @@ def test_incremental_rebuild_rewrites_changed_user_memo(
     module_file = str(Path(__file__).resolve())
     manifest_path = web / disk_cache._MANIFEST_FILE
     manifest = json.loads(manifest_path.read_text())
-    memo_path = disk_cache._memo_output_path(__name__)
+    memo_path = reconciliation.memo_output_path(__name__)
     assert memo_path is not None
     assert module_file in manifest["memo_files"][memo_path]["deps"]
     _stale_dep(manifest, memo_route, module_file)
@@ -2379,7 +2391,7 @@ def test_new_lazy_memo_module_is_emitted_on_first_use(
 
         manifest_path = web / disk_cache._MANIFEST_FILE
         manifest = json.loads(manifest_path.read_text())
-        lazy_path = disk_cache._memo_output_path(module_name)
+        lazy_path = reconciliation.memo_output_path(module_name)
         assert lazy_path is not None
         # Sanity: the full compile recorded the entry as owned by the page.
         assert manifest["memo_files"][lazy_path]["owner_route"] == lazy_route
@@ -2439,7 +2451,7 @@ def _memo_file_of(page_ctx: PageContext) -> Path:
         The memo file path.
     """
     [(tag, _)] = page_ctx.memo_uses
-    return Path(disk_cache._memo_file(tag))
+    return Path(reconciliation.memo_file(tag))
 
 
 def test_incremental_miss_leaves_the_memo_a_reused_page_shares(
@@ -2495,7 +2507,7 @@ def test_incremental_miss_leaves_the_memo_a_reused_page_shares(
     [new_tag] = refreshed["pages"][route_one]["memo_keys"]
     assert new_tag != tag
     assert refreshed["pages"][route_two]["memo_keys"] == [tag]
-    new_file = Path(disk_cache._memo_file(new_tag))
+    new_file = Path(reconciliation.memo_file(new_tag))
     assert new_file.exists()
     page_one = Path(compiler_utils.get_page_path(route_one)).read_text()
     assert new_tag in page_one
@@ -2540,9 +2552,9 @@ def test_incremental_miss_drops_the_memo_no_page_uses(
     assert not old_file.exists()
     refreshed = json.loads(manifest_path.read_text())
     [new_tag] = refreshed["pages"][route_one]["memo_keys"]
-    new_relative = str(Path(disk_cache._memo_file(new_tag)).relative_to(web)).replace(
-        os.sep, "/"
-    )
+    new_relative = str(
+        Path(reconciliation.memo_file(new_tag)).relative_to(web)
+    ).replace(os.sep, "/")
     assert compiler_utils._read_memo_manifest(web) == {new_relative}
 
 
@@ -2992,3 +3004,15 @@ def test_manifest_dependency_files_cover_every_recorded_input():
         "/app/state.py",
         "/lib/memo.py",
     }
+
+
+def test_racy_inputs_survive_unrelated_watcher_event(tmp_path):
+    """An event for another file cannot validate an input edited mid-compile."""
+    from reflex.compiler import invalidation
+
+    source = str(tmp_path / "posts.py")
+    sliced = source + page_cache.SLICE_SEPARATOR + "index"
+    m = _manifest({"index": {"deps": [sliced]}}, files={sliced: page_cache.RACY_ENTRY})
+    hints = invalidation.with_hinted_slices({str(tmp_path / "other.py")}, m)
+    assert hints is not None
+    assert sliced in hints

@@ -1947,27 +1947,23 @@ def test_incremental_compile_runs_plugin_outputs(
     mocker.patch.object(compiler, "get_config", return_value=config)
     mocker.patch.object(app, "_should_compile", return_value=True)
 
-    def rebuild(*args, outputs, **kwargs):
+    def rebuild(*args, pending, **kwargs):
         """Stage a regenerated page when simulating a cache miss.
 
         Args:
             args: Application arguments.
-            outputs: Compiler output mapping.
+            pending: Staged compiler results.
             kwargs: Rebuild options.
 
         Returns:
             Whether the incremental rebuild succeeded.
         """
         if fresh_page:
-            outputs[tmp_path / "page.txt"] = "new"
+            pending.files[tmp_path / "page.txt"] = "new"
+        pending.plugin_sources = {str(tmp_path / "page.txt"): "base"}
         return True
 
     mocker.patch.object(disk_cache, "try_incremental_rebuild", side_effect=rebuild)
-    mocker.patch.object(
-        disk_cache,
-        "load_manifest",
-        return_value={"plugin_sources": {str(tmp_path / "page.txt"): "base"}},
-    )
     # The attempt runs in this process, where the outputs can be observed.
     from reflex.utils import compile_daemon
 
@@ -2038,24 +2034,27 @@ def test_cached_compile_writes_the_manifest_last(
         Args:
             manifest: The manifest to write.
         """
+        from reflex.utils import path_ops
+
+        assert path_ops.is_locked(path_ops._file_lock_path(manifest_path))
         written.append(manifest_path)
         original_manifest_write(manifest)
 
     mocker.patch.object(disk_cache, "_write", side_effect=write_manifest)
 
-    def rebuild(*args, outputs, **kwargs):
+    def rebuild(*args, pending, **kwargs):
         """Stage a page and the refreshed manifest, manifest first.
 
         Args:
             args: Application arguments.
-            outputs: Compiler output mapping.
+            pending: Staged compiler results.
             kwargs: Rebuild options.
 
         Returns:
             Whether the incremental rebuild succeeded.
         """
-        outputs[manifest_path] = json.dumps({"schema": 1, "plugin_sources": {}})
-        outputs[page] = "new"
+        pending.manifest = {"schema": 1, "plugin_sources": {}, "outputs": {}}
+        pending.files[page] = "new"
         return True
 
     mocker.patch.object(disk_cache, "try_incremental_rebuild", side_effect=rebuild)

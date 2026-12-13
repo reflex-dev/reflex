@@ -167,7 +167,7 @@ def test_snapshot_detects_external_markdown_change(tmp_path, monkeypatch):
     assert sibling_md.resolve().parent in state.targets()
 
     # Force a distinct mtime (deterministic, independent of fs mtime resolution).
-    bumped = snap1[sibling_md.resolve()] + 1_000_000_000
+    bumped = snap1[sibling_md.resolve()][0] + 1_000_000_000
     os.utime(sibling_md, ns=(bumped, bumped))
     snap2 = compile_daemon._snapshot(state.watch_paths())
     assert snap2[sibling_md.resolve()] != snap1[sibling_md.resolve()]
@@ -231,7 +231,7 @@ def test_missed_changes_catches_edits_during_compile(tmp_path):
     b.write_text("1")
     state = compile_daemon._WatchState([tmp_path], tmp_path, known={a, b})
     before = compile_daemon._dependency_snapshot(state)
-    bumped = before[b] + 1_000_000_000
+    bumped = before[b][0] + 1_000_000_000
     os.utime(b, ns=(bumped, bumped))
     c = tmp_path / "c.py"
     c.write_text("1")
@@ -287,7 +287,7 @@ def test_record_built_inputs_retries_windows_readers(
     compile_daemon._record_built_inputs(built)
     record = compile_daemon._built_inputs_path()
     previous_record = record.read_text()
-    mtime = built[page] + 1_000_000_000
+    mtime = built[page][0] + 1_000_000_000
     os.utime(page, ns=(mtime, mtime))
     replace = Path.replace
     attempts = 0
@@ -344,7 +344,7 @@ def test_record_built_inputs_propagates_errors(
     sleep = Mock()
     monkeypatch.setattr(compile_daemon.time, "sleep", sleep)
     with pytest.raises(type(error)) as raised:
-        compile_daemon._record_built_inputs({tmp_path / "page.py": 1})
+        compile_daemon._record_built_inputs({tmp_path / "page.py": (1, 1, 1, 1)})
     assert raised.value is error
     assert replace.call_count == attempts
     assert sleep.call_count == attempts - 1
@@ -370,7 +370,7 @@ def test_wait_for_compile_waits_for_unbuilt_edits(tmp_path, monkeypatch):
     start = time.monotonic()
     compile_daemon.wait_for_compile(timeout=1)
     assert time.monotonic() - start < 0.2
-    mtime = built[page] + 1_000_000_000
+    mtime = built[page][0] + 1_000_000_000
     os.utime(page, ns=(mtime, mtime))
     start = time.monotonic()
     compile_daemon.wait_for_compile(timeout=0.3)
@@ -1604,3 +1604,39 @@ def test_unbuilt_changes_ignore_unreferenced_file_table_entries(tmp_path, monkey
     state = compile_daemon._WatchState([tmp_path], tmp_path, known={page})
     assert compile_daemon._unbuilt_changes(state) == set()
     assert compile_daemon._built_inputs({page}) == {page}
+
+
+def test_snapshot_detects_replaced_file_with_same_mtime(tmp_path, monkeypatch):
+    """The watcher and waiting workers both notice a replacement during compile."""
+    monkeypatch.setattr("reflex.utils.prerequisites.get_backend_dir", lambda: tmp_path)
+    page = tmp_path / "data.md"
+    page.write_text("old")
+    before = compile_daemon._snapshot({page})
+    compile_daemon._record_built_inputs(before)
+    replacement = tmp_path / "replacement"
+    replacement.write_text("new")
+    os.utime(replacement, ns=(1, page.stat().st_mtime_ns))
+    replacement.replace(page)
+    after = compile_daemon._snapshot({page})
+    assert compile_daemon._missed_changes(before, after) == {page}
+    assert not compile_daemon._built_inputs_current()
+
+
+def test_declared_glob_watches_new_files(tmp_path, monkeypatch):
+    """The first match in a previously empty external directory is an input."""
+    root = tmp_path / "app"
+    root.mkdir()
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    declared = {"digest": "test", "files": [], "globs": [str(docs / "*.csv")]}
+    monkeypatch.setattr(
+        disk_cache,
+        "load_manifest",
+        lambda: {"pages": {"index": {"declared": declared}}},
+    )
+    state = compile_daemon._WatchState.build([root], root)
+    assert docs in state.targets()
+    page = docs / "data.csv"
+    page.write_text("a,b")
+    assert state.accepts(page)
+    assert page in state.watch_paths()

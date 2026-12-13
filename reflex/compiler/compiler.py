@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import collections
+import contextlib
 import dataclasses
 import json
 import logging
@@ -27,7 +28,7 @@ from reflex_base.components.memo import (
     create_component_memo,
     reset_memo_component_classes,
 )
-from reflex_base.config import get_config
+from reflex_base.config import Config, get_config
 from reflex_base.constants.compiler import PageNames, ResetStylesheet
 from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.environment import environment
@@ -48,7 +49,7 @@ from reflex_components_core.base.fragment import Fragment
 from reflex_components_radix.plugin import RadixThemesPlugin
 from rich.progress import Progress
 
-from reflex.compiler import templates, utils
+from reflex.compiler import publication, templates, utils
 from reflex.compiler.plugins import default_page_plugins
 from reflex.compiler.plugins.memoize import MemoizeStatefulPlugin
 from reflex.state import (
@@ -1356,6 +1357,20 @@ def _apply_plugin_outputs(
         sources.setdefault(str(path), file_content)
         output_mapping[path] = modify_fn(file_content)
 
+    # A modifier may stop scheduling work on a cache hit. Restore the
+    # original code only on a still-present, reused file. A cached path must
+    # never authorize writing outside this build's web directory.
+    if cached_sources:
+        web = prerequisites.get_web_dir().resolve()
+        for name, original in cached_sources.items():
+            path = Path(name)
+            if (
+                name not in sources
+                and path not in output_mapping
+                and path.is_file()
+                and path.resolve().is_relative_to(web)
+            ):
+                output_mapping[path] = original
     return sources
 
 
@@ -1432,13 +1447,14 @@ def _compile_from_cache(
     from reflex.compiler import disk_cache
 
     config = get_config()
-    outputs: dict[Path, str] = {}
+    pending = publication.PendingBuild()
+    outputs = pending.files
     rebuilt = disk_cache.try_incremental_rebuild(
         app,
         compiler_plugins=compiler_plugins,
         prerender_routes=prerender_routes,
         use_rich=use_rich,
-        outputs=outputs,
+        pending=pending,
         registrations=registrations,
     )
     if rebuilt is True:
@@ -1446,12 +1462,7 @@ def _compile_from_cache(
         # The refreshed manifest is written last: a manifest on disk must
         # never vouch for outputs that were not written, so until every
         # other file is on disk there is none.
-        staged_manifest = outputs.pop(manifest_path, None)
-        manifest = (
-            json.loads(staged_manifest)
-            if staged_manifest is not None
-            else disk_cache.load_manifest()
-        )
+        manifest = pending.manifest
         manifest_path.unlink(missing_ok=True)
         save_tasks, modify_tasks = _plugin_output_tasks(
             config.plugins,
@@ -1471,10 +1482,10 @@ def _compile_from_cache(
             outputs,
             config.plugins,
             modify_tasks,
-            manifest.get("plugin_sources", {}) if manifest is not None else {},
+            pending.plugin_sources,
         )
-        for path, code in outputs.items():
-            utils.write_file(path, code)
+        inventory = manifest["outputs"] if manifest is not None else {}
+        publication.publish(outputs, inventory)
         if manifest is not None:
             manifest["plugin_sources"] = sources
             disk_cache._write(manifest)
@@ -1504,8 +1515,6 @@ def compile_app(
         ``True`` when a real frontend compile ran, ``False`` when the call
         short-circuited (backend-only paths that only re-evaluate pages).
     """
-    from reflex_base.utils.exceptions import ReflexRuntimeError
-
     app._apply_decorated_pages()
     config = get_config()
     _register_plugin_routes(app, config.plugins)
@@ -1553,6 +1562,46 @@ def compile_app(
             utils._compile_initial_state(app._state)
         app._add_optional_endpoints()
         return False
+
+    from reflex.compiler import disk_cache
+
+    # The lock belongs to the parent through a speculative fork. Serialize
+    # cache hits, fallbacks and uncached writers to the same web directory.
+    with (
+        contextlib.nullcontext()
+        if dry_run
+        else path_ops.file_lock(disk_cache._manifest_path())
+    ):
+        return _compile_frontend(
+            app, config, prerender_routes, dry_run, use_rich, serving
+        )
+
+
+def _compile_frontend(
+    app: App,
+    config: Config,
+    prerender_routes: bool,
+    dry_run: bool,
+    use_rich: bool,
+    serving: bool,
+) -> bool:
+    """Compile the frontend under the output directory's writer lock.
+
+    Args:
+        app: Registered application.
+        config: Active compiler configuration.
+        prerender_routes: Whether to prerender routes.
+        dry_run: Evaluate without publishing files.
+        use_rich: Whether to show rich progress.
+        serving: Whether this process also serves the backend.
+
+    Returns:
+        Whether the frontend was compiled.
+
+    Raises:
+        ReflexRuntimeError: If a stateless app references state.
+    """
+    from reflex_base.utils.exceptions import ReflexRuntimeError
 
     cache_on = (
         not dry_run
@@ -1641,7 +1690,12 @@ def compile_app(
 
     _register_compiled_pages(app, compile_ctx.compiled_pages)
     app._stateful_pages.update(dict.fromkeys(compile_ctx.stateful_routes))
+    from reflex.compiler import disk_cache
+
     if not dry_run:
+        # Full rebuilds (including fallbacks) may touch outputs before
+        # rendering completes. Retire the old manifest before the first write.
+        disk_cache._manifest_path().unlink(missing_ok=True)
         app._write_stateful_pages_marker()
     app._add_optional_endpoints()
     app._validate_var_dependencies()
@@ -1827,16 +1881,13 @@ def compile_app(
         output_mapping, config.plugins, modify_files_tasks
     )
 
-    from reflex.compiler import disk_cache
-
-    if not cache_on:
-        # The output written below is not recorded: a manifest an earlier cached
-        # compile left must not validate files this compile overwrites.
-        disk_cache._manifest_path().unlink(missing_ok=True)
-
+    inventory: publication.Inventory = {}
     with log.timing(logger, "Write to Disk"), otel.span("reflex.compile.write"):
-        for output_path, code in output_mapping.items():
-            utils.write_file(output_path, code)
+        if cache_on:
+            publication.publish(output_mapping, inventory)
+        else:
+            for output_path, code in output_mapping.items():
+                utils.write_file(output_path, code)
 
     if cache_on:
         disk_cache.write_manifest(
@@ -1844,6 +1895,7 @@ def compile_app(
             all_pages,
             all_imports,
             plugin_sources=plugin_sources,
+            outputs=inventory,
             contexts_snapshot=contexts_snapshot,
             registrations=registrations,
         )

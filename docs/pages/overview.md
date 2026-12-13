@@ -65,6 +65,33 @@ This is necessary for the pages to be registered with the app.
 You can directly import the module or import another module that imports the decorated pages.
 ```
 
+## Declaring compile-time dependencies
+
+With the experimental incremental compiler enabled (`REFLEX_COMPILE_CACHE=1`), Reflex can reuse a previously rendered page. It records ordinary Python file reads during page evaluation. Use `@rx.compile_dependencies` on the page function to declare inputs that are hard to discover, such as the membership of a directory or a build-time environment variable.
+
+```python
+import os
+from pathlib import Path
+
+import reflex as rx
+
+
+@rx.page(route="/posts")
+@rx.compile_dependencies(files=["posts/**/*.md"], env=["BLOG_LOCALE"])
+def posts():
+    titles = sorted(path.stem for path in Path("posts").glob("**/*.md"))
+    return rx.vstack(
+        rx.heading(os.getenv("BLOG_LOCALE", "en")),
+        *[rx.text(title) for title in titles],
+    )
+```
+
+- `files` accepts individual paths and glob patterns. Relative paths start at the project root. A new matching file, a removal, or a content change invalidates the page. Use a glob to track files in a directory.
+- `env` lists environment variable names. Reflex compares a digest on each compile. Restart a running development server to pick up changes in its parent shell. Keep secrets out of rendered output.
+- `volatile=True` re-evaluates the page on every compile. You can also call `rx.mark_volatile()` during page evaluation, for example inside a helper that reads the clock or calls an external service.
+
+Use these options for inputs read while building the frontend. Volatile pages still need a compile to update. These declarations do not trigger a compile on a timer or update the page on each visit.
+
 ## Navigating Between Pages
 
 ### Links

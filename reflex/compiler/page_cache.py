@@ -43,7 +43,10 @@ if TYPE_CHECKING:
     from reflex_base.components.component import BaseComponent
     from reflex_base.plugins import PageContext
 
-#: A manifest file-table entry: ``[content sha256, st_mtime_ns, st_size]``, or
+#: Metadata used for file fingerprints, parsed sources and watcher snapshots.
+StatKey = tuple[int, int, int, int]
+
+#: A manifest file-table entry: ``[content sha256, *stat_key]``, or
 #: :data:`ABSENT_ENTRY` for a dependency that did not exist, or
 #: :data:`RACY_ENTRY` for one that changed while the compile ran.
 FileEntry = list
@@ -286,20 +289,26 @@ def _record_read(path: object) -> None:
         return
     with _suspend_tracking():
         try:
-            resolved = Path(path).resolve()  # type: ignore[arg-type]
+            logical = Path(path).absolute()  # type: ignore[arg-type]
+            resolved = logical.resolve()
         except (OSError, TypeError, ValueError):
             return
         if _excluded(resolved, _recorder_roots):
             return
         if (
             not _under_any(resolved, _recorder_roots)
+            and not _under_any(logical, _recorder_roots)
             and resolved.suffix.lower() not in _CONTENT_SUFFIXES
         ):
             return
-        read = str(resolved)
-        target.add(read)
+        # A change to the original name (link replacement) and a change
+        # at its destination (editing the target) are independent inputs.
+        reads = (
+            (str(resolved), str(logical)) if logical != resolved else (str(resolved),)
+        )
+        target.update(reads)
         if (module_file := _reading_module_file()) is not None:
-            _module_reads.setdefault(module_file, set()).add(read)
+            _module_reads.setdefault(module_file, set()).update(reads)
 
 
 def mark_volatile() -> None:
@@ -384,6 +393,8 @@ def _record_module_file(module: object, target: set[str]) -> None:
         return
     if resolved_file := _recordable_module_file(file):
         target.add(resolved_file)
+        if file != resolved_file:
+            target.add(str(Path(file).absolute()))
 
 
 def _absolute_import_name(
@@ -683,8 +694,10 @@ _DYNAMIC_GLOBAL_NAMES = frozenset({
 _INERT_DECORATORS = frozenset({
     ("rx", "page"),
     ("rx", "memo"),
+    ("rx", "compile_dependencies"),
     ("reflex", "page"),
     ("reflex", "memo"),
+    ("reflex", "compile_dependencies"),
     ("functools", "cache"),
     ("functools", "lru_cache"),
 })
@@ -790,7 +803,7 @@ def _module_part(statement: ast.stmt) -> _ModulePart:
 
 
 #: File -> (stat key, parts) for the modules sliced in this process.
-_module_parts_cache: dict[str, tuple[tuple[int, int], list[_ModulePart]]] = {}
+_module_parts_cache: dict[str, tuple[StatKey, list[_ModulePart]]] = {}
 
 
 def _module_parts(path: str) -> list[_ModulePart] | None:
@@ -1217,14 +1230,50 @@ def _import_from_targets(
     return [base, *(f"{base}.{a.name}" for a in node.names)]
 
 
-#: file -> ((st_mtime_ns, st_size), imported dotted names). Parsing every
+#: file -> (stat key, imported dotted names). Parsing every
 #: first-party module on every hot reload is the cost this avoids; the daemon
 #: persists it in the manifest so a fresh process only parses changed files.
-_import_names_cache: dict[str, tuple[tuple[int, int], list[str]]] = {}
+_import_names_cache: dict[str, tuple[StatKey, list[str]]] = {}
 
 
-def _stat_key(path: str) -> tuple[int, int] | None:
-    """Return ``(st_mtime_ns, st_size)`` for ``path``, or None if unreadable.
+def changed_paths(paths: Iterable[Path | str]) -> set[str]:
+    """Keep both names when a watcher reports a symlink edit.
+
+    Args:
+        paths: Watcher paths, which may already have disappeared.
+
+    Returns:
+        Logical names and their current targets.
+    """
+    changed = set()
+    for path in paths:
+        logical = Path(path).absolute()
+        changed.add(str(logical))
+        with contextlib.suppress(OSError, RuntimeError):
+            resolved = logical.resolve()
+            changed.add(str(resolved))
+            if logical != resolved and logical.suffix == ".py":
+                # The warm daemon may have resolved this module before forking.
+                _first_party_module_file.cache_clear()
+                _module_file_cache.pop(str(logical), None)
+    return changed
+
+
+def _metadata(st: os.stat_result) -> StatKey:
+    """Fingerprint file identity as well as its timestamp and size.
+
+    Args:
+        st: Metadata of the file being read.
+
+    Returns:
+        The mtime, size, change time and inode. Restoring mtime after an
+        in-place edit changes ctime on POSIX. Replacements change the inode.
+    """
+    return st.st_mtime_ns, st.st_size, st.st_ctime_ns, st.st_ino
+
+
+def _stat_key(path: str | Path) -> StatKey | None:
+    """Return the metadata for ``path``, or None if unreadable.
 
     Args:
         path: The file path.
@@ -1233,17 +1282,16 @@ def _stat_key(path: str) -> tuple[int, int] | None:
         The stat key, or None.
     """
     try:
-        st = Path(path).stat()
+        return _metadata((path if isinstance(path, Path) else Path(path)).stat())
     except OSError:
         return None
-    return (st.st_mtime_ns, st.st_size)
 
 
 def load_import_names_cache(data: Mapping[str, Sequence[object]]) -> None:
     """Seed the import-name parse cache from its persisted form.
 
     Args:
-        data: ``{path: [[mtime_ns, size], [names...]]}`` as written by
+        data: ``{path: [[mtime_ns, size, ctime_ns, ino], [names...]]}`` as written by
             :func:`export_import_names_cache`.
     """
     _import_names_cache.clear()
@@ -1252,11 +1300,12 @@ def load_import_names_cache(data: Mapping[str, Sequence[object]]) -> None:
             isinstance(entry, Sequence)
             and len(entry) == 2
             and isinstance(entry[0], Sequence)
-            and len(entry[0]) == 2
+            and len(entry[0]) == 4
             and all(isinstance(n, int) for n in entry[0])
             and isinstance(entry[1], Sequence)
         ):
-            key = (int(entry[0][0]), int(entry[0][1]))  # type: ignore[index]
+            mtime, size, ctime, ino = entry[0]
+            key = (mtime, size, ctime, ino)
             _import_names_cache[path] = (key, [str(n) for n in entry[1]])
 
 
@@ -1264,7 +1313,7 @@ def export_import_names_cache() -> dict[str, list[object]]:
     """Return the import-name parse cache in its persisted form.
 
     Returns:
-        ``{path: [[mtime_ns, size], [names...]]}``.
+        ``{path: [[mtime_ns, size, ctime_ns, ino], [names...]]}``.
     """
     return {
         path: [list(key), names] for path, (key, names) in _import_names_cache.items()
@@ -1506,7 +1555,7 @@ def file_entry(path: str) -> FileEntry | None:
         path: The file path.
 
     Returns:
-        ``[sha256, st_mtime_ns, st_size]``, or None if unreadable. For a
+        ``[sha256, *stat_key]``, or None if unreadable. For a
         function slice (see :data:`SLICE_SEPARATOR`), the slice digest and
         the stat of its file. :data:`RACY_ENTRY` for a file modified since
         the compile started (see :func:`_is_racy`).
@@ -1526,7 +1575,7 @@ def file_entry(path: str) -> FileEntry | None:
         return None
     if _is_racy(st.st_mtime_ns):
         return RACY_ENTRY
-    return [digest, st.st_mtime_ns, st.st_size]
+    return [digest, *_metadata(st)]
 
 
 def make_hasher() -> Callable[[str], FileEntry | None]:
@@ -1552,20 +1601,33 @@ def make_hasher() -> Callable[[str], FileEntry | None]:
 class FileValidator:
     """Decide whether recorded files still match their manifest entries.
 
-    Validation is stat-first: a file whose ``(mtime_ns, size)`` still matches
-    its entry is unchanged without being read. Only a file whose stat moved is
-    hashed, and a touch that left the content identical counts as unchanged
+    Validation is stat-first except for files the watcher saw change. A
+    touch that left the content identical counts as unchanged
     (its refreshed entry is exposed in ``refreshed`` so the manifest can stop
     re-hashing it). Each path is examined at most once per compile.
     """
 
-    def __init__(self, files: Mapping[str, Sequence[object]]) -> None:
+    def __init__(
+        self,
+        files: Mapping[str, Sequence[object]],
+        *,
+        changed_hint: set[str] | None = None,
+    ) -> None:
         """Bind the validator to a manifest file table.
 
         Args:
-            files: ``{path: [sha256, mtime_ns, size]}``.
+            files: Manifest file table.
+            changed_hint: Recheck these paths even on a matching stat.
         """
         self._files = files
+        self._force = changed_hint or set()
+        # A watcher event can be the only indication of an edit on a
+        # filesystem with coarse timestamps. Drop derived data as well.
+        if self._force:
+            _import_graph_cache.clear()
+            for file in self._force:
+                _module_parts_cache.pop(file, None)
+                _import_names_cache.pop(file, None)
         self._changed: dict[str, bool] = {}
         self.refreshed: dict[str, FileEntry] = {}
 
@@ -1587,11 +1649,18 @@ class FileValidator:
         result = True
         if entry == ABSENT_ENTRY:
             result = SLICE_SEPARATOR in path or Path(path).exists()
-        elif entry is not None and entry != RACY_ENTRY and len(entry) == 3:
-            key = _stat_key(dep_file(path))
-            if key is not None and (key[0], key[1]) == (entry[1], entry[2]):
+        elif entry is not None and len(entry) == 5:
+            file = dep_file(path)
+            key = None if file in self._force else _stat_key(file)
+            if key is not None and key == tuple(entry[1:]):
                 result = False
-            elif (fresh := file_entry(path)) is not None and fresh[0] == entry[0]:
+            elif (
+                (fresh := file_entry(path)) is not None
+                and fresh[0] == entry[0]
+                # Equal bytes at a new symlink destination must still refresh
+                # the watch set so future edits there trigger a rebuild.
+                and (fresh[4] == entry[4] or str(Path(file).resolve()) == file)
+            ):
                 self.refreshed[path] = fresh
                 result = False
         self._changed[path] = result
