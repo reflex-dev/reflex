@@ -863,10 +863,39 @@ def timing(logger: logging.Logger, msg: str) -> Iterator[None]:
         logger.debug("[timing] %s: %.2fs", msg, time.time() - start)
 
 
+def _component_package_names() -> list[str]:
+    """List the component packages split out of reflex, e.g. reflex_components_core, on sys.path.
+
+    Returns:
+        The package names, each once.
+    """
+    import pkgutil
+    import zipimport
+
+    prefix = "reflex_components_"
+    names: dict[str, None] = {}
+    for entry in sys.path:
+        importer = pkgutil.get_importer(entry)
+        if isinstance(importer, zipimport.zipimporter):
+            # From Python 3.13, importlib.invalidate_caches() drops the archive's
+            # cached directory, which pkgutil reads without refilling; a lookup
+            # through the importer refills it.
+            importer.find_spec(prefix)
+        try:
+            names.update(
+                (info.name, None)
+                for info in pkgutil.iter_modules([entry])
+                if info.name.startswith(prefix)
+            )
+        except KeyError:
+            # zipimport caches no directory for an archive it cannot read.
+            continue
+    return list(names)
+
+
 @once
 def _exclude_paths_from_frame_info() -> list[Path]:
     import importlib.util
-    import pkgutil
 
     import click
     import granian
@@ -890,21 +919,12 @@ def _exclude_paths_from_frame_info() -> list[Path]:
         reflex_base,
     ]
 
-    # Zip archives are left out: from Python 3.13, pkgutil raises KeyError for
-    # one on sys.path, such as a Windows console-script launcher, once
-    # importlib.invalidate_caches() has run.
-    package_dirs = [entry for entry in sys.path if Path(entry).is_dir()]
     modules_paths = [file for m in exclude_modules if m and (file := m.__file__)] + [
         spec.origin
         for m in [
             *sys.builtin_module_names,
             *sys.stdlib_module_names,
-            # The component packages split out of reflex, e.g. reflex_components_core.
-            *(
-                info.name
-                for info in pkgutil.iter_modules(package_dirs)
-                if info.name.startswith("reflex_components_")
-            ),
+            *_component_package_names(),
         ]
         if (spec := importlib.util.find_spec(m)) and spec.origin
     ]
