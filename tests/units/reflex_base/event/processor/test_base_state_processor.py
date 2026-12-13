@@ -32,6 +32,7 @@ from reflex_base.environment import environment
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor import BaseStateEventProcessor
 from reflex_base.event.processor.base_state_processor import (
+    _check_valid_yield,
     _prepare_event_payload,
     _transform_event_arg,
     _transform_event_payload,
@@ -4624,6 +4625,36 @@ async def test_handler_returning_an_empty_list_resolves_to_the_list(
             )
             is None
         )
+
+
+def test_check_valid_yield_closes_the_coroutines_it_rejects():
+    """Coroutines a handler forgot to await are closed, without touching the warning filters."""
+
+    async def _work() -> int:  # noqa: RUF029
+        return 1
+
+    single, first, second = _work(), _work(), _work()
+    filters = list(warnings.filters)
+    message = (
+        "Your handler State.handler must only return/yield: None, Events or other"
+        " EventHandlers referenced by their class (i.e. using `type(self)` or other"
+        " class references), or a result value; not events mixed with other values,"
+        " nor coroutines it did not await. Returned events of types {}."
+    )
+
+    with pytest.raises(TypeError) as single_error:
+        _check_valid_yield(single, handler_name="State.handler")
+    with pytest.raises(TypeError) as list_error:
+        _check_valid_yield([first, second], handler_name="State.handler")
+
+    assert str(single_error.value) == message.format("<class 'coroutine'>")
+    assert str(list_error.value) == message.format(
+        "<class 'coroutine'>, <class 'coroutine'>"
+    )
+    assert [inspect.getcoroutinestate(c) for c in (single, first, second)] == [
+        inspect.CORO_CLOSED
+    ] * 3
+    assert warnings.filters == filters
 
 
 async def test_background_handler_return_value_resolves_future(
