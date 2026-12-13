@@ -24,6 +24,21 @@ logger = logging.getLogger(__name__)
 # redis to confirm its subscription before going ahead without it.
 LOST_AND_FOUND_SUBSCRIBE_TIMEOUT = 5
 
+# How often a socket record is renewed within its expiration, so that a few
+# failed renewals in a row still leave a connected socket's record in place.
+SOCKET_RECORD_RENEWALS_PER_EXPIRATION = 4
+
+# Sets a socket record's expiration to ARGV[2] seconds only while it holds this
+# instance's record ARGV[1], so a renewal never keeps another socket's record
+# alive. Replies with 1 when it did, else with the record held, nil for none.
+_RENEW_SOCKET_RECORD_SCRIPT = """
+local record = redis.call("get", KEYS[1])
+if record == ARGV[1] then
+    return redis.call("expire", KEYS[1], ARGV[2])
+end
+return record
+"""
+
 if TYPE_CHECKING:
     from redis.asyncio import Redis
 
@@ -236,6 +251,7 @@ class RedisTokenManager(LocalTokenManager):
 
         # Pub/sub tasks for handling sockets owned by other instances.
         self._socket_record_task: asyncio.Task | None = None
+        self._socket_record_renewal_task: asyncio.Task | None = None
         self._lost_and_found_task: asyncio.Task | None = None
         self._lost_and_found_subscribed = asyncio.Event()
         # Event loop time until which connects wait for the subscription.
@@ -325,10 +341,62 @@ class RedisTokenManager(LocalTokenManager):
             suppress_exceptions=[Exception],
         )
 
+    def _ensure_socket_record_renewal(self) -> None:
+        """Ensure the task renewing this instance's socket records is running."""
+        ensure_task(
+            owner=self,
+            task_attribute="_socket_record_renewal_task",
+            coro_function=self._renew_socket_records_periodically,
+            suppress_exceptions=[Exception],
+        )
+
+    async def _renew_socket_records_periodically(self) -> None:
+        """Wait for the next renewal of this instance's socket records, then renew them."""
+        await asyncio.sleep(
+            self.token_expiration / SOCKET_RECORD_RENEWALS_PER_EXPIRATION
+        )
+        await self._renew_socket_records()
+
+    async def _renew_socket_records(self) -> None:
+        """Renew the records of this instance's sockets, so none lapses while connected.
+
+        A record found gone (evicted, lost in a redis restart, or lapsed while
+        renewals failed) is restored, and one another instance claimed
+        meanwhile is adopted, as on the deletion notification.
+        """
+        own_records = [
+            (token, socket_record)
+            for token, socket_record in self.token_to_socket.items()
+            if socket_record.instance_id == self.instance_id
+        ]
+        if not own_records:
+            return
+        pipeline = self.redis.pipeline(transaction=False)
+        for token, socket_record in own_records:
+            pipeline.eval(
+                _RENEW_SOCKET_RECORD_SCRIPT,
+                1,
+                self._get_redis_key(token),
+                pickle.dumps(socket_record),
+                self.token_expiration,
+            )
+        try:
+            results = await pipeline.execute()
+        except Exception as e:
+            logger.error(f"Redis error renewing socket records: {e}")
+            return
+        for (token, _), result in zip(own_records, results, strict=True):
+            if result != 1:
+                await self._handle_socket_record_del(token)
+
     async def link_token_to_sid(
         self, token: str, sid: str, *, token_factory: Callable[[], str] = _get_new_token
     ) -> str | None:
         """Link a token to a session ID with Redis-based duplicate detection.
+
+        A token held by a socket of this instance stays with that socket, even
+        if redis lost its record; one held elsewhere is a duplicate while its
+        record exists.
 
         Args:
             token: The client token.
@@ -344,27 +412,27 @@ class RedisTokenManager(LocalTokenManager):
         ) is not None and sid == socket_record.sid:
             return None  # Same token, same SID = reconnection, no Redis check needed
 
-        # Make sure the update subscriber is running
+        # Make sure the update subscriber and the renewal are running
         self._ensure_socket_record_task()
+        self._ensure_socket_record_renewal()
 
-        # Check Redis for cross-worker duplicates
-        redis_key = self._get_redis_key(token)
-
-        try:
-            token_exists_in_redis = await self.redis.exists(redis_key)
-        except Exception as e:
-            logger.error(f"Redis error checking token existence: {e}")
-            return await super().link_token_to_sid(
-                token, sid, token_factory=token_factory
-            )
+        if socket_record is not None and socket_record.instance_id == self.instance_id:
+            is_duplicate = True
+        else:
+            # Check Redis for cross-worker duplicates
+            try:
+                is_duplicate = bool(await self.redis.exists(self._get_redis_key(token)))
+            except Exception as e:
+                logger.error(f"Redis error checking token existence: {e}")
+                return await super().link_token_to_sid(
+                    token, sid, token_factory=token_factory
+                )
 
         new_token = None
-        if token_exists_in_redis:
+        if is_duplicate:
             # Duplicate exists somewhere - generate new token
             token = new_token = token_factory()
 
-        # A record that lapsed while a socket here still held the token moves
-        # the token to this socket.
         socket_record = SocketRecord(instance_id=self.instance_id, sid=sid)
         self._link(token, socket_record)
 
@@ -653,11 +721,16 @@ class RedisTokenManager(LocalTokenManager):
 
     async def close(self) -> None:
         """Cancel background pub/sub tasks and close the Redis client."""
-        for task in (self._socket_record_task, self._lost_and_found_task):
+        for task in (
+            self._socket_record_task,
+            self._socket_record_renewal_task,
+            self._lost_and_found_task,
+        ):
             if task is not None and not task.done():
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
         self._socket_record_task = None
+        self._socket_record_renewal_task = None
         self._lost_and_found_task = None
         await self.redis.aclose()

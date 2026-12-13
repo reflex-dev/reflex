@@ -28,7 +28,7 @@ from reflex.utils.token_manager import (
     SocketRecord,
     TokenManager,
 )
-from tests.units.mock_redis import mock_redis
+from tests.units.mock_redis import mock_redis, real_redis
 
 
 @pytest.mark.parametrize("backend", ["local", "redis", "redis-down"])
@@ -780,27 +780,181 @@ async def test_socket_record_subscriber_restores_deleted_live_record():
     assert pickle.loads(cast("bytes", await redis.get(key))) == record
 
 
-async def test_relinking_a_lapsed_token_unlinks_its_previous_socket(
-    mocker: MockerFixture,
-):
-    """A token whose record lapsed moves to the socket that links it next.
+@pytest.fixture
+async def redis_token_manager(
+    monkeypatch: pytest.MonkeyPatch,
+) -> AsyncGenerator[RedisTokenManager, None]:
+    """A RedisTokenManager on the configured redis, or on the mock without one.
 
-    The previous socket loses its link, so it stops receiving and sending
-    under the token; the expiry notification handled afterwards keeps it so.
+    Its socket records get keys of their own, and its keyspace subscriber does
+    not run, so a record that lapses or is lost stays gone until the manager
+    itself restores it.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+
+    Yields:
+        The token manager.
     """
-    manager = RedisTokenManager(mock_redis())
-    mocker.patch.object(manager, "_ensure_socket_record_task")
+    monkeypatch.setattr(
+        RedisTokenManager,
+        "_token_socket_record_prefix",
+        f"{RedisTokenManager._token_socket_record_prefix}{uuid.uuid4().hex}_",
+    )
+    async with real_redis() as redis:
+        manager = RedisTokenManager(redis if redis is not None else mock_redis())
+        monkeypatch.setattr(manager, "_ensure_socket_record_task", Mock())
+        try:
+            yield manager
+        finally:
+            await manager.disconnect_all()
+            await manager.close()
+
+
+async def _stored_record(manager: RedisTokenManager, token: str) -> SocketRecord | None:
+    """Read a token's socket record from redis.
+
+    Args:
+        manager: The token manager.
+        token: The client token.
+
+    Returns:
+        The stored record, or None if there is none.
+    """
+    record = await manager.redis.get(manager._get_redis_key(token))
+    return None if record is None else pickle.loads(cast("bytes", record))
+
+
+async def test_a_socket_keeps_its_token_when_its_record_lapsed(
+    redis_token_manager: RedisTokenManager,
+):
+    """A token held by a socket here stays with it once its record is gone.
+
+    Redis can lose the record of a connected socket, by eviction or in a
+    restart. A tab duplicated from the socket's tab gets a token of its own, as
+    while the record exists, rather than take the token over: the tab the user
+    was working in would lose its state to the duplicate.
+    """
+    manager = redis_token_manager
     await manager.link_token_to_sid("token1", "sid1")
     await manager.redis.pexpire(manager._get_redis_key("token1"), 0)
 
-    assert await manager.link_token_to_sid("token1", "sid2") is None
-    await manager._handle_socket_record_del("token1")
+    assert (
+        await manager.link_token_to_sid(
+            "token1", "sid2", token_factory=lambda: "token2"
+        )
+        == "token2"
+    )
 
-    record = SocketRecord(instance_id=manager.instance_id, sid="sid2")
-    stored = await manager.redis.get(manager._get_redis_key("token1"))
-    assert manager.token_to_socket == {"token1": record}
+    first = SocketRecord(instance_id=manager.instance_id, sid="sid1")
+    second = SocketRecord(instance_id=manager.instance_id, sid="sid2")
+    assert manager.token_to_socket == {"token1": first, "token2": second}
+    assert manager.sid_to_token == {"sid1": "token1", "sid2": "token2"}
+    assert [
+        await _stored_record(manager, "token1"),
+        await _stored_record(manager, "token2"),
+    ] == [None, second]
+
+
+async def test_renewal_keeps_the_records_of_connected_sockets(
+    redis_token_manager: RedisTokenManager,
+):
+    """A renewal extends this instance's records and restores a lost one.
+
+    A cached record of another instance's socket is left to lapse with that
+    instance.
+    """
+    manager = redis_token_manager
+    await manager.link_token_to_sid("token1", "sid1")
+    await manager.link_token_to_sid("token2", "sid2")
+    foreign = SocketRecord(instance_id="other-instance", sid="sid3")
+    await manager.redis.set(
+        manager._get_redis_key("token3"), pickle.dumps(foreign), px=300
+    )
+    assert await manager._get_token_owner("token3") == "other-instance"
+    await manager.redis.pexpire(manager._get_redis_key("token1"), 300)
+    await manager.redis.delete(manager._get_redis_key("token2"))
+
+    await manager._renew_socket_records()
+    await asyncio.sleep(0.5)
+
+    assert [
+        await _stored_record(manager, "token1"),
+        await _stored_record(manager, "token2"),
+        await _stored_record(manager, "token3"),
+    ] == [
+        SocketRecord(instance_id=manager.instance_id, sid="sid1"),
+        SocketRecord(instance_id=manager.instance_id, sid="sid2"),
+        None,
+    ]
+
+
+async def test_renewal_yields_a_token_another_instance_claimed(
+    redis_token_manager: RedisTokenManager,
+):
+    """A renewal finding another instance's record adopts it, as a lost restore does.
+
+    Between instances the record decides: the socket here loses the token, like
+    on the notification of the claim.
+    """
+    manager = redis_token_manager
+    await manager.link_token_to_sid("token1", "sid1")
+    claim = SocketRecord(instance_id="other-instance", sid="sid2")
+    await manager.redis.set(
+        manager._get_redis_key("token1"), pickle.dumps(claim), ex=60
+    )
+
+    await manager._renew_socket_records()
+
+    assert manager.token_to_socket == {"token1": claim}
     assert manager.sid_to_token == {"sid2": "token1"}
-    assert pickle.loads(cast("bytes", stored)) == record
+    assert await _stored_record(manager, "token1") == claim
+
+
+async def test_renewal_leaves_no_record_for_a_socket_that_disconnects_meanwhile(
+    redis_token_manager: RedisTokenManager, monkeypatch: pytest.MonkeyPatch
+):
+    """A record deleted by a disconnect while a renewal is in flight stays deleted.
+
+    Restored, it would make the tab's reconnect look like a duplicate tab until
+    the record lapsed.
+    """
+    manager = redis_token_manager
+    await manager.link_token_to_sid("token1", "sid1")
+    pipeline = manager.redis.pipeline
+
+    def pipeline_disconnecting_first(*args: Any, **kwargs: Any) -> Any:
+        pipe = pipeline(*args, **kwargs)
+        execute = pipe.execute
+
+        async def execute_after_disconnect() -> Any:
+            await manager.disconnect_token("token1", "sid1")
+            return await execute()
+
+        pipe.execute = execute_after_disconnect  # pyright: ignore[reportAttributeAccessIssue]
+        return pipe
+
+    monkeypatch.setattr(manager.redis, "pipeline", pipeline_disconnecting_first)
+
+    await manager._renew_socket_records()
+
+    assert manager.token_to_socket == {}
+    assert await _stored_record(manager, "token1") is None
+
+
+async def test_a_connected_sockets_record_outlives_the_token_expiration(
+    redis_token_manager: RedisTokenManager,
+):
+    """Linking a token starts the renewal that keeps its record while connected."""
+    manager = redis_token_manager
+    manager.token_expiration = 1
+    await manager.link_token_to_sid("token1", "sid1")
+
+    await asyncio.sleep(1.5)
+
+    assert await _stored_record(manager, "token1") == SocketRecord(
+        instance_id=manager.instance_id, sid="sid1"
+    )
 
 
 @pytest.fixture
