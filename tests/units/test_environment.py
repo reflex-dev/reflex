@@ -739,6 +739,41 @@ def test_interpret_timedelta_env_out_of_range() -> None:
             interpret_timedelta_env(value, "TEST_FIELD")
 
 
+class _Role(enum.IntEnum):
+    STAFF = 1
+    ADMIN = 2
+
+
+def test_interpret_enum_env_reads_a_non_str_value_from_its_string_form() -> None:
+    """The value of an ``IntEnum`` member is an int, never the str in the env."""
+    assert interpret_enum_env("1", _Role, "TEST_FIELD") is _Role.STAFF
+    assert interpret_env_var_value("2:1", list[_Role], "TEST_FIELD") == [
+        _Role.ADMIN,
+        _Role.STAFF,
+    ]
+    with pytest.raises(EnvironmentVarValueError) as exc_info:
+        interpret_enum_env("3", _Role, "TEST_FIELD")
+    assert str(exc_info.value) == "Invalid enum value: '3' for TEST_FIELD"
+
+
+def test_int_enum_env_var_round_trips_through_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``set`` writes an ``IntEnum`` member as its value, which ``get`` reads back.
+
+    Args:
+        monkeypatch: pytest monkeypatch fixture.
+    """
+    # registers the variable with monkeypatch, which removes it after the test
+    monkeypatch.setenv("TEST_ROLE_ROUNDTRIP", "")
+    env_var_instance = EnvVar("TEST_ROLE_ROUNDTRIP", _Role.STAFF, _Role)
+
+    env_var_instance.set(_Role.ADMIN)  # type: ignore[arg-type]
+
+    assert os.environ["TEST_ROLE_ROUNDTRIP"] == "2"
+    assert env_var_instance.get() is _Role.ADMIN
+
+
 def test_timedelta_env_var_reads_a_duration(monkeypatch: pytest.MonkeyPatch) -> None:
     """A duration setting reads like any other typed environment variable.
 

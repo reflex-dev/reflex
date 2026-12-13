@@ -294,16 +294,22 @@ def interpret_plugin_env(value: str, field_name: str) -> Plugin:
         )
 
 
-def interpret_enum_env(value: str, field_type: GenericType, field_name: str) -> Any:
+_EnumT = TypeVar("_EnumT", bound=enum.Enum)
+
+
+def interpret_enum_env(value: str, field_type: type[_EnumT], field_name: str) -> _EnumT:
     """Interpret an enum environment variable value.
+
+    A member's value matches first, then the string form of a value that is not
+    a string, so an ``IntEnum`` reads ``1`` back as ``EnvVar.set`` writes it.
 
     Args:
         value: The environment variable value.
-        field_type: The field type.
+        field_type: The enum type.
         field_name: The field name.
 
     Returns:
-        The interpreted value.
+        The matching member.
 
     Raises:
         EnvironmentVarValueError: If the value is invalid.
@@ -311,8 +317,12 @@ def interpret_enum_env(value: str, field_type: GenericType, field_name: str) -> 
     try:
         return field_type(value)
     except ValueError as ve:
-        msg = f"Invalid enum value: {value!r} for {field_name}"
-        raise EnvironmentVarValueError(msg) from ve
+        value_error = ve
+    for member in field_type.__members__.values():
+        if str(member.value) == value:
+            return member
+    msg = f"Invalid enum value: {value!r} for {field_name}"
+    raise EnvironmentVarValueError(msg) from value_error
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True, slots=True)
