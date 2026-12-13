@@ -322,7 +322,8 @@ class RedisTokenManager(LocalTokenManager):
         """Delete a token's record from redis while it is the given one, logging errors.
 
         A newer record, from a relink or another instance's claim, stays. A
-        cancellation waits for the delete to finish before it propagates.
+        cancellation waits for the delete to finish, then propagates even if
+        the delete failed.
 
         Args:
             token: The client token.
@@ -331,15 +332,23 @@ class RedisTokenManager(LocalTokenManager):
         # redis-py types EVAL arguments as str; the record is bytes here.
         release = cast("Callable[..., Awaitable[bytes | None]]", self.redis.eval)
         key, record = self._get_redis_key(token), pickle.dumps(socket_record)
+
+        async def delete() -> None:
+            """Delete the record while it is the given one, logging redis errors."""
+            try:
+                await release(_RELEASE_LOCK_SCRIPT, 1, key, record)
+            except Exception as e:
+                logger.error(f"Redis error deleting token: {e}")
+
         try:
-            await release(_RELEASE_LOCK_SCRIPT, 1, key, record)
+            await delete()
         except asyncio.CancelledError:
             # The delete may not have reached redis, so run it again where the
-            # cancellation cannot stop it, as the state manager's lock release does.
-            await asyncio.shield(release(_RELEASE_LOCK_SCRIPT, 1, key, record))
+            # cancellation cannot stop it, as the state manager's lock release
+            # does. An error there is only logged: in place of the cancellation,
+            # the renewal loop would suppress it and run on.
+            await asyncio.shield(delete())
             raise
-        except Exception as e:
-            logger.error(f"Redis error deleting token: {e}")
 
     async def _subscribe_socket_record_updates(self) -> None:
         """Subscribe to Redis keyspace notifications for socket record updates."""
