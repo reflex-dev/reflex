@@ -6298,8 +6298,12 @@ def test_write_stateful_pages_marker_concurrent_readers_see_valid_json(
             writers = [pool.submit(writer) for _ in range(4)]
             for future in writers:
                 future.result()
-        finally:
+        except BaseException:
+            # Frees the readers at once instead of after the barrier's timeout.
+            # Only on failure: once the last round is released, a reader can
+            # still be waking up in wait(), and an abort then breaks it.
             round_started.abort()
+            raise
         for future in readers:
             future.result()
     assert json.loads(marker.read_text()) == routes
