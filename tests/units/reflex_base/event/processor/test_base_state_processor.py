@@ -2693,7 +2693,7 @@ async def test_frontend_payload_the_handler_cannot_take_is_refused(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ):
-    """An event whose payload its handler cannot be called with is refused.
+    """An event a client sent whose payload its handler cannot be called with is refused.
 
     A page built before the handler's parameters changed sends one. The handler
     is not called, so neither is the backend exception handler, and the request
@@ -2727,9 +2727,13 @@ async def test_frontend_payload_the_handler_cannot_take_is_refused(
                 token,
                 _event_for(RefusingState, "set_count", {"amount": 1}),
                 request_id=f"r{request}",
+                _from_client=True,
             )
         await processor.enqueue(
-            token, _event_for(RefusingState, "set_count", {}), request_id="missing"
+            token,
+            _event_for(RefusingState, "set_count", {}),
+            request_id="missing",
+            _from_client=True,
         )
         await processor.join(2)
 
@@ -2767,22 +2771,27 @@ async def test_frontend_payload_the_handler_cannot_take_is_refused(
     ]
 
 
-async def test_chained_payload_the_handler_cannot_take_reaches_the_exception_handler(
+@pytest.mark.parametrize("enqueued_by", ["handler", "server"])
+async def test_backend_payload_the_handler_cannot_take_reaches_the_exception_handler(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
     token: str,
     caplog: pytest.LogCaptureFixture,
+    enqueued_by: str,
 ):
-    """A handler chaining an event without a required argument is a backend bug.
+    """Backend code enqueueing an event without a required argument is a bug.
 
-    Backend code built that payload, so the call fails and the backend
-    exception handler gets the error, as for any failing handler.
+    A handler chains it, or server code outside any event enqueues it, as an
+    API route or a lifespan task does. Backend code built that payload, so the
+    call fails and the backend exception handler gets the error, as for any
+    failing handler.
 
     Args:
         wired_app: The App wired to the processor's state manager.
         real_base_state_processor: The unmocked BaseStateEventProcessor.
         token: The client token.
         caplog: The pytest log capture fixture.
+        enqueued_by: What enqueues the event missing the argument.
     """
 
     class ChainingState(State):
@@ -2798,7 +2807,12 @@ async def test_chained_payload_the_handler_cannot_take_reaches_the_exception_han
     real_base_state_processor.backend_exception_handler = handled.append
     caplog.set_level(logging.DEBUG, logger=_PROCESSOR_LOGGER)
     async with real_base_state_processor as processor:
-        await processor.enqueue(token, _event_for(ChainingState, "chain", {}))
+        await processor.enqueue(
+            token,
+            _event_for(
+                ChainingState, "chain" if enqueued_by == "handler" else "target", {}
+            ),
+        )
         await processor.join(2)
 
     target = ChainingState.event_handlers["target"].fn.__qualname__
@@ -2806,6 +2820,48 @@ async def test_chained_payload_the_handler_cannot_take_reaches_the_exception_han
         (TypeError, f"{target}() missing 1 required positional argument: 'count'")
     ]
     assert [r for r in caplog.records if r.name == _PROCESSOR_LOGGER] == []
+
+
+async def test_uploaded_payload_the_handler_cannot_take_is_refused(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+):
+    """An upload's payload is the client's too, so it is refused like a socket event's.
+
+    The upload endpoint streams the event's deltas, and the stream raises the
+    refusal instead of the handler's call failing.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        token: The client token.
+    """
+
+    class UploadingState(State):
+        runs: int = 0
+
+        @event
+        def set_count(self, count: int):
+            self.runs += 1
+
+    handled: list[Exception] = []
+    real_base_state_processor.backend_exception_handler = handled.append
+    async with real_base_state_processor as processor:
+        with pytest.raises(EventPayloadMismatchError) as refused:
+            async for _ in processor.enqueue_stream_delta(
+                token, _event_for(UploadingState, "set_count", {}), _from_client=True
+            ):
+                pass
+
+    async with _read_back(real_base_state_processor, token) as root:
+        assert (await root.get_state(UploadingState)).runs == 0
+    assert handled == []
+    name = UploadingState.event_handlers["set_count"].fn.__qualname__
+    assert str(refused.value) == (
+        f"Did not call event handler {name}: the event's payload does not match "
+        "its parameters (missing 'count')."
+    )
 
 
 def test_payload_naming_the_state_parameter_is_refused_despite_kwargs():
@@ -2860,6 +2916,7 @@ async def test_payload_key_a_middleware_removes_does_not_refuse_the_event(
         await processor.enqueue(
             token,
             _event_for(CountState, "set_count", {"count": 3, "csrf": "secret"}),
+            _from_client=True,
         )
         await processor.join(2)
 

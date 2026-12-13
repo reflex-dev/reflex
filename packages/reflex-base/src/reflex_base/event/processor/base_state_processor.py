@@ -1238,10 +1238,10 @@ class BaseStateEventProcessor(EventProcessor):
                 await self._rehydrate(root_state)
 
             # A frontend built for other parameters, or a script, can send a
-            # payload the handler cannot be called with. Not a chained event:
-            # backend code built that payload, so the call's TypeError reports
-            # the bug to the backend exception handler.
-            if ctx.parent_txid is None:
+            # payload the handler cannot be called with. A payload that backend
+            # code built is not checked: the call's TypeError reports that bug
+            # to the backend exception handler.
+            if entry._from_client:
                 refused = _refuse_unbindable_payload(
                     registered_handler.handler, event.payload
                 )

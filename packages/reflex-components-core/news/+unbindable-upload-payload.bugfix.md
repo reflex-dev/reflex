@@ -1,0 +1,1 @@
+An upload whose bound event arguments its handler cannot be called with, as a page built before the handler's parameters changed sends, is now refused without calling the handler, like such an event sent over the socket, instead of being reported to `backend_exception_handler`.

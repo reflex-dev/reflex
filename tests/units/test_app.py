@@ -1837,8 +1837,9 @@ async def test_upload_file_raises_client_disconnect_when_stream_send_fails(
 
     stream_closed = asyncio.Event()
 
-    async def enqueue_stream_delta(_token, _event, *, session_token):
+    async def enqueue_stream_delta(_token, _event, *, session_token, _from_client):
         assert session_token is request_mock.scope.get("reflex.session")
+        assert _from_client is True
         try:
             yield {"state": {"ok": True}}
             await asyncio.Event().wait()
@@ -2050,7 +2051,10 @@ async def test_upload_handler_error_after_update_ends_stream_with_error_frame(
 
 
 async def _raise_queue_shut_down(  # noqa: RUF029
-    token: str, event: Event, session_token: SessionToken | None = None
+    token: str,
+    event: Event,
+    session_token: SessionToken | None = None,
+    _from_client: bool = False,
 ) -> AsyncGenerator[Any]:
     """Fail like enqueue_stream_delta on a processor that is not running.
 
@@ -2058,6 +2062,7 @@ async def _raise_queue_shut_down(  # noqa: RUF029
         token: The client token.
         event: The upload event.
         session_token: The browser session of the upload.
+        _from_client: Whether the upload's payload came from the client.
 
     Yields:
         Nothing.
@@ -6354,10 +6359,12 @@ async def test_on_event_uses_connect_time_router_data(
 
     enqueue_mock = cast(AsyncMock, event_namespace.app.event_processor.enqueue)
     enqueue_mock.assert_called_once()
-    assert (
-        enqueue_mock.call_args.kwargs["session_token"]
-        is event_namespace._sessions["sid1"].session
-    )
+    # The client built the payload, so the handler's parameters are checked.
+    assert enqueue_mock.call_args.kwargs == {
+        "request_id": None,
+        "session_token": event_namespace._sessions["sid1"].session,
+        "_from_client": True,
+    }
     enqueued_token, event = enqueue_mock.call_args[0]
     assert enqueued_token == token
     assert event.router_data[constants.RouteVar.CLIENT_TOKEN] == token
@@ -7859,8 +7866,8 @@ async def test_on_event_uses_frontend_traceparent(otel_exporter):
     }
     seen: list = []
 
-    async def enqueue(token, event, request_id=None, *, session_token):
-        assert session_token is None
+    async def enqueue(token, event, request_id=None, *, session_token, _from_client):
+        assert (session_token, _from_client) == (None, True)
         await asyncio.sleep(0)
         seen.append(trace.get_current_span().get_span_context())
         return Mock()
@@ -7891,7 +7898,7 @@ def _request_id_namespace() -> tuple[EventNamespace, list[tuple[Event, Any]]]:
     }
     seen: list[tuple[Event, Any]] = []
 
-    async def enqueue(token, event, request_id=None, *, session_token):  # noqa: RUF029
+    async def enqueue(token, event, request_id=None, **_):  # noqa: RUF029
         seen.append((event, request_id))
         return unittest.mock.Mock()
 
@@ -7921,7 +7928,7 @@ async def test_on_event_with_request_id_does_not_watch_for_a_dropped_result():
     ns._warn_dropped_results = True
     futures: list[unittest.mock.Mock] = []
 
-    async def enqueue(token, event, request_id=None, *, session_token):  # noqa: RUF029
+    async def enqueue(token, event, request_id=None, **_):  # noqa: RUF029
         futures.append(unittest.mock.Mock())
         return futures[-1]
 

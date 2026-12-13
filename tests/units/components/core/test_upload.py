@@ -117,7 +117,7 @@ async def test_upload_session_authorization(
     mode: str,
     authorization: str,
 ):
-    """Upload requests validate before body reads and propagate their own session.
+    """Upload requests validate before body reads and dispatch as the client's, under its session.
 
     Args:
         monkeypatch: Environment fixture.
@@ -163,32 +163,34 @@ async def test_upload_session_authorization(
     dispatched = []
     tasks = []
 
-    async def buffered(client_token, event, *, session_token):  # noqa: RUF029
+    async def buffered(client_token, event, *, session_token, _from_client):  # noqa: RUF029
         """Record the request identity forwarded to the buffered event stream.
 
         Args:
             client_token: The upload's client token.
             event: The upload event.
             session_token: The authorizing request session.
+            _from_client: Whether the event's payload came from the client.
 
         Yields:
             An empty state delta.
         """
-        dispatched.append((client_token, session_token))
+        dispatched.append((client_token, session_token, _from_client))
         yield {}
 
-    async def enqueue(client_token, event, *, session_token):  # noqa: RUF029
+    async def enqueue(client_token, event, *, session_token, _from_client):  # noqa: RUF029
         """Drain streamed chunks and record the dispatch context.
 
         Args:
             client_token: The upload's client token.
             event: The upload event.
             session_token: The authorizing request session.
+            _from_client: Whether the event's payload came from the client.
 
         Returns:
             The background upload task.
         """
-        dispatched.append((client_token, session_token))
+        dispatched.append((client_token, session_token, _from_client))
 
         async def consume():
             """Drain all chunks so the multipart parser can finish."""
@@ -223,7 +225,7 @@ async def test_upload_session_authorization(
             await response(request.scope, receive, AsyncMock())
             if tasks:
                 await asyncio.gather(*tasks)
-            assert dispatched == [(token, request_session)]
+            assert dispatched == [(token, request_session, True)]
     assert not app.state_manager.mock_calls
 
 

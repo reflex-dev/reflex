@@ -752,7 +752,10 @@ async def _upload_buffered_file(
             return
         # Enqueue the task on the main event loop, but emit deltas to the local queue.
         updates = app.event_processor.enqueue_stream_delta(
-            token, event, session_token=request.scope.get("reflex.session")
+            token,
+            event,
+            session_token=request.scope.get("reflex.session"),
+            _from_client=True,
         )
         sent = False
         while True:
@@ -832,7 +835,10 @@ async def _upload_chunk_file(
             },
         )
         task_future = await app.event_processor.enqueue(
-            token, event, session_token=request.scope.get("reflex.session")
+            token,
+            event,
+            session_token=request.scope.get("reflex.session"),
+            _from_client=True,
         )
         chunk_iter.set_consumer_task(task_future)
 
