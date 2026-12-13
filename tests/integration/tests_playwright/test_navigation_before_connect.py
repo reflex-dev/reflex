@@ -7,14 +7,16 @@ from playwright.sync_api import Page, WebSocketRoute, expect
 
 from reflex.testing import AppHarness
 
-# Keeps the event socket CONNECTING, as the page sees it, until released.
+# Keeps the event socket CONNECTING, as the page sees it, until released. Its
+# first message is the Engine.IO handshake, which comes after the open event.
 # page.route_web_socket can only connect a held socket from the test, too late
 # to land between a navigation and its render.
 HOLD_EVENT_SOCKETS = """
 (() => {
   const NativeWebSocket = window.WebSocket;
   let releases = [];
-  window.__heldEventSockets = () => releases.length;
+  let heldMessages = 0;
+  window.__heldEventMessages = () => heldMessages;
   window.__releaseEventSockets = () => {
     const released = releases;
     releases = null;
@@ -33,6 +35,9 @@ HOLD_EVENT_SOCKETS = """
         if (holding) {
           event.stopImmediatePropagation();
           queued.push(event);
+          if (event.type === "message") {
+            heldMessages++;
+          }
         }
       };
       this.addEventListener("open", hold);
@@ -199,7 +204,8 @@ def test_socket_opening_before_navigation_renders_loads_new_route(
     page.goto(f"{frontend_url}{start}")
     expect(page.get_by_role("link", name=link)).to_be_visible()
     # A tab without a session cookie opens its socket after the page mounts.
-    page.wait_for_function("window.__heldEventSockets() > 0", timeout=60000)
+    # Once the handshake is held, the release sends the CONNECT packet at once.
+    page.wait_for_function("window.__heldEventMessages() > 0", timeout=60000)
     page.evaluate("window.__releaseOnPush = true")
     page.get_by_role("link", name=link).click()
     page.wait_for_function("window.__released !== undefined")
