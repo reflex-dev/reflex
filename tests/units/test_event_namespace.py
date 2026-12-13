@@ -1320,9 +1320,12 @@ async def test_a_released_or_checked_out_version_is_reported_by_name(
     namespace: WebsocketEventNamespace,
     boot_event: dict[str, Any],
     caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
     version: str,
 ):
     """The versions a release or a checkout of Reflex reports are told apart."""
+    # A backend version none of them is, whichever checkout runs the test.
+    monkeypatch.setattr(constants.Reflex, "VERSION", "0.0.0")
     with caplog.at_level(logging.WARNING, logger="reflex.event_namespace"):
         await connect_mismatched(namespace, boot_event, version=version)
 
@@ -1330,7 +1333,7 @@ async def test_a_released_or_checked_out_version_is_reported_by_name(
         (
             "reflex.event_namespace",
             logging.WARNING,
-            mismatch_report("version", version, constants.Reflex.VERSION, 1),
+            mismatch_report("version", version, "0.0.0", 1),
             None,
         )
     ]
