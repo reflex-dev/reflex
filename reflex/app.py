@@ -455,74 +455,6 @@ class _RootMiddleware:
         await send({"type": "lifespan.shutdown.complete"})
 
 
-class _HeaderMiddleware:
-    """Echo the websocket subprotocol on accept, and complete engine.io's closes.
-
-    engineio echoes no subprotocol. It closes a websocket from its writer
-    while its reader waits for the client's next message, and a server may not
-    complete a close sent while a receive is pending on it: granian then never
-    tells the client, which only notices at its heartbeat timeout.
-    """
-
-    def __init__(self, app: ASGIApp):
-        """Initialize the middleware.
-
-        Args:
-            app: The ASGI app to wrap.
-        """
-        self.app = app
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send):
-        """Handle an ASGI connection.
-
-        Args:
-            scope: The ASGI scope.
-            receive: The ASGI receive callable.
-            send: The ASGI send callable.
-
-        Returns:
-            The result of the wrapped app.
-        """
-        if scope["type"] != "websocket":
-            return await self.app(scope, receive, send)
-        original_send = send
-        original_receive = receive
-        # The task waiting for the client's next message, if one is.
-        receiving: asyncio.Task | None = None
-
-        async def tracked_receive() -> Message:
-            nonlocal receiving
-            receiving = asyncio.current_task()
-            try:
-                return await original_receive()
-            finally:
-                receiving = None
-
-        async def modified_send(message: Message):
-            if message["type"] == "websocket.close" and receiving is not None:
-                # engine.io's reader takes the cancellation as the end of the
-                # connection.
-                receiver = receiving
-                receiver.cancel()
-                await asyncio.wait([receiver])
-            elif message["type"] == "websocket.accept":
-                if scope.get("subprotocols"):
-                    # The following *does* say "subprotocol" instead of "subprotocols", intentionally.
-                    message["subprotocol"] = scope["subprotocols"][0]
-
-                headers = dict(message.get("headers", []))
-                header_key = b"sec-websocket-protocol"
-                if subprotocol := headers.get(header_key):
-                    message["headers"] = [
-                        *message.get("headers", []),
-                        (header_key, subprotocol),
-                    ]
-
-            return await original_send(message)
-
-        return await self.app(scope, tracked_receive, modified_send)
-
-
 class _DrainOversizedBodyMiddleware:
     """Drain an oversized polling POST, answer 400, and close its session.
 
@@ -1195,7 +1127,33 @@ class App(MiddlewareMixin, LifespanMixin):
         self.sio.register_namespace(self.event_namespace)
         # Mount the socket app with the API.
         if self._api:
-            socket_app_with_headers = _HeaderMiddleware(drained_socket_app)
+
+            class HeaderMiddleware:
+                def __init__(self, app: ASGIApp):
+                    self.app = app
+
+                async def __call__(self, scope: Scope, receive: Receive, send: Send):
+                    original_send = send
+
+                    async def modified_send(message: Message):
+                        if message["type"] == "websocket.accept":
+                            if scope.get("subprotocols"):
+                                # The following *does* say "subprotocol" instead of "subprotocols", intentionally.
+                                message["subprotocol"] = scope["subprotocols"][0]
+
+                            headers = dict(message.get("headers", []))
+                            header_key = b"sec-websocket-protocol"
+                            if subprotocol := headers.get(header_key):
+                                message["headers"] = [
+                                    *message.get("headers", []),
+                                    (header_key, subprotocol),
+                                ]
+
+                        return await original_send(message)
+
+                    return await self.app(scope, receive, modified_send)
+
+            socket_app_with_headers = HeaderMiddleware(drained_socket_app)
             self._api.mount(
                 config.prepend_backend_path(str(constants.Endpoint.EVENT)),
                 socket_app_with_headers,

@@ -55,7 +55,7 @@ from reflex_base.state.token import BaseStateToken
 from reflex_base.style import Style
 from reflex_base.utils import exceptions, format, memo_paths
 from reflex_base.utils.imports import ImportVar
-from reflex_base.utils.types import ASGIApp, Message, Receive, Scope, Send
+from reflex_base.utils.types import ASGIApp, Receive, Scope, Send
 from reflex_base.vars.base import computed_var
 from reflex_components_core.base.bare import Bare
 from reflex_components_core.base.fragment import Fragment
@@ -87,7 +87,6 @@ from reflex.app import (
     _decode_asgi_headers,
     _defer_full_collections,
     _DrainOversizedBodyMiddleware,
-    _HeaderMiddleware,
     _RootMiddleware,
     _sio_dumps,
     _sio_loads,
@@ -9275,40 +9274,6 @@ async def _oversized_post(app, query_string: str, path: str = "/"):
         ),
         timeout=10,
     )
-
-
-async def test_a_close_sent_while_a_receive_waits_cancels_the_receive_first():
-    """A websocket close engine.io sends while its reader waits reaches the client.
-
-    engine.io closes from its writer while its reader waits for the next
-    message, and a server may not complete a close sent while a receive is
-    pending on it: granian then never tells the client, which only notices at
-    its heartbeat timeout.
-    """
-    log: list[str] = []
-
-    async def receive() -> Message:
-        try:
-            await asyncio.Event().wait()
-        except asyncio.CancelledError:
-            log.append("receive cancelled")
-            raise
-        return {"type": "websocket.disconnect"}
-
-    async def send(message: Message) -> None:  # noqa: RUF029
-        log.append(message["type"])
-
-    async def engine(scope: Scope, receive: Receive, send: Send) -> None:
-        reader = asyncio.ensure_future(receive())
-        # The reader waits for the client's next message.
-        await asyncio.sleep(0)
-        await send({"type": "websocket.close"})
-        log.append("reader cancelled" if reader.cancelled() else "reader waits")
-        reader.cancel()
-
-    await _HeaderMiddleware(engine)({"type": "websocket"}, receive, send)
-
-    assert log == ["receive cancelled", "websocket.close", "reader cancelled"]
 
 
 async def test_engineio_rejects_oversized_polling_post_without_draining_body():
