@@ -1220,6 +1220,49 @@ async def test_a_record_of_a_worker_without_page_loads_is_never_taken_over(
     )
 
 
+@pytest.mark.parametrize(
+    "on_this_instance", [True, False], ids=["this-instance", "other-instance"]
+)
+async def test_without_redis_a_tab_takes_its_token_over_only_on_this_instance(
+    redis_token_manager: RedisTokenManager, on_this_instance: bool
+):
+    """While redis fails, a tab takes its token over only from a socket of this instance.
+
+    Whether a socket on another instance is gone, only redis can settle: a tab
+    reconnecting from its page load gets a token of its own then, as a
+    duplicate does.
+    """
+    manager = redis_token_manager
+    instance_id = manager.instance_id if on_this_instance else "other-instance"
+    holder = SocketRecord(instance_id=instance_id, sid="sid1", page="page1")
+    if on_this_instance:
+        await manager.link_token_to_sid("token1", "sid1", page="page1")
+    else:
+        key = manager._get_redis_key("token1")
+        await manager.redis.set(key, pickle.dumps(holder), ex=60)
+        assert await manager._get_token_owner("token1") == "other-instance"
+
+    failure = RedisError("unavailable")
+    with (
+        patch.object(manager.redis, "get", side_effect=failure),
+        patch.object(manager.redis, "eval", side_effect=failure),
+    ):
+        replacement = await manager.link_token_to_sid(
+            "token1", "sid2", page="page1", token_factory=lambda: "token2"
+        )
+
+    second = SocketRecord(instance_id=manager.instance_id, sid="sid2", page="page1")
+    assert (replacement, manager.token_to_socket, manager.sid_to_token) == (
+        (None, {"token1": second}, {"sid2": "token1"})
+        if on_this_instance
+        else (
+            "token2",
+            {"token1": holder, "token2": second},
+            {"sid1": "token1", "sid2": "token2"},
+        )
+    )
+
+
 @pytest.fixture
 def redis_url(monkeypatch: pytest.MonkeyPatch) -> str:
     """Return the Redis URL, with the test's socket records in their own keys.
