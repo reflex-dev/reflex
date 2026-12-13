@@ -239,10 +239,14 @@ class LocalTokenManager(TokenManager):
             New token if duplicate detected and new token generated, None otherwise.
         """
         new_token = None
+        # Only redis can settle that a socket on another instance is gone.
         if (
             (holder := self.token_to_socket.get(token)) is not None
             and sid != holder.sid
-            and not _same_page_load(holder, page)
+            and (
+                holder.instance_id != self.instance_id
+                or not _same_page_load(holder, page)
+            )
         ):
             token = new_token = token_factory()
         self._link(
@@ -512,7 +516,8 @@ class RedisTokenManager(LocalTokenManager):
         A token held by a socket of this instance stays with that socket, even
         if redis lost its record; one held elsewhere is a duplicate while its
         record exists. A socket from the holder's page load takes the token
-        over instead, wherever the holder is.
+        over instead, wherever the holder is; while redis fails, only from a
+        holder on this instance.
 
         Args:
             token: The client token.
