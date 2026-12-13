@@ -1,19 +1,16 @@
 """Compare each incremental build in an edit sequence with an empty-directory build."""
 
 import os
-import sys
 from collections.abc import Iterator
 from pathlib import Path
-from types import ModuleType
+from tempfile import TemporaryDirectory
 
 import pytest
-from pytest_mock import MockerFixture
-from reflex_base.registry import RegistrationContext
-from reflex_components_core.core.upload import Upload
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
-import reflex as rx
-from reflex.compiler import compiler, disk_cache, page_cache
-from reflex.utils import compile_daemon
+from reflex.compiler import disk_cache
+from tests.compiler_project import compiler_project
 
 _APP = """\
 import os
@@ -62,7 +59,6 @@ def _outputs(web: Path) -> dict[Path, bytes]:
 def test_incremental_matches_clean_after_each_edit(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    mocker: MockerFixture,
     hinted: bool,
     declared: bool,
 ):
@@ -71,19 +67,10 @@ def test_incremental_matches_clean_after_each_edit(
     Args:
         tmp_path: Isolated app project.
         monkeypatch: Fixture controlling module imports and build options.
-        mocker: Fixture isolating external operations.
         hinted: Whether the daemon supplies the edited paths.
         declared: Whether the page declares its environment and glob inputs.
     """
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("PAGE_LOCALE", raising=False)
-    config = rx.Config(app_name="differential", plugins=[])
-    mocker.patch("reflex_base.config._get_config", return_value=config)
-    mocker.patch.object(rx.App, "_should_compile", return_value=True)
-    mocker.patch.object(rx.App, "_get_frontend_packages")
-    mocker.patch.object(
-        compile_daemon, "compiled_in_predicting_child", return_value=False
-    )
+    build = compiler_project(tmp_path, monkeypatch)
     source = tmp_path / "differential.py"
     message = tmp_path / "message.md"
     base = (
@@ -96,36 +83,6 @@ def test_incremental_matches_clean_after_each_edit(
     source.write_text(base)
     message.write_text("one")
     cached = tmp_path / ".web"
-
-    def build(web: Path, *, cache: bool) -> list[str]:
-        """Create a fresh app without depending on Python's bytecode freshness.
-
-        Args:
-            web: Frontend build directory.
-            cache: Whether to attempt incremental compilation.
-
-        Returns:
-            Routes evaluated during this build.
-        """
-        web.mkdir(exist_ok=True)
-        monkeypatch.setattr(Upload, "is_used", False)
-        monkeypatch.setenv("REFLEX_WEB_WORKDIR", str(web))
-        monkeypatch.setenv("REFLEX_COMPILE_CACHE", "1" if cache else "0")
-        page_cache.clear_import_graph()
-        page_cache.forget_module_reads()
-        with RegistrationContext():
-            module = ModuleType(config.module)
-            module.__file__ = str(source)
-            monkeypatch.setitem(sys.modules, config.module, module)
-            code = compile(source.read_bytes(), str(source), "exec")
-            if cache:
-                page_cache.enable_read_tracking()
-                with page_cache.record_app_import():
-                    exec(code, vars(module))
-            else:
-                exec(code, vars(module))
-            assert compiler.compile_app(module.app, use_rich=False)
-            return module.calls
 
     def edits() -> Iterator[tuple[Path | None, list[str] | None]]:
         """Edit one input or damage one output between builds.
@@ -194,3 +151,89 @@ def test_incremental_matches_clean_after_each_edit(
         assert _outputs(cached) == _outputs(clean), step
         if calls is not None:
             assert evaluated == calls, step
+
+
+@settings(max_examples=12, deadline=None)
+@given(
+    hinted=st.booleans(),
+    edits=st.lists(
+        st.sampled_from((
+            "change",
+            "revert",
+            "rename",
+            "redirect",
+            "locale",
+            "fail",
+            "damage",
+            "post",
+        )),
+        min_size=2,
+        max_size=7,
+    ),
+)
+def test_random_edit_sequence(hinted: bool, edits: list[str]):
+    """Compare every successful revision, including recovery from exceptions.
+
+    Args:
+        hinted: Use watcher hints on each edit.
+        edits: Shrinkable sequence of operations on this project.
+    """
+    with TemporaryDirectory() as directory, pytest.MonkeyPatch.context() as patch:
+        root = Path(directory)
+        build = compiler_project(root, patch)
+        source = root / "differential.py"
+        cached = root / ".web"
+        message = root / "message.md"
+        alternate = root / "alternate.md"
+        message.write_text("original")
+        alternate.write_text("alternate")
+        source.write_text(_APP)
+        post = root / "posts" / "post.md"
+        post.parent.mkdir()
+        build(cached, cache=True)
+        for step, operation in enumerate(edits):
+            changed = set()
+            if operation == "change":
+                message.write_text(str(step))
+                changed.add(message)
+            elif operation == "revert":
+                source.write_text(_APP)
+                message.write_text("original")
+                changed.update((message, source))
+            elif operation == "redirect":
+                source.write_text(_APP.replace("message.md", "alternate.md"))
+                changed.add(source)
+            elif operation == "rename":
+                source.write_text(_APP.replace('route="/about"', 'route="/team"'))
+                changed.add(source)
+            elif operation == "post":
+                if post.exists():
+                    post.unlink()
+                else:
+                    post.touch()
+                changed.add(post)
+            elif operation == "locale":
+                patch.setenv("PAGE_LOCALE", str(step))
+            elif operation == "damage":
+                (cached / "app/routes/_index.jsx").unlink()
+            else:
+                previous = source.read_text()
+                source.write_text(
+                    _APP.replace(
+                        'calls.append("index")', 'raise ValueError("failed edit")'
+                    )
+                )
+                with pytest.raises(ValueError) as failure:
+                    build(cached, cache=True)
+                assert failure.value.args == ("failed edit",)
+                source.write_text(previous)
+                changed.add(source)
+            disk_cache.set_changed_hint(changed if hinted else None)
+            try:
+                build(cached, cache=True)
+                assert disk_cache.load_manifest() is not None
+            finally:
+                disk_cache.set_changed_hint(None)
+            clean = root / f"clean-{step}"
+            build(clean, cache=False)
+            assert _outputs(cached) == _outputs(clean), (step, operation)

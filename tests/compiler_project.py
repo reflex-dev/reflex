@@ -1,0 +1,70 @@
+"""Run real compiler passes in an isolated project without installing packages."""
+
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+from reflex_base.registry import RegistrationContext
+from reflex_components_core.core.upload import Upload
+
+import reflex as rx
+from reflex.compiler import compiler, page_cache
+from reflex.utils import compile_daemon
+
+
+def compiler_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Callable[..., list[str]]:
+    """Set up a fresh module and registry for every compilation.
+
+    Args:
+        tmp_path: Project holding differential.py.
+        monkeypatch: Environment and module isolation.
+
+    Returns:
+        Build function reporting which user pages ran.
+    """
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("PAGE_LOCALE", raising=False)
+    config = rx.Config(app_name="differential", plugins=[])
+    monkeypatch.setattr("reflex_base.config._get_config", lambda *a, **kw: config)
+    monkeypatch.setattr(rx.App, "_should_compile", lambda *a, **kw: True)
+    monkeypatch.setattr(rx.App, "_get_frontend_packages", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        compile_daemon, "compiled_in_predicting_child", lambda *a, **kw: False
+    )
+    source = tmp_path / "differential.py"
+
+    def build(web: Path, *, cache: bool) -> list[str]:
+        """Create a fresh app without depending on Python's bytecode freshness.
+
+        Args:
+            web: Frontend build directory.
+            cache: Whether to attempt incremental compilation.
+
+        Returns:
+            Routes evaluated during this build.
+        """
+        web.mkdir(exist_ok=True)
+        monkeypatch.setattr(Upload, "is_used", False)
+        monkeypatch.setenv("REFLEX_WEB_WORKDIR", str(web))
+        monkeypatch.setenv("REFLEX_COMPILE_CACHE", "1" if cache else "0")
+        page_cache.clear_import_graph()
+        page_cache.forget_module_reads()
+        with RegistrationContext():
+            module = ModuleType(config.module)
+            module.__file__ = str(source)
+            monkeypatch.setitem(sys.modules, config.module, module)
+            code = compile(source.read_bytes(), str(source), "exec")
+            if cache:
+                page_cache.enable_read_tracking()
+                with page_cache.record_app_import():
+                    exec(code, vars(module))
+            else:
+                exec(code, vars(module))
+            assert compiler.compile_app(module.app, use_rich=False)
+            return module.calls
+
+    return build

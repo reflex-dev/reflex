@@ -139,6 +139,7 @@ dev = [
   "uvicorn",
   "cronsim",
   "croniter",
+  "hypothesis>=6.170.29",
 ]
 # The benchmark CI jobs: the harness without the dev group (libsass builds from
 # source on arm64), and the playground's own dependencies beyond reflex[db].
