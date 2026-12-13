@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import urllib.parse
-from collections.abc import Awaitable, MutableMapping
+from collections.abc import Awaitable, Callable, MutableMapping
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -256,6 +256,28 @@ class EventNamespace(AsyncNamespace, BaseEventNamespace):
             if self._handler_failed(sid, f"socket event {event!r}", exc):
                 await self.disconnect(sid)
 
+    async def _run_linked_handler(
+        self,
+        sid: str,
+        event: str,
+        handler: Callable[..., Awaitable[None]],
+        *args: Any,
+    ):
+        """Run a socket event handler for a session that still holds its token.
+
+        A session whose token is gone is closed instead, as on_event closes it.
+
+        Args:
+            sid: The Socket.IO session id.
+            event: The socket event name, for the log.
+            handler: The handler, called with the session id and args.
+            *args: The handler's arguments after the session id.
+        """
+        if sid not in self._token_manager.sid_to_token:
+            await self._close_connection(sid, "its token is gone")
+            return
+        await self._run_handler(sid, event, handler(sid, *args))
+
     def _scope(self, sid: str) -> MutableMapping[str, Any]:
         """Get the ASGI scope of a session's connection.
 
@@ -290,7 +312,7 @@ class EventNamespace(AsyncNamespace, BaseEventNamespace):
         Args:
             sid: The Socket.IO session id.
         """
-        await self._run_handler(sid, _PING, self.handle_ping(sid))
+        await self._run_linked_handler(sid, _PING, self.handle_ping)
 
     async def on_session_refresh(self, sid: str):
         """Renew credentials for the session already authenticated by this socket.
@@ -298,10 +320,15 @@ class EventNamespace(AsyncNamespace, BaseEventNamespace):
         Args:
             sid: The Socket.IO session id.
         """
-        await self._run_handler(sid, _SESSION_REFRESH, self.handle_session_refresh(sid))
+        await self._run_linked_handler(
+            sid, _SESSION_REFRESH, self.handle_session_refresh
+        )
 
     async def on_result(self, sid: str, data: Any = None):
         """Settle a browser call the backend awaits with the result the browser sent.
+
+        From any session: one whose token is gone may answer a call that went
+        out to it before.
 
         Args:
             sid: The Socket.IO session id.
@@ -321,7 +348,9 @@ class EventNamespace(AsyncNamespace, BaseEventNamespace):
                 ``on_client_error(sid)``; the malformed-payload guard then
                 drops it without raising.
         """
-        await self._run_handler(sid, _CLIENT_ERROR, self.handle_client_error(sid, data))
+        await self._run_linked_handler(
+            sid, _CLIENT_ERROR, self.handle_client_error, data
+        )
 
 
 class _HeaderMiddleware:

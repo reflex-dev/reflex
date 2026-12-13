@@ -429,24 +429,39 @@ async def test_undeserializable_event_disconnects_the_session(
 
 
 @pytest.mark.asyncio
-async def test_an_event_from_a_socket_whose_token_moved_closes_its_connection(
-    namespace: EventNamespace, namespace_app: Mock, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize(
+    ("handler", "args"),
+    [
+        ("on_event", lambda: (_client_event(),)),
+        ("on_ping", tuple),
+        ("on_session_refresh", tuple),
+        ("on_client_error", lambda: ({"error_type": "error", "message": "failed"},)),
+    ],
+    ids=["event", "ping", "session_refresh", "client_error"],
+)
+async def test_a_message_from_a_socket_whose_token_moved_closes_its_connection(
+    namespace: EventNamespace,
+    namespace_app: Mock,
+    caplog: pytest.LogCaptureFixture,
+    handler: str,
+    args: Callable[[], tuple[Any, ...]],
 ):
-    """A socket whose token another socket claimed is closed instead of ignored.
+    """A socket whose token another socket claimed is closed instead of served.
 
     As the plain transport closes it with 1008. Closing its engine.io
     connection, unlike a namespace disconnect, which the client does not retry,
     makes the client reconnect, and its token is then a duplicate that gets
-    replaced.
+    replaced. Only a browser call's result is still taken from it.
     """
     sio = AsyncServer(async_mode="asgi")
     sio.register_namespace(namespace)
     # The asgi server's manager connects asynchronously.
     sid = await cast("Awaitable[str]", sio.manager.connect("eio", "/_event"))
     connection = sio.eio.sockets["eio"] = AsyncSocket(sio.eio, "eio")
+    namespace.emit = AsyncMock()
 
     with caplog.at_level(logging.DEBUG, logger="reflex.socketio_namespace"):
-        await namespace.on_event(sid, _client_event())
+        await getattr(namespace, handler)(sid, *args())
 
     assert connection.closed
     queued = [connection.queue.get_nowait() for _ in range(connection.queue.qsize())]
@@ -456,6 +471,8 @@ async def test_an_event_from_a_socket_whose_token_moved_closes_its_connection(
         None,
     ]
     namespace_app.event_processor.enqueue.assert_not_awaited()
+    namespace.emit.assert_not_awaited()
+    namespace_app.frontend_exception_handler.assert_not_called()
     assert [
         record.getMessage()
         for record in caplog.records
@@ -950,6 +967,8 @@ async def test_client_error_no_argument_emit_is_ignored(
     ``on_client_error(sid)``, so a missing ``data`` argument must not raise a
     TypeError before the anti-abuse guards run.
     """
+    # An unknown session's connection is closed, which takes the server.
+    AsyncServer(async_mode="asgi").register_namespace(namespace)
     with caplog.at_level(logging.DEBUG, logger="reflex.event_namespace"):
         await namespace.on_client_error(sid)
     assert not frontend_errors
@@ -963,6 +982,8 @@ async def test_client_error_unknown_sid_does_not_report_error(
     caplog: pytest.LogCaptureFixture,
 ):
     """Errors from sockets without a linked token are not reported."""
+    # Its connection is closed instead, which takes the server.
+    AsyncServer(async_mode="asgi").register_namespace(namespace)
     with caplog.at_level(logging.DEBUG, logger="reflex.event_namespace"):
         await namespace.on_client_error(
             "unknown_sid",
@@ -1987,6 +2008,8 @@ async def test_socket_without_cookie_renews_its_session_in_band(
 ):
     """A socket that connected without a cookie renews through an exchange credential."""
     namespace = event_namespace_with_processor_mock
+    # A refresh after the disconnect closes the connection, which takes the server.
+    AsyncServer(async_mode="asgi").register_namespace(namespace)
     manager = namespace.app._session_token_manager
     # A cookie lifetime below the maximum session age leaves room to renew.
     mocker.patch.object(manager, "ttl", 100)

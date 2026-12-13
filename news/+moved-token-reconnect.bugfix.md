@@ -1,1 +1,1 @@
-With Redis and `transport="socketio"`, a tab whose token another worker claimed now reconnects on its next event and gets a token of its own, as on the default transport, instead of staying connected while the backend ignores its events.
+With Redis and `transport="socketio"`, a tab whose token another worker claimed now reconnects on its next event or session renewal and gets a token of its own, as on the default transport, instead of staying connected while the backend ignores its events.
