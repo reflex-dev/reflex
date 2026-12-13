@@ -36,6 +36,7 @@ from reflex.session_middleware import SessionMiddleware
 from reflex.socketio_namespace import (
     EventNamespace,
     _DrainOversizedBodyMiddleware,
+    _guard_packet_dispatch,
     _HeaderMiddleware,
     _sio_dumps,
     _sio_loads,
@@ -1617,6 +1618,46 @@ async def test_a_packet_python_socketio_cannot_dispatch_ends_its_session_within_
         ),
     ]
     assert all(app.sio.eio.sockets[sid].closed for sid in sids)
+
+
+async def test_a_packet_python_socketio_cannot_dispatch_ends_its_websocket(
+    namespace: EventNamespace, caplog: pytest.LogCaptureFixture
+):
+    """The guard ends the websocket of the socket it closes, not only its session.
+
+    A websocket client ignores the close packet, and engine.io only closes the
+    websocket once its writer takes the end marker: without it, the client
+    stayed connected until its heartbeat timed out.
+    """
+    sio = AsyncServer(async_mode="asgi")
+    sio.register_namespace(namespace)
+    _guard_packet_dispatch(sio, namespace)
+    connection = sio.eio.sockets["eio"] = AsyncSocket(sio.eio, "eio")
+
+    with caplog.at_level(logging.WARNING):
+        # A socket.io packet of unknown type.
+        await connection.receive(
+            engineio_packet.Packet(engineio_packet.MESSAGE, data="9")
+        )
+
+    assert connection.closed
+    queued = [connection.queue.get_nowait() for _ in range(connection.queue.qsize())]
+    # The close packet for a polling client, and the end of a websocket.
+    assert [None if pkt is None else pkt.packet_type for pkt in queued] == [
+        engineio_packet.CLOSE,
+        None,
+    ]
+    assert [
+        (name, level, message, repr(error))
+        for name, level, message, error in logged_records(caplog, logging.WARNING)
+    ] == [
+        (
+            "reflex.event_namespace",
+            logging.ERROR,
+            "Error handling a Socket.IO packet for session eio.",
+            "ValueError('Unknown packet type.')",
+        )
+    ]
 
 
 async def test_a_failure_in_another_namespace_stays_python_socketios_to_report(

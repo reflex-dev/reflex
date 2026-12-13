@@ -30,6 +30,7 @@ from reflex.event_namespace import (
 
 if TYPE_CHECKING:
     from engineio import AsyncServer as AsyncEngineIOServer
+    from engineio.async_socket import AsyncSocket
     from reflex_base.config import Config
 
     from reflex.app import App, _SocketOriginCheck
@@ -77,6 +78,20 @@ _SOCKET_JSON_CODEC = SimpleNamespace(
     dumps=staticmethod(_sio_dumps),
     loads=staticmethod(_sio_loads),
 )
+
+
+async def _end_connection(connection: AsyncSocket) -> None:
+    """Close an engine.io connection, its websocket included.
+
+    Args:
+        connection: The engine.io socket.
+    """
+    # Not waiting until the close packet is sent, which a stalled client would
+    # hold up.
+    await connection.close(wait=False)
+    # A websocket client ignores the close packet, and engine.io only closes
+    # the websocket once its writer takes this end marker.
+    await connection.queue.put(None)
 
 
 class EventNamespace(AsyncNamespace, BaseEventNamespace):
@@ -221,12 +236,7 @@ class EventNamespace(AsyncNamespace, BaseEventNamespace):
         server = cast("AsyncServer", self.server)
         eio_sid = server.manager.eio_sid_from_sid(sid, self.namespace)
         if (connection := server.eio.sockets.get(eio_sid)) is not None:
-            # Not waiting until the close packet is sent, which a stalled
-            # client would hold up.
-            await connection.close(wait=False)
-            # A websocket client ignores the close packet, and engine.io only
-            # closes the websocket once its writer takes this end marker.
-            await connection.queue.put(None)
+            await _end_connection(connection)
 
     async def _run_handler(self, sid: str, event: str, handler: Awaitable[None]):
         """Await a socket event handler under the shared failure policy.
@@ -547,7 +557,7 @@ def _guard_packet_dispatch(sio: AsyncServer, namespace: BaseEventNamespace) -> N
             namespace._log_handler_failure(
                 sid, f"Error handling a Socket.IO packet for session {sid}.", exc
             )
-            await socket.close(wait=False)
+            await _end_connection(socket)
             # A socket that never connected the namespace gets no disconnect
             # handler to drop its count.
             namespace._handler_error_budget.forget(sid)
