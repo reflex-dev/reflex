@@ -2481,7 +2481,9 @@ async def test_a_fan_out_that_loses_its_row_starts_no_children(session_factory):
                 status="new",
                 next_step="split",
                 next_args={"args": [], "kwargs": {"pause_s": 0.5}},
-                wake_at=func.now(),
+                # Not due, or the module's worker can claim and run it before
+                # the claims below, which take it regardless.
+                wake_at=func.now() + datetime.timedelta(hours=1),
                 attempts=0,
                 wf_version=0,
             )
