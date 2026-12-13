@@ -1167,11 +1167,11 @@ class BaseEventNamespace(ABC):
         """
         # Determine the token for this SID, without the property's call.
         if (token := self._token_manager.sid_to_token.get(sid)) is None:
-            # The mapping is dropped when a token moves to another socket or
-            # its record goes stale, so a live connection can reach this and
-            # keep sending. Log it per frame at debug, without the
-            # client-controlled payload: at warning level it would be a log
-            # flood and an injection vector both.
+            # The mapping is dropped when another worker claims the token, so
+            # a live connection can reach this and keep sending. Log it per
+            # frame at debug, without the client-controlled payload: at
+            # warning level it would be a log flood and an injection vector
+            # both.
             logger.debug(f"Ignoring event from session {sid} with no linked token.")
             return
 
@@ -2163,7 +2163,7 @@ class WebsocketEventNamespace(BaseEventNamespace):
                 return
             connection.last_received = time.monotonic()
             if sid not in self._token_manager.sid_to_token:
-                # The token moved to another socket or its record went stale.
+                # Another worker claimed the token, which drops its link here.
                 # Nothing this session sends can be served -- not events, not
                 # channel messages, which would otherwise keep invoking
                 # handlers under a token that has moved on -- and a reconnect
