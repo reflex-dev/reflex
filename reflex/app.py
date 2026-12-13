@@ -36,7 +36,7 @@ from contextvars import Token
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, ForwardRef, overload
+from typing import TYPE_CHECKING, Any, ForwardRef, cast, overload
 
 from reflex_base import constants, otel
 from reflex_base.client_state import _collect_declarations
@@ -2882,6 +2882,26 @@ class EventNamespace(AsyncNamespace):
             raise
         self._resume_browser_calls(sid)
 
+    async def _close_connection(self, sid: str) -> None:
+        """Close the engine.io connection of a session, for its client to reconnect.
+
+        A namespace disconnect would tell the client that the server ended the
+        session, which it does not retry.
+
+        Args:
+            sid: The Socket.IO session id.
+        """
+        # Registered with the server, as a namespace receiving events is.
+        server = cast("AsyncServer", self.server)
+        eio_sid = server.manager.eio_sid_from_sid(sid, self.namespace)
+        if (connection := server.eio.sockets.get(eio_sid)) is not None:
+            # Not waiting until the close packet is sent, which a stalled
+            # client would hold up.
+            await connection.close(wait=False)
+            # A websocket client ignores the close packet, and engine.io only
+            # closes the websocket once its writer takes this end marker.
+            await connection.queue.put(None)
+
     def _resume_browser_calls(self, sid: str) -> None:
         """End the grace period of the browser calls of a socket's token, its connect accepted.
 
@@ -3086,9 +3106,10 @@ class EventNamespace(AsyncNamespace):
         """
         # Determine the token for this SID
         if (token := self.sid_to_token.get(sid)) is None:
-            logger.warning(
-                f"Received event from session {sid} with no associated token. This may indicate a bug. Event data: {data}"
-            )
+            # Another socket claimed the token, which dropped this one's link.
+            # Closed, the client reconnects and gets a token of its own.
+            logger.debug(f"Closing session {sid}, whose token moved to another socket.")
+            await self._close_connection(sid)
             return
 
         session = None

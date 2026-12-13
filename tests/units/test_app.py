@@ -30,6 +30,8 @@ from unittest.mock import AsyncMock, Mock
 import httpx2
 import pytest
 import pytest_asyncio
+from engineio import packet as engineio_packet
+from engineio.async_socket import AsyncSocket
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -6774,6 +6776,44 @@ async def test_link_token_to_sid_updates_a_state_an_earlier_event_held(
     async with app.state_manager.modify_state(state_token) as state:
         assert state.rx_router_session.session_id == "sid1"
         assert state.rx_router_session.client_token == token
+
+
+@pytest.mark.asyncio
+async def test_an_event_from_a_socket_whose_token_moved_closes_its_connection(
+    caplog: pytest.LogCaptureFixture,
+):
+    """A socket whose token another socket claimed is closed instead of ignored.
+
+    Closing its engine.io connection, unlike a namespace disconnect, which the
+    client does not retry, makes the client reconnect, and its token is then
+    a duplicate that gets replaced.
+
+    Args:
+        caplog: The pytest log capture fixture.
+    """
+    app = Mock()
+    app.event_processor.enqueue = AsyncMock()
+    sio = AsyncServer(async_mode="asgi")
+    namespace = EventNamespace("/_event", app)
+    sio.register_namespace(namespace)
+    # The asgi server's manager connects asynchronously.
+    sid = await cast("Awaitable[str]", sio.manager.connect("eio", "/_event"))
+    connection = sio.eio.sockets["eio"] = AsyncSocket(sio.eio, "eio")
+
+    with caplog.at_level(logging.DEBUG, logger="reflex.app"):
+        await namespace.on_event(sid, {"name": "state.increment"})
+
+    assert connection.closed
+    queued = [connection.queue.get_nowait() for _ in range(connection.queue.qsize())]
+    # The close packet for a polling client, and the end of a websocket.
+    assert [None if pkt is None else pkt.packet_type for pkt in queued] == [
+        engineio_packet.CLOSE,
+        None,
+    ]
+    app.event_processor.enqueue.assert_not_awaited()
+    assert [
+        record.getMessage() for record in caplog.records if record.name == "reflex.app"
+    ] == [f"Closing session {sid}, whose token moved to another socket."]
 
 
 @pytest.mark.asyncio

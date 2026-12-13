@@ -1,6 +1,7 @@
 """Test case for displaying the connection banner when the websocket drops."""
 
 import contextlib
+import json
 import pickle
 from collections.abc import Generator, Iterator
 
@@ -223,6 +224,54 @@ def test_connection_banner(
 
     # Count should have incremented after coming back up
     expect(counter_element).to_have_value("2")
+
+
+def test_a_tab_whose_token_another_worker_claimed_reconnects_with_a_new_token(
+    connection_banner: AppHarness, redis: Redis | None, page: Page
+):
+    """A tab whose token another worker claimed gets a token of its own on its next event.
+
+    The claim unlinks the tab's socket here. Its next event closes the
+    connection instead of being ignored, and the reconnect finds the token
+    held by the other worker.
+
+    Args:
+        connection_banner: AppHarness instance.
+        redis: Redis instance used by the app, or None if not using Redis.
+        page: Playwright page.
+    """
+    if redis is None:
+        pytest.skip("Only another worker, which takes redis, claims a connected token.")
+    assert connection_banner.frontend_url is not None
+    page.goto(connection_banner.frontend_url)
+    token = _assert_token(connection_banner, page)
+    increment_button = page.locator("#increment")
+    counter_element = page.locator("#counter")
+    increment_button.click()
+    expect(counter_element).to_have_value("1")
+    token_manager = connection_banner.token_manager()
+    assert isinstance(token_manager, RedisTokenManager)
+    sid = token_manager.token_to_sid[token]
+
+    claim = pickle.dumps(SocketRecord(instance_id="another-worker", sid="its-sid"))
+    redis.set(token_manager._get_redis_key(token), claim, ex=60)
+    assert connection_banner._poll_for(lambda: sid not in token_manager.sid_to_token)
+
+    # The event goes down with the connection, and the tab starts over.
+    increment_button.click()
+    page.wait_for_function(f"() => {CLIENT_TOKEN_JS} !== {json.dumps(token)}")
+    new_token = page.evaluate(f"() => {CLIENT_TOKEN_JS}")
+    expect(counter_element).to_have_value("0")
+    increment_button.click()
+    expect(counter_element).to_have_value("1")
+    expect(page.get_by_text("Cannot connect to server")).to_have_count(0)
+    assert redis.get(token_manager._get_redis_key(new_token)) == pickle.dumps(
+        SocketRecord(
+            instance_id=token_manager.instance_id,
+            sid=token_manager.token_to_sid[new_token],
+        )
+    )
+    assert redis.get(token_manager._get_redis_key(token)) == claim
 
 
 def test_cloud_banner(
