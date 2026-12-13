@@ -685,6 +685,7 @@ def cleanup_env_vars():
         # `EnvVar.set` writes `os.environ` directly, so monkeypatch never sees it
         "TEST_TIMEOUT_ROUNDTRIP",
         "TEST_PATHS_ROUNDTRIP",
+        "TEST_ENUMS_ROUNDTRIP",
     ]
 
     yield
@@ -1005,6 +1006,22 @@ def test_env_var_set_runs_callbacks_for_its_name(monkeypatch: pytest.MonkeyPatch
     env_var_instance.set("value")  # type: ignore[arg-type]
     env_var_instance.set(None)
     assert calls == ["value", None]
+
+
+def test_enum_list_env_var_round_trips_through_set(monkeypatch: pytest.MonkeyPatch):
+    """``set`` writes the values of a list's enum members, which the interpreter reads.
+
+    Args:
+        monkeypatch: pytest monkeypatch fixture.
+    """
+    monkeypatch.delenv("TEST_ENUMS_ROUNDTRIP", raising=False)
+    env_var_instance = EnvVar("TEST_ENUMS_ROUNDTRIP", [], list[_TestEnum])
+    value = [_TestEnum.VALUE2, _TestEnum.VALUE1]
+
+    env_var_instance.set(value)  # type: ignore[arg-type]
+
+    assert os.environ["TEST_ENUMS_ROUNDTRIP"] == "value2:value1"
+    assert env_var_instance.get() == value
 
 
 def test_path_list_env_value_splits_on_pathsep(monkeypatch: pytest.MonkeyPatch):

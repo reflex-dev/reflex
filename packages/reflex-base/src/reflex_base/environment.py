@@ -528,9 +528,10 @@ def _on_env_var_set(name: str, callback: Callable[[], object]) -> None:
 def _serialize_env_value(value: Any) -> str:
     """Render a value in the form :func:`interpret_env_var_value` reads back.
 
-    Only durations need help: ``str(timedelta)`` is ``0:01:30``, and past a day or
-    below zero it is ``1 day, 0:00:30`` / ``-1 day, 23:58:30``, none of which the
-    interpreter accepts.
+    An enum member is read back from its value. Durations need help too:
+    ``str(timedelta)`` is ``0:01:30``, and past a day or below zero it is
+    ``1 day, 0:00:30`` / ``-1 day, 23:58:30``, none of which the interpreter
+    accepts.
 
     Args:
         value: The value to render.
@@ -538,6 +539,8 @@ def _serialize_env_value(value: Any) -> str:
     Returns:
         The rendered value.
     """
+    if isinstance(value, enum.Enum):
+        value = value.value
     if isinstance(value, timedelta):
         # Not `total_seconds()`: it is a float, which drops microseconds on large
         # durations and renders small ones in scientific notation.
@@ -558,8 +561,6 @@ def _serialize_env_var_value(value: Any, field_type: GenericType) -> str:
     Returns:
         The rendered value.
     """
-    if isinstance(value, enum.Enum):
-        value = value.value
     if not isinstance(value, list):
         return _serialize_env_value(value)
     field_type = value_inside_optional(field_type)
