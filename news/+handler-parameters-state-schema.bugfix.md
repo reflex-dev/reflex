@@ -1,1 +1,1 @@
-A page built before an event handler's parameters were renamed, added, removed or made required is now told to reload when it connects, as for a renamed handler, instead of failing every event it sends to that handler with an error toast.
+A page built before an event handler's parameters were renamed, added, removed or made required is now told to reload when it connects, as for a renamed handler. Before, it passed the check, and each event it sent that the handler could no longer be called with failed with an error toast.
