@@ -49,17 +49,18 @@ async def test_duplicate_token_uses_session_bound_factory(
     token = codec.create_client_token(session)
     if backend == "local":
         manager = LocalTokenManager()
+        holder = SocketRecord(instance_id=manager.instance_id, sid="sid1")
     else:
+        # A holder on another instance makes the link consult redis.
+        holder = SocketRecord(instance_id="other-instance", sid="sid1")
         redis = AsyncMock()
         redis.get_connection_kwargs = Mock(return_value={"db": 0})
-        redis.exists.return_value = True
+        redis.get.return_value = pickle.dumps(holder)
         if backend == "redis-down":
-            redis.exists.side_effect = ConnectionError("unavailable")
+            redis.get.side_effect = ConnectionError("unavailable")
         manager = RedisTokenManager(redis)
         mocker.patch.object(manager, "_ensure_socket_record_task")
-    manager.token_to_socket[token] = SocketRecord(
-        instance_id=manager.instance_id, sid="sid1"
-    )
+    manager.token_to_socket[token] = holder
     manager.sid_to_token["sid1"] = token
     factory = Mock(side_effect=partial(codec.create_client_token, session))
 
@@ -284,9 +285,9 @@ class TestRedisTokenManager:
             AsyncMock configured as Redis client for testing.
         """
         redis = AsyncMock()
-        redis.get = AsyncMock()
+        redis.get = AsyncMock(return_value=None)
         redis.set = AsyncMock()
-        redis.eval = AsyncMock()
+        redis.eval = AsyncMock(return_value=1)
 
         # Non-async call
         redis.get_connection_kwargs = Mock(return_value={"db": 0})
@@ -597,7 +598,6 @@ class TestRedisTokenManager:
     ):
         """A late del notification for a relinked token must not break delivery."""
         token = "token1"
-        mock_redis.exists.return_value = False
         await manager.link_token_to_sid(token, "sid1")
         # Old socket disconnects; the client relinks before the notification arrives.
         await manager.disconnect_token(token, "sid1")
