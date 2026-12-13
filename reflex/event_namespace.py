@@ -66,9 +66,8 @@ CHANNEL_ERROR_MESSAGE = "_error"
 # follows it. It must match the client's in websocket.js.
 MAX_MESSAGE_SIZE_REASON = "max_message_size="
 
-# Wire protocol version, announced in the handshake. The client gates channel
-# frames on it: a backend that predates channels closes the connection on the
-# binary frames they use.
+# Wire protocol version, announced in the handshake, so that a client can tell
+# what the backend it reached speaks once the protocol changes.
 PROTOCOL_VERSION = 2
 
 # Binary channel frames align every attachment to this boundary so the client

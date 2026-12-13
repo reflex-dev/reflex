@@ -87,7 +87,6 @@ async function pendingUpload() {
   } else {
     socket = new transport.namespace.ReflexWebSocket(
       "http://localhost:8000/_event",
-      { query: { token: "token" } },
     );
     // As after the handshake that acknowledges its connect.
     socket.connected = true;

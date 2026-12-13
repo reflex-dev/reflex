@@ -100,7 +100,6 @@ async function setup({
   });
   await module.evaluate();
   const transport = new module.namespace.ReflexWebSocket(url, {
-    query: { token: "tok" },
     protocols: ["version"],
   });
   const events = [];
@@ -144,7 +143,8 @@ test("connect sends the connect frame with auth as soon as the socket opens", as
   transport.auth = { event: { name: "boot" } };
   transport.connect();
   const [socket] = sockets;
-  assert.equal(new URL(socket.url).searchParams.get("token"), "tok");
+  // The token rides in the connect frame's auth, never in the URL.
+  assert.equal(socket.url, "ws://localhost:8000/_event/");
   assert.deepEqual(socket.protocols, ["version"]);
   socket.open();
   // No waiting for the handshake: it acknowledges this frame.
@@ -183,7 +183,7 @@ test("connect does nothing more while the session is opening", async () => {
   assert.equal(sockets[0].sent.length, 1);
 });
 
-test("a closed session is reopened on a new socket with the current auth and token", async () => {
+test("a closed session is reopened on a new socket with the current auth", async () => {
   const { transport, sockets, events } = await setup();
   transport.connect();
   sockets[0].open();
@@ -194,10 +194,9 @@ test("a closed session is reopened on a new socket with the current auth and tok
     "transport close",
   ]);
   transport.auth = { event: { name: "rehydrate" } };
-  transport.io.opts.query = { token: "assigned" };
   transport.connect();
   assert.equal(sockets.length, 2);
-  assert.equal(new URL(sockets[1].url).searchParams.get("token"), "assigned");
+  assert.equal(sockets[1].url, "ws://localhost:8000/_event/");
   sockets[1].open();
   assert.deepEqual(sockets[1].sent, [
     ["_connect", { event: { name: "rehydrate" } }],
@@ -559,29 +558,6 @@ test("a channel message emitted before any limit was known is checked when the c
     errors[0].message,
     /^A queued channel message is \d+ bytes, over the 1024 the backend accepts \(REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE\); it was dropped\.$/,
   );
-});
-
-test("channel frames still queued are dropped on a backend without channels", async () => {
-  const app = await setup();
-  let socket = connectTransport(app);
-  const channel = app.getChannel("probe");
-  const errors = [];
-  channel.on("error", (error) => errors.push(error.code));
-  socket.receive(["_opened", null, "probe"]);
-  // The socket is closing, but the browser has not reported the close yet, so
-  // these frames queue on the transport.
-  socket.readyState = socket.constructor.CLOSING;
-  app.transport.emit("event", { name: "state.event" });
-  channel.emit("push", { n: 1 });
-  channel.emit("frame", { n: 2 }, [new Uint8Array([1, 2, 3])]);
-  socket.readyState = socket.constructor.CLOSED;
-  socket.onclose({ code: 1006, reason: "" });
-
-  // The reconnect lands on a backend that closes the socket over either.
-  socket = connectTransport(app, { protocol: 1 });
-  assert.deepEqual(socket.sent.slice(1), [["event", { name: "state.event" }]]);
-  assert.equal(app.transport._sendQueue.length, 0);
-  assert.deepEqual(errors, ["channels_unsupported"]);
 });
 
 test("an _opened from a transport the channel has left changes nothing", async () => {

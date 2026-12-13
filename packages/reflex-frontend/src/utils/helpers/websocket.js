@@ -22,11 +22,6 @@ const MAX_MESSAGE_SIZE_REASON = "max_message_size=";
 // ClientErrorType.HYDRATION_PAYLOAD_TOO_LARGE in reflex_base/constants/event.py).
 export const HYDRATION_PAYLOAD_TOO_LARGE = "hydration_payload_too_large";
 
-// Backend protocol version that speaks channels. A backend older than this
-// closes the connection on a binary frame, so channels stay shut until the
-// handshake proves otherwise.
-const CHANNEL_PROTOCOL_VERSION = 2;
-
 // Binary frames align every attachment to this boundary, so a handler can
 // view one as a Float64Array without copying.
 const FRAME_ALIGNMENT = 8;
@@ -630,13 +625,12 @@ export class ReflexWebSocket extends LocalEmitter {
   /**
    * Create the transport; it dials on open() or connect().
    * @param url The http(s) endpoint URL of the backend event route.
-   * @param opts Options: `query` (object) and `protocols` (subprotocol list).
+   * @param opts Options: `protocols` (subprotocol list).
    */
   constructor(url, opts) {
     super();
     this._url = new URL(url);
-    // Exposed as io.opts for socket.io API compatibility.
-    this.io = { opts };
+    this._protocols = opts?.protocols;
     // Sent in the connect frame, like the auth of a socket.io CONNECT packet:
     // an object, or a function that hands one to its callback.
     this.auth = {};
@@ -743,10 +737,9 @@ export class ReflexWebSocket extends LocalEmitter {
     // Proxy rules written for Socket.IO route "/_event/*", which the bare
     // path misses; the backend serves both.
     url.pathname = url.pathname.replace(/\/?$/, "/");
-    url.search = new URLSearchParams(this.io.opts.query ?? {}).toString();
     let ws;
     try {
-      ws = new WebSocket(url, this.io.opts.protocols);
+      ws = new WebSocket(url, this._protocols);
     } catch (error) {
       // Mixed content and CSP violations fail the constructor itself. Report
       // it like a failed dial, after the caller has attached its handlers.
@@ -963,21 +956,7 @@ export class ReflexWebSocket extends LocalEmitter {
       // Open the channels first: a frame queued on the transport for one of
       // them has to arrive after its _open, or the backend has no session to
       // dispatch it to and answers channel_not_open.
-      if ((payload.protocol ?? 1) >= CHANNEL_PROTOCOL_VERSION) {
-        attachChannels(this);
-      } else {
-        // A backend older than the channel protocol closes the connection on
-        // the binary frames channels use, so never open one against it.
-        disableChannels(
-          "This backend predates channel support; upgrade Reflex to use channels.",
-        );
-        // A channel frame queued against an earlier connection would reach a
-        // backend that closes the socket over it, costing the app its state
-        // updates too.
-        this._sendQueue = this._sendQueue.filter(
-          (frame) => !isChannelMessage(decodeFrame(frame)),
-        );
-      }
+      attachChannels(this);
       const queued = this._sendQueue;
       this._sendQueue = [];
       flushFrames(this, queued);

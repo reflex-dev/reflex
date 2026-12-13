@@ -171,8 +171,8 @@ buffers — rather than cost the app its socket. Read a `Blob` with
 `await blob.arrayBuffer()` before attaching it.
 
 Messages emitted before the channel is open are queued and flushed on
-`connect`. `error` reports a channel-level failure: an unknown channel name, a
-backend too old to speak channels, or a transport that cannot carry them.
+`connect`. `error` reports a channel-level failure: an unknown channel name,
+or a transport that cannot carry channels.
 
 ## Performance
 
