@@ -194,42 +194,42 @@ async def test_connect_reports_state_schema_mismatch(
     caplog: pytest.LogCaptureFixture,
     boot_event: dict[str, Any],
 ):
-    """A frontend compiled for another state tree is told once, and still hydrates."""
-    namespace_app._state = Mock(_to_frontend_schema=Mock(return_value="backend-schema"))
+    """A frontend compiled for another state tree is told on connect, and still hydrates.
+
+    A schema of no schema's shape is reported as malformed, and its detail at
+    debug sanitized and bounded.
+    """
+    backend, frontend = "0" * 32, "f" * 32
+    namespace_app._state = Mock(_to_frontend_schema=Mock(return_value=backend))
     emit = namespace.emit = AsyncMock()
 
-    def warnings() -> list[str]:
-        return [
-            r.getMessage()
-            for r in caplog.records
-            if r.name == "reflex.event_namespace" and r.levelno == logging.WARNING
-        ]
-
-    def mismatch(frontend: str, sid: str) -> str:
+    def report(frontend: str) -> str:
         return (
-            f"Frontend state schema {frontend} for session {sid} does not match "
-            "the backend state schema backend-schema: the frontend was built for "
-            "another version of the app and is told to reload."
+            f"Frontend state schema {frontend} does not match the backend state "
+            f"schema {backend} (1 connect so far)."
         )
 
-    with caplog.at_level(logging.WARNING, logger="reflex.event_namespace"):
+    def detail(frontend: str, sid: str) -> str:
+        return (
+            f"Frontend state schema {frontend} for session {sid} does not match "
+            f"the backend state schema {backend}."
+        )
+
+    with caplog.at_level(logging.DEBUG, logger="reflex.event_namespace"):
         await namespace.on_connect(
             "sid1",
             {"asgi.scope": {"headers": []}},
-            {"event": boot_event, "state_schema": "frontend-schema", "token": "tok1"},
+            {"event": boot_event, "state_schema": frontend, "token": "tok1"},
         )
 
         emit.assert_awaited_once_with(
             "state_mismatch",
-            {"backend": "backend-schema", "reload_cooldown_ms": 10_000},
+            {"backend": backend, "reload_cooldown_ms": 10_000},
             to="sid1",
         )
         token, event = namespace_app.event_processor.enqueue.await_args.args
         assert (token, event.name) == ("tok1", "state.hydrate_and_load")
-        assert warnings() == [mismatch("frontend-schema", "sid1")]
 
-        # The client-supplied hash is sanitized and bounded before it is logged.
-        caplog.clear()
         await namespace.on_connect(
             "sid2",
             {"asgi.scope": {"headers": []}},
@@ -239,9 +239,63 @@ async def test_connect_reports_state_schema_mismatch(
                 "token": "tok2",
             },
         )
+        # Counted with the other malformed one, it is detailed only.
+        await namespace.on_connect(
+            "sid3",
+            {"asgi.scope": {"headers": []}},
+            {"event": boot_event, "state_schema": ["no", "hash"], "token": "tok3"},
+        )
 
-    assert warnings() == [
-        mismatch("x forged line \\[bold]" + "y" * 28 + "... (truncated)", "sid2")
+    assert logged_records(caplog, logging.DEBUG) == [
+        ("reflex.event_namespace", logging.DEBUG, detail(frontend, "sid1"), None),
+        ("reflex.event_namespace", logging.WARNING, report(frontend), None),
+        (
+            "reflex.event_namespace",
+            logging.DEBUG,
+            detail("x forged line \\[bold]" + "y" * 28 + "... (truncated)", "sid2"),
+            None,
+        ),
+        ("reflex.event_namespace", logging.WARNING, report("<malformed>"), None),
+        (
+            "reflex.event_namespace",
+            logging.DEBUG,
+            detail("['no', 'hash']", "sid3"),
+            None,
+        ),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_connect_reports_the_first_offered_version(
+    namespace: EventNamespace,
+    caplog: pytest.LogCaptureFixture,
+    boot_event: dict[str, Any],
+):
+    """The version compared is the first subprotocol offered, as on the plain transport."""
+    with caplog.at_level(logging.WARNING, logger="reflex.event_namespace"):
+        await namespace.on_connect(
+            "sid1",
+            {
+                "HTTP_SEC_WEBSOCKET_PROTOCOL": "0.0.1, chat",
+                "asgi.scope": {
+                    "type": "websocket",
+                    "headers": [(b"sec-websocket-protocol", b"0.0.1, chat")],
+                    "subprotocols": ["0.0.1", "chat"],
+                },
+            },
+            {"event": boot_event, "token": "tok1"},
+        )
+
+    assert logged_records(caplog, logging.WARNING) == [
+        (
+            "reflex.event_namespace",
+            logging.WARNING,
+            (
+                "Frontend version 0.0.1 does not match the backend version "
+                f"{constants.Reflex.VERSION} (1 connect so far)."
+            ),
+            None,
+        )
     ]
 
 

@@ -10,6 +10,7 @@ import functools
 import ipaddress
 import json
 import logging
+import re
 import time
 import urllib.parse
 import uuid
@@ -572,6 +573,76 @@ class _Connection:
         self._writer.cancel()
 
 
+# The values a mismatch report names; past them, new values count as one.
+_MAX_MISMATCH_VALUES = 32
+# Longer reported values count as malformed, and their detail is cut to this.
+_MAX_MISMATCH_VALUE_LENGTH = 64
+# What a value of no valid shape, and one past the cap, are counted as.
+_MALFORMED = "<malformed>"
+_OTHER = "<other>"
+# A PEP 440 version, as a release or a checkout of Reflex reports it.
+_VERSION_SHAPE = re.compile(
+    r"[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+)?(\.post[0-9]+)?(\.dev[0-9]+)?"
+    r"(\+[a-z0-9]+(\.[a-z0-9]+)*)?",
+    re.ASCII,
+)
+# The md5 hex digest a state schema is.
+_SCHEMA_SHAPE = re.compile(r"[0-9a-f]{32}")
+
+
+@dataclasses.dataclass(slots=True)
+class _MismatchReports:
+    """Reports connects from frontends built with another value than the backend's.
+
+    Reconnects repeat a value, so each value is warned about at its 1st, 10th,
+    100th... connect with the count so far, and every connect is detailed at
+    debug. Past ``_MAX_MISMATCH_VALUES`` values, new ones count as one, so a
+    client inventing values grows neither the counts nor the log.
+    """
+
+    # What the value is, as the messages name it.
+    subject: str
+    # The shape of a value a frontend reports; any other counts as malformed.
+    shape: re.Pattern[str]
+
+    counts: dict[str, int] = dataclasses.field(default_factory=dict)
+    # How many values are counted by name; the two catch-alls are not.
+    named: int = 0
+
+    def report(self, sid: str, frontend: Any, backend: str) -> None:
+        """Report a connect whose frontend was built with another value.
+
+        Args:
+            sid: The session id.
+            frontend: The value the frontend reported, client-controlled.
+            backend: The backend's value.
+        """
+        logger.debug(
+            f"Frontend {self.subject} "
+            f"{format.sanitize_client_log_value(frontend, _MAX_MISMATCH_VALUE_LENGTH)} "
+            f"for session {sid} does not match the backend {self.subject} {backend}."
+        )
+        if (
+            not isinstance(frontend, str)
+            or len(frontend) > _MAX_MISMATCH_VALUE_LENGTH
+            or not self.shape.fullmatch(frontend)
+        ):
+            frontend = _MALFORMED
+        elif frontend not in self.counts:
+            if self.named < _MAX_MISMATCH_VALUES:
+                self.named += 1
+            else:
+                frontend = _OTHER
+        count = self.counts[frontend] = self.counts.get(frontend, 0) + 1
+        if str(count).rstrip("0") == "1":
+            connects = "1 connect" if count == 1 else f"{count} connects"
+            # The shape leaves nothing in the value to sanitize.
+            logger.warning(
+                f"Frontend {self.subject} {frontend} does not match the backend "
+                f"{self.subject} {backend} ({connects} so far)."
+            )
+
+
 @dataclasses.dataclass
 class _ErrorBudget:
     """Bounds error-level logging driven by one kind of client traffic.
@@ -689,6 +760,9 @@ class BaseEventNamespace(ABC):
         # allowed to suppress the other.
         self._client_error_budget = self._error_budget("client_error reports")
         self._handler_error_budget = self._error_budget("handler errors")
+        # Apart, so a flood of one cannot hide the other.
+        self._version_mismatches = _MismatchReports("version", _VERSION_SHAPE)
+        self._schema_mismatches = _MismatchReports("state schema", _SCHEMA_SHAPE)
 
         # In dev, warn about values that handlers triggered from the frontend
         # return, which nothing receives. Read once: handle_event is the hot path.
@@ -834,13 +908,8 @@ class BaseEventNamespace(ABC):
                     )
                 await self._token_manager.disconnect_token(linked_token, sid)
             raise
-        # Only report the version for linked sessions; the value is
-        # client-controlled, so sanitize it before it reaches the logs.
         if subprotocol and subprotocol != constants.Reflex.VERSION:
-            logger.warning(
-                f"Frontend version {format.sanitize_client_log_value(subprotocol)} "
-                f"for session {sid} does not match the backend version {constants.Reflex.VERSION}."
-            )
+            self._version_mismatches.report(sid, subprotocol, constants.Reflex.VERSION)
         # A frontend compiled for another state tree is told so before it
         # hydrates. The backend hash is cached on the state class.
         if (
@@ -849,13 +918,7 @@ class BaseEventNamespace(ABC):
             and frontend_schema
             != (backend_schema := self.app._state._to_frontend_schema())
         ):
-            logger.warning(
-                "Frontend state schema "
-                f"{format.sanitize_client_log_value(frontend_schema, max_length=64)} "
-                f"for session {sid} does not match the backend state schema "
-                f"{backend_schema}: the frontend was built for another version of "
-                "the app and is told to reload."
-            )
+            self._schema_mismatches.report(sid, frontend_schema, backend_schema)
             await self.emit(
                 str(constants.SocketEvent.STATE_MISMATCH),
                 {

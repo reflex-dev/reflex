@@ -1181,19 +1181,225 @@ async def test_failed_token_link_leaves_no_socket_session(
     assert namespace._sessions == {}
 
 
-@pytest.mark.asyncio
-async def test_version_mismatch_warns_for_linked_session(
-    namespace: WebsocketEventNamespace, caplog: pytest.LogCaptureFixture
-):
-    """A linked session with a stale frontend gets one sanitized warning."""
-    with caplog.at_level(logging.WARNING, logger="reflex.event_namespace"):
-        await serve(namespace, websocket=FakeWebSocket(subprotocols=["0.0.1\x1b[31m"]))
+async def connect_mismatched(
+    namespace: WebsocketEventNamespace,
+    boot_event: dict[str, Any],
+    version: str | None = None,
+    schema: str | None = None,
+) -> None:
+    """Serve a session whose frontend reports the given version and state schema.
 
-    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
-    assert len(warnings) == 1
-    assert "0.0.1" in warnings[0]
-    assert "does not match the backend version" in warnings[0]
-    assert "\x1b" not in warnings[0]
+    Args:
+        namespace: The namespace serving it.
+        boot_event: The hydrate event its connect carries.
+        version: The version it offers as its subprotocol, if any.
+        schema: The state schema it was built for, if any.
+    """
+    websocket = FakeWebSocket(subprotocols=[version] if version is not None else None)
+    websocket.connect_frame = [
+        CONNECT_MESSAGE,
+        {"event": boot_event, "state_schema": schema, "token": "tok1"},
+    ]
+    await serve(namespace, websocket=websocket)
+
+
+def mismatch_report(subject: str, frontend: str, backend: str, count: int) -> str:
+    """The warning about the connects whose frontend reports a value.
+
+    Args:
+        subject: What the value is.
+        frontend: The value, as reported.
+        backend: The backend's value.
+        count: The connects that reported it so far.
+
+    Returns:
+        The message.
+    """
+    connects = "1 connect" if count == 1 else f"{count} connects"
+    return (
+        f"Frontend {subject} {frontend} does not match the backend {subject} "
+        f"{backend} ({connects} so far)."
+    )
+
+
+def mismatch_detail(subject: str, frontend: str, backend: str) -> str:
+    """The debug line about one connect whose frontend reports a value.
+
+    Args:
+        subject: What the value is.
+        frontend: The value, as reported.
+        backend: The backend's value.
+
+    Returns:
+        The message.
+    """
+    return (
+        f"Frontend {subject} {frontend} for session <sid> does not match the "
+        f"backend {subject} {backend}."
+    )
+
+
+@pytest.mark.asyncio
+async def test_version_mismatch_is_reported_at_1_10_100_connects(
+    namespace: WebsocketEventNamespace,
+    boot_event: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+):
+    """A version that reconnects keep reporting warns at its 1st and 10th connect only.
+
+    Each connect warned, so a client reconnecting in a loop added a warning
+    each time. Every connect is still detailed at debug, with its session.
+    """
+    backend = constants.Reflex.VERSION
+    with caplog.at_level(logging.DEBUG, logger="reflex.event_namespace"):
+        for _ in range(11):
+            await connect_mismatched(namespace, boot_event, version="0.0.1")
+
+    detail = (
+        "reflex.event_namespace",
+        logging.DEBUG,
+        mismatch_detail("version", "0.0.1", backend),
+        None,
+    )
+
+    def warning(count: int) -> tuple[str, int, str, None]:
+        message = mismatch_report("version", "0.0.1", backend, count)
+        return ("reflex.event_namespace", logging.WARNING, message, None)
+
+    assert logged_records(caplog, logging.DEBUG) == [
+        detail,
+        warning(1),
+        *[detail] * 8,
+        detail,
+        warning(10),
+        detail,
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_malformed_version_is_reported_as_malformed(
+    namespace: WebsocketEventNamespace,
+    boot_event: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+):
+    """A version of no version's shape counts under one name, sanitized in its detail."""
+    backend = constants.Reflex.VERSION
+    with caplog.at_level(logging.DEBUG, logger="reflex.event_namespace"):
+        await connect_mismatched(namespace, boot_event, version="0.0.1\x1b[31m")
+
+    assert logged_records(caplog, logging.DEBUG) == [
+        (
+            "reflex.event_namespace",
+            logging.DEBUG,
+            mismatch_detail("version", "0.0.1 [31m", backend),
+            None,
+        ),
+        (
+            "reflex.event_namespace",
+            logging.WARNING,
+            mismatch_report("version", "<malformed>", backend, 1),
+            None,
+        ),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "version",
+    [
+        "0.8.0",
+        "0.8.0a1",
+        "0.8.0rc2",
+        "0.6.5.post1",
+        "0.12.1.dev176+f8f6d8894e",
+        "0.12.1.dev176+f8f6d8894e.d20261213",
+    ],
+)
+async def test_a_released_or_checked_out_version_is_reported_by_name(
+    namespace: WebsocketEventNamespace,
+    boot_event: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+    version: str,
+):
+    """The versions a release or a checkout of Reflex reports are told apart."""
+    with caplog.at_level(logging.WARNING, logger="reflex.event_namespace"):
+        await connect_mismatched(namespace, boot_event, version=version)
+
+    assert logged_records(caplog, logging.WARNING) == [
+        (
+            "reflex.event_namespace",
+            logging.WARNING,
+            mismatch_report("version", version, constants.Reflex.VERSION, 1),
+            None,
+        )
+    ]
+
+
+@pytest.mark.asyncio
+async def test_mismatched_values_past_the_cap_count_as_other(
+    namespace: WebsocketEventNamespace,
+    boot_event: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+):
+    """Only the first 32 distinct versions are reported by name; later ones as one."""
+    backend = constants.Reflex.VERSION
+    with caplog.at_level(logging.WARNING, logger="reflex.event_namespace"):
+        for patch in range(34):
+            await connect_mismatched(namespace, boot_event, version=f"0.0.{patch}")
+
+    assert [
+        message for _, _, message, _ in logged_records(caplog, logging.WARNING)
+    ] == [
+        *(
+            mismatch_report("version", f"0.0.{patch}", backend, 1)
+            for patch in range(32)
+        ),
+        mismatch_report("version", "<other>", backend, 1),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_version_and_schema_mismatches_are_counted_apart(
+    namespace: WebsocketEventNamespace,
+    namespace_app: Mock,
+    boot_event: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+):
+    """Versions filling their cap leave a new state schema reported by its own value."""
+    backend = constants.Reflex.VERSION
+    backend_schema = "0" * 32
+    first, second = "a" * 32, "b" * 32
+    namespace_app._state = Mock(_to_frontend_schema=Mock(return_value=backend_schema))
+    with caplog.at_level(logging.WARNING, logger="reflex.event_namespace"):
+        for patch in range(33):
+            await connect_mismatched(
+                namespace,
+                boot_event,
+                version=f"0.0.{patch}",
+                schema=first if patch < 32 else second,
+            )
+
+    def schema(frontend: str, count: int) -> str:
+        return mismatch_report("state schema", frontend, backend_schema, count)
+
+    assert [
+        message for _, _, message, _ in logged_records(caplog, logging.WARNING)
+    ] == [
+        mismatch_report("version", "0.0.0", backend, 1),
+        schema(first, 1),
+        *(
+            mismatch_report("version", f"0.0.{patch}", backend, 1)
+            for patch in range(1, 9)
+        ),
+        mismatch_report("version", "0.0.9", backend, 1),
+        schema(first, 10),
+        *(
+            mismatch_report("version", f"0.0.{patch}", backend, 1)
+            for patch in range(10, 32)
+        ),
+        mismatch_report("version", "<other>", backend, 1),
+        schema(second, 1),
+    ]
 
 
 @pytest.mark.asyncio
