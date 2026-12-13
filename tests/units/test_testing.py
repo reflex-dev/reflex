@@ -532,12 +532,22 @@ def test_app_harness_preserves_newly_imported_shared_module_states(
     app_states_module.__dict__["SharedState"] = shared_state
     exec(
         "class AppState(SharedState):\n"
-        "    @rx.var(cache=False)\n"
+        "    local_count: int = 0\n"
+        "    @rx.var(deps=[SharedState.count], auto_deps=False)\n"
         "    def computed(self) -> int:\n"
         "        return self.count\n",
         app_states_module.__dict__,
     )
     app_state = app_states_module.__dict__["AppState"]
+    shared_module.__dict__["AppState"] = app_state
+    exec(
+        "class AppBoundReaderState(rx.State):\n"
+        "    @rx.var(deps=[AppState.local_count], auto_deps=False)\n"
+        "    async def local_count(self) -> int:\n"
+        "        app_state = await self.get_state(AppState)\n"
+        "        return app_state.local_count\n",
+        shared_module.__dict__,
+    )
 
     dynamic_state = type(
         "DynamicState",
@@ -553,11 +563,17 @@ def test_app_harness_preserves_newly_imported_shared_module_states(
         _registry_token=token,
     )
     harness._modules_before_app_load = modules_before_app_load
+    backend = harness.backend = mock.Mock(should_exit=False)
 
     monkeypatch.setitem(sys.modules, "psutil", mock.Mock())
     try:
+        assert shared_state._var_dependencies["count"] == {
+            (app_state.get_full_name(), "computed"),
+            (reader_state.get_full_name(), "doubled"),
+        }
         harness.stop()
 
+        assert backend.should_exit is True
         assert base.base_states[shared_state.get_full_name()] is shared_state
         assert base.base_states[reader_state.get_full_name()] is reader_state
         assert shared_state._var_dependencies == {

@@ -22,7 +22,7 @@ import threading
 import time
 import types
 from collections import defaultdict
-from collections.abc import Callable, Coroutine, Iterable, Iterator, Sequence
+from collections.abc import Callable, Coroutine, Iterator, Sequence
 from graphlib import CycleError, TopologicalSorter
 from importlib.util import find_spec
 from pathlib import Path
@@ -507,7 +507,7 @@ class AppHarness:
             initialize_var_dependencies: Whether to rebuild cached var dependencies.
         """
         module_classes = self._get_cached_app_module_classes(app_package)
-        if not module_classes and not initialize_var_dependencies:
+        if not module_classes:
             return
 
         context = RegistrationContext.get()
@@ -567,48 +567,16 @@ class AppHarness:
             if initialize_var_dependencies:
                 dependency_states = {
                     state_cls.get_full_name(): state_cls
-                    for state_cls in self._get_registered_state_tree(context)
+                    for state_cls in context.base_states.values()
                 }
                 dependency_states.update(cached_classes)
                 dependency_states.update(restored)
-                self._rebuild_var_dependencies(dependency_states.values())
-
-    @staticmethod
-    def _get_registered_state_tree(
-        context: RegistrationContext,
-    ) -> list[type[BaseState]]:
-        """Collect states reachable through the registry's substate links.
-
-        Args:
-            context: Registration context holding the active state hierarchy.
-
-        Returns:
-            Registered roots and their reachable substates.
-        """
-        pending = [
-            state_cls
-            for state_cls in context.base_states.values()
-            if state_cls.get_parent_state() is None
-        ]
-        states = []
-        while pending:
-            state_cls = pending.pop()
-            states.append(state_cls)
-            pending.extend(context.get_substates(state_cls))
-        return states
-
-    @staticmethod
-    def _rebuild_var_dependencies(states: Iterable[type[BaseState]]) -> None:
-        """Rebuild dependency links among states in the active registry.
-
-        Args:
-            states: Registered state classes whose dependencies need rebuilding.
-        """
-        ordered_states = sorted(states, key=lambda cls: len(cls.mro()))
-        for state_cls in ordered_states:
-            state_cls._var_dependencies = {}
-        for state_cls in ordered_states:
-            state_cls._init_var_dependency_dicts()
+                for state_cls in dependency_states.values():
+                    state_cls._var_dependencies = {}
+                for state_cls in sorted(
+                    dependency_states.values(), key=lambda cls: len(cls.mro())
+                ):
+                    state_cls._init_var_dependency_dicts()
 
     @staticmethod
     def _get_app_module_state_classes(module_name: str) -> tuple[type[BaseState], ...]:
@@ -880,15 +848,6 @@ class AppHarness:
             self._reload_state_module()
             RegistrationContext.reset(self._registry_token)
             self._registry_token = None
-            if (base_context := self._base_registration_context) is not None:
-                # Removing an app substate can clear a shared parent's dependencies.
-                base_token = RegistrationContext.set(base_context)
-                try:
-                    self._rebuild_var_dependencies(
-                        self._get_registered_state_tree(base_context)
-                    )
-                finally:
-                    RegistrationContext.reset(base_token)
 
         if self.backend is not None:
             self.backend.should_exit = True
