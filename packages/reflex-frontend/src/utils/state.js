@@ -2324,8 +2324,6 @@ export const connect = async (
 
   socket.current.on(STATE_MISMATCH_EVENT, handleStateMismatch);
 
-  // Track the handler on the ref so unmount cleanup can remove it; a
-  // surviving listener would resurrect a transport for the unmounted hook.
   document.addEventListener("visibilitychange", checkVisibility);
   // Called by whoever releases the socket: the listener lives on the document,
   // so it would otherwise outlive the socket and everything it closes over.
@@ -3438,8 +3436,9 @@ export const getFormData = (form) => {
 /**
  * Wrap the form data among an event's arguments as its ordered entries.
  *
- * Done before the event reaches Socket.IO: its binary attachment handling (a
- * form with a file input) copies objects without their symbol-keyed entries.
+ * Done before the event reaches the transport, which copies objects without
+ * their symbol-keyed entries: the plain WebSocket's JSON serialization, and
+ * Socket.IO's binary attachment handling (a form with a file input).
  * @param event The event to send.
  * @returns The event, copied with wrapped entries when it carries form data.
  */

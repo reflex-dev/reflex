@@ -50,7 +50,7 @@ logger = logging.getLogger(__name__)
 
 # Protocol-level message names for the plain WebSocket transport. These are
 # reserved (underscore-prefixed) and never dispatched as application events.
-# They must match the names in .templates/web/utils/helpers/websocket.js.
+# They must match the names in packages/reflex-frontend/src/utils/helpers/websocket.js.
 CONNECT_MESSAGE = "_connect"
 HANDSHAKE_MESSAGE = "_handshake"
 PING_MESSAGE = "_ping"
@@ -364,7 +364,7 @@ def exceeds_message_limit(data: str | bytes, max_size: int) -> bool:
     more characters than the limit is certainly over, a quarter or fewer
     certainly under, so only the range between is measured exactly -- and an
     ASCII payload, which is most of them, is measured without a copy. Mirrors
-    ``exceedsMessageLimit`` in .templates/web/utils/helpers/websocket.js.
+    ``exceedsMessageLimit`` in packages/reflex-frontend/src/utils/helpers/websocket.js.
 
     Args:
         data: The received message, text or binary.
@@ -1378,7 +1378,9 @@ class BaseEventNamespace(ABC):
 class WebsocketEventNamespace(BaseEventNamespace):
     """Default event transport over a plain WebSocket.
 
-    Frames are JSON arrays ``[event_name, payload]``.
+    Text frames are JSON arrays ``[event_name, payload]``, or
+    ``[event_name, payload, channel]`` for a channel message; binary frames
+    carry channel messages with attachments (see ``encode_channel_frame``).
     """
 
     supports_channels = True

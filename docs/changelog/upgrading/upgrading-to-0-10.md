@@ -158,8 +158,7 @@ Under the default transport `app.event_namespace` is a
 `WebsocketEventNamespace`. Its `emit(event, data, to=sid)` reaches one session,
 or every session when `to` is omitted; Socket.IO's rooms, `skip_sid` and
 callbacks are not available. An event whose payload is not a JSON object closes
-the connection instead of being parsed from a string, and a Socket.IO
-connection that carries no client token is refused.
+the connection instead of being parsed from a string.
 
 ### Running code for every event
 

@@ -1,7 +1,7 @@
 // Plain WebSocket transport speaking the Reflex JSON event protocol: each
 // frame is a JSON array `[event_name, payload]`. Mirrors the socket.io-client
 // surface that state.js and upload.js rely on: connected, connect(),
-// disconnect(), emit(), on(), once(), auth, io.opts.query, and _callbacks;
+// disconnect(), emit(), on(), once(), off(), auth, and _callbacks;
 // oversize() stands in for socket.io's packet size internals.
 import { parseJsonLenient, undefinedToNull } from "$/utils/helpers/json";
 
