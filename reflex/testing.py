@@ -232,7 +232,7 @@ class _EmbeddedServer:
             feature_name="AppHarness.backend.started",
             reason="AppHarness.start() returns once the backend serves; "
             "call `wait_started()` to wait for a server yourself",
-            deprecation_version="0.10.0",
+            deprecation_version="0.12.1",
             removal_version="1.0",
         )
         return self._serving

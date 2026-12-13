@@ -1056,7 +1056,7 @@ class App(MiddlewareMixin, LifespanMixin):
                 feature_name="A custom `sio` server without a transport setting",
                 reason='set transport="socketio" in rxconfig.py; the default '
                 "transport is now a plain WebSocket",
-                deprecation_version="0.10.0",
+                deprecation_version="0.12.1",
                 removal_version="1.0",
             )
             # Persisted, so the compiled frontend and the workers use it too.
@@ -1083,7 +1083,7 @@ class App(MiddlewareMixin, LifespanMixin):
                     feature_name="Overriding EventNamespace.on_event",
                     reason="Override handle_event instead; it runs for every "
                     "event, including the hydrate on connect, on both transports",
-                    deprecation_version="0.10.1",
+                    deprecation_version="0.12.1",
                     removal_version="1.0",
                 )
 
