@@ -11,7 +11,6 @@ import socket
 import subprocess
 import sys
 import threading
-from _thread import interrupt_main
 from collections.abc import Callable, Generator, Sequence
 from concurrent import futures
 from contextlib import closing
@@ -269,13 +268,17 @@ def new_process(
 def _interrupt_main_thread():
     """Deliver a SIGINT to the main thread to break it out of a blocking call.
 
-    A real signal is required on POSIX so the main thread's blocking C call
-    (e.g. a lock wait or a server loop) returns with EINTR and runs the SIGINT
-    handler; `interrupt_main` alone only sets a pending flag there. On Windows
-    `interrupt_main` sets the SIGINT event that blocking waits monitor.
+    A real signal is required on both platforms: `interrupt_main` only sets the
+    pending-signal flag, which the main thread checks once its blocking call
+    returns on its own. On POSIX the signal makes the call return with EINTR.
+    On Windows the C runtime runs the SIGINT handler in the calling thread,
+    which sets the SIGINT event the main thread's blocking waits (sleeps, and
+    lock waits from Python 3.14) monitor; it is raised only while Python's own
+    handler is installed, since the default one would end the process.
     """
     if sys.platform == "win32":
-        interrupt_main()
+        if callable(signal.getsignal(signal.SIGINT)):
+            signal.raise_signal(signal.SIGINT)
     else:
         main_ident = threading.main_thread().ident
         if main_ident is not None:
@@ -402,6 +405,7 @@ def stream_logs(
     suppress_errors: bool = False,
     analytics_enabled: bool = False,
     prior_logs: tuple[tuple[str, ...], ...] = (),
+    expected_exit: Callable[[], bool] | None = None,
 ):
     """Stream the logs for a process.
 
@@ -412,6 +416,8 @@ def stream_logs(
         suppress_errors: If True, do not exit if errors are encountered (for fallback).
         analytics_enabled: Whether analytics are enabled for this command.
         prior_logs: The logs of the prior processes that have been run.
+        expected_exit: Reports whether the process was asked to stop, in which
+            case its exit code is not a failure whatever its value.
 
     Yields:
         The lines of the process output.
@@ -463,7 +469,11 @@ def stream_logs(
             *(-sig for sig in interrupt_signals),
             *(128 + sig for sig in interrupt_signals),
         }
-    if process.returncode not in accepted_return_codes and not suppress_errors:
+    if (
+        process.returncode not in accepted_return_codes
+        and not suppress_errors
+        and not (expected_exit is not None and expected_exit())
+    ):
         logger.error(f"{message} failed with exit code {process.returncode}")
         if "".join(logs).count("CERT_HAS_EXPIRED") > 0:
             bunfig = prerequisites.get_web_dir() / constants.Bun.CONFIG_PATH

@@ -99,7 +99,6 @@ def test_fallback_retires_manifest_before_mutation(tmp_path, monkeypatch, mocker
 
     monkeypatch.setenv("REFLEX_COMPILE_CACHE", "1")
     monkeypatch.setenv("REFLEX_WEB_WORKDIR", str(tmp_path))
-    mocker.patch("reflex.app.reload_config")
     mocker.patch.object(
         compile_daemon, "compiled_in_predicting_child", return_value=False
     )

@@ -620,6 +620,10 @@ class PageContext(BaseContext):
     # the matching ``leave_component``. Non-empty iff we are inside such a
     # subtree.
     memoize_suppressor_stack: list[int] = dataclasses.field(default_factory=list)
+    # Local client state names used by this page's body, including the parts
+    # the memoize plugin moved into their own modules; the page scope claims
+    # them so the outermost user owns the slot.
+    client_state_names: set[str] = dataclasses.field(default_factory=set)
     # Maps both the user-owned original's ``id()`` and the clone's ``id()`` to
     # the page-local clone. Lets the walker and plugins rebind children, style,
     # or event_triggers on a page-local copy without mutating a user-owned
@@ -695,10 +699,9 @@ class CompileContext(BaseContext):
     # ``MemoizeStatefulPlugin``).
     memoize_wrappers: dict[str, None] = dataclasses.field(default_factory=dict)
     # Compiler-generated memo definitions for auto-memoized stateful wrappers.
-    # Keyed by ``(tag, source_module)``; an auto memo is content-addressed by
-    # its tag and carries no source module, so identical subtrees anywhere in
-    # the app share one definition and one output file. Stored as ``Any`` to
-    # avoid an import cycle with ``reflex_base.components.memo``.
+    # Page wrappers share a content-addressed (tag, None) file. Wrappers
+    # scoped to a user memo body retain the owner module. Any avoids a
+    # circular import with reflex_base.components.memo.
     auto_memo_components: dict[tuple[str, str | None], Any] = dataclasses.field(
         default_factory=dict
     )

@@ -6,9 +6,9 @@ _New in reflex-enterprise v0.9.4._
 
 # Deploying MCP to Production
 
-The MCP endpoint is an agent-facing, credential-bearing surface. Four things
+The MCP endpoint is an agent-facing, credential-bearing surface. Five things
 need attention before it faces anything but localhost: TLS, the issuer origin,
-token storage, and the rate limiters.
+token storage, the signing key, and the rate limiters.
 
 ## TLS is required
 
@@ -91,6 +91,46 @@ The store relies on `GETDEL` for single-use authorization codes. The version is 
 
 Override the store explicitly with `MCPPlugin(auth_store=...)` (or
 `EventHandlerAPIPlugin(token_store=...)`) if you need something else.
+
+## Signing key
+
+This applies to the [Event Handler API](/docs/enterprise/event-handler-api/)
+as well as MCP.
+
+```md alert warning
+# Set one `REFLEX_SECRET_KEY` on every backend.
+With Reflex 0.12.0 or later and reflex-enterprise v0.9.14 or later, each API token and MCP grant is bound to a [signed Reflex session](/docs/api-routes/sessions/), signed with this key. A backend with a different key rejects them with `401 Unauthorized`.
+```
+
+If the key is not set, every restart invalidates every stored token and grant,
+even with Redis. Backends with different keys reject each other's tokens.
+Clients then request a new token or re-run the authorization flow. See
+[Signing keys](/docs/api-routes/sessions/#signing-keys) for generating a key.
+
+**When you upgrade to Reflex 0.12.0**, use reflex-enterprise 0.9.14 or later.
+Tokens and grants issued before the upgrade stop working once: clients request
+a new token or re-run the authorization flow.
+
+**Before rolling back** to an earlier reflex-enterprise, delete the
+`rxe:mcpauth:at:*`, `rxe:mcpauth:rt:*`, `rxe:mcpauth:upl:*` and
+`rxe:mcpauth:grant:*` keys from Redis. Earlier releases cannot read the records
+this one stores, and requests that present them fail with a server error until
+they expire. Clients then request a new token or re-run the authorization flow.
+
+Replacing the key also invalidates every token and grant. To rotate it without
+that, follow [Changing the key](/docs/api-routes/sessions/#changing-the-key),
+and remove the old key only once the longest of these has passed since every
+backend started signing with the new one (step 2):
+
+- `session_token_max_age`, for browser sessions.
+- `refresh_token_ttl` (30 days by default), for MCP grants. A refresh re-signs
+  the grant with the new key, and a grant not refreshed in that time has
+  expired.
+- `anonymous_session_ttl` (one hour by default), for anonymous tokens.
+
+With `refresh_token_ttl=None`, refresh tokens never expire, so a grant that has
+not been refreshed since the rotation stops working when you remove the old
+key.
 
 ## Rate limits
 

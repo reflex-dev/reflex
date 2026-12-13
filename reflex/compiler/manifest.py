@@ -176,6 +176,7 @@ def validate(data: object, schema: int) -> bool:
             isinstance(data["root"], str)
             and isinstance(data["reflex_version"], str)
             and isinstance(data["mode"], str)
+            and isinstance(data["uses_upload"], bool)
             and isinstance(entry, dict)
             and isinstance(entry["path"], str | None)
             and isinstance(entry["digest"], str | None)

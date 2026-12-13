@@ -9,6 +9,7 @@ from types import ModuleType
 import pytest
 from pytest_mock import MockerFixture
 from reflex_base.registry import RegistrationContext
+from reflex_components_core.core.upload import Upload
 
 import reflex as rx
 from reflex.compiler import compiler, disk_cache, page_cache
@@ -72,10 +73,8 @@ def test_incremental_matches_clean_after_each_edit(
     monkeypatch.delenv("PAGE_LOCALE", raising=False)
     config = rx.Config(app_name="differential", plugins=[])
     mocker.patch("reflex_base.config._get_config", return_value=config)
-    mocker.patch("reflex.app.reload_config")
     mocker.patch.object(rx.App, "_should_compile", return_value=True)
     mocker.patch.object(rx.App, "_get_frontend_packages")
-    mocker.patch.object(rx.App, "_add_optional_endpoints")
     mocker.patch.object(
         compile_daemon, "compiled_in_predicting_child", return_value=False
     )
@@ -96,6 +95,7 @@ def test_incremental_matches_clean_after_each_edit(
             Routes evaluated during this build.
         """
         web.mkdir(exist_ok=True)
+        monkeypatch.setattr(Upload, "is_used", False)
         monkeypatch.setenv("REFLEX_WEB_WORKDIR", str(web))
         monkeypatch.setenv("REFLEX_COMPILE_CACHE", "1" if cache else "0")
         page_cache.clear_import_graph()
@@ -157,6 +157,17 @@ def test_incremental_matches_clean_after_each_edit(
         post.unlink()
         yield post, ["index"]
         yield None, []
+
+        # A fresh compiler process must preserve the backend upload marker on
+        # a hit, and drop it when the last page using uploads changes.
+        previous = source.read_text()
+        source.write_text(
+            previous.replace('"About"', 'rx.get_upload_url("avatar.png")')
+        )
+        yield source, None
+        yield None, []
+        source.write_text(previous)
+        yield source, None
 
     for step, (file, calls) in enumerate(edits()):
         disk_cache.set_changed_hint(({file} if file else set()) if hinted else None)

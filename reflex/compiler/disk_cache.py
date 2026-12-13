@@ -41,6 +41,7 @@ from reflex_base.registry import RegistrationContext
 from reflex_base.utils import log
 from reflex_base.utils.format import json_dumps
 from reflex_base.utils.imports import ImportVar, merge_imports
+from reflex_components_core.core.upload import Upload
 
 from reflex.compiler import invalidation, page_cache, publication, reconciliation
 from reflex.compiler.dependencies import declared_inputs
@@ -49,7 +50,7 @@ from reflex.compiler.invalidation import partition_pages as partition_pages
 from reflex.compiler.manifest import validate
 from reflex.compiler.plugins import default_page_plugins
 from reflex.compiler.queries import QueryGraph
-from reflex.utils import console, path_ops, prerequisites
+from reflex.utils import console, prerequisites
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -63,7 +64,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 #: Bump when the manifest layout changes (old manifests are then ignored).
-_SCHEMA = 24
+_SCHEMA = 25
 #: Manifest filename under the web directory.
 _MANIFEST_FILE = "reflex_compile_cache.json"
 
@@ -593,6 +594,7 @@ def _manifest_text(manifest: dict[str, Any]) -> str:
         The manifest JSON.
     """
     manifest["import_names"] = page_cache.export_import_names_cache()
+    manifest["uses_upload"] = Upload.is_used
     return json_dumps(manifest)
 
 
@@ -1510,6 +1512,19 @@ def try_incremental_rebuild(
         and owner in manifest["pages"]
         and invalidation.memo_deps_changed(entry["deps"], validator, changed_hint)
     }
+    # The upload plugin records usage across pages, app wraps and state.
+    # Reuse that fact on a clean hit. A partial evaluation cannot prove
+    # the last use disappeared, so rediscover it before running the hook.
+    if manifest["uses_upload"] and not Upload.is_used:
+        if (
+            miss_pages
+            or dirty_memo_paths
+            or stale_owner_routes
+            or module_states_changed
+        ):
+            _log_fallback("rechecking upload usage after an input change")
+            return False
+        Upload.is_used = True
     changed_files: set[str] = set()
     if miss_pages or dirty_memo_paths or stale_owner_routes:
         changed_files = invalidation.changed_dependency_files(
@@ -1559,7 +1574,11 @@ def try_incremental_rebuild(
             app=app,
             pages=miss_pages,
             hooks=CompilerHooks(
-                plugins=default_page_plugins(style=app.style, plugins=page_plugins)
+                plugins=default_page_plugins(
+                    style=app.style,
+                    plugins=page_plugins,
+                    auto_memoize=get_config().auto_memoize,
+                )
             ),
         )
         # Progress over the changed pages (evaluate + render each), so a hot
@@ -1646,10 +1665,12 @@ def try_incremental_rebuild(
             dirty_memo_paths = dirty_memo_paths | invalidation.dirty_memo_paths(
                 eval_memo_state, stored_memo_files, validator, changed_hint
             )
-        memo_files, memo_imports = compiler.compile_memo_components(
+        memo_files, memo_imports = compiler._compile_incremental_memos(
+            app,
+            miss_ctx,
             reconciliation.memo_defs_for_rewrite(
                 memo_uses, dirty_memo_paths, changed_files
-            )
+            ),
         )
         for mpath, mcode in memo_files:
             _save_incremental_output(mpath, mcode, outputs)
@@ -1679,7 +1700,6 @@ def try_incremental_rebuild(
     _manifest_path().unlink(missing_ok=True)
     app._stateful_pages.update(stateful_routes)
     app._write_stateful_pages_marker()
-    app._add_optional_endpoints()
     app._validate_var_dependencies()
 
     # The contexts file holds EVERY state's defaults/dispatchers, including
@@ -1765,12 +1785,9 @@ def try_incremental_rebuild(
 
     # The assets copy is cheap, idempotent, and excluded from dependency
     # tracking entirely, so it is always re-run.
-    assets_src = (root or Path.cwd()) / constants.Dirs.APP_ASSETS
-    if assets_src.is_dir():
-        path_ops.update_directory_tree(
-            src=assets_src,
-            dest=prerequisites.get_web_dir() / constants.Dirs.PUBLIC,
-        )
+    from reflex.compiler import utils as compiler_utils
+
+    compiler_utils._sync_app_assets(root)
 
     # Frontend packages + routing scaffolding (cheap, idempotent).
     from reflex.utils import frontend_skeleton

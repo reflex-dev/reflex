@@ -28,16 +28,21 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    and_,
     event,
     func,
     literal,
+    or_,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, Mapper, declared_attr, mapped_column
 
+from reflex_workflow import otel
+
 if TYPE_CHECKING:
     from sqlalchemy import ColumnElement
+    from sqlalchemy.orm import QueryableAttribute
 
     from reflex_workflow.engine.handles import RunHandle
 
@@ -107,6 +112,25 @@ WORKFLOW_COLUMNS = frozenset({
 })
 
 
+class RunConflict(Exception):  # noqa: N818
+    """A run keyed with ``start(first, key=)`` clashed on a different unique column.
+
+    The key itself clashing is not this: that is a run already started for it,
+    which ``start`` answers with False.
+    """
+
+    def __init__(self, constraint: str | None) -> None:
+        """Name the constraint the new row clashed on.
+
+        Args:
+            constraint: The constraint's name, when the database reported it.
+        """
+        self.constraint = constraint
+        super().__init__(
+            f"the row clashes with an existing one on {constraint or 'a unique constraint'}"
+        )
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class Call(Generic[W]):
     """A step of workflow ``W`` bound to the arguments it will be called with."""
@@ -133,7 +157,7 @@ class Call(Generic[W]):
                 f"Arguments to step {self.step.name!r} must be JSON-serializable: {err}"
             )
             raise TypeError(msg) from None
-        return payload
+        return otel.stamp(payload)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -720,13 +744,25 @@ def check_engine_columns(mapper: Mapper[Any], cls: type) -> None:
 def index_engine_columns(mapper: Mapper[Any], cls: type) -> None:
     """Add the partial indexes the engine reads its own columns through.
 
-    Both cover a handful of rows in a table that is mostly finished runs, and
-    both are on the paths a worker takes whether or not it has work: the runs
-    holding an event for the wait they are parked on, which a claim asks for,
-    and the runs a worker is holding a lease on, which is how the idle path
-    knows when a lease it did not take runs out. Without them either question
-    reads every parked run, on every pass of every worker, however idle the
-    table is.
+    Each covers a handful of rows in a table that is mostly finished runs, and
+    each is on a path a worker takes whether or not it has work: the runs
+    holding an event for the wait they are parked on, which the idle path asks
+    for, and the runs a worker is holding a lease on, which is how it knows
+    when a lease it did not take runs out. Without them either question reads
+    every parked run, on every pass of every worker, however idle the table is.
+
+    The third is the runs holding the event they wait for, in the order a
+    claim takes them. Events delivered faster than workers take them are a
+    backlog like any other, and without it every claim reads and sorts all of
+    them to take a few. Its condition is the claim's own, word for word: given
+    only that an event is held, Postgres guesses that few of those rows match
+    the wait and sorts them all rather than walk the index.
+
+    The fourth is the runs a claim takes when their time comes, in that order.
+    A wait armed with its event already there is due at once and keeps its
+    timeout step, yet it is taken through the third: on the plain ``wake_at``
+    index such runs lie among the ones that came due, and every claim would
+    read past all of them. Its condition is the claim's own too.
 
     Attached as the class is mapped rather than through ``__table_args__``,
     which a workflow declaring table arguments of its own would replace: an
@@ -748,6 +784,27 @@ def index_engine_columns(mapper: Mapper[Any], cls: type) -> None:
             f"ix_{table.name}_held_event",
             table.c.waiting_for,
             table.c.pending_event.is_not(None),
+        ),
+        (
+            f"ix_{table.name}_held_due",
+            table.c.wake_at.nulls_first(),
+            and_(
+                table.c.waiting_for.is_not(None),
+                table.c.pending_event["step"].astext == table.c.waiting_for,
+            ),
+        ),
+        (
+            f"ix_{table.name}_on_time",
+            table.c.wake_at,
+            and_(
+                table.c.next_step.is_not(None),
+                or_(
+                    table.c.waiting_for.is_(None),
+                    table.c.pending_event["step"].astext.is_distinct_from(
+                        table.c.waiting_for
+                    ),
+                ),
+            ),
         ),
         (
             f"ix_{table.name}_lease",
@@ -835,22 +892,31 @@ class Workflow:
             raise ValueError(msg)
         REGISTRY[table] = cls
 
-    async def start(self: W, first: StepRef[W]) -> bool:
+    async def start(
+        self: W, first: StepRef[W], *, key: QueryableAttribute[Any] | None = None
+    ) -> bool:
         """Insert this row and schedule its first step.
 
-        A row that conflicts with an existing one on any unique constraint is not
-        inserted, so the same key never starts two runs.
+        Without ``key``, a row that conflicts with an existing one on any unique
+        constraint is not inserted, so the same key never starts two runs. With
+        ``key``, a single unique column such as ``Onboarding.trigger_key``, only a
+        clash on that column means the run already exists; a clash on any other
+        unique column raises ``RunConflict``.
 
         Args:
             first: The first step call, or a step that takes no arguments.
+            key: The unique column that identifies the run, if one does.
 
         Returns:
             Whether a new run was started.
+
+        Raises:
+            RunConflict: With ``key``, if the row clashes on another unique column.
         """
         # Imported here: the engine imports this module for REGISTRY and the columns.
         from reflex_workflow.engine.handles import start
 
-        return await start(self, as_call(first))
+        return await start(self, as_call(first), key=key)
 
     def as_parent(self) -> dict[str, Any]:
         """Describe this run the way its children point at it.
@@ -875,7 +941,7 @@ class Workflow:
             The attempts recorded for this run, or nothing when no history table
             is mapped.
         """
-        from sqlalchemy import desc, select
+        from sqlalchemy import desc
 
         from reflex_workflow.engine import rows
         from reflex_workflow.engine.runtime import current
@@ -883,17 +949,16 @@ class Workflow:
         if ATTEMPTS is None:
             return []
         cls = type(self)
-        stmt = (
-            select(ATTEMPTS)
-            .where(
-                ATTEMPTS.workflow == cls.__tablename__,
-                ATTEMPTS.run == rows.json_pk(rows.pk_of(self)),
+        async with current().store.reading() as tx:
+            return await tx.load(
+                ATTEMPTS,
+                (
+                    ATTEMPTS.workflow == cls.__tablename__,
+                    ATTEMPTS.run == rows.json_pk(rows.pk_of(self)),
+                ),
+                order_by=(desc(ATTEMPTS.id),),
+                limit=limit,
             )
-            .order_by(desc(ATTEMPTS.id))
-            .limit(limit)
-        )
-        async with current().session_factory() as session:
-            return list((await session.execute(stmt)).scalars().all())
 
     def children(self, cls: type[C]) -> RunHandle[C]:
         """Address the runs of one class that this run fanned out to.

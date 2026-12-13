@@ -821,7 +821,6 @@ def _stub_externals(app, monkeypatch):
     from reflex.compiler import utils as compiler_utils
 
     monkeypatch.setattr(app, "_get_frontend_packages", lambda *a, **k: None)
-    monkeypatch.setattr(app, "_add_optional_endpoints", lambda *a, **k: None)
     monkeypatch.setattr(app, "_validate_var_dependencies", lambda *a, **k: None)
     monkeypatch.setattr(app, "_write_stateful_pages_marker", lambda *a, **k: None)
     # Serializing the real root state tree would pick up unrelated state
@@ -2512,7 +2511,9 @@ def test_incremental_miss_leaves_the_memo_a_reused_page_shares(
     page_one = Path(compiler_utils.get_page_path(route_one)).read_text()
     assert new_tag in page_one
     assert tag not in page_one
-    memo_manifest = compiler_utils._read_memo_manifest(web)
+    memo_manifest = set(
+        compiler_utils._read_file_manifest(web / compiler_utils._MEMO_MANIFEST_FILENAME)
+    )
     assert memo_manifest == {
         str(path.relative_to(web)).replace(os.sep, "/") for path in (shared, new_file)
     }
@@ -2555,7 +2556,9 @@ def test_incremental_miss_drops_the_memo_no_page_uses(
     new_relative = str(
         Path(reconciliation.memo_file(new_tag)).relative_to(web)
     ).replace(os.sep, "/")
-    assert compiler_utils._read_memo_manifest(web) == {new_relative}
+    assert set(
+        compiler_utils._read_file_manifest(web / compiler_utils._MEMO_MANIFEST_FILENAME)
+    ) == {new_relative}
 
 
 def test_failed_manifest_refresh_leaves_no_manifest(

@@ -16,16 +16,8 @@ An `rx.SharedState` subclass behaves similarly to a normal `rx.State` subclass a
 # What should be used as a token?
 
 A token can be any string that uniquely identifies a group of clients that should share the same state. Common choices include room IDs, document IDs, or user group IDs. Ensure that the token is securely generated and managed to prevent unauthorized access to shared state.
-```
 
-```md alert warning
-# Linked token cannot contain underscore (\_) characters.
-
-Underscore characters are currently used as an internal delimiter for tokens and will raise an exception if used for linked states.
-
-This is a temporary restriction and will be removed in a future release.
-
-When deriving a token from user input, such as a query parameter, sanitize it before linking — for example `raw_token.replace("_", "-")` — and fall back to a default value when the parameter is empty or missing.
+Reflex stores shared states apart from the states of clients, so a token never names a client's own state, even when it equals a client token. A token longer than 256 characters is stored under its first 256 characters and a hash of the whole token.
 ```
 
 ### Linking Shared State
@@ -150,6 +142,23 @@ def shared_room_example():
 Shared State data is synchronized to all linked clients, so avoid storing sensitive information (e.g., client_tokens, user credentials, personal data) in frontend vars, which would expose them to all users and allow them to be modified outside of explicit event handlers. Instead, use backend-only vars (prefixed with an underscore) to keep sensitive data secure on the server side and provide controlled access through event handlers and computed vars.
 ```
 
+### Modifying Shared State from the Server
+
+To change the shared state of a token outside of an event handler, for example in an API route, get its state token with `shared_state_token` and pass `SessionToken.SYSTEM`, since a shared token belongs to no browser session. Clients linked to the token receive the update.
+
+```python
+from reflex_base.session import SessionToken
+
+
+async def set_counter(room: str, value: int):
+    async with app.modify_state(
+        CollaborativeCounter.shared_state_token(room),
+        session_token=SessionToken.SYSTEM,
+    ) as root_state:
+        counter = await root_state.get_state(CollaborativeCounter)
+        counter.count = value
+```
+
 ### Introspecting Linked Clients
 
 An `rx.SharedState` subclass has two attributes for determining link status and peers, which are updated during linking and unlinking, and come with some caveats.
@@ -158,9 +167,7 @@ An `rx.SharedState` subclass has two attributes for determining link status and 
 
 Provides the token that the state is currently linked to, or empty string if not linked.
 
-This attribute is only set on the linked state instance returned by `_link_to`. It will be an empty string on any unlinked shared state instances. However, if another state links to a client's private token, then the `_linked_to` attribute will be set to the client's token rather than an empty string.
-
-When `_linked_to` equals `self.router.session.client_token`, it is assumed that the current client is unlinked, but another client has linked to this client's private state. Although this is possible, it is generally discouraged to link shared states to private client tokens.
+This attribute is only set on the linked state instance returned by `_link_to`. It will be an empty string on any unlinked shared state instances.
 
 **`_linked_from: set[str]`**
 
@@ -223,7 +230,7 @@ It is often convenient to define dynamic routes that include the linked token as
 class SharedRoom(rx.SharedState):
     async def on_load(self):
         # `self.room_id` is the automatically defined dynamic route var.
-        await self._link_to(self.room_id.replace("_", "-") or "default-room")
+        await self._link_to(self.room_id or "default-room")
 
 
 def room_page(): ...
