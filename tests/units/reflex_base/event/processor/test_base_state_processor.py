@@ -16,7 +16,7 @@ import traceback
 import unittest.mock
 import warnings
 import weakref
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Coroutine, Iterator, Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import Any, TypedDict, cast
@@ -4437,10 +4437,35 @@ async def test_generator_return_value_resolves_future(
     assert (await state.get_state(GenReturnState)).log == ["chained"]
 
 
+@pytest.fixture
+def forgotten_work() -> Iterator[Callable[[], Coroutine[Any, Any, int]]]:
+    """Make coroutines for a handler to return unawaited, closed after the test.
+
+    Nothing awaits them, and one left to the garbage collector warns that it was
+    never awaited in whichever later test happens to collect it.
+
+    Yields:
+        A function making one such coroutine per call.
+    """
+    made: list[Coroutine[Any, Any, int]] = []
+
+    async def work() -> int:  # noqa: RUF029
+        return 1
+
+    def make() -> Coroutine[Any, Any, int]:
+        made.append(coroutine := work())
+        return coroutine
+
+    yield make
+    for coroutine in made:
+        coroutine.close()
+
+
 async def test_returned_coroutine_still_raises_type_error(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
     token: str,
+    forgotten_work: Callable[[], Coroutine[Any, Any, int]],
 ):
     """A handler returning a coroutine it forgot to await is an error, not a result.
 
@@ -4448,15 +4473,13 @@ async def test_returned_coroutine_still_raises_type_error(
         wired_app: The App wired to the processor's state manager.
         real_base_state_processor: The unmocked BaseStateEventProcessor.
         token: The client token.
+        forgotten_work: Makes the coroutines the handler returns.
     """
-
-    async def _work() -> int:  # noqa: RUF029
-        return 1
 
     class ForgotAwaitState(State):
         @event
         def handler(self):
-            return _work()
+            return forgotten_work()
 
     captured: list[Exception] = []
     real_base_state_processor.backend_exception_handler = captured.append
@@ -4508,6 +4531,7 @@ async def test_returned_list_of_coroutines_raises_type_error(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
     token: str,
+    forgotten_work: Callable[[], Coroutine[Any, Any, int]],
 ):
     """A returned list of coroutines that were never awaited is an error, not a result.
 
@@ -4515,15 +4539,13 @@ async def test_returned_list_of_coroutines_raises_type_error(
         wired_app: The App wired to the processor's state manager.
         real_base_state_processor: The unmocked BaseStateEventProcessor.
         token: The client token.
+        forgotten_work: Makes the coroutines the handler returns.
     """
-
-    async def _work() -> int:  # noqa: RUF029
-        return 1
 
     class ForgotAwaitListState(State):
         @event
         def handler(self):
-            return [_work(), _work()]
+            return [forgotten_work(), forgotten_work()]
 
     captured: list[Exception] = []
     real_base_state_processor.backend_exception_handler = captured.append
@@ -4541,6 +4563,7 @@ async def test_invalid_return_value_still_flushes_the_delta_first(
     real_base_state_processor: BaseStateEventProcessor,
     emitted_deltas: list,
     token: str,
+    forgotten_work: Callable[[], Coroutine[Any, Any, int]],
 ):
     """A handler's state changes reach the frontend before an invalid return value raises.
 
@@ -4549,10 +4572,8 @@ async def test_invalid_return_value_still_flushes_the_delta_first(
         real_base_state_processor: The unmocked BaseStateEventProcessor.
         emitted_deltas: Deltas emitted to the frontend, in order.
         token: The client token.
+        forgotten_work: Makes the coroutines the handler returns.
     """
-
-    async def _work() -> int:  # noqa: RUF029
-        return 1
 
     class FlushThenRaiseState(State):
         value: str = "old"
@@ -4560,7 +4581,7 @@ async def test_invalid_return_value_still_flushes_the_delta_first(
         @event
         def handler(self):
             self.value = "new"
-            return _work()
+            return forgotten_work()
 
     deltas_before_error: list[int] = []
     real_base_state_processor.backend_exception_handler = lambda _ex: (
