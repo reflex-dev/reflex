@@ -4705,6 +4705,7 @@ async def test_a_worker_reports_the_instant_it_waits_for_when_it_changes(
         loop.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await loop
+        await worker.drain(datetime.timedelta(seconds=5))
         await Resting.by().cancel()
 
 
@@ -4760,6 +4761,7 @@ async def test_a_broken_on_idle_does_not_stop_the_worker(session_factory):
         loop.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await loop
+        await worker.drain(datetime.timedelta(seconds=5))
 
 
 @contextlib.asynccontextmanager
@@ -4792,6 +4794,7 @@ async def only_worker(
         loop.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await loop
+        await worker.drain(datetime.timedelta(seconds=5))
         runtime.replace_current(previous)
 
 
