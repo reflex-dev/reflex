@@ -304,24 +304,38 @@ def HydrationStorageApp():
     app.add_page(synced, route="/synced")
 
 
-@pytest.fixture(scope="module", params=[AppHarness, AppHarnessProd])
+@pytest.fixture(
+    scope="module",
+    params=[
+        (AppHarness, "websocket"),
+        (AppHarnessProd, "websocket"),
+        # The Socket.IO client hydrates in its CONNECT packet, which state.js
+        # measures against the server's limit through socket.io-client internals.
+        (AppHarness, "socketio"),
+    ],
+    ids=["dev", "prod", "dev-socketio"],
+)
 def hydration_storage_app(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
 ) -> Generator[AppHarness, None, None]:
-    """Run the same storage app in development and production.
+    """Run the same storage app in development and production, and on Socket.IO.
 
     Args:
-        request: The harness parameter.
+        request: The fixture request, whose param names the harness and the
+            event transport.
         tmp_path_factory: The temporary directory factory.
 
     Yields:
         The running app harness.
     """
-    with request.param.create(
-        root=tmp_path_factory.mktemp("hydration_storage"),
-        app_source=HydrationStorageApp,
-    ) as harness:
-        yield harness
+    harness_type, transport = request.param
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("REFLEX_TRANSPORT", transport)
+        with harness_type.create(
+            root=tmp_path_factory.mktemp("hydration_storage"),
+            app_source=HydrationStorageApp,
+        ) as harness:
+            yield harness
 
 
 @pytest.mark.parametrize("route", ["", "loaded"])
