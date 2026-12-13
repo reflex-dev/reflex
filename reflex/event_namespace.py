@@ -2018,6 +2018,29 @@ class WebsocketEventNamespace(BaseEventNamespace):
             return self._handler_failed(sid, f"socket event {event!r}", exc)
         return None
 
+    async def _settle_result(self, sid: str, text: str, max_size: int) -> None:
+        """Settle the browser call a result frame answers, dropping any other frame.
+
+        For a session whose token is gone: the call went out to the tab before
+        its token moved, and a result settles it from any session, as on the
+        Socket.IO transport.
+
+        Args:
+            sid: The session id.
+            text: The raw frame text.
+            max_size: The message size limit in bytes.
+        """
+        if self._accept_inbound(sid, text, max_size) is not None:
+            return
+        message = _parse_frame(text)
+        # Three items make a channel message, which serves no call.
+        if not isinstance(message, list) or len(message) != 2 or message[0] != _RESULT:
+            return
+        try:
+            await self.handle_result(sid, message[1])
+        except Exception as exc:
+            self._handler_failed(sid, f"socket event {_RESULT!r}", exc)
+
     async def _receive_connect(
         self, sid: str, websocket: WebSocket, timeout: float, max_size: int
     ) -> list[Any] | None:
@@ -2216,7 +2239,10 @@ class WebsocketEventNamespace(BaseEventNamespace):
                 # Nothing this session sends can be served -- not events, not
                 # channel messages, which would otherwise keep invoking
                 # handlers under a token that has moved on -- and a reconnect
-                # is how it gets a working session back.
+                # is how it gets a working session back. Only a browser call's
+                # result still settles the call.
+                if (text := received.get("text")) is not None:
+                    await self._settle_result(sid, text, policy.max_message_size)
                 connection.close(_closing(sid, "its token is gone", 1008))
                 return
             text = received.get("text")

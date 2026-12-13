@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
+import unittest.mock
 from collections.abc import Awaitable, Callable, Iterable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -179,6 +180,39 @@ async def _drain_tasks():
     """Let pending disconnect-cleanup tasks run to completion."""
     for _ in range(3):
         await asyncio.sleep(0)
+
+
+class TokenLosingWebSocket(FakeWebSocket):
+    """A fake websocket whose session loses its token as one of its frames arrives.
+
+    As the token manager drops the mapping when the token moves to another
+    socket, while this one stays open.
+    """
+
+    def __init__(self, namespace: WebsocketEventNamespace, frame: int):
+        """Initialize the fake websocket.
+
+        Args:
+            namespace: The namespace serving it.
+            frame: The number of the frame the token goes away with, counting
+                the connect frame as 1.
+        """
+        super().__init__()
+        self._namespace = namespace
+        self._losing_frame = frame
+        self._delivered = 0
+
+    async def receive(self) -> dict[str, Any]:
+        """Receive the next frame, dropping the token mapping with the losing one.
+
+        Returns:
+            The received ASGI message.
+        """
+        message = await super().receive()
+        self._delivered += 1
+        if self._delivered == self._losing_frame:
+            self._namespace.sid_to_token.clear()
+        return message
 
 
 async def serve(
@@ -3042,25 +3076,10 @@ async def test_frames_from_a_session_whose_token_went_away_close_it(
             "push", {"x": "\n[fake] log line"}, "probe", [b"!"]
         )
 
-    class LosesItsToken(FakeWebSocket):
-        """Drops the token mapping once the channel is open and serving.
-
-        Not on the frame after the connect frame: that one opens the channel,
-        and losing the token before it is dispatched would close the
-        connection over the open itself, leaving nothing for the frame under
-        test to prove.
-        """
-
-        delivered = 0
-
-        async def receive(self) -> dict[str, Any]:
-            message = await super().receive()
-            self.delivered += 1
-            if self.delivered == 3:
-                namespace.sid_to_token.clear()
-            return message
-
-    websocket = LosesItsToken()
+    # Not on the frame after the connect frame: that one opens the channel,
+    # and losing the token before it is dispatched would close the connection
+    # over the open itself, leaving nothing for the frame under test to prove.
+    websocket = TokenLosingWebSocket(namespace, 3)
     websocket.feed([OPEN_MESSAGE, None, "probe"], frame)
 
     # The reflex logger may carry a level of its own; capture below it too.
@@ -3074,6 +3093,60 @@ async def test_frames_from_a_session_whose_token_went_away_close_it(
     namespace_app.event_processor.enqueue.assert_not_awaited()
     assert channel.messages == []
     # Nothing the client sent reached the log, at any level.
+    assert logged_records(caplog, logging.DEBUG) == [
+        (
+            "reflex.event_namespace",
+            logging.DEBUG,
+            "Closing session <sid>: its token is gone.",
+            None,
+        )
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("frame", "settled"),
+    [
+        pytest.param(
+            ["result", {"rid": "r1", "json": "1"}],
+            [unittest.mock.call("r1", {"rid": "r1", "json": "1"})],
+            id="result",
+        ),
+        pytest.param(
+            ["result", {"rid": "r1", "json": "1"}, "probe"],
+            [],
+            id="channel-message-named-result",
+        ),
+    ],
+)
+async def test_a_result_from_a_session_whose_token_went_away_settles_its_call(
+    namespace: WebsocketEventNamespace,
+    namespace_app: Mock,
+    caplog,
+    frame: list[Any],
+    settled: list[Any],
+):
+    """A session whose token went away still settles a browser call, then is closed.
+
+    The call went out to the tab before its token moved, and a result settles
+    it from any session, as on the Socket.IO transport; dropped, the call
+    would wait until it timed out. A channel message named like a result is
+    no result, and reaches no channel.
+    """
+    channel = RecordingChannel()
+    namespace_app._channels = {"probe": channel}
+    websocket = TokenLosingWebSocket(namespace, 3)
+
+    with caplog.at_level(logging.DEBUG, logger="reflex"):
+        await serve(
+            namespace, [OPEN_MESSAGE, None, "probe"], frame, websocket=websocket
+        )
+
+    assert len(channel.opened) == 1
+    resolve = namespace_app.event_processor._browser_calls.resolve
+    assert resolve.call_args_list == settled
+    assert websocket.close_code == 1008
+    assert channel.messages == []
     assert logged_records(caplog, logging.DEBUG) == [
         (
             "reflex.event_namespace",
