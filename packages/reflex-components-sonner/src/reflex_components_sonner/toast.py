@@ -8,11 +8,12 @@ from typing import Any, Literal
 
 from reflex_base.components.component import Component, ComponentNamespace, field
 from reflex_base.components.props import NoExtrasAllowedProps
+from reflex_base.components.tags import CommonTag
 from reflex_base.constants.base import Dirs
 from reflex_base.event import EventSpec, run_script
 from reflex_base.style import Style, resolved_color_mode
 from reflex_base.utils import format
-from reflex_base.utils.imports import ImportVar
+from reflex_base.utils.imports import ImportDict, ImportVar
 from reflex_base.utils.serializers import serializer
 from reflex_base.vars import VarData
 from reflex_base.vars.base import LiteralVar, Var
@@ -225,6 +226,44 @@ class Toaster(Component):
     pause_when_page_is_hidden: Var[bool] = field(
         doc="Pauses toast timers when the page is hidden, e.g., when the tab is backgrounded, the browser is minimized, or the OS is locked."
     )
+
+    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
+        """Render the provider outside its parent's DOM stacking context.
+
+        Args:
+            props: The properties to render, or None to use the component defaults.
+
+        Returns:
+            The portal-backed toaster tag.
+        """
+        return super()._render(props).set(name="ReflexToastPortal")
+
+    def add_imports(self) -> ImportDict:
+        """Import React helpers for the browser-only portal.
+
+        Returns:
+            Imports used by the portal wrapper.
+        """
+        return {
+            "react": ["createElement", "useEffect", "useState"],
+            "react-dom": [ImportVar(tag="createPortal", install=False)],
+        }
+
+    def add_custom_code(self) -> list[str]:
+        """Define a portal that also renders safely during server hydration.
+
+        Returns:
+            The portal wrapper's JavaScript definition.
+        """
+        return [
+            """
+function ReflexToastPortal(props) {
+    const [mounted, setMounted] = useState(false);
+    useEffect(() => setMounted(true), []);
+    return mounted ? createPortal(createElement(Toaster, props), document.body) : null;
+}
+"""
+        ]
 
     def add_hooks(self) -> list[Var | str]:
         """Add hooks for the toaster component.
