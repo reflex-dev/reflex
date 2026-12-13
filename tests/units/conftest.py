@@ -53,6 +53,27 @@ _VAR_TAG = re.compile(
 )
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    """Fail the test running when a coroutine that was never awaited is finalized.
+
+    Its RuntimeWarning becomes an error, which pytest reports as an unraisable
+    exception of that test. A coroutine kept alive by a reference cycle is only
+    finalized by a later garbage collection, maybe during another test, so each
+    coroutine records where it was created, which the error shows.
+
+    Args:
+        config: The pytest config.
+    """
+    sys.set_coroutine_origin_tracking_depth(10)
+    config.addinivalue_line(
+        "filterwarnings", "error:coroutine .* was never awaited:RuntimeWarning"
+    )
+    config.addinivalue_line(
+        "filterwarnings",
+        "error:Exception ignored .*<coroutine object:pytest.PytestUnraisableExceptionWarning",
+    )
+
+
 def pytest_make_parametrize_id(config: pytest.Config, val: object, argname: str):
     """Drop the per-process Var hash from the id of a string embedding a Var.
 
