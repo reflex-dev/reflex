@@ -34,11 +34,14 @@ class _Socket:
 
     def __init__(self) -> None:
         """Queue a connect frame without a boot event, then the disconnect."""
-        self.scope = {"type": "websocket", "query_string": b"token=tok", "headers": []}
+        self.scope = {"type": "websocket", "query_string": b"", "headers": []}
         self.headers: dict[str, str] = {}
         self.sent: list[Any] = []
         self._received = [
-            {"type": "websocket.receive", "text": WEBSOCKET.join},
+            {
+                "type": "websocket.receive",
+                "text": WEBSOCKET.join_frame({"token": "tok"}),
+            },
             {"type": "websocket.disconnect", "code": 1000},
         ]
 

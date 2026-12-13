@@ -552,7 +552,7 @@ def _wait_for_exit(backend: mock.Mock) -> threading.Thread:
     """Start a stand-in backend thread that runs until the backend is told to exit.
 
     Args:
-        backend: The stand-in uvicorn server.
+        backend: The stand-in embedded server.
 
     Returns:
         The started thread.

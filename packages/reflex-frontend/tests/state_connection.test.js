@@ -11,10 +11,8 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-// Creates the transport: the plain WebSocket by default, socket.io when the
-// app is configured for it. The fake stands in for either.
+// Creates the plain WebSocket transport; the fake stands in for it.
 const createTransport = vi.hoisted(() => vi.fn());
-vi.mock("socket.io-client", () => ({ default: createTransport }));
 vi.mock("$/utils/helpers/websocket", async (importOriginal) => ({
   ...(await importOriginal()),
   // Called with `new`: a constructor returning an object yields that object.
@@ -36,7 +34,7 @@ const SPIN_LIMIT = 2000;
  * the event loop, so it would hang the test run rather than fail a test. The
  * fake breaks such a loop by reconnecting, and records that it had to.
  */
-const fakeSocket = (_url, opts) => {
+const fakeSocket = () => {
   const handlers = new Map();
   let connected = false;
   let reads = 0;
@@ -52,12 +50,6 @@ const fakeSocket = (_url, opts) => {
     set connected(value) {
       connected = value;
       reads = 0;
-    },
-    io: {
-      opts,
-      encoder: { encode: () => [""] },
-      decoder: {},
-      open: vi.fn(),
     },
     on: (name, handler) => handlers.set(name, handler),
     off: () => handlers.clear(),
@@ -465,7 +457,7 @@ test.each([
 
 test("every connect of a page load sends its page id, and a reload sends a new one", async () => {
   const hydrate = { name: "reflex___state____state.hydrate_and_load" };
-  // The CONNECT auth packet socket.io sends for a newly connected socket.
+  // The auth the connect frame carries for a newly connected socket.
   const connectAuth = async () => {
     registry.registerApp({
       ...appConfig,

@@ -492,11 +492,6 @@ def on_event_harness():
                 },
             )
 
-    # The namespace reads the connection scope through the Socket.IO server.
-    # A plain function stands in for the lookup, so the measurement is not
-    # dominated by a mock recording a call per event.
-    app.sio = mock.Mock(get_environ=lambda *_args: environ)
-
     loop.run_until_complete(
         namespace.on_connect(sid, environ, {"token": "benchmark-token"})
     )
@@ -510,9 +505,9 @@ def test_on_event_router_data(
 ):
     """Benchmark the per-event router_data preparation in on_event.
 
-    Headers and client IP are gathered once at connect time, so the
-    per-event path is reduced to merging the cached connection-scoped dict
-    with the event's navigation data.
+    Headers and client IP are decoded once, by the connection's first event,
+    and cached on its ASGI scope, so the per-event path is reduced to merging
+    that cached dict with the event's navigation data.
 
     Args:
         on_event_harness: The run_events async callable and its event loop.
