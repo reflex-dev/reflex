@@ -495,7 +495,7 @@ def test_app_harness_preserves_newly_imported_shared_module_states(
         monkeypatch: pytest monkeypatch fixture
     """
     import reflex as rx
-    from reflex.state import reload_state_module
+    from reflex.state import _shared_storage_groups, reload_state_module
 
     base = RegistrationContext()
     monkeypatch.setattr(AppHarness, "_base_registration_context", base)
@@ -514,6 +514,7 @@ def test_app_harness_preserves_newly_imported_shared_module_states(
     exec(
         "class SharedState(rx.State):\n"
         "    count: int = 0\n"
+        "    shared_storage: str = rx.LocalStorage(name='harness-shared', sync=True)\n"
         "    def increment(self):\n"
         "        self.count += 1\n"
         "class ReaderState(rx.State):\n"
@@ -533,6 +534,7 @@ def test_app_harness_preserves_newly_imported_shared_module_states(
     exec(
         "class AppState(SharedState):\n"
         "    local_count: int = 0\n"
+        "    app_storage: str = rx.LocalStorage(name='harness-shared', sync=True)\n"
         "    @rx.var(deps=[SharedState.count], auto_deps=False)\n"
         "    def computed(self) -> int:\n"
         "        return self.count\n",
@@ -571,9 +573,19 @@ def test_app_harness_preserves_newly_imported_shared_module_states(
             (app_state.get_full_name(), "computed"),
             (reader_state.get_full_name(), "doubled"),
         }
+        state_root = shared_state.get_root_state()
+        expected_group = (
+            (shared_state, "shared_storage", True),
+            (app_state, "app_storage", True),
+        )
+        assert _shared_storage_groups(state_root, active) == (expected_group,)
+        previous_schema = state_root._to_frontend_schema()
         harness.stop()
 
         assert backend.should_exit is True
+        with active:
+            assert _shared_storage_groups(state_root, active) == ()
+            assert state_root._to_frontend_schema() != previous_schema
         assert base.base_states[shared_state.get_full_name()] is shared_state
         assert base.base_states[reader_state.get_full_name()] is reader_state
         assert shared_state._var_dependencies == {

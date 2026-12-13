@@ -1084,8 +1084,11 @@ class BaseState(StateNode, state_root=True):
                     parent_state.get_parent_state(),
                 )
 
-        # Reset cached schema values; the frontend schema spans the tree, so a
-        # change to any state invalidates every cached root.
+        cls._clear_state_tree_caches()
+
+    @classmethod
+    def _clear_state_tree_caches(cls) -> None:
+        """Clear cached schemas and storage groups after a state tree change."""
         cls._to_schema.cache_clear()
         _frontend_schema.cache_clear()
         _shared_storage_groups.cache_clear()
@@ -2782,4 +2785,5 @@ def reload_state_module(
             all_base_state_classes.pop(subclass.get_full_name(), None)
             substates.remove(subclass)
             state._always_dirty_substates.discard(subclass.get_name())
+            state._clear_state_tree_caches()
     state.get_class_substate.cache_clear()
