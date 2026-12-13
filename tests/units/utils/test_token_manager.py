@@ -1009,6 +1009,28 @@ async def test_a_connected_sockets_record_outlives_the_token_expiration(
     )
 
 
+@pytest.mark.parametrize("expiration", [0, -1])
+async def test_no_renewal_runs_without_a_positive_token_expiration(
+    redis_token_manager: RedisTokenManager,
+    monkeypatch: pytest.MonkeyPatch,
+    expiration: int,
+):
+    """A non-positive redis_token_expiration starts no renewal.
+
+    Its interval would be zero or less, so it would run back to back. Redis
+    refuses to store a record with such an expiration, so none needs renewing.
+    """
+    manager = redis_token_manager
+    manager.token_expiration = expiration
+    renew = AsyncMock()
+    monkeypatch.setattr(manager, "_renew_socket_records", renew)
+
+    await manager.link_token_to_sid("token1", "sid1")
+    await asyncio.sleep(0.05)
+
+    assert renew.await_count == 0
+
+
 @pytest.fixture
 def redis_url(monkeypatch: pytest.MonkeyPatch) -> str:
     """Return the Redis URL, with the test's socket records in their own keys.
