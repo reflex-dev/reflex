@@ -110,8 +110,9 @@ class EventNamespace(AsyncNamespace, BaseEventNamespace):
                 token, the boot event and the frontend state schema.
 
         Returns:
-            False to refuse a session that linked no token or whose boot event
-            failed, else None.
+            False to refuse a session whose token moved to another socket
+            while its connect was handled, or whose boot event failed, else
+            None.
         """
         subprotocols = session = None
         if (scope := environ.get("asgi.scope")) is not None:

@@ -793,7 +793,7 @@ class App(MiddlewareMixin, LifespanMixin):
         app_wraps: App wraps to be applied to the whole app. Expected to be a dictionary of (order, name) to a function that takes whether the state is enabled and optionally returns a component.
         extra_app_wraps: Extra app wraps to be applied to the whole app.
         head_components: Components to add to the head of every page.
-        sio: The Socket.IO AsyncServer instance.
+        sio: The Socket.IO AsyncServer that serves events under `transport="socketio"` or `"polling"`; None under the default plain WebSocket transport.
         html_lang: The language to add to the html root tag of every page.
         html_custom_attrs: Attributes to add to the html root tag of every page.
         enable_state: Whether to enable [state](https://reflex.dev/docs/state/overview/) for the app. If False, the app will not use state.

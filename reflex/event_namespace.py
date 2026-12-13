@@ -991,7 +991,8 @@ class BaseEventNamespace(ABC):
             session: The browser session its cookie authenticated, if any.
 
         Returns:
-            Whether the session linked a token, and its boot event if any.
+            Whether the session still holds the token it linked, and its boot
+            event if any.
         """
         boot_event, frontend_schema, token, page = connect_auth(auth)
         await self.handle_connect(
@@ -2124,8 +2125,10 @@ class WebsocketEventNamespace(BaseEventNamespace):
             websocket.scope.get("reflex.session"),
         )
         if not linked:
-            # No token was linked; not a Reflex client.
-            connection.close(1008)
+            # The token moved to another socket while the connect was handled.
+            # Acknowledged, the client would wait for updates that go
+            # elsewhere; closed, it reconnects.
+            connection.close(_closing(sid, "its token is gone", 1008))
             return
         # The handshake acknowledges the connect and carries the heartbeat
         # settings for the client's connection watchdog.

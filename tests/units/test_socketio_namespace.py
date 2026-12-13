@@ -81,6 +81,23 @@ async def test_connect_without_token_gets_one_from_the_server(
 
 
 @pytest.mark.asyncio
+async def test_a_token_gone_before_the_connect_finished_refuses_it(
+    namespace: EventNamespace, monkeypatch: pytest.MonkeyPatch
+):
+    """A connect whose token moved on while it was handled is refused."""
+    handle_connect = namespace.handle_connect
+
+    async def connect_and_lose_the_token(sid: str, *args: Any, **kwargs: Any) -> None:
+        await handle_connect(sid, *args, **kwargs)
+        # As when another socket takes the token over or its record lapses.
+        del namespace._token_manager.sid_to_token[sid]
+
+    monkeypatch.setattr(namespace, "handle_connect", connect_and_lose_the_token)
+
+    assert await namespace.on_connect("sid1", {}, {"token": "tok1"}) is False
+
+
+@pytest.mark.asyncio
 async def test_refused_connect_is_not_counted_as_a_connection(
     namespace: EventNamespace,
     namespace_app: Mock,

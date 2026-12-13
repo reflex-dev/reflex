@@ -228,6 +228,25 @@ async def test_handshake_and_token_link(namespace: WebsocketEventNamespace):
 
 
 @pytest.mark.asyncio
+async def test_a_token_gone_before_the_handshake_closes_the_session(
+    namespace: WebsocketEventNamespace, monkeypatch: pytest.MonkeyPatch
+):
+    """A session whose token moved on while its connect was handled is closed, not acknowledged."""
+    handle_connect = namespace.handle_connect
+
+    async def connect_and_lose_the_token(sid: str, *args: Any, **kwargs: Any) -> None:
+        await handle_connect(sid, *args, **kwargs)
+        # As when another socket takes the token over or its record lapses.
+        del namespace._token_manager.sid_to_token[sid]
+
+    monkeypatch.setattr(namespace, "handle_connect", connect_and_lose_the_token)
+    websocket = await serve(namespace)
+
+    assert websocket.sent == []
+    assert websocket.close_code == 1008
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("query_string", "auth", "kept"),
     [
