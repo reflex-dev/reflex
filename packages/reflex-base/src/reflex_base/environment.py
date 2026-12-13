@@ -602,6 +602,21 @@ def _get_env_var_group_type(
     return None
 
 
+def _is_required_field(field: dataclasses.Field) -> bool:
+    """Check whether ``__init__`` requires a value for a dataclass field.
+
+    Args:
+        field: The field.
+
+    Returns:
+        True if the field has neither a default nor a default factory.
+    """
+    return (
+        field.default is dataclasses.MISSING
+        and field.default_factory is dataclasses.MISSING
+    )
+
+
 @lru_cache
 def _get_env_var_group_fields(
     group_type: type[DataclassInstance],
@@ -672,11 +687,7 @@ def _interpret_env_var_groups(name: str, group_type: type[DataclassInstance]) ->
     groups = {}
     for key, values in group_values.items():
         for env_field, (field, _) in fields.items():
-            if (
-                field.name not in values
-                and field.default is dataclasses.MISSING
-                and field.default_factory is dataclasses.MISSING
-            ):
+            if field.name not in values and _is_required_field(field):
                 msg = f"Missing environment variable {prefix}{key}__{env_field} for the required field {field.name!r} of {group_type.__name__}."
                 raise EnvironmentVarValueError(msg)
         groups[key.lower()] = group_type(**values)
@@ -699,7 +710,8 @@ def _serialize_env_var_groups(
         The rendered values by variable name.
 
     Raises:
-        ValueError: If a key would not read back as itself.
+        ValueError: If a key would not read back as itself, or a required field
+            is None, which no variable can hold.
     """
     fields = _get_env_var_group_fields(group_type)
     rendered = {}
@@ -710,11 +722,13 @@ def _serialize_env_var_groups(
             msg = f"Invalid key {key!r} for {name}: keys must be non-empty and lower case, and must neither contain '__' nor end with '_'."
             raise ValueError(msg)
         for env_field, (field, field_type) in fields.items():
+            env_name = f"{name}__{env_key}__{env_field}"
             value = getattr(group, field.name)
             if value is not None:
-                rendered[f"{name}__{env_key}__{env_field}"] = _serialize_env_var_value(
-                    value, field_type
-                )
+                rendered[env_name] = _serialize_env_var_value(value, field_type)
+            elif _is_required_field(field):
+                msg = f"Invalid value for {env_name}: the required field {field.name!r} of {group_type.__name__} is None, which no environment variable can hold."
+                raise ValueError(msg)
     return rendered
 
 

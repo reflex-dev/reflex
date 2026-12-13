@@ -1365,6 +1365,21 @@ def test_grouped_env_var_set_rejects_a_key_it_cannot_read_back(key: str):
 
 
 @pytest.mark.usefixtures("grouped_environ")
+def test_grouped_env_var_set_rejects_none_for_a_required_field():
+    """None leaves a variable unset, which reads back as missing for a required field."""
+    os.environ["TEST_CLIENTS__POS__SECRET"] = "x"
+
+    with pytest.raises(ValueError) as error:
+        _ClientEnvironment.TEST_CLIENTS.set({"pos": _Client(secret=None)})  # pyright: ignore[reportArgumentType]
+
+    assert str(error.value) == (
+        "Invalid value for TEST_CLIENTS__POS__SECRET: the required field 'secret' "
+        "of _Client is None, which no environment variable can hold."
+    )
+    assert _test_clients_environ() == {"TEST_CLIENTS__POS__SECRET": "x"}
+
+
+@pytest.mark.usefixtures("grouped_environ")
 def test_grouped_env_var_set_keeps_the_group_when_the_os_refuses_a_variable():
     """A variable the OS cannot store leaves the previous variables in place."""
     os.environ["TEST_CLIENTS__POS__SECRET"] = "x"
