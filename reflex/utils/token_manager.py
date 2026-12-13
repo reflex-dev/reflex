@@ -42,6 +42,18 @@ end
 return record
 """
 
+# Stores the socket record ARGV[2] with an expiration of ARGV[3] seconds while
+# the record in KEYS[1] is absent or still ARGV[1], the one its claimant found,
+# so of two sockets claiming a token one wins. Replies with 1 when it did.
+_CLAIM_SOCKET_RECORD_SCRIPT = """
+local record = redis.call("get", KEYS[1])
+if record == false or record == ARGV[1] then
+    redis.call("set", KEYS[1], ARGV[2], "ex", ARGV[3])
+    return 1
+end
+return 0
+"""
+
 if TYPE_CHECKING:
     from redis.asyncio import Redis
 
@@ -61,6 +73,25 @@ class SocketRecord:
 
     instance_id: str
     sid: str
+    # The page load the socket connects from, empty if unknown. A record that a
+    # worker predating it stored unpickles with this default.
+    page: str = ""
+
+
+def _same_page_load(holder: SocketRecord, page: str) -> bool:
+    """Whether a socket connects from the page load of the socket holding its token.
+
+    It is then the tab reconnecting before its old socket's disconnect was
+    handled, not a duplicate of the tab.
+
+    Args:
+        holder: The record of the socket holding the token.
+        page: The page load the connecting socket comes from, empty if unknown.
+
+    Returns:
+        True if both name the same page load.
+    """
+    return bool(page) and holder.page == page
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -120,7 +151,12 @@ class TokenManager(ABC):
 
     @abstractmethod
     async def link_token_to_sid(
-        self, token: str, sid: str, *, token_factory: Callable[[], str] = _get_new_token
+        self,
+        token: str,
+        sid: str,
+        *,
+        token_factory: Callable[[], str] = _get_new_token,
+        page: str = "",
     ) -> str | None:
         """Link a token to a session ID.
 
@@ -128,6 +164,8 @@ class TokenManager(ABC):
             token: The client token.
             sid: The Socket.IO session ID.
             token_factory: Create a replacement token when a duplicate tab connects.
+            page: The page load the socket connects from, empty if unknown. One
+                from the page load of the socket holding the token takes it over.
 
         Returns:
             New token if duplicate detected and new token generated, None otherwise.
@@ -181,7 +219,12 @@ class LocalTokenManager(TokenManager):
         super().__init__()
 
     async def link_token_to_sid(
-        self, token: str, sid: str, *, token_factory: Callable[[], str] = _get_new_token
+        self,
+        token: str,
+        sid: str,
+        *,
+        token_factory: Callable[[], str] = _get_new_token,
+        page: str = "",
     ) -> str | None:
         """Link a token to a session ID.
 
@@ -189,37 +232,53 @@ class LocalTokenManager(TokenManager):
             token: The client token.
             sid: The Socket.IO session ID.
             token_factory: Create a replacement token when a duplicate tab connects.
+            page: The page load the socket connects from, empty if unknown. One
+                from the page load of the socket holding the token takes it over.
 
         Returns:
             New token if duplicate detected and new token generated, None otherwise.
         """
-        # Check if token is already mapped to a different SID (duplicate tab)
+        new_token = None
         if (
-            socket_record := self.token_to_socket.get(token)
-        ) is not None and sid != socket_record.sid:
-            new_token = token_factory()
-            self.token_to_socket[new_token] = SocketRecord(
-                instance_id=self.instance_id, sid=sid
-            )
-            self.sid_to_token[sid] = new_token
-            return new_token
-
-        # Normal case - link token to SID
-        self.token_to_socket[token] = SocketRecord(
-            instance_id=self.instance_id, sid=sid
+            (holder := self.token_to_socket.get(token)) is not None
+            and sid != holder.sid
+            and not _same_page_load(holder, page)
+        ):
+            token = new_token = token_factory()
+        self._link(
+            token, SocketRecord(instance_id=self.instance_id, sid=sid, page=page)
         )
-        self.sid_to_token[sid] = token
-        return None
+        return new_token
+
+    def _link(self, token: str, socket_record: SocketRecord) -> None:
+        """Map a token to its socket, unlinking the socket it moved from.
+
+        Args:
+            token: The client token.
+            socket_record: The token's current socket.
+        """
+        if (
+            (previous := self.token_to_socket.get(token)) is not None
+            and previous.sid != socket_record.sid
+            and self.sid_to_token.get(previous.sid) == token
+        ):
+            self.sid_to_token.pop(previous.sid, None)
+        self.token_to_socket[token] = socket_record
+        self.sid_to_token[socket_record.sid] = token
 
     async def disconnect_token(self, token: str, sid: str) -> None:
         """Clean up token mapping when client disconnects.
+
+        A token another socket took over stays with that socket.
 
         Args:
             token: The client token.
             sid: The Socket.IO session ID.
         """
-        # Clean up both mappings
-        self.token_to_socket.pop(token, None)
+        if (
+            holder := self.token_to_socket.get(token)
+        ) is not None and holder.sid == sid:
+            del self.token_to_socket[token]
         self.sid_to_token.pop(sid, None)
 
     async def close(self) -> None:
@@ -441,55 +500,94 @@ class RedisTokenManager(LocalTokenManager):
                 await self._handle_socket_record_del(token)
 
     async def link_token_to_sid(
-        self, token: str, sid: str, *, token_factory: Callable[[], str] = _get_new_token
+        self,
+        token: str,
+        sid: str,
+        *,
+        token_factory: Callable[[], str] = _get_new_token,
+        page: str = "",
     ) -> str | None:
         """Link a token to a session ID with Redis-based duplicate detection.
 
         A token held by a socket of this instance stays with that socket, even
         if redis lost its record; one held elsewhere is a duplicate while its
-        record exists.
+        record exists. A socket from the holder's page load takes the token
+        over instead, wherever the holder is.
 
         Args:
             token: The client token.
             sid: The Socket.IO session ID.
             token_factory: Create a replacement token when a duplicate tab connects.
+            page: The page load the socket connects from, empty if unknown. One
+                from the page load of the socket holding the token takes it over.
 
         Returns:
             New token if duplicate detected and new token generated, None otherwise.
         """
         # Fast local check first (handles reconnections)
         if (
-            socket_record := self.token_to_socket.get(token)
-        ) is not None and sid == socket_record.sid:
+            holder := self.token_to_socket.get(token)
+        ) is not None and sid == holder.sid:
             return None  # Same token, same SID = reconnection, no Redis check needed
 
         # Make sure the update subscriber and the renewal are running
         self._ensure_socket_record_task()
         self._ensure_socket_record_renewal()
 
-        if socket_record is not None and socket_record.instance_id == self.instance_id:
-            is_duplicate = True
-        else:
-            # Check Redis for cross-worker duplicates
-            try:
-                is_duplicate = bool(await self.redis.exists(self._get_redis_key(token)))
-            except Exception as e:
-                logger.error(f"Redis error checking token existence: {e}")
-                return await super().link_token_to_sid(
-                    token, sid, token_factory=token_factory
-                )
-
-        new_token = None
-        if is_duplicate:
-            # Duplicate exists somewhere - generate new token
-            token = new_token = token_factory()
-
-        socket_record = SocketRecord(instance_id=self.instance_id, sid=sid)
-        self._link(token, socket_record)
-
-        await self._store_socket_record(token, socket_record)
-        # Return the new token if one was generated
+        socket_record = SocketRecord(instance_id=self.instance_id, sid=sid, page=page)
+        try:
+            claimed = await self._claim_socket_record(token, holder, socket_record)
+        except Exception as e:
+            logger.error(f"Redis error claiming token: {e}")
+            return await super().link_token_to_sid(
+                token, sid, token_factory=token_factory, page=page
+            )
+        if claimed:
+            self._link(token, socket_record)
+            return None
+        new_token = token_factory()
+        self._link(new_token, socket_record)
+        await self._store_socket_record(new_token, socket_record)
         return new_token
+
+    async def _claim_socket_record(
+        self, token: str, holder: SocketRecord | None, socket_record: SocketRecord
+    ) -> bool:
+        """Store a socket's record for its token, unless a socket of another page load holds it.
+
+        The record replaces only the one found, or none, so of two sockets
+        claiming the token at once one wins. Redis errors propagate.
+
+        Args:
+            token: The client token.
+            holder: The record of the token's socket cached here, if any.
+            socket_record: The record of the socket claiming the token.
+
+        Returns:
+            Whether the record was stored.
+        """
+        key = self._get_redis_key(token)
+        if holder is not None and holder.instance_id == self.instance_id:
+            if not _same_page_load(holder, socket_record.page):
+                return False
+            found = pickle.dumps(holder)
+        elif (found := cast("bytes | None", await self.redis.get(key))) is None:
+            found = b""
+        elif not _same_page_load(pickle.loads(found), socket_record.page):
+            return False
+        # redis-py types EVAL arguments as str; the records are bytes and the
+        # expiration an int here.
+        claim = cast("Callable[..., Awaitable[int]]", self.redis.eval)
+        return bool(
+            await claim(
+                _CLAIM_SOCKET_RECORD_SCRIPT,
+                1,
+                key,
+                found,
+                pickle.dumps(socket_record),
+                self.token_expiration,
+            )
+        )
 
     async def _store_socket_record(
         self, token: str, socket_record: SocketRecord, nx: bool = False
@@ -534,12 +632,8 @@ class RedisTokenManager(LocalTokenManager):
             # locally-owned fast paths stop treating the token as connected
             # while the delete is in flight.
             await super().disconnect_token(token, sid)
-
-            redis_key = self._get_redis_key(token)
-            try:
-                await self.redis.delete(redis_key)
-            except Exception as e:
-                logger.error(f"Redis error deleting token: {e}")
+            # A socket that took the token over meanwhile keeps its record.
+            await self._delete_socket_record_if_held(token, socket_record)
 
     @staticmethod
     def _get_lost_and_found_key(instance_id: str) -> str:
@@ -692,22 +786,6 @@ class RedisTokenManager(LocalTokenManager):
             return None
         self._link(token, socket_record)
         return socket_record
-
-    def _link(self, token: str, socket_record: SocketRecord) -> None:
-        """Map a token to its socket, unlinking the socket it moved from.
-
-        Args:
-            token: The client token.
-            socket_record: The token's current socket.
-        """
-        if (
-            (previous := self.token_to_socket.get(token)) is not None
-            and previous.sid != socket_record.sid
-            and self.sid_to_token.get(previous.sid) == token
-        ):
-            self.sid_to_token.pop(previous.sid, None)
-        self.token_to_socket[token] = socket_record
-        self.sid_to_token[socket_record.sid] = token
 
     async def is_token_connected(self, token: str) -> bool:
         """Whether the token has a connected client socket on any instance.

@@ -6675,26 +6675,60 @@ async def test_refused_reconnects_do_not_extend_the_grace_period():
 
 
 @pytest.mark.asyncio
-async def test_a_tab_reconnecting_under_a_new_token_keeps_its_browser_calls():
-    """A tab whose old socket lingers half-open reconnects under a new token; reaping the old socket does not fail its calls.
+async def test_a_tab_reconnecting_before_its_old_socket_dropped_keeps_its_token():
+    """A tab whose old socket lingers half-open reconnects under its token, and its calls go on.
 
-    The server still links the token to the old socket, so the reconnect of
-    the same page load is given a new token, and the old socket disconnects
-    only when its pings time out.
+    The server still links the token to the old socket, but the reconnect
+    comes from the same page load: it takes the token over, and the old socket
+    is closed. Its disconnect then leaves the token alone.
     """
     namespace, processor = _namespace_with_browser_calls()
     processor.browser_call_grace_period = 0
+    close_connection = AsyncMock()
+    namespace._close_connection = close_connection
+    emit = cast(AsyncMock, namespace.emit)
     async with processor:
         await namespace.on_connect("sid1", {}, {"token": "tok", "page": "p1"})
         call, rid = await _start_browser_call(namespace, processor)
         await namespace.on_connect("sid2", {}, {"token": "tok", "page": "p1"})
-        assert namespace.sid_to_token["sid2"] != "tok"
-        await _disconnect(namespace, "sid1")
+        assert namespace.sid_to_token == {"sid2": "tok"}
+        close_connection.assert_awaited_once_with("sid1")
+        assert [
+            sent.args[0] for sent in emit.await_args_list if sent.kwargs["to"] == "sid2"
+        ] == ["session_token"]
+        assert namespace.on_disconnect("sid1") is None
         await asyncio.sleep(0)
         assert not call.done()
         await namespace.on_result("sid2", {"rid": rid, "json": b"1"})
         assert await call == 1
     assert processor._browser_calls._tabs == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("page", [["p1"], "p" * 65], ids=["not-a-string", "too-long"])
+async def test_a_page_load_id_that_is_no_short_string_counts_as_none(page: Any):
+    """A connect whose page load id is no string of at most 64 characters names no page load.
+
+    The token manager stores the id with the socket's redis record, so a client
+    cannot make it large, and a page load that is none takes no token over.
+
+    Args:
+        page: The page load id the connects carry.
+    """
+    namespace, _ = _namespace_with_browser_calls()
+    namespace._close_connection = AsyncMock()
+    instance_id = namespace._token_manager.instance_id
+
+    await namespace.on_connect("sid1", {}, {"token": "tok", "page": page})
+    await namespace.on_connect("sid2", {}, {"token": "tok", "page": page})
+
+    new_token = namespace.sid_to_token["sid2"]
+    assert new_token != "tok"
+    assert namespace._token_manager.token_to_socket == {
+        "tok": SocketRecord(instance_id=instance_id, sid="sid1"),
+        new_token: SocketRecord(instance_id=instance_id, sid="sid2"),
+    }
+    assert namespace._sid_pages == {"sid1": "", "sid2": ""}
 
 
 @pytest.mark.asyncio
@@ -7575,7 +7609,7 @@ async def test_on_connect_processes_boot_event_from_auth(
         "new_sid", {}, {"event": boot_event, "token": "abc"}
     )
     event_namespace._token_manager.link_token_to_sid.assert_awaited_once_with(
-        "abc", "new_sid", token_factory=unittest.mock.ANY
+        "abc", "new_sid", token_factory=unittest.mock.ANY, page=""
     )
     event_namespace.on_event.assert_awaited_once_with("new_sid", boot_event)
     modify_state.assert_not_called()
@@ -7640,7 +7674,10 @@ async def test_on_connect_reads_token_from_auth_payload(
         ["session_token"] if kept else ["new_token", "session_token"]
     )
     event_namespace._token_manager.link_token_to_sid.assert_awaited_once_with(
-        "abc" if kept else issued[0], "new_sid", token_factory=unittest.mock.ANY
+        "abc" if kept else issued[0],
+        "new_sid",
+        token_factory=unittest.mock.ANY,
+        page="",
     )
 
 
