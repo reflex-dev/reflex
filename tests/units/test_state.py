@@ -39,7 +39,12 @@ from reflex_base.event import Event, EventHandler, EventSpec
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor import BaseStateEventProcessor
 from reflex_base.registry import RegistrationContext
-from reflex_base.state.delta import Delta, _resolve_delta, _suppress_delta_recording
+from reflex_base.state.delta import (
+    Delta,
+    _resolve_delta,
+    _snapshot_errors,
+    _suppress_delta_recording,
+)
 from reflex_base.state.proxy import MutableProxy
 from reflex_base.state.token import BaseStateToken
 from reflex_base.utils import format, types
@@ -1535,17 +1540,29 @@ class AsyncInitialValueDependencyState(BaseState):
         return await self.async_no_initial + await self.async_source
 
 
-async def test_initial_dict_async_computed_vars_use_initial_value_of_dependencies() -> (
-    None
-):
+@pytest.mark.parametrize("collect_errors", [False, True])
+async def test_initial_dict_async_computed_vars_use_initial_value_of_dependencies(
+    collect_errors: bool,
+) -> None:
     """Async computed vars read initial values in the initial dict as sync ones do.
 
     Each getter without an initial value runs once per build, even though the
     dict and another getter both await it, and nothing it computes is cached.
+    Hydration builds the same dict while it collects the errors of raising
+    vars, which defers each async getter until the dict is resolved.
+
+    Args:
+        collect_errors: Whether errors of raising vars are collected, as in hydration.
     """
     AsyncInitialValueDependencyState.getter_calls.clear()
     s = AsyncInitialValueDependencyState()
-    d = await _resolve_delta(s.dict(initial=True))
+    errors: list[Exception] = []
+    token = _snapshot_errors.set(errors if collect_errors else None)
+    try:
+        d = await _resolve_delta(s.dict(initial=True))
+    finally:
+        _snapshot_errors.reset(token)
+    assert errors == []
     state_vars = d[AsyncInitialValueDependencyState.get_full_name()]
     for router_var in constants.ROUTER_VARS:
         state_vars.pop(router_var + FIELD_MARKER)

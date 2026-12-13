@@ -3,6 +3,7 @@
 import collections
 import dataclasses
 import enum
+import inspect
 import io
 import os
 import platform
@@ -10,7 +11,7 @@ import re
 import sys
 import traceback
 import uuid
-from collections.abc import AsyncGenerator, Generator, Mapping
+from collections.abc import AsyncGenerator, Callable, Coroutine, Generator, Mapping
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -40,6 +41,7 @@ from reflex.istate.manager.disk import StateManagerDisk
 from reflex.istate.manager.memory import StateManagerMemory
 from reflex.istate.manager.redis import StateManagerRedis
 from reflex.model import ModelRegistry
+from reflex.state import BaseState
 from reflex.testing import chdir
 from reflex.utils import prerequisites
 from tests.units.mock_redis import mock_redis
@@ -497,6 +499,36 @@ def emitted_events() -> list[tuple[str, tuple[Event, ...]]]:
         A list to store emitted events.
     """
     return []
+
+
+@pytest.fixture
+def async_var_coroutines(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Callable[[type[BaseState]], list[Coroutine[Any, Any, Any]]]:
+    """Record the coroutines ``get_value`` returns for the async computed vars of a state.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+
+    Returns:
+        A function that spies on a state class, its substates included, and
+        returns the list the coroutines are appended to.
+    """
+
+    def spy_on(state_cls: type[BaseState]) -> list[Coroutine[Any, Any, Any]]:
+        made: list[Coroutine[Any, Any, Any]] = []
+        get_value = state_cls.get_value
+
+        def spy(self: BaseState, key: str) -> Any:
+            value = get_value(self, key)
+            if inspect.iscoroutine(value):
+                made.append(value)
+            return value
+
+        monkeypatch.setattr(state_cls, "get_value", spy)
+        return made
+
+    return spy_on
 
 
 @pytest_asyncio.fixture
