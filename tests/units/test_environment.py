@@ -4,6 +4,7 @@ import dataclasses
 import enum
 import logging
 import os
+import sys
 import tempfile
 from collections.abc import Iterator, Mapping
 from datetime import timedelta
@@ -1177,6 +1178,11 @@ def _test_clients_environ() -> dict[str, str]:
     }
 
 
+_CASE_SENSITIVE_ENVIRON = pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows upper-cases environment variable names"
+)
+
+
 @pytest.fixture
 def grouped_environ() -> Iterator[None]:
     """Restore os.environ, which `EnvVar.set` writes directly, after the test.
@@ -1254,13 +1260,15 @@ def test_grouped_env_var_without_a_value_falls_back_to_its_default(value: str):
             {"TEST_CLIENTS__POS__": "x"},
             "Invalid environment variable name 'TEST_CLIENTS__POS__': expected TEST_CLIENTS__<KEY>__<FIELD>.",
         ),
-        (
+        pytest.param(
             {"TEST_CLIENTS__pos__SECRET": "x"},
             "Invalid environment variable name 'TEST_CLIENTS__pos__SECRET': the key and field must be upper case.",
+            marks=_CASE_SENSITIVE_ENVIRON,
         ),
-        (
+        pytest.param(
             {"TEST_CLIENTS__POS__secret": "x"},
             "Invalid environment variable name 'TEST_CLIENTS__POS__secret': the key and field must be upper case.",
+            marks=_CASE_SENSITIVE_ENVIRON,
         ),
         (
             {"TEST_CLIENTS__POS__SECRET": "x", "TEST_CLIENTS__POS__LABEL": "x"},
