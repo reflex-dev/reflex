@@ -5,12 +5,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
-import functools
 import logging
 import pickle
 import uuid
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Callable, Coroutine
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, cast
 
@@ -329,19 +328,15 @@ class RedisTokenManager(LocalTokenManager):
             token: The client token.
             socket_record: The record to delete.
         """
-        delete = functools.partial(
-            self.redis.eval,
-            _RELEASE_LOCK_SCRIPT,
-            1,
-            self._get_redis_key(token),
-            pickle.dumps(socket_record),
-        )
+        # redis-py types EVAL arguments as str; the record is bytes here.
+        release = cast("Callable[..., Awaitable[bytes | None]]", self.redis.eval)
+        key, record = self._get_redis_key(token), pickle.dumps(socket_record)
         try:
-            await delete()
+            await release(_RELEASE_LOCK_SCRIPT, 1, key, record)
         except asyncio.CancelledError:
             # The delete may not have reached redis, so run it again where the
             # cancellation cannot stop it, as the state manager's lock release does.
-            await asyncio.shield(delete())
+            await asyncio.shield(release(_RELEASE_LOCK_SCRIPT, 1, key, record))
             raise
         except Exception as e:
             logger.error(f"Redis error deleting token: {e}")
@@ -416,8 +411,11 @@ class RedisTokenManager(LocalTokenManager):
         if not own_records:
             return
         pipeline = self.redis.pipeline(transaction=False)
+        # redis-py types EVAL arguments as str; the record is bytes and the
+        # expiration an int here.
+        renew = cast("Callable[..., object]", pipeline.eval)
         for token, socket_record in own_records:
-            pipeline.eval(
+            renew(
                 _RENEW_SOCKET_RECORD_SCRIPT,
                 1,
                 self._get_redis_key(token),
