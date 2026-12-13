@@ -739,20 +739,20 @@ def test_interpret_timedelta_env_out_of_range() -> None:
             interpret_timedelta_env(value, "TEST_FIELD")
 
 
-class _Role(enum.IntEnum):
-    STAFF = 1
-    ADMIN = 2
+class _Level(enum.IntEnum):
+    LOW = 1
+    HIGH = 2
 
 
 def test_interpret_enum_env_reads_a_non_str_value_from_its_string_form() -> None:
     """The value of an ``IntEnum`` member is an int, never the str in the env."""
-    assert interpret_enum_env("1", _Role, "TEST_FIELD") is _Role.STAFF
-    assert interpret_env_var_value("2:1", list[_Role], "TEST_FIELD") == [
-        _Role.ADMIN,
-        _Role.STAFF,
+    assert interpret_enum_env("1", _Level, "TEST_FIELD") is _Level.LOW
+    assert interpret_env_var_value("2:1", list[_Level], "TEST_FIELD") == [
+        _Level.HIGH,
+        _Level.LOW,
     ]
     with pytest.raises(EnvironmentVarValueError) as exc_info:
-        interpret_enum_env("3", _Role, "TEST_FIELD")
+        interpret_enum_env("3", _Level, "TEST_FIELD")
     assert str(exc_info.value) == "Invalid enum value: '3' for TEST_FIELD"
 
 
@@ -765,13 +765,13 @@ def test_int_enum_env_var_round_trips_through_set(
         monkeypatch: pytest monkeypatch fixture.
     """
     # registers the variable with monkeypatch, which removes it after the test
-    monkeypatch.setenv("TEST_ROLE_ROUNDTRIP", "")
-    env_var_instance = EnvVar("TEST_ROLE_ROUNDTRIP", _Role.STAFF, _Role)
+    monkeypatch.setenv("TEST_LEVEL_ROUNDTRIP", "")
+    env_var_instance = EnvVar("TEST_LEVEL_ROUNDTRIP", _Level.LOW, _Level)
 
-    env_var_instance.set(_Role.ADMIN)  # type: ignore[arg-type]
+    env_var_instance.set(_Level.HIGH)  # type: ignore[arg-type]
 
-    assert os.environ["TEST_ROLE_ROUNDTRIP"] == "2"
-    assert env_var_instance.get() is _Role.ADMIN
+    assert os.environ["TEST_LEVEL_ROUNDTRIP"] == "2"
+    assert env_var_instance.get() is _Level.HIGH
 
 
 class _Color(enum.Enum):
@@ -814,19 +814,17 @@ def test_interpret_enum_env_prefers_a_value_to_a_name() -> None:
 
 def test_interpret_enum_env_reads_an_int_enum_member_name() -> None:
     """An ``IntEnum`` member is read by its name as well as by its value."""
-    assert interpret_enum_env("STAFF", _Role, "TEST_FIELD") is _Role.STAFF
-    assert interpret_enum_env("admin", _Role, "TEST_FIELD") is _Role.ADMIN
-    assert interpret_env_var_value(" staff ", _Role | None, "TEST_FIELD") is (
-        _Role.STAFF
-    )
+    assert interpret_enum_env("LOW", _Level, "TEST_FIELD") is _Level.LOW
+    assert interpret_enum_env("high", _Level, "TEST_FIELD") is _Level.HIGH
+    assert interpret_env_var_value(" low ", _Level | None, "TEST_FIELD") is _Level.LOW
 
 
 def test_interpret_enum_list_reads_member_names() -> None:
     """Each item of an enum list is read by value or by name."""
-    assert interpret_env_var_value("staff:ADMIN:1", list[_Role], "TEST_FIELD") == [
-        _Role.STAFF,
-        _Role.ADMIN,
-        _Role.STAFF,
+    assert interpret_env_var_value("low:HIGH:1", list[_Level], "TEST_FIELD") == [
+        _Level.LOW,
+        _Level.HIGH,
+        _Level.LOW,
     ]
     assert interpret_env_var_value(
         "red, Green",
@@ -853,8 +851,8 @@ def test_interpret_enum_env_rejects_an_unknown_name() -> None:
             interpret_enum_env(value, _Color, "TEST_FIELD")
         assert str(exc_info.value) == f"Invalid enum value: {value!r} for TEST_FIELD"
     with pytest.raises(EnvironmentVarValueError) as exc_info:
-        interpret_env_var_value("staff:guest", list[_Role], "TEST_FIELD")
-    assert str(exc_info.value) == "Invalid enum value: 'guest' for TEST_FIELD[1]"
+        interpret_env_var_value("low:medium", list[_Level], "TEST_FIELD")
+    assert str(exc_info.value) == "Invalid enum value: 'medium' for TEST_FIELD[1]"
 
 
 def test_timedelta_env_var_reads_a_duration(monkeypatch: pytest.MonkeyPatch) -> None:
