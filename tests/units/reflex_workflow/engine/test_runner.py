@@ -2734,9 +2734,6 @@ async def test_a_rate_limit_holds_across_workers(session_factory):
 async def test_two_providers_do_not_spend_each_others_tokens(session_factory):
     STARTS.clear()
     one, two = f"one-{uuid.uuid4().hex}", f"two-{uuid.uuid4().hex}"
-    started = time.monotonic()
-    await start_many(Metered, one, 8, provider=one)
-    await start_many(Metered, two, 3, provider=two)
 
     async def second_done() -> bool:
         """Tell whether the second provider's runs have finished.
@@ -2747,7 +2744,19 @@ async def test_two_providers_do_not_spend_each_others_tokens(session_factory):
         rows = await Metered.by(Metered.provider == two).all()
         return len(rows) == 3 and all(row.status == "done" for row in rows)
 
-    await wait_until(second_done, timeout=30)
+    # Timed from the quiet provider's own inserts and run by a worker that looks
+    # at nothing but Metered: on a slow runner the busy provider's inserts and
+    # the module worker's pass over all of its tables used up the second alone.
+    worker, engine = lane_worker(["default"], workflows=(Metered,), concurrency=8)
+    loop = asyncio.create_task(worker.loop())
+    try:
+        await start_many(Metered, one, 8, provider=one)
+        started = time.monotonic()
+        await start_many(Metered, two, 3, provider=two)
+        await wait_until(second_done, timeout=30)
+    finally:
+        await stop_workers([worker], [loop])
+        await engine.dispose()
     # The quiet provider's three came straight out of its own full bucket.
     assert max(t - started for t in STARTS[two]) < 1
 
