@@ -1089,48 +1089,51 @@ def _child_compile(
     )
 
 
-def _kill_child(pid: int) -> None:
-    """Kill and reap a forked compile child.
+if sys.platform != "win32":
 
-    Args:
-        pid: The child's pid.
-    """
-    with contextlib.suppress(OSError):
-        os.kill(pid, signal.SIGKILL)
-    with contextlib.suppress(OSError):
-        os.waitpid(pid, 0)
+    def _kill_child(pid: int) -> None:
+        """Kill and reap a forked compile child.
 
+        Args:
+            pid: The child's pid.
+        """
+        with contextlib.suppress(OSError):
+            os.kill(pid, signal.SIGKILL)
+        with contextlib.suppress(OSError):
+            os.waitpid(pid, 0)
 
-def _await_child(pid: int) -> int:
-    """Reap a forked compile child, killing it if it exceeds the watchdog timeout.
+    def _await_child(pid: int) -> int:
+        """Reap a forked compile child, killing it if it exceeds the watchdog timeout.
 
-    The child never outlives the daemon: a daemon stopped while a compile
-    runs (SIGTERM from ``reflex run``, Ctrl-C) kills the child on its way
-    out, so the child does not keep the locks and write ``.web`` after the
-    run ended.
+        The child never outlives the daemon: a daemon stopped while a compile
+        runs (SIGTERM from ``reflex run``, Ctrl-C) kills the child on its way
+        out, so the child does not keep the locks and write ``.web`` after the
+        run ended.
 
-    Args:
-        pid: The forked child's pid.
+        Args:
+            pid: The forked child's pid.
 
-    Returns:
-        The child's exit code; 1 on timeout or a signal (a signal-killed
-        child, such as Ctrl-C during shutdown, is a quiet failure).
-    """
-    deadline = time.monotonic() + _COMPILE_TIMEOUT
-    try:
-        while True:
-            done, status = os.waitpid(pid, os.WNOHANG)
-            if done == pid:
-                code = os.waitstatus_to_exitcode(status)
-                return code if code >= 0 else 1
-            if time.monotonic() > deadline:
-                _kill_child(pid)
-                logger.error("Compile child timed out; killed it, keeping last build.")
-                return 1
-            time.sleep(0.02)
-    except BaseException:
-        _kill_child(pid)
-        raise
+        Returns:
+            The child's exit code; 1 on timeout or a signal (a signal-killed
+            child, such as Ctrl-C during shutdown, is a quiet failure).
+        """
+        deadline = time.monotonic() + _COMPILE_TIMEOUT
+        try:
+            while True:
+                done, status = os.waitpid(pid, os.WNOHANG)
+                if done == pid:
+                    code = os.waitstatus_to_exitcode(status)
+                    return code if code >= 0 else 1
+                if time.monotonic() > deadline:
+                    _kill_child(pid)
+                    logger.error(
+                        "Compile child timed out; killed it, keeping last build."
+                    )
+                    return 1
+                time.sleep(0.02)
+        except BaseException:
+            _kill_child(pid)
+            raise
 
 
 def _die_with_parent() -> None:
@@ -1240,8 +1243,9 @@ def compiled_in_predicting_child(attempt: Callable[[], bool]) -> bool:
     from reflex.compiler import disk_cache, state_cache
 
     if (
-        state_cache.predict_dynamic_names is not None
+        sys.platform == "win32"
         or not hasattr(os, "fork")
+        or state_cache.predict_dynamic_names is not None
         or not _single_threaded()
         or disk_cache.load_manifest() is None
     ):
@@ -1329,7 +1333,7 @@ def _run_compile_child(
     spool = prerequisites.get_backend_dir().resolve() / f".telemetry.{os.getpid()}"
     environment.REFLEX_TELEMETRY_SPOOL.set(spool)
     try:
-        if _can_fork():
+        if sys.platform != "win32" and _can_fork():
             pid = os.fork()
             if pid == 0:  # child
                 code = 0

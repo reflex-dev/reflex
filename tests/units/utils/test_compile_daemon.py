@@ -445,8 +445,19 @@ def test_reset_model_metadata_skips_unloaded_model_layers(monkeypatch):
     assert "reflex.model" not in sys.modules
 
 
-@pytest.mark.skipif(not hasattr(os, "fork"), reason="requires os.fork (POSIX)")
-def test_reset_model_metadata_allows_table_redefinition():
+@pytest.fixture
+def posix_fork():
+    """Provide a real fork to tests that isolate registry resets in a child.
+
+    Returns:
+        The POSIX fork function.
+    """
+    if sys.platform != "win32" and hasattr(os, "fork"):
+        return os.fork
+    pytest.skip("requires os.fork (POSIX)")
+
+
+def test_reset_model_metadata_allows_table_redefinition(posix_fork):
     """After reset, an ``rx.Model`` table can be redefined without conflict.
 
     Regression: the forked child inherits the warm, populated SQLAlchemy
@@ -459,7 +470,7 @@ def test_reset_model_metadata_allows_table_redefinition():
     pytest.importorskip("sqlmodel")
 
     read_fd, write_fd = os.pipe()
-    pid = os.fork()
+    pid = posix_fork()
     if pid == 0:  # child
         os.close(read_fd)
         result = b"E"
@@ -493,8 +504,7 @@ def test_reset_model_metadata_allows_table_redefinition():
     assert out == b"1"
 
 
-@pytest.mark.skipif(not hasattr(os, "fork"), reason="requires os.fork (POSIX)")
-def test_reset_first_party_keeps_surviving_module_states(tmp_path):
+def test_reset_first_party_keeps_surviving_module_states(tmp_path, posix_fork):
     """States from modules that survive the purge stay registered.
 
     A class body in a non-purged module (framework internals, installed or
@@ -512,7 +522,7 @@ def test_reset_first_party_keeps_surviving_module_states(tmp_path):
     )
 
     read_fd, write_fd = os.pipe()
-    pid = os.fork()
+    pid = posix_fork()
     if pid == 0:  # child
         os.close(read_fd)
         result = b"E"
@@ -595,8 +605,9 @@ def test_reset_first_party_keeps_surviving_module_states(tmp_path):
     assert out == b"1"
 
 
-@pytest.mark.skipif(not hasattr(os, "fork"), reason="requires os.fork (POSIX)")
-def test_reset_first_party_keeps_dynamic_states_surviving_modules_created(tmp_path):
+def test_reset_first_party_keeps_dynamic_states_surviving_modules_created(
+    tmp_path, posix_fork
+):
     """A dynamic state a surviving module created at import stays registered.
 
     An installed library's local state or ``ComponentState.create()`` runs
@@ -605,7 +616,7 @@ def test_reset_first_party_keeps_dynamic_states_surviving_modules_created(tmp_pa
     defined (per the manifest) is dropped: the page re-evaluates.
     """
     read_fd, write_fd = os.pipe()
-    pid = os.fork()
+    pid = posix_fork()
     if pid == 0:  # child
         os.close(read_fd)
         result = b"E"
@@ -662,8 +673,7 @@ def test_reset_first_party_keeps_dynamic_states_surviving_modules_created(tmp_pa
     assert out == b"1"
 
 
-@pytest.mark.skipif(not hasattr(os, "fork"), reason="requires os.fork (POSIX)")
-def test_reset_first_party_drops_memos_of_purged_modules(tmp_path):
+def test_reset_first_party_drops_memos_of_purged_modules(tmp_path, posix_fork):
     """A purged module's memos leave the registry; the module re-registers them.
 
     Otherwise a renamed memo collides with the parent's registration of its
@@ -677,7 +687,7 @@ def test_reset_first_party_drops_memos_of_purged_modules(tmp_path):
     )
 
     read_fd, write_fd = os.pipe()
-    pid = os.fork()
+    pid = posix_fork()
     if pid == 0:  # child
         os.close(read_fd)
         result = b"E"
@@ -725,8 +735,7 @@ def test_reset_first_party_drops_memos_of_purged_modules(tmp_path):
     assert out == b"1"
 
 
-@pytest.mark.skipif(not hasattr(os, "fork"), reason="requires os.fork (POSIX)")
-def test_reset_first_party_purges_modules_and_registries(tmp_path):
+def test_reset_first_party_purges_modules_and_registries(tmp_path, posix_fork):
     """``_reset_first_party`` purges first-party modules and clears registries.
 
     Runs in a forked child so the registry reset cannot affect the test process.
@@ -735,7 +744,7 @@ def test_reset_first_party_purges_modules_and_registries(tmp_path):
     mod_file.write_text("VALUE = 1\n")
 
     read_fd, write_fd = os.pipe()
-    pid = os.fork()
+    pid = posix_fork()
     if pid == 0:  # child
         os.close(read_fd)
         result = b"E"
@@ -918,7 +927,6 @@ def test_running_restarts_the_daemon_on_its_restart_code(tmp_path, monkeypatch):
     assert "REFLEX_COMPILE_DAEMON_PRECOMPILED" not in environments[1]
 
 
-@pytest.mark.skipif(not hasattr(os, "fork"), reason="requires os.fork (POSIX)")
 def test_await_child_kills_the_child_when_the_daemon_exits(monkeypatch):
     """A daemon unwinding mid-compile (SIGTERM, Ctrl-C) takes its child with it.
 
@@ -927,6 +935,8 @@ def test_await_child_kills_the_child_when_the_daemon_exits(monkeypatch):
     """
     import time
 
+    if sys.platform == "win32" or not hasattr(os, "fork"):
+        pytest.skip("requires os.fork (POSIX)")
     pid = os.fork()
     if pid == 0:  # child: a compile that never ends
         try:
