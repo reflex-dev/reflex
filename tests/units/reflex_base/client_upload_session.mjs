@@ -15,9 +15,11 @@ async function pendingUpload({
   hostname = "app.example.test",
   framed = false,
   ancestorOrigins,
+  backend = `${protocol}//${hostname}`,
 } = {}) {
   const requests = [];
-  const window = { location: { protocol, hostname, ancestorOrigins } };
+  const origin = `${protocol}//${hostname}`;
+  const window = { location: { origin, ancestorOrigins } };
   window.self = window;
   window.top = framed ? {} : window;
   const context = createContext({
@@ -70,7 +72,7 @@ async function pendingUpload({
       {},
       socket,
       refs,
-      (value) => value,
+      (value) => new URL(value, backend),
       () => "token",
       () => readiness,
       devMode,
@@ -173,6 +175,18 @@ for (const [name, devMode, status, reason, description, page] of [
     {
       framed: true,
       ancestorOrigins: ["http://docs.example.test", "http://host.other.test"],
+    },
+  ],
+  [
+    "production suggests opening directly or using HTTPS when a same-site frame uploads to a cross-site backend",
+    false,
+    403,
+    SESSION_REASON,
+    CROSS_SITE_HTTP,
+    {
+      framed: true,
+      ancestorOrigins: ["http://docs.example.test"],
+      backend: "http://api.other.test",
     },
   ],
   [

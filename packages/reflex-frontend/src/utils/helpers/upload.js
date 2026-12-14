@@ -11,19 +11,25 @@ const siteSuffix = (hostname) =>
     ? hostname
     : hostname.replace(/\.$/, "").split(".").slice(-2).join(".");
 
-const isCrossSiteHttpFrame = () => {
-  const { protocol, hostname, ancestorOrigins } = window.location;
-  if (protocol !== "http:" || window.top === window.self) {
+/**
+ * Check whether a framed page posts over plain HTTP to a backend that is cross-site to it or to a frame above it.
+ * Browsers then drop the plain session cookie. A loopback backend counts too: Safari drops the Secure cookie even there.
+ * @param {URL} url The upload URL.
+ * @returns {boolean} Whether a known origin proves the backend cross-site.
+ */
+const isCrossSiteHttpFrame = (url) => {
+  const { origin, ancestorOrigins } = window.location;
+  if (url.protocol !== "http:" || window.top === window.self) {
     return false;
   }
-  const suffix = siteSuffix(hostname);
-  return Array.from(ancestorOrigins ?? []).some((origin) => {
-    if (origin === "null") {
+  const suffix = siteSuffix(url.hostname);
+  return [origin, ...(ancestorOrigins ?? [])].some((frameOrigin) => {
+    if (frameOrigin === "null") {
       return false;
     }
-    const ancestor = new URL(origin);
+    const frame = new URL(frameOrigin);
     return (
-      ancestor.protocol !== protocol || siteSuffix(ancestor.hostname) !== suffix
+      frame.protocol !== url.protocol || siteSuffix(frame.hostname) !== suffix
     );
   });
 };
@@ -151,6 +157,7 @@ export const uploadFiles = async (
 
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
+    const url = getBackendURL(env.UPLOAD);
 
     // Set up event handlers
     xhr.onload = function () {
@@ -179,7 +186,7 @@ export const uploadFiles = async (
           if (devMode) {
             error.rejection = `The server rejected the upload (${xhr.status}): ${xhr.responseText.slice(0, 200)}`;
           } else if (xhr.status === 403) {
-            error.rejection = isCrossSiteHttpFrame()
+            error.rejection = isCrossSiteHttpFrame(url)
               ? "Plain HTTP can prevent this app from keeping a session in a cross-site frame. Open it directly or serve it over HTTPS."
               : "Your session has expired. Reload the page and try again.";
           } else {
@@ -225,7 +232,7 @@ export const uploadFiles = async (
     });
 
     // Configure and send request
-    xhr.open("POST", getBackendURL(env.UPLOAD));
+    xhr.open("POST", url);
     xhr.withCredentials = true;
     xhr.setRequestHeader("Reflex-Client-Token", getToken());
     xhr.setRequestHeader("Reflex-Event-Handler", handler);
