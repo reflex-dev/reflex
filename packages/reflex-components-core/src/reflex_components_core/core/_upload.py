@@ -676,7 +676,7 @@ async def _upload_buffered_file(
     from reflex_base.event import Event
     from reflex_base.event.processor.event_processor import QueueShutDown
 
-    from reflex.state import StateUpdate
+    from reflex.state import StateUpdate, _sendable_state_update, _state_update_encoders
 
     try:
         form_data = await request.form()
@@ -750,6 +750,8 @@ async def _upload_buffered_file(
         await asyncio.sleep(0)
         if disconnect_seen:
             return
+        # Encoded like every update the event namespace emits.
+        encoders = _state_update_encoders()
         # Enqueue the task on the main event loop, but emit deltas to the local queue.
         updates = app.event_processor.enqueue_stream_delta(
             token, event, session_token=request.scope.get("reflex.session")
@@ -775,7 +777,8 @@ async def _upload_buffered_file(
                 yield json_dumps({"error": _UPLOAD_HANDLER_ERROR}) + "\n"
                 return
             sent = True
-            yield json_dumps(StateUpdate(delta=delta)) + "\n"
+            update = _sendable_state_update(StateUpdate(delta=delta), encoders)
+            yield json_dumps(update) + "\n"
 
     return _UploadStreamingResponse(
         _ndjson_updates(),
@@ -787,9 +790,13 @@ async def _upload_buffered_file(
 
 def _background_upload_accepted_response() -> StreamingResponse:
     """Return a minimal ndjson response for background upload dispatch."""
+    from reflex.state import StateUpdate, _sendable_state_update, _state_update_encoders
+
+    # An empty update, encoded because the browser decodes every line it receives.
+    accepted = _sendable_state_update(StateUpdate(), _state_update_encoders())
 
     def _accepted_updates():
-        yield "{}\n"
+        yield json_dumps(accepted) + "\n"
 
     return StreamingResponse(
         _accepted_updates(),

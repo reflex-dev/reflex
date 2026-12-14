@@ -30,7 +30,11 @@ from typing import (
 )
 
 from reflex_base import constants
-from reflex_base.config import get_state_auto_setters, get_state_explicit_event_handlers
+from reflex_base.config import (
+    get_config,
+    get_state_auto_setters,
+    get_state_explicit_event_handlers,
+)
 from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.environment import auto_reload_cooldown
 from reflex_base.event import (
@@ -44,6 +48,7 @@ from reflex_base.event import (
     call_script,
 )
 from reflex_base.event.context import EventContext
+from reflex_base.plugins import Plugin
 from reflex_base.registry import RegistrationContext
 from reflex_base.state.delta import (
     _DROP_FROM_DELTA,
@@ -2710,6 +2715,66 @@ class StateUpdate:
                 deprecation_version="0.9.0",
                 removal_version="1.0",
             )
+
+
+def _state_update_encoders() -> tuple[Plugin, ...]:
+    """Get the configured plugins that encode state updates.
+
+    Returns:
+        The plugins overriding ``Plugin.encode_state_update``, in configuration order.
+    """
+    return tuple(
+        plugin
+        for plugin in get_config().plugins
+        if type(plugin).encode_state_update is not Plugin.encode_state_update
+    )
+
+
+def _state_update_decoders() -> tuple[str, ...]:
+    """Get the configured plugins' state update decoders, in the order they decode.
+
+    Returns:
+        The decoder module specifiers, last plugin first.
+    """
+    return tuple(
+        decoder
+        for plugin in reversed(get_config().plugins)
+        if (decoder := plugin.get_state_update_decoder()) is not None
+    )
+
+
+def _encode_state_update(
+    update: dict[str, Any], encoders: Sequence[Plugin]
+) -> dict[str, Any]:
+    """Encode a state update's fields with each encoder, in order.
+
+    Args:
+        update: The update's fields.
+        encoders: The plugins encoding it, from ``_state_update_encoders``.
+
+    Returns:
+        The encoded update.
+    """
+    for encoder in encoders:
+        update = encoder.encode_state_update(update)
+    return update
+
+
+def _sendable_state_update(
+    update: StateUpdate, encoders: Sequence[Plugin]
+) -> StateUpdate | dict[str, Any]:
+    """Get a state update as it is sent to the browser.
+
+    Args:
+        update: The update.
+        encoders: The plugins encoding it, from ``_state_update_encoders``.
+
+    Returns:
+        The update's fields encoded by the encoders, or the update itself without any.
+    """
+    if not encoders:
+        return update
+    return _encode_state_update(serialize_state_update(update), encoders)
 
 
 @serializer(to=dict)
