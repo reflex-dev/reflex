@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO, ClassVar, Self, TypeVar
 from reflex_base import constants
 from reflex_base.environment import PerformanceMode, environment
 from reflex_base.event.context import EventContext
+from reflex_base.event.scope import event_scope, resolve_delta_in_scope
 from reflex_base.registry import RegistrationContext
 from reflex_base.state.delta import Delta, build_delta, clean_state, resolve_delta
 from reflex_base.state.proxy import (
@@ -768,8 +769,9 @@ class StateNode(EvenMoreBasicBaseState):
 
         Unless the running event context holds the lock already, like in a
         regular event handler, this takes it and reloads the tree, putting this
-        state in it if it was reloaded since. A state that no event context
-        manages is always writable, so entering it does nothing.
+        state in it if it was reloaded since, and enters the reloaded tree's
+        event scope. A state that no event context manages is always writable,
+        so entering it does nothing.
 
         Returns:
             This state.
@@ -832,6 +834,10 @@ class StateNode(EvenMoreBasicBaseState):
                 from reflex_base.event.processor import BaseStateEventProcessor
 
                 await BaseStateEventProcessor._rehydrate_snapshot(live_root)
+            # The task's own event scope (e.g. its i18n locale) was derived at
+            # dispatch; the block runs in the scope of the tree just loaded,
+            # which may have changed since.
+            await stack.enter_async_context(event_scope(live_root))
             twins = await self._twins_in(live_root, ctx)
             ctx.state_locks.entered = True
             # Entered: the lock is released when the state is exited.
@@ -919,8 +925,12 @@ class StateNode(EvenMoreBasicBaseState):
             return
         try:
             root = twins[0][1]._get_root_state()
-            delta = await root._get_resolved_delta()
-            root._clean()
+            # Re-derived from the state the block changed, as computed vars
+            # are recomputed during delta resolution.
+            try:
+                delta = await resolve_delta_in_scope(root)
+            finally:
+                root._clean()
             if delta:
                 await ctx.emit_delta(delta)
         finally:

@@ -9,6 +9,7 @@ import enum
 import importlib
 import inspect
 import sys
+from collections.abc import Callable, Iterable
 from types import CellType, CodeType, FunctionType, MemberDescriptorType, ModuleType
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
@@ -21,6 +22,26 @@ if TYPE_CHECKING:
 
 
 CellEmpty = object()
+
+# Functions whose mere use inside a computed var getter implies a dependency on
+# a var, even though the getter never reads that var directly (e.g. a gettext
+# helper that reads the active locale from a contextvar). Maps the function to a
+# provider returning the implied dependency Var, or None when inactive.
+_implicit_dependency_providers: dict[object, Callable[[], Var | None]] = {}
+
+
+def register_implicit_dependency(
+    funcs: Iterable[object], provider: Callable[[], Var | None]
+) -> None:
+    """Register functions that imply a computed-var dependency when referenced.
+
+    Args:
+        funcs: The functions to detect (matched by object identity).
+        provider: Returns the implied dependency Var, or None when the
+            dependency is not currently applicable.
+    """
+    for func in funcs:
+        _implicit_dependency_providers[func] = provider
 
 
 def get_cell_value(cell: CellType) -> Any:
@@ -36,6 +57,36 @@ def get_cell_value(cell: CellType) -> Any:
         return cell.cell_contents
     except ValueError:
         return CellEmpty
+
+
+def _closure_vars(func: FunctionType) -> dict[str, Any]:
+    """Get the closure of a function, with unbound values omitted.
+
+    Args:
+        func: The function.
+
+    Returns:
+        The var names and values in the closure of the function.
+    """
+    return {
+        var_name: value
+        for var_name, cell in zip(
+            func.__code__.co_freevars, func.__closure__ or (), strict=False
+        )
+        if (value := get_cell_value(cell)) is not CellEmpty
+    }
+
+
+def _top_package(namespace: dict[str, Any]) -> str:
+    """Get the top-level package of the module owning a global namespace.
+
+    Args:
+        namespace: A function's globals.
+
+    Returns:
+        The first component of the module's name.
+    """
+    return namespace.get("__name__", "").partition(".")[0]
 
 
 class ScanStatus(enum.Enum):
@@ -118,6 +169,18 @@ class DependencyTracker:
     _get_var_value_positions: dis.Positions | None = dataclasses.field(default=None)
     _last_import_name: str | None = dataclasses.field(default=None)
 
+    # A module loaded by the previous instruction, so `pkg.mod.helper` can be
+    # resolved attribute by attribute (a code object has no globals of its own).
+    _attr_base: ModuleType | None = dataclasses.field(default=None)
+    # Globals and closure of the enclosing function when ``func`` is a nested
+    # code object (comprehension, lambda), which carries neither itself.
+    _globals: dict[str, Any] | None = dataclasses.field(default=None)
+    _closure: dict[str, Any] | None = dataclasses.field(default=None)
+    # The helper functions already followed, shared by the nested scans, so a
+    # helper that calls itself is scanned once. Keyed by function, not code:
+    # closures from one factory share their code but not what they call.
+    _seen: set[FunctionType] = dataclasses.field(default_factory=set)
+
     INVALID_NAMES: ClassVar[list[str]] = ["parent_state", "substates", "get_substate"]
 
     def __post_init__(self):
@@ -198,6 +261,10 @@ class DependencyTracker:
         if not self.top_of_stack:
             return
         target_obj = self.get_tracked_local(self.top_of_stack)
+        if isinstance(target_obj, ModuleType):
+            # `mod.helper` on an inline-imported module.
+            self._track_ref(getattr(target_obj, instruction.argval, None))
+            return
         try:
             target_state = assert_base_state(target_obj, local_name=self.top_of_stack)
         except VarValueError:
@@ -230,6 +297,124 @@ class DependencyTracker:
                 instruction.argval
             )
 
+    def _load_fast_pair(self, instruction: dis.Instruction) -> None:
+        """Handle an instruction loading two locals (or storing one, loading one).
+
+        Every loaded name may be an inline-imported function that implies a
+        dependency, as for a single load. The first name of STORE_FAST_LOAD_FAST
+        is a store, not a load.
+
+        Args:
+            instruction: The dis instruction to process.
+        """
+        loaded = instruction.argval[instruction.opname == "STORE_FAST_LOAD_FAST" :]
+        for name in loaded:
+            if name in self.tracked_locals:
+                self._add_implicit_dependency(self.tracked_locals[name])
+        if instruction.argval[-1] in self.tracked_locals:
+            # The last loaded value is the top of the stack, so the next load
+            # instruction is an attribute of it.
+            self.top_of_stack = instruction.argval[-1]
+            self.scan_status = ScanStatus.GETTING_ATTR
+
+    def _track_load(
+        self, instruction: dis.Instruction, attr_base: ModuleType | None
+    ) -> None:
+        """Track a global, closure or module attribute load the scan has no state for.
+
+        The loaded name may be a function implying a dependency (e.g. a gettext
+        helper reading the active locale), or a module such a helper is then
+        loaded from (``pkg.mod.helper``).
+
+        Args:
+            instruction: A LOAD_GLOBAL, LOAD_DEREF, LOAD_ATTR or LOAD_METHOD.
+            attr_base: The module the previous instruction loaded, if any.
+        """
+        if instruction.opname in ("LOAD_ATTR", "LOAD_METHOD"):
+            if attr_base is not None:
+                self._track_ref(getattr(attr_base, instruction.argval, None))
+            return
+        if self.scan_status == ScanStatus.GETTING_ATTR:
+            # A name loaded right after a tracked local means the local was
+            # used as a value (e.g. passed to a function), not for an attribute.
+            self.scan_status = ScanStatus.SCANNING
+            self.top_of_stack = None
+        names = (
+            self._get_globals()
+            if instruction.opname == "LOAD_GLOBAL"
+            else self._get_closure()
+        )
+        self._track_ref(names.get(instruction.argval))
+
+    def _track_ref(self, obj: object) -> None:
+        """Track what a load resolved to: a helper implying a dependency, or a module.
+
+        A module stays the base of the next attribute load, so a helper loaded
+        off it (``pkg.mod.helper``) is detected too.
+
+        Args:
+            obj: The loaded object (may be anything).
+        """
+        self._add_implicit_dependency(obj)
+        self._attr_base = obj if isinstance(obj, ModuleType) else None
+
+    def _add_implicit_dependency(self, obj: object) -> None:
+        """Record an implied dependency if ``obj`` is a registered function.
+
+        A plain function of the getter's own top-level package is followed into
+        its body, so a registered function it calls (e.g. gettext in an app's
+        own helper) is found too. A library's functions are not followed: a
+        library registers its own.
+
+        Args:
+            obj: The object a load instruction resolved to (may be anything).
+        """
+        if not _implicit_dependency_providers:
+            return
+        try:
+            provider = _implicit_dependency_providers.get(obj)
+        except TypeError:
+            return  # unhashable objects can't be registered functions
+        if provider is None:
+            if isinstance(obj, FunctionType) and _top_package(
+                obj.__globals__
+            ) == _top_package(self._get_globals()):
+                self._follow_helper(obj)
+            return
+        dep_var = provider()
+        if dep_var is None:
+            return
+        var_data = dep_var._get_all_var_data()
+        if var_data is None or not var_data.state:
+            return
+        self.dependencies.setdefault(var_data.state, set()).add(var_data.field_name)
+
+    def _follow_helper(self, helper: FunctionType) -> None:
+        """Merge the dependencies a plain function's body implies.
+
+        The body is scanned as a code object, so its first argument is not
+        taken for the state. A body the scan cannot read (e.g. a relative
+        import inside it) implies nothing, as before helpers were followed,
+        and leaves the getter's own dependencies intact.
+
+        Args:
+            helper: A function the getter references.
+        """
+        if helper in self._seen:
+            return
+        self._seen.add(helper)
+        try:
+            tracker = type(self)(
+                func=helper.__code__,
+                state_cls=self.state_cls,
+                _globals=helper.__globals__,
+                _closure=_closure_vars(helper),
+                _seen=self._seen,
+            )
+        except Exception:
+            return
+        self._merge_deps(tracker)
+
     def _get_globals(self) -> dict[str, Any]:
         """Get the globals of the function.
 
@@ -237,7 +422,7 @@ class DependencyTracker:
             The var names and values in the globals of the function.
         """
         if isinstance(self.func, CodeType):
-            return {}
+            return self._globals or {}
         return self.func.__globals__  # pyright: ignore[reportAttributeAccessIssue]
 
     def _get_closure(self) -> dict[str, Any]:
@@ -247,16 +432,8 @@ class DependencyTracker:
             The var names and values in the closure of the function.
         """
         if isinstance(self.func, CodeType):
-            return {}
-        return {
-            var_name: get_cell_value(cell)
-            for var_name, cell in zip(
-                self.func.__code__.co_freevars,  # pyright: ignore[reportAttributeAccessIssue]
-                self.func.__closure__ or (),
-                strict=False,
-            )
-            if get_cell_value(cell) is not CellEmpty
-        }
+            return self._closure or {}
+        return _closure_vars(cast(FunctionType, self.func))
 
     def handle_getting_state(self, instruction: dis.Instruction) -> None:
         """Handle bytecode analysis when `get_state` was called in the function.
@@ -415,6 +592,8 @@ class DependencyTracker:
         define comprehensions or nested functions that may reference "self".
         """
         for instruction in dis.get_instructions(self.func):
+            # Only the instruction right after a module load continues its chain.
+            attr_base, self._attr_base = self._attr_base, None
             if self.scan_status == ScanStatus.GETTING_STATE:
                 self.handle_getting_state(instruction)
             elif self.scan_status == ScanStatus.GETTING_STATE_POST_AWAIT:
@@ -432,29 +611,32 @@ class DependencyTracker:
                 )
                 and instruction.argval in self.tracked_locals
             ):
+                # A tracked local may be an inline-imported function that
+                # implies a dependency (e.g. a gettext helper).
+                self._add_implicit_dependency(self.tracked_locals[instruction.argval])
                 # bytecode loaded the class instance to the top of stack, next load instruction
                 # is referencing an attribute on self
                 self.top_of_stack = instruction.argval
                 self.scan_status = ScanStatus.GETTING_ATTR
-            elif (
-                instruction.opname
-                in (
-                    "LOAD_FAST_LOAD_FAST",
-                    "LOAD_FAST_BORROW_LOAD_FAST_BORROW",
-                    "STORE_FAST_LOAD_FAST",
-                )
-                and instruction.argval[-1] in self.tracked_locals
+            elif instruction.opname in (
+                "LOAD_FAST_LOAD_FAST",
+                "LOAD_FAST_BORROW_LOAD_FAST_BORROW",
+                "STORE_FAST_LOAD_FAST",
             ):
-                # Double LOAD_FAST family instructions load multiple values onto the stack,
-                # the last value in the argval list is the top of the stack.
-                self.top_of_stack = instruction.argval[-1]
-                self.scan_status = ScanStatus.GETTING_ATTR
+                self._load_fast_pair(instruction)
             elif self.scan_status == ScanStatus.GETTING_ATTR and instruction.opname in (
                 "LOAD_ATTR",
                 "LOAD_METHOD",
             ):
                 self.load_attr_or_method(instruction)
                 self.top_of_stack = None
+            elif instruction.opname in (
+                "LOAD_ATTR",
+                "LOAD_METHOD",
+                "LOAD_GLOBAL",
+                "LOAD_DEREF",
+            ):
+                self._track_load(instruction, attr_base)
             elif instruction.opname == "LOAD_CONST" and isinstance(
                 instruction.argval, CodeType
             ):
@@ -465,6 +647,9 @@ class DependencyTracker:
                         func=instruction.argval,
                         state_cls=self.state_cls,
                         tracked_locals=self.tracked_locals,
+                        _globals=self._get_globals(),
+                        _closure=self._get_closure(),
+                        _seen=self._seen,
                     )
                 )
             elif instruction.opname == "IMPORT_NAME":
@@ -480,6 +665,8 @@ class DependencyTracker:
                 if not self._last_import_name:
                     msg = f"Cannot find package associated with import {instruction.argval} in {self.func!r}."
                     raise VarValueError(msg)
+                # The previous name of `from ... import a, b` went back to scanning.
+                self.scan_status = ScanStatus.GETTING_IMPORT
                 if instruction.argval in self._last_import_name.split("."):
                     # `import ... as ...` case:
                     # import from interim package, update tracked_locals for the last imported name.
@@ -506,3 +693,5 @@ class DependencyTracker:
                     self.top_of_stack
                 )
                 self.top_of_stack = None
+                # The name is bound, so the code after the import is scanned again.
+                self.scan_status = ScanStatus.SCANNING

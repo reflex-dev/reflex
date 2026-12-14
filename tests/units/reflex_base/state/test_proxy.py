@@ -1,6 +1,7 @@
 """Tests for reflex_base.state.proxy."""
 
 import asyncio
+import contextvars
 import dataclasses
 import gc
 import pickle
@@ -8,8 +9,13 @@ import subprocess
 import sys
 import weakref
 from asyncio import CancelledError
-from collections.abc import Callable, Mapping
-from contextlib import asynccontextmanager, suppress
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import (
+    AbstractContextManager,
+    asynccontextmanager,
+    contextmanager,
+    suppress,
+)
 from operator import attrgetter, itemgetter
 from types import MappingProxyType
 from typing import Any, ClassVar, TypeVar, assert_type
@@ -1655,6 +1661,125 @@ async def test_mutable_proxy_custom_get_method_path_tracking(
         assert final_state.registry.entries == {"a": [1, 2]}
 
 
+_ambient_lang = contextvars.ContextVar("test_proxy_ambient_lang", default="unset")
+
+
+class ScopedLangState(BaseState):
+    """A test state whose computed var reads an ambient contextvar."""
+
+    lang: str = "en"
+
+    @rx.var(deps=["lang"])
+    def scoped(self) -> str:
+        """The ambient language visible during delta resolution.
+
+        Returns:
+            The contextvar value set by the event-scope provider.
+        """
+        return _ambient_lang.get()
+
+
+@contextmanager
+def _use_ambient_lang(lang: str) -> Iterator[None]:
+    """Set the ambient language for the duration of the context.
+
+    Args:
+        lang: The language to set.
+
+    Yields:
+        None.
+    """
+    reset = _ambient_lang.set(lang)
+    try:
+        yield
+    finally:
+        _ambient_lang.reset(reset)
+
+
+async def _ambient_lang_provider(
+    root_state: BaseState,
+) -> AbstractContextManager[None]:
+    """An event-scope provider deriving the ambient language from state.
+
+    Args:
+        root_state: The client's root state.
+
+    Returns:
+        The context setting ``ScopedLangState.lang`` as the ambient language.
+    """
+    return _use_ambient_lang((await root_state.get_state(ScopedLangState)).lang)
+
+
+@pytest.mark.asyncio
+async def test_state_exit_resolves_delta_in_event_scope(
+    token: str,
+    attached_mock_event_context: EventContext,
+    emitted_deltas: list,
+) -> None:
+    """`async with self` exit re-derives the event scope before its delta.
+
+    A provider may derive its context from state the handler just changed
+    (e.g. the locale); computed vars recomputed during the exit's delta
+    resolution must see the new value.
+    """
+    from reflex_base.event import scope
+
+    async with attached_mock_event_context.modify_state(
+        BaseStateToken(ident=token, cls=ScopedLangState)
+    ) as root:
+        state = await root.get_state(ScopedLangState)
+
+    scope.register_event_scope_provider(_ambient_lang_provider)
+    try:
+        async with state:
+            state.lang = "de"
+    finally:
+        scope._providers.remove(_ambient_lang_provider)
+
+    # Delta keys carry the formatted var name suffix; match by prefix.
+    scoped_values = [
+        value
+        for _token, delta in emitted_deltas
+        for substate_delta in delta.values()
+        for name, value in substate_delta.items()
+        if name.startswith("scoped")
+    ]
+    assert scoped_values == ["de"]
+
+
+@pytest.mark.asyncio
+async def test_entered_state_runs_in_the_event_scope_of_its_reloaded_tree(
+    token: str,
+    attached_mock_event_context: EventContext,
+) -> None:
+    """`async with self` enters the event scope of the tree it reloads.
+
+    A background task's scope is derived at dispatch; a value changed while
+    the task waited (e.g. the visitor's locale) must apply inside the block,
+    and the task's own scope again after it.
+    """
+    from reflex_base.event import scope
+
+    ctx = attached_mock_event_context
+    state_token = BaseStateToken(ident=token, cls=ScopedLangState)
+    async with ctx.modify_state(state_token) as root:
+        state = await root.get_state(ScopedLangState)
+    # Another event changes the state while this task holds no lock.
+    async with ctx.fork().modify_state(state_token) as root:
+        (await root.get_state(ScopedLangState)).lang = "de"
+
+    scope.register_event_scope_provider(_ambient_lang_provider)
+    try:
+        with _use_ambient_lang("en"):
+            async with state:
+                inside = _ambient_lang.get()
+            after = _ambient_lang.get()
+    finally:
+        scope._providers.remove(_ambient_lang_provider)
+
+    assert (inside, after) == ("de", "en")
+
+
 @dataclasses.dataclass(frozen=True)
 class FrozenTaggedModel:
     """A frozen dataclass for dataclass-protocol tests."""
@@ -1890,6 +2015,59 @@ def test_subclass_overrides_a_framework_method():
     )
     state = ShadowState(_reflex_internal_init=True)  # pyright: ignore [reportCallIssue]
     assert state.get_value("k") == "shadow:k"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failing_lang", ["en", "de"])
+async def test_state_exit_cleans_up_when_scope_provider_raises(
+    token: str,
+    attached_mock_event_context: EventContext,
+    failing_lang: str,
+) -> None:
+    """A failing event-scope provider must not leave the state dirty or locked.
+
+    It fails entering the block (``en``) or resolving its exit delta (``de``).
+    """
+    from reflex_base.event import scope
+
+    async def provider(root_state):
+        """Scope the event to the state's lang and fail for the failing lang.
+
+        Args:
+            root_state: The root state of the event.
+
+        Returns:
+            The ambient lang context.
+
+        Raises:
+            RuntimeError: For the failing lang.
+        """
+        lang = (await root_state.get_state(ScopedLangState)).lang
+        if lang == failing_lang:
+            msg = "scope failed"
+            raise RuntimeError(msg)
+        return _use_ambient_lang(lang)
+
+    ctx = attached_mock_event_context
+    state_token = BaseStateToken(ident=token, cls=ScopedLangState)
+    async with ctx.modify_state(state_token) as root:
+        state = await root.get_state(ScopedLangState)
+    root_state = state._get_root_state()
+
+    scope.register_event_scope_provider(provider)
+    try:
+        with pytest.raises(RuntimeError, match="scope failed"):
+            async with state:
+                state.lang = "de"
+    finally:
+        scope._providers.remove(provider)
+
+    assert not root_state.dirty_vars
+    assert not root_state.dirty_substates
+    assert not ctx.state_locks.entered_states
+    # The state manager's lock is released too: the next event can enter.
+    async with asyncio.timeout(1), ctx.state_manager.modify_state(state_token):
+        pass
 
 
 class InventoryState(BaseState):
