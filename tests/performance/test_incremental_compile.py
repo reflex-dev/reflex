@@ -10,7 +10,7 @@ from time import perf_counter_ns
 import pytest
 from reflex_base.plugins import compiler as base_compiler
 
-from reflex.compiler import disk_cache
+from reflex.compiler import rebuild
 from tests.compiler_project import compiler_project
 
 
@@ -93,15 +93,13 @@ def _measure(
                 if name != "unchanged":
                     source.write_text(_source(count, single, shared, backend))
                 if name not in {"clean", "cold"}:
-                    disk_cache.set_changed_hint(
-                        set() if name == "unchanged" else {source}
-                    )
+                    rebuild.set_changed_hint(set() if name == "unchanged" else {source})
                 try:
                     start = perf_counter_ns()
                     calls = build(web, cache=cache)
                     elapsed = (perf_counter_ns() - start) / 1e6
                 finally:
-                    disk_cache.set_changed_hint(None)
+                    rebuild.set_changed_hint(None)
                 assert calls == expected, (name, calls)
                 timings.setdefault(name, []).append(elapsed)
                 evaluations[name] = len(calls)

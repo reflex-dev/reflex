@@ -1600,12 +1600,12 @@ def _compile_from_cache(
         True when the cache compiled the app, the evaluated pages to adopt
         when it fell back after evaluating, else False.
     """
-    from reflex.compiler import disk_cache
+    from reflex.compiler import disk_cache, rebuild
 
     config = get_config()
     pending = publication.PendingBuild()
     outputs = pending.files
-    rebuilt = disk_cache.try_incremental_rebuild(
+    rebuilt = rebuild.try_incremental_rebuild(
         app,
         compiler_plugins=compiler_plugins,
         prerender_routes=prerender_routes,
@@ -1851,10 +1851,11 @@ def _compile_frontend(
     registrations: dict[str, str] | None = None
     if cache_on:
         from reflex.compiler import disk_cache, page_cache
+        from reflex.compiler.fingerprint import registration_digests
 
         page_cache.enable_read_tracking()
         # Taken before any page evaluates: evaluation mutates components.
-        registrations = disk_cache.registration_digests(app._unevaluated_pages.values())
+        registrations = registration_digests(app._unevaluated_pages.values())
         from reflex.utils import compile_daemon
 
         def attempt() -> CompileContext | bool:

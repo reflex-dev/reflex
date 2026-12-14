@@ -8,7 +8,7 @@ import pytest
 import reflex as rx
 from reflex.app import UnevaluatedPage
 from reflex.compiler import dependencies as deps
-from reflex.compiler import disk_cache, page_cache
+from reflex.compiler import invalidation, page_cache
 
 
 def test_declarations_track_environment(tmp_path, monkeypatch):
@@ -129,9 +129,9 @@ def test_declared_inputs_override_unrelated_watcher_hints(tmp_path, monkeypatch)
     entry = {"deps": [], "declared": deps.declared_inputs(blog, tmp_path)}
     manifest = {"pages": {page.route: entry}, "root": str(tmp_path)}
     validator = page_cache.FileValidator({})
-    assert disk_cache.partition_pages([page], manifest, validator, set()) == []
+    assert invalidation.partition_pages([page], manifest, validator, set()) == []
     monkeypatch.setenv("BLOG_LOCALE", "es")
-    assert disk_cache.partition_pages([page], manifest, validator, set()) == [page]
+    assert invalidation.partition_pages([page], manifest, validator, set()) == [page]
 
 
 def test_declared_symlink_watches_target_and_link(tmp_path):

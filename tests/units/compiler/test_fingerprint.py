@@ -4,7 +4,7 @@ import dataclasses
 
 import reflex as rx
 from reflex.app import UnevaluatedPage
-from reflex.compiler import disk_cache
+from reflex.compiler import fingerprint
 
 
 def _digest(component) -> str:
@@ -17,7 +17,7 @@ def _digest(component) -> str:
         The page registration digest.
     """
     page = UnevaluatedPage(component=component, route="index")
-    return disk_cache.registration_digests([page])[page.route]
+    return fingerprint.registration_digests([page])[page.route]
 
 
 def _factory(label):

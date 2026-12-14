@@ -8198,7 +8198,7 @@ def test_compile_reuses_pages_the_incremental_attempt_already_evaluated(
     the backend, which evaluates the page once, knows it as ``LocalState``. The
     full compile therefore adopts the pages the incremental attempt compiled.
     """
-    from reflex.compiler import disk_cache
+    from reflex.compiler import rebuild as incremental
     from reflex.compiler.plugins import default_page_plugins
 
     app, web_dir = compilable_app
@@ -8230,7 +8230,7 @@ def test_compile_reuses_pages_the_incremental_attempt_already_evaluated(
     with evaluated:
         evaluated.compile()
     registered = evaluated.stateful_routes["local"]
-    mocker.patch.object(disk_cache, "try_incremental_rebuild", return_value=evaluated)
+    mocker.patch.object(incremental, "try_incremental_rebuild", return_value=evaluated)
 
     app._compile()
 

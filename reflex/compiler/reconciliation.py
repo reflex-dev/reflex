@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from reflex.compiler import page_cache
+from reflex.compiler import invalidation, page_cache
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -88,7 +88,7 @@ def memo_state_entries(
         hasher: A memoized path -> :func:`page_cache.file_entry` function.
         files: File table extended with the closures' entries. Kept separate
             from the manifest's own table until the rebuild has finished
-            validating against it (see :func:`disk_cache._update_manifest_for_misses`).
+            validating against it (see :func:`disk_cache.update_manifest_for_misses`).
         root: Project root for the import-graph walk. None defaults to cwd.
         include_owner: Predicate over a definition's ``owner_route`` deciding
             which registry slice to describe.
@@ -126,6 +126,68 @@ def memo_state_entries(
     for entry in state.values():
         entry["def_keys"].sort()
     return state
+
+
+class MemoChanges:
+    """Reconcile import-owned memos first and route-owned memos after evaluation."""
+
+    def __init__(
+        self,
+        manifest: dict[str, Any],
+        root: Path,
+        validator: page_cache.FileValidator,
+        changed_hint: set[str] | None,
+    ) -> None:
+        """Check the import-time registry and find routes needed to refresh memos.
+
+        Args:
+            manifest: Previously published build.
+            root: Project root.
+            validator: Validator bound to the previous file table.
+            changed_hint: Paths reported by the watcher, if known.
+        """
+        self._root = root
+        self._validator = validator
+        self._changed_hint = changed_hint
+        self._hasher = page_cache.make_hasher()
+        self._stored = manifest["memo_files"]
+        self.files: dict[str, page_cache.FileEntry] = {}
+        self.entries: dict[str, dict[str, Any]] = {}
+        self.dirty: set[str] = set()
+        self._collect(lambda owner: owner is None)
+        self.owners = {
+            owner
+            for entry in self._stored.values()
+            if (owner := entry["owner_route"]) is not None
+            and owner in manifest["pages"]
+            and invalidation.memo_deps_changed(entry["deps"], validator, changed_hint)
+        }
+
+    def _collect(self, include: Callable[[str | None], bool]) -> None:
+        """Check newly registered definitions without mutating the old file table.
+
+        Args:
+            include: Select owners from the current phase of registration.
+        """
+        entries = memo_state_entries(self._hasher, self.files, self._root, include)
+        self.dirty.update(
+            invalidation.dirty_memo_paths(
+                entries, self._stored, self._validator, self._changed_hint
+            )
+        )
+        self.entries.update(entries)
+
+    def finish(self, routes: set[str]) -> None:
+        """Preserve hit-owned memos and replace entries of evaluated owners.
+
+        Args:
+            routes: Routes evaluated in this build.
+        """
+        for path, entry in self._stored.items():
+            if (owner := entry["owner_route"]) is not None and owner not in routes:
+                self.entries.setdefault(path, entry)
+        if routes:
+            self._collect(lambda owner: owner is not None and owner in routes)
 
 
 def memo_defs_for_rewrite(

@@ -11,7 +11,7 @@ from unittest.mock import Mock
 import pytest
 
 import reflex as rx
-from reflex.compiler import disk_cache
+from reflex.compiler import disk_cache, state_cache
 from reflex.testing import AppHarness
 from reflex.utils import compile_daemon
 
@@ -1368,7 +1368,6 @@ def test_compile_once_retries_a_failed_prediction_exactly(monkeypatch):
 @pytest.mark.skipif(not hasattr(os, "fork"), reason="requires os.fork (POSIX)")
 def test_failed_prediction_exits_the_child_with_the_retry_code(monkeypatch):
     """The forked child reports a failed prediction distinctly from a failure."""
-    from reflex.compiler import disk_cache
 
     def fail_prediction(roots, prerender_routes, changed, predict):
         """Simulate a page claiming other state names than recorded.
@@ -1377,7 +1376,7 @@ def test_failed_prediction_exits_the_child_with_the_retry_code(monkeypatch):
             DynamicStatePredictionError: Always.
         """
         route = "/two"
-        raise disk_cache.DynamicStatePredictionError(route)
+        raise state_cache.DynamicStatePredictionError(route)
 
     monkeypatch.setattr(compile_daemon, "_can_fork", lambda: True)
     monkeypatch.setattr(compile_daemon, "_child_compile", fail_prediction)
@@ -1416,10 +1415,10 @@ def test_cold_compile_predicts_names_in_a_child(
             DynamicStatePredictionError: For a failed prediction.
             RuntimeError: For an error.
         """
-        seen.write_text(str(disk_cache._predict_dynamic_names))
+        seen.write_text(str(state_cache.predict_dynamic_names))
         if outcome == "failed prediction":
             route = "/two"
-            raise disk_cache.DynamicStatePredictionError(route)
+            raise state_cache.DynamicStatePredictionError(route)
         if outcome == "error":
             msg = "boom"
             raise RuntimeError(msg)
@@ -1429,7 +1428,7 @@ def test_cold_compile_predicts_names_in_a_child(
     monkeypatch.setattr(disk_cache, "load_manifest", lambda: {"pages": {}})
     assert compile_daemon.compiled_in_predicting_child(attempt) is compiled
     assert seen.read_text() == "True"
-    assert disk_cache._predict_dynamic_names is None
+    assert state_cache.predict_dynamic_names is None
 
 
 def test_cold_compile_without_a_manifest_does_not_fork(monkeypatch):
@@ -1451,10 +1450,8 @@ def test_cold_compile_without_a_safe_fork_compiles_in_process(
     monkeypatch, single_threaded, chosen
 ):
     """The caller compiles in-process with other threads alive or a mode chosen."""
-    from reflex.compiler import disk_cache
-
     monkeypatch.setattr(compile_daemon, "_single_threaded", lambda: single_threaded)
-    monkeypatch.setattr(disk_cache, "_predict_dynamic_names", chosen)
+    monkeypatch.setattr(state_cache, "predict_dynamic_names", chosen)
     attempts: list[bool] = []
 
     def attempt() -> bool:

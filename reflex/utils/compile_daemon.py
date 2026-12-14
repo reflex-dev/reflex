@@ -740,11 +740,11 @@ def _page_defined_states() -> set[str] | None:
         The full names of the page-defined states, or None without a
         manifest to tell them from the states created at import.
     """
-    from reflex.compiler import disk_cache
+    from reflex.compiler import disk_cache, state_cache
 
     if (manifest := disk_cache.load_manifest()) is None:
         return None
-    return disk_cache._hit_page_states(manifest, set())
+    return state_cache.hit_page_states(manifest, set())
 
 
 def _survives_purge(cls: type, page_states_known: bool) -> bool:
@@ -1083,16 +1083,16 @@ def _child_compile(
             Lets the incremental rebuild skip validating pages that depend on
             none of them.
         predict: Whether to predict dynamic state names (see
-            ``disk_cache.set_dynamic_name_prediction``).
+            ``state_cache.set_dynamic_name_prediction``).
     """
-    from reflex.compiler import disk_cache
+    from reflex.compiler import rebuild, state_cache
     from reflex.utils import prerequisites
 
     _use_private_pycache()
     if changed:
         _forget_bytecode(changed)
-    disk_cache.set_changed_hint(changed)
-    disk_cache.set_dynamic_name_prediction(predict)
+    rebuild.set_changed_hint(changed)
+    state_cache.set_dynamic_name_prediction(predict)
     # Timed in three steps so every hot reload reports where it spent its time
     # (resetting state vs re-importing first-party code vs compiling).
     t0 = time.perf_counter()
@@ -1256,10 +1256,10 @@ def compiled_in_predicting_child(attempt: Callable[[], bool]) -> bool:
     Returns:
         True when the child compiled.
     """
-    from reflex.compiler import disk_cache
+    from reflex.compiler import disk_cache, state_cache
 
     if (
-        disk_cache._predict_dynamic_names is not None
+        state_cache.predict_dynamic_names is not None
         or not hasattr(os, "fork")
         or not _single_threaded()
         or disk_cache.load_manifest() is None
@@ -1270,9 +1270,9 @@ def compiled_in_predicting_child(attempt: Callable[[], bool]) -> bool:
         code = 1
         try:
             _die_with_parent()
-            disk_cache.set_dynamic_name_prediction(True)
+            state_cache.set_dynamic_name_prediction(True)
             code = 0 if attempt() else 2
-        except disk_cache.DynamicStatePredictionError as exc:
+        except state_cache.DynamicStatePredictionError as exc:
             _log_failed_prediction(exc)
         except BaseException:  # the caller's exact compile reports it
             pass
@@ -1338,7 +1338,7 @@ def _run_compile_child(
         0 on success, ``_RETRY_EXIT_CODE`` when the prediction failed, else
         a failure code.
     """
-    from reflex.compiler import disk_cache
+    from reflex.compiler import state_cache
     from reflex.utils import prerequisites, telemetry
 
     # The child spools its telemetry (the compile event) for the daemon to
@@ -1355,7 +1355,7 @@ def _run_compile_child(
                 try:
                     _die_with_parent()
                     _child_compile(roots, prerender_routes, changed, predict)
-                except disk_cache.DynamicStatePredictionError as exc:
+                except state_cache.DynamicStatePredictionError as exc:
                     _log_failed_prediction(exc)
                     code = _RETRY_EXIT_CODE
                 except BaseException:  # report any failure, never crash the daemon
@@ -1445,7 +1445,7 @@ def _serve() -> int:
         if not changed:
             break
         changed = changed | unapplied
-        from reflex.compiler.disk_cache import format_path_list
+        from reflex.compiler.invalidation import format_path_list
 
         logger.info(
             f"Compile daemon: change detected in {format_path_list(map(str, changed), root)}"
@@ -1505,7 +1505,7 @@ def main(argv: list[str] | None = None) -> int:
             if changed_env is not None
             else None
         )
-        from reflex.compiler import disk_cache
+        from reflex.compiler import state_cache
 
         try:
             _child_compile(
@@ -1514,7 +1514,7 @@ def main(argv: list[str] | None = None) -> int:
                 changed,
                 bool(os.environ.get(_PREDICT_ENV)),
             )
-        except disk_cache.DynamicStatePredictionError as exc:
+        except state_cache.DynamicStatePredictionError as exc:
             _log_failed_prediction(exc)
             return _RETRY_EXIT_CODE
         except BaseException:  # report any failure, never crash

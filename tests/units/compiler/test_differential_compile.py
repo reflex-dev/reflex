@@ -9,7 +9,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from reflex.compiler import disk_cache
+from reflex.compiler import disk_cache, rebuild
 from tests.compiler_project import compiler_project
 
 _APP = """\
@@ -140,12 +140,12 @@ def test_incremental_matches_clean_after_each_edit(
         yield source, None
 
     for step, (file, calls) in enumerate(edits()):
-        disk_cache.set_changed_hint(({file} if file else set()) if hinted else None)
+        rebuild.set_changed_hint(({file} if file else set()) if hinted else None)
         try:
             evaluated = build(cached, cache=True)
             assert disk_cache.load_manifest() is not None
         finally:
-            disk_cache.set_changed_hint(None)
+            rebuild.set_changed_hint(None)
         clean = tmp_path / f"clean-{step}"
         build(clean, cache=False)
         assert _outputs(cached) == _outputs(clean), step
@@ -228,12 +228,12 @@ def test_random_edit_sequence(hinted: bool, edits: list[str]):
                 assert failure.value.args == ("failed edit",)
                 source.write_text(previous)
                 changed.add(source)
-            disk_cache.set_changed_hint(changed if hinted else None)
+            rebuild.set_changed_hint(changed if hinted else None)
             try:
                 build(cached, cache=True)
                 assert disk_cache.load_manifest() is not None
             finally:
-                disk_cache.set_changed_hint(None)
+                rebuild.set_changed_hint(None)
             clean = root / f"clean-{step}"
             build(clean, cache=False)
             assert _outputs(cached) == _outputs(clean), (step, operation)

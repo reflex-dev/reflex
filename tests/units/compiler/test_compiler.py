@@ -2587,7 +2587,7 @@ def test_incremental_compile_runs_plugin_outputs(
     tmp_path, monkeypatch, mocker, fresh_page
 ):
     """Cache hits still refresh plugin assets and scheduled output tasks."""
-    from reflex.compiler import disk_cache
+    from reflex.compiler import rebuild as incremental
 
     class OutputPlugin(rx.plugins.Plugin):
         """Contribute a task, static asset and non-idempotent modifier."""
@@ -2637,7 +2637,7 @@ def test_incremental_compile_runs_plugin_outputs(
         pending.plugin_sources = {str(tmp_path / "page.txt"): "base"}
         return True
 
-    mocker.patch.object(disk_cache, "try_incremental_rebuild", side_effect=rebuild)
+    mocker.patch.object(incremental, "try_incremental_rebuild", side_effect=rebuild)
     # The attempt runs in this process, where the outputs can be observed.
     from reflex.utils import compile_daemon
 
@@ -2661,6 +2661,7 @@ def test_cached_compile_writes_the_manifest_last(
     there while they are not (a kill between the two leaves pages stale).
     """
     from reflex.compiler import disk_cache
+    from reflex.compiler import rebuild as incremental
 
     monkeypatch.setenv("REFLEX_COMPILE_CACHE", "1")
     monkeypatch.setenv("REFLEX_WEB_WORKDIR", str(tmp_path))
@@ -2730,7 +2731,7 @@ def test_cached_compile_writes_the_manifest_last(
         pending.files[page] = "new"
         return True
 
-    mocker.patch.object(disk_cache, "try_incremental_rebuild", side_effect=rebuild)
+    mocker.patch.object(incremental, "try_incremental_rebuild", side_effect=rebuild)
     if write_fails:
         with pytest.raises(OSError, match="disk full"):
             compiler.compile_app(app, use_rich=False)
@@ -2745,14 +2746,14 @@ def test_cached_compile_writes_the_manifest_last(
 
 def test_preloaded_app_skips_incremental_reuse(monkeypatch, mocker):
     """Unobserved import-time reads require a full compile for preloaded apps."""
-    from reflex.compiler import disk_cache
+    from reflex.compiler import rebuild as incremental
 
     app = rx.App()
     config = rx.Config(app_name="testing", app_module_import="testing")
     mocker.patch.object(compiler, "get_config", return_value=config)
     mocker.patch.object(app, "_should_compile", return_value=True)
     reuse = mocker.patch.object(
-        disk_cache, "try_incremental_rebuild", return_value=True
+        incremental, "try_incremental_rebuild", return_value=True
     )
     monkeypatch.setenv("REFLEX_COMPILE_CACHE", "1")
 
@@ -2772,12 +2773,12 @@ def test_serving_app_compiles_every_page(monkeypatch, mocker):
 
     The incremental cache evaluates only changed pages, so it is not used.
     """
-    from reflex.compiler import disk_cache
+    from reflex.compiler import rebuild as incremental
 
     app = rx.App()
     mocker.patch.object(app, "_should_compile", return_value=True)
     reuse = mocker.patch.object(
-        disk_cache, "try_incremental_rebuild", return_value=True
+        incremental, "try_incremental_rebuild", return_value=True
     )
     monkeypatch.setenv("REFLEX_COMPILE_CACHE", "1")
 

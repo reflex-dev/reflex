@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from reflex_base.environment import environment
 
 from reflex.compiler import page_cache
 from reflex.compiler.dependencies import declarations_changed
@@ -58,7 +61,7 @@ def partition_pages(
     """Return the pages whose recorded dependencies changed.
 
     Globals and the page set are assumed already matched (see
-    :func:`globals_mismatch` and :func:`_pages_mismatch`), so a page is a
+    :func:`globals_mismatch` and :func:`pages_mismatch`), so a page is a
     hit if every file in its recorded dependency set is unchanged. When the
     watcher reported the changed paths, a page depending on none of them
     skips the filesystem.
@@ -172,3 +175,137 @@ def dirty_memo_paths(
         if stored.get(path) != entry
         or memo_deps_changed(entry["deps"], validator, changed_hint)
     }
+
+
+def format_path_list(
+    items: Iterable[str], root: Path | None = None, limit: int = 5
+) -> str:
+    """Render a bounded, root-relative summary of a path/label collection.
+
+    Args:
+        items: The paths (or labels) to render.
+        root: When given, paths under it are shown relative to it.
+        limit: Maximum number of entries to show before truncating.
+
+    Returns:
+        A comma-separated summary string, truncated with ``(+N more)``.
+    """
+
+    def rel(item: str) -> str:
+        if root is not None:
+            with contextlib.suppress(ValueError):
+                return str(Path(item).relative_to(root))
+        return item
+
+    shown = sorted(rel(item) for item in items)
+    extra = len(shown) - limit
+    return ", ".join(shown[:limit]) + (f" (+{extra} more)" if extra > 0 else "")
+
+
+def compile_mode() -> str:
+    """The compile mode the rendered output is specific to (``dev``/``prod``).
+
+    Returns:
+        The current ``REFLEX_ENV_MODE`` value.
+    """
+    return environment.REFLEX_ENV_MODE.get().value
+
+
+def globals_mismatch(
+    manifest: dict[str, Any],
+    *,
+    validator: page_cache.FileValidator,
+    root: Path | None = None,
+) -> str | None:
+    """Explain why the manifest's global inputs don't match, or None if they do.
+
+    The fast rebuild needs the global inputs unchanged: Reflex version,
+    config/lockfiles and the app-level config files (the entrypoint and the
+    theme/app-wrap/stylesheet modules it imports, which configure the app-wide
+    files). An entrypoint that only changed its page registrations still
+    matches; the routes and registrations are then compared page by page.
+    Everything else is decided per page via its dependency set, so a
+    shared-component or markdown edit no longer blocks the fast path.
+
+    Global inputs are validated against the manifest's *stored* input set,
+    never by recomputing the set in this process — set membership is only
+    decided when a full compile writes the manifest.
+
+    Args:
+        manifest: The loaded manifest.
+        validator: The file validator bound to the manifest's file table.
+        root: Project root the manifest must describe; also shortens paths in
+            the reason. Defaults to cwd.
+
+    Returns:
+        A human-readable mismatch reason, or None when the global inputs match.
+    """
+    root = (root or Path.cwd()).resolve()
+    current_root = str(root)
+    if manifest["root"] != current_root:
+        return f"project root changed ({manifest['root']} -> {current_root})"
+    old_version = manifest.get("reflex_version")
+    if old_version != (version := page_cache._reflex_version()):
+        return f"reflex version changed ({old_version} -> {version})"
+    old_mode = manifest.get("mode")
+    if old_mode != (mode := compile_mode()):
+        return f"compile mode changed ({old_mode} -> {mode})"
+    entry = manifest["entry"]
+    stale = {
+        label.removeprefix("app:")
+        for label, path in manifest.get("globals", {}).items()
+        if label != "reflex"
+        and validator.changed(path)
+        # An entry module that only changed its page registrations is compared
+        # page by page (see ``pages_mismatch``).
+        and not (
+            path == entry["path"]
+            and entry["digest"] is not None
+            and page_cache.entrypoint_digest(path) == entry["digest"]
+        )
+    }
+    stale.update(
+        path for path in manifest.get("globals_absent", ()) if Path(path).is_file()
+    )
+    if stale:
+        return f"global input(s) changed: {format_path_list(stale, root)}"
+    return None
+
+
+def pages_mismatch(
+    pages: Sequence[PageDefinition],
+    manifest: dict[str, Any],
+    registrations: dict[str, str],
+) -> str | None:
+    """Explain why the manifest's page set no longer matches, or None if it does.
+
+    The page registry is an input of every page (a navigation built from the
+    registered pages is common), so a page added, removed, reordered or
+    registered differently (its title, say) is a change to every page.
+
+    Args:
+        pages: The current page definitions, in compile order.
+        manifest: The loaded manifest.
+        registrations: Each route's registration digest.
+
+    Returns:
+        A human-readable mismatch reason, or None when the pages match.
+    """
+    recorded = manifest["pages"]
+    routes = [page.route for page in pages]
+    if routes != list(recorded):
+        changes = [
+            f"{label} {format_path_list(items)}"
+            for label, items in (
+                ("added", set(routes) - set(recorded)),
+                ("removed", set(recorded) - set(routes)),
+            )
+            if items
+        ]
+        if not changes:
+            return "the page order changed"
+        return f"the page set changed ({'; '.join(changes)})"
+    for route in routes:
+        if recorded[route]["registration"] != registrations[route]:
+            return f"page {route!r} was registered differently"
+    return None

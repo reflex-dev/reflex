@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from reflex.compiler import compiler, disk_cache, publication
+from reflex.compiler import rebuild as incremental
 
 
 def test_modifier_removal_restores_reused_source(tmp_path, monkeypatch):
@@ -102,7 +103,7 @@ def test_fallback_retires_manifest_before_mutation(tmp_path, monkeypatch, mocker
     mocker.patch.object(
         compile_daemon, "compiled_in_predicting_child", return_value=False
     )
-    mocker.patch.object(disk_cache, "try_incremental_rebuild", return_value=False)
+    mocker.patch.object(incremental, "try_incremental_rebuild", return_value=False)
     with RegistrationContext():
         app = rx.App()
         app.add_page(lambda: rx.el.div("new"), route="/")

@@ -2,20 +2,29 @@
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
+import re
+import sys
 from typing import TYPE_CHECKING, Any
 
+from reflex_base.plugins import Plugin
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils.format import json_dumps
 
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+from reflex.compiler import page_cache
 
-    from reflex_base.plugins import CompileContext
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Sequence
+    from pathlib import Path
+
+    from reflex_base.plugins import CompileContext, PageDefinition
 
     from reflex.app import App
     from reflex.compiler import utils as compiler_utils
+    from reflex.compiler.compile_queries import CompileQueries
+    from reflex.compiler.page_results import PageAnalysis
 
 
 def state_slice(
@@ -208,3 +217,337 @@ def dynamic_claims(defined_states: Iterable[str]) -> list[list[str]]:
             requested = f"{origin.__module__}.{origin.__qualname__}"
         claims.append([cls.__name__, requested])
     return claims
+
+
+#: Whether this compile predicts the ``reflex.istate.dynamic`` state names of
+#: the pages it does not re-evaluate, instead of re-evaluating every page that
+#: defines such states (see :func:`rebuild._expand_miss_pages`). Only a caller
+#: that can discard this process and compile again sets it; None means no
+#: caller chose, and a cold compile tries it in a forked child (see
+#: ``compile_daemon.compiled_in_predicting_child``).
+predict_dynamic_names: bool | None = None
+
+
+def set_dynamic_name_prediction(enabled: bool) -> None:
+    """Predict dynamic state names in this process's compiles.
+
+    A failed prediction raises :class:`DynamicStatePredictionError`; the
+    caller then compiles again in a fresh process without prediction.
+
+    Args:
+        enabled: Whether to predict.
+    """
+    global predict_dynamic_names
+    predict_dynamic_names = enabled
+
+
+class DynamicStatePredictionError(Exception):
+    """A predicted rebuild cannot finish correctly in this process.
+
+    Either a re-evaluated page claimed other ``reflex.istate.dynamic`` names
+    than recorded, which shifts the names of pages that were not
+    re-evaluated, or a fallback would evaluate further pages out of page
+    order. Compile again in a fresh process without prediction.
+    """
+
+
+def _module_state_files(state_names: Iterable[str], root: Path | None) -> set[str]:
+    """Find the source files that define the given states, with their imports.
+
+    Args:
+        state_names: Full names of registered states.
+        root: Project root for dependency discovery.
+
+    Returns:
+        First-party source files the states' definitions depend on.
+    """
+    roots = page_cache.first_party_roots(root)
+    base_states = RegistrationContext.ensure_context().base_states
+    sources = {
+        str(path)
+        for name in state_names
+        if (path := page_cache._class_module_file(base_states[name], roots)) is not None
+    }
+    return page_cache._walk_import_closure(page_cache.build_import_graph(root), sources)
+
+
+def changed_module_states(
+    manifest: dict[str, Any],
+    validator: page_cache.FileValidator,
+    changed_hint: set[str] | None,
+    graph: CompileQueries,
+) -> list[str] | None:
+    """Check import-time states before page evaluation registers additional ones.
+
+    Args:
+        manifest: Previous build.
+        validator: Validator of recorded state modules.
+        changed_hint: Paths reported by the watcher, if known.
+        graph: Queries being verified this revision.
+
+    Returns:
+        Sorted live names if their membership or a source changed, else None.
+    """
+    owned = hit_page_states(manifest, set())
+    live = sorted(
+        name
+        for name in RegistrationContext.ensure_context().base_states
+        if name not in owned
+    )
+    recorded = manifest["module_states"]
+    paths = recorded["files"]
+    if (
+        live == recorded["names"]
+        and (
+            (changed_hint is not None and changed_hint.isdisjoint(paths))
+            or validator.unchanged(paths)
+        )
+        and graph.reuse("module", graph.sources(paths, manifest["files"]))
+    ):
+        return None
+    return live
+
+
+def dynamic_module_states(names: Iterable[str]) -> list[str]:
+    """Find import-time dynamic states that can shift every page's names.
+
+    Args:
+        names: Sorted full state names.
+
+    Returns:
+        The names in the dynamic state module.
+    """
+    import reflex.istate.dynamic as istate_dynamic
+
+    base_states = RegistrationContext.ensure_context().base_states
+    return [
+        name
+        for name in names
+        if base_states[name].__module__ == istate_dynamic.__name__
+    ]
+
+
+def record_module_states(
+    state_names: Iterable[str],
+    hasher: Callable[[str], page_cache.FileEntry | None],
+    files: dict[str, page_cache.FileEntry],
+    root: Path | None,
+) -> dict[str, list[str]]:
+    """Record the states importing the app registers, and their source files.
+
+    They belong to no page, so the contexts file depends on them directly.
+
+    Args:
+        state_names: Full names of the import-time states.
+        hasher: A memoized path -> file-entry function.
+        files: The manifest file table, extended with the source files.
+        root: Project root for dependency discovery.
+
+    Returns:
+        ``{"names": [...], "files": [...], "dynamic": [...]}``.
+    """
+    names = sorted(state_names)
+    recorded = []
+    for path in sorted(_module_state_files(names, root)):
+        if (entry := hasher(path)) is not None:
+            files[path] = entry
+            recorded.append(path)
+    return {"names": names, "files": recorded, "dynamic": dynamic_module_states(names)}
+
+
+_NAME_SUFFIX = re.compile(r"_\d+$")
+
+
+def _claims_by_family(claims: Iterable[Sequence[str]]) -> dict[str, list[list[str]]]:
+    """Group dynamic state name claims by the name family they draw from.
+
+    A local state takes the first free name among its class name and its
+    ``_<n>`` suffixes, so it competes with every claim whose name or request
+    has the same stem. A ``ComponentState`` instance draws from its class's
+    counter; its request is the dotted class path, which no class name has.
+
+    Args:
+        claims: ``[name, requested]`` pairs (see :func:`dynamic_claims`).
+
+    Returns:
+        The claims of each family, in order.
+    """
+    families: dict[str, list[list[str]]] = {}
+    for name, requested in claims:
+        for family in {_NAME_SUFFIX.sub("", name), _NAME_SUFFIX.sub("", requested)}:
+            families.setdefault(family, []).append([name, requested])
+    return families
+
+
+def shifting_dynamic_claims(
+    manifest: dict[str, Any], analyses: dict[str, PageAnalysis]
+) -> str | None:
+    """Find a re-evaluated page whose claims could shift other pages' names.
+
+    Names in a family are handed out in evaluation order, so a re-evaluated
+    page changing its claims in a family moves the names of later pages in
+    that family. Pages that were not re-evaluated keep their recorded names,
+    which is exact only when no family they use changed.
+
+    Args:
+        manifest: The loaded manifest.
+        analyses: Current results from the re-evaluated pages.
+
+    Returns:
+        The first re-evaluated route that changed a shared family, or None.
+    """
+    shared = {
+        family
+        for route, entry in manifest["pages"].items()
+        if route not in analyses
+        for family in _claims_by_family(entry["dynamic_claims"])
+    }
+    for route in analyses:
+        recorded = _claims_by_family(manifest["pages"][route]["dynamic_claims"])
+        live = _claims_by_family(analyses[route].dynamic_claims)
+        if any(
+            live.get(family) != recorded.get(family)
+            for family in (live.keys() | recorded.keys()) & shared
+        ):
+            return route
+    return None
+
+
+_INSTANCE_NUMBER = re.compile(r"_n(\d+)$")
+
+
+def numbers_before_miss_pages(
+    pages: Sequence[PageDefinition], manifest: dict[str, Any], miss_routes: set[str]
+) -> dict[str, dict[str, int]]:
+    """The highest ``ComponentState`` numbers kept pages drew before each miss.
+
+    Args:
+        pages: All current page definitions (in compile order).
+        manifest: The loaded manifest.
+        miss_routes: Routes re-evaluated in this rebuild.
+
+    Returns:
+        For each re-evaluated route, the dotted ``ComponentState`` class path
+        mapped to the highest instance number drawn by an earlier kept page.
+    """
+    numbers: dict[str, int] = {}
+    before: dict[str, dict[str, int]] = {}
+    for page in pages:
+        if page.route in miss_routes:
+            if numbers:
+                before[page.route] = dict(numbers)
+            continue
+        # A ComponentState claim requests its dotted class path; a local
+        # state's request is a bare class name.
+        for name, requested in manifest["pages"][page.route]["dynamic_claims"]:
+            if "." in requested and (match := _INSTANCE_NUMBER.search(name)):
+                numbers[requested] = max(numbers.get(requested, 0), int(match[1]))
+    return before
+
+
+def _resolve_class_path(path: str) -> Any:
+    """Look up a loaded class by its dotted ``module.qualname`` path.
+
+    Args:
+        path: The dotted path.
+
+    Returns:
+        The object at the path, or None.
+    """
+    parts = path.split(".")
+    for split in range(len(parts) - 1, 0, -1):
+        if (obj := sys.modules.get(".".join(parts[:split]))) is not None:
+            for part in parts[split:]:
+                obj = getattr(obj, part, None)
+            return obj
+    return None
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ComponentStateNumbersPlugin(Plugin):
+    """Advance ``ComponentState`` counters before each re-evaluated page.
+
+    Instance numbers are handed out in page order and only grow. Before a
+    re-evaluated page, a full compile's counter is past every number drawn
+    by the earlier pages: the kept ones (recorded) and the re-evaluated ones
+    (drawn live in this rebuild).
+    """
+
+    numbers_before: dict[str, dict[str, int]]
+
+    def eval_page(
+        self, page_fn: Any, /, *, page: PageDefinition, **kwargs: Any
+    ) -> None:
+        """Advance the counters to the numbers kept pages drew before this page.
+
+        Args:
+            page_fn: The page function (unused).
+            page: The page about to be evaluated.
+            kwargs: Other hook arguments (unused).
+        """
+        from reflex.state import ComponentState
+
+        for path, number in self.numbers_before.get(page.route, {}).items():
+            cls = _resolve_class_path(path)
+            if (
+                isinstance(cls, type)
+                and issubclass(cls, ComponentState)
+                and cls._per_component_state_instance_count < number
+            ):
+                cls._per_component_state_instance_count = number
+
+
+def route_dropping_a_shared_state(
+    manifest: dict[str, Any], miss_routes: Iterable[str]
+) -> str | None:
+    """Find a recompiled page whose recorded module state is gone.
+
+    A page records the states its evaluation registered first. Another page
+    using the same module state recorded none, so when the first page stops
+    registering it, only a full compile keeps it. A local state belongs to
+    its page alone.
+
+    Args:
+        manifest: The loaded manifest.
+        miss_routes: The recompiled routes.
+
+    Returns:
+        The first such route, or None.
+    """
+    import reflex.istate.dynamic as istate_dynamic
+
+    local_prefix = istate_dynamic.__name__.replace(".", "___") + "___"
+    live = RegistrationContext.ensure_context().base_states
+    for route in miss_routes:
+        entry = manifest["pages"][route]
+        if not entry["state_slice"]:
+            continue
+        for name in entry["state_slice"]["schema"]:
+            if name not in live and not name.rpartition(".")[2].startswith(
+                local_prefix
+            ):
+                return route
+    return None
+
+
+def claim_recorded_dynamic_names(
+    manifest: dict[str, Any], miss_routes: set[str]
+) -> None:
+    """Reserve the dynamic state names of the pages that are not re-evaluated.
+
+    A local state takes the first free name for its class name, so with these
+    reserved a re-evaluated page takes the suffix it has in a full compile
+    whenever its own claims are unchanged.
+
+    Args:
+        manifest: The loaded manifest.
+        miss_routes: Routes re-evaluated in this rebuild.
+    """
+    import reflex.istate.dynamic as istate_dynamic
+
+    for route, entry in manifest["pages"].items():
+        if route in miss_routes:
+            continue
+        for name, _ in entry["dynamic_claims"]:
+            if not hasattr(istate_dynamic, name):
+                setattr(istate_dynamic, name, None)
