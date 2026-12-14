@@ -2220,6 +2220,37 @@ async def test_uncached_computed_var_recorded_on_hydrate(
     assert await s._get_resolved_delta() == {}
 
 
+async def test_failed_hydration_leaves_uncached_values_owed(
+    attached_mock_event_context: EventContext,
+):
+    """An emission failure must not suppress the next update.
+
+    Args:
+        attached_mock_event_context: The active client context.
+    """
+
+    class RetryState(BaseState):
+        is_hydrated: bool = False
+
+        @rx.var(cache=False)
+        def steady(self) -> int:
+            return 42
+
+    state = RetryState()
+    with (
+        dataclasses.replace(
+            attached_mock_event_context,
+            emit_delta_impl=AsyncMock(side_effect=ConnectionError),
+        ),
+        pytest.raises(ConnectionError),
+    ):
+        await State.hydrate.fn(state)  # pyright: ignore[reportArgumentType]
+    state._clean()
+    assert await state._get_resolved_delta() == {
+        state.get_full_name(): {"steady" + FIELD_MARKER: 42}
+    }
+
+
 async def test_uncached_async_computed_var_unchanged_omitted_from_delta():
     """An unchanged async uncached var is dropped from the resolved delta."""
 

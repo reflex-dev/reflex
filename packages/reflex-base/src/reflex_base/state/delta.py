@@ -81,6 +81,26 @@ _pending_delta_records: ContextVar[list[_DeltaRecord] | None] = ContextVar(
 )
 
 
+_deferred_delta_records: ContextVar[list[_DeltaRecord] | None] = ContextVar(
+    "_deferred_delta_records", default=None
+)
+
+
+@contextlib.contextmanager
+def _defer_delta_recording() -> Iterator[list[_DeltaRecord]]:
+    """Collect delivery records when the caller will emit the delta later.
+
+    Yields:
+        Records to commit only after the caller has successfully emitted.
+    """
+    pending: list[_DeltaRecord] = []
+    token = _deferred_delta_records.set(pending)
+    try:
+        yield pending
+    finally:
+        _deferred_delta_records.reset(token)
+
+
 @contextlib.contextmanager
 def _suppress_delta_recording() -> Iterator[None]:
     """Stop delta values built in this block from counting as sent to the client.
@@ -380,9 +400,8 @@ def build_delta(state: StateNode) -> Delta:
 async def resolve_delta(state: StateNode) -> Delta:
     """Get the delta to deliver to the client, with all coroutines resolved.
 
-    What this returns is what the caller delivers to the client -- past any
-    ``get_delta`` override -- so it is here that the uncached computed var
-    values it carries count as sent.
+    Record uncached values after downstream filters have run. Hydration
+    merges this result into a snapshot and defers recording until it emits.
 
     Args:
         state: The root of the states to get the delta for.
@@ -399,7 +418,10 @@ async def resolve_delta(state: StateNode) -> Delta:
     finally:
         _pending_delta_records.reset(records_token)
     if pending:
-        _commit_delta_records(pending, delta)
+        if (deferred := _deferred_delta_records.get()) is None:
+            _commit_delta_records(pending, delta)
+        else:
+            deferred.extend(pending)
     return delta
 
 
