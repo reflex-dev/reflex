@@ -2218,6 +2218,10 @@ async def test_uncached_var_withheld_by_delta_override_is_resent(
         async def secret(self) -> str:
             return f"secret-{self.n}"
 
+    # Here, not before the classes: defining one clears the schema caches, which
+    # can be all that still holds a coroutine an earlier test leaked.
+    gc.collect()
+    recwarn.clear()
     state_cls = AsyncWithheldState if is_async else WithheldState
     full_name = state_cls.get_full_name()
     key = "secret" + FIELD_MARKER
