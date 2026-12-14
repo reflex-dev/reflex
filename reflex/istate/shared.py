@@ -4,12 +4,14 @@ import asyncio
 import contextlib
 import hashlib
 import logging
+import time
 from collections.abc import AsyncIterator
 from dataclasses import MISSING
 from typing import TYPE_CHECKING, Self, TypeVar
 from urllib.parse import quote
 
 from reflex_base.constants import ROUTER_DATA, ROUTER_VARS
+from reflex_base.environment import environment
 from reflex_base.event import Event, get_hydrate_event
 from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
@@ -22,9 +24,16 @@ from reflex_base.vars.base import _owner_state
 
 from reflex.state import BaseState, OnLoadInternalState, State, _override_base_method
 
+if TYPE_CHECKING:
+    from reflex.app import App
+
 logger = logging.getLogger(__name__)
 
 UPDATE_OTHER_CLIENT_TASKS: set[asyncio.Task] = set()
+# The latest reap per client token, the only one allowed to unlink it.
+DISCONNECT_REAP_TASKS: dict[str, asyncio.Task] = {}
+# Reaps that started unlinking; a newer disconnect no longer cancels them.
+STARTED_REAP_TASKS: set[asyncio.Task] = set()
 LINKED_STATE = TypeVar("LINKED_STATE", bound="SharedStateBaseInternal")
 # A longer link token keeps this many characters, then the hash of the whole.
 _MAX_LINK_TOKEN_LENGTH = 256
@@ -103,12 +112,154 @@ def _do_update_other_tokens(
             pass
 
     for affected_token in affected_tokens:
-        # TODO: remove disconnected clients after some time.
+        # Disconnected clients are removed by schedule_disconnect_reap after
+        # the reconnect grace; until then the connectivity check above skips
+        # them.
         t = asyncio.create_task(_update_client(affected_token))
         UPDATE_OTHER_CLIENT_TASKS.add(t)
         t.add_done_callback(_log_update_client_errors)
         tasks.append(t)
     return tasks
+
+
+def schedule_disconnect_reap(app: "App", token: str) -> asyncio.Task | None:
+    """Schedule unsubscribing a disconnected client from its linked shared states.
+
+    Called on client disconnect. The reap runs after a grace period
+    (REFLEX_SHARED_STATE_DISCONNECT_GRACE) so brief reconnects (page reloads,
+    network blips) are no-ops; a client reaped too eagerly re-subscribes on its
+    next event through _internal_patch_linked_state. A new disconnect for the
+    same token restarts the grace; a cleanup already under way finishes the
+    shared state it is unlinking and leaves the rest to the new reap.
+
+    Args:
+        app: The application object.
+        token: The client token that disconnected.
+
+    Returns:
+        The scheduled reap task, or None when reaping is disabled or the app
+        defines no shared state.
+    """
+    grace = environment.REFLEX_SHARED_STATE_DISCONNECT_GRACE.get()
+    # Without shared states no client has links, so skip reading its state.
+    if grace <= 0 or app._state is None or not SharedStateBaseInternal.get_substates():
+        return None
+    if (
+        previous := DISCONNECT_REAP_TASKS.get(token)
+    ) is not None and previous not in STARTED_REAP_TASKS:
+        previous.cancel()
+
+    task = asyncio.create_task(
+        _reap_disconnected_client(app, token, grace),
+        name=f"reflex_shared_state_reap|{token}|{time.time()}",
+    )
+    DISCONNECT_REAP_TASKS[token] = task
+
+    def _on_done(task: asyncio.Task) -> None:
+        if DISCONNECT_REAP_TASKS.get(token) is task:
+            DISCONNECT_REAP_TASKS.pop(token, None)
+        STARTED_REAP_TASKS.discard(task)
+        if not task.cancelled() and (exc := task.exception()) is not None:
+            logger.warning(f"Error reaping disconnected shared state client: {exc}")
+
+    task.add_done_callback(_on_done)
+    return task
+
+
+async def _reap_if_disconnected(token: str) -> None:
+    """Schedule a reap for a client that an event subscribed while it is disconnected.
+
+    An event still running after its client left, such as a background task,
+    adds the client back to the shared states its reap already left.
+
+    Args:
+        token: The client token the event added to a shared state's subscribers.
+    """
+    try:
+        app = RegistrationContext.get().app
+    except (LookupError, ReflexRuntimeError):
+        # Without a registration context or a registered app no client is
+        # connected, so none is reaped.
+        return
+    if (event_namespace := app.event_namespace) is None:
+        return
+    if not await event_namespace._token_manager.is_token_connected(token):
+        schedule_disconnect_reap(app, token)
+
+
+async def _read_client_links(
+    app: "App", root_cls: type[BaseState], token: str
+) -> dict[str, str]:
+    """Read which shared tokens a client's states are linked to.
+
+    A read-only peek; racing a concurrent event is fine, since any later event
+    through a link re-adds the client anyway.
+
+    Args:
+        app: The application object.
+        root_cls: The app's root state class.
+        token: The client token.
+
+    Returns:
+        A copy of the client's links, keyed by shared state name.
+    """
+    root_state = await app.state_manager.get_state(
+        BaseStateToken(ident=token, cls=root_cls)
+    )
+    if not isinstance(root_state, State):
+        return {}
+    return dict(root_state._reflex_internal_links or {})
+
+
+async def _reap_disconnected_client(app: "App", token: str, grace: float) -> None:
+    """Unsubscribe a client from its linked shared states unless it reconnected.
+
+    Args:
+        app: The application object.
+        token: The client token that disconnected.
+        grace: Seconds to wait for a reconnect before unsubscribing.
+    """
+    if (root_cls := app._state) is None:
+        return
+    # The client's state expires a token lifetime after its last write, which
+    # may fall within the grace: read its links while they still exist.
+    links = await _read_client_links(app, root_cls, token)
+    await asyncio.sleep(grace)
+    if (event_namespace := app.event_namespace) is None:
+        return
+    token_manager = event_namespace._token_manager
+    if await token_manager.is_token_connected(token):
+        # The client reconnected, possibly to another instance.
+        return
+    # Add the links made by events still running when the client disconnected.
+    links.update(await _read_client_links(app, root_cls, token))
+    for state_name, linked_token in links.items():
+        try:
+            state_cls = root_cls.get_class_substate(state_name)
+            async with app.modify_state(
+                BaseStateToken(ident=_shared_ident(linked_token), cls=state_cls),
+                session_token=SessionToken.SYSTEM,
+            ) as shared_root:
+                shared = await shared_root.get_state(state_cls)
+                if (
+                    not isinstance(shared, SharedState)
+                    or token not in shared._linked_from
+                ):
+                    continue
+                # Recheck under the lock: the client may have reconnected, or
+                # disconnected again and left this to a newer reap.
+                if (
+                    await token_manager.is_token_connected(token)
+                    or (task := asyncio.current_task()) is None
+                    or DISCONNECT_REAP_TASKS.get(token, task) is not task
+                ):
+                    return
+                # Unlinking starts; a newer disconnect must not cancel it midway.
+                STARTED_REAP_TASKS.add(task)
+                shared._linked_from.discard(token)
+                await shared._on_subscriber_disconnected(token)
+        except Exception as e:
+            logger.warning(f"Error unsubscribing disconnected shared state client: {e}")
 
 
 @contextlib.asynccontextmanager
@@ -173,12 +324,15 @@ class SharedStateBaseInternal(State):
 
     # Per-event bookkeeping: neither tracked nor persisted.
     __slots__ = (
+        "_client_subscribed",
         "_exit_stack",
         "_held_locks",
         "_held_locks_lock",
         "_previous_dirty_vars",
     )
     if TYPE_CHECKING:
+        # Whether the event added its client to a shared state's _linked_from.
+        _client_subscribed: bool
         _exit_stack: contextlib.AsyncExitStack | None
         _held_locks: dict[str, dict[type[BaseState], BaseState]] | None
         _held_locks_lock: asyncio.Lock
@@ -194,6 +348,7 @@ class SharedStateBaseInternal(State):
             parent_state: The parent state.
         """
         super()._init_bookkeeping(parent_state)
+        self._client_subscribed = False
         self._exit_stack = None
         self._held_locks = None
         self._held_locks_lock = asyncio.Lock()
@@ -394,6 +549,7 @@ class SharedStateBaseInternal(State):
             holder._held_locks[ident][type(self)] = linked_state
         if self.rx_router_session.client_token not in linked_state._linked_from:
             linked_state._linked_from.add(self.rx_router_session.client_token)
+            holder._client_subscribed = True
         if linked_state._linked_to != token:
             linked_state._linked_to = token
         await holder._exit_stack.enter_async_context(
@@ -448,6 +604,7 @@ class SharedStateBaseInternal(State):
         holder._held_locks = {}
         current_dirty_vars: dict[str, set[str]] = {}
         affected_tokens: set[str] = set()
+        client_subscribed = False
         try:
             # Entered before any lock is taken, so a failure (or a cancellation
             # while waiting on a later linked token's lock) releases the locks
@@ -479,6 +636,7 @@ class SharedStateBaseInternal(State):
                         linked_state.dirty_vars.update(dv)
                         linked_state._mark_dirty()
                 yield None
+                client_subscribed = holder._client_subscribed
                 # Collect dirty vars and other affected clients that need to be updated.
                 for linked_state in self._held_locks_linked_states():
                     if linked_state._previous_dirty_vars is not None:
@@ -515,6 +673,10 @@ class SharedStateBaseInternal(State):
             # held states belong to other clients' trees.
             holder._exit_stack = None
             holder._held_locks = None
+            holder._client_subscribed = False
+
+        if client_subscribed and previous_dirty_vars is None:
+            await _reap_if_disconnected(self.rx_router_session.client_token)
 
         # Only propagate dirty vars when we are not already propagating from
         # another state, and only when some other client is linked: every event
@@ -610,6 +772,18 @@ class SharedState(SharedStateBaseInternal, mixin=True):
         """
         super()._init_bookkeeping(parent_state)
         self._previous_dirty_vars = set()
+
+    async def _on_subscriber_disconnected(self, client_token: str) -> None:
+        """Hook called when a subscribed client is unsubscribed after disconnecting.
+
+        Override to clean up per-client data kept on the shared state (e.g.
+        presence bookkeeping). Runs with the shared token's state locked, after
+        the client token was removed from the subscriber set; mutations
+        propagate to the remaining linked clients.
+
+        Args:
+            client_token: The client token that was unsubscribed.
+        """
 
     @classmethod
     def __init_subclass__(cls, **kwargs):
