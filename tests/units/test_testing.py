@@ -318,6 +318,40 @@ def test_app_harness_stop_twice_is_a_noop(tmp_path):
     assert harness.frontend_process is frontend_process
 
 
+def test_app_harness_stop_finishes_teardown_when_a_browser_fails_to_quit(tmp_path):
+    """A browser that fails to quit does not stop the rest of the teardown.
+
+    The other browsers, the registration context, the backend and the frontend
+    are still stopped, and the quit errors are raised once cleanup is done.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+    """
+    outer = RegistrationContext.ensure_context()
+    harness = AppHarness.create(root=tmp_path, app_name="browserquitfailsapp")
+    harness._registry_token = RegistrationContext.set(RegistrationContext())
+    backend = harness.backend = mock.Mock()
+    harness.backend_thread = _wait_for_exit(backend)
+    frontend_process = harness.frontend_process = _frontend_process()
+    quit_error = RuntimeError("browser crashed")
+    crashed = mock.Mock()
+    crashed.quit.side_effect = quit_error
+    healthy = mock.Mock()
+    harness._frontends.extend([crashed, healthy])
+
+    with pytest.raises(ExceptionGroup) as exc_info:
+        harness.stop()
+
+    assert exc_info.value.message == "Quitting the browsers of the harness failed"
+    assert exc_info.value.exceptions == (quit_error,)
+    healthy.quit.assert_called_once_with()
+    assert harness._frontends == []
+    assert RegistrationContext.get() is outer
+    assert backend.should_exit
+    assert frontend_process.returncode is not None
+    assert not harness.backend_thread.is_alive()
+
+
 def test_app_harness_failed_start_stops_what_it_started(tmp_path, monkeypatch):
     """A ``start()`` that fails part way stops what it already started.
 
