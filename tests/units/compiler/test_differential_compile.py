@@ -496,7 +496,6 @@ app.add_page(about, route="/about")
 app.add_page(other, route="/other")
 """
     monkeypatch.delenv("ADD_BADGE", raising=False)
-    monkeypatch.delenv("PAGE_LOCALE", raising=False)
     write_input(source, code)
     cached = tmp_path / ".web"
     assert build(cached, cache=True) == ["index", "about", "other"]

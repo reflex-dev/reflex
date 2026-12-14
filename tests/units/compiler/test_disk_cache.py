@@ -2295,6 +2295,38 @@ def test_new_memo_module_is_emitted_on_first_use(
         assert badge_def.export_name in out_path.read_text(encoding="utf-8")
 
 
+@pytest.mark.usefixtures("preserve_memo_registries")
+def test_memo_from_a_removed_route_remains_an_import_for_a_surviving_page(
+    tmp_path, monkeypatch
+):
+    """A shared lazy import can outlive the first page that imported it."""
+    from reflex_base.components.memo import MEMOS
+
+    _use_tmp_web_dir(tmp_path, monkeypatch)
+    key = next(key for key in MEMOS if key[1] == __name__)
+    MEMOS[key] = dataclasses.replace(MEMOS[key], owner_route="removed")
+    app = rx.App()
+    app.add_page(_page_with_user_memo, route="/survivor")
+    pages = list(app._unevaluated_pages.values())
+    ctx = _compile(pages)
+    disk_cache.write_manifest(ctx, pages, ctx.all_imports, root=tmp_path)
+    manifest = disk_cache.load_manifest()
+    assert manifest is not None
+    output = reconciliation.memo_output_path(__name__)
+    assert output is not None
+    entry = manifest["memo_files"][output]
+    assert entry["route_defs"] == {}
+    assert entry["import_defs"] == [list(key)]
+    _stub_externals(app, monkeypatch)
+    assert (
+        _rebuild(app, compiler_plugins=[], prerender_routes=False, root=tmp_path)
+        is True
+    )
+    rebuilt = disk_cache.load_manifest()
+    assert rebuilt is not None
+    assert rebuilt["memo_files"][output] == entry
+
+
 def test_route_owned_memo_entry_carried_while_owner_hits(
     tmp_path, monkeypatch, preserve_memo_registries
 ):

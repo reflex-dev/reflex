@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Any
 from reflex.compiler import invalidation, page_cache
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Collection, Iterable
+    from typing import Literal
 
     from reflex.compiler.manifest import MemoRecord
 
@@ -70,7 +71,9 @@ def memo_state_entries(
     hasher: Callable[[str], page_cache.FileEntry | None],
     files: dict[str, page_cache.FileEntry],
     root: Path | None,
-    include_owner: Callable[[str | None], bool],
+    routes: Collection[str],
+    *,
+    phase: Literal["all", "imports", "pages"] = "all",
 ) -> dict[str, MemoRecord]:
     """Describe the user-memo output files the current registry demands.
 
@@ -84,8 +87,10 @@ def memo_state_entries(
             from the manifest's own table until the rebuild has finished
             validating against it (see :func:`disk_cache.update_manifest_for_misses`).
         root: Project root for the import-graph walk. None defaults to cwd.
-        include_owner: Predicate over a definition's ``owner_route`` deciding
-            which registry slice to describe.
+        routes: Current page routes, or only the re-evaluated routes in the
+            pages phase.
+        phase: Collect the whole registry, import-time definitions, or only
+            definitions registered by the evaluated pages.
 
     Returns:
         Output paths mapped to source dependencies and definitions by owner.
@@ -94,7 +99,15 @@ def memo_state_entries(
 
     state: dict[str, MemoRecord] = {}
     for (name, source_module), definition in MEMOS.items():
-        if not include_owner(definition.owner_route):
+        owner = definition.owner_route
+        # A module imported lazily by a removed route can still be in
+        # sys.modules and used by other pages. Its definition is available
+        # before evaluation, just like an import-time registration.
+        if owner is not None and owner not in routes:
+            owner = None
+        if (phase == "imports" and owner is not None) or (
+            phase == "pages" and owner is None
+        ):
             continue
         if source_module is None or (path := memo_output_path(source_module)) is None:
             continue
@@ -110,7 +123,6 @@ def memo_state_entries(
                     files[dep] = dep_entry
                     deps.append(dep)
             entry = state[path] = {"import_defs": [], "route_defs": {}, "deps": deps}
-        owner = definition.owner_route
         keys = (
             entry["import_defs"]
             if owner is None
@@ -174,7 +186,7 @@ class MemoChanges:
         self._stored: dict[str, MemoRecord] = manifest["memo_files"]
         self.files: dict[str, page_cache.FileEntry] = {}
         self.entries = memo_state_entries(
-            self._hasher, self.files, root, lambda owner: owner is None
+            self._hasher, self.files, root, manifest["pages"], phase="imports"
         )
         # Compare the live import-time groups with the full previous file.
         # Route registrations only become available after the owner runs.
@@ -208,7 +220,7 @@ class MemoChanges:
                     self.dirty.add(path)
                     entry["route_defs"] = {}
             registered = memo_state_entries(
-                self._hasher, self.files, self._root, lambda owner: owner in routes
+                self._hasher, self.files, self._root, routes, phase="pages"
             )
             for path, fresh in registered.items():
                 if (existing := self.entries.get(path)) is not None:

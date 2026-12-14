@@ -218,9 +218,7 @@ def write_manifest(
 
         # Post-evaluation and complete: the full compile evaluated every page,
         # so both import-owned and route-owned memos are recorded.
-        memo_files = reconciliation.memo_state_entries(
-            hasher, files, root, lambda _owner: True
-        )
+        memo_files = reconciliation.memo_state_entries(hasher, files, root, pages_data)
 
         globals_: dict[str, str] = {"reflex": page_cache._reflex_version()}
         absent: list[str] = []
