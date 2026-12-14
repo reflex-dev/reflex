@@ -14,7 +14,7 @@ Open **Observability** in the project sidebar after publishing an app. **Overvie
 | Errors | Investigate a recurring error, how often it happened, and when it was last seen. |
 | Analytics | Check visits and usage after a release. Traffic appears when the app is served through Reflex Cloud. |
 
-Where error monitoring or tracing isn't set up, the error counts stay empty and **Errors** or **App traces** shows an unavailable notice.
+If error monitoring isn't set up, the error counts stay empty and **Errors** shows an unavailable notice. If tracing isn't set up, **App traces** shows an unavailable notice.
 
 For a failed interaction, select the affected app, open the error, and compare its timestamp with the logs and available traces. Select **Fix in builder** to work on it in a thread. For an app published from the builder, the fix starts right away, and nothing is published until you choose to. For other apps, review the prompt placed in the composer and send it. Test the fix and follow its save and publishing status, including any required approval. Try the original interaction at the deployed URL again.
 
