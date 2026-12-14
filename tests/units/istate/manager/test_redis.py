@@ -5,6 +5,7 @@ import contextlib
 import dataclasses
 import enum
 import gc
+import itertools
 import os
 import time
 import uuid
@@ -737,6 +738,82 @@ async def test_oplock_prunes_idle_state_locks(
     assert state_manager_redis._cached_states_locks == {}
 
 
+async def test_oplock_cached_modifications_let_other_tasks_run(
+    state_manager_redis: StateManagerRedis,
+    root_state: type[RedisTestState],
+):
+    """Other tasks run between back-to-back modifications served from a lease.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        root_state: The root state class.
+    """
+    state_manager_redis._oplock_enabled = True
+    await _subscribed(state_manager_redis)
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+    async with state_manager_redis.modify_state(token) as state:
+        state.count = 0
+    lease_task = state_manager_redis._local_leases[token.lock_key]
+
+    bystander_steps = 0
+    lock = state_manager_redis._cached_states_locks[token.lock_key].lock
+    locked = []
+
+    async def bystander() -> None:
+        nonlocal bystander_steps
+        while True:
+            bystander_steps += 1
+            locked.append(lock.locked())
+            await asyncio.sleep(0)
+
+    bystander_task = asyncio.create_task(bystander())
+    steps_seen = []
+    for index in range(1, 11):
+        async with state_manager_redis.modify_state(token) as state:
+            state.count = index
+            steps_seen.append(bystander_steps)
+    bystander_task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await bystander_task
+
+    assert state_manager_redis._local_leases[token.lock_key] is lease_task
+    ran_in_between = [
+        later > earlier for earlier, later in itertools.pairwise(steps_seen)
+    ]
+    assert ran_in_between == [True] * 9
+    assert not any(locked)
+
+
+async def test_oplock_lease_ends_during_back_to_back_modifications(
+    state_manager_redis: StateManagerRedis,
+    root_state: type[RedisTestState],
+):
+    """A lease ends on its hold time while its token is modified back to back.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        root_state: The root state class.
+    """
+    state_manager_redis._oplock_enabled = True
+    state_manager_redis.oplock_hold_time_ms = 50
+    await _subscribed(state_manager_redis)
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+    async with state_manager_redis.modify_state(token) as state:
+        state.count = 1
+    lease_task = state_manager_redis._local_leases[token.lock_key]
+
+    loop = asyncio.get_running_loop()
+    give_up_at = loop.time() + 2
+    count = 1
+    while not lease_task.done() and loop.time() < give_up_at:
+        count += 1
+        async with state_manager_redis.modify_state(token) as state:
+            state.count = count
+
+    assert lease_task.done()
+    assert not lease_task.cancelled()
+
+
 @pytest.mark.asyncio
 async def test_cached_state_lock_stays_registered_while_used():
     """Keep a lock registered through a cancelled waiter and a release, until its last user exits."""
@@ -1144,6 +1221,14 @@ async def test_oplock_immediate_cancel(
     lease_task = await task
     await asyncio.wait({lease_task})
     await asyncio.gather(*state_manager_redis._lease_cleanups)
+    assert lease_task.cancelled()
+
+    # The canceller ran before the cancelled lease served anything, so the
+    # modification took the lock again once that lease released it.
+    serving_lease = state_manager_redis._local_leases[token]
+    assert serving_lease is not lease_task
+    serving_lease.cancel()
+    await asyncio.wait({serving_lease})
 
     assert await state_manager_redis._get_local_lease(token) is None
     assert token not in state_manager_redis._cached_states_locks
@@ -2793,6 +2878,7 @@ async def test_oplock_separates_cached_states_across_state_token_classes():
     async with manager.modify_state(tok_cart) as cart:
         assert isinstance(cart, OplockCartData)
         cart.items.append("apple")
+        assert manager._cached_states[tok_cart.lock_key] == (tok_cart.cache_key, cart)
 
     async with manager.modify_state(tok_prof) as prof:
         assert isinstance(prof, OplockProfileData)
@@ -2824,9 +2910,9 @@ async def test_oplock_concurrent_different_state_token_breaks_lease_without_spin
     redis = mock_redis()
     manager = StateManagerRedis(
         redis=redis,
-        lock_expiration=5000,
+        lock_expiration=65000,
         lock_warning_threshold=2000,
-        oplock_hold_time_ms=4000,
+        oplock_hold_time_ms=60000,
     )
     manager._oplock_enabled = True
     await manager._ensure_lock_task_subscribed()
@@ -2857,8 +2943,8 @@ async def test_oplock_concurrent_different_state_token_breaks_lease_without_spin
     await asyncio.sleep(0)
     allow_cart_exit.set()
 
-    # Must complete well before the 4s oplock_hold_time_ms expires.
-    await asyncio.wait_for(asyncio.gather(cart_task, prof_task), timeout=1.0)
+    # Must complete well before the 60s oplock_hold_time_ms expires.
+    await asyncio.wait_for(asyncio.gather(cart_task, prof_task), timeout=5.0)
     await manager.close()
 
     assert (await manager.get_state(tok_cart)) == OplockCartData(items=["banana"])
