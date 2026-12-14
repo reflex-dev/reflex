@@ -262,26 +262,21 @@ async def test_close_waits_for_an_in_flight_disk_write(
     release_write = Event()
     loop = asyncio.get_running_loop()
     root_path = manager.token_path(token)
-    original_write_bytes = Path.write_bytes
+    atomic_write_bytes = disk._atomic_write_bytes
 
-    def pause_root_write(path: Path, data: bytes) -> int:
-        """Hold the first root write open until shutdown is underway.
+    def pause_root_write(path: Path, data: bytes) -> None:
+        """Pause the root write in the worker thread until shutdown is underway.
 
         Args:
             path: The file path being written.
             data: The serialized state.
-
-        Returns:
-            The number of bytes written.
         """
         if path == root_path:
-            with path.open("wb") as stream:
-                loop.call_soon_threadsafe(started.set)
-                assert release_write.wait(timeout=10)
-                return stream.write(data)
-        return original_write_bytes(path, data)
+            loop.call_soon_threadsafe(started.set)
+            assert release_write.wait(timeout=10)
+        atomic_write_bytes(path, data)
 
-    monkeypatch.setattr(Path, "write_bytes", pause_root_write)
+    monkeypatch.setattr(disk, "_atomic_write_bytes", pause_root_write)
     async with manager.modify_state(token) as state:
         assert isinstance(state, DiskFailureRoot)
         state.num = 42.0
