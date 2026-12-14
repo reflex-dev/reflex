@@ -863,7 +863,10 @@ def _app_entrypoint_file(root: Path | None = None) -> Path | None:
 
 
 def global_input_paths(
-    root: Path | None = None, *, pages: Sequence[object] | None = None
+    root: Path | None = None,
+    *,
+    pages: Sequence[object] | None = None,
+    sources: PageSources | None = None,
 ) -> dict[str, str]:
     """Map each file-backed global input label to its path.
 
@@ -880,13 +883,16 @@ def global_input_paths(
         root: Project root. Defaults to cwd.
         pages: The current page definitions, used as barriers so page modules
             (tracked per page) are excluded from the app-level config files.
+        sources: Already discovered page sources, if available.
 
     Returns:
         ``{label: path}`` for every global input except the Reflex version.
     """
     root = (root or Path.cwd()).resolve()
     paths = {name: str(root / name) for name in _GLOBAL_FILES}
-    paths.update({f"app:{p}": p for p in app_dependency_files(pages, root)})
+    paths.update({
+        f"app:{p}": p for p in app_dependency_files(pages, root, sources=sources)
+    })
     return paths
 
 
@@ -975,30 +981,6 @@ def component_tree_classes(root_component: object) -> set[type]:
         if children:
             stack.extend(children)
     return classes
-
-
-def component_module_files(
-    root_component: object, root: Path | None = None
-) -> set[Path]:
-    """Resolve the first-party module files of every component in a tree.
-
-    Walks the rendered component tree and collects each component class module
-    under ``root``. This catches component dependencies that static imports may
-    miss.
-
-    Args:
-        root_component: The page's root component (its rendered tree).
-        root: Project root; only files under it are returned. Defaults to cwd.
-
-    Returns:
-        The set of resolved first-party module files the tree depends on.
-    """
-    roots = first_party_roots(root)
-    return {
-        rf
-        for cls in component_tree_classes(root_component)
-        if (rf := _class_module_file(cls, roots)) is not None
-    }
 
 
 #: Cache of the first-party import graph, keyed by project root.
@@ -1252,55 +1234,73 @@ def _walk_import_closure(
     return seen
 
 
-def _component_source_files(component: object, root: Path) -> set[str]:
-    """The component callable's own defining files under ``root``.
+class PageSources:
+    """Share resolved paths and import closures across one set of evaluated pages."""
 
-    The callable's *real* code filename (``__code__``, correct even when
-    ``__module__`` was reassigned, as the docs app does for generated pages) plus
-    its module file. These are the roots a page's import closure walks from, and
-    the barriers the app-config walk stops at.
+    def __init__(self, root: Path | None = None):
+        """Capture the import graph after evaluation has loaded any new modules.
+
+        Args:
+            root: Project directory, defaulting to the working directory.
+        """
+        self.roots = first_party_roots(root)
+        self.graph = build_import_graph(self.roots[0])
+        self.barriers: set[str] = set()
+        self._resolved: dict[str, str | None] = {}
+        self._imports: dict[str, set[str]] = {}
+
+    def resolve(self, filename: str) -> str | None:
+        """Resolve a callable's file once per build, including symlink targets.
+
+        Args:
+            filename: Code or module filename.
+
+        Returns:
+            Resolved first-party source, or None outside the app.
+        """
+        if filename not in self._resolved:
+            path = Path(filename).resolve()
+            self._resolved[filename] = (
+                str(path) if _under_any(path, self.roots) else None
+            )
+        return self._resolved[filename]
+
+    def imports(self, file: str) -> set[str]:
+        """Find transitive imports, including the source itself only on a cycle.
+
+        Args:
+            file: Resolved module path.
+
+        Returns:
+            Files reachable through its imports.
+        """
+        if file not in self._imports:
+            self._imports[file] = _walk_import_closure(
+                self.graph, self.graph.get(file, set())
+            )
+        return self._imports[file]
+
+
+def _component_source_files(component: object, sources: PageSources) -> set[str]:
+    """Find a callable's real code file and potentially reassigned module.
 
     Args:
-        component: The page component or callable.
-        root: Resolved project root; only files under it are returned.
+        component: Registered page callable or component.
+        sources: This compilation's shared path resolver.
 
     Returns:
-        The set of resolved defining file path strings under ``root``.
+        First-party files serving both as roots for page dependencies and
+        as barriers for the app-config walk.
     """
     while isinstance(component, functools.partial):
         component = component.func
-    out: set[str] = set()
-    roots = first_party_roots(root)
-    code = getattr(component, "__code__", None)
-    filename = getattr(code, "co_filename", None)
-    own = _module_file(component)
-    for path in (filename, own):
-        if path:
-            rf = Path(path).resolve()
-            if _under_any(rf, roots):
-                out.add(str(rf))
-    return out
-
-
-def page_py_dependencies(
-    component: BaseComponent | object, root: Path | None = None
-) -> set[str]:
-    """Return the transitive first-party ``.py`` files a page's code depends on.
-
-    Starts from the page callable's code filename plus its module file, then
-    walks the import graph. This captures function-based views and shared
-    helpers that the rendered-tree walk cannot see.
-
-    Args:
-        component: The page component or callable.
-        root: Project root. Defaults to cwd.
-
-    Returns:
-        The set of resolved first-party ``.py`` dependency file paths.
-    """
-    root = (root or Path.cwd()).resolve()
-    graph = build_import_graph(root)
-    return _walk_import_closure(graph, _component_source_files(component, root))
+    filename = getattr(getattr(component, "__code__", None), "co_filename", None)
+    module = _module_file(component)
+    return {
+        path
+        for name in (filename, str(module) if module else None)
+        if name and (path := sources.resolve(name)) is not None
+    }
 
 
 def module_py_dependencies(module_file: str, root: Path | None = None) -> set[str]:
@@ -1319,7 +1319,10 @@ def module_py_dependencies(module_file: str, root: Path | None = None) -> set[st
 
 
 def app_dependency_files(
-    pages: Sequence[object] | None = None, root: Path | None = None
+    pages: Sequence[object] | None = None,
+    root: Path | None = None,
+    *,
+    sources: PageSources | None = None,
 ) -> set[str]:
     """First-party files whose change affects app-level config (not any page).
 
@@ -1340,6 +1343,7 @@ def app_dependency_files(
         pages: The current page definitions, used as traversal barriers. When
             None (no page set available), no barriers apply.
         root: Project root. Defaults to cwd.
+        sources: Recorded page barriers, or None to discover them from pages.
 
     Returns:
         The set of resolved app-config dependency file path strings, or empty if
@@ -1349,17 +1353,18 @@ def app_dependency_files(
     entrypoint = _app_entrypoint_file(root)
     if entrypoint is None:
         return set()
-    graph = build_import_graph(root)
-    barriers: set[str] = set()
-    page_deps: set[str] = set()
-    for page in pages or ():
-        starts = _component_source_files(getattr(page, "component", None), root)
-        barriers |= starts
-        page_deps |= _walk_import_closure(graph, starts)
+    if sources is None:
+        sources = PageSources(root)
+        for page in pages or ():
+            sources.barriers.update(
+                _component_source_files(getattr(page, "component", None), sources)
+            )
 
     start = str(entrypoint)
-    barriers.discard(start)
-    static_deps = _walk_import_closure(graph, {start}, barriers)
+    static_deps = _walk_import_closure(
+        sources.graph, {start}, sources.barriers - {start}
+    )
+    page_deps = _walk_import_closure(sources.graph, sources.barriers)
     dynamic_deps = _app_import_reads.get(root, set()) - page_deps
     return static_deps | dynamic_deps
 
@@ -1599,6 +1604,8 @@ def page_dependency_files(
     component: BaseComponent | object,
     state_index: dict[str, Path],
     root: Path | None = None,
+    sources: PageSources | None = None,
+    classes: set[type] | None = None,
 ) -> set[str]:
     """Return the full set of source files a compiled page depends on.
 
@@ -1614,74 +1621,56 @@ def page_dependency_files(
         component: The page's component/callable (for its defining module).
         state_index: The state-context identifier -> file index.
         root: Project root; only files under it are included. Defaults to cwd.
+        sources: The source index shared by this set of pages.
+        classes: Already collected classes in the page tree.
 
     Returns:
         The set of resolved dependency file path strings.
     """
-    root = (root or Path.cwd()).resolve()
-    files: set[Path] = set()
-    files |= component_module_files(page_ctx.root_component, root)
+    sources = sources or PageSources(root)
+    if classes is None:
+        classes = component_tree_classes(page_ctx.root_component)
+    files = {
+        path
+        for cls in classes
+        if (path := _class_module_file(cls, sources.roots)) is not None
+    }
     files |= used_state_files(
         page_ctx.output_code or "",
         [m.component for m in page_ctx.memo_uses.values()],
         state_index,
     )
     deps = {str(f) for f in files}
-    # Transitive first-party .py imports (captures function-based views/helpers
-    # that never appear as nodes in the rendered tree).
-    deps |= page_py_dependencies(component, root)
-    # Files read while evaluating the page (markdown/data), plus the import
-    # closure of any module the page imported at evaluation time: a helper
-    # already loaded by an earlier page does not re-execute its own imports
-    # under the recorder, so its dependencies come from the graph instead.
-    deps |= set(page_ctx.source_files)
-    dynamic_py = {f for f in page_ctx.source_files if f.endswith(".py")}
-    if dynamic_py:
-        deps |= _walk_import_closure(build_import_graph(root), dynamic_py)
+    starts = _component_source_files(component, sources)
+    sources.barriers.update(starts)
+    deps.update(starts)
+    # Follow static and dynamic imports together. If one returns to the
+    # page module, the entire file is observable, even via a cached import.
+    reads = page_ctx.source_files
+    deps.update(reads)
+    dynamic = {path for path in reads if path.endswith(".py")}
+    imports = _walk_import_closure(sources.graph, dynamic) if dynamic else set()
+    for file in starts:
+        imports.update(sources.imports(file))
+    deps.update(imports)
     # What the modules in the closure read on any page's behalf (a read
     # behind a shared cache happens for the first caller only).
     deps.update(*(_module_reads.get(dep, ()) for dep in list(deps)))
-    if (own := _own_function_slice(component, page_ctx.source_files, root)) is not None:
-        deps.discard(dep_file(own))
-        deps.add(own)
-    return deps
-
-
-def _own_function_slice(
-    component: object, source_files: Iterable[str], root: Path
-) -> str | None:
-    """The slice of its module a page function reads, when that is all it reads.
-
-    A page reaching its module another way (an import cycle, an import or a
-    read during evaluation) depends on the whole file.
-
-    Args:
-        component: The page component or callable.
-        source_files: The files read while the page was evaluated.
-        root: Resolved project root.
-
-    Returns:
-        The slice dependency (``<file>::<function>``), or None.
-    """
     name = getattr(component, "__name__", None)
-    files = _component_source_files(component, root)
     if (
-        not isinstance(name, str)
-        or getattr(component, "__qualname__", None) != name
-        or len(files) != 1
+        len(starts) == 1
+        and isinstance(name, str)
+        and getattr(component, "__qualname__", None) == name
     ):
-        return None
-    (file,) = files
-    source_files = set(source_files)
-    graph = build_import_graph(root)
-    starts = graph.get(file, set()) | {f for f in source_files if f.endswith(".py")}
-    if (
-        file in source_files
-        or file in _walk_import_closure(graph, starts)
-        or function_slice_digest(file, name) is None
-    ):
-        return None
-    return f"{file}{SLICE_SEPARATOR}{name}"
+        (file,) = starts
+        if (
+            file not in reads
+            and file not in imports
+            and function_slice_digest(file, name) is not None
+        ):
+            deps.discard(file)
+            deps.add(f"{file}{SLICE_SEPARATOR}{name}")
+    return deps
 
 
 def page_dependency_entries(
@@ -1691,6 +1680,8 @@ def page_dependency_entries(
     hasher: Callable[[str], FileEntry | None],
     files: dict[str, FileEntry],
     root: Path | None = None,
+    sources: PageSources | None = None,
+    classes: set[type] | None = None,
 ) -> list[str]:
     """Record a page's dependency set into the manifest file table.
 
@@ -1701,12 +1692,16 @@ def page_dependency_entries(
         hasher: A memoized path -> :func:`file_entry` function.
         files: The manifest file table, extended in place.
         root: Project root. Defaults to cwd.
+        sources: The source index shared by this set of pages.
+        classes: Already collected classes in the page tree.
 
     Returns:
         The sorted dependency paths, including missing files (the page's ``deps``).
     """
     deps: list[str] = []
-    for path in sorted(page_dependency_files(page_ctx, component, state_index, root)):
+    for path in sorted(
+        page_dependency_files(page_ctx, component, state_index, root, sources, classes)
+    ):
         if path != VOLATILE_DEP:
             entry = hasher(path)
             files[path] = ABSENT_ENTRY if entry is None else entry

@@ -10,7 +10,7 @@ from reflex.compiler import page_cache
 from reflex.compiler.queries import QueryGraph
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     from reflex.compiler.queries import History
 
@@ -31,7 +31,7 @@ class CompileQueries(QueryGraph):
     """Schedule page evaluation and independently backdate its projections."""
 
     def page_inputs(
-        self, route: str, entry: dict[str, Any], files: dict[str, Any]
+        self, route: str, entry: Mapping[str, Any], files: dict[str, Any]
     ) -> list[str]:
         """Intern shared sources and analyze the route's import and AST slice closure.
 
@@ -56,7 +56,7 @@ class CompileQueries(QueryGraph):
         )
         return [analysis, registration]
 
-    def hit(self, route: str, entry: dict[str, Any], files: dict[str, Any]) -> bool:
+    def hit(self, route: str, entry: Mapping[str, Any], files: dict[str, Any]) -> bool:
         """Validate all projections before allowing a page hit.
 
         Args:
@@ -120,20 +120,16 @@ class CompileQueries(QueryGraph):
             changed.add("jsx")
         return changed
 
-    def bind(
-        self, route: str, entry: dict[str, Any], files: dict[str, Any], state: str
-    ) -> None:
+    def bind(self, route: str, entry: Mapping[str, Any], files: dict[str, Any]) -> None:
         """Finalize dynamically discovered query inputs.
 
         Args:
             route: Newly evaluated route.
             entry: Refreshed dependency record.
             files: Refreshed source digests.
-            state: Digest of the page's frontend state contribution.
         """
         page = "page:" + route
         self.nodes[page]["inputs"] = self.page_inputs(route, entry, files)
-        self.record("state:" + route, state, [page])
 
     def combine(self, key: str, inputs: Iterable[str]) -> None:
         """Fingerprint the ordered inputs consumed by a shared artifact.

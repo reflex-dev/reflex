@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import hashlib
 import json
 import logging
 import re
@@ -40,22 +39,29 @@ from reflex_base.plugins import CompileContext, CompilerHooks, Plugin
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils import log
 from reflex_base.utils.format import json_dumps
-from reflex_base.utils.imports import ImportVar, merge_imports
+from reflex_base.utils.imports import merge_imports
 from reflex_components_core.core.upload import Upload
 
-from reflex.compiler import invalidation, page_cache, publication, reconciliation
+from reflex.compiler import (
+    invalidation,
+    page_cache,
+    page_results,
+    publication,
+    reconciliation,
+    state_cache,
+)
 from reflex.compiler.compile_queries import CompileQueries, fingerprint
-from reflex.compiler.dependencies import declared_inputs
 from reflex.compiler.fingerprint import registration_digests as registration_digests
 from reflex.compiler.invalidation import partition_pages as partition_pages
 from reflex.compiler.manifest import validate
+from reflex.compiler.page_results import PageAnalysis
 from reflex.compiler.plugins import default_page_plugins
 from reflex.utils import console, prerequisites
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
-    from reflex_base.plugins import PageContext, PageDefinition
+    from reflex_base.plugins import PageDefinition
     from reflex_base.utils.imports import ParsedImportDict
 
     from reflex.app import App
@@ -157,354 +163,6 @@ def _log_fallback(reason: str) -> None:
         reason: The human-readable fallback reason.
     """
     logger.info(f"Compile cache: falling back to a full compile — {reason}")
-
-
-_IMPORT_VAR_FIELDS = tuple(f.name for f in dataclasses.fields(ImportVar))
-
-
-def _serialize_imports(imports: ParsedImportDict) -> dict[str, list[dict[str, Any]]]:
-    """Serialize a parsed import dict to JSON-able primitives.
-
-    Duplicates are collapsed in first-seen order (a full docs-app compile
-    accumulates ~107k entries, ~6k unique): the manifest's import set only
-    feeds package installation and later merges, where only the unique set
-    matters, and duplicates bloat the manifest and every pass over it.
-
-    Args:
-        imports: The parsed import dict to serialize.
-
-    Returns:
-        A JSON-serializable representation.
-    """
-    return {
-        lib: [
-            {name: getattr(iv, name) for name in _IMPORT_VAR_FIELDS}
-            for iv in dict.fromkeys(ivs)
-        ]
-        for lib, ivs in imports.items()
-    }
-
-
-def _deserialize_imports(data: dict[str, list[dict[str, Any]]]) -> ParsedImportDict:
-    """Rebuild a parsed import dict from its serialized form.
-
-    Args:
-        data: The serialized import dict.
-
-    Returns:
-        The reconstructed parsed import dict.
-    """
-    return {lib: [ImportVar(**iv) for iv in ivs] for lib, ivs in data.items()}
-
-
-def _wrap_key_str(key: tuple[int, str]) -> str:
-    """Format an app-wrap key for the manifest.
-
-    Args:
-        key: The ``(priority, name)`` app-wrap key.
-
-    Returns:
-        ``"<priority>:<name>"``.
-    """
-    return f"{key[0]}:{key[1]}"
-
-
-def _wrap_digest(component: Any) -> str:
-    """Digest what an app wrap contributes to the compiled app root.
-
-    Args:
-        component: The app-wrap component.
-
-    Returns:
-        A digest of its render, imports, hooks, custom code, dynamic imports
-        and the app wraps its own subtree declares.
-    """
-    payload = [
-        component.render(),
-        _serialize_imports(component._get_all_imports()),
-        list(component._get_all_hooks()),
-        list(component._get_all_custom_code()),
-        sorted(component._get_all_dynamic_imports()),
-        sorted(map(_wrap_key_str, component._get_all_app_wrap_components())),
-    ]
-    return hashlib.sha256(json_dumps(payload).encode()).hexdigest()
-
-
-def _record_app_wraps(page_ctx: PageContext) -> dict[str, str]:
-    """Record a page's app wraps by digest.
-
-    Args:
-        page_ctx: The compiled page context.
-
-    Returns:
-        The page's app-wrap keys mapped to their digests, in page order.
-    """
-    return {
-        _wrap_key_str(key): _wrap_digest(component)
-        for key, component in page_ctx.app_wrap_components.items()
-    }
-
-
-def _memo_keys(page_ctx: PageContext) -> list[str]:
-    """The export names of the auto memos a page's output imports.
-
-    Args:
-        page_ctx: The compiled page context.
-
-    Returns:
-        The sorted memo tags.
-    """
-    return sorted(tag for tag, _ in page_ctx.memo_uses)
-
-
-def _uses_radix(page_ctx: PageContext) -> bool:
-    """Whether a compiled page holds a Radix Themes component.
-
-    The implicit ``RadixThemesPlugin`` enables itself when it compiles one;
-    a page reused from disk is not compiled, so the manifest remembers. The
-    page's auto memos are walked too: memoization replaces a stateful Radix
-    component in the page tree with its wrapper.
-
-    Args:
-        page_ctx: The compiled page context.
-
-    Returns:
-        True when the page enables Radix Themes.
-    """
-    from reflex_components_radix.themes.base import RadixThemesComponent
-
-    return any(
-        issubclass(cls, RadixThemesComponent)
-        for root in (
-            page_ctx.root_component,
-            *(definition.component for definition in page_ctx.memo_uses.values()),
-        )
-        for cls in page_cache.component_tree_classes(root)
-    )
-
-
-def _manifest_page_entry(
-    page_ctx: PageContext,
-    page: PageDefinition,
-    state_index: dict[str, Path],
-    hasher: Callable[[str], page_cache.FileEntry | None],
-    files: dict[str, page_cache.FileEntry],
-    *,
-    defined_states: Sequence[str] | None,
-    registration: str,
-    state_slice: dict[str, Any] | None = None,
-    root: Path | None = None,
-) -> dict[str, Any]:
-    """Build the manifest entry for one compiled page.
-
-    Args:
-        page_ctx: The compiled page context.
-        page: The page definition.
-        state_index: The state-context identifier -> file index.
-        hasher: A memoized path -> file-entry function.
-        files: The manifest file table, extended with the page's dependencies.
-        defined_states: Full names of the states the page defined while it
-            evaluated, or None for a stateless page.
-        registration: The page's registration digest (see
-            :func:`registration_digests`).
-        state_slice: The page's contribution to the contexts file
-            (see :func:`_state_slice`), or None for stateless pages.
-        root: Project root for dependency discovery. Defaults to cwd.
-
-    Returns:
-        The JSON-able manifest entry for the page.
-    """
-    from reflex.utils.telemetry_accounting import _count_components
-
-    deps = page_cache.page_dependency_entries(
-        page_ctx, page.component, state_index, hasher, files, root
-    )
-    return {
-        "declared": declared_inputs(page.component, root),
-        "observed": page_cache.observed_inputs(page_ctx.source_files, deps),
-        "component_counts": _count_components([page_ctx.root_component]),
-        "deps": deps,
-        # Everything the page was registered with (see ``_pages_mismatch``).
-        "registration": registration,
-        # The app wraps the page requires, by digest (see ``_app_root_change``).
-        "app_wraps": _record_app_wraps(page_ctx),
-        "is_stateful": defined_states is not None,
-        "state_slice": state_slice,
-        # The ``reflex.istate.dynamic`` names the page's states took, whose
-        # suffixes depend on evaluation order (see ``_with_dynamic_state_pages``).
-        "dynamic_claims": _dynamic_claims(defined_states or ()),
-        # The auto memos the page imports, each in its own content-addressed
-        # file (see ``reconciliation.memo_file``); the files a rebuild may drop are the ones
-        # no page uses any more.
-        "memo_keys": _memo_keys(page_ctx),
-        # Whether the page enables the implicit Radix Themes plugin.
-        "radix": _uses_radix(page_ctx),
-    }
-
-
-def _state_slice(
-    state_names: Sequence[str],
-    initial_state: dict[str, Any],
-    client_storage: dict[str, dict[str, Any]],
-    schema_entries: dict[str, list[Any]],
-) -> dict[str, Any]:
-    """Extract some states' contribution to the compiled contexts file.
-
-    A state's contribution is exactly its initial-state entry, its
-    client-storage entries and its frontend schema entry (see
-    ``templates.context_template``). Persisting the slice, not just a
-    fingerprint, lets an incremental rebuild re-emit the contexts file for
-    pages it did not evaluate (states only registered while their page
-    evaluates, e.g. exec'd docs demos) without evaluating them.
-
-    Args:
-        state_names: Full names of the states to slice.
-        initial_state: The complete initial-state mapping (full name -> vars).
-        client_storage: The compiled client-storage mapping per storage kind.
-        schema_entries: The frontend schema entries (full name -> entry).
-
-    Returns:
-        ``{"initial_state": {...}, "client_storage": {kind: {...}},
-        "schema": {...}}``.
-    """
-    from reflex.compiler import utils as compiler_utils
-
-    names = sorted(state_names)
-    prefixes = tuple(f"{name}." for name in names)
-    return {
-        # Serialized as the contexts file holds them: a component value's code
-        # depends on whether its library is bundled, which serializing does.
-        "initial_state": {
-            name: json.loads(
-                compiler_utils._serialize_initial_state({name: initial_state[name]})
-            )[name]
-            for name in names
-            if name in initial_state
-        },
-        "client_storage": {
-            kind: {k: v for k, v in entries.items() if k.startswith(prefixes)}
-            for kind, entries in client_storage.items()
-        },
-        "schema": {
-            name: schema_entries[name] for name in names if name in schema_entries
-        },
-    }
-
-
-def _slice_digest(state_slice: dict[str, Any] | None) -> str:
-    """Hash a state slice for cheap equality.
-
-    Args:
-        state_slice: A :func:`_state_slice` result (or None).
-
-    Returns:
-        A stable digest.
-    """
-    return hashlib.sha256(json_dumps(state_slice).encode()).hexdigest()
-
-
-def _contexts_snapshot(app: App | None) -> compiler_utils.ContextsSnapshot | None:
-    """Capture the state-tree inputs of the contexts file.
-
-    Args:
-        app: The app being compiled (absent in bare compile contexts).
-
-    Returns:
-        The contexts snapshot of the app's state tree, or None when there is
-        no state tree.
-    """
-    if app is None or app._state is None:
-        return None
-    from reflex.compiler import utils as compiler_utils
-
-    return compiler_utils.compile_contexts_snapshot(app._state)
-
-
-def _module_digest(
-    names: Sequence[str], snapshot: compiler_utils.ContextsSnapshot | None
-) -> str:
-    """Fingerprint the import-time contribution to the frontend state tree.
-
-    Args:
-        names: Import-time state names.
-        snapshot: Live frontend state, when the app has one.
-
-    Returns:
-        A digest including defaults, storage, and frontend schema.
-    """
-    return _slice_digest(
-        _state_slice(names, *snapshot) if snapshot is not None else None
-    )
-
-
-def _with_hit_state_slices(
-    snapshot: compiler_utils.ContextsSnapshot,
-    manifest: dict[str, Any],
-    miss_routes: set[str],
-) -> compiler_utils.ContextsSnapshot:
-    """Merge the stored contexts contributions of the stateful hit pages.
-
-    Args:
-        snapshot: The contexts snapshot of this process's state tree.
-        manifest: The loaded manifest.
-        miss_routes: Routes recompiled in this rebuild (their states are live).
-
-    Returns:
-        The snapshot of the live states plus the hit pages' stored states.
-    """
-    live_initial, live_storage, live_schema = snapshot
-    initial = dict(live_initial)
-    storage = {kind: dict(entries) for kind, entries in live_storage.items()}
-    schema_entries = dict(live_schema)
-    for route, entry in manifest["pages"].items():
-        if route in miss_routes or not (state_slice := entry["state_slice"]):
-            continue
-        initial.update(state_slice["initial_state"])
-        for kind, entries in state_slice["client_storage"].items():
-            storage.setdefault(kind, {}).update(entries)
-        schema_entries.update(state_slice["schema"])
-    return dict(sorted(initial.items())), storage, schema_entries
-
-
-def _hit_page_states(manifest: dict[str, Any], miss_routes: set[str]) -> set[str]:
-    """The states the manifest records as defined by pages that hit.
-
-    Args:
-        manifest: The loaded manifest.
-        miss_routes: The recompiled routes.
-
-    Returns:
-        The full names of the hit pages' states.
-    """
-    return {
-        name
-        for route, entry in manifest["pages"].items()
-        if route not in miss_routes and (state_slice := entry["state_slice"])
-        for name in state_slice["schema"]
-    }
-
-
-def _disown_hit_page_states(
-    miss_ctx: CompileContext, manifest: dict[str, Any], miss_routes: set[str]
-) -> None:
-    """Leave a hit page's states to it when a recompiled page registers them.
-
-    A module state is recorded by the page whose evaluation first imported
-    its module. In a process that evaluates only the recompiled pages, one
-    of them can import that module first and would otherwise claim the
-    state, marking itself stateful where a full compile would not.
-
-    Args:
-        miss_ctx: The compile context of the recompiled pages (mutated).
-        manifest: The loaded manifest.
-        miss_routes: The recompiled routes.
-    """
-    owned = _hit_page_states(manifest, miss_routes)
-    for route, names in list(miss_ctx.stateful_routes.items()):
-        if kept := [name for name in names if name not in owned]:
-            miss_ctx.stateful_routes[route] = kept
-        else:
-            del miss_ctx.stateful_routes[route]
 
 
 def load_manifest() -> dict[str, Any] | None:
@@ -639,8 +297,10 @@ def write_manifest(
         if registrations is None:
             registrations = registration_digests(pages)
         if contexts_snapshot is None and compile_ctx.stateful_routes:
-            contexts_snapshot = _contexts_snapshot(compile_ctx.app)
+            contexts_snapshot = state_cache.contexts_snapshot(compile_ctx.app)
 
+        graph = CompileQueries()
+        sources = page_cache.PageSources(root)
         pages_data: dict[str, Any] = {}
         for page in pages:
             page_ctx = compile_ctx.compiled_pages.get(page.route)
@@ -654,22 +314,16 @@ def write_manifest(
                     "has incomplete output. The next reload will need a full compile."
                 )
                 return  # incomplete compile -> do not write a partial manifest
-            defined_states = compile_ctx.stateful_routes.get(page.route)
-            pages_data[page.route] = _manifest_page_entry(
-                page_ctx,
-                page,
-                state_index,
-                hasher,
-                files,
-                defined_states=defined_states,
-                registration=registrations[page.route],
-                state_slice=(
-                    _state_slice(defined_states, *contexts_snapshot)
-                    if defined_states and contexts_snapshot is not None
-                    else None
-                ),
-                root=root,
+            result = PageAnalysis(
+                page, page_ctx, compile_ctx.stateful_routes.get(page.route)
             )
+            result.evaluate(graph)
+            result.record_state(graph, contexts_snapshot)
+            record = result.entry(
+                sources, state_index, hasher, files, registrations[page.route]
+            )
+            pages_data[page.route] = record
+            graph.bind(page.route, record, files)
 
         # Post-evaluation and complete: the full compile evaluated every page,
         # so both import-owned and route-owned memos are recorded.
@@ -679,7 +333,7 @@ def write_manifest(
 
         globals_: dict[str, str] = {"reflex": page_cache._reflex_version()}
         absent: list[str] = []
-        global_paths = page_cache.global_input_paths(root, pages=pages)
+        global_paths = page_cache.global_input_paths(root, sources=sources)
         page_states = {
             name for names in compile_ctx.stateful_routes.values() for name in names
         }
@@ -701,26 +355,15 @@ def write_manifest(
                 files[path] = entry
                 globals_[label] = path
 
-        graph = CompileQueries()
         graph.record(
             "module",
-            _module_digest(module_states["names"], contexts_snapshot),
+            state_cache.module_digest(module_states["names"], contexts_snapshot),
             graph.sources(module_states["files"], files),
         )
-        for route, record in pages_data.items():
-            ctx = compile_ctx.compiled_pages[route]
-            graph.evaluate(
-                route,
-                ctx.output_code or "",
-                _serialize_imports(ctx.frontend_imports),
-                record["app_wraps"],
-                record["memo_keys"],
-            )
-            graph.bind(route, record, files, _slice_digest(record["state_slice"]))
         graph.combine("contexts", ["module", *("state:" + r for r in pages_data)])
         graph.combine("memo-index", ("memos:" + r for r in pages_data))
         wraps = {
-            _wrap_key_str(key): _wrap_digest(component)
+            page_results.wrap_key_str(key): page_results.wrap_digest(component)
             for key, component in compile_ctx.app_wrap_components.items()
         }
         graph.record("app-root", fingerprint(wraps), ("wraps:" + r for r in pages_data))
@@ -752,7 +395,7 @@ def write_manifest(
             # can name the exact global input that changed.
             "globals": globals_,
             "globals_absent": sorted(absent),
-            "all_imports": _serialize_imports(install_imports),
+            "all_imports": page_results.serialize_imports(install_imports),
             "pages": pages_data,
             "memo_files": memo_files,
             # The states importing the app registers (see
@@ -948,35 +591,6 @@ def _pages_mismatch(
     return None
 
 
-def _dynamic_claims(defined_states: Iterable[str]) -> list[list[str]]:
-    """The ``reflex.istate.dynamic`` names a page's states took, in order.
-
-    Each name is paired with what was requested: a local state's class name,
-    or the ``ComponentState`` a per-instance state was created from. A page
-    making the same claims as recorded took the names a full compile gives it.
-
-    Args:
-        defined_states: Full names of the states the page defined.
-
-    Returns:
-        ``[name, requested]`` pairs in definition order.
-    """
-    import reflex.istate.dynamic as istate_dynamic
-
-    base_states = RegistrationContext.ensure_context().base_states
-    claims = []
-    for full_name in defined_states:
-        cls = base_states[full_name]
-        if cls.__module__ != istate_dynamic.__name__:
-            continue
-        requested = cls.__dict__.get("__original_name__")
-        if requested is None:
-            origin = cls.__bases__[0]
-            requested = f"{origin.__module__}.{origin.__qualname__}"
-        claims.append([cls.__name__, requested])
-    return claims
-
-
 _NAME_SUFFIX = re.compile(r"_\d+$")
 
 
@@ -989,7 +603,7 @@ def _claims_by_family(claims: Iterable[Sequence[str]]) -> dict[str, list[list[st
     counter; its request is the dotted class path, which no class name has.
 
     Args:
-        claims: ``[name, requested]`` pairs (see :func:`_dynamic_claims`).
+        claims: ``[name, requested]`` pairs (see :func:`state_cache.dynamic_claims`).
 
     Returns:
         The claims of each family, in order.
@@ -1002,7 +616,7 @@ def _claims_by_family(claims: Iterable[Sequence[str]]) -> dict[str, list[list[st
 
 
 def _shifting_dynamic_claims(
-    manifest: dict[str, Any], miss_ctx: CompileContext, miss_routes: set[str]
+    manifest: dict[str, Any], analyses: dict[str, PageAnalysis]
 ) -> str | None:
     """Find a re-evaluated page whose claims could shift other pages' names.
 
@@ -1013,8 +627,7 @@ def _shifting_dynamic_claims(
 
     Args:
         manifest: The loaded manifest.
-        miss_ctx: The compile context of the re-evaluated pages.
-        miss_routes: The re-evaluated routes.
+        analyses: Current results from the re-evaluated pages.
 
     Returns:
         The first re-evaluated route that changed a shared family, or None.
@@ -1022,14 +635,12 @@ def _shifting_dynamic_claims(
     shared = {
         family
         for route, entry in manifest["pages"].items()
-        if route not in miss_routes
+        if route not in analyses
         for family in _claims_by_family(entry["dynamic_claims"])
     }
-    for route in miss_routes:
+    for route in analyses:
         recorded = _claims_by_family(manifest["pages"][route]["dynamic_claims"])
-        live = _claims_by_family(
-            _dynamic_claims(miss_ctx.stateful_routes.get(route, ()))
-        )
+        live = _claims_by_family(analyses[route].dynamic_claims)
         if any(
             live.get(family) != recorded.get(family)
             for family in (live.keys() | recorded.keys()) & shared
@@ -1290,7 +901,7 @@ def _save_incremental_output(
 def _app_root_change(
     manifest: dict[str, Any],
     pages: Sequence[PageDefinition],
-    compiled_pages: dict[str, PageContext],
+    analyses: dict[str, PageAnalysis],
 ) -> str | None:
     """Explain how the recompiled pages changed the app root, or None.
 
@@ -1304,7 +915,7 @@ def _app_root_change(
     Args:
         manifest: The loaded manifest.
         pages: All current page definitions (in compile order).
-        compiled_pages: The recompiled pages' contexts, by route.
+        analyses: The recompiled pages' results, by route.
 
     Returns:
         A human-readable reason, or None when the root on disk still matches.
@@ -1312,8 +923,8 @@ def _app_root_change(
     merged: dict[str, str] = {}
     providers: dict[str, str] = {}
     for page in pages:
-        if (page_ctx := compiled_pages.get(page.route)) is not None:
-            wraps = _record_app_wraps(page_ctx)
+        if (result := analyses.get(page.route)) is not None:
+            wraps = result.app_wraps
         else:
             wraps = manifest["pages"][page.route]["app_wraps"]
         for key, digest in wraps.items():
@@ -1460,7 +1071,7 @@ def try_incremental_rebuild(
     graph = CompileQueries(manifest["queries"])
     resolved_root = (root or Path.cwd()).resolve()
     # The states importing the app registered (no page has evaluated yet).
-    page_states = _hit_page_states(manifest, set())
+    page_states = state_cache.hit_page_states(manifest, set())
     live_module_states = [
         name
         for name in RegistrationContext.ensure_context().base_states
@@ -1556,6 +1167,7 @@ def try_incremental_rebuild(
 
     # Recompile only the source-changed pages.
     miss_ctx = None
+    analyses: dict[str, PageAnalysis] = {}
     if miss_pages:
         # Page evaluation can import modules the cached import graph (built
         # pre-evaluation for the memo state) has never seen; drop the cache
@@ -1600,7 +1212,7 @@ def try_incremental_rebuild(
             progress.stop()
         if set(page_cache._loaded_first_party_modules(resolved_root)) != modules_before:
             page_cache.clear_import_graph()
-        _disown_hit_page_states(miss_ctx, manifest, miss_routes)
+        state_cache.disown_hit_page_states(miss_ctx, manifest, miss_routes)
         for page in miss_pages:
             page_ctx = miss_ctx.compiled_pages.get(page.route)
             if (
@@ -1610,11 +1222,14 @@ def try_incremental_rebuild(
             ):
                 _fall_back_after_evaluation(f"page {page.route!r} produced no output")
                 return False
+            analyses[page.route] = PageAnalysis(
+                page, page_ctx, miss_ctx.stateful_routes.get(page.route)
+            )
 
     if (
         _predict_dynamic_names
         and miss_ctx is not None
-        and (route := _shifting_dynamic_claims(manifest, miss_ctx, miss_routes))
+        and (route := _shifting_dynamic_claims(manifest, analyses))
     ):
         _fall_back_after_evaluation(
             f"page {route!r} changed dynamic state names other pages share"
@@ -1624,30 +1239,21 @@ def try_incremental_rebuild(
             f"page {route!r} no longer registers a state other pages may use"
         )
         return miss_ctx if miss_ctx is not None else False
-    changes = {}
+    changes = {route: result.evaluate(graph) for route, result in analyses.items()}
     if miss_ctx is not None:
-        for route, ctx in miss_ctx.compiled_pages.items():
-            changes[route] = graph.evaluate(
-                route,
-                ctx.output_code or "",
-                _serialize_imports(ctx.frontend_imports),
-                _record_app_wraps(ctx),
-                _memo_keys(ctx),
-            )
         wrap_inputs = ["wraps:" + page.route for page in pages]
         root_digest = fingerprint(manifest["app_root"]["wraps"])
         graph.check_previous("app-root", root_digest)
         if not graph.reuse("app-root", wrap_inputs):
-            if reason := _app_root_change(manifest, pages, miss_ctx.compiled_pages):
+            if reason := _app_root_change(manifest, pages, analyses):
                 _fall_back_after_evaluation(reason)
                 return miss_ctx
             graph.record("app-root", root_digest, wrap_inputs)
 
     # Write changed pages + their memo files; reuse everything else on disk.
-    install_imports = _deserialize_imports(manifest["all_imports"])
+    install_imports = page_results.deserialize_imports(manifest["all_imports"])
     eval_memo_state: dict[str, dict[str, Any]] = {}
     emitted_memo_files: list[str] = []
-    miss_memo_keys: dict[str, list[str]] = {}
     if miss_ctx is not None or dirty_memo_paths:
         memo_uses: dict[tuple[str, str | None], Any] = {}
         miss_imports = []
@@ -1670,7 +1276,6 @@ def try_incremental_rebuild(
                     _save_incremental_output(output_path, output_code, outputs)
                 if "memos" in changes[page.route]:
                     memo_uses.update(page_ctx.memo_uses)
-                miss_memo_keys[page.route] = _memo_keys(page_ctx)
                 if "imports" in changes[page.route]:
                     miss_imports.append(page_ctx.frontend_imports)
             # Post-evaluation pass: the miss pages just evaluated, so memos
@@ -1741,35 +1346,29 @@ def try_incremental_rebuild(
         module_states_changed = not graph.reuse(
             "module", graph.sources(recorded_module_states["files"], manifest["files"])
         )
-    if module_states_changed or (
-        miss_ctx is not None
-        and any(
-            route in miss_ctx.stateful_routes or manifest["pages"][route]["is_stateful"]
-            for route in miss_routes
+    check_contexts = module_states_changed or any(
+        result.defined_states is not None or manifest["pages"][route]["is_stateful"]
+        for route, result in analyses.items()
+    )
+    if check_contexts:
+        contexts_snapshot = state_cache.contexts_snapshot(app)
+    for route, result in analyses.items():
+        # A saved slice is also an input when rebuilding a different page.
+        # Never backdate a contribution against inconsistent history.
+        graph.check_previous(
+            "state:" + route,
+            state_cache.slice_digest(manifest["pages"][route]["state_slice"]),
         )
-    ):
-        contexts_snapshot = _contexts_snapshot(app)
+        result.record_state(graph, contexts_snapshot)
+    if check_contexts:
         inputs = ["module", *("state:" + page.route for page in pages)]
         if module_states_changed:
             graph.record(
-                "module", _module_digest(sorted(live_module_states), contexts_snapshot)
+                "module",
+                state_cache.module_digest(
+                    sorted(live_module_states), contexts_snapshot
+                ),
             )
-
-        if miss_ctx is not None:
-            for route in miss_routes:
-                names = miss_ctx.stateful_routes.get(route)
-                live = (
-                    _state_slice(names, *contexts_snapshot)
-                    if names and contexts_snapshot is not None
-                    else None
-                )
-                # A saved slice is also an input when rebuilding a different
-                # route. Never backdate a result against inconsistent history.
-                key = "state:" + route
-                graph.check_previous(
-                    key, _slice_digest(manifest["pages"][route]["state_slice"])
-                )
-                graph.record(key, _slice_digest(live), ["page:" + route])
         if graph.reuse("contexts", inputs):
             logger.info(
                 "Compile cache: unchanged frontend state; reusing contexts file"
@@ -1790,7 +1389,9 @@ def try_incremental_rebuild(
             merged_snapshot = (
                 None
                 if contexts_snapshot is None
-                else _with_hit_state_slices(contexts_snapshot, manifest, miss_routes)
+                else state_cache.with_hit_state_slices(
+                    contexts_snapshot, manifest, miss_routes
+                )
             )
             state_imports: ParsedImportDict = {}
             context_path, context_code = compiler.compile_contexts(
@@ -1835,7 +1436,10 @@ def try_incremental_rebuild(
     memo_inputs = ["memos:" + page.route for page in pages]
     if emitted_memo_files or not graph.reuse("memo-index", memo_inputs):
         reconciliation.reconcile_memo_files(
-            manifest, miss_routes, miss_memo_keys, emitted_memo_files
+            manifest,
+            miss_routes,
+            {route: result.memo_keys for route, result in analyses.items()},
+            emitted_memo_files,
         )
         graph.combine("memo-index", memo_inputs)
 
@@ -1859,11 +1463,9 @@ def try_incremental_rebuild(
     try:
         _update_manifest_for_misses(
             manifest,
-            miss_ctx,
-            miss_pages,
+            analyses,
             install_imports,
             root,
-            contexts_snapshot=contexts_snapshot,
             memo_state=final_memo_state,
             memo_file_entries=memo_files_table,
             registrations=registrations,
@@ -1885,9 +1487,7 @@ def try_incremental_rebuild(
             )
         for route in miss_routes:
             record = manifest["pages"][route]
-            graph.bind(
-                route, record, manifest["files"], _slice_digest(record["state_slice"])
-            )
+            graph.bind(route, record, manifest["files"])
         manifest["queries"] = graph.dump()
     except Exception as exc:  # best-effort, like ``write_manifest``
         logger.warning(
@@ -1930,12 +1530,10 @@ def manifest_component_counts(manifest: dict[str, Any]) -> dict[str, int]:
 
 def _update_manifest_for_misses(
     manifest: dict[str, Any],
-    miss_ctx: CompileContext | None,
-    miss_pages: Sequence[PageDefinition],
+    analyses: dict[str, PageAnalysis],
     all_imports: ParsedImportDict,
     root: Path | None = None,
     *,
-    contexts_snapshot: compiler_utils.ContextsSnapshot | None = None,
     memo_state: dict[str, dict[str, Any]],
     memo_file_entries: dict[str, page_cache.FileEntry],
     registrations: dict[str, str],
@@ -1950,12 +1548,9 @@ def _update_manifest_for_misses(
 
     Args:
         manifest: The loaded manifest (mutated).
-        miss_ctx: The compile context of the recompiled pages, if any.
-        miss_pages: The recompiled page definitions.
+        analyses: Current results of the recompiled pages.
         all_imports: The complete frontend import set after this rebuild.
         root: Project root for dependency discovery. Defaults to cwd.
-        contexts_snapshot: The app's ``_contexts_snapshot`` for slicing
-            stateful pages, or None when no miss page was stateful.
         memo_state: The current user-memo file record to persist (see
             :func:`reconciliation.memo_state_entries`).
         memo_file_entries: File-table entries for the memo records' closures,
@@ -1983,33 +1578,22 @@ def _update_manifest_for_misses(
         manifest["memo_files"] = memo_state
         manifest["files"].update(memo_file_entries)
         dirty = True
-    if miss_ctx is not None and miss_pages:
+    if analyses:
+        sources = page_cache.PageSources(root)
         state_index, _ = page_cache.state_dependency_index(root)
         hasher = page_cache.make_hasher()
-        for page in miss_pages:
-            page_ctx = miss_ctx.compiled_pages[page.route]
-            defined_states = miss_ctx.stateful_routes.get(page.route)
-            manifest["pages"][page.route] = _manifest_page_entry(
-                page_ctx,
-                page,
-                state_index,
-                hasher,
-                manifest["files"],
-                defined_states=defined_states,
-                registration=registrations[page.route],
-                state_slice=(
-                    _state_slice(defined_states, *contexts_snapshot)
-                    if defined_states and contexts_snapshot is not None
-                    else None
-                ),
-                root=root,
+        for route, result in analyses.items():
+            manifest["pages"][route] = result.entry(
+                sources, state_index, hasher, manifest["files"], registrations[route]
             )
         dirty = True
     if manifest["module_states"] != module_states:
         manifest["module_states"] = module_states
         dirty = True
     # A memo-only rewrite can add packages with no page recompiled.
-    if (imports := _serialize_imports(all_imports)) != manifest["all_imports"]:
+    if (imports := page_results.serialize_imports(all_imports)) != manifest[
+        "all_imports"
+    ]:
         manifest["all_imports"] = imports
         dirty = True
     return dirty

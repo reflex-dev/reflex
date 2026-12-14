@@ -294,3 +294,26 @@ app.add_page(index, route="/")
     assert build(tmp_path / "cached", cache=True) == ["tracking"]
     assert build(tmp_path / "clean", cache=False) == ["clean"]
     assert build(tmp_path / "next", cache=True) == ["tracking"]
+
+
+def test_page_analysis_once_per_evaluated_route(tmp_path, monkeypatch, mocker):
+    """Dependency discovery and frontend projections must not repeat for one page."""
+    from reflex.compiler import page_cache, page_results
+
+    build = compiler_project(tmp_path, monkeypatch)
+    source = tmp_path / "differential.py"
+    source.write_text(_APP)
+    (tmp_path / "message.md").write_text("one")
+    cached = tmp_path / ".web"
+    functions = [
+        mocker.spy(page_cache, "_component_source_files"),
+        mocker.spy(page_results, "_record_app_wraps"),
+        mocker.spy(page_results, "_memo_keys"),
+    ]
+    assert build(cached, cache=True) == ["index", "about"]
+    assert [fn.call_count for fn in functions] == [3, 3, 3]  # Includes the default 404.
+    source.write_text(_APP.replace('"About"', '"Team"'))
+    assert build(cached, cache=True) == ["about"]
+    assert [fn.call_count for fn in functions] == [4, 4, 4]
+    assert build(cached, cache=True) == []
+    assert [fn.call_count for fn in functions] == [4, 4, 4]

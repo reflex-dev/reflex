@@ -69,12 +69,14 @@ def test_compiler_cutoff_preserves_independent_projections():
     graph = CompileQueries()
     page = {"deps": ["view.py::index"], "registration": "route", "declared": None}
     graph.evaluate("index", "old", {}, {}, [])
-    graph.bind("index", page, {"view.py::index": ["before"]}, "schema")
+    graph.record("state:index", "schema", ["page:index"])
+    graph.bind("index", page, {"view.py::index": ["before"]})
     current = CompileQueries(graph.dump())
     files = {"view.py::index": ["after"]}
     assert not current.hit("index", page, files)
     assert current.evaluate("index", "old", {}, {}, []) == set()
-    current.bind("index", page, files, "schema")
+    current.record("state:index", "schema", ["page:index"])
+    current.bind("index", page, files)
     assert current.nodes["analysis:index"]["changed_at"] == 2
     assert current.nodes["jsx:index"]["changed_at"] == 1
     later = CompileQueries(current.dump())
@@ -89,10 +91,12 @@ def test_replacing_dependencies_retires_old_inputs():
     graph = CompileQueries()
     page = {"deps": ["old"], "registration": "route", "declared": None}
     graph.evaluate("index", "same", {}, {}, [])
-    graph.bind("index", page, {"old": ["x"]}, "schema")
+    graph.record("state:index", "schema", ["page:index"])
+    graph.bind("index", page, {"old": ["x"]})
     current = CompileQueries(graph.dump())
     current.evaluate("index", "same", {}, {}, [])
-    current.bind("index", {**page, "deps": ["new"]}, {"new": ["x"]}, "schema")
+    current.record("state:index", "schema", ["page:index"])
+    current.bind("index", {**page, "deps": ["new"]}, {"new": ["x"]})
     history = current.dump()
     assert "file:old" not in history["nodes"]
     assert history["nodes"]["analysis:index"]["inputs"] == ["file:new"]

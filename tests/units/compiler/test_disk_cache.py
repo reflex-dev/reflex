@@ -21,7 +21,13 @@ from reflex_base.utils.format import to_snake_case
 from reflex_base.utils.imports import ImportVar
 
 import reflex as rx
-from reflex.compiler import disk_cache, page_cache, reconciliation
+from reflex.compiler import (
+    disk_cache,
+    page_cache,
+    page_results,
+    reconciliation,
+    state_cache,
+)
 from reflex.compiler.plugins import default_page_plugins
 from reflex.compiler.utils import ContextsSnapshot
 from reflex.state import BaseState, _frontend_schema_entries
@@ -252,7 +258,7 @@ def test_imports_round_trip():
         "react": [ImportVar("useEffect"), ImportVar("Fragment", is_default=False)],
         "@emotion/react": [ImportVar("jsx", alias="j", install=False)],
     }
-    restored = disk_cache._deserialize_imports(disk_cache._serialize_imports(imports))
+    restored = page_results.deserialize_imports(page_results.serialize_imports(imports))
     assert restored == imports
 
 
@@ -315,7 +321,7 @@ def test_serialize_imports_collapses_duplicates():
         "react": [use_effect, fragment, use_effect, use_effect, fragment],
         "@emotion/react": [ImportVar("jsx"), ImportVar("jsx")],
     }
-    restored = disk_cache._deserialize_imports(disk_cache._serialize_imports(imports))
+    restored = page_results.deserialize_imports(page_results.serialize_imports(imports))
     assert restored == {
         "react": [use_effect, fragment],
         "@emotion/react": [ImportVar("jsx")],
@@ -686,7 +692,7 @@ def test_write_and_load_manifest(tmp_path, monkeypatch):
         assert "output_code" not in entry
         assert "frontend_imports" not in entry
     # the app-wide merged imports round-trip cleanly (duplicates collapsed)
-    restored = disk_cache._deserialize_imports(manifest["all_imports"])
+    restored = page_results.deserialize_imports(manifest["all_imports"])
     assert restored == {
         lib: list(dict.fromkeys(ivs)) for lib, ivs in ctx.all_imports.items()
     }
@@ -833,7 +839,7 @@ def _stub_externals(app, monkeypatch):
             _CONTEXTS_STUB,
         ),
     )
-    monkeypatch.setattr(disk_cache, "_contexts_snapshot", _scoped_contexts_snapshot)
+    monkeypatch.setattr(state_cache, "contexts_snapshot", _scoped_contexts_snapshot)
     monkeypatch.setattr(fs, "update_react_router_config", lambda **k: None)
     monkeypatch.setattr(fs, "update_entry_client", lambda *a, **k: None)
     monkeypatch.setattr(fs, "initialize_vite_config", lambda: None)
@@ -874,7 +880,7 @@ def test_manifest_state_slice_matches_the_compiled_contexts_snapshot(
     registry = RegistrationContext.ensure_context()
     snapshot = _states_snapshot(registry.base_states[name] for name in defined_states)
     expected = json.loads(
-        disk_cache.json_dumps(disk_cache._state_slice(defined_states, *snapshot))
+        disk_cache.json_dumps(state_cache.state_slice(defined_states, *snapshot))
     )
 
     try:
@@ -1353,8 +1359,8 @@ def _slice_fingerprint(
     storage: dict[str, dict[str, Any]],
     schema_entries: dict[str, list[Any]],
 ) -> str:
-    return disk_cache._slice_digest(
-        disk_cache._state_slice(names, initial, storage, schema_entries)
+    return state_cache.slice_digest(
+        state_cache.state_slice(names, initial, storage, schema_entries)
     )
 
 
@@ -2716,7 +2722,7 @@ def test_recompiled_page_leaves_a_hit_pages_state_to_it(tmp_path, monkeypatch):
         "/miss": {"state_slice": None},
         "/other": {"state_slice": None},
     })
-    disk_cache._disown_hit_page_states(
+    state_cache.disown_hit_page_states(
         cast(Any, miss_ctx), manifest, {"/miss", "/other"}
     )
     assert miss_ctx.stateful_routes == {"/miss": ["app.own"]}
@@ -2743,14 +2749,13 @@ def test_update_manifest_for_misses_keeps_complete_imports(tmp_path, monkeypatch
         frontend_imports={},
         memo_uses={},
     )
-    miss_ctx = SimpleNamespace(compiled_pages={"/a": page_ctx}, stateful_routes={})
+    analysis = page_results.PageAnalysis(page, cast(Any, page_ctx), None)
     complete_imports = {"memo-lib": [ImportVar("MemoThing")]}
     manifest = _manifest({"/a": {"deps": [], "app_wraps": {}, "is_stateful": False}})
 
     assert disk_cache._update_manifest_for_misses(
         manifest,
-        cast(Any, miss_ctx),
-        [page],
+        {"/a": analysis},
         complete_imports,
         root=tmp_path,
         memo_state={},
@@ -2761,7 +2766,7 @@ def test_update_manifest_for_misses_keeps_complete_imports(tmp_path, monkeypatch
     disk_cache._write(manifest)
 
     written = json.loads((web / disk_cache._MANIFEST_FILE).read_text())
-    assert disk_cache._deserialize_imports(written["all_imports"]) == complete_imports
+    assert page_results.deserialize_imports(written["all_imports"]) == complete_imports
 
 
 def test_update_manifest_refreshes_imports_without_misses(tmp_path, monkeypatch):
@@ -2772,8 +2777,7 @@ def test_update_manifest_refreshes_imports_without_misses(tmp_path, monkeypatch)
 
     assert disk_cache._update_manifest_for_misses(
         manifest,
-        None,
-        [],
+        {},
         memo_imports,
         root=tmp_path,
         memo_state={},
@@ -2784,12 +2788,11 @@ def test_update_manifest_refreshes_imports_without_misses(tmp_path, monkeypatch)
     disk_cache._write(manifest)
 
     written = json.loads((web / disk_cache._MANIFEST_FILE).read_text())
-    assert disk_cache._deserialize_imports(written["all_imports"]) == memo_imports
+    assert page_results.deserialize_imports(written["all_imports"]) == memo_imports
     # Nothing changed: nothing to write.
     assert not disk_cache._update_manifest_for_misses(
         written,
-        None,
-        [],
+        {},
         memo_imports,
         root=tmp_path,
         memo_state={},
@@ -2920,7 +2923,7 @@ def test_partial_page_depends_on_its_function_module(tmp_path, monkeypatch):
     try:
         view = importlib.import_module("partial_view_module").view
         files = page_cache._component_source_files(
-            functools.partial(view, "x"), tmp_path.resolve()
+            functools.partial(view, "x"), page_cache.PageSources(tmp_path)
         )
     finally:
         sys.modules.pop("partial_view_module", None)
