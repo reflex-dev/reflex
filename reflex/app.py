@@ -350,37 +350,6 @@ class _PreparedPage:
     route_args: dict[str, str]
 
 
-_ROUTE_KEYWORDS = frozenset({
-    constants.RouteRegex.SINGLE_SEGMENT,
-    constants.RouteRegex.DOUBLE_SEGMENT,
-    constants.RouteRegex.DOUBLE_CATCHALL_SEGMENT,
-})
-
-
-def _route_match_key(route: str) -> str:
-    """Get the key under which the router tells routes apart.
-
-    Dynamic segments collapse to keywords and the letter case of literal
-    segments is folded, so routes sharing a key match the same URLs. A segment
-    spelled exactly as a keyword is kept as that keyword, because the backend
-    router reads it as a dynamic segment too. Only the exact index route
-    matches ``/``, so it keeps a key of its own.
-
-    Args:
-        route: A normalized route.
-
-    Returns:
-        The route with dynamic segments replaced by keywords and literal
-        segments case-folded.
-    """
-    if route == constants.PageNames.INDEX_ROUTE:
-        return "/"
-    return "/".join(
-        part if part in _ROUTE_KEYWORDS else part.lower()
-        for part in replace_brackets_with_keywords(route).split("/")
-    )
-
-
 def _route_arg_label(arg_type: str) -> str:
     """Return the human-readable label for a dynamic route argument type.
 
@@ -886,10 +855,6 @@ class App(MiddlewareMixin, LifespanMixin):
     _unevaluated_pages: dict[str, UnevaluatedPage] = dataclasses.field(
         default_factory=dict
     )
-
-    # A map from the key the router matches a route by to the registered route.
-    # Must stay in step with _unevaluated_pages; _commit_page writes both.
-    _route_spellings: dict[str, str] = dataclasses.field(default_factory=dict)
 
     # Whether the plugins' ``register_route`` hooks have run for this app.
     _plugin_routes_registered: bool = False
@@ -1579,8 +1544,7 @@ class App(MiddlewareMixin, LifespanMixin):
             prepared: The validated page descriptor to register.
 
         Raises:
-            RouteValueError: When another component already owns the route, or a
-                registered route matches the same URLs.
+            RouteValueError: When another component already owns the route.
         """
         page = prepared.page
         if page.route in self._unevaluated_pages:
@@ -1605,15 +1569,6 @@ class App(MiddlewareMixin, LifespanMixin):
                     "Make sure you do not have two pages with the same route."
                 )
                 raise exceptions.RouteValueError(msg)
-        elif (
-            spelling := self._route_spellings.get(_route_match_key(page.route))
-        ) is not None:
-            msg = (
-                f"Route `{page.route}` matches the same URLs as the already "
-                f"registered `{spelling}`; routes are matched case-insensitively "
-                "and dynamic segment names do not distinguish them."
-            )
-            raise exceptions.RouteValueError(msg)
         self._commit_page(prepared)
 
     def _commit_page(
@@ -1650,7 +1605,6 @@ class App(MiddlewareMixin, LifespanMixin):
         )
 
         self._unevaluated_pages[page.route] = page
-        self._route_spellings[_route_match_key(page.route)] = page.route
         self.__dict__.pop("router", None)
 
     def _register_plugin_pages(self, plugins: Sequence[Plugin]) -> None:
@@ -1670,7 +1624,6 @@ class App(MiddlewareMixin, LifespanMixin):
         app_routes = dict.fromkeys(self._unevaluated_pages)
         contributions: list[_PreparedPage] = []
         route_owners: dict[str, str] = {}
-        route_keys = dict(self._route_spellings)
 
         def has_app_page(route: str) -> bool:
             """Return whether the app defines a normalized route.
@@ -1681,20 +1634,12 @@ class App(MiddlewareMixin, LifespanMixin):
             Returns:
                 Whether the route belongs to the app rather than a plugin.
             """
-            twin = route_keys.get(_route_match_key(format.format_route(route)))
-            return twin is not None and twin not in route_owners
-
-        def owner_of(route: str) -> str:
-            """Describe the owner of an existing route.
-
-            Args:
-                route: The registered spelling of the route.
-
-            Returns:
-                The app or the name of the contributing plugin.
-            """
-            owner = route_owners.get(route)
-            return "the app" if owner is None else f"plugin {owner}"
+            route = format.format_route(route)
+            return (
+                route in app_routes
+                or self._find_route_conflict(app_routes, route, match_only=True)
+                is not None
+            )
 
         def make_add_page(plugin_name: str) -> AddPageProtocol:
             """Create a staged page registrar bound to one plugin.
@@ -1745,28 +1690,20 @@ class App(MiddlewareMixin, LifespanMixin):
 
                 existing_routes = app_routes.keys() | route_owners.keys()
                 if conflict := self._find_route_conflict(existing_routes, route_key):
-                    existing_route, existing_segment, new_segment = conflict
+                    existing_route, reason = conflict
+                    existing_owner = (
+                        "the app"
+                        if existing_route in app_routes
+                        else f"plugin {route_owners[existing_route]}"
+                    )
                     msg = (
                         f"Plugin {plugin_name} tried to register route "
                         f"`{route_key}`, but it conflicts with route "
-                        f"`{existing_route}` defined by {owner_of(existing_route)}; "
-                        "dynamic segment names must match "
-                        f"(`{existing_segment}` != `{new_segment}`)."
+                        f"`{existing_route}` defined by {existing_owner}; "
+                        f"{reason}."
                     )
                     raise exceptions.RouteValueError(msg)
 
-                match_key = _route_match_key(route_key)
-                if (twin := route_keys.get(match_key)) is not None:
-                    msg = (
-                        f"Plugin {plugin_name} tried to register route "
-                        f"`{route_key}`, but it matches the same URLs as route "
-                        f"`{twin}` defined by {owner_of(twin)}; routes are matched "
-                        "case-insensitively and dynamic segment names do not "
-                        "distinguish them."
-                    )
-                    raise exceptions.RouteValueError(msg)
-
-                route_keys[match_key] = route_key
                 route_owners[route_key] = plugin_name
                 contributions.append(prepared)
 
@@ -1863,7 +1800,6 @@ class App(MiddlewareMixin, LifespanMixin):
         self._evaluated_pages.add(route)
 
         # Add the page.
-        self._check_routes_conflict(route)
         if save_page:
             self._pages[route] = component
 
@@ -1913,68 +1849,70 @@ class App(MiddlewareMixin, LifespanMixin):
             four_oh_four_load_events,
         )
 
-    def _check_routes_conflict(self, new_route: str):
-        """Verify if there is any conflict between the new route and any existing route.
-
-        Based on conflicts that React Router would throw if not intercepted.
-
-        Args:
-            new_route: the route being newly added.
+    def _check_routes_conflict(self) -> None:
+        """Check app routes once before evaluating pages.
 
         Raises:
-            RouteValueError: exception showing which conflict exist with the route to be added
+            RouteValueError: Two routes collide or disagree on a dynamic name.
         """
-        from reflex_base.utils.exceptions import RouteValueError
-
-        conflict = self._find_route_conflict(self._pages, new_route)
-        if conflict is not None:
-            route, existing_segment, new_segment = conflict
-            msg = (
-                "You cannot use different slug names for the same dynamic path "
-                f"in  {route} and {new_route} "
-                f"('{existing_segment}' != '{new_segment}')"
-            )
-            raise RouteValueError(msg)
+        # Only routes sharing the literal prefix before the first argument
+        # (or internal segment marker) can conflict. Static routes group by
+        # their entire path, so unrelated pages never need pairwise checks.
+        groups: dict[str, list[str]] = {}
+        for route in self._unevaluated_pages:
+            prefix = route.partition("[")[0].partition("__")[0].lower()
+            candidates = groups.setdefault(prefix, [])
+            if conflict := self._find_route_conflict(candidates, route):
+                existing, reason = conflict
+                msg = f"Route `{route}` conflicts with route `{existing}`; {reason}."
+                raise exceptions.RouteValueError(msg)
+            candidates.append(route)
 
     @staticmethod
     def _find_route_conflict(
-        existing_routes: Collection[str], new_route: str
-    ) -> tuple[str, str, str] | None:
-        """Find an existing route with incompatible dynamic segment names.
+        existing_routes: Collection[str], new_route: str, *, match_only: bool = False
+    ) -> tuple[str, str] | None:
+        """Find a duplicate path or incompatible dynamic segment names.
 
         Args:
             existing_routes: Routes already occupying the router tree.
             new_route: The route being added.
+            match_only: For plugin probes, require a full path match, not just
+                a conflicting dynamic segment in a shared prefix.
 
         Returns:
-            The conflicting route and differing segment names, or ``None``.
+            The conflicting route and reason, or ``None``.
         """
-        if "[" not in new_route:
+        # Only the exact index route serves the root.
+        if not existing_routes or new_route == constants.PageNames.INDEX_ROUTE:
             return None
 
-        replaced_new_route = replace_brackets_with_keywords(new_route)
+        segments = (
+            constants.RouteRegex.SINGLE_SEGMENT,
+            constants.RouteRegex.DOUBLE_SEGMENT,
+            constants.RouteRegex.DOUBLE_CATCHALL_SEGMENT,
+        )
+        new_parts = replace_brackets_with_keywords(new_route).split("/")
         for route in existing_routes:
-            replaced_route = replace_brackets_with_keywords(route)
+            if route == constants.PageNames.INDEX_ROUTE:
+                continue
+            parts = replace_brackets_with_keywords(route).split("/")
             for rw, nrw, r, nr in zip(
-                replaced_route.split("/"),
-                replaced_new_route.split("/"),
-                route.split("/"),
-                new_route.split("/"),
-                strict=False,
+                parts, new_parts, route.split("/"), new_route.split("/"), strict=False
             ):
-                if r == nr:
+                if r == nr or (match_only and rw == nrw):
                     continue
-                if rw in _ROUTE_KEYWORDS and nrw in _ROUTE_KEYWORDS:
-                    # Two dynamic segments with different names cannot share
-                    # the same position in the route tree.
-                    return route, r, nr
-                # A static segment differing from the other route's segment
-                # (static or dynamic) splits into its own subtree, so the rest
-                # of the route cannot conflict. e.g. /posts/[id]/info/[slug1]
-                # and /posts/[id]/info1/[slug1] is always going to be valid
-                # since info1 will break away into its own tree; likewise
-                # /posts/all is a legal static sibling of /posts/[id].
-                break
+                if rw in segments or nrw in segments:
+                    if not match_only and rw in segments and nrw in segments:
+                        reason = f"dynamic segment names must match (`{r}` != `{nr}`)"
+                        return route, reason
+                    # A static sibling of a dynamic segment starts its own subtree.
+                    break
+                if rw.lower() != nrw.lower():
+                    break
+            else:
+                if len(parts) == len(new_parts):
+                    return route, "routes are matched case-insensitively"
         return None
 
     def _get_frontend_packages(

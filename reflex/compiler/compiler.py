@@ -1259,6 +1259,7 @@ def compile_app(
     from reflex_base.utils.exceptions import ReflexRuntimeError
 
     app._apply_decorated_pages()
+    app._check_routes_conflict()
     config = get_config()
     _register_plugin_routes(app, config.plugins)
     app._pages = {}
@@ -1345,7 +1346,6 @@ def compile_app(
         )
 
     for route, page_ctx in compile_ctx.compiled_pages.items():
-        app._check_routes_conflict(route)
         if not isinstance(page_ctx.root_component, Component):
             msg = (
                 f"Compiled page {route!r} root must be a Component before it can "
