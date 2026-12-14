@@ -2610,11 +2610,7 @@ def _event_for(state: type[BaseState], handler: str, payload: dict[str, Any]) ->
     Returns:
         The event.
     """
-    return Event(
-        name=f"{state.get_full_name()}.{handler}",
-        payload=payload,
-        router_data={"pathname": "/", "asPath": "/", "query": {}},
-    )
+    return _boot_event(f"{state.get_full_name()}.{handler}", payload)
 
 
 async def test_untransformable_payload_warns_at_log_scale_counts(
