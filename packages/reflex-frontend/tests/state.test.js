@@ -132,9 +132,6 @@ describe("python string operations", () => {
   });
 
   test("strip uses Python's whitespace set, not JavaScript's", () => {
-    // Python strips the file/group/record/unit separators and NEL, which
-    // String.prototype.trim leaves, and keeps the zero width no-break space
-    // (BOM), which trim removes.
     expect(pyStrip("\u001c\u001d\u001e\u001f\u0085a\u0085\u001f")).toBe("a");
     expect(pyLstrip("\u0085a\u0085")).toBe("a\u0085");
     expect(pyRstrip("\u0085a\u0085")).toBe("\u0085a");
