@@ -34,7 +34,7 @@ from reflex_components_core.core.upload import (
     StyledUpload,
     Upload,
     UploadNamespace,
-    _on_drop_spec,  # pyright: ignore [reportAttributeAccessIssue]
+    _on_drop_spec,
     cancel_upload,
     get_upload_url,
 )
@@ -274,7 +274,7 @@ def test_get_upload_url_backend_var_raises_format_error():
         BackendVarFormatError,
         match=r"Backend var 'BackendUploadUrlState\._file' exists only",
     ):
-        get_upload_url(BackendUploadUrlState._file)  # pyright: ignore[reportArgumentType]
+        get_upload_url(BackendUploadUrlState._file)
 
 
 def test__on_drop_spec():
@@ -416,7 +416,7 @@ def test_upload_create():
     up_comp_5 = Upload.create(
         id="foo_id",
         on_drop=StreamingUploadStateTest.chunk_drop_handler(
-            rx.upload_files_chunk(upload_id="foo_id")  # pyright: ignore[reportArgumentType]
+            rx.upload_files_chunk(upload_id="foo_id")
         ),
     )
     assert isinstance(up_comp_5, Upload)
@@ -425,7 +425,7 @@ def test_upload_create():
     up_comp_6 = Upload.create(
         id="foo_id",
         on_drop=StreamingUploadStateTest.chunk_upload_alias_handler(
-            rx.upload_files_chunk(upload_id="foo_id")  # pyright: ignore[reportArgumentType]
+            rx.upload_files_chunk(upload_id="foo_id")
         ),
     )
     assert isinstance(up_comp_6, Upload)
@@ -448,7 +448,7 @@ def test_upload_button_handlers_allow_custom_param_names():
     chunk_button = rx.button(
         "Upload",
         on_click=StreamingUploadStateTest.chunk_upload_alias_handler(
-            rx.upload_files_chunk(upload_id="foo_id")  # pyright: ignore[reportArgumentType]
+            rx.upload_files_chunk(upload_id="foo_id")
         ),
     )
     chunk_chain = cast(EventChain, chunk_button.event_triggers["on_click"])
@@ -535,12 +535,9 @@ UPLOAD_EVENT_ARG_NAMES_KEY = "__reflex_event_arg_names"
 
 def test_upload_files_preserves_bound_event_args():
     field = Var(_js_expr="field", _var_type=str)
-    spec = cast(
-        EventSpec,
-        UploadStateTest.upload_with_field(
-            cast(Any, rx.upload_files(upload_id="foo_id")),
-            cast(Any, field),
-        ),
+    spec = UploadStateTest.upload_with_field(
+        cast(Any, rx.upload_files(upload_id="foo_id")),
+        cast(Any, field),
     )
     arg_values = {arg[0]._js_expr: arg[1]._js_expr for arg in spec.args}
 

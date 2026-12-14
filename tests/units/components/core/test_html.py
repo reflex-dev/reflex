@@ -50,7 +50,7 @@ def test_html_many_children():
 def test_html_create():
     """Literal HTML is written by the developer, so it is rendered as is."""
     html = Html.create("<p>Hello !</p>")
-    assert str(html.dangerouslySetInnerHTML) == '({ ["__html"] : "<p>Hello !</p>" })'  # pyright: ignore [reportAttributeAccessIssue]
+    assert str(html.dangerouslySetInnerHTML) == '({ ["__html"] : "<p>Hello !</p>" })'  # ty:ignore[missing-attribute]
     assert (
         str(html)
         == 'jsx("div",{className:"rx-Html",dangerouslySetInnerHTML:({ ["__html"] : "<p>Hello !</p>" })},)'

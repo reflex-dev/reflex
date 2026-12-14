@@ -12,7 +12,7 @@ import os
 import sys
 import threading
 import weakref
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
 from reflex_base import otel
@@ -21,7 +21,7 @@ from reflex_base.session import SessionToken, authorize
 from reflex_base.state.proxy import _tree_lock_of
 from reflex_base.utils.compat import MISSING_TYPE
 from reflex_base.utils.exceptions import SessionAuthorizationError
-from reflex_base.utils.format import to_snake_case
+from reflex_base.utils.format import callable_qualname, to_snake_case
 
 if TYPE_CHECKING:
     from opentelemetry.context import Context
@@ -52,7 +52,7 @@ def get_name(cls: type | Callable) -> str:
         The name of the state/func.
     """
     module = cls.__module__.replace(".", "___")
-    qualname = getattr(cls, "__qualname__", cls.__name__).replace(".", "___")
+    qualname = callable_qualname(cls).replace(".", "___")
     return to_snake_case(f"{module}___{qualname}")
 
 
@@ -352,7 +352,7 @@ class EventContext(BaseContext):
     @contextlib.asynccontextmanager
     async def modify_state(
         self, token: StateToken, *, with_links: bool = True, **context: Any
-    ) -> AsyncIterator[Any]:
+    ) -> AsyncGenerator[Any, None]:
         """Hold the lock on a state tree; its states are writable in this context meanwhile.
 
         Binds the tree to this context, so its states are read-only once the lock

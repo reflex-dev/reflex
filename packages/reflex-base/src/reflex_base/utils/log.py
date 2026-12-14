@@ -249,7 +249,7 @@ class RichConsoleHandler(logging.Handler):
                 "markup": markup,
                 **getattr(record, _RICH_KWARGS_FIELD, {}),
             }
-            console.print(f"{prefix}{record.getMessage()}", **print_kwargs)
+            console.print(f"{prefix}{record.getMessage()}", **print_kwargs)  # ty:ignore[invalid-argument-type]
             if record.exc_info and record.exc_info[0] is not None:
                 # Tracebacks may contain user data; never parse them as markup.
                 # Never word-wrap them either: wrapping breaks file paths.
@@ -271,7 +271,7 @@ class RichConsoleHandler(logging.Handler):
         Returns:
             The formatted traceback.
         """
-        return _EXC_FORMATTER.formatException(record.exc_info)  # pyright: ignore[reportArgumentType]
+        return _EXC_FORMATTER.formatException(record.exc_info)  # ty:ignore[invalid-argument-type]
 
 
 def _write_json(payload: dict, *, stderr: bool):
@@ -356,9 +356,7 @@ class JsonHandler(logging.Handler):
                 for key, value in record_extras(record):
                     payload.setdefault(key, value)
             if record.exc_info and record.exc_info[0] is not None:
-                payload["exception"] = _EXC_FORMATTER.formatException(
-                    record.exc_info  # pyright: ignore[reportArgumentType]
-                )
+                payload["exception"] = _EXC_FORMATTER.formatException(record.exc_info)
             _write_json(payload, stderr=record.levelno >= logging.ERROR)
         except Exception:
             self.handleError(record)
@@ -846,7 +844,7 @@ def is_debug() -> bool:
 
 
 @contextlib.contextmanager
-def timing(logger: logging.Logger, msg: str) -> Iterator[None]:
+def timing(logger: logging.Logger, msg: str) -> Generator[None, None, None]:
     """Time a block of code and log the duration at debug level.
 
     Args:

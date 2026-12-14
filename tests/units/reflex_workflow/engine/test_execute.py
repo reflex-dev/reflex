@@ -103,7 +103,7 @@ def test_resolve_rejects_a_wait_on_a_foreign_step():
             wait_for(
                 Review.decide,
                 timeout=datetime.timedelta(days=1),
-                on_timeout=Other.go,  # pyright: ignore[reportArgumentType]
+                on_timeout=Other.go,
             ),
         )
 

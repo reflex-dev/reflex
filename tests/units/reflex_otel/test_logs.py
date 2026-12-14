@@ -34,7 +34,7 @@ try:
     from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
 except ImportError:  # opentelemetry-sdk 1.37 names it InMemoryLogExporter.
     from opentelemetry.sdk._logs.export import (
-        InMemoryLogExporter as InMemoryLogRecordExporter,
+        InMemoryLogExporter as InMemoryLogRecordExporter,  # ty:ignore[deprecated]
     )
 
 REFLEX_LOGGER = logging.getLogger("reflex")

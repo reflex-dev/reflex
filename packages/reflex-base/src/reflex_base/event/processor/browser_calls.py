@@ -157,7 +157,7 @@ class BrowserCalls:
             return
         try:
             # A missing or non-string field raises the TypeError reported below.
-            future.set_result(json.loads(outcome.get("json")))  # pyright: ignore[reportArgumentType]
+            future.set_result(json.loads(outcome.get("json")))  # ty:ignore[invalid-argument-type]
         except (TypeError, ValueError) as e:
             future.set_exception(
                 BrowserResultSerializationError(

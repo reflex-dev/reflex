@@ -86,7 +86,7 @@ def test_production_harness_is_module_scoped():
     from tests.performance import conftest as performance_conftest
 
     fixture = performance_conftest.performance_load_app
-    marker = fixture._fixture_function_marker  # pyright: ignore[reportPrivateUsage]
+    marker = fixture._fixture_function_marker
     assert marker.scope == "module"
 
 

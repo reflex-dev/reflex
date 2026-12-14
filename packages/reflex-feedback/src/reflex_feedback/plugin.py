@@ -304,11 +304,12 @@ def _parse_metadata(
         data = json.loads(text)
         if not isinstance(data, dict):
             return None
-        return metadata_type(**{
+        fields: dict[str, Any] = {
             **data,
             "id": uuid.uuid4().hex,
             "received_at": datetime.now(UTC),
-        })
+        }
+        return metadata_type(**fields)
     except (TypeError, ValueError, RecursionError):
         return None
 

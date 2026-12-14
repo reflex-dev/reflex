@@ -68,7 +68,7 @@ from reflex_base.utils.exceptions import (
     VarDependencyError,
     VarTypeError,
 )
-from reflex_base.utils.format import format_state_name, json_dumps
+from reflex_base.utils.format import callable_name, format_state_name, json_dumps
 from reflex_base.utils.imports import (
     ImmutableImportDict,
     ImmutableParsedImportDict,
@@ -797,7 +797,7 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
                 frozen=True,
                 slots=True,
             )
-            class ToVarOperation(ToOperation, cls):
+            class ToVarOperation(ToOperation, cls):  # ty:ignore[shadowed-type-variable, unsupported-base]
                 """Base class of converting a var to another var type."""
 
                 _original: Var = dataclasses.field(
@@ -1011,7 +1011,7 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
 
     @overload
     @classmethod
-    def create(  # pyright: ignore[reportOverlappingOverload]
+    def create(
         cls,
         value: NoReturn,
         _var_data: VarData | None = None,
@@ -1019,7 +1019,7 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
 
     @overload
     @classmethod
-    def create(  # pyright: ignore[reportOverlappingOverload]
+    def create(
         cls,
         value: builtins.bool,
         _var_data: VarData | None = None,
@@ -1051,7 +1051,7 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
 
     @overload
     @classmethod
-    def create(  # pyright: ignore [reportOverlappingOverload]
+    def create(
         cls,
         value: Color,
         _var_data: VarData | None = None,
@@ -1059,7 +1059,7 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
 
     @overload
     @classmethod
-    def create(  # pyright: ignore [reportOverlappingOverload]
+    def create(
         cls,
         value: LITERAL_STRING_T,
         _var_data: VarData | None = None,
@@ -1067,7 +1067,7 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
 
     @overload
     @classmethod
-    def create(  # pyright: ignore [reportOverlappingOverload]
+    def create(
         cls,
         value: STRING_T,
         _var_data: VarData | None = None,
@@ -1075,7 +1075,7 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
 
     @overload
     @classmethod
-    def create(  # pyright: ignore[reportOverlappingOverload]
+    def create(
         cls,
         value: None,
         _var_data: VarData | None = None,
@@ -1151,7 +1151,7 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
         return f"{constants.REFLEX_VAR_OPENING_TAG}{hashed_var}{constants.REFLEX_VAR_CLOSING_TAG}{self._js_expr}"
 
     @overload
-    def to(self, output: type[str]) -> StringVar: ...  # pyright: ignore[reportOverlappingOverload]
+    def to(self, output: type[str]) -> StringVar: ...
 
     @overload
     def to(self, output: type[builtins.bool]) -> BooleanVar: ...
@@ -1199,7 +1199,7 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
     ) -> VAR_SUBCLASS: ...
 
     @overload
-    def to(  # pyright: ignore[reportOverlappingOverload]
+    def to(
         self,
         output: type[OUTPUT] | types.GenericType,
         var_type: types.GenericType | None = None,
@@ -1227,7 +1227,7 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
             return self.to(conversion_entry.var_subclass, output)
 
         if fixed_output_type is None:
-            return get_to_operation(NoneVar).create(self)  # pyright: ignore [reportReturnType]
+            return get_to_operation(NoneVar).create(self)
 
         is_class = isinstance(output, type)
         if (
@@ -1239,7 +1239,7 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
                 new_var_type = var_type
             else:
                 new_var_type = var_type or current_var_type
-            return output_entry.to_var_subclass.create(  # pyright: ignore [reportReturnType]
+            return output_entry.to_var_subclass.create(
                 value=self, _var_type=new_var_type
             )
 
@@ -1266,7 +1266,7 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
         return self
 
     @overload
-    def guess_type(self: Var[NoReturn]) -> Var[Any]: ...  # pyright: ignore [reportOverlappingOverload]
+    def guess_type(self: Var[NoReturn]) -> Var[Any]: ...
 
     @overload
     def guess_type(self: Var[str]) -> StringVar: ...
@@ -1295,7 +1295,7 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
         except TypeError:  # An unhashable type is no key.
             to_operation = None
         if to_operation is not None:
-            return to_operation.create(value=self, _var_type=var_type)  # pyright: ignore [reportReturnType]
+            return to_operation.create(value=self, _var_type=var_type)
 
         from .object import ObjectVar
 
@@ -1438,7 +1438,7 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
             else format_state_name(state.get_full_name())
         )
 
-        return StateOperation.create(  # pyright: ignore [reportReturnType]
+        return StateOperation.create(
             formatted_state_name,
             self,
             # The expression can read any key of the substate, so its hook
@@ -1451,7 +1451,7 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
                 ),
                 self._var_data,
             ),
-        ).guess_type()
+        ).guess_type()  # ty:ignore[invalid-explicit-return]
 
     def __eq__(self, other: Var | Any) -> BooleanVar:
         """Check if the current variable is equal to the given variable.
@@ -1803,6 +1803,31 @@ VAR_INSIDE = TypeVar("VAR_INSIDE")
 class ToOperation:
     """A var operation that converts a var to another type."""
 
+    if TYPE_CHECKING:
+        # The fields of the Var dataclass this mixin is combined with.
+        _js_expr: str
+        _var_type: GenericType
+        _var_data: VarData | None
+        _original: Var
+        _default_var_type: ClassVar[GenericType]
+
+        def __init__(
+            self,
+            *,
+            _js_expr: str,
+            _var_type: GenericType,
+            _var_data: VarData | None,
+            _original: Var,
+        ) -> None:
+            """Initialize the cast var.
+
+            Args:
+                _js_expr: The JavaScript expression, read from ``_original`` instead.
+                _var_type: The type the var is cast to.
+                _var_data: The var data added by the cast.
+                _original: The var being cast.
+            """
+
     def __getattr__(self, name: str) -> Any:
         """Get an attribute of the var.
 
@@ -1881,10 +1906,10 @@ class ToOperation:
             The ToOperation.
         """
         return cls(
-            _js_expr="",  # pyright: ignore [reportCallIssue]
-            _var_data=_var_data,  # pyright: ignore [reportCallIssue]
-            _var_type=_var_type or cls._default_var_type,  # pyright: ignore [reportCallIssue, reportAttributeAccessIssue]
-            _original=value,  # pyright: ignore [reportCallIssue]
+            _js_expr="",
+            _var_data=_var_data,
+            _var_type=_var_type or cls._default_var_type,
+            _original=value,
         )
 
 
@@ -2165,7 +2190,7 @@ T = TypeVar("T")
 
 # NoReturn is used to match CustomVarOperationReturn with no type hint.
 @overload
-def var_operation(  # pyright: ignore [reportOverlappingOverload]
+def var_operation(
     func: Callable[P, CustomVarOperationReturn[NoReturn]],
 ) -> Callable[P, Var]: ...
 
@@ -2177,7 +2202,7 @@ def var_operation(
 
 
 @overload
-def var_operation(  # pyright: ignore [reportOverlappingOverload]
+def var_operation(
     func: Callable[P, CustomVarOperationReturn[bool]]
     | Callable[P, CustomVarOperationReturn[bool | None]],
 ) -> Callable[P, BooleanVar]: ...
@@ -2234,7 +2259,7 @@ def var_operation(
 ) -> Callable[P, Var[T]]: ...
 
 
-def var_operation(  # pyright: ignore [reportInconsistentOverload]
+def var_operation(
     func: Callable[P, CustomVarOperationReturn[T]],
 ) -> Callable[P, Var[T]]:
     """Decorator for creating a var operation.
@@ -2253,6 +2278,7 @@ def var_operation(  # pyright: ignore [reportInconsistentOverload]
         The decorated function.
     """
     func_args = list(inspect.signature(func).parameters)
+    func_name = callable_name(func)
 
     @functools.wraps(func)
     def wrapper(*args: P.args, **kwargs: P.kwargs) -> Var[T]:
@@ -2269,9 +2295,9 @@ def var_operation(  # pyright: ignore [reportInconsistentOverload]
             op_args += tuple(kwargs_vars.items())
 
         return CustomVarOperation.create(
-            name=func.__name__,
+            name=func_name,
             args=op_args,
-            return_var=func(*args_vars, **kwargs_vars),  # pyright: ignore [reportCallIssue, reportReturnType]
+            return_var=func(*args_vars, **kwargs_vars),  # ty:ignore[invalid-argument-type]
         ).guess_type()
 
     return wrapper
@@ -2294,24 +2320,24 @@ def figure_out_type(value: Any) -> types.GenericType:
         if isinstance(value, list):
             if not value:
                 return Sequence[NoReturn]
-            return Sequence[unionize(*{figure_out_type(v) for v in value[:100]})]
+            return Sequence[unionize(*{figure_out_type(v) for v in value[:100]})]  # ty:ignore[invalid-type-form]
         if isinstance(value, (set, frozenset)):
             element_type = unionize(*{figure_out_type(v) for v in value})
             if isinstance(value, frozenset):
-                return frozenset[element_type]
-            return set[element_type]
+                return frozenset[element_type]  # ty:ignore[invalid-type-form]
+            return set[element_type]  # ty:ignore[invalid-type-form]
         if isinstance(value, tuple):
             if not value:
                 return tuple[NoReturn, ...]
             if len(value) <= 5:
-                return tuple[tuple(figure_out_type(v) for v in value)]
-            return tuple[unionize(*{figure_out_type(v) for v in value[:100]}), ...]
+                return tuple[tuple(figure_out_type(v) for v in value)]  # ty:ignore[invalid-type-form]
+            return tuple[unionize(*{figure_out_type(v) for v in value[:100]}), ...]  # ty:ignore[invalid-type-form]
         if isinstance(value, Mapping):
             if not value:
                 return Mapping[NoReturn, NoReturn]
             return Mapping[
-                unionize(*{figure_out_type(k) for k in islice(value.keys(), 100)}),
-                unionize(*{figure_out_type(v) for v in islice(value.values(), 100)}),
+                unionize(*{figure_out_type(k) for k in islice(value.keys(), 100)}),  # ty:ignore[invalid-type-form]
+                unionize(*{figure_out_type(v) for v in islice(value.values(), 100)}),  # ty:ignore[invalid-type-form]
             ]
     return type(value)
 
@@ -2386,8 +2412,8 @@ class cached_property:  # noqa: N801
                 if original_del is not None:
                     original_del(this)
 
-            delete_properties.cached_field_names = cached_field_names  # pyright: ignore [reportFunctionMemberAccess]
-            delete_properties.original_del = original_del  # pyright: ignore [reportFunctionMemberAccess]
+            delete_properties.cached_field_names = cached_field_names  # ty:ignore[missing-attribute]
+            delete_properties.original_del = original_del  # ty:ignore[missing-attribute]
             owner.__del__ = delete_properties
 
         elif name != self._attrname:
@@ -2474,7 +2500,7 @@ class CachedVarOperation:
 
         next_class = parent_classes[parent_classes.index(CachedVarOperation) + 1]
 
-        return next_class.__getattr__(self, name)
+        return next_class.__getattr__(self, name)  # ty:ignore[missing-attribute]
 
     def _get_all_var_data(self) -> VarData | None:
         """Get all VarData associated with the Var.
@@ -2500,6 +2526,11 @@ class CachedVarOperation:
             ),
             self._var_data,
         )
+
+    if TYPE_CHECKING:
+        # Read-only, as on the frozen var dataclasses this mixin is combined with.
+        @property
+        def _cached_get_all_var_data(self) -> VarData | None: ...
 
 
 _DEEP_EQUAL_IMPORT: ImportDict = {
@@ -2726,7 +2757,7 @@ class ComputedVar(Var[RETURN_TYPE]):
 
     _fget: Callable[[BaseState], RETURN_TYPE] = dataclasses.field(
         default_factory=lambda: lambda _: None
-    )  # pyright: ignore [reportAssignmentType]
+    )  # ty:ignore[invalid-assignment]
 
     _name: str = dataclasses.field(default="")
 
@@ -2764,10 +2795,11 @@ class ComputedVar(Var[RETURN_TYPE]):
             "return", Any
         )
 
+        fget_name = callable_name(fget)
         if hint is Any:
-            raise UntypedComputedVarError(var_name=fget.__name__)
+            raise UntypedComputedVarError(var_name=fget_name)
         is_using_fget_name = "_js_expr" not in kwargs
-        js_expr = kwargs.pop("_js_expr", fget.__name__ + FIELD_MARKER)
+        js_expr = kwargs.pop("_js_expr", fget_name + FIELD_MARKER)
         kwargs.setdefault("_var_type", hint)
 
         Var.__init__(
@@ -2776,7 +2808,7 @@ class ComputedVar(Var[RETURN_TYPE]):
             _var_type=kwargs.pop("_var_type"),
             _var_data=kwargs.pop(
                 "_var_data",
-                VarData(field_name=fget.__name__) if is_using_fget_name else None,
+                VarData(field_name=fget_name) if is_using_fget_name else None,
             ),
         )
 
@@ -2785,12 +2817,12 @@ class ComputedVar(Var[RETURN_TYPE]):
             raise TypeError(msg)
 
         if backend is None:
-            backend = fget.__name__.startswith("_")
+            backend = fget_name.startswith("_")
 
         object.__setattr__(self, "_backend", backend)
         object.__setattr__(self, "_initial_value", initial_value)
         object.__setattr__(self, "_cache", cache)
-        object.__setattr__(self, "_name", fget.__name__)
+        object.__setattr__(self, "_name", fget_name)
 
         if isinstance(interval, int):
             interval = datetime.timedelta(seconds=interval)
@@ -3070,6 +3102,13 @@ class ComputedVar(Var[RETURN_TYPE]):
         owner: type,
     ) -> ObjectVar[SQLA_TYPE]: ...
 
+    @overload
+    def __get__(
+        self: ComputedVar[BASE_MODEL_TYPE],
+        instance: None,
+        owner: type,
+    ) -> ObjectVar[BASE_MODEL_TYPE]: ...
+
     if TYPE_CHECKING:
 
         @overload
@@ -3083,7 +3122,7 @@ class ComputedVar(Var[RETURN_TYPE]):
     @overload
     def __get__(self, instance: BaseState, owner: type) -> RETURN_TYPE: ...
 
-    def __get__(self, instance: Any, owner: type):
+    def __get__(self, instance: Any, owner: type[BaseState]):
         """Get the ComputedVar value.
 
         If the value is already cached on the instance, return the cached value.
@@ -3235,12 +3274,14 @@ class ComputedVar(Var[RETURN_TYPE]):
         """
         from .dep_tracking import DependencyTracker
 
-        d = {}
+        d: dict[str, set[str]] = {}
         if self._static_deps:
-            d.update(self._static_deps)
-            # None is a placeholder for the current state class.
-            if None in d:
-                d[objclass.get_full_name()] = d.pop(None)
+            # None is a placeholder for the current state class, which may
+            # also be named explicitly; merge both into one entry.
+            for k, v in self._static_deps.items():
+                d.setdefault(
+                    k if k is not None else objclass.get_full_name(), set()
+                ).update(v)
 
         if not self._auto_deps:
             return d
@@ -3270,7 +3311,7 @@ class ComputedVar(Var[RETURN_TYPE]):
         Args:
             instance: the state instance that needs to recompute the value.
         """
-        instance.__dict__.pop(self._cache_attr, None)  # pyright: ignore [reportAttributeAccessIssue]
+        instance.__dict__.pop(self._cache_attr, None)
 
     def add_dependency(self, objclass: type[BaseState], dep: Var):
         """Explicitly add a dependency to the ComputedVar.
@@ -3326,7 +3367,7 @@ class ComputedVar(Var[RETURN_TYPE]):
         hints = get_type_hints(self._fget)
         if "return" in hints:
             return hints["return"]
-        return Any  # pyright: ignore [reportReturnType]
+        return Any
 
     @property
     def __class__(self) -> type:
@@ -3364,7 +3405,7 @@ async def _default_async_computed_var(_self: BaseState) -> Any:  # noqa: RUF029
 class AsyncComputedVar(ComputedVar[RETURN_TYPE]):
     """A computed var that wraps a coroutinefunction."""
 
-    _fget: Callable[[BaseState], Coroutine[None, None, RETURN_TYPE]] = (
+    _fget: Callable[[BaseState], Coroutine[None, None, RETURN_TYPE]] = (  # ty:ignore[incompatible-attribute-override]
         dataclasses.field(default=_default_async_computed_var)
     )
 
@@ -3434,6 +3475,13 @@ class AsyncComputedVar(ComputedVar[RETURN_TYPE]):
         instance: None,
         owner: type,
     ) -> ObjectVar[SQLA_TYPE]: ...
+
+    @overload
+    def __get__(
+        self: AsyncComputedVar[BASE_MODEL_TYPE],
+        instance: None,
+        owner: type,
+    ) -> ObjectVar[BASE_MODEL_TYPE]: ...
 
     if TYPE_CHECKING:
 
@@ -3548,7 +3596,7 @@ class AsyncComputedVar(ComputedVar[RETURN_TYPE]):
         return value
 
     @property
-    def fget(self) -> Callable[[BaseState], Coroutine[None, None, RETURN_TYPE]]:
+    def fget(self) -> Callable[[BaseState], Coroutine[None, None, RETURN_TYPE]]:  # ty:ignore[incompatible-property-override]
         """The getter function.
 
         Returns:
@@ -3662,7 +3710,7 @@ def computed_var(
     if fget is not None:
         sign = inspect.signature(fget)
         if len(sign.parameters) != 1:
-            raise ComputedVarSignatureError(fget.__name__, signature=str(sign))
+            raise ComputedVarSignatureError(callable_name(fget), signature=str(sign))
 
         if inspect.iscoroutinefunction(fget):
             computed_var_cls = AsyncComputedVar
@@ -4231,15 +4279,16 @@ def transform(fn: Callable[[Var], Var]) -> Callable[[Var], Var]:
     return_type = types["return"]
 
     origin = get_origin(return_type)
+    fn_name = callable_name(fn)
 
     if origin is not Var:
-        msg = f"Expected return type of {fn.__name__} to be a Var, got {origin}."
+        msg = f"Expected return type of {fn_name} to be a Var, got {origin}."
         raise TypeError(msg)
 
     generic_args = get_args(return_type)
 
     if not generic_args:
-        msg = f"Expected Var return type of {fn.__name__} to have a generic type."
+        msg = f"Expected Var return type of {fn_name} to have a generic type."
         raise TypeError(msg)
 
     generic_type = get_origin(generic_args[0]) or generic_args[0]
@@ -4280,6 +4329,7 @@ def dispatch(
 
     if result_origin_var_type in dispatchers:
         fn = dispatchers[result_origin_var_type]
+        fn_name = callable_name(fn)
         fn_types = get_type_hints(fn)
         fn_first_arg_type = fn_types.get(
             next(iter(inspect.signature(fn).parameters.values())).name, Any
@@ -4290,7 +4340,7 @@ def dispatch(
         fn_return_origin = get_origin(fn_return) or fn_return
 
         if fn_return_origin is not Var:
-            msg = f"Expected return type of {fn.__name__} to be a Var, got {fn_return}."
+            msg = f"Expected return type of {fn_name} to be a Var, got {fn_return}."
             raise TypeError(msg)
 
         fn_return_generic_args = get_args(fn_return)
@@ -4302,7 +4352,7 @@ def dispatch(
         arg_origin = get_origin(fn_first_arg_type) or fn_first_arg_type
 
         if arg_origin is not Var:
-            msg = f"Expected first argument of {fn.__name__} to be a Var, got {fn_first_arg_type}."
+            msg = f"Expected first argument of {fn_name} to be a Var, got {fn_first_arg_type}."
             raise TypeError(msg)
 
         arg_generic_args = get_args(fn_first_arg_type)
@@ -4344,10 +4394,14 @@ def dispatch(
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
+    from pydantic import BaseModel
     from sqlalchemy.orm import DeclarativeBase
 
     SQLA_TYPE = TypeVar("SQLA_TYPE", bound=DeclarativeBase | None)
     DATACLASS_TYPE = TypeVar("DATACLASS_TYPE", bound=DataclassInstance | None)
+    # Pydantic models are not dataclasses (no `__dataclass_fields__` at runtime), so
+    # they need their own overloads to resolve to ObjectVar.
+    BASE_MODEL_TYPE = TypeVar("BASE_MODEL_TYPE", bound=BaseModel | None)
     MAPPING_TYPE = TypeVar("MAPPING_TYPE", bound=Mapping | None)
     V = TypeVar("V")
 
@@ -4442,8 +4496,7 @@ class Field(Generic[FIELD_TYPE]):
         default: FIELD_TYPE | MISSING_TYPE = MISSING,
         default_factory: Callable[[], FIELD_TYPE] | None = None,
         is_var: bool = True,
-        annotated_type: GenericType  # pyright: ignore [reportRedeclaration]
-        | MISSING_TYPE = MISSING,
+        annotated_type: GenericType | MISSING_TYPE = MISSING,
         source_field: Field | None = None,
     ) -> None:
         """Initialize the field.
@@ -4467,7 +4520,7 @@ class Field(Generic[FIELD_TYPE]):
                 and issubclass(type_origin, Field)
                 and (args := getattr(annotated_type, "__args__", None))
             ):
-                annotated_type: GenericType = args[0]
+                annotated_type = args[0]
                 type_origin = get_origin(annotated_type) or annotated_type
 
             if self.default is MISSING and self.default_factory is None:
@@ -4488,7 +4541,7 @@ class Field(Generic[FIELD_TYPE]):
             self.outer_type_ = self.annotated_type = annotated_type
 
             if type_origin is Annotated:
-                type_origin = annotated_type.__origin__  # pyright: ignore [reportAttributeAccessIssue]
+                type_origin = annotated_type.__origin__  # ty:ignore[missing-union-attribute]
 
             self.type_ = self.type_origin = type_origin
         else:
@@ -4530,14 +4583,15 @@ class Field(Generic[FIELD_TYPE]):
         """
         # A default from the type is derived again, from the new type if any.
         from_type = self._default_from_type
-        return type(self)(**{
+        arguments: dict[str, Any] = {
             "default": MISSING if from_type else self.default,
             "default_factory": None if from_type else self.default_factory,
             "is_var": self.is_var,
             "annotated_type": self.annotated_type,
             "source_field": self,
             **kwargs,
-        })
+        }
+        return type(self)(**arguments)
 
     @classmethod
     def _with_default(cls, value: Any, annotated_type: Any = MISSING) -> Self:
@@ -4737,7 +4791,7 @@ class Field(Generic[FIELD_TYPE]):
         state = (
             instance
             if type(instance) is self._owner
-            else _owner_state(instance, self._owner)  # pyright: ignore[reportArgumentType]
+            else _owner_state(instance, self._owner)  # ty:ignore[invalid-argument-type]
         )
         try:
             return state.__dict__[self._name]
@@ -4755,12 +4809,12 @@ class Field(Generic[FIELD_TYPE]):
         state = (
             instance
             if type(instance) is self._owner
-            else _owner_state(instance, self._owner)  # pyright: ignore[reportArgumentType]
+            else _owner_state(instance, self._owner)  # ty:ignore[invalid-argument-type]
         )
         if self._tracked:
             _check_writable(state)
         if isinstance(value, MutableProxy):
-            value = value.__wrapped__  # pyright: ignore[reportAttributeAccessIssue]
+            value = value.__wrapped__
         if (
             # Only values sent to the client are type checked.
             not self._backend
@@ -4824,23 +4878,32 @@ class Field(Generic[FIELD_TYPE]):
 
     @overload
     def __get__(
-        self: Field[list[V]] | Field[list[V] | None],
-        instance: None,
-        owner: Any,
+        self: Field[list[V]], instance: None, owner: Any
     ) -> ArrayVar[Sequence[V]]: ...
 
     @overload
     def __get__(
-        self: Field[SEQUENCE_TYPE] | Field[SEQUENCE_TYPE | None],
-        instance: None,
-        owner: Any,
+        self: Field[list[V] | None], instance: None, owner: Any
+    ) -> ArrayVar[Sequence[V]]: ...
+
+    @overload
+    def __get__(
+        self: Field[SEQUENCE_TYPE], instance: None, owner: Any
     ) -> ArrayVar[SEQUENCE_TYPE]: ...
 
     @overload
     def __get__(
-        self: Field[SET_TYPE] | Field[SET_TYPE | None],
-        instance: None,
-        owner: Any,
+        self: Field[SEQUENCE_TYPE | None], instance: None, owner: Any
+    ) -> ArrayVar[SEQUENCE_TYPE]: ...
+
+    @overload
+    def __get__(
+        self: Field[SET_TYPE], instance: None, owner: Any
+    ) -> SetVar[SET_TYPE]: ...
+
+    @overload
+    def __get__(
+        self: Field[SET_TYPE | None], instance: None, owner: Any
     ) -> SetVar[SET_TYPE]: ...
 
     # The bounds of these type variables admit `None` (for computed vars of an
@@ -4867,6 +4930,16 @@ class Field(Generic[FIELD_TYPE]):
         self: Field[SQLA_TYPE], instance: None, owner: Any
     ) -> ObjectVar[SQLA_TYPE]: ...
 
+    @overload
+    def __get__(
+        self: Field[BASE_MODEL_TYPE | None], instance: None, owner: Any
+    ) -> ObjectVar[BASE_MODEL_TYPE]: ...
+
+    @overload
+    def __get__(
+        self: Field[BASE_MODEL_TYPE], instance: None, owner: Any
+    ) -> ObjectVar[BASE_MODEL_TYPE]: ...
+
     if TYPE_CHECKING:
 
         @overload
@@ -4885,7 +4958,7 @@ class Field(Generic[FIELD_TYPE]):
     @overload
     def __get__(self, instance: Any, owner: Any) -> FIELD_TYPE: ...
 
-    def __get__(self, instance: Any, owner: Any):  # pyright: ignore [reportInconsistentOverload]
+    def __get__(self, instance: Any, owner: Any):
         """Get the Var on class access, or the value on instance access.
 
         Args:
@@ -4902,7 +4975,7 @@ class Field(Generic[FIELD_TYPE]):
         state = (
             instance
             if type(instance) is self._owner
-            else _owner_state(instance, self._owner)  # pyright: ignore[reportArgumentType]
+            else _owner_state(instance, self._owner)  # ty:ignore[invalid-argument-type]
         )
         try:
             value = state.__dict__[self._name]
@@ -5256,7 +5329,7 @@ def _validate_mixin_vars(
     parent = next((base for base in lookup_order if _is_tree_state(base)), None)
     declared_by: dict[str, type] = {}
     for base in lookup_order:
-        if not getattr(base, "_mixin", False) or (
+        if not (isinstance(base, BaseStateMeta) and base._mixin) or (
             parent is not None and issubclass(parent, base)
         ):
             continue
@@ -5659,6 +5732,11 @@ class BaseStateMeta(ABCMeta):
 
 class EvenMoreBasicBaseState(metaclass=BaseStateMeta):
     """A simplified base state class that provides basic functionality."""
+
+    if TYPE_CHECKING:
+        # Whether this state class is a mixin and should not be instantiated.
+        # Set by ``BaseStateMeta.__new__`` as a class attribute.
+        _mixin: ClassVar[bool] = False
 
     def __init__(
         self,

@@ -136,7 +136,7 @@ def test_custom_field_attr_survives_annotated_rebuild():
     setattr(f, _MARKER_ATTR, "tag")
 
     class MyState(EvenMoreBasicBaseState):
-        name: str = f  # pyright: ignore[reportAssignmentType]
+        name: str = f  # ty:ignore[invalid-assignment]
 
     rebuilt = MyState.get_fields()["name"]
     assert getattr(rebuilt, _MARKER_ATTR, None) == "tag"
@@ -176,10 +176,10 @@ def test_reserved_annotation_attr_not_copied():
     it would shadow the real class annotation.
     """
     f = field("x")
-    f.annotation = int  # pyright: ignore[reportAttributeAccessIssue]
+    f.annotation = int  # ty:ignore[missing-attribute]
 
     class MyState(EvenMoreBasicBaseState):
-        name: str = f  # pyright: ignore[reportAssignmentType]
+        name: str = f  # ty:ignore[invalid-assignment]
 
     rebuilt = MyState.get_fields()["name"]
     assert "annotation" not in rebuilt.__dict__
@@ -201,13 +201,13 @@ def test_custom_attr_is_carried_by_reference():
 
     check = Check()
     f = field("x")
-    f._check = check  # pyright: ignore[reportAttributeAccessIssue]
+    f._check = check  # ty:ignore[missing-attribute]
 
     class MyState(EvenMoreBasicBaseState):
-        name: str = f  # pyright: ignore[reportAssignmentType]
+        name: str = f  # ty:ignore[invalid-assignment]
 
     rebuilt = MyState.get_fields()["name"]
-    assert rebuilt._check is check  # pyright: ignore[reportAttributeAccessIssue]
+    assert rebuilt._check is check  # ty:ignore[missing-attribute]
 
 
 @pytest.mark.parametrize(
@@ -260,7 +260,7 @@ def test_guess_type_resolves_parameterized_type_alias(alias_cls: type) -> None:
     to substitute the alias's type parameters into its value.
     """
     t = TypeVar("t")
-    keys = alias_cls("Keys", list[t], type_params=(t,))  # pyright: ignore[reportGeneralTypeIssues]
+    keys = alias_cls("Keys", list[t], type_params=(t,))
 
     var = Var(_js_expr="keys", _var_type=keys[str]).guess_type()
     assert isinstance(var, ArrayVar)
@@ -272,7 +272,7 @@ def test_guess_type_resolves_parameterized_type_alias(alias_cls: type) -> None:
     k = TypeVar("k")
     v = TypeVar("v")
     # value's __parameters__ order (v, k) differs from type_params (k, v)
-    pair = alias_cls("Pair", dict[v, k], type_params=(k, v))  # pyright: ignore[reportGeneralTypeIssues]
+    pair = alias_cls("Pair", dict[v, k], type_params=(k, v))
     pair_var = Var(_js_expr="pair", _var_type=pair[str, int]).guess_type()
     assert isinstance(pair_var, ObjectVar)
     assert pair_var._var_type == dict[int, str]
@@ -286,18 +286,18 @@ def test_guess_type_resolves_variadic_type_alias(alias_cls: type) -> None:
     just the one a plain positional zip would pair it with.
     """
     ts = TypeVarTuple("ts")
-    tup = alias_cls("Tup", tuple[*ts], type_params=(ts,))  # pyright: ignore[reportGeneralTypeIssues]
+    tup = alias_cls("Tup", tuple[*ts], type_params=(ts,))
     var = Var(_js_expr="t", _var_type=tup[str, int]).guess_type()
     assert isinstance(var, ArrayVar)
     assert var._var_type == tuple[str, int]
 
     t = TypeVar("t")
-    prefixed = alias_cls("Prefixed", dict[t, tuple[*ts]], type_params=(t, ts))  # pyright: ignore[reportGeneralTypeIssues]
+    prefixed = alias_cls("Prefixed", dict[t, tuple[*ts]], type_params=(t, ts))
     prefixed_var = Var(_js_expr="p", _var_type=prefixed[str, int, float]).guess_type()
     assert isinstance(prefixed_var, ObjectVar)
     assert prefixed_var._var_type == dict[str, tuple[int, float]]
 
-    suffixed = alias_cls("Suffixed", dict[t, tuple[*ts]], type_params=(ts, t))  # pyright: ignore[reportGeneralTypeIssues]
+    suffixed = alias_cls("Suffixed", dict[t, tuple[*ts]], type_params=(ts, t))
     suffixed_var = Var(_js_expr="s", _var_type=suffixed[int, float, str]).guess_type()
     assert isinstance(suffixed_var, ObjectVar)
     assert suffixed_var._var_type == dict[str, tuple[int, float]]
@@ -309,7 +309,7 @@ def test_state_var_type_alias(alias_cls: type) -> None:
     chart_key = alias_cls("ChartKey", Literal["day", "week"])
 
     class TypeAliasState(State):
-        key: chart_key = "day"  # pyright: ignore[reportInvalidTypeForm]
+        key: chart_key = "day"  # ty:ignore[invalid-type-form]
 
     assert isinstance(TypeAliasState.key, StringVar)
     assert TypeAliasState.key._var_type == Literal["day", "week"]
@@ -460,7 +460,7 @@ def test_serializer_attribute_error_is_not_masked() -> None:
         pass
 
     def serialize_point(value: Point) -> str:
-        return value.label  # pyright: ignore[reportAttributeAccessIssue]
+        return value.label  # ty:ignore[missing-attribute]
 
     serializers.serializer(serialize_point)
     try:
@@ -642,8 +642,8 @@ def test_literal_var_dispatch_sees_through_proxies(clean_registration_context):
     )
     state = state_cls()
     try:
-        assert str(LiteralVar.create(state.mapping)) == '({ ["a"] : 1 })'  # pyright: ignore [reportAttributeAccessIssue]
-        assert str(LiteralVar.create(state.items)) == "[1, 2]"  # pyright: ignore [reportAttributeAccessIssue]
+        assert str(LiteralVar.create(state.mapping)) == '({ ["a"] : 1 })'
+        assert str(LiteralVar.create(state.items)) == "[1, 2]"
         assert MutableProxy not in base._literal_var_by_type
     finally:
         base._literal_var_by_type.clear()
@@ -956,7 +956,7 @@ def test_reserved_annotation_only(clean_registration_context):
     with pytest.raises(StateValueError, match="_init_bookkeeping"):
 
         class ShadowState(BaseState):
-            _init_bookkeeping: int
+            _init_bookkeeping: int  # ty:ignore[incompatible-attribute-override]
 
 
 def test_reserved_mixin_var(clean_registration_context):
@@ -1104,7 +1104,7 @@ def test_mixin_var_name_conflict(clean_registration_context):
     with pytest.raises(MixinVarNameConflictError) as err:
 
         class ClassVarState(AnnotatingMixin, OtherAnnotatingMixin, State):
-            shared: ClassVar[int] = 1  # pyright: ignore[reportIncompatibleVariableOverride]
+            shared: ClassVar[int] = 1  # ty:ignore[incompatible-attribute-override]
 
     assert str(err.value) == _mixin_conflict_message(
         "shared", "ClassVarState", "AnnotatingMixin", "OtherAnnotatingMixin"
@@ -1181,7 +1181,7 @@ def test_mixin_var_without_default_warns_on_another_type(clean_registration_cont
 
     with mock.patch("reflex_base.utils.console.warn") as warn:
 
-        class StrChild(IntMixin, StrParent):  # pyright: ignore[reportIncompatibleVariableOverride]
+        class StrChild(IntMixin, StrParent):  # ty:ignore[incompatible-attribute-override]
             pass
 
     warn.assert_called_once_with(
@@ -1194,7 +1194,7 @@ def test_mixin_var_without_default_warns_on_another_type(clean_registration_cont
         class IntChild(IntMixin, IntParent):
             pass
 
-        class PointChild(PointMixin, PairParent):  # pyright: ignore[reportIncompatibleVariableOverride]
+        class PointChild(PointMixin, PairParent):  # ty:ignore[incompatible-attribute-override]
             pass
 
     warn.assert_not_called()
@@ -1517,7 +1517,7 @@ def test_custom_state_metaclass_validates_reserved_names(clean_registration_cont
     with pytest.raises(StateValueError, match="get_fields"):
 
         class ShadowState(BaseState, metaclass=_CookieMeta):
-            get_fields: int = 7
+            get_fields: int = 7  # ty:ignore[incompatible-attribute-override]
 
 
 def test_state_root_reserves_its_own_namespace():
@@ -1536,7 +1536,7 @@ def test_state_root_reserves_its_own_namespace():
     with pytest.raises(StateValueError, match="bookkeeping"):
 
         class ShadowMethod(Root):
-            bookkeeping: int = 7
+            bookkeeping: int = 7  # ty:ignore[incompatible-attribute-override]
 
     with pytest.raises(StateValueError, match="_reflex_state_root"):
         type("ShadowMarker", (Root,), {"__module__": __name__, "_reflex_state_root": 7})
@@ -1567,7 +1567,7 @@ def test_state_roots_do_not_share_reserved_names():
     with pytest.raises(StateValueError, match="alpha"):
 
         class ShadowA(RootA):
-            alpha: int = 3
+            alpha: int = 3  # ty:ignore[incompatible-attribute-override]
 
 
 class DispatchValueState(State):
@@ -1669,7 +1669,7 @@ def test_dispatch_value_needs_state_var(var: Var, message: str):
 def test_dispatch_value_backend_field():
     """A backend field has no var on its class, so nothing to dispatch."""
     with pytest.raises(AttributeError) as err:
-        DispatchValueState._secret.dispatch_value(1)  # pyright: ignore[reportAttributeAccessIssue]
+        DispatchValueState._secret.dispatch_value(1)
     assert str(err.value) == "'Field' object has no attribute 'dispatch_value'"
 
 
@@ -1796,7 +1796,7 @@ def test_reannotated_mixin_var_default_follows_new_type(clean_registration_conte
         value: int
 
     class StrState(IntMixin, State):
-        value: str  # pyright: ignore[reportIncompatibleVariableOverride]
+        value: str  # ty:ignore[incompatible-attribute-override]
 
     assert StrState.get_fields()["value"].default == ""
 
@@ -1831,7 +1831,7 @@ def test_field_subclass_is_kept():
     """A field declared with a Field subclass stays one wherever it is copied."""
 
     class Parent(State):
-        annotated: int = TaggedField(default=1, tag="a")  # pyright: ignore[reportAssignmentType]
+        annotated: int = TaggedField(default=1, tag="a")  # ty:ignore[invalid-assignment]
         generic: TaggedField[int] = TaggedField(default=2, tag="g")
         unannotated = TaggedField(default="x", tag="u")
 
@@ -1842,7 +1842,7 @@ def test_field_subclass_is_kept():
         annotated: int = 5
 
     class Mixin(State, mixin=True):
-        mixed: int = TaggedField(default=4, tag="m")  # pyright: ignore[reportAssignmentType]
+        mixed: int = TaggedField(default=4, tag="m")  # ty:ignore[invalid-assignment]
 
     class UsesMixin(Mixin, State):
         pass
@@ -1914,9 +1914,9 @@ def test_backend_field_is_not_type_checked():
     T = TypeVar("T")
 
     class Model(EvenMoreBasicBaseState):
-        _value: T  # pyright: ignore[reportGeneralTypeIssues]
+        _value: T  # ty:ignore[unbound-type-variable]
 
-    model = Model()  # pyright: ignore[reportCallIssue]
+    model = Model()  # ty:ignore[missing-argument]
     model._value = 1
     assert model._value == 1
 
@@ -2054,7 +2054,7 @@ def test_untyped_var_item_access_backend_var_key_raises_format_error():
     with pytest.raises(
         BackendVarFormatError, match=r"Backend var 'Model\._secret' exists only"
     ):
-        Var(_js_expr="x")[Model._secret]  # pyright: ignore[reportIndexIssue]
+        Var(_js_expr="x")[Model._secret]  # ty:ignore[not-subscriptable]
 
 
 @pytest.mark.parametrize(
@@ -2165,9 +2165,9 @@ def test_mistyped_backend_field_value_logs_repr(caplog: pytest.LogCaptureFixture
         _secret: int = 42
         count: int = 0
 
-    model = Model()  # pyright: ignore[reportCallIssue]
+    model = Model()
     with caplog.at_level(logging.ERROR, logger="reflex_base.vars.base"):
-        model.count = Model._secret  # pyright: ignore[reportAttributeAccessIssue]
+        model.count = Model._secret
     assert "but got Field(default=42" in caplog.text
     assert model.__dict__["count"] is Model._secret
 
@@ -2179,7 +2179,7 @@ def test_classvar_over_inherited_field_is_not_a_field():
         count: int = 0
 
     class Child(Parent):
-        count: ClassVar[int] = 5  # pyright: ignore[reportIncompatibleVariableOverride]
+        count: ClassVar[int] = 5  # ty:ignore[incompatible-attribute-override]
 
     assert Child.get_fields()["count"] is Parent.get_fields()["count"]
     assert "count" not in Child.base_vars
@@ -2222,7 +2222,7 @@ def test_class_assignment_error_names_the_declaring_state():
 
     parent, child = Parent.__name__, Child.__name__
     with pytest.raises(TypeError) as exc_info:
-        Child.count = 9  # pyright: ignore[reportAttributeAccessIssue]
+        Child.count = 9
     message = str(exc_info.value)
     assert message.startswith(
         f"'count' is a state var of {parent}, inherited by {child}; assigning "
@@ -2276,7 +2276,7 @@ def test_class_assignment_error_suggests_set_default():
 
     for value in (["a"], ("a",)):
         with pytest.raises(TypeError) as exc_info:
-            S.items = value  # pyright: ignore[reportAttributeAccessIssue]
+            S.items = value  # ty:ignore[invalid-assignment]
         assert f"{S.__name__}.__fields__['items'].set_default(...)" in str(
             exc_info.value
         )
@@ -2361,12 +2361,12 @@ def test_class_assignment_of_other_attributes_is_allowed():
         _config: ClassVar[str] = "old"
 
     class Child(Parent):
-        _value: ClassVar[str] = "child"  # pyright: ignore[reportIncompatibleVariableOverride]
+        _value: ClassVar[str] = "child"  # ty:ignore[incompatible-attribute-override]
 
     Child._value = "new"
     Parent._config = "new"
-    Parent.extra = 1  # pyright: ignore[reportAttributeAccessIssue]
-    assert (Child._value, Parent._config, Parent.extra) == ("new", "new", 1)  # pyright: ignore[reportAttributeAccessIssue]
+    Parent.extra = 1
+    assert (Child._value, Parent._config, Parent.extra) == ("new", "new", 1)  # ty:ignore[missing-attribute]
     assert Parent.get_fields()["_value"].default == "old"
 
 
@@ -2439,11 +2439,11 @@ def test_computed_var_type_mismatch_is_logged_once_per_value(
 
         @computed_var
         def cached(self) -> int:
-            return str(self.count)  # pyright: ignore [reportReturnType]
+            return str(self.count)  # ty:ignore[invalid-explicit-return]
 
         @computed_var(cache=False)
         def uncached(self) -> int:
-            return str(self.count)  # pyright: ignore [reportReturnType]
+            return str(self.count)  # ty:ignore[invalid-explicit-return]
 
     state = MismatchState()
     with caplog.at_level(logging.ERROR, logger="reflex_base.vars.base"):
@@ -2472,23 +2472,23 @@ async def test_async_computed_var_type_mismatch_is_logged_once_per_value(
 
         @computed_var
         async def cached(self) -> int:
-            return str(self.count)  # pyright: ignore [reportReturnType]
+            return str(self.count)  # ty:ignore[invalid-explicit-return]
 
         @computed_var(cache=False)
         async def uncached(self) -> int:
-            return str(self.count)  # pyright: ignore [reportReturnType]
+            return str(self.count)  # ty:ignore[invalid-explicit-return]
 
     state = AsyncMismatchState()
     with caplog.at_level(logging.ERROR, logger="reflex_base.vars.base"):
         for _ in range(3):
-            assert await state.cached == "0"  # pyright: ignore [reportGeneralTypeIssues]
+            assert await state.cached == "0"
         assert len(caplog.records) == 1
         state.count = 1
-        assert await state.cached == "1"  # pyright: ignore [reportGeneralTypeIssues]
+        assert await state.cached == "1"
         assert len(caplog.records) == 2
         caplog.clear()
         for _ in range(3):
-            assert await state.uncached == "1"  # pyright: ignore [reportGeneralTypeIssues]
+            assert await state.uncached == "1"
         assert len(caplog.records) == 3
 
 
@@ -2538,7 +2538,7 @@ def test_computed_var_return_type_check(
     )
     state = state_cls()
     with caplog.at_level(logging.ERROR, logger="reflex_base.vars.base"):
-        assert state.compute == value  # pyright: ignore [reportAttributeAccessIssue]
+        assert state.compute == value
     assert bool(caplog.records) is mismatch
 
 
@@ -2628,9 +2628,9 @@ async def test_async_computed_var_caches_a_missing_value():
             return dataclasses.MISSING
 
     state = AsyncMissingValueState()
-    assert await state.missing is dataclasses.MISSING  # pyright: ignore [reportGeneralTypeIssues]
+    assert await state.missing is dataclasses.MISSING
     state._was_touched = False
-    assert await state.missing is dataclasses.MISSING  # pyright: ignore [reportGeneralTypeIssues]
+    assert await state.missing is dataclasses.MISSING
     assert calls == 1
     assert not state._was_touched
 
@@ -2682,8 +2682,8 @@ def test_field_read_leaves_immutable_values_unwrapped(annotation: Any, value: An
         },
     )
     state = state_cls()
-    state.item = value  # pyright: ignore [reportAttributeAccessIssue]
-    assert state.item is value  # pyright: ignore [reportAttributeAccessIssue]
+    state.item = value
+    assert state.item is value
 
 
 @pytest.mark.parametrize(
@@ -2710,9 +2710,9 @@ def test_field_read_wraps_mutable_values(annotation: Any, value: Any):
         {"__module__": __name__, "__annotations__": {"item": annotation}},
     )
     state = state_cls()
-    state.item = value  # pyright: ignore [reportAttributeAccessIssue]
-    assert isinstance(state.item, MutableProxy)  # pyright: ignore [reportAttributeAccessIssue]
-    assert state.item.__wrapped__ is value  # pyright: ignore [reportAttributeAccessIssue]
+    state.item = value
+    assert isinstance(state.item, MutableProxy)  # ty:ignore[missing-attribute]
+    assert state.item.__wrapped__ is value  # ty:ignore[missing-attribute]
 
 
 def test_cached_computed_var_checks_return_type_on_recompute_only(
@@ -2815,13 +2815,13 @@ def test_state_var_type_check_depth_follows_env_mode(
 
         @computed_var
         def as_ints(self) -> list[int]:
-            return self.wrong_elements  # pyright: ignore[reportReturnType]
+            return self.wrong_elements  # ty:ignore[invalid-explicit-return]
 
     environment.REFLEX_ENV_MODE.set(env_mode)
     state = DepthState()
 
     with caplog.at_level(logging.ERROR, logger="reflex_base.vars.base"):
-        state.items = ["a"]  # pyright: ignore[reportAttributeAccessIssue]
+        state.items = ["a"]  # ty:ignore[invalid-assignment]
         state.wrong_elements = ["b"]
         _ = state.as_ints
     name = type(state).__name__
@@ -2831,7 +2831,7 @@ def test_state_var_type_check_depth_follows_env_mode(
 
     caplog.clear()
     with caplog.at_level(logging.ERROR, logger="reflex_base.vars.base"):
-        state.items = "not a list"  # pyright: ignore[reportAttributeAccessIssue]
+        state.items = "not a list"  # ty:ignore[invalid-assignment]
     assert any(f"{name}.items" in r.getMessage() for r in caplog.records)
 
 
@@ -2869,7 +2869,7 @@ def test_assign_specialized_generic_typed_dict_var(
         assert {"text", "number"} <= state.dirty_vars
         assert caplog.messages == []
 
-        state.number = ["c"]  # pyright: ignore[reportAttributeAccessIssue]
+        state.number = ["c"]  # ty:ignore[invalid-assignment]
     expected = (
         f"Expected field '{GenericTypedDictState.__name__}.number' to receive type"
         f" '{_GenericValue[int]}', but got ['c'] of type '{list}'."
@@ -2923,12 +2923,12 @@ def test_private_names_are_not_fields():
     """
 
     class Model(EvenMoreBasicBaseState):
-        __mangled: int = 1  # pyright: ignore[reportGeneralTypeIssues]
+        __mangled: int = 1
         __unannotated = 2
         _Model__by_hand: int = 3
         __dunder__: int = 4
-        __declared: Field[int] = field(default=5)  # pyright: ignore[reportGeneralTypeIssues]
-        __unannotated_declared = field(default=6)  # pyright: ignore[reportGeneralTypeIssues]
+        __declared: Field[int] = field(default=5)
+        __unannotated_declared = field(default=6)
         _backend: int = 7
 
     assert set(Model.__fields__) == {
@@ -2976,10 +2976,10 @@ def test_new_default_for_inherited_private_field_stays_a_field():
         __counter__: Field[int] = field(default=1)
 
     class Annotated(Parent):
-        __counter__: int = 2  # pyright: ignore[reportIncompatibleVariableOverride]
+        __counter__: int = 2
 
     class Unannotated(Parent):
-        __counter__ = 2  # pyright: ignore[reportAssignmentType]
+        __counter__ = 2  # ty:ignore[invalid-assignment]
 
     for child in (Annotated, Unannotated):
         child_field = child.__fields__["__counter__"]

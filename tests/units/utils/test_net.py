@@ -4,7 +4,7 @@ import inspect
 import logging
 import os
 import threading
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -17,7 +17,7 @@ from reflex.utils import net
 @contextmanager
 def http_server(
     name: str, requests: list[tuple[str, str, str | None]]
-) -> Iterator[str]:
+) -> Generator[str, None, None]:
     """Serve a named response and record requests on a local HTTP endpoint.
 
     Args:

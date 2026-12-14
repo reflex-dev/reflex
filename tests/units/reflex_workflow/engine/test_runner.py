@@ -21,7 +21,7 @@ import time
 import types
 import uuid
 import zoneinfo
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterator
 from typing import Any
 from unittest.mock import ANY, AsyncMock
 
@@ -548,9 +548,9 @@ class Repeating(Base, Workflow):
         if mode == "zoned":
             return every(Repeating.tick("zoned"), in_los_angeles)
         if mode == "text":
-            return every(Repeating.tick("text"), as_text)  # pyright: ignore[reportArgumentType]
+            return every(Repeating.tick("text"), as_text)  # ty:ignore[invalid-argument-type]
         if mode == "nothing":
-            return every(Repeating.tick("nothing"), as_nothing)  # pyright: ignore[reportArgumentType]
+            return every(Repeating.tick("nothing"), as_nothing)  # ty:ignore[invalid-argument-type]
         if mode == "broken":
             return every(Repeating.tick("broken"), unschedulable)
         return every(Repeating.tick("interval"), datetime.timedelta(minutes=1))
@@ -3663,7 +3663,7 @@ async def test_run_workflows_refuses_settings_that_cannot_work(
     session_factory, settings: dict[str, object]
 ):
     with pytest.raises(ValueError, match="must be"):
-        async with run_workflows(session_factory, workflows=[Parting], **settings):  # pyright: ignore[reportCallIssue, reportArgumentType]
+        async with run_workflows(session_factory, workflows=[Parting], **settings):  # ty:ignore[no-matching-overload]
             pass
 
 
@@ -4758,7 +4758,7 @@ async def test_a_broken_on_idle_does_not_stop_the_worker(session_factory):
 async def only_worker(
     session_factory: async_sessionmaker[AsyncSession],
     on_idle: runner.OnIdle | None = None,
-) -> AsyncIterator[runner.Runner]:
+) -> AsyncGenerator[runner.Runner, None]:
     """Run a worker over Resting alone, as the only engine in this process.
 
     Its own runtime, because the counter ``wake`` waits on belongs to the

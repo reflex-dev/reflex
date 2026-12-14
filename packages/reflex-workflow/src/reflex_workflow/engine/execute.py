@@ -933,7 +933,7 @@ async def run_attempt(
                 # against the database clock, so every time the engine writes
                 # comes from one.
                 if callable(repeat):
-                    refused = await wake_on_schedule(tx, repeat, values)
+                    refused = await wake_on_schedule(tx, repeat, values)  # ty:ignore[invalid-argument-type]
                     if refused is not None:
                         outcome, recorded = "failed", values["last_error"]
                         error_type = measured.error_type = type(refused).__qualname__

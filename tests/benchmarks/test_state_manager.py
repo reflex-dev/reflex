@@ -298,8 +298,8 @@ def _touch(state: BaseState) -> None:
     Args:
         state: The root state to dirty.
     """
-    state.counter += 1  # pyright: ignore[reportAttributeAccessIssue]
-    state.substates[DATA_SUBSTATE_NAME].revision += 1  # pyright: ignore[reportAttributeAccessIssue]
+    state.counter += 1  # ty:ignore[missing-attribute]
+    state.substates[DATA_SUBSTATE_NAME].revision += 1  # ty:ignore[missing-attribute]
 
 
 async def _get_state(manager: StateManager) -> None:
@@ -427,7 +427,7 @@ def test_state_manager_memory_cold_get(benchmark: BenchmarkFixture):
 
     def teardown(token: BaseStateToken) -> None:
         """Purge the measured state."""
-        manager._purge_token(token)  # pyright: ignore [reportPrivateUsage]
+        manager._purge_token(token)
 
     # Isolate the registry so the measured cold construction instantiates only
     # PerformanceState's subtree, not every state in the collected session.

@@ -106,7 +106,7 @@ def BackendPathApp():
             rx.upload(id="files"),
             rx.button(
                 "upload",
-                on_click=BPState.upload(rx.upload_files(upload_id="files")),  # pyright: ignore [reportArgumentType]
+                on_click=BPState.upload(rx.upload_files(upload_id="files")),
                 id="upload-btn",
             ),
             rx.text(BPState.uploaded, id="uploaded"),

@@ -36,6 +36,20 @@ class _NoOffset(tzinfo):
             dt: The time.
         """
 
+    def dst(self, dt: datetime | None) -> None:
+        """Give no daylight saving offset.
+
+        Args:
+            dt: The time.
+        """
+
+    def tzname(self, dt: datetime | None) -> None:
+        """Give no name.
+
+        Args:
+            dt: The time.
+        """
+
     def __repr__(self) -> str:
         """Name the time zone.
 
@@ -72,6 +86,18 @@ def _comment(**changes: Any) -> dict[str, Any]:
         The comment as decoded JSON.
     """
     return {**copy.deepcopy(METADATA["comments"][0]), **changes}
+
+
+def _page(**changes: Any) -> dict[str, Any]:
+    """Copy the metadata's page, changing some of its fields.
+
+    Args:
+        changes: The fields to replace.
+
+    Returns:
+        The page as decoded JSON.
+    """
+    return {**copy.deepcopy(METADATA["page"]), **changes}
 
 
 def test_built_from_browser_json():
@@ -239,10 +265,9 @@ def test_rejects_malformed(
 
 def test_float_field_takes_an_integer():
     """JSON writes a whole float as an integer, which a float field accepts."""
-    page = _metadata()["page"]
-    assert FeedbackPage(**{**page, "device_pixel_ratio": 3}).device_pixel_ratio == 3
+    assert FeedbackPage(**_page(device_pixel_ratio=3)).device_pixel_ratio == 3
     with pytest.raises(TypeError) as error:
-        FeedbackPage(**{**page, "device_pixel_ratio": "2"})
+        FeedbackPage(**_page(device_pixel_ratio="2"))
     assert str(error.value) == "FeedbackPage.device_pixel_ratio must be float, not '2'."
 
 
