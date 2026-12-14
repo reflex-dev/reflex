@@ -8960,3 +8960,27 @@ def test_dynamic_route_arg_replacing_a_property_reanalyzes_its_readers():
     assert ShadowRoot._var_dependencies["slug"] == {
         (ShadowRoot.get_full_name(), "shown")
     }
+
+
+@pytest.mark.parametrize("auto_deps", [True, False])
+@pytest.mark.usefixtures("forked_registration_context")
+def test_dynamic_route_arg_static_dep_is_tracked_on_the_arg_owner(auto_deps: bool):
+    """A route arg added later must invalidate readers with an explicit dependency.
+
+    Args:
+        auto_deps: Whether to also infer dependencies from the getter.
+    """
+
+    class StaticRoot(BaseState):
+        pass
+
+    class StaticReader(StaticRoot):
+        @rx.var(deps=["item_id"], auto_deps=auto_deps)
+        def label(self) -> str:
+            return "item"
+
+    StaticRoot.setup_dynamic_args({"item_id": constants.RouteArgType.SINGLE})
+
+    assert StaticRoot._var_dependencies["item_id"] == {
+        (StaticReader.get_full_name(), "label")
+    }

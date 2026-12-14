@@ -3247,9 +3247,9 @@ class ComputedVar(Var[RETURN_TYPE]):
             obj: the object to disassemble (defaults to the fget function).
 
         Returns:
-            The dependencies as ``_deps`` returns them, and the attribute names
-            looked up on a state that resolved to nothing, a property or a
-            method, or None when the analysis failed.
+            The dependencies as ``_deps`` returns them, and the names a new var
+            could rebind, including explicit dependencies and lookups that
+            found nothing, a property or a method. None indicates analysis failed.
         """
         from .dep_tracking import DependencyTracker
 
@@ -3260,15 +3260,17 @@ class ComputedVar(Var[RETURN_TYPE]):
             if None in d:
                 d[objclass.get_full_name()] = d.pop(None)
 
+        # A new inherited var can change which state owns an explicit dependency.
+        static_names = frozenset[str]().union(*d.values())
         if not self._auto_deps:
-            return d, frozenset()
+            return d, static_names
 
         if obj is None:
             fget = self._fget
             if fget is not None:
                 obj = cast(FunctionType, fget)
             else:
-                return d, frozenset()
+                return d, static_names
 
         try:
             tracker = DependencyTracker(func=obj, state_cls=objclass, dependencies=d)
@@ -3279,7 +3281,7 @@ class ComputedVar(Var[RETURN_TYPE]):
                 "Set auto_deps=False and provide accurate deps=['var1', 'var2'] to suppress this warning."
             )
             return d, None
-        return tracker.dependencies, frozenset(tracker.unresolved)
+        return tracker.dependencies, static_names.union(tracker.rebindable)
 
     def mark_dirty(self, instance: StateNode) -> None:
         """Mark this ComputedVar as dirty.

@@ -107,7 +107,7 @@ class DependencyTracker:
 
     # Attribute names looked up on a state that a newly added var would change
     # the meaning of: those that resolved to nothing, a property or a method.
-    unresolved: set[str] = dataclasses.field(default_factory=set)
+    rebindable: set[str] = dataclasses.field(default_factory=set)
 
     scan_status: ScanStatus = dataclasses.field(default=ScanStatus.SCANNING)
     top_of_stack: str | None = dataclasses.field(default=None)
@@ -148,7 +148,7 @@ class DependencyTracker:
         """
         for state_name, dep_name in tracker.dependencies.items():
             self.dependencies.setdefault(state_name, set()).update(dep_name)
-        self.unresolved.update(tracker.unresolved)
+        self.rebindable.update(tracker.rebindable)
 
     def get_tracked_local(self, local_name: str) -> type[BaseState] | ModuleType:
         """Get the value of a local name tracked in the current function scope.
@@ -230,13 +230,13 @@ class DependencyTracker:
             self._merge_deps(
                 type(self)(func=cast(FunctionType, ref_obj), state_cls=target_state)
             )
-            self.unresolved.add(instruction.argval)
+            self.rebindable.add(instruction.argval)
         elif is_dependency(target_state, instruction.argval):
             self.dependencies.setdefault(target_state.get_full_name(), set()).add(
                 instruction.argval
             )
         else:
-            self.unresolved.add(instruction.argval)
+            self.rebindable.add(instruction.argval)
 
     def _get_globals(self) -> dict[str, Any]:
         """Get the globals of the function.

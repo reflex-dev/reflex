@@ -1,1 +1,1 @@
-Computed var dependency analysis records the state attribute names a newly added var could change the meaning of (unresolved names, properties and methods), so a state can re-analyze only the computed vars a new var could affect.
+Apps with many states and dynamic routes start faster because adding a route argument now rechecks only the computed vars it could affect.

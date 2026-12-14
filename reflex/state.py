@@ -500,7 +500,7 @@ class BaseState(StateNode, state_root=True):
     _potentially_dirty_states: ClassVar[set[str]] = set()
 
     # Per computed var, the names a newly added var could change its dependencies by.
-    _unresolved_dep_names: ClassVar[builtins.dict[str, frozenset[str] | None]] = {}
+    _rebindable_dep_names: ClassVar[builtins.dict[str, frozenset[str] | None]] = {}
 
     if TYPE_CHECKING:
         # The parent state.
@@ -725,7 +725,7 @@ class BaseState(StateNode, state_root=True):
 
         # Initialize per-class var dependency tracking.
         cls._var_dependencies = {}
-        cls._unresolved_dep_names = {}
+        cls._rebindable_dep_names = {}
         cls._init_var_dependency_dicts()
 
         all_base_state_classes[cls.get_full_name()] = None
@@ -1040,10 +1040,10 @@ class BaseState(StateNode, state_root=True):
                 # Do not perform dep calculation when cache=False (these are always dirty).
                 continue
             if added_vars is not None:
-                unresolved = cls._unresolved_dep_names.get(cvar_name)
-                if unresolved is not None and unresolved.isdisjoint(added_vars):
+                rebindable = cls._rebindable_dep_names.get(cvar_name)
+                if rebindable is not None and rebindable.isdisjoint(added_vars):
                     continue
-            deps, cls._unresolved_dep_names[cvar_name] = cvar._dep_analysis(
+            deps, cls._rebindable_dep_names[cvar_name] = cvar._dep_analysis(
                 objclass=cls
             )
             for state_name, dvar_set in deps.items():
