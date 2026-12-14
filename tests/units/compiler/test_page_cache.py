@@ -7,7 +7,7 @@ import os
 import py_compile
 import sys
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -584,6 +584,25 @@ def test_used_state_files_from_output_and_memos(tmp_path):
     # un-introspectable memo -> conservative (all fine files)
     boom = SimpleNamespace(render=lambda: (_ for _ in ()).throw(RuntimeError()))
     assert page_cache.used_state_files(out, [boom], id_to_file) == {sfile, mfile}
+
+
+def test_windows_stat_and_fstat_agree_on_file_identity(monkeypatch):
+    """Windows stat can report creation time where fstat reports change time."""
+    monkeypatch.setattr(page_cache, "sys", SimpleNamespace(platform="win32"))
+    common = {"st_mtime_ns": 17, "st_size": 9, "st_birthtime_ns": 4, "st_ino": 2}
+    opened = SimpleNamespace(**common, st_ctime_ns=15)
+    named = SimpleNamespace(**common, st_ctime_ns=4)
+    assert page_cache._metadata(cast(os.stat_result, opened)) == (17, 9, 4, 2)
+    assert page_cache._metadata(cast(os.stat_result, named)) == (17, 9, 4, 2)
+
+
+def test_windows_racy_edit_within_one_clock_tick(monkeypatch):
+    """NTFS can date an edit within the first timer tick before the start."""
+    monkeypatch.setattr(page_cache, "sys", SimpleNamespace(platform="win32"))
+    start = 1_750_000_000_123_400_000
+    monkeypatch.setattr(page_cache, "_compile_start_ns", start)
+    assert page_cache._is_racy(start - 15_625_000)
+    assert not page_cache._is_racy(start - 17_000_000)
 
 
 def test_file_validator_is_stat_first(tmp_path, monkeypatch):

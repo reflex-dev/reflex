@@ -848,6 +848,10 @@ def _is_racy(mtime_ns: int) -> bool:
     """
     if (start := _compile_start_ns) is None:
         return False
+    if sys.platform == "win32":
+        # Windows file timestamps can lag the precise wall clock by one
+        # system timer tick (normally 15.625 ms).
+        start -= 16_000_000
     if mtime_ns % 1_000_000_000 == 0:
         start -= start % 1_000_000_000
     return mtime_ns >= start
@@ -1167,7 +1171,14 @@ def _metadata(st: os.stat_result) -> StatKey:
         The mtime, size, change time and inode. Restoring mtime after an
         in-place edit changes ctime on POSIX. Replacements change the inode.
     """
-    return st.st_mtime_ns, st.st_size, st.st_ctime_ns, st.st_ino
+    # On Windows stat() can report creation time as ctime while fstat()
+    # reports the change time. Use the explicit creation time where available.
+    identity_time = (
+        getattr(st, "st_birthtime_ns", st.st_ctime_ns)
+        if sys.platform == "win32"
+        else st.st_ctime_ns
+    )
+    return st.st_mtime_ns, st.st_size, identity_time, st.st_ino
 
 
 def _stat_key(path: str | Path) -> StatKey | None:

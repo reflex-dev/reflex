@@ -10,7 +10,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from reflex.compiler import disk_cache, rebuild
-from tests.compiler_project import compiler_project
+from tests.compiler_project import compiler_project, write_input
 
 _APP = """\
 import os
@@ -80,8 +80,8 @@ def test_incremental_matches_clean_after_each_edit(
             '@rx.compile_dependencies(files=["posts/*.md"], env=["PAGE_LOCALE"])', ""
         )
     )
-    source.write_text(base)
-    message.write_text("one")
+    write_input(source, base)
+    write_input(message, "one")
     cached = tmp_path / ".web"
 
     def edits() -> Iterator[tuple[Path | None, list[str] | None]]:
@@ -92,7 +92,7 @@ def test_incremental_matches_clean_after_each_edit(
         """
         yield None, ["index", "about"]
         yield None, []
-        message.write_text("two")
+        write_input(message, "two")
         yield message, None
         renamed = base.replace('route="/about"', 'route="/about", title="Team"')
         for version in (
@@ -100,13 +100,13 @@ def test_incremental_matches_clean_after_each_edit(
             renamed + 'app.add_page(about, route="/team")\n',
             base,
         ):
-            source.write_text(version)
+            write_input(source, version)
             yield source, None
-        source.write_text(base.replace('"About"', '"Who we are"'))
+        write_input(source, base.replace('"About"', '"Who we are"'))
         yield source, ["about"]
-        source.write_text(base)
+        write_input(source, base)
         yield source, ["about"]
-        source.write_text(base.replace("counter: int = 7", "counter: int = 8"))
+        write_input(source, base.replace("counter: int = 7", "counter: int = 8"))
         yield source, None
         (cached / "app/routes/_index.jsx").unlink()
         yield None, None
@@ -122,7 +122,7 @@ def test_incremental_matches_clean_after_each_edit(
         yield None, ["index"]
         post = tmp_path / "posts/first.md"
         post.parent.mkdir()
-        post.write_text("hello")
+        write_input(post, "hello")
         yield post, ["index"]
         post.unlink()
         yield post, ["index"]
@@ -131,12 +131,12 @@ def test_incremental_matches_clean_after_each_edit(
         # A fresh compiler process must preserve the backend upload marker on
         # a hit, and drop it when the last page using uploads changes.
         previous = source.read_text()
-        source.write_text(
-            previous.replace('"About"', 'rx.get_upload_url("avatar.png")')
+        write_input(
+            source, previous.replace('"About"', 'rx.get_upload_url("avatar.png")')
         )
         yield source, None
         yield None, []
-        source.write_text(previous)
+        write_input(source, previous)
         yield source, None
 
     for step, (file, calls) in enumerate(edits()):
@@ -185,32 +185,32 @@ def test_random_edit_sequence(hinted: bool, edits: list[str]):
         cached = root / ".web"
         message = root / "message.md"
         alternate = root / "alternate.md"
-        message.write_text("original")
-        alternate.write_text("alternate")
-        source.write_text(_APP)
+        write_input(message, "original")
+        write_input(alternate, "alternate")
+        write_input(source, _APP)
         post = root / "posts" / "post.md"
         post.parent.mkdir()
         build(cached, cache=True)
         for step, operation in enumerate(edits):
             changed = set()
             if operation == "change":
-                message.write_text(str(step))
+                write_input(message, str(step))
                 changed.add(message)
             elif operation == "revert":
-                source.write_text(_APP)
-                message.write_text("original")
+                write_input(source, _APP)
+                write_input(message, "original")
                 changed.update((message, source))
             elif operation == "redirect":
-                source.write_text(_APP.replace("message.md", "alternate.md"))
+                write_input(source, _APP.replace("message.md", "alternate.md"))
                 changed.add(source)
             elif operation == "rename":
-                source.write_text(_APP.replace('route="/about"', 'route="/team"'))
+                write_input(source, _APP.replace('route="/about"', 'route="/team"'))
                 changed.add(source)
             elif operation == "post":
                 if post.exists():
                     post.unlink()
                 else:
-                    post.touch()
+                    write_input(post, "")
                 changed.add(post)
             elif operation == "locale":
                 patch.setenv("PAGE_LOCALE", str(step))
@@ -218,15 +218,16 @@ def test_random_edit_sequence(hinted: bool, edits: list[str]):
                 (cached / "app/routes/_index.jsx").unlink()
             else:
                 previous = source.read_text()
-                source.write_text(
+                write_input(
+                    source,
                     _APP.replace(
                         'calls.append("index")', 'raise ValueError("failed edit")'
-                    )
+                    ),
                 )
                 with pytest.raises(ValueError) as failure:
                     build(cached, cache=True)
                 assert failure.value.args == ("failed edit",)
-                source.write_text(previous)
+                write_input(source, previous)
                 changed.add(source)
             rebuild.set_changed_hint(changed if hinted else None)
             try:
@@ -250,7 +251,9 @@ def test_shared_lookups_invalidate_consumers(tmp_path, monkeypatch, loader):
     """A value read once per process must invalidate both rendered consumers."""
     build = compiler_project(tmp_path, monkeypatch)
     source = tmp_path / "differential.py"
-    source.write_text(f"""import os
+    write_input(
+        source,
+        f"""import os
 import reflex as rx
 calls = []
 {loader}
@@ -266,7 +269,8 @@ def about():
 app = rx.App()
 app.add_page(index, route="/")
 app.add_page(about, route="/about")
-""")
+""",
+    )
     cached = tmp_path / ".web"
     build(cached, cache=True)
     assert build(cached, cache=True) == []
@@ -280,7 +284,9 @@ app.add_page(about, route="/about")
 def test_clean_build_does_not_record_after_cached_build(tmp_path, monkeypatch):
     """The reference compile must never collect incremental dependencies."""
     build = compiler_project(tmp_path, monkeypatch)
-    (tmp_path / "differential.py").write_text("""import reflex as rx
+    write_input(
+        tmp_path / "differential.py",
+        """import reflex as rx
 from reflex.compiler import page_cache
 calls = []
 
@@ -290,7 +296,8 @@ def index():
 
 app = rx.App()
 app.add_page(index, route="/")
-""")
+""",
+    )
     assert build(tmp_path / "cached", cache=True) == ["tracking"]
     assert build(tmp_path / "clean", cache=False) == ["clean"]
     assert build(tmp_path / "next", cache=True) == ["tracking"]
@@ -302,8 +309,8 @@ def test_page_analysis_once_per_evaluated_route(tmp_path, monkeypatch, mocker):
 
     build = compiler_project(tmp_path, monkeypatch)
     source = tmp_path / "differential.py"
-    source.write_text(_APP)
-    (tmp_path / "message.md").write_text("one")
+    write_input(source, _APP)
+    write_input(tmp_path / "message.md", "one")
     cached = tmp_path / ".web"
     functions = [
         mocker.spy(page_cache, "_component_source_files"),
@@ -312,7 +319,7 @@ def test_page_analysis_once_per_evaluated_route(tmp_path, monkeypatch, mocker):
     ]
     assert build(cached, cache=True) == ["index", "about"]
     assert [fn.call_count for fn in functions] == [3, 3, 3]  # Includes the default 404.
-    source.write_text(_APP.replace('"About"', '"Team"'))
+    write_input(source, _APP.replace('"About"', '"Team"'))
     assert build(cached, cache=True) == ["about"]
     assert [fn.call_count for fn in functions] == [4, 4, 4]
     assert build(cached, cache=True) == []
@@ -325,8 +332,8 @@ def test_equal_template_inputs_skip_jsx_generation(tmp_path, monkeypatch, mocker
 
     build = compiler_project(tmp_path, monkeypatch)
     source = tmp_path / "differential.py"
-    source.write_text(_APP)
-    (tmp_path / "message.md").write_text("same")
+    write_input(source, _APP)
+    write_input(tmp_path / "message.md", "same")
     cached = tmp_path / ".web"
     render = mocker.spy(templates, "page_template")
 
@@ -336,7 +343,7 @@ def test_equal_template_inputs_skip_jsx_generation(tmp_path, monkeypatch, mocker
     before = disk_cache.load_manifest()
     assert before is not None
 
-    source.write_text(_APP.replace("str(posts)", "str(list(posts))"))
+    write_input(source, _APP.replace("str(posts)", "str(list(posts))"))
     assert build(cached, cache=True) == ["index"]
     assert render.call_count == 3
     assert _outputs(cached) == original
@@ -348,7 +355,7 @@ def test_equal_template_inputs_skip_jsx_generation(tmp_path, monkeypatch, mocker
     assert nodes["jsx:index"]["changed_at"] == before["queries"]["revision"]
     assert nodes["jsx:index"]["verified_at"] == after["queries"]["revision"]
 
-    source.write_text(_APP.replace("str(posts)", "str(posts) + '!'"))
+    write_input(source, _APP.replace("str(posts)", "str(posts) + '!'"))
     assert build(cached, cache=True) == ["index"]
     assert render.call_count == 4
     clean = tmp_path / "clean"
@@ -368,8 +375,10 @@ def test_shared_directory_listing_is_validated_after_removal(
     directory = tmp_path / "posts"
     directory.mkdir()
     item = directory / "unusual.bin"
-    item.touch()
-    source.write_text(f"""import functools
+    write_input(item, "")
+    write_input(
+        source,
+        f"""import functools
 import os
 import reflex as rx
 calls = []
@@ -389,7 +398,8 @@ def about():
 app = rx.App()
 app.add_page(index, route="/")
 app.add_page(about, route="/about")
-""")
+""",
+    )
     cached = tmp_path / ".web"
     assert build(cached, cache=True) == ["index", "about"]
     assert build(cached, cache=True) == []
@@ -413,18 +423,19 @@ def test_lazy_import_keeps_the_evaluated_source_index(tmp_path, monkeypatch, moc
 
     build = compiler_project(tmp_path, monkeypatch)
     source = tmp_path / "differential.py"
-    source.write_text(_APP)
-    (tmp_path / "message.md").write_text("first")
+    write_input(source, _APP)
+    write_input(tmp_path / "message.md", "first")
     helper = tmp_path / "sample_lazy_helper.py"
-    helper.write_text('title = "Team"')
+    write_input(helper, 'title = "Team"')
     monkeypatch.syspath_prepend(str(tmp_path))
     web = tmp_path / ".web"
     assert build(web, cache=True) == ["index", "about"]
-    source.write_text(
+    write_input(
+        source,
         _APP.replace(
             'return rx.el.p("About", PageState.counter)',
             "from sample_lazy_helper import title\n    return rx.el.p(title, PageState.counter)",
-        )
+        ),
     )
     parse = mocker.spy(page_cache.ModuleAnalysis, "parse")
     try:

@@ -11,7 +11,7 @@ from time import perf_counter_ns
 import pytest
 
 from reflex.compiler import rebuild
-from tests.compiler_project import compiler_project
+from tests.compiler_project import compiler_project, write_input
 
 
 def _source(count: int, single: int, shared: int, backend: int) -> str:
@@ -85,14 +85,14 @@ def _measure(
         original_import = builtins.__import__
         build = compiler_project(root, patch)
         source = root / "differential.py"
-        source.write_text(_source(count, 0, 0, 1))
+        write_input(source, _source(count, 0, 0, 1))
         build(root / "warmup", cache=cache)
         assert builtins.__import__ is original_import
         for i in range(rounds):
             web = root / f"web-{i}"
             for name, single, shared, backend, expected in scenarios:
                 if name != "unchanged":
-                    source.write_text(_source(count, single, shared, backend))
+                    write_input(source, _source(count, single, shared, backend))
                 if name not in {"clean", "cold"}:
                     rebuild.set_changed_hint(set() if name == "unchanged" else {source})
                 try:

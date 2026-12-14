@@ -1,5 +1,6 @@
 """Run real compiler passes in an isolated project without installing packages."""
 
+import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -12,6 +13,22 @@ from reflex_components_core.core.upload import Upload
 import reflex as rx
 from reflex.compiler import compiler, page_cache
 from reflex.utils import compile_daemon
+
+
+def write_input(path: Path, text: str) -> None:
+    """Write a completed edit with a distinct timestamp before the next build.
+
+    Keep the simulated editor ahead of its previous write and well behind the
+    compiler clock, even when the filesystem timestamps both in the same tick.
+    Tests of concurrent edits and preserved timestamps set their own times.
+
+    Args:
+        path: A source or data file in the test project.
+        text: The new contents.
+    """
+    modified = int(path.stat().st_mtime) + 1 if path.exists() else 1_600_000_000
+    path.write_text(text)
+    os.utime(path, (modified, modified))
 
 
 def compiler_project(
