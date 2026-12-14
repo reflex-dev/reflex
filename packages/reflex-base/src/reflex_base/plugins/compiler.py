@@ -869,11 +869,13 @@ class CompileContext(BaseContext):
         self.all_imports = merge_parsed_imports(
             *(page.frontend_imports for page in self.compiled_pages.values())
         )
+        # Visit memo bodies in page order, including client-state declarations
+        # that were lifted out of a page into an automatic memo.
         self.app_wrap_components = {}
-        for page in pages:
-            self.app_wrap_components.update(
-                self.compiled_pages[page.route].app_wrap_components
-            )
+        self.auto_memo_components = {}
+        for page_ctx in self.compiled_pages.values():
+            self.app_wrap_components.update(page_ctx.app_wrap_components)
+            self.auto_memo_components.update(page_ctx.memo_uses)
         # In page order, like a compile that evaluated every page.
         stateful_routes = {**self.stateful_routes, **other.stateful_routes}
         self.stateful_routes = {
@@ -882,7 +884,6 @@ class CompileContext(BaseContext):
             if page.route in stateful_routes
         }
         self.memoize_wrappers.update(other.memoize_wrappers)
-        self.auto_memo_components.update(other.auto_memo_components)
 
 
 __all__ = [

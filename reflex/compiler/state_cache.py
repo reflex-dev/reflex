@@ -9,6 +9,7 @@ import re
 import sys
 from typing import TYPE_CHECKING, Any
 
+from reflex_base.client_state import _compile_declarations
 from reflex_base.plugins import Plugin
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils.format import json_dumps
@@ -25,6 +26,21 @@ if TYPE_CHECKING:
     from reflex.compiler import utils as compiler_utils
     from reflex.compiler.compile_queries import CompileQueries
     from reflex.compiler.page_results import PageAnalysis
+
+
+def client_state_defaults() -> dict[str, str]:
+    """Fingerprint declarations from every rendered body, including memos.
+
+    Returns:
+        Client-state names mapped to digests of their declaration hooks.
+    """
+    declarations = _compile_declarations.get()
+    if not declarations:
+        return {}
+    return {
+        name: hashlib.sha256(hook.encode()).hexdigest()
+        for name, hook in declarations.items()
+    }
 
 
 def state_slice(

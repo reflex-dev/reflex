@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 #: Bump when the manifest layout changes (old manifests are then ignored).
-_SCHEMA = 31
+_SCHEMA = 32
 #: Manifest filename under the web directory.
 _MANIFEST_FILE = "reflex_compile_cache.json"
 
@@ -294,6 +294,7 @@ def write_manifest(
             # The states importing the app registers (see
             # ``state_cache.record_module_states``).
             "module_states": module_states,
+            "client_state": state_cache.client_state_defaults(),
             # The app root's inputs: the merged app wraps (by digest, in
             # insertion order) and the bundled libraries (see
             # ``_app_root_change``), plus the memo files the root uses.

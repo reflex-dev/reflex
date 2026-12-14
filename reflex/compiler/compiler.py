@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from reflex_base import constants, otel
+from reflex_base.client_state import _check_declarations, _collect_declarations
 from reflex_base.components.app_wraps import collect_var_app_wraps_in_subtree
 from reflex_base.components.component import (
     BaseComponent,
@@ -1577,6 +1578,7 @@ def _read_stateful_pages_marker() -> list[str] | None:
         raise
 
 
+@_collect_declarations()
 def _compile_from_cache(
     app: App,
     compiler_plugins: Sequence[Plugin],
@@ -1904,6 +1906,7 @@ def _compile_frontend(
     with (
         log.timing(logger, "Compile pages"),
         otel.span("reflex.compile.pages"),
+        _collect_declarations() if evaluated is not None else contextlib.nullcontext(),
         compile_ctx,
     ):
         compile_ctx.compile(
@@ -1916,6 +1919,10 @@ def _compile_frontend(
         )
     if evaluated is not None:
         compile_ctx.absorb(evaluated, all_pages)
+        # The two passes rendered disjoint subsets in their own declaration
+        # scopes. Replay their hooks in page order before checking shared memos.
+        for page_ctx in compile_ctx.compiled_pages.values():
+            _check_declarations(page_ctx.hooks)
 
     _register_compiled_pages(app, compile_ctx.compiled_pages)
     app._stateful_pages.update(dict.fromkeys(compile_ctx.stateful_routes))

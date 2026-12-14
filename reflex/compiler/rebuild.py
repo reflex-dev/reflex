@@ -559,17 +559,26 @@ def try_incremental_rebuild(
         memos.owners,
     )
     miss_routes = {page.route for page in miss_pages}
+    client_state = manifest["client_state"]
+    # Local names contain a reserved '$' and a process-wide counter. A
+    # partial evaluation would shift later slots, including those in memos.
+    if (miss_pages or memos.dirty) and any("$" in name for name in client_state):
+        _log_fallback("local client state depends on page evaluation order")
+        return False
     # An unchanged page that enabled uploads still needs the endpoint. When
     # usage was unattributed or that page changed, recheck all possible users.
-    if manifest["uses_upload"] and not Upload.is_used:
-        if (miss_pages or memos.dirty or module_states is not None) and not any(
+    if (
+        manifest["uses_upload"]
+        and not Upload.is_used
+        and (miss_pages or memos.dirty or module_states is not None)
+        and not any(
             entry["enabled_upload"]
             for route, entry in manifest["pages"].items()
             if route not in miss_routes
-        ):
-            _log_fallback("rechecking upload usage after an input change")
-            return False
-        Upload.is_used = True
+        )
+    ):
+        _log_fallback("rechecking upload usage after an input change")
+        return False
 
     build = _Rebuild(
         app=app,
@@ -609,6 +618,15 @@ def try_incremental_rebuild(
         _fall_back_after_evaluation("memo file ownership changed")
         return build.ctx if build.ctx is not None else False
     emitted = build.stage_memos(memos.dirty, changed_files)
+    # A named default can be declared on several pages. Keep the union until
+    # the next full build, which can tell a replacement from a conflict.
+    if miss_pages or memos.dirty:
+        for name, digest in state_cache.client_state_defaults().items():
+            if client_state.setdefault(name, digest) != digest:
+                _fall_back_after_evaluation(
+                    f"client state {name!r} changed its default"
+                )
+                return build.ctx if build.ctx is not None else False
     build.register_pages()
     recorded_states = build.stage_contexts(module_states)
     if new_libraries := _new_bundled_libraries(manifest):
@@ -617,6 +635,8 @@ def try_incremental_rebuild(
         )
         return build.ctx if build.ctx is not None else False
 
+    if manifest["uses_upload"]:
+        Upload.is_used = True
     build.stage_frontend(prerender_routes)
     build.reconcile_memos(emitted)
     try:

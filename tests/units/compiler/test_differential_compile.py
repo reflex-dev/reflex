@@ -287,6 +287,110 @@ app.add_page(about, route="/about")
     assert _outputs(cached) == _outputs(clean)
 
 
+@pytest.mark.parametrize("edited", ["first", "second"])
+@pytest.mark.parametrize("auto_memoize", [True, False])
+def test_client_state_conflict_with_reused_page(
+    tmp_path, monkeypatch, edited, auto_memoize
+):
+    """A changed page must agree with a cached page's named client state."""
+    from reflex_base.client_state import _collect_declarations
+    from reflex_base.config import get_config
+    from reflex_base.utils.exceptions import ClientStateConflictError
+
+    build = compiler_project(tmp_path, monkeypatch)
+    monkeypatch.setattr(get_config(), "auto_memoize", auto_memoize)
+    source = tmp_path / "differential.py"
+    base = """import reflex as rx
+calls = []
+
+def first():
+    calls.append("first")
+    return rx.text(rx.client_state(False, name="shared_open").value)
+
+def second():
+    calls.append("second")
+    return rx.text(rx.client_state(False, name="shared_open").value)
+
+app = rx.App()
+app.add_page(first, route="/first")
+app.add_page(second, route="/second")
+"""
+    cached = tmp_path / ".web"
+    write_input(source, base)
+    with _collect_declarations():
+        assert build(cached, cache=True) == ["first", "second"]
+    with _collect_declarations():
+        assert build(cached, cache=True) == []
+
+    before, after = base.split(f"def {edited}()")
+    write_input(source, before + f"def {edited}()" + after.replace("False", "True", 1))
+    with _collect_declarations(), pytest.raises(ClientStateConflictError) as clean:
+        build(tmp_path / "clean", cache=False)
+    with _collect_declarations(), pytest.raises(ClientStateConflictError) as changed:
+        build(cached, cache=True)
+    assert str(changed.value) == str(clean.value)
+
+    # Updating both declarations is legal. A failed attempt must not leave
+    # its old defaults in the next compile's declaration scope.
+    write_input(source, base.replace("False", "True"))
+    with _collect_declarations():
+        assert build(cached, cache=True) == ["first", "second"]
+    with _collect_declarations():
+        assert build(cached, cache=True) == []
+    with _collect_declarations():
+        build(tmp_path / "recovery", cache=False)
+    assert _outputs(cached) == _outputs(tmp_path / "recovery")
+
+
+def test_generated_client_state_names_follow_page_order(tmp_path, monkeypatch):
+    """Skipping an earlier page must not move the next local state into its slot."""
+    import itertools
+
+    from reflex_base.client_state import _collect_declarations
+
+    build = compiler_project(tmp_path, monkeypatch)
+    source = tmp_path / "differential.py"
+    base = """import reflex as rx
+calls = []
+
+def first():
+    calls.append("first")
+    return rx.text(rx.client_state(1).value)
+
+def second():
+    calls.append("second")
+    return rx.text(rx.client_state(2).value)
+
+app = rx.App()
+app.add_page(first, route="/first")
+app.add_page(second, route="/second")
+"""
+
+    def compile_pages(web: Path, *, cache: bool) -> list[str]:
+        """Start a new client-state namespace as a fresh process would.
+
+        Args:
+            web: Output directory.
+            cache: Whether to reuse prior page results.
+
+        Returns:
+            The evaluated user pages.
+        """
+        monkeypatch.setattr("reflex_base.client_state._name_counter", itertools.count())
+        with _collect_declarations():
+            return build(web, cache=cache)
+
+    cached = tmp_path / ".web"
+    write_input(source, base)
+    assert compile_pages(cached, cache=True) == ["first", "second"]
+    assert compile_pages(cached, cache=True) == []
+    write_input(source, base.replace("state(2)", "state(3)"))
+    compile_pages(cached, cache=True)
+    clean = tmp_path / "clean"
+    compile_pages(clean, cache=False)
+    assert _outputs(cached) == _outputs(clean)
+
+
 def test_on_load_registration_is_stable_across_imports(tmp_path, monkeypatch):
     """State-bound on_load handlers permit hits and still detect replacements."""
     build = compiler_project(tmp_path, monkeypatch)
@@ -488,7 +592,7 @@ def test_lazy_import_keeps_the_evaluated_source_index(tmp_path, monkeypatch, moc
     """Adding a module during evaluation must refresh edges without re-parsing."""
     import sys
 
-    from reflex.compiler import page_cache
+    from reflex.compiler.analysis import ModuleAnalysis
 
     build = compiler_project(tmp_path, monkeypatch)
     source = tmp_path / "differential.py"
@@ -506,7 +610,7 @@ def test_lazy_import_keeps_the_evaluated_source_index(tmp_path, monkeypatch, moc
             "from sample_lazy_helper import title\n    return rx.el.p(title, PageState.counter)",
         ),
     )
-    parse = mocker.spy(page_cache.ModuleAnalysis, "parse")
+    parse = mocker.spy(ModuleAnalysis, "parse")
     try:
         assert build(web, cache=True) == ["about"]
         manifest = disk_cache.load_manifest()
