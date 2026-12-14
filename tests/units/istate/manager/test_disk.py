@@ -328,6 +328,11 @@ def test_disk_manager_can_restart_its_writer_in_another_loop(
     token = StateToken(ident="client", cls=int)
 
     async def save_and_close(value: int):
+        """Queue a value and flush it when the manager closes.
+
+        Args:
+            value: The value to persist.
+        """
         await manager.set_state(token, value)
         await manager.close()
 
