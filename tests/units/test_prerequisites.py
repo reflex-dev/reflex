@@ -607,10 +607,10 @@ def test_initialise_vite_config(config, expected_output):
     assert expected_output in output
 
 
-def test_vite_config_allows_the_app_root(
+def test_vite_config_allows_only_linked_stylesheet_directories(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
 ):
-    """The dev server may serve files under the app root, which linked stylesheets reference.
+    """Allow only the source directories of linked CSS files.
 
     Args:
         tmp_path: The app root.
@@ -638,9 +638,22 @@ def test_vite_config_allows_the_app_root(
 
     template = mocker.spy(frontend_skeleton.templates, "vite_config_template")
     monkeypatch.chdir(tmp_path)
+    web = tmp_path / ".web"
+    mocker.patch.object(frontend_skeleton, "get_web_dir", return_value=web)
+    styles = web / constants.Dirs.STYLES
+    styles.mkdir(parents=True)
     _compile_vite_config(Config(app_name="test"))
+    assert template.call_args.kwargs["fs_allow"] == []
 
-    assert template.call_args.kwargs["fs_allow"] == [tmp_path.as_posix()]
+    source = tmp_path / "assets" / "theme" / "main.css"
+    source.parent.mkdir(parents=True)
+    source.touch()
+    try:
+        (styles / "main.css").symlink_to(source)
+    except OSError:
+        pytest.skip("Symlinks unavailable")
+    _compile_vite_config(Config(app_name="test"))
+    assert template.call_args.kwargs["fs_allow"] == [source.resolve().parent.as_posix()]
 
 
 def test_react_compiler_vite_config():

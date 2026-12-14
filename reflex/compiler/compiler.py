@@ -552,19 +552,16 @@ def _compile_stylesheet_files(files: Iterable[tuple[Path, Path]]) -> list[str]:
             try:
                 from sass import compile as sass_compile
 
-                # Writing through a stylesheet link an earlier compile left
-                # here would overwrite the file it points at.
-                target.unlink(missing_ok=True)
-                target.write_text(
+                path_ops.write_file(
+                    target,
                     # libsass is untyped; compiling from a filename returns the CSS.
-                    data=cast(
+                    cast(
                         "str",
                         sass_compile(
                             filename=str(stylesheet),
                             output_style="compressed",
                         ),
                     ),
-                    encoding="utf8",
                 )
             except ImportError:
                 failed_to_import_sass = True
@@ -1681,12 +1678,6 @@ def compile_app(
         if page_ctx.output_path is not None and page_ctx.output_code is not None
     ]
 
-    # Reinitialize vite config in case runtime options have changed.
-    compile_results.append((
-        constants.ReactRouter.VITE_CONFIG_FILE,
-        frontend_skeleton._compile_vite_config(config),
-    ))
-
     all_imports = compile_ctx.all_imports
     progress.advance(task)
 
@@ -1797,7 +1788,14 @@ def compile_app(
     )
     progress.advance(task)
 
-    compile_results.append(compile_theme(app.style))
+    # Build the Vite allowlist after linking both page and global stylesheets.
+    compile_results.extend((
+        (
+            constants.ReactRouter.VITE_CONFIG_FILE,
+            frontend_skeleton._compile_vite_config(config),
+        ),
+        compile_theme(app.style),
+    ))
     progress.advance(task)
 
     for task_fn, args, kwargs in save_tasks:

@@ -33,6 +33,8 @@ Without a leading slash the path is considered relative to the current page rout
 not work for routes containing more than one path component, like `/blog/my-cool-post`.
 ```
 
+Reflex compiles Sass into a separate output directory. To load a `.scss` file alongside a `.css` file, list both in `stylesheets`. A CSS `@import` cannot reference the compiled Sass output.
+
 ## Page Stylesheets
 
 A stylesheet that only one page needs can be passed to `add_page` (or `@rx.page`) instead. It takes the same files and URLs as `rx.App`:
