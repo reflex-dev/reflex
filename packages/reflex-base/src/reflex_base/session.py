@@ -128,8 +128,9 @@ def ensure_secret_key() -> str:
         )
     else:
         logger.warning(
-            "REFLEX_SECRET_KEY is not set; browser sessions reset when "
-            "`reflex run` restarts."
+            "REFLEX_SECRET_KEY is not set, so Reflex generated a temporary key: "
+            "browser sessions reset when the backend restarts, and backend "
+            "processes that do not share the key reject each other's sessions."
         )
     return key
 

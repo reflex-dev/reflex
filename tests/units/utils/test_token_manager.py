@@ -5,6 +5,7 @@ import functools
 import pickle
 import time
 import unittest.mock
+import uuid
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from functools import partial
@@ -20,7 +21,7 @@ from reflex_base.session import SessionTokenManager
 from reflex import config
 from reflex.app import EventNamespace
 from reflex.istate.data import RouterData
-from reflex.istate.manager.redis import _RELEASE_LOCK_SCRIPT
+from reflex.istate.manager.redis import _DELETE_IF_EQUAL_SCRIPT
 from reflex.state import StateUpdate
 from reflex.utils.tasks import ensure_task
 from reflex.utils.token_manager import (
@@ -186,7 +187,7 @@ async def test_reconnect_to_another_instance_keeps_the_token():
 
 
 async def test_disconnect_deletes_a_refreshed_record():
-    """A disconnect deletes the socket's record after a refresh replaced the local copy.
+    """A disconnect deletes the socket's record after a refresh.
 
     The copy read back from redis is equal to the stored record, but need not
     pickle to the same bytes.
@@ -195,9 +196,11 @@ async def test_disconnect_deletes_a_refreshed_record():
     manager = RedisTokenManager(redis)
     try:
         await manager.link_token_to_sid("token1", "sid", page="page1")
+        linked = manager.token_to_socket["token1"]
         assert await manager._get_token_owner("token1", refresh=True) == (
             manager.instance_id
         )
+        assert manager.token_to_socket["token1"] is linked
         await manager.disconnect_token("token1", "sid")
 
         assert await redis.get(manager._get_redis_key("token1")) is None
@@ -658,15 +661,13 @@ class TestRedisTokenManager:
             instance_id=manager.instance_id, sid=sid
         )
         manager.sid_to_token[sid] = token
-        stored = mock_redis.get.return_value = pickle.dumps(
-            SocketRecord(instance_id=manager.instance_id, sid=sid)
-        )
+        stored = pickle.dumps(SocketRecord(instance_id=manager.instance_id, sid=sid))
 
         await manager.disconnect_token(token, sid)
 
-        # Deleted only while redis still holds the record it read.
+        mock_redis.get.assert_not_called()
         mock_redis.eval.assert_called_once_with(
-            _RELEASE_LOCK_SCRIPT, 1, f"token_manager_socket_record_{token}", stored
+            _DELETE_IF_EQUAL_SCRIPT, 1, f"token_manager_socket_record_{token}", stored
         )
         mock_redis.delete.assert_not_called()
         assert token not in manager.token_to_sid
@@ -695,9 +696,7 @@ class TestRedisTokenManager:
             instance_id=manager.instance_id, sid=sid
         )
         manager.sid_to_token[sid] = token
-        stored = mock_redis.get.return_value = pickle.dumps(
-            SocketRecord(instance_id=manager.instance_id, sid=sid)
-        )
+        stored = pickle.dumps(SocketRecord(instance_id=manager.instance_id, sid=sid))
 
         cached_at_delete = {}
 
@@ -710,7 +709,7 @@ class TestRedisTokenManager:
         await manager.disconnect_token(token, sid)
 
         mock_redis.eval.assert_called_once_with(
-            _RELEASE_LOCK_SCRIPT, 1, f"token_manager_socket_record_{token}", stored
+            _DELETE_IF_EQUAL_SCRIPT, 1, f"token_manager_socket_record_{token}", stored
         )
         assert cached_at_delete == {"token": False, "sid": False}
 
@@ -992,11 +991,28 @@ async def test_socket_record_subscriber_restores_deleted_live_record():
 
 
 @pytest.fixture
-def redis_url():
-    """Returns the Redis URL from the environment."""
+def redis_url(monkeypatch: pytest.MonkeyPatch) -> str:
+    """Return the Redis URL, with the test's socket records in their own keys.
+
+    The Redis server is shared by the whole run, and by the CI steps that rerun
+    the suite against it, so records another test left behind (they live for
+    `redis_token_expiration`) would otherwise show up in this test's view of
+    every token.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+
+    Returns:
+        The Redis URL.
+    """
     redis_url = config.get_config().redis_url
     if redis_url is None:
         pytest.skip("Redis URL not configured")
+    monkeypatch.setattr(
+        RedisTokenManager,
+        "_token_socket_record_prefix",
+        f"{RedisTokenManager._token_socket_record_prefix}{uuid.uuid4().hex}_",
+    )
     return redis_url
 
 
@@ -1040,9 +1056,12 @@ async def event_namespace_factory(
 
     yield new_event_namespace
 
-    # In the test's event loop, which the redis client is bound to.
+    # Awaited on the test's loop rather than run in a fresh one with
+    # asyncio.run: the redis client is bound to this loop, so a fresh loop's
+    # deletes fail and the records outlive the test.
     for obj in created_objs:
         await obj._token_manager.disconnect_all()
+        await obj._token_manager.close()
 
 
 @pytest.mark.usefixtures("redis_url")
@@ -1177,18 +1196,26 @@ async def test_redis_token_manager_restore_does_not_clobber_new_owner(
 
 @pytest.mark.usefixtures("redis_url")
 @pytest.mark.asyncio
+@pytest.mark.parametrize("missed_deletion", [False, True])
 async def test_redis_token_manager_lost_and_found(
     event_namespace_factory: Callable[[], EventNamespace],
+    missed_deletion: bool,
 ):
     """Updates emitted for lost and found tokens should be routed correctly via redis.
 
     Args:
         event_namespace_factory: Factory fixture for EventNamespace instances.
+        missed_deletion: Whether the second instance misses the deletion of the
+            first one's socket record and keeps routing the token to it, as when
+            its keyspace subscriber, which no connect waits for, subscribes only
+            after the deletion.
     """
     event_namespace1 = event_namespace_factory()
     emit1_mock: Mock = event_namespace1.emit  # pyright: ignore[reportAssignmentType]
     event_namespace2 = event_namespace_factory()
     emit2_mock: Mock = event_namespace2.emit  # pyright: ignore[reportAssignmentType]
+    manager2 = event_namespace2._token_manager
+    assert isinstance(manager2, RedisTokenManager)
 
     await event_namespace1.on_connect(
         sid="sid1", environ=session_environ(), auth={"token": "token1"}
@@ -1209,6 +1236,9 @@ async def test_redis_token_manager_lost_and_found(
     emit2_mock.assert_called_once()
     emit2_mock.reset_mock()
 
+    if missed_deletion:
+        assert manager2._socket_record_task is not None
+        manager2._socket_record_task.cancel()
     if task := event_namespace1.on_disconnect(sid="sid1"):
         await task
     await event_namespace2.emit_update(StateUpdate(), token="token1")
@@ -1216,9 +1246,16 @@ async def test_redis_token_manager_lost_and_found(
     await asyncio.sleep(2)
     emit1_mock.assert_not_called()
     emit2_mock.assert_not_called()
+    if missed_deletion:
+        assert manager2.token_to_socket["token1"] == SocketRecord(
+            instance_id=event_namespace1._token_manager.instance_id, sid="sid1"
+        )
 
+    # A new connection gets a new sid. Under the sid of the first instance's
+    # socket, which the second instance may still cache, the connect would be
+    # taken for a reconnect of that socket and the token left unlinked.
     await event_namespace2.on_connect(
-        sid="sid1", environ=session_environ(), auth={"token": "token1"}
+        sid="sid3", environ=session_environ(), auth={"token": "token1"}
     )
     await event_namespace2.emit_update(StateUpdate(), token="token1")
     await _wait_for_call_count_positive(emit2_mock)
@@ -1226,10 +1263,10 @@ async def test_redis_token_manager_lost_and_found(
     emit2_mock.assert_called_once()
     emit2_mock.reset_mock()
 
-    if task := event_namespace2.on_disconnect(sid="sid1"):
+    if task := event_namespace2.on_disconnect(sid="sid3"):
         await task
     await event_namespace1.on_connect(
-        sid="sid1", environ=session_environ(), auth={"token": "token1"}
+        sid="sid4", environ=session_environ(), auth={"token": "token1"}
     )
     await event_namespace2.emit_update(StateUpdate(), token="token1")
     await _wait_for_call_count_positive(emit1_mock)

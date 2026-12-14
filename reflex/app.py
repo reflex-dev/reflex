@@ -882,6 +882,7 @@ class App(MiddlewareMixin, LifespanMixin):
         sio: The Socket.IO AsyncServer instance.
         html_lang: The language to add to the html root tag of every page.
         html_custom_attrs: Attributes to add to the html root tag of every page.
+        scroll_restoration: Whether React Router restores the scroll position of pages revisited through the history and resets it on navigation. Turn it off for a site whose links all load a new document, where the browser restores scroll positions itself.
         enable_state: Whether to enable [state](https://reflex.dev/docs/state/overview/) for the app. If False, the app will not use state.
         admin_dash: Removed. rx.AdminDash raises with a link to the migration guide.
         frontend_exception_handler: Frontend [error handler](https://reflex.dev/docs/utility-methods/exception-handlers/) function.
@@ -925,6 +926,8 @@ class App(MiddlewareMixin, LifespanMixin):
     html_lang: str | None = None
 
     html_custom_attrs: dict[str, str] | None = None
+
+    scroll_restoration: bool = dataclasses.field(default=True, kw_only=True)
 
     # A map from a route to an unevaluated page.
     _unevaluated_pages: dict[str, UnevaluatedPage] = dataclasses.field(
@@ -1312,7 +1315,9 @@ class App(MiddlewareMixin, LifespanMixin):
 
         # Lifespan events go to the outermost app, which may forward them, and to
         # each app a Starlette transformer mounts, as Starlette does not forward them.
-        lifespan_apps: list[ASGIApp] = []
+        # Each app is paired with the innermost Starlette transformer it wraps, whose
+        # lifespan only runs if that app forwards the events.
+        lifespan_apps: list[tuple[ASGIApp, Starlette | None]] = []
         if self.api_transformer is not None:
             api_transformers: Sequence[Starlette | Callable[[ASGIApp], ASGIApp]] = (
                 [self.api_transformer]
@@ -1320,6 +1325,7 @@ class App(MiddlewareMixin, LifespanMixin):
                 else self.api_transformer
             )
 
+            wrapped_transformer: Starlette | None = None
             for api_transformer in api_transformers:
                 if isinstance(api_transformer, Starlette):
                     if api_transformer.router.lifespan_context in self._lifespan_tasks:
@@ -1330,7 +1336,7 @@ class App(MiddlewareMixin, LifespanMixin):
                             "Remove the register_lifespan_task call."
                         )
                     if asgi_app is not api:
-                        lifespan_apps.append(asgi_app)
+                        lifespan_apps.append((asgi_app, wrapped_transformer))
                     # Mount the api to the starlette app.
                     api_transformer.add_exception_handler(
                         exceptions.SessionAuthorizationError,
@@ -1338,12 +1344,13 @@ class App(MiddlewareMixin, LifespanMixin):
                     )
                     api_transformer.mount("", asgi_app)
                     asgi_app = api_transformer
+                    wrapped_transformer = api_transformer
                 else:
                     # Transform the asgi app.
                     asgi_app = api_transformer(asgi_app)
 
             if asgi_app is not api:
-                lifespan_apps.append(asgi_app)
+                lifespan_apps.append((asgi_app, wrapped_transformer))
 
         cors_options = App._cors_options()
         asgi_app = SessionMiddleware(

@@ -46,10 +46,8 @@ NOTIFY_KEYSPACE_EVENTS = (
     "e"  # For evicted events (i.e. maxmemory exceeded)
 )
 
-# Deletes a lock only while it holds the releasing ID, so a release that comes
-# after the lock expired leaves the next holder's lock alone. Replies with the
-# ID that held the lock before.
-_RELEASE_LOCK_SCRIPT = """
+# Return the previous value and delete only if it still belongs to the caller.
+_DELETE_IF_EQUAL_SCRIPT = """
 local owner = redis.call("get", KEYS[1])
 if owner == ARGV[1] then
     redis.call("del", KEYS[1])
@@ -1039,7 +1037,7 @@ class StateManagerRedis(StateManager):
             message: The redis message.
         """
         # Opportunistic lock contention notification.
-        token = message["channel"].rsplit(b":", 1)[1][: -len(b"_lock_waiters")].decode()
+        token = message["channel"].split(b":", 1)[1][: -len(b"_lock_waiters")].decode()
         if (
             message["data"] == b"sadd"
             and (state_lock := self._cached_states_locks.get(token)) is not None
@@ -1404,11 +1402,11 @@ class StateManagerRedis(StateManager):
         # redis-py types EVAL arguments as str; the lock key and ID are bytes here.
         release = cast("Callable[..., Awaitable[bytes | None]]", self.redis.eval)
         try:
-            return await release(_RELEASE_LOCK_SCRIPT, 1, lock_key, lock_id)
+            return await release(_DELETE_IF_EQUAL_SCRIPT, 1, lock_key, lock_id)
         except asyncio.CancelledError:
             # The release may not have reached redis, so run it again where the
             # cancellation cannot stop it; only this path pays for the extra task.
-            await asyncio.shield(release(_RELEASE_LOCK_SCRIPT, 1, lock_key, lock_id))
+            await asyncio.shield(release(_DELETE_IF_EQUAL_SCRIPT, 1, lock_key, lock_id))
             raise
 
     async def close(self):

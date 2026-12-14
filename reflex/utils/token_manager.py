@@ -13,8 +13,10 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, cast
 
-from reflex.istate.manager.redis import _RELEASE_LOCK_SCRIPT as _DELETE_IF_EQUAL_SCRIPT
-from reflex.istate.manager.redis import enable_keyspace_notifications
+from reflex.istate.manager.redis import (
+    _DELETE_IF_EQUAL_SCRIPT,
+    enable_keyspace_notifications,
+)
 from reflex.state import StateUpdate
 from reflex.utils import prerequisites
 from reflex.utils.tasks import ensure_task
@@ -473,18 +475,14 @@ class RedisTokenManager(LocalTokenManager):
 
             # Delete the record only while it is this socket's: a socket that
             # reconnected from the same page on another instance replaced it.
-            # Equal records need not pickle to the same bytes, so the delete
-            # compares against the bytes read.
             redis_key = self._get_redis_key(token)
             delete_if_unchanged = cast(
                 "Callable[..., Awaitable[bytes | None]]", self.redis.eval
             )
             try:
-                stored = cast("bytes | None", await self.redis.get(redis_key))
-                if stored and pickle.loads(stored) == socket_record:
-                    await delete_if_unchanged(
-                        _DELETE_IF_EQUAL_SCRIPT, 1, redis_key, stored
-                    )
+                await delete_if_unchanged(
+                    _DELETE_IF_EQUAL_SCRIPT, 1, redis_key, pickle.dumps(socket_record)
+                )
             except Exception as e:
                 logger.error(f"Redis error deleting token: {e}")
 
@@ -646,13 +644,17 @@ class RedisTokenManager(LocalTokenManager):
             and self.sid_to_token.get(socket_record.sid) != token
         ):
             return None
+        # Keep the exact object written at link time. Equal records can pickle
+        # differently, and disconnect compares the serialized bytes in Redis.
+        if current is not None and current == socket_record:
+            return current
         # Drop the reverse mapping of a superseded record (client moved sids).
         if (
-            (previous := self.token_to_socket.get(token)) is not None
-            and previous.sid != socket_record.sid
-            and self.sid_to_token.get(previous.sid) == token
+            current is not None
+            and current.sid != socket_record.sid
+            and self.sid_to_token.get(current.sid) == token
         ):
-            self.sid_to_token.pop(previous.sid, None)
+            self.sid_to_token.pop(current.sid, None)
         self.token_to_socket[token] = socket_record
         self.sid_to_token[socket_record.sid] = token
         return socket_record

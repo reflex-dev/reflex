@@ -13,9 +13,9 @@ from redis.typing import EncodableT, KeyT
 
 from reflex.istate.manager.redis import (
     _COUNT_OTHER_CONTENDERS_SCRIPT,
+    _DELETE_IF_EQUAL_SCRIPT,
     _EXTEND_LOCK_SCRIPT,
     _FENCED_SAVE_SCRIPT,
-    _RELEASE_LOCK_SCRIPT,
 )
 from reflex.utils import prerequisites
 
@@ -220,7 +220,7 @@ def mock_redis() -> Redis:
         Raises:
             NotImplementedError: If the script is not one of the state manager's.
         """
-        if script == _RELEASE_LOCK_SCRIPT:
+        if script == _DELETE_IF_EQUAL_SCRIPT:
             lock_key, lock_id = keys_and_args
             owner = await redis_mock.get(lock_key)
             if owner == lock_id:

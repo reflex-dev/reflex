@@ -24,6 +24,8 @@ from typing import (
     get_type_hints,
 )
 
+from typing_extensions import TypeForm
+
 from reflex_base import constants
 from reflex_base.constants.base import LogLevel
 from reflex_base.plugins import Plugin
@@ -550,9 +552,9 @@ class EnvVar(Generic[T]):
 
     name: str
     default: Any
-    type_: T
+    type_: TypeForm[T]
 
-    def __init__(self, name: str, default: Any, type_: T) -> None:
+    def __init__(self, name: str, default: Any, type_: TypeForm[T]) -> None:
         """Initialize the environment variable.
 
         Args:
@@ -802,7 +804,7 @@ class EnvironmentVariables:
     # one when unset; set it for any other launch, so all workers share keys.
     REFLEX_SECRET_KEY: EnvVar[str | None] = env_var(None)
 
-    # The key that `reflex run` generated because REFLEX_SECRET_KEY is not set.
+    # The key Reflex generated because REFLEX_SECRET_KEY is not set.
     # Workers inherit it; an environment file cannot replace it.
     REFLEX_GENERATED_SECRET_KEY: EnvVar[str | None] = env_var(None, internal=True)
 

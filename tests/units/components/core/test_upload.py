@@ -24,6 +24,7 @@ from reflex_components_core.core._upload import (
     _buffered_upload_args,
     _decode_event_args,
     _sanitize_upload_filename,
+    _upload_buffered_file,
     _upload_file_from_starlette,
     _UploadChunkMultipartParser,
     upload,
@@ -37,11 +38,15 @@ from reflex_components_core.core.upload import (
     cancel_upload,
     get_upload_url,
 )
+from starlette.applications import Starlette
 from starlette.datastructures import FormData, Headers
 from starlette.datastructures import UploadFile as StarletteUploadFile
 from starlette.exceptions import HTTPException
 from starlette.formparsers import MultiPartException
 from starlette.requests import Request
+from starlette.responses import Response
+from starlette.routing import Route
+from starlette.testclient import TestClient
 
 import reflex as rx
 from reflex import event
@@ -607,6 +612,52 @@ def test_buffered_upload_args_file_rejected():
     with pytest.raises(HTTPException) as exc_info:
         _buffered_upload_args(form)
     assert exc_info.value.status_code == 400
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        [("files", (None, b"hello"))],
+        [("files", ("a.txt", b"data")), ("files", (None, b"hello"))],
+    ],
+    ids=["plain_field", "file_then_plain_field"],
+)
+def test_buffered_upload_files_part_without_filename_is_bad_request(
+    files: list[tuple[str, tuple[str | None, bytes]]],
+):
+    """A ``files`` part sent as a plain form field is refused without echoing it.
+
+    Args:
+        files: The multipart parts of the request.
+    """
+    app = Mock()
+
+    async def endpoint(request: Request) -> Response:
+        """Run the buffered upload for a handler that takes ``files``.
+
+        Args:
+            request: The upload request.
+
+        Returns:
+            The upload response.
+        """
+        return await _upload_buffered_file(
+            request,
+            app,
+            token="token",
+            handler_name="handler",
+            handler_upload_param=("files", list[rx.UploadFile]),
+        )
+
+    api = Starlette(routes=[Route("/_upload", endpoint, methods=["POST"])])
+    with TestClient(api) as client:
+        response = client.post("/_upload", files=files)
+
+    assert (response.status_code, response.text) == (
+        400,
+        "Each files part must be a file.",
+    )
+    assert not app.mock_calls
 
 
 @pytest.mark.parametrize(

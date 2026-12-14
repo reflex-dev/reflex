@@ -33,19 +33,19 @@ dependencies = [
   "starlette >=1.3.1",
   "typing_extensions >=4.13.0",
   "reflex-base >= 0.11.1.dev0",
-  "reflex-components-code >= 0.11.0",
-  "reflex-components-core >= 0.11.1.dev0",
-  "reflex-components-dataeditor >= 0.10.1",
-  "reflex-components-gridjs >= 0.10.0",
-  "reflex-components-lucide >= 1.1.2",
-  "reflex-components-markdown >= 0.10.0",
-  "reflex-components-moment >= 0.10.1",
-  "reflex-components-plotly >= 0.10.0",
-  "reflex-components-radix >= 0.11.0",
-  "reflex-components-react-player >= 0.10.0",
-  "reflex-components-recharts >= 0.10.0",
-  "reflex-components-sonner >= 0.10.0",
-  "reflex-hosting-cli >= 0.2.2.post2.dev0",
+  "reflex-components-code >= 0.11.1",
+  "reflex-components-core >= 0.12.0",
+  "reflex-components-dataeditor >= 0.10.2",
+  "reflex-components-gridjs >= 0.10.1",
+  "reflex-components-lucide >= 1.1.3",
+  "reflex-components-markdown >= 0.12.0",
+  "reflex-components-moment >= 0.10.2",
+  "reflex-components-plotly >= 0.11.0",
+  "reflex-components-radix >= 0.12.0",
+  "reflex-components-react-player >= 0.10.1",
+  "reflex-components-recharts >= 0.10.1",
+  "reflex-components-sonner >= 0.10.1",
+  "reflex-hosting-cli >= 0.2.3",
 ]
 
 classifiers = [
@@ -116,11 +116,13 @@ dev = [
   "pytest-playwright",
   "pytest-rerunfailures",
   "pytest-split",
+  "pytest-xdist",
   "pytest",
   "python-dotenv",
   "pyyaml",
   "reflex-bench",
   "reflex-docgen",
+  "reflex-feedback",
   "reflex-otel",
   "reflex-release",
   "reflex-build-sdk[aiohttp,httpx,httpx2,triggers]",
@@ -191,6 +193,7 @@ extraPaths = [
   "packages/reflex-recharts/src",
   "packages/reflex-sonner/src",
   "packages/reflex-components-internal/src",
+  "packages/reflex-feedback/src",
   "packages/reflex-otel/src",
   "packages/reflex-build-sdk/src",
   "packages/reflex-site-shared/src",
@@ -355,6 +358,7 @@ source = [
   "reflex_components_sonner",
   "reflex_base",
   "reflex_docgen",
+  "reflex_feedback",
   "reflex_otel",
   "reflex_release",
   "reflex_build_sdk",
@@ -584,6 +588,7 @@ reflex-components-sonner.workspace = true
 reflex-docgen.workspace = true
 reflex-release.workspace = true
 reflex-hosting-cli.workspace = true
+reflex-feedback.workspace = true
 reflex-otel.workspace = true
 reflex-build-sdk.workspace = true
 reflex-components-internal.workspace = true
