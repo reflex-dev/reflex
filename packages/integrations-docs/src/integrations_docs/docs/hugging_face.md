@@ -28,7 +28,7 @@ With Hugging Face, your app can:
 ## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Hugging Face** card.
-2. Paste your access token into **HUGGINGFACE_API_KEY** (required).
+2. Paste your access token into **Huggingface API key** (required).
 3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 Once connected, your app can use Hugging Face models directly in workflows, UI actions, or automations.

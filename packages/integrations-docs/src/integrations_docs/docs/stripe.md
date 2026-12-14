@@ -27,8 +27,8 @@ With Stripe, your app can:
 ## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Stripe** card.
-2. Paste your restricted or secret key into **STRIPE_API_KEY**.
-3. Select **Connect** to save the connection. Find the saved connection under **Data & integrations → Connections**, then enable it in the app that will use it.
+2. Paste your restricted or secret key into **API key**.
+3. Select **Connect** to save the connection. Find the saved connection under **Data & integrations → Your integrations**, then enable it in the app that will use it.
 
 Once connected, your app can process payments and manage billing directly from workflows and UI actions.
 

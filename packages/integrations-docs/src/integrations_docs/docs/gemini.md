@@ -16,10 +16,10 @@ The **Gemini Integration** allows your app to use [Google’s Gemini models](htt
 ## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Gemini** card.
-2. Paste your Gemini API key into **GOOGLE_API_KEY**.
+2. Paste your Gemini API key into **Google API key**.
 3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
-Leave **GEMINI_BASE_URL** at its default (`https://generativelanguage.googleapis.com`) unless you send requests through a proxy or gateway.
+Leave **Base URL** at its default (`https://generativelanguage.googleapis.com`) unless you send requests through a proxy or gateway.
 
 Once connected, your app can use Gemini for AI-powered features across workflows and components.
 

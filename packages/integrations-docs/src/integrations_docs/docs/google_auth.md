@@ -31,8 +31,8 @@ The **Google Auth Integration** allows your app to authenticate users using thei
 
 ## Step 2: Connect the integration to your project
 
-1. Open **Data & integrations → Connections** and select your existing **Google Auth** connection.
-2. Enter your Client ID in **GOOGLE_CLIENT_ID** and your Client Secret in **GOOGLE_CLIENT_SECRET**.
+1. Open **Data & integrations → Your integrations** and select your existing **Google Auth** connection.
+2. Enter your Client ID in **Google client ID** and your Client Secret in **Google client secret**.
 3. Click **Save Changes**.
 
 ## Step 3: Notes

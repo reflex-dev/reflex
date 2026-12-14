@@ -40,7 +40,7 @@ The notification bell has **All** and **Unread** views for notices such as invit
 
 ## Work with Teammates
 
-While another session holds the thread's edit lock, you can follow its progress. For independent work on the same app, open a new thread from the app's main version. See [Apps and Threads](/docs/ai/features/apps-and-threads/). Wait for the active generation to finish and the edit lock to clear before starting work in another session. Then, before starting a large generation:
+While another session holds the thread's edit lock, you can follow its progress. For independent work on the same app, open a new thread from the app's main version instead. See [Apps and Threads](/docs/ai/features/apps-and-threads/). To work in the locked thread, wait for the active generation to finish and the edit lock to clear. Before starting a large generation:
 
 1. Check whether someone else is editing the affected area.
 2. Keep the request scoped to a clear workflow.

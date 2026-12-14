@@ -16,7 +16,7 @@ columns for name, department, and salary. Below it, add a bar chart that compare
 salary by employee. Use five sample employees from different departments.
 ```
 
-Before sending the prompt, you can attach a visual reference, choose a design system, set the app visibility, or add an integration. Keep **Agent Effort** on **Auto** unless you know the task needs more or less reasoning.
+Before sending the prompt, you can attach a visual reference, choose a design system, set the app visibility, or add an integration. Keep **Effort** on **Auto** unless you know the task needs more or less reasoning.
 
 ## 2. Check the First Result
 
@@ -126,6 +126,6 @@ rx.image(
 
 ## 8. Share or Deploy
 
-Use **Save** to review the changes and save the dashboard to main. Open **Publishing**, select **Publish**, and test the employee workflow at the published URL. Use **Share** to copy the live link. See [Deploy App](/docs/ai/app-lifecycle/deploy-app/) and [Share App](/docs/ai/app-lifecycle/share-app/).
+Use **Save** to review the changes and save the dashboard to main. Open **Publishing**, select **Publish**, and test the employee workflow at the published URL. To open the live app and get its address, select **Visit** in **Publishing** or on the app's page under **Apps**. See [Deploy App](/docs/ai/app-lifecycle/deploy-app/) and [Share App](/docs/ai/app-lifecycle/share-app/).
 
 You now have a useful first version and a repeatable workflow: create, preview, refine, test, and ship.

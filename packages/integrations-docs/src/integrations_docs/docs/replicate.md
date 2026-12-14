@@ -27,7 +27,7 @@ With Replicate, your app can:
 ## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Replicate** card.
-2. Paste your API token into **REPLICATE_API_TOKEN**.
+2. Paste your API token into **API token**.
 3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 Once connected, your app can call Replicate models directly in workflows, UI actions, or automations.

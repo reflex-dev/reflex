@@ -5,7 +5,7 @@ description: Attach supported documents and structured data to a Reflex Build pr
 
 # Files
 
-To reuse a versioned CSV, TSV, Excel, or JSON file across apps, add it as a project source. See [Upload a reusable file](/docs/ai/features/data-explorer/#upload-a-reusable-file).
+To reuse a versioned CSV, TSV, XLSX, or JSON file across apps, add it as a project source. See [Upload a reusable file](/docs/ai/features/data-explorer/#upload-a-reusable-file).
 
 Select the attachment control to upload a file as context for the Reflex Build agent. You can also drag a file directly into the chat.
 

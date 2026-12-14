@@ -27,7 +27,7 @@ With Notion, your app can:
 ## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Notion** card.
-2. Paste your token into **NOTION_API_KEY**.
+2. Paste your token into **API key**.
 3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 If the card offers a **Connect account** tab, you can sign in with Notion there instead of pasting a key.

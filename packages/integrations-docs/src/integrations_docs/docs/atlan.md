@@ -28,7 +28,7 @@ You also need the address you open Atlan at, such as `https://your-tenant.atlan.
 ## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Atlan** card.
-2. Paste your Atlan address into **ATLAN_BASE_URL** and the token into **ATLAN_API_KEY**.
+2. Paste your Atlan address into **Base URL** and the token into **API key**.
 3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 Once connected, your app can search and read your Atlan catalog.

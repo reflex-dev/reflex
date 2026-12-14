@@ -54,11 +54,11 @@ Attach screenshots, wireframes, or annotated sketches when visual structure matt
 
 When you need an original visual instead of a reference, ask the agent to generate it and specify its composition, intended size, and where text will appear. See [Agent Tools](/docs/ai/features/agent-tools/).
 
-## Choose Agent Effort and Planning
+## Choose Effort and Planning
 
-The create screen lets you control **Agent Effort** and whether the agent should **Plan first**.
+The create screen lets you control **Effort** and whether the agent should **Plan first**.
 
-- Keep **Agent Effort** on **Auto** for most work. Use a higher setting for complex, cross-cutting tasks and a lower setting for small, well-defined edits.
+- Keep **Effort** on **Auto** for most work. Use a higher setting for complex, cross-cutting tasks and a lower setting for small, well-defined edits.
 - Keep **Plan first** on **Auto** unless you want to require a plan for a complex task or skip planning for a small change.
 
 Higher effort can improve difficult tasks, but it can also take longer. A precise prompt is still more important than the setting.

@@ -27,5 +27,5 @@ With the Resend Integration, your app can:
 ## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Resend** card.
-2. Paste your API key into **RESEND_API_KEY**.
+2. Paste your API key into **API key**.
 3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.

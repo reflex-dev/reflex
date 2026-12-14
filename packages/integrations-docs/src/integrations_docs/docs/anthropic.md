@@ -20,10 +20,10 @@ The **Anthropic Integration** allows your app to use [Anthropic’s Claude model
 ## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Anthropic** card.
-2. Paste your API key into **ANTHROPIC_API_KEY**.
+2. Paste your API key into **API key**.
 3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
-Leave **ANTHROPIC_BASE_URL** at its default (`https://api.anthropic.com`) unless you send requests through a proxy or gateway.
+Leave **Base URL** at its default (`https://api.anthropic.com`) unless you send requests through a proxy or gateway.
 
 Once connected, your app can use Claude for AI-powered features across workflows and components.
 

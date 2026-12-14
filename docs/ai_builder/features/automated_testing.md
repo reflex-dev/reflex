@@ -35,7 +35,7 @@ rx.image(
 )
 ```
 
-The Testing panel lets you search existing tests, run an individual test, or use **Run All**. Open **Details** for the result. Browser tests can include **Playback** and a **Report**. For a failing unit test, inspect **Errors** and its source file. Choose **Fix** when you want the agent to address a failure. Test generation and test runs may have to wait for an active build to finish.
+The Testing panel lets you search existing tests, run an individual test, or use **Run all**. Open **Details** for the result. Browser tests can include **Playback** and a **Report**. For a failing unit test, inspect **Errors** and its source file. Choose **Fix** when you want the agent to address a failure. Test generation and test runs may have to wait for an active build to finish.
 
 A failed test can indicate a problem in the app, an outdated expectation, or an ambiguous test description. Check the tested workflow in **Preview** before deciding which one to change.
 

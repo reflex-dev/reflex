@@ -27,7 +27,7 @@ With Box, your app can:
 ## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Box** card.
-2. Paste the values from Step 1 into **BOX_CLIENT_ID**, **BOX_CLIENT_SECRET**, and **BOX_ENTERPRISE_ID**.
+2. Paste the values from Step 1 into **Client ID**, **Client secret**, and **Enterprise ID**.
 3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 Once connected, your app can read and write the Box content its service account can reach.

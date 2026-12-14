@@ -36,7 +36,7 @@ ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 ## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **GitHub** card.
-2. Paste your personal access token into **GITHUB_TOKEN**.
+2. Paste your personal access token into **Token**.
 3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 Once connected, your app can start interacting with GitHub through workflows and actions.

@@ -18,7 +18,7 @@ The **Cohere Integration** allows your app to use [Cohere’s](https://cohere.co
 ## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Cohere** card.
-2. Paste your API key into **COHERE_API_KEY**.
+2. Paste your API key into **API key**.
 3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 Once connected, your app can access Cohere’s endpoints for language tasks like embeddings, classification, chat, and more.

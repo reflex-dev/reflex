@@ -9,14 +9,9 @@ Open **Data & integrations → Explore → Snowflake** and enter the account hos
 
 ## OAuth
 
-1. Enter the Snowflake host in the connection form. If the account needs a connected app, have a Snowflake admin run the registration SQL in a worksheet using the callback URLs shown for your deployment.
-2. In the worksheet, retrieve the client ID. Replace the example name with the registered integration's name.
-
-   ```sql
-   SELECT PARSE_JSON(SYSTEM$SHOW_OAUTH_CLIENT_SECRETS('OAUTH_REFLEX_BUILD_INT')):OAUTH_CLIENT_ID::STRING;
-   ```
-
-3. Paste the client ID into the connection form and sign in with a role that has access to the data. Snowflake blocks `ACCOUNTADMIN`, `SECURITYADMIN`, `ORGADMIN`, and `GLOBALORGADMIN` for OAuth by default. [Snowflake OAuth role restrictions](https://docs.snowflake.com/en/user-guide/oauth-custom#blocking-specific-roles-from-using-the-integration)
+1. Enter the Snowflake host in **Host**. If the form shows registration SQL, have a Snowflake admin run it in a worksheet. It registers the connected app and returns its client ID.
+2. Paste the client ID into **Connected app client ID** and select **Use this client ID**.
+3. Select **Login with Snowflake** and sign in with a role that has access to the data. Snowflake blocks `ACCOUNTADMIN`, `SECURITYADMIN`, `ORGADMIN`, and `GLOBALORGADMIN` for OAuth by default. [Snowflake OAuth role restrictions](https://docs.snowflake.com/en/user-guide/oauth-custom#blocking-specific-roles-from-using-the-integration)
 
 ## Key Pair
 
@@ -65,11 +60,11 @@ The `GRANT ROLE` is required — `DEFAULT_ROLE` only sets a preference and does 
 openssl rsa -pubin -in rsa_key.pub -outform DER | openssl dgst -sha256 -binary | openssl enc -base64
 ```
 
-### Step 3: Fill in the Key Pair tab
+### Step 3: Fill in the Key Pair fields
 
-- `SNOWFLAKE_USER`: the user the public key is registered on (e.g. `svc_reflex`)
-- `SNOWFLAKE_PRIVATE_KEY`: paste the full contents of `rsa_key.p8` (mangled newlines from copy/paste are fine)
-- `SNOWFLAKE_PRIVATE_KEY_PASSPHRASE`: only if the private key is encrypted. It is stored with the integration secrets and used to decrypt the key at connect time. To strip a passphrase from an existing key instead: `openssl pkcs8 -topk8 -in rsa_key.p8 -nocrypt -out rsa_key_plain.p8`
+- **User**: the user the public key is registered on (e.g. `svc_reflex`)
+- **Private key**: paste the full contents of `rsa_key.p8` (mangled newlines from copy/paste are fine)
+- **Private key passphrase**: only if the private key is encrypted. It is stored with the integration secrets and used to decrypt the key at connect time. To strip a passphrase from an existing key instead: `openssl pkcs8 -topk8 -in rsa_key.p8 -nocrypt -out rsa_key_plain.p8`
 
 The warehouse, database, and schema dropdowns populate once the key pair authenticates, which doubles as a connection check. Pick them, then click **Connect**.
 

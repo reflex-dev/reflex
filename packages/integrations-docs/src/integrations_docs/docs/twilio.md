@@ -26,7 +26,7 @@ With Twilio, your app can:
 ## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Twilio** card.
-2. Paste your Account SID into **TWILIO_ACCOUNT_SID** and your Auth Token into **TWILIO_AUTH_TOKEN**.
+2. Paste your Account SID into **Account sid** and your Auth Token into **Auth token**.
 3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 Once connected, your app can send messages or make calls through Twilio directly in workflows and components.

@@ -5,7 +5,7 @@ description: Add a project data source, inspect its records, run a query or requ
 
 # Data Explorer
 
-Open **Data & integrations** in the project sidebar. **Explore** shows what you can add. **Connections** shows the sources already configured for this project. A connection can be available in the project before any app uses it.
+Open **Data & integrations** in the project sidebar. **Explore** shows what you can add. **Your integrations** shows the sources already configured for this project. A connection can be available in the project before any app uses it.
 
 ## Connect a source
 
@@ -18,7 +18,12 @@ Open **Data & integrations** in the project sidebar. **Explore** shows what you 
 
 When the data playground is enabled on your deployment, each connection shows the tabs its source supports. In **Explorer**, select a table, collection, or folder. Switch between **Data** and **Schema**, open a record to see its fields, or use a filter and sort to narrow the result. Page through the results before drawing conclusions from a sample. A source with limited search or read permissions can show incomplete results.
 
-Use **SQL editor** for a SQL source. Open a table and choose **Query in SQL editor** to start with that table. Run a small read first. If the source supports changes, review the target, values, and statement before confirming a write. Row edits, messages, and API requests here can change the connected system immediately.
+Use **SQL editor** for a SQL source. Open a table and choose **Query in SQL editor** to start with that table. Run a small read first. If the source supports changes, review the target, values, and statement before confirming a write.
+
+```md alert warning
+# Changes here reach the connected system
+Row edits, messages, and API requests sent from these tabs can change the connected system immediately.
+```
 
 Use **Playground** when available to ask questions about a connection. A record's **Ask about this** action carries its context into the conversation. The source's credentials, your access, and the operations that connector supports determine what the playground can do.
 
@@ -26,8 +31,8 @@ Use **Playground** when available to ask questions about a connection. A record'
 
 Choose **HTTP API** for a publicly reachable HTTPS service. Supply the base URL, authentication method and credential, and optionally a read-only connection check path. **Connect** sends a GET to that path or the base URL and requires a successful response. An optional OpenAPI document on the same host lets the builder list the service's endpoints.
 
-- **Request** or the request playground lets you choose a method, enter a path, add parameters, headers or a body, and inspect the status and response. Replace path placeholders before sending.
-- **Endpoints** shows the routes from the spec. A connection manager can set an endpoint to **Auto**, **Ask first**, or **Never**. Review write endpoints carefully before making them automatic.
+- On an HTTP API connection, the **Playground** tab lets you choose a method, enter a path, add parameters, headers or a body, and inspect the status and response. Replace path placeholders before sending.
+- **Endpoints** shows the routes from the spec. A connection manager can set an endpoint to **Auto** or **Ask first**. Review write endpoints carefully before making them automatic.
 - **Waiting for approval** shows app calls held for a manager. Approve or deny a pending call there. Approval lets the call run once when the app next asks for its result.
 - If the spec changed, select **Refresh spec**. If the connection check failed, verify the base URL, credentials, and that the check path accepts a GET.
 
@@ -39,11 +44,18 @@ Open the saved server to check its connection status, tools, and resources. Savi
 
 ## Upload a reusable file
 
-Choose **Files** in Explore and upload CSV, TSV, XLSX, or JSON. Several files uploaded together form one source. People who can use project sources can see them. Use **Preview** to check the parsed rows and **Raw** to inspect the file. Spreadsheet headers come from the first row. Formulas show their last saved values.
+Choose **Files** in Explore and upload CSV, TSV, XLSX, or JSON. Several files uploaded together form one source. People who can use project sources can see them. Use **Preview** to check the parsed rows and **Raw** to inspect the file. Spreadsheet headers come from the first non-empty row of the first visible worksheet. Formulas show their last saved values.
 
 Open **Versions** to replace a file, download a version, or restore an earlier one. Editing supported text in **Raw** or restoring a version creates a new version. Attach the source to the app and ask the agent to use it by source and file name.
 
-The preview reads the latest version. A published build reads the version current at publication unless the app explicitly requests the latest. Republish to update a pinned version. To use the data outside Reflex Build, you can ask the agent to include a snapshot. Approving this copies the data into the app's Git history, including any connected repository. See [Files](/docs/ai/files/) for other ways to supply data.
+The preview reads the latest version. A published build reads the version current at publication unless the app explicitly requests the latest. Republish to move a published app to the latest versions. To use the data outside Reflex Build, you can ask the agent to include a snapshot. A snapshot is refused for a file over 10 MB, a source over 80 MB, or an app whose `.gitignore` or Git LFS settings would leave the copy out of its repository.
+
+```md alert warning
+# A snapshot stays in Git history
+Approving a snapshot copies the data into the app's Git history and pushes it to any connected repository. Removing the copy later does not remove it from history.
+```
+
+See [Files](/docs/ai/files/) for other ways to supply data.
 
 ## Manage access and troubleshoot
 

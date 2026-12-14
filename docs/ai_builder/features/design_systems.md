@@ -4,7 +4,7 @@ Design Systems give Reflex Build reusable visual guidelines for every app in a p
 
 ## Create a design system
 
-1. Open **Design systems** in project settings and select **Create new**.
+1. Open **Design systems** in the project sidebar and select **Create new**.
 2. Import a public website URL, choose **Upload a brand file** for a brand guide or reference image, or **Start from scratch**. To use a preset, select one under **Start from a preset** on the design systems page.
 3. In **Brand**, review the name, icon, and optional logo. In **Appearance**, check the light and dark palettes, main font, and corners. Inspect the preview and adjust colors that give text too little contrast.
 4. In **Review**, edit the written guidelines and choose whether new apps should use this design system by default. Select **Create design system** to save it.
@@ -13,7 +13,7 @@ For example, a team building operations tools might specify that every status ha
 
 ## Choose a default
 
-Open a design system in the project's **Design systems** settings and enable **Use by default** for new apps. You can also choose a design system in the prompt options when starting an app.
+Open a design system from **Design systems** in the project sidebar and enable **Use by default** for new apps. You can also choose a design system in the prompt options when starting an app.
 
 Where organization design systems are enabled, open **Design systems** in organization settings to create one for every project. **Organization default** applies to new apps in projects without a default of their own. Changing the default leaves existing apps with their selected design systems.
 
@@ -28,10 +28,10 @@ and reserve the accent color for the final purchase action.
 
 ## Edit or delete a design system
 
-From **Design systems** in project settings, open the menu next to a saved design system.
+From **Design systems** in the project sidebar, open a saved design system.
 
-- Select **Edit** to change its name or update the Markdown instructions that the agent follows.
-- Select **Delete** to remove it from the project.
+- Select **Edit** to reopen its **Brand**, **Appearance**, and **Review** steps, where you can change its name or update the Markdown instructions that the agent follows.
+- Open **More actions** and select **Delete** to remove it from the project.
 
 Editing the Markdown is useful when you need exact tokens or component rules:
 

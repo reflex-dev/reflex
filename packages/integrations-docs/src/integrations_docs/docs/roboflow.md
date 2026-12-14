@@ -23,7 +23,7 @@ Video and streaming inputs are not yet supported.
 ## Step 1: Obtain a Roboflow API Key
 
 1. Go to your [Roboflow API settings](https://app.roboflow.com/settings/api).
-2. Under **API Keys**, copy your **Private API Key**. The **Workspace ID** on the same page is your `WORKSPACE_NAME`.
+2. Under **API Keys**, copy your **Private API Key**. The **Workspace ID** on the same page goes in **Workspace name**.
 
 ![The Roboflow API Keys page](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/roboflow_api_keys.webp)
 
@@ -42,7 +42,7 @@ Video and streaming inputs are not yet supported.
 ## Step 3: Configure the Integration in Your App
 
 1. In your project, open **Data & integrations → Explore** and select the **Roboflow** card.
-2. Fill in **ROBOFLOW_API_KEY**, **WORKSPACE_NAME**, and **WORKFLOW_ID**.
+2. Fill in **API key**, **Workspace name**, and **Workflow ID**.
 3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 Once connected, your app can call Roboflow models directly from workflows, UI actions, or automated triggers.

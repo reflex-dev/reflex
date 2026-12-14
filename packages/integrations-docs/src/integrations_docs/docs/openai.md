@@ -18,10 +18,10 @@ The **OpenAI Integration** allows your app to use OpenAI APIs for features such 
 ## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **OpenAI** card.
-2. Paste your API key into **OPENAI_API_KEY**.
+2. Paste your API key into **API key**.
 3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
-Leave **OPENAI_BASE_URL** at its default (`https://api.openai.com/v1`) unless you send requests through a proxy or gateway.
+Leave **Base URL** at its default (`https://api.openai.com/v1`) unless you send requests through a proxy or gateway.
 
 ---
 

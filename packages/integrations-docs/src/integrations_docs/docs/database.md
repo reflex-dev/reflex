@@ -19,7 +19,7 @@ The Database Integration connects Reflex Build apps to an existing SQL database.
 2. Select **Explore**.
 3. Search for and select **Database**.
 4. Configure the connection using **Connection Details** or **Database URI**.
-5. Optionally enter an integration name to distinguish this connection from others in the project.
+5. Optionally enter a **Name** to distinguish this connection from others in the project.
 6. Select **Connect**. When you edit an existing connection later, the button reads **Save Changes**.
 
 The integration is saved at the project level. Open an app's **Integrations** panel to enable it for that app when needed.
@@ -28,12 +28,12 @@ The integration is saved at the project level. Open an app's **Integrations** pa
 
 Use **Connection Details** to enter each part of the connection separately.
 
-For PostgreSQL, MySQL, and MSSQL, choose the database type and enter:
+For PostgreSQL, MySQL, and MSSQL, choose the **Database type** and enter:
 
-- `hostname`: the database server address.
-- `port`: defaults to `5432` for PostgreSQL, `3306` for MySQL, or `1433` for MSSQL.
-- `username` and `password`: the database credentials.
-- `database_name`: the database to connect to.
+- **Hostname**: the database server address.
+- **Port**: defaults to `5432` for PostgreSQL, `3306` for MySQL, or `1433` for MSSQL.
+- **Username** and **Password**: the database credentials.
+- **Database name**: the database to connect to.
 
 For MSSQL, **Trust Server Certificate** skips certificate identity validation. Use it only as a temporary workaround for an untrusted or self-signed server certificate, and prefer configuring a certificate that the client trusts.
 
@@ -47,7 +47,7 @@ Use **Database URI** when you have a complete connection URI for one of the supp
 postgresql://username:password@hostname:5432/database_name
 ```
 
-Enter the URI in `db_url`, then select **Connect**. Reflex Build selects the database driver automatically. Include provider-required connection options as query parameters when needed.
+Enter the URI in **DB URL**, then select **Connect**. Reflex Build selects the database driver automatically. Include provider-required connection options as query parameters when needed.
 
 ## Connect through an SSH Tunnel
 
@@ -55,7 +55,7 @@ Use an SSH tunnel when the database is on a private network but can be reached t
 
 1. Enter the database connection details or URI. Keep the database hostname and port set to the address the bastion host uses to reach the database.
 2. Turn on **Connect via SSH tunnel**.
-3. Enter the `ssh_hostname`, `ssh_port` (usually `22`), and `ssh_username` for the bastion host.
+3. Enter the **SSH host**, **SSH port** (usually `22`), and **SSH user** for the bastion host.
 4. Paste the corresponding **SSH private key**, starting with its `-----BEGIN` line.
 5. Select **Connect**.
 

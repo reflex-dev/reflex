@@ -11,7 +11,7 @@ If the app already has a database integration or a database URL in its secrets, 
 
 ## Inspect a table
 
-Open **Database**, check the selected database branch, and choose **Tables**. Open a table to see its rows. **Search this page** filters the rows on the current page. Use the page controls to inspect more records. Use **Export CSV** to download data, or **Import CSV** to load it where your role permits. Adding, editing, or deleting a row writes directly to the selected database.
+Open **Database**, check the selected **Environment** if the app has a development branch, and choose **Tables**. Open a table to see its rows. **Search this page** filters the rows on the current page. Use the page controls to inspect more records. **Export CSV** downloads one table, up to 2,000 rows. A larger table downloads as `<table>.partial.csv` with a warning. **Import CSV** loads up to 5,000 rows where your role permits. Adding, editing, or deleting a row writes directly to the selected database.
 
 Where a development branch exists, **Development** is the database the preview builds against. **Production** holds the app's live data. These are database branches. Adding a publishing stage does not create another managed database. Published environments use the app's managed database connection and pick up a changed connection secret on their next deployment. The connection string grants access to its database branch. Store it as a secret if you use it outside the builder.
 
@@ -21,6 +21,16 @@ On an app without a database, choose **Or use the database of another app in thi
 
 ## Reset or remove data
 
-Read the confirmation to check which database the action targets. A development reset discards development rows and recreates the schema from migrations. On an app without a development branch, a reset can discard every row in the database. Export data you intend to keep first.
+Read the confirmation to check which database the action targets. A development reset discards development rows and recreates the schema from migrations.
 
-**Delete database** removes the database, its tables, and its connection secrets. Check the apps listed under **Also used by** before confirming.
+```md alert warning
+# A reset without a development branch deletes production data
+On an app without a development branch, a reset discards every row in the database. Export data you intend to keep first.
+```
+
+```md alert warning
+# Deleting a database cannot be undone
+**Delete database** removes the database, its tables, and its connection secrets. An app that depends on it breaks until a new database is provisioned.
+```
+
+Delete the database from the **Managed database** section on the app page under **Apps**. Inside a thread, deletion is refused once the database is merged into the app's main version or while other threads are working on the app. If the database view shows **Also used by**, deletion is refused until you select **Disconnect** in each of those apps.

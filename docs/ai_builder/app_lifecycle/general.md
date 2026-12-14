@@ -8,7 +8,7 @@ The Settings page shows the app name and ID. Rename an app when its purpose chan
 
 ## Visibility
 
-Set **App Visibility** to:
+Set **Visibility** to:
 
 - **Only me** limits visibility to the creator where this option is available.
 - **Project** makes it available within the project.

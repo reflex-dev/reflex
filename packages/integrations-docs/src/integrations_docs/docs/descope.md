@@ -36,9 +36,9 @@ With Descope Integration, your app can:
 
 ## Step 2: Connect the integration to your project
 
-1. Open **Data & integrations → Connections** and select your existing **Descope** connection.
-2. Enter your **DESCOPE_PROJECT_ID**.  
-3. (Optional) Set **DESCOPE_FLOW_ID** (defaults to `sign-up-or-in`) and **SESSION_SECRET_KEY**, or use the fill button to generate a random secret.  
+1. Open **Data & integrations → Your integrations** and select your existing **Descope** connection.
+2. Enter your **Project ID**.  
+3. (Optional) Set **Flow ID** (defaults to `sign-up-or-in`) and **Session secret key**, or use the fill button to generate a random secret.  
 4. Click **Save Changes**.
 
 ![Descope Integration](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/descope_2.webp)

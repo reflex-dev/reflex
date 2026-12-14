@@ -31,7 +31,7 @@ With Supabase, your app can:
 ## Step 2: Connect the integration to your project
 
 1. In your project, open **Data & integrations → Explore** and select the **Supabase** card.
-2. Paste your project URL into **SUPABASE_URL** and your key into **SUPABASE_KEY**.
+2. Paste your project URL into **URL** and your key into **Key**.
 3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 Once connected, your app can query and update your Supabase database directly from workflows and UI actions.

@@ -78,7 +78,7 @@ In the builder, a workflow also opens as its own tab next to the app preview, wi
 
 ## Add a step from the canvas
 
-Open a workflow's **Preview** and select **Add block**. Search for a trigger, an integration action, or a logic block. Selecting a block prepares a request in the chat composer. Describe where it belongs and send the request. After the agent finishes, select the block on the canvas to inspect its inputs, paths, and downstream steps. Run a test to check which path the workflow takes.
+In the builder, open the workflow's tab and select **Add block**. It appears only while you hold the thread's edit lock. Search for a trigger, an integration action, or a logic block. Selecting a block prepares a request in the chat composer. Describe where it belongs and send the request. After the agent finishes, select the block on the canvas to inspect its inputs, paths, and downstream steps. Run a test to check which path the workflow takes.
 
 ## Schedule an agent thread
 
@@ -168,9 +168,9 @@ After you change a filter, use **Rerun filtered** to check the last 24 hours of 
 
 ### Send an event to a URL or start a thread
 
-Open the trigger's destinations menu. **Send to URL** sends an HTTP POST with the event to the receiver you configure. Enter the destination, choose its authentication, and supply any required headers. If Reflex generates a signing secret, copy it into the receiver when shown. Inspect deliveries after sending a test event. Timeouts and server errors can result in another delivery, so the receiver should handle repeated events.
+The trigger's **Workflows** tab has **Attach workflow**, **Send to URL**, and **Start a thread**. Where available, **Send to URL** sends an HTTP POST with the event to the receiver you configure. Only project admins can add one. Enter the destination, choose its authentication, and supply any required headers. If Reflex generates a signing secret, copy it into the receiver when shown. Inspect deliveries after sending a test event. Timeouts and server errors can result in another delivery, so the receiver should handle repeated events.
 
-Where available, **Start a thread** lets you choose an app and the prompt to run for each accepted event. The agent receives the event as data and works on its own app branch with your access. Use this for a task that needs the builder agent. Use **Attach workflow** to invoke deployed workflow code.
+**Start a thread** lets you choose an app and the prompt to run for each accepted event. The agent receives the event as data and works on its own app branch with your access. Use this for a task that needs the builder agent. Use **Attach workflow** to invoke deployed workflow code.
 
 ### Pause or delete a trigger
 

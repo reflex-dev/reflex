@@ -11,7 +11,7 @@ def integration_logo_name(name: str) -> str:
     return {
         "bigquery": "google",
         "http_api": "database",
-        "outlook_calendar": "microsoft",
+        "outlook_calendar": "outlook_mail",
         "private_http_api": "database",
     }.get(name, name)
 
