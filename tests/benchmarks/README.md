@@ -184,8 +184,9 @@ Add `--performance-scale=release` for 100 user pages and 20 samples. The report
 at `.pytest-tmp/performance/incremental.json` contains raw timings, medians,
 cold overhead relative to a cache-disabled build and page evaluation counts.
 
-Each sample starts from an empty output directory and builds the app with the
-cache disabled and enabled in separate directories. The cached project then
+Clean and cached samples run sequentially in separate, freshly spawned Python
+processes. Each process warms up in its own mode before timing starts. Each
+sample starts from an empty output directory. The cached project then
 gets an unchanged rebuild, a single-page edit, a component edit affecting half
 the pages and an event body edit. The test checks the number of evaluations
 after each operation. Timings include app module execution and compiler output

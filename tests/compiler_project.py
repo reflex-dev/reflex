@@ -6,6 +6,7 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+from reflex_base.plugins import compiler as base_compiler
 from reflex_base.registry import RegistrationContext
 from reflex_components_core.core.upload import Upload
 
@@ -63,6 +64,8 @@ def compiler_project(
                 with page_cache.record_app_import():
                     exec(code, vars(module))
             else:
+                # A prior incremental run can have installed a process-wide recorder.
+                modules.setattr(base_compiler, "page_source_recorder", None)
                 exec(code, vars(module))
             assert compiler.compile_app(module.app, use_rich=False)
             return module.calls

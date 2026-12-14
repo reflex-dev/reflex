@@ -1,11 +1,14 @@
 """Measure compiler work without network, frontend installation or process startup."""
 
 import json
+import multiprocessing
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from statistics import median
 from time import perf_counter_ns
 
 import pytest
+from reflex_base.plugins import compiler as base_compiler
 
 from reflex.compiler import disk_cache
 from tests.compiler_project import compiler_project
@@ -49,10 +52,65 @@ app.add_page(page_{i}, route="/p{i}")
     return source
 
 
+def _measure(
+    root: Path, count: int, rounds: int, cache: bool
+) -> tuple[dict[str, list[float]], dict[str, int]]:
+    """Run one warm interpreter with a fixed tracking mode.
+
+    Args:
+        root: Isolated application directory.
+        count: Number of user pages.
+        rounds: Samples per scenario.
+        cache: Whether to measure incremental compilation.
+
+    Returns:
+        Elapsed milliseconds and page evaluation counts per scenario.
+    """
+    root.mkdir()
+    all_pages = list(map(str, range(count)))
+    scenarios = (
+        [
+            ("cold", 0, 0, 1, all_pages),
+            ("unchanged", 0, 0, 1, []),
+            ("single", 1, 0, 1, ["0"]),
+            ("shared", 1, 1, 1, all_pages[::2]),
+            ("backend", 1, 1, 2, []),
+        ]
+        if cache
+        else [("clean", 0, 0, 1, all_pages)]
+    )
+    timings: dict[str, list[float]] = {}
+    evaluations: dict[str, int] = {}
+    with pytest.MonkeyPatch.context() as patch:
+        build = compiler_project(root, patch)
+        source = root / "differential.py"
+        source.write_text(_source(count, 0, 0, 1))
+        build(root / "warmup", cache=cache)
+        assert (base_compiler.page_source_recorder is not None) == cache
+        for i in range(rounds):
+            web = root / f"web-{i}"
+            for name, single, shared, backend, expected in scenarios:
+                if name != "unchanged":
+                    source.write_text(_source(count, single, shared, backend))
+                if name not in {"clean", "cold"}:
+                    disk_cache.set_changed_hint(
+                        set() if name == "unchanged" else {source}
+                    )
+                try:
+                    start = perf_counter_ns()
+                    calls = build(web, cache=cache)
+                    elapsed = (perf_counter_ns() - start) / 1e6
+                finally:
+                    disk_cache.set_changed_hint(None)
+                assert calls == expected, (name, calls)
+                timings.setdefault(name, []).append(elapsed)
+                evaluations[name] = len(calls)
+    return timings, evaluations
+
+
 @pytest.mark.performance
 def test_incremental_compilation(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     performance_output: Path,
     performance_scale: str,
 ):
@@ -60,44 +118,22 @@ def test_incremental_compilation(
 
     Args:
         tmp_path: Isolated project.
-        monkeypatch: Compile settings.
         performance_output: JSON output directory.
         performance_scale: Smoke or release workload.
     """
     count, rounds = (20, 5) if performance_scale == "smoke" else (100, 20)
-    build = compiler_project(tmp_path, monkeypatch)
-    source = tmp_path / "differential.py"
-    source.write_text(_source(count, 0, 0, 1))
-    build(tmp_path / "warmup", cache=True)
     timings: dict[str, list[float]] = {}
     evaluations: dict[str, int] = {}
-    for i in range(rounds):
-        web = tmp_path / f"web-{i}"
-        scenarios = [
-            ("clean", 0, 0, 1, count),
-            ("cold", 0, 0, 1, count),
-            ("unchanged", 0, 0, 1, 0),
-            ("single", 1, 0, 1, 1),
-            ("shared", 1, 1, 1, count // 2),
-            ("backend", 1, 1, 2, 0),
-        ]
-        for name, single, shared, backend, expected in scenarios:
-            if name != "unchanged":
-                source.write_text(_source(count, single, shared, backend))
-            if name not in {"clean", "cold"}:
-                disk_cache.set_changed_hint(set() if name == "unchanged" else {source})
-            try:
-                start = perf_counter_ns()
-                calls = build(
-                    tmp_path / f"clean-{i}" if name == "clean" else web,
-                    cache=name != "clean",
-                )
-                elapsed = (perf_counter_ns() - start) / 1e6
-            finally:
-                disk_cache.set_changed_hint(None)
-            timings.setdefault(name, []).append(elapsed)
-            evaluations[name] = len(calls)
-            assert len(calls) == expected, (name, calls)
+    # The recorder patches Python I/O for the life of the process. Spawn fresh
+    # workers sequentially so neither mode inherits hooks or competes for CPU.
+    for cache in (False, True):
+        root = tmp_path / ("cached" if cache else "clean")
+        with ProcessPoolExecutor(
+            max_workers=1, mp_context=multiprocessing.get_context("spawn")
+        ) as pool:
+            samples, calls = pool.submit(_measure, root, count, rounds, cache).result()
+        timings.update(samples)
+        evaluations.update(calls)
     medians = {name: median(values) for name, values in timings.items()}
     report = {
         "pages": count,

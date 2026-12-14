@@ -275,3 +275,22 @@ app.add_page(about, route="/about")
     clean = tmp_path / "clean"
     build(clean, cache=False)
     assert _outputs(cached) == _outputs(clean)
+
+
+def test_clean_build_does_not_record_after_cached_build(tmp_path, monkeypatch):
+    """The reference compile must never collect incremental dependencies."""
+    build = compiler_project(tmp_path, monkeypatch)
+    (tmp_path / "differential.py").write_text("""import reflex as rx
+from reflex.compiler import page_cache
+calls = []
+
+def index():
+    calls.append("tracking" if page_cache._active_reads.get() is not None else "clean")
+    return rx.el.p("Hello")
+
+app = rx.App()
+app.add_page(index, route="/")
+""")
+    assert build(tmp_path / "cached", cache=True) == ["tracking"]
+    assert build(tmp_path / "clean", cache=False) == ["clean"]
+    assert build(tmp_path / "next", cache=True) == ["tracking"]
