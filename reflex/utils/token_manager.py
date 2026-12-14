@@ -795,6 +795,11 @@ class RedisTokenManager(LocalTokenManager):
             and self.sid_to_token.get(socket_record.sid) != token
         ):
             return None
+        # Keep the original serialization for compare-and-delete on disconnect.
+        if (
+            linked := self.token_to_socket.get(token)
+        ) is not None and linked == socket_record:
+            return linked
         self._link(token, socket_record)
         return socket_record
 

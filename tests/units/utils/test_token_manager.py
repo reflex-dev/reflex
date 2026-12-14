@@ -1733,3 +1733,27 @@ async def test_redis_token_manager_lost_and_found_router_data(
     assert isinstance(emit1_mock.call_args[0][1].delta["state"]["router"], RouterData)
     assert emit1_mock.call_args[0][1].delta["state"]["router"] == router
     emit1_mock.reset_mock()
+
+
+async def test_disconnect_deletes_a_refreshed_record():
+    """A disconnect deletes the socket's record after a refresh.
+
+    The copy read back from redis is equal to the stored record, but need not
+    pickle to the same bytes.
+    """
+    redis = mock_redis()
+    manager = RedisTokenManager(redis)
+    try:
+        await manager.link_token_to_sid("token1", "sid", page="page1")
+        linked = manager.token_to_socket["token1"]
+        assert await manager._get_token_owner("token1", refresh=True) == (
+            manager.instance_id
+        )
+        assert manager.token_to_socket["token1"] is linked
+        await manager.disconnect_token("token1", "sid")
+
+        assert await redis.get(manager._get_redis_key("token1")) is None
+        assert manager.token_to_socket == {}
+        assert manager.sid_to_token == {}
+    finally:
+        await manager.close()
