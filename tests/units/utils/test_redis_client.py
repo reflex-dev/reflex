@@ -2,7 +2,7 @@
 
 import asyncio
 import contextlib
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from typing import Any
 from unittest import mock
 
@@ -21,9 +21,6 @@ from reflex.utils.redis_client import (
     _SentinelConnectionPool,
     _SentinelManagedConnection,
     _SentinelManagedSSLConnection,
-    _SyncSentinel,
-    _SyncSentinelConnectionPool,
-    _SyncSentinelManagedConnection,
     create_sentinel_client,
     create_sentinel_client_sync,
     parse_sentinel_url,
@@ -218,7 +215,7 @@ async def test_blocking_sentinel_pool_waits_for_release(
 ):
     """At the cap, a caller waits for a free connection to the master."""
     pool = create_sentinel_client(URL, {}, POOL_LIMITS).connection_pool
-    monkeypatch.setattr(pool, "ensure_connection", mock.AsyncMock())
+    monkeypatch.setattr(BlockingConnectionPool, "ensure_connection", mock.AsyncMock())
     monkeypatch.setattr(pool, "_watch_master", mock.AsyncMock())
 
     connections = [await pool.get_connection() for _ in range(3)]
@@ -258,25 +255,14 @@ async def test_sentinel_client_close_disconnects_sentinels():
 
 
 def test_create_sentinel_client_sync():
-    """The synchronous client follows the master and closes the Sentinels with it."""
-    redis = create_sentinel_client_sync(URL, {"socket_timeout": None})
+    """The startup probe uses the standard Redis Sentinel pool."""
+    from redis.sentinel import SentinelConnectionPool
 
-    pool = redis.connection_pool
-    assert type(pool) is _SyncSentinelConnectionPool
-    assert (pool.service_name, pool.connection_kwargs["db"]) == ("mymaster", 1)
-    assert pool.connection_kwargs["socket_timeout"] is None
-    patchers = [
-        mock.patch.object(sentinel.connection_pool, "disconnect")
-        for sentinel in pool.sentinel_manager.sentinels
-    ]
-    disconnects = [patcher.start() for patcher in patchers]
-    try:
-        redis.close()
-        for disconnect in disconnects:
-            disconnect.assert_called_once_with()
-    finally:
-        for patcher in patchers:
-            patcher.stop()
+    with create_sentinel_client_sync(URL, {"socket_timeout": None}) as redis:
+        pool = redis.connection_pool
+        assert type(pool) is SentinelConnectionPool
+        assert (pool.service_name, pool.connection_kwargs["db"]) == ("mymaster", 1)
+        assert pool.connection_kwargs["socket_timeout"] is None
 
 
 def _sentinel_state(**flags: bool) -> dict[str, Any]:
@@ -404,60 +390,22 @@ class FakeAsyncSentinelClient(FakeSentinelClient):
         yield self
 
 
-class FakeSyncSentinelClient(FakeSentinelClient):
-    """A synchronous Sentinel client whose pipeline is the Sentinel itself."""
-
-    @contextlib.contextmanager
-    def pipeline(self, transaction: bool) -> Iterator[Any]:
-        """Open a pipeline without a transaction.
-
-        Args:
-            transaction: Whether to wrap the commands in MULTI/EXEC.
-
-        Yields:
-            The pipeline.
-        """
-        assert not transaction
-        yield mock.Mock(
-            sentinel_master=self.sentinel_master,
-            sentinel_get_master_addr_by_name=self.sentinel_get_master_addr_by_name,
-            execute=self.execute_sync,
-        )
-
-
-async def _discover(sentinel: _Sentinel | _SyncSentinel) -> tuple[str, int]:
-    """Ask a Sentinel client of either kind for the master of mymaster.
-
-    Args:
-        sentinel: The Sentinel client.
-
-    Returns:
-        The master's host and port.
-    """
-    if isinstance(sentinel, _Sentinel):
-        return await sentinel.discover_master("mymaster")
-    return sentinel.discover_master("mymaster")
-
-
-@pytest.mark.parametrize(
-    ("sentinel_class", "fake_class"),
-    [(_Sentinel, FakeAsyncSentinelClient), (_SyncSentinel, FakeSyncSentinelClient)],
-    ids=["async", "sync"],
-)
 async def test_discover_master(
     monkeypatch: pytest.MonkeyPatch,
-    sentinel_class: type[_Sentinel | _SyncSentinel],
-    fake_class: type[FakeSentinelClient],
 ):
     """The first Sentinel that names a master is asked first from then on."""
-    sentinel = sentinel_class([("s1", 26379)])
-    down = fake_class("s1", RedisConnectionError("Connection refused"))
-    unaware = fake_class("s2", ResponseError("No such master with that name"))
-    stale = fake_class("s3", (_sentinel_state(is_sdown=True), ("10.0.0.1", "6379")))
-    answering = fake_class("s4", (_sentinel_state(), ("10.0.0.2", "6380")))
+    sentinel = _Sentinel([("s1", 26379)])
+    down = FakeAsyncSentinelClient("s1", RedisConnectionError("Connection refused"))
+    unaware = FakeAsyncSentinelClient(
+        "s2", ResponseError("No such master with that name")
+    )
+    stale = FakeAsyncSentinelClient(
+        "s3", (_sentinel_state(is_sdown=True), ("10.0.0.1", "6379"))
+    )
+    answering = FakeAsyncSentinelClient("s4", (_sentinel_state(), ("10.0.0.2", "6380")))
     monkeypatch.setattr(sentinel, "sentinels", [down, unaware, stale, answering])
 
-    assert await _discover(sentinel) == ("10.0.0.2", 6380)
+    assert await sentinel.discover_master("mymaster") == ("10.0.0.2", 6380)
     assert sentinel.sentinels == [answering, unaware, stale, down]
     assert answering.commands == [
         ("SENTINEL MASTER", "mymaster"),
@@ -465,33 +413,30 @@ async def test_discover_master(
     ]
 
 
-@pytest.mark.parametrize(
-    ("sentinel_class", "fake_class"),
-    [(_Sentinel, FakeAsyncSentinelClient), (_SyncSentinel, FakeSyncSentinelClient)],
-    ids=["async", "sync"],
-)
 async def test_discover_master_not_found(
     monkeypatch: pytest.MonkeyPatch,
-    sentinel_class: type[_Sentinel | _SyncSentinel],
-    fake_class: type[FakeSentinelClient],
 ):
     """Without a Sentinel naming a master, the error says which ones failed and why."""
-    sentinel = sentinel_class([("s1", 26379)])
+    sentinel = _Sentinel([("s1", 26379)])
     monkeypatch.setattr(
         sentinel,
         "sentinels",
         [
-            fake_class("s1", RedisConnectionError("Connection refused")),
-            fake_class("s2", ResponseError("No such master with that name")),
-            fake_class("s3", (_sentinel_state(is_odown=True), ("10.0.0.1", "6379"))),
-            fake_class(
+            FakeAsyncSentinelClient("s1", RedisConnectionError("Connection refused")),
+            FakeAsyncSentinelClient(
+                "s2", ResponseError("No such master with that name")
+            ),
+            FakeAsyncSentinelClient(
+                "s3", (_sentinel_state(is_odown=True), ("10.0.0.1", "6379"))
+            ),
+            FakeAsyncSentinelClient(
                 "s4", NoPermissionError("no permissions to run 'sentinel|master'")
             ),
         ],
     )
 
     with pytest.raises(MasterNotFoundError) as error:
-        await _discover(sentinel)
+        await sentinel.discover_master("mymaster")
 
     assert str(error.value) == (
         "No master found for 'mymaster' : "
@@ -525,41 +470,13 @@ async def test_sentinel_connection_reconnects_to_the_current_master(
     writer.writelines.assert_called_once_with([b"PING"])
 
 
-def test_sync_sentinel_connection_reconnects_to_the_current_master(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """A synchronous command on a closed connection goes to the current master too."""
-    pool = create_sentinel_client_sync(URL, {}).connection_pool
-    assert isinstance(pool, _SyncSentinelConnectionPool)
-    # The connections ask the pool through a proxy, which asks the Sentinels.
-    monkeypatch.setattr(
-        pool.sentinel_manager,
-        "discover_master",
-        mock.Mock(return_value=("new-master", 6380)),
-    )
-    connection = pool.make_connection()
-    assert isinstance(connection, _SyncSentinelManagedConnection)
-    connection.host, connection.port = "old-master", 6379
-    sock = mock.Mock()
-
-    def connect_check_health(**kwargs: Any) -> None:
-        connection._sock = sock
-
-    monkeypatch.setattr(connection, "connect_check_health", connect_check_health)
-
-    connection.send_packed_command([b"PING"], check_health=False)
-
-    assert (connection.host, connection.port) == ("new-master", 6380)
-    sock.sendall.assert_called_once_with(b"PING")
-
-
 async def test_sentinel_pool_release_closes_connections_to_an_old_master(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """A connection returned after the master moved is closed, so it reconnects."""
     pool = create_sentinel_client(URL, {}, POOL_LIMITS).connection_pool
     assert isinstance(pool, _SentinelConnectionPool)
-    monkeypatch.setattr(pool, "ensure_connection", mock.AsyncMock())
+    monkeypatch.setattr(BlockingConnectionPool, "ensure_connection", mock.AsyncMock())
     monkeypatch.setattr(pool, "_watch_master", mock.AsyncMock())
     old, current = await pool.get_connection(), await pool.get_connection()
     assert isinstance(old, _SentinelManagedConnection)
@@ -598,7 +515,7 @@ async def test_sentinel_pool_checks_the_master_in_the_background(
     monkeypatch.setattr(redis_client, "MASTER_CHECK_INTERVAL", 0.01)
     pool = create_sentinel_client(URL, {}, POOL_LIMITS).connection_pool
     assert isinstance(pool, _SentinelConnectionPool)
-    monkeypatch.setattr(pool, "ensure_connection", mock.AsyncMock())
+    monkeypatch.setattr(BlockingConnectionPool, "ensure_connection", mock.AsyncMock())
     discover = mock.AsyncMock(return_value=("master", 6379))
     monkeypatch.setattr(pool.sentinel_manager, "discover_master", discover)
 
@@ -623,7 +540,7 @@ async def test_sentinel_pool_check_counts_other_lookups(
     """A lookup made for another reason, such as a subscription's, puts off the next check."""
     pool = create_sentinel_client(URL, {}, POOL_LIMITS).connection_pool
     assert isinstance(pool, _SentinelConnectionPool)
-    monkeypatch.setattr(pool, "ensure_connection", mock.AsyncMock())
+    monkeypatch.setattr(BlockingConnectionPool, "ensure_connection", mock.AsyncMock())
     discover = mock.AsyncMock(return_value=("master", 6379))
     monkeypatch.setattr(pool.sentinel_manager, "discover_master", discover)
 
@@ -647,7 +564,7 @@ async def test_sentinel_pool_releases_a_command_waiting_on_an_old_master(
     monkeypatch.setattr(redis_client, "MASTER_CHECK_INTERVAL", 0.01)
     pool = create_sentinel_client(URL, {}, POOL_LIMITS).connection_pool
     assert isinstance(pool, _SentinelConnectionPool)
-    monkeypatch.setattr(pool, "ensure_connection", mock.AsyncMock())
+    monkeypatch.setattr(BlockingConnectionPool, "ensure_connection", mock.AsyncMock())
     discover = mock.AsyncMock(return_value=("old-master", 6379))
     monkeypatch.setattr(pool.sentinel_manager, "discover_master", discover)
     waiting = await pool.get_connection()
@@ -696,7 +613,7 @@ async def test_sentinel_pool_close_cancels_the_master_check(
     """Closing the client stops a master check still waiting for the Sentinels."""
     pool = create_sentinel_client(URL, {}, POOL_LIMITS).connection_pool
     assert isinstance(pool, _SentinelConnectionPool)
-    monkeypatch.setattr(pool, "ensure_connection", mock.AsyncMock())
+    monkeypatch.setattr(BlockingConnectionPool, "ensure_connection", mock.AsyncMock())
     never = asyncio.Event()
 
     async def discover_master(service_name: str) -> tuple[str, int]:
@@ -724,7 +641,7 @@ async def test_sentinel_pool_new_master_closes_connections_in_use(
     """A new master closes the connections in use to the old one, failing their commands over."""
     pool = create_sentinel_client(URL, {}, POOL_LIMITS).connection_pool
     assert isinstance(pool, _SentinelConnectionPool)
-    monkeypatch.setattr(pool, "ensure_connection", mock.AsyncMock())
+    monkeypatch.setattr(BlockingConnectionPool, "ensure_connection", mock.AsyncMock())
     monkeypatch.setattr(pool, "_watch_master", mock.AsyncMock())
     discover = mock.AsyncMock(return_value=("old-master", 6379))
     monkeypatch.setattr(pool.sentinel_manager, "discover_master", discover)

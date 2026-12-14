@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import weakref
 from typing import TYPE_CHECKING, Any, TypeVar
 from urllib.parse import parse_qsl, unquote, urlsplit
 
@@ -16,7 +17,6 @@ from redis.asyncio.sentinel import (
     SentinelManagedConnection,
 )
 from redis.backoff import NoBackoff
-from redis.connection import SSLConnection as SyncSSLConnection
 from redis.connection import parse_url
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import ResponseError
@@ -24,8 +24,6 @@ from redis.exceptions import TimeoutError as RedisTimeoutError
 from redis.retry import Retry as SyncRetry
 from redis.sentinel import MasterNotFoundError
 from redis.sentinel import Sentinel as SyncSentinel
-from redis.sentinel import SentinelConnectionPool as SyncSentinelConnectionPool
-from redis.sentinel import SentinelManagedConnection as SyncSentinelManagedConnection
 from redis.utils import str_if_bytes
 
 if TYPE_CHECKING:
@@ -332,38 +330,6 @@ class _Sentinel(Sentinel):
         raise _master_not_found(service_name, errors)
 
 
-class _SyncSentinel(SyncSentinel):
-    """A synchronous Sentinel client that learns of a promoted replica early."""
-
-    def discover_master(self, service_name: str) -> tuple[str, int]:
-        """Ask the Sentinels for the master's address.
-
-        Args:
-            service_name: The name of the master set.
-
-        Returns:
-            The master's host and port.
-
-        Raises:
-            MasterNotFoundError: If no Sentinel names a master.
-        """
-        errors = []
-        for index, sentinel in enumerate(self.sentinels):
-            try:
-                with sentinel.pipeline(transaction=False) as pipeline:
-                    pipeline.sentinel_master(service_name)
-                    pipeline.sentinel_get_master_addr_by_name(service_name)
-                    state, address = pipeline.execute()
-            except (RedisConnectionError, RedisTimeoutError, ResponseError) as err:
-                errors.append(_sentinel_error(sentinel.connection_pool, err))
-                continue
-            master = _master_address(state, address, self.min_other_sentinels)
-            if master is not None:
-                self.sentinels[0], self.sentinels[index] = sentinel, self.sentinels[0]
-                return master
-        raise _master_not_found(service_name, errors)
-
-
 class _SentinelManagedConnection(SentinelManagedConnection):
     """A connection to the master that reconnects to the master the Sentinels name.
 
@@ -391,27 +357,6 @@ class _SentinelManagedSSLConnection(_SentinelManagedConnection, SSLConnection):
     """A TLS connection to the master that reconnects to the master the Sentinels name."""
 
 
-class _SyncSentinelManagedConnection(SyncSentinelManagedConnection):
-    """A synchronous connection to the master that reconnects through the Sentinels."""
-
-    def send_packed_command(self, command: Any, check_health: bool = True) -> None:
-        """Send a command, connecting to the current master first if disconnected.
-
-        Args:
-            command: The packed command.
-            check_health: Whether to check the connection's health first.
-        """
-        if not self._sock:
-            self.connect()
-        super().send_packed_command(command, check_health)
-
-
-class _SyncSentinelManagedSSLConnection(
-    _SyncSentinelManagedConnection, SyncSSLConnection
-):
-    """A synchronous TLS connection to the master that reconnects through the Sentinels."""
-
-
 class _SentinelConnectionPool(SentinelConnectionPool, BlockingConnectionPool):
     """A Sentinel connection pool that keeps track of the master while in use.
 
@@ -430,16 +375,17 @@ class _SentinelConnectionPool(SentinelConnectionPool, BlockingConnectionPool):
     _master_check: asyncio.Task[None] | None = None
     _master_checked_at: float = float("-inf")
 
-    async def get_connection(self, *args: Any, **kwargs: Any) -> Any:
-        """Take a connection, keeping track of the master while it is in use.
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        self._leased: weakref.WeakSet[SentinelManagedConnection] = weakref.WeakSet()
+        super().__init__(*args, **kwargs)
+
+    async def ensure_connection(self, connection: Any) -> None:
+        """Track a checked-out connection while connecting and running commands.
 
         Args:
-            args: The arguments of the pool's get_connection.
-            kwargs: The keyword arguments of the pool's get_connection.
-
-        Returns:
-            The connection.
+            connection: The connection selected by the pool.
         """
+        self._leased.add(connection)
         loop = asyncio.get_running_loop()
         if (
             self._master_check is None
@@ -447,7 +393,7 @@ class _SentinelConnectionPool(SentinelConnectionPool, BlockingConnectionPool):
             or self._master_check.get_loop() is not loop
         ):
             self._master_check = loop.create_task(self._watch_master())
-        return await super().get_connection(*args, **kwargs)
+        await super().ensure_connection(connection)
 
     async def release(self, connection: Any) -> None:
         """Return a connection, closing it if it is still with an old master.
@@ -460,6 +406,7 @@ class _SentinelConnectionPool(SentinelConnectionPool, BlockingConnectionPool):
         # which also has the pool close these connections on release.
         if self.master_address not in (None, (connection.host, connection.port)):
             await connection.disconnect()
+        self._leased.discard(connection)
         await super().release(connection)
 
     async def get_master_address(self) -> tuple[str, int]:
@@ -480,7 +427,7 @@ class _SentinelConnectionPool(SentinelConnectionPool, BlockingConnectionPool):
             await asyncio.gather(
                 *(
                     connection.disconnect(nowait=True)
-                    for connection in list(self._in_use_connections)
+                    for connection in list(self._leased)
                     if isinstance(connection, SentinelManagedConnection)
                     and (connection.host, connection.port) == old
                 )
@@ -500,7 +447,7 @@ class _SentinelConnectionPool(SentinelConnectionPool, BlockingConnectionPool):
         that hangs is released only by a check that finds the new master.
         """
         loop = asyncio.get_running_loop()
-        while self._in_use_connections:
+        while self._leased:
             if (
                 wait := self._master_checked_at + MASTER_CHECK_INTERVAL - loop.time()
             ) <= 0:
@@ -531,21 +478,6 @@ class _SentinelConnectionPool(SentinelConnectionPool, BlockingConnectionPool):
                 for sentinel in self.sentinel_manager.sentinels
             )
         )
-
-
-class _SyncSentinelConnectionPool(SyncSentinelConnectionPool):
-    """A Sentinel connection pool that closes the connections to the Sentinels with its own."""
-
-    def disconnect(self, inuse_connections: bool = True) -> None:
-        """Disconnect the pool's connections, and the Sentinels' when closing all of them.
-
-        Args:
-            inuse_connections: Whether to disconnect the connections in use too.
-        """
-        super().disconnect(inuse_connections)
-        if inuse_connections:
-            for sentinel in self.sentinel_manager.sentinels:
-                sentinel.connection_pool.disconnect()
 
 
 def create_sentinel_client(
@@ -599,19 +531,11 @@ def create_sentinel_client_sync(url: str, kwargs: dict[str, Any]) -> RedisSync:
         The client.
     """
     parsed = parse_sentinel_url(url)
-    sentinel = _SyncSentinel(
+    sentinel = SyncSentinel(
         parsed.sentinels,
         min_other_sentinels=parsed.min_other_sentinels,
         sentinel_kwargs={**parsed.sentinel_kwargs, "retry": SyncRetry(NoBackoff(), 0)},
     )
-    connection_kwargs = {**kwargs, **parsed.connection_kwargs}
-    connection_kwargs["connection_class"] = (
-        _SyncSentinelManagedSSLConnection
-        if connection_kwargs.pop("ssl", False)
-        else _SyncSentinelManagedConnection
-    )
     return sentinel.master_for(
-        parsed.service_name,
-        connection_pool_class=_SyncSentinelConnectionPool,
-        **connection_kwargs,
+        parsed.service_name, **{**kwargs, **parsed.connection_kwargs}
     )

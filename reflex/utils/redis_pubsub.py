@@ -288,94 +288,128 @@ class TopologyPubSub:
         Raises:
             BaseException: The error of a node subscription other than a node failure.
         """
-        loop = asyncio.get_running_loop()
-        events: asyncio.Queue[dict[str, Any] | _NodeConfirmed | _NodeEnded] = (
-            asyncio.Queue()
-        )
-        node: _NodeSubscription | None = None
-        subscribed = False
-        failures = 0
+        nodes = _NodeSet()
         try:
             while True:
-                if failures and node is None:
-                    await asyncio.sleep(_resubscribe_delay(failures))
+                if nodes.failures and nodes.node is None:
+                    await asyncio.sleep(_resubscribe_delay(nodes.failures))
                 try:
-                    # This also points the client's own connections at a new master.
-                    host, port = await pool.get_master_address()
+                    address = await pool.get_master_address()
                 except (RedisConnectionError, RedisTimeoutError) as err:
-                    # Without an answer from the Sentinels, the subscription
-                    # stays where it is: the master may well be fine.
-                    if node is None:
-                        failures += 1
-                        if failures == 1:
-                            logger.warning(
-                                f"Redis pub/sub found no master and retries until it does: {err!r}"
-                            )
+                    # Keep listening while discovery is down. The master may be fine.
+                    if nodes.node is None:
+                        nodes.failed("found no master", err)
                         continue
                 else:
-                    if node is not None and node.address != (host, port):
-                        await node.stop()
-                        node = None
-                        # What the old master sent while the Sentinels were asked
-                        # happened before the subscription lapsed.
-                        while not events.empty():
-                            event = events.get_nowait()
-                            if not isinstance(event, (_NodeConfirmed, _NodeEnded)):
+                    if nodes.node is not None and nodes.node.address != address:
+                        await nodes.node.stop()
+                        nodes.node = None
+                        # Messages received during discovery precede the lapse.
+                        while not nodes.events.empty():
+                            event = nodes.events.get_nowait()
+                            if isinstance(event, dict):
                                 yield event
-                        if subscribed:
-                            subscribed = False
+                        if nodes.subscribed:
+                            nodes.subscribed = False
                             yield _subscription_change(PUNSUBSCRIBE)
-                        logger.info(f"Redis pub/sub moves to the master {host}:{port}")
-                    if node is None:
-                        task = asyncio.create_task(
-                            self._subscribe_node(
-                                self._node_client(pool, host, port), events
-                            ),
-                            name=f"reflex_redis_pubsub|{host}:{port}",
+                        logger.info(
+                            f"Redis pub/sub moves to the master {address[0]}:{address[1]}"
                         )
-                        task.add_done_callback(functools.partial(_put_ended, events))
-                        node = _NodeSubscription((host, port), task)
-
-                deadline = loop.time() + TOPOLOGY_CHECK_INTERVAL
-                # Checked here too: get() on a nonempty queue never suspends, so
-                # the timeout cannot fire while a backlog lasts.
-                while loop.time() < deadline:
-                    try:
-                        async with asyncio.timeout_at(deadline):
-                            event = await events.get()
-                    except TimeoutError:
-                        break
-                    if not isinstance(event, (_NodeConfirmed, _NodeEnded)):
-                        yield event
-                        continue
-                    if node is None or event.task is not node.task:
-                        # From a subscription already stopped.
-                        continue
-                    if isinstance(event, _NodeConfirmed):
-                        subscribed = True
-                        if failures:
-                            logger.info(
-                                f"Redis pub/sub subscribed again on {node.address[0]}:{node.address[1]}"
-                            )
-                            failures = 0
-                        yield _subscription_change(PSUBSCRIBE)
-                        continue
-                    error = None if node.task.cancelled() else node.task.exception()
-                    node = None
-                    if error is not None and not _is_node_failure(error):
-                        raise error
-                    if subscribed:
-                        subscribed = False
-                        yield _subscription_change(PUNSUBSCRIBE)
-                    failures += 1
-                    if failures == 1:
-                        logger.warning(
-                            f"Redis pub/sub lost its node and subscribes again: {error!r}"
-                        )
-                    break
+                    if nodes.node is None:
+                        nodes.start(self, pool, address)
+                async for message in nodes.messages():
+                    yield message
         finally:
-            if node is not None:
-                await node.stop()
+            if nodes.node is not None:
+                await nodes.node.stop()
+
+
+@dataclasses.dataclass(slots=True)
+class _NodeSet:
+    """Own the active subscription and its queue across master changes."""
+
+    events: asyncio.Queue[dict[str, Any] | _NodeConfirmed | _NodeEnded] = (
+        dataclasses.field(default_factory=asyncio.Queue)
+    )
+    node: _NodeSubscription | None = None
+    subscribed: bool = False
+    failures: int = 0
+
+    def start(
+        self,
+        owner: TopologyPubSub,
+        pool: SentinelConnectionPool,
+        address: tuple[str, int],
+    ) -> None:
+        """Listen on the newly discovered master.
+
+        Args:
+            owner: The subscription whose patterns to follow.
+            pool: The Sentinel pool.
+            address: The master's host and port.
+        """
+        host, port = address
+        task = asyncio.create_task(
+            owner._subscribe_node(owner._node_client(pool, host, port), self.events),
+            name=f"reflex_redis_pubsub|{host}:{port}",
+        )
+        task.add_done_callback(functools.partial(_put_ended, self.events))
+        self.node = _NodeSubscription(address, task)
+
+    def failed(self, reason: str, error: BaseException | None) -> None:
+        """Log the first failure of each outage.
+
+        Args:
+            reason: The failed operation.
+            error: The node's error, if any.
+        """
+        self.failures += 1
+        if self.failures == 1:
+            logger.warning(
+                f"Redis pub/sub {reason} and retries until it succeeds: {error!r}"
+            )
+
+    async def messages(self) -> AsyncGenerator[dict[str, Any]]:
+        """Drain the current subscription until failure or the next topology check.
+
+        Yields:
+            Received messages and subscription changes.
+
+        Raises:
+            BaseException: A subscription error unrelated to node availability.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + TOPOLOGY_CHECK_INTERVAL
+        # A nonempty queue never suspends, so also check the clock explicitly.
+        while loop.time() < deadline:
+            try:
+                async with asyncio.timeout_at(deadline):
+                    event = await self.events.get()
+            except TimeoutError:
+                return
+            if isinstance(event, dict):
+                yield event
+                continue
+            if self.node is None or event.task is not self.node.task:
+                continue
+            if isinstance(event, _NodeConfirmed):
+                self.subscribed = True
+                if self.failures:
+                    logger.info(
+                        f"Redis pub/sub subscribed again on {self.node.address[0]}:{self.node.address[1]}"
+                    )
+                    self.failures = 0
+                yield _subscription_change(PSUBSCRIBE)
+                continue
+            error = None if event.task.cancelled() else event.task.exception()
+            self.node = None
+            if error is not None and not _is_node_failure(error):
+                raise error
+            if self.subscribed:
+                self.subscribed = False
+                yield _subscription_change(PUNSUBSCRIBE)
+            self.failed("lost its node", error)
+            return
 
 
 def _resubscribe_delay(failures: int) -> float:
