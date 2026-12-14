@@ -6,7 +6,7 @@ import dataclasses
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from enum import Enum
-from typing import Any, Literal, TypedDict, get_args
+from typing import Any, Literal, TypedDict
 
 from reflex_base.components.component import Component, NoSSRComponent, field
 from reflex_base.components.literals import LiteralRowMarker
@@ -22,7 +22,7 @@ from reflex_base.utils.imports import ImportDict, ImportVar
 from reflex_base.utils.serializers import serializer
 from reflex_base.vars import get_leaf_vars, get_unique_variable_name
 from reflex_base.vars.base import LiteralVar, Var, VarData
-from reflex_base.vars.function import FunctionStringVar, ReflexCallable
+from reflex_base.vars.function import FunctionStringVar
 from reflex_base.vars.sequence import ArrayVar
 
 logger = logging.getLogger(__name__)
@@ -268,36 +268,35 @@ def _with_column_defaults(columns: Var, editor_id: str) -> Var:
     )
 
 
-def _normalize_vertical_border(border: Var) -> Var:
-    """Adapt a border value to Glide's boolean or callback prop.
+def _normalize_vertical_border(border: Var, editor_id: str) -> Var:
+    """Keep Glide's callback stable across renders with unchanged inputs.
 
     Args:
-        border: The column mapping, boolean, or callback as a var.
+        border: A mapping, boolean, or frontend callback.
+        editor_id: The grid's unique identifier.
 
     Returns:
-        The prop value with its original state dependencies.
+        The native boolean or a memoized runtime adapter.
     """
-    border_type = types.resolve_type_alias(border._var_type)
-    variants = get_args(border_type) if types.is_union(border_type) else (border_type,)
-    origins = tuple(types.get_origin(variant) or variant for variant in variants)
-
-    if any(types.safe_issubclass(origin, Mapping) for origin in origins):
-        # Resolve a conditional value or literal mapping once per render.
-        expression = (
-            '((border) => typeof border === "object" && border !== null '
-            "? (col) => (border[col] ?? true) : (border ?? true))"
-            f"({border!s})"
-        )
-    elif any(origin in (Callable, ReflexCallable) for origin in origins):
-        # Component prop validation only needs the callable's runtime type.
-        expression = str(border)
-    else:
+    if border._var_type is bool:
         return border
 
+    name = f"verticalBorder_{editor_id}"
+    expression = (
+        '((border) => typeof border === "object" && border !== null '
+        "? (col) => (border[col] ?? true) : (border ?? true))"
+        f"({border!s})"
+    )
     return Var(
-        _js_expr=expression,
+        _js_expr=name,
         _var_type=bool | Callable,
-        _var_data=border._get_all_var_data(),
+        _var_data=VarData(
+            hooks={
+                f"const {name} = useMemo(() => {expression}, "
+                f"{_hook_deps(border)})": border._get_all_var_data()
+            },
+            imports={"react": "useMemo"},
+        ),
     )
 
 
@@ -702,7 +701,7 @@ class DataEditor(NoSSRComponent):
         # Convert border mappings to the callback Glide expects.
         if isinstance(border := props.get(_VERTICAL_BORDER_PROP), (Mapping, Var)):
             props[_VERTICAL_BORDER_PROP] = _normalize_vertical_border(
-                LiteralVar.create(border)
+                LiteralVar.create(border), editor_id
             )
 
         # Allow by default to select a region of cells in the grid.

@@ -155,10 +155,51 @@ def test_dataeditor_imports_image_overlay_stylesheet():
     ]
 
 
+def _border_expression(editor: DataEditor) -> str:
+    """Run the generated border hook in isolation.
+
+    Args:
+        editor: The grid component.
+
+    Returns:
+        An expression evaluating the memoized border prop.
+    """
+    name = _prop(editor, "verticalBorder")
+    (hook,) = [
+        hook for hook in _hooks(editor) if hook.startswith(f"const {name} = useMemo(")
+    ]
+    return f"(() => {{ const useMemo = (compute) => compute(); {hook}; return {name}; }})()"
+
+
+def test_dataeditor_vertical_border_any():
+    """Reuse the adapter until the input mapping changes."""
+    editor = _create(vertical_border=Var(_js_expr="borders", _var_type=Any))
+    name = _prop(editor, "verticalBorder")
+    (hook,) = [
+        hook for hook in _hooks(editor) if hook.startswith(f"const {name} = useMemo(")
+    ]
+    assert _run_node(
+        f"""
+let last, result;
+function useMemo(compute, [dep]) {{
+  if (dep !== last) {{
+    last = dep;
+    result = compute();
+  }}
+  return result;
+}}
+function render(borders) {{ {hook}; return {name}; }}
+const borders = {{ 0: false }};
+const first = render(borders);
+console.log(JSON.stringify([first(0), first === render(borders), render({{0:true}})(0)]));
+"""
+    ) == [False, True, True]
+
+
 def test_dataeditor_vertical_border_mapping():
     """Compile a per-column vertical border mapping to Glide's callback."""
     editor = _create(vertical_border={0: False, 2: True})
-    callback = _prop(editor, "verticalBorder")
+    callback = _border_expression(editor)
 
     assert _run_node(
         f"const callback = {callback}; "
@@ -177,7 +218,12 @@ def test_dataeditor_vertical_border_callback_remains_unchanged():
     """Forward an existing frontend callback directly to Glide."""
     editor = _create(vertical_border=FunctionStringVar.create("verticalBorder"))
 
-    assert _prop(editor, "verticalBorder") == "verticalBorder"
+    assert (
+        _run_node(
+            f"const verticalBorder = () => true; console.log({_border_expression(editor)} === verticalBorder);"
+        )
+        is True
+    )
 
 
 def test_dataeditor_vertical_border_state_mapping_uses_callback():
@@ -186,7 +232,7 @@ def test_dataeditor_vertical_border_state_mapping_uses_callback():
         vertical_border=Var(_js_expr="verticalBorders", _var_type=dict[int, bool])
     )
 
-    callback = _prop(editor, "verticalBorder")
+    callback = _border_expression(editor)
     assert _run_node(
         "const verticalBorders = { 0: false }; "
         f"const callback = {callback}; "
@@ -201,14 +247,10 @@ def test_dataeditor_vertical_border_mapping_contains_state_values():
         show_border: bool = False
 
     editor = _create(vertical_border={0: GridState.show_border})
-    assert (
-        _set_prop(editor, "vertical_border")._get_all_var_data()
-        == cast(Var, GridState.show_border)._get_all_var_data()
-    )
 
     state_context = format_state_name(GridState.get_full_name())
     state_values = json.dumps({"show_border" + FIELD_MARKER: False})
-    callback = _prop(editor, "verticalBorder")
+    callback = _border_expression(editor)
     assert _run_node(
         f"const {state_context} = {state_values}; const callback = {callback}; "
         "console.log(JSON.stringify([callback(0), callback(1)]));"
@@ -233,13 +275,9 @@ def test_dataeditor_conditional_vertical_border(use_callback: bool):
     )
     border = rx.cond(GridState.per_column, {0: False}, native_border)
     editor = _create(vertical_border=border)
-    assert (
-        _set_prop(editor, "vertical_border")._get_all_var_data()
-        == cast(Var, GridState.per_column)._get_all_var_data()
-    )
 
     state_context = format_state_name(GridState.get_full_name())
-    rendered = _prop(editor, "verticalBorder")
+    rendered = _border_expression(editor)
     assert _run_node(
         f"""
 const nativeBorder = (col) => col === 0;

@@ -60,6 +60,8 @@ rx.data_editor(
 )
 ```
 
+For a frontend callback, pass `vertical_border=rx.Var(_js_expr="Boolean")` to hide the first column’s border and show the rest. A Python lambda cannot run in the browser.
+
 ## Data
 
 The `data` props of `rx.data_editor` accept a `list` of `list`, where each `list` represent a row of data to display in the table.
