@@ -551,13 +551,8 @@ class EventContext(BaseContext):
         Returns:
             One future per event, each resolving to its handler's return value.
         """
-        # Forking from a context with an empty txid produces parent_txid=None.
-        detached_ctx = dataclasses.replace(self, txid="", parent_txid=None)
-        token = type(self).set(detached_ctx)
-        try:
-            return await detached_ctx.enqueue_impl(self.token, *event)
-        finally:
-            type(self).reset(token)
+        with dataclasses.replace(self, txid=""):
+            return await self.enqueue(*event)
 
 
 _start_thread = threading.Thread.start

@@ -18,7 +18,6 @@ import pytest
 from opentelemetry.trace import SpanKind
 from pytest_mock import MockerFixture
 from reflex_base import constants, otel
-from reflex_base.event import event
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor import event_processor as processor_module
 from reflex_base.event.processor.browser_calls import ClientToken, RequestId
@@ -2318,13 +2317,16 @@ async def test_bare_handler_returned_future_is_awaited(
         assert await event_future == 11
 
 
+@pytest.mark.parametrize("explicit", [False, True])
 async def test_detached_event_survives_superseding_parent(
+    explicit: bool,
     processor: EventProcessor,
     token: str,
 ):
     """A handler marked detached=True outlives an actively superseded parent chain (#7239).
 
     Args:
+        explicit: Use enqueue_detached instead of marking the handler.
         processor: The event processor fixture.
         token: The client token.
     """
@@ -2333,18 +2335,16 @@ async def test_detached_event_survives_superseding_parent(
     release_detached = asyncio.Event()
     results: list[str] = []
 
-    @event(detached=True, background=True)
     async def detached_job() -> None:
         detached_started.set()
         await release_detached.wait()
         results.append("detached_done")
 
-    @event(supersedes=True, background=True)
     async def on_load(page: str) -> None:
         if page == "a":
-            await EventContext.get().enqueue(
-                Event.from_event_type(detached_handler())[0]
-            )
+            ctx = EventContext.get()
+            enqueue = ctx.enqueue_detached if explicit else ctx.enqueue
+            await enqueue(Event.from_event_type(detached_handler())[0])
             parent_a_waiting.set()
             try:
                 await asyncio.sleep(10)
@@ -2352,6 +2352,10 @@ async def test_detached_event_survives_superseding_parent(
                 results.append("parent_a_cancelled")
                 raise
 
+    on_load._reflex_supersedes = True  # type: ignore[attr-defined]
+    on_load._reflex_background_task = True  # type: ignore[attr-defined]
+    detached_job._reflex_background_task = True  # type: ignore[attr-defined]
+    detached_job._reflex_detached = not explicit  # type: ignore[attr-defined]
     on_load_handler = EventHandler(fn=on_load)
     detached_handler = EventHandler(fn=detached_job)
     RegistrationContext.register_event_handler(on_load_handler)
@@ -2371,61 +2375,6 @@ async def test_detached_event_survives_superseding_parent(
         await asyncio.wait_for(ep.join(), timeout=1)
 
     assert results == ["parent_a_cancelled", "detached_done"]
-
-
-async def test_enqueue_detached_survives_superseding_parent(
-    processor: EventProcessor,
-    token: str,
-):
-    """EventContext.enqueue_detached enqueues a root chain unaffected by parent cancel (#7239).
-
-    Args:
-        processor: The event processor fixture.
-        token: The client token.
-    """
-    parent_a_waiting = asyncio.Event()
-    detached_started = asyncio.Event()
-    release_detached = asyncio.Event()
-    results: list[str] = []
-
-    @event(background=True)
-    async def work() -> None:
-        detached_started.set()
-        await release_detached.wait()
-        results.append("work_done")
-
-    @event(supersedes=True, background=True)
-    async def on_load(page: str) -> None:
-        if page == "a":
-            await EventContext.get().enqueue_detached(
-                Event.from_event_type(work_handler())[0]
-            )
-            parent_a_waiting.set()
-            try:
-                await asyncio.sleep(10)
-            except asyncio.CancelledError:
-                results.append("parent_a_cancelled")
-                raise
-
-    on_load_handler = EventHandler(fn=on_load)
-    work_handler = EventHandler(fn=work)
-    RegistrationContext.register_event_handler(on_load_handler)
-    RegistrationContext.register_event_handler(work_handler)
-
-    processor.configure()
-    async with processor as ep:
-        first = await ep.enqueue(token, Event.from_event_type(on_load_handler("a"))[0])
-        await asyncio.wait_for(parent_a_waiting.wait(), timeout=1)
-        await asyncio.wait_for(detached_started.wait(), timeout=1)
-        assert first.children == []
-
-        second = await ep.enqueue(token, Event.from_event_type(on_load_handler("b"))[0])
-        await asyncio.wait_for(second.wait_all(), timeout=1)
-        assert first.cancelled()
-        release_detached.set()
-        await asyncio.wait_for(ep.join(), timeout=1)
-
-    assert results == ["parent_a_cancelled", "work_done"]
 
 
 class _FakeEventNamespace:
