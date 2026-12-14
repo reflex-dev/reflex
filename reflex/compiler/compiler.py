@@ -6,7 +6,7 @@ import collections
 import dataclasses
 import json
 import logging
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from inspect import getattr_static, getmodule
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -34,7 +34,7 @@ from reflex_base.environment import environment
 from reflex_base.plugins import CompileContext, CompilerHooks, PageContext, Plugin
 from reflex_base.registry import RegistrationContext, _default_bundled_libraries
 from reflex_base.utils import log, memo_paths
-from reflex_base.utils.exceptions import ReflexError
+from reflex_base.utils.exceptions import ReflexError, ReflexRuntimeError
 from reflex_base.utils.format import to_title_case
 from reflex_base.utils.imports import (
     ABSOLUTE_IMPORT_PREFIXES,
@@ -52,7 +52,7 @@ from reflex.assets import AssetPathStr, _unlinked_shared_assets
 from reflex.compiler import templates, utils
 from reflex.compiler.plugins import default_page_plugins
 from reflex.compiler.plugins.memoize import MemoizeStatefulPlugin, scope_memo_body_hooks
-from reflex.state import BaseState, code_uses_state_contexts, state_snapshot_hashes
+from reflex.state import BaseState, state_snapshot_hashes
 from reflex.utils import console, frontend_skeleton, path_ops, prerequisites
 from reflex.utils.exec import get_compile_context, is_prod_mode
 from reflex.utils.prerequisites import get_web_dir
@@ -545,7 +545,11 @@ _MEMO_BASE_IMPORTS: dict[str, list[ImportVar]] = {
 
 def _compile_memo_components(
     memos: Iterable[MemoDefinition] = (),
-) -> tuple[list[tuple[str, str]], dict[str, list[ImportVar]]]:
+) -> tuple[
+    list[tuple[str, str]],
+    dict[str, list[ImportVar]],
+    dict[tuple[str, str | None], ParsedImportDict],
+]:
     """Compile memos grouped by their source module's mirrored output path.
 
     Memos that captured a source module land in a single combined file at
@@ -558,11 +562,13 @@ def _compile_memo_components(
         memos: The memos to compile.
 
     Returns:
-        A list of ``(path, code)`` pairs to write and the aggregated imports
-        across all memo modules.
+        A list of ``(path, code)`` pairs to write, the aggregated imports
+        across all memo modules, and the imports of each memo body keyed by
+        the ``(library, symbol)`` other modules import the memo by.
     """
     output_files: list[tuple[str, str]] = []
     aggregate_imports: dict[str, list[ImportVar]] = {}
+    body_imports: dict[tuple[str, str | None], ParsedImportDict] = {}
     unmirrored_files: list[tuple[str, str]] = []
     unmirrored_base_dir = utils.get_memo_components_dir()
     groups: collections.defaultdict[tuple[str, ...], _MemoGroup] = (
@@ -600,6 +606,14 @@ def _compile_memo_components(
                 )
             else:
                 groups[segments].add_function(memo_render, memo_imports)
+        else:
+            continue
+        library = (
+            memo_paths.unmirrored_library_specifier(memo_render["name"])
+            if segments is None
+            else memo_paths.mirrored_library_specifier(segments)
+        )
+        body_imports[library, memo_render["name"]] = memo_imports
 
     if groups:
         _extend_imports_in_place(aggregate_imports, _MEMO_BASE_IMPORTS)
@@ -639,7 +653,7 @@ def _compile_memo_components(
         output_files.append((module_path, code))
         _extend_imports_in_place(aggregate_imports, group.imports)
 
-    return [*unmirrored_files, *output_files], aggregate_imports
+    return [*unmirrored_files, *output_files], aggregate_imports, body_imports
 
 
 def _compile_single_memo_component(
@@ -863,7 +877,8 @@ def compile_memo_components(
         A list of ``(path, code)`` pairs (one per memo module) alongside the
         aggregated imports across all memo modules.
     """
-    return _compile_memo_components(memos)
+    files, imports, _ = _compile_memo_components(memos)
+    return files, imports
 
 
 def purge_web_pages_dir():
@@ -1316,6 +1331,52 @@ def _read_stateful_pages_marker() -> list[str] | None:
         raise
 
 
+# Every state read compiles to a ``useStateContext`` hook imported from here.
+_CONTEXT_REGISTRY = f"$/{constants.Dirs.UTILS}/context-registry"
+
+
+def _check_no_state_reads(
+    app: App,
+    roots: Iterable[ParsedImportDict],
+    memo_imports: Mapping[tuple[str, str | None], ParsedImportDict],
+) -> None:
+    """Raise if the app has no state but a module it renders reads state.
+
+    Starting from ``roots``, follow imports into the memo bodies they use.
+    Every memo registered in the process is compiled, so a memo nothing
+    imports is not checked.
+
+    Args:
+        app: The app being compiled.
+        roots: The imports of the modules the app renders directly.
+        memo_imports: The imports of each memo body, keyed by the
+            ``(library, symbol)`` other modules import the memo by.
+
+    Raises:
+        ReflexRuntimeError: If a reached module reads state.
+    """
+    if app._state is not None:
+        return
+    pending = list(roots)
+    reached: set[tuple[str, str | None]] = set()
+    while pending:
+        imports = pending.pop()
+        if any(
+            var.tag == "useStateContext" for var in imports.get(_CONTEXT_REGISTRY, ())
+        ):
+            msg = (
+                "To access rx.State in frontend components, at least one "
+                "subclass of rx.State must be defined in the app."
+            )
+            raise ReflexRuntimeError(msg)
+        for library, fields in imports.items():
+            for var in fields:
+                key = (library, var.tag)
+                if key not in reached and (body := memo_imports.get(key)) is not None:
+                    reached.add(key)
+                    pending.append(body)
+
+
 def compile_app(
     app: App,
     *,
@@ -1339,7 +1400,6 @@ def compile_app(
         short-circuited (backend-only paths that only re-evaluate pages).
     """
     from reflex_base.components.dynamic import _reset_bundled_libraries_for_compile
-    from reflex_base.utils.exceptions import ReflexRuntimeError
 
     app._apply_decorated_pages()
     config = get_config()
@@ -1489,21 +1549,14 @@ def compile_app(
     ))
 
     all_imports = compile_ctx.all_imports
-
-    if app._state is None and any(
-        code_uses_state_contexts(page_ctx.output_code or "")
-        for page_ctx in compile_ctx.compiled_pages.values()
-    ):
-        msg = (
-            "To access rx.State in frontend components, at least one "
-            "subclass of rx.State must be defined in the app."
-        )
-        raise ReflexRuntimeError(msg)
     progress.advance(task)
 
     app_wrappers = _resolve_app_wrap_components(app, compile_ctx.app_wrap_components)
     app_root = _memoize_stateful_app_wraps(app._app_root(app_wrappers), compile_ctx)
     all_imports = utils.merge_imports(all_imports, app_root._get_all_imports())
+    # Fail on a read in a page or the app root before the memos compile.
+    _check_no_state_reads(app, (all_imports,), {})
+    state_roots = [all_imports]
 
     hydrate_fallback = app._resolve_hydrate_fallback()
     hydrate_fallback_export = None
@@ -1518,6 +1571,12 @@ def compile_app(
             hydrate_fallback_definition.export_name, None
         ] = hydrate_fallback_definition
         hydrate_fallback_export = hydrate_fallback_definition.export_name
+        # root.jsx re-exports the fallback, so nothing else imports it.
+        state_roots.append({
+            memo_paths.unmirrored_library_specifier(hydrate_fallback_export): [
+                ImportVar(tag=hydrate_fallback_export)
+            ]
+        })
 
     # A snapshot: evaluating a memo body may register another memo.
     memos = [
@@ -1526,12 +1585,13 @@ def compile_app(
         else memo
         for memo in tuple(MEMOS.values())
     ]
-    memo_component_files, memo_components_imports = compile_memo_components(
-        (
+    memo_component_files, memo_components_imports, memo_body_imports = (
+        _compile_memo_components((
             *memos,
             *compile_ctx.auto_memo_components.values(),
-        ),
+        ))
     )
+    _check_no_state_reads(app, state_roots, memo_body_imports)
     compile_results.extend(memo_component_files)
     all_imports = utils.merge_imports(all_imports, memo_components_imports)
     progress.advance(task)
