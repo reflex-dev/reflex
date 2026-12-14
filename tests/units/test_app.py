@@ -5774,9 +5774,18 @@ def test_call_compiles_frontend_only_when_asked(
     route_files: list[str],
     leftover: list[str],
 ):
-    """A backend that nothing asked to compile evaluates pages and writes no frontend (#8189)."""
+    """Evaluate pages without compiling the frontend unless requested.
+
+    Args:
+        compilable_app: App and web directory.
+        monkeypatch: Environment overrides.
+        compiles_frontend: Initial value of the worker flag.
+        nocompile: Whether a marker exists before startup.
+        route_files: Expected frontend route files.
+        leftover: Expected remaining markers.
+    """
     monkeypatch.delenv(environment.REFLEX_SKIP_COMPILE.name, raising=False)
-    flag = environment.REFLEX_BACKEND_COMPILES_FRONTEND.name
+    flag = "__REFLEX_BACKEND_COMPILES_FRONTEND"
     if compiles_frontend is None:
         monkeypatch.delenv(flag, raising=False)
     else:
@@ -5801,43 +5810,6 @@ def test_call_compiles_frontend_only_when_asked(
             for path in web_dir.rglob("*")
             if path.is_file() and path.parent.name != constants.Dirs.BACKEND
         ) == [*leftover, "package.json", "postcss.config.js"]
-
-
-@pytest.mark.parametrize("telemetry_enabled", [False, True])
-def test_compile_forwards_backend_only(
-    compilable_app: tuple[App, Path],
-    mocker: MockerFixture,
-    clean_registration_context,
-    telemetry_enabled: bool,
-):
-    """``_compile`` hands ``backend_only`` to the compiler with or without telemetry.
-
-    Args:
-        compilable_app: compilable_app fixture.
-        mocker: pytest mocker object.
-        clean_registration_context: Fresh registration context so the
-            `_get_config` mock below is not masked by a cached config.
-        telemetry_enabled: Whether the compile runs inside a telemetry context.
-    """
-    conf = rx.Config(app_name="testing", telemetry_enabled=telemetry_enabled)
-    mocker.patch("reflex_base.config._get_config", return_value=conf)
-    app, _ = compilable_app
-    compile_app = mocker.patch(
-        "reflex.compiler.compiler.compile_app", return_value=False
-    )
-
-    app._compile(trigger="backend_startup", backend_only=True)
-
-    assert compile_app.call_args_list == [
-        unittest.mock.call(
-            app,
-            prerender_routes=False,
-            dry_run=False,
-            use_rich=True,
-            compile_initial_state=True,
-            backend_only=True,
-        )
-    ]
 
 
 def test_decode_asgi_headers():

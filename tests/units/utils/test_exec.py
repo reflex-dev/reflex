@@ -153,7 +153,14 @@ def test_run_backend_asks_workers_to_compile_only_with_a_frontend(
     monkeypatch: pytest.MonkeyPatch,
     frontend_present: bool,
 ) -> None:
-    """Only a dev backend running with a frontend has its workers compile it (#8189)."""
+    """Only dev workers with a frontend compile it.
+
+    Args:
+        tmp_path: Temporary app root.
+        mocker: Server doubles.
+        monkeypatch: Environment overrides.
+        frontend_present: Whether to run the frontend.
+    """
     flag = environment.REFLEX_BACKEND_COMPILES_FRONTEND
     monkeypatch.setenv(flag.name, str(not frontend_present))
     seen_by_server = []

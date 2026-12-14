@@ -230,8 +230,9 @@ def test_app_harness_initialize_reloads_existing_imported_app(
         pytest.param(RuntimeError("compile failed"), id="compile-fails"),
     ],
 )
+@pytest.mark.parametrize("previous", [None, False, True])
 def test_app_harness_initialize_asks_for_frontend_compile(
-    tmp_path, preserve_memo_registries, harness_mocks, monkeypatch, error
+    tmp_path, preserve_memo_registries, harness_mocks, monkeypatch, error, previous
 ):
     """The harness asks the app factory to compile the frontend, for that call only (#8189).
 
@@ -240,10 +241,14 @@ def test_app_harness_initialize_asks_for_frontend_compile(
         preserve_memo_registries: restores global memo registries after the test
         harness_mocks: shared AppHarness mock setup
         monkeypatch: pytest monkeypatch fixture
+        previous: The initial setting.
         error: what the app factory raises, if anything
     """
     flag = environment.REFLEX_BACKEND_COMPILES_FRONTEND
-    monkeypatch.delenv(flag.name, raising=False)
+    if previous is None:
+        monkeypatch.delenv(flag.name, raising=False)
+    else:
+        monkeypatch.setenv(flag.name, str(previous))
     monkeypatch.setattr(
         reflex.utils.prerequisites,
         "initialize_frontend_dependencies",
@@ -276,7 +281,7 @@ def test_app_harness_initialize_asks_for_frontend_compile(
 
         assert harness.app_asgi is (None if error else mock.sentinel.asgi_app)
         assert seen_by_app == [True]
-        assert flag.getenv() is None
+        assert flag.getenv() is previous
     finally:
         # `_initialize_app` attaches a new context without a matching __exit__.
         if harness._registry_token is not None:

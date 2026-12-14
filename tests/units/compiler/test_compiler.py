@@ -188,7 +188,12 @@ def test_compile_app_backend_only_ignores_stale_stateful_pages_marker(tmp_path, 
 
 
 def test_compile_app_backend_only_does_not_ask_the_app_to_compile(tmp_path, mocker):
-    """``backend_only`` evaluates the pages without consulting the app's compile markers (#8189)."""
+    """Backend-only startup evaluates pages without consulting compile markers.
+
+    Args:
+        tmp_path: Temporary backend directory.
+        mocker: Backend path and compile probe doubles.
+    """
     from reflex.app import App
 
     mocker.patch("reflex.utils.prerequisites.get_backend_dir", return_value=tmp_path)

@@ -317,11 +317,12 @@ class AppHarness:
                 )
             )
             # Only a backend that asks for it compiles the frontend.
+            previous = environment.REFLEX_BACKEND_COMPILES_FRONTEND.getenv()
             environment.REFLEX_BACKEND_COMPILES_FRONTEND.set(True)
             try:
                 self.app_asgi = self.app_instance()
             finally:
-                environment.REFLEX_BACKEND_COMPILES_FRONTEND.set(None)
+                environment.REFLEX_BACKEND_COMPILES_FRONTEND.set(previous)
 
     def _reload_state_module(self):
         """Forget the states of every module of the app's package, so they never reach the next app."""
