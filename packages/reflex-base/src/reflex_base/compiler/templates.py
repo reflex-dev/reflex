@@ -187,7 +187,7 @@ def app_root_template(
     hooks: dict[str, VarData | None],
     window_libraries: list[tuple[str, str]],
     render: dict[str, Any],
-    dynamic_imports: set[str],
+    dynamic_imports: Iterable[str],
     hydrate_fallback_export: str | None = None,
     lazy_window_libraries: list[tuple[str, str]] | None = None,
 ):
@@ -199,7 +199,7 @@ def app_root_template(
         hooks: The dictionary of hooks.
         window_libraries: The list of window libraries.
         render: The dictionary of render functions.
-        dynamic_imports: The set of dynamic imports.
+        dynamic_imports: The dynamic import statements.
         hydrate_fallback_export: The exported name of the hydrate-fallback memo module to re-export as ``HydrateFallback``, or None for no fallback.
         lazy_window_libraries: Optional libraries loaded before evaluating a dynamic component.
 
