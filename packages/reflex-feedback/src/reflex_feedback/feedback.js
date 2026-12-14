@@ -3,9 +3,16 @@
  * microphone when the user allows it), lets the user pin comments to regions of
  * the page, and sends the recording to the app's backend.
  *
- * The plugin wraps the app in `FeedbackLauncher`, the button that starts a
- * recording, and puts its settings in `env.json` as `FEEDBACK`. The recording UI
- * is plain DOM appended to the body, so navigating between pages keeps it.
+ * This module has no look of its own: the UI is written in Python, in `ui.py`
+ * or by the app. It reads the recorder's state with `useFeedback` and calls the
+ * exported actions, which `recorder.py` wraps as Vars, so renaming any of them
+ * or a field of `FeedbackState` means changing it there too. An action that the
+ * recorder's status does not allow does nothing, as a UI may offer any of them
+ * at any time.
+ *
+ * The plugin renders the UI beside the app's pages, in `FeedbackRoot`, so
+ * navigating between them keeps it, and puts its settings in `env.json` as
+ * `FEEDBACK`.
  *
  * Reloading the page ends the tab's capture. The recording is kept in the
  * browser as it is made, so the reloaded page offers to continue it, as another
@@ -16,10 +23,32 @@ import env from "$/env.json";
 import { getBackendURL, getToken, waitForSession } from "$/utils/state";
 import {
   createElement,
-  Fragment,
   useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
   useSyncExternalStore,
 } from "react";
+
+/**
+ * What the UI shows: the fields `recorder.py` documents.
+ * @typedef {object} FeedbackState
+ * @property {"unavailable" | "idle" | "starting" | "recording" | "paused" | "resuming" | "unsent" | "finishing" | "uploading" | "failed" | "empty" | "sent"} status
+ * @property {"" | "no_sound" | "no_source" | "failed"} problem Why the tab
+ *   could not be recorded, when it was last asked for.
+ * @property {string} error The browser's description of the problem.
+ * @property {number} timeLeft Seconds left of the time limit.
+ * @property {"disabled" | "off" | "muted" | "on"} microphone
+ * @property {"" | "blocked" | "unavailable" | "ended"} microphoneProblem Why
+ *   the microphone is off, when it is.
+ * @property {boolean} drawing Whether the user is drawing a comment's box.
+ * @property {{id: number, text: string}[]} comments
+ * @property {boolean} canResume Whether enough of the time limit is left to
+ *   continue a paused recording.
+ * @property {boolean} canSend Whether anything was recorded.
+ * @property {boolean} incomplete Whether the browser failed to keep some of
+ *   the recording, which a reload then lost.
+ */
 
 /**
  * @typedef {object} Frame
@@ -37,10 +66,14 @@ import {
  * @property {{x: number, y: number}} offset Box position relative to the anchor's top left.
  * @property {{width: number, height: number}} size
  * @property {Record<string, unknown>} record What is reported about the comment.
- * @property {HTMLElement} el
- * @property {HTMLTextAreaElement} input
+ * @property {string} text The note.
+ * @property {HTMLElement | null} el The box, while the UI shows the comment.
+ * @property {number} noteHeight Room the note needs under the box before it
+ *   flips above.
+ * @property {boolean} drawn Whether the user just drew it, so its note takes
+ *   the focus when the UI shows it.
  * @property {string} placed The transform last written, to skip identical writes.
- * @property {boolean} above Whether the note is shown above the box.
+ * @property {string} placement Whether the note belongs above or below the box.
  * @property {Frame | null} frame The latest frame captured for the comment.
  * @property {string | null} capturedText The text when the frame was captured.
  * @property {Promise<void>} capturing Settles once the latest capture is encoded.
@@ -66,7 +99,7 @@ import {
  * @typedef {object} Capture
  * @property {MediaStream} display The captured tab.
  * @property {MediaStream | null} mic
- * @property {string} micProblem Why the microphone is off, when it is.
+ * @property {FeedbackState["microphoneProblem"]} micProblem
  * @property {Promise<void> | null} micRequest The request for the microphone,
  *   while the browser asks for it.
  * @property {AudioContext} audioContext
@@ -80,7 +113,7 @@ import {
 
 /**
  * The comments and videos the user is making, kept in the browser across
- * reloads; and its toolbar.
+ * reloads.
  * @typedef {object} Session
  * @property {string} id Names the recording where it is kept.
  * @property {() => void} release Lets another tab take the recording.
@@ -97,9 +130,6 @@ import {
  * @property {boolean} stopping
  * @property {boolean} sent Whether the backend received the recording.
  * @property {() => void} unwatch Stops following the page.
- * @property {number} shownSeconds The seconds the clock shows.
- * @property {(() => void) | null} cancelDrawing Leaves drawing mode, while in it.
- * @property {Ui} ui
  */
 
 /**
@@ -135,10 +165,6 @@ import {
  *   with its own record.
  */
 
-/**
- * @typedef {ReturnType<typeof buildUi>} Ui
- */
-
 // VP8 before VP9: encoding VP9 takes about half again the CPU, which the page
 // being recorded needs.
 const MIME_TYPES = [
@@ -149,8 +175,6 @@ const MIME_TYPES = [
 ];
 // Smaller drags are treated as stray clicks.
 const MIN_BOX_SIZE = 8;
-// Room the note under a box needs before it flips above the box.
-const NOTE_HEIGHT = 120;
 const DONE_DELAY_MS = 2500;
 const NOTICE_MS = 15000;
 const DISPLAY_OPTIONS = {
@@ -170,30 +194,6 @@ const DISPLAY_OPTIONS = {
   systemAudio: "exclude",
 };
 const VIDEO_ONLY_OPTIONS = { ...DISPLAY_OPTIONS, audio: false };
-// Lucide's mic and mic-off icons.
-const MIC_ICON =
-  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>';
-const MIC_OFF_ICON =
-  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2" x2="22" y1="2" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><line x1="12" x2="12" y1="19" y2="22"/></svg>';
-// Lucide's video icon.
-const VIDEO_ICON = createElement(
-  "svg",
-  {
-    viewBox: "0 0 24 24",
-    width: 16,
-    height: 16,
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: 2,
-    strokeLinecap: "round",
-    strokeLinejoin: "round",
-    "aria-hidden": true,
-  },
-  createElement("path", {
-    d: "m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5",
-  }),
-  createElement("rect", { x: 2, y: 6, width: 14, height: 12, rx: 2 }),
-);
 // Events after which comment boxes may need to follow their anchors.
 const MOVE_EVENTS = [
   "scroll",
@@ -202,8 +202,6 @@ const MOVE_EVENTS = [
   "transitionend",
   "animationend",
 ];
-// The clock turns red when this little time is left.
-const WARN_REMAINING_SECONDS = 60;
 // About a page's CSS width: a Retina capture is twice that, which text does not need.
 const FRAME_MAX_WIDTH = 1280;
 // WebP is about half the size of JPEG for screenshots. Browsers that cannot
@@ -215,38 +213,6 @@ const FRAME_EXTENSIONS = { "image/webp": "webp", "image/jpeg": "jpg" };
 // FRAME_WAIT_MS when the tab delivers none.
 const FRAME_SETTLE_MS = 100;
 const FRAME_WAIT_MS = 300;
-
-const STYLES = `
-.rxfb-launcher { position: fixed; right: 16px; bottom: 16px; z-index: 2147482999; display: flex; gap: 6px; align-items: center; border: 0; border-radius: 999px; padding: 8px 14px; cursor: pointer; font: 13px/1.4 system-ui, sans-serif; background: #0f172a; color: #f8fafc; box-shadow: 0 8px 30px rgba(15, 23, 42, 0.35); }
-.rxfb-launcher:hover { background: #1e293b; }
-.rxfb-launcher svg { display: block; }
-.rxfb-root, .rxfb-root * { box-sizing: border-box; font: 13px/1.4 system-ui, sans-serif; }
-.rxfb-root [hidden] { display: none !important; }
-.rxfb-layer { position: fixed; inset: 0; pointer-events: none; z-index: 2147483000; }
-.rxfb-surface { position: fixed; inset: 0; cursor: crosshair; pointer-events: auto; z-index: 2147483001; background: rgba(15, 23, 42, 0.08); }
-.rxfb-ghost, .rxfb-comment { position: fixed; left: 0; top: 0; border: 2px solid #f97316; border-radius: 4px; background: rgba(249, 115, 22, 0.08); }
-/* The box lets clicks through to the page; only its badge and note take them. */
-.rxfb-badge, .rxfb-note { pointer-events: auto; }
-.rxfb-badge { position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; border-radius: 50%; background: #f97316; color: #fff; font-weight: 600; display: flex; align-items: center; justify-content: center; }
-.rxfb-note { position: absolute; left: -2px; top: calc(100% + 6px); width: 260px; padding: 8px; border-radius: 8px; background: #fff; color: #0f172a; box-shadow: 0 6px 24px rgba(15, 23, 42, 0.25); display: flex; gap: 6px; align-items: flex-start; }
-.rxfb-comment.rxfb-above .rxfb-note { top: auto; bottom: calc(100% + 6px); }
-.rxfb-note textarea { flex: 1; min-height: 64px; resize: vertical; padding: 6px; border: 1px solid #cbd5e1; border-radius: 6px; color: inherit; background: #fff; }
-.rxfb-toolbar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 2147483002; display: flex; gap: 8px; align-items: center; padding: 8px 10px; max-width: calc(100vw - 32px); border-radius: 22px; background: #0f172a; color: #f8fafc; box-shadow: 0 8px 30px rgba(15, 23, 42, 0.35); }
-.rxfb-status, .rxfb-actions { display: flex; gap: 6px; align-items: center; padding: 0 6px; font-variant-numeric: tabular-nums; }
-.rxfb-ending { color: #fca5a5; }
-/* Still: an animation in the recorded tab would have every frame encoded. */
-.rxfb-dot { width: 10px; height: 10px; border-radius: 50%; background: #ef4444; }
-.rxfb-button { border: 0; border-radius: 999px; padding: 6px 12px; cursor: pointer; background: #334155; color: #f8fafc; }
-.rxfb-button:hover { background: #475569; }
-.rxfb-button[aria-pressed="true"] { background: #f97316; }
-.rxfb-button.rxfb-danger { background: #dc2626; }
-.rxfb-button.rxfb-danger:hover { background: #b91c1c; }
-.rxfb-button svg { display: block; }
-.rxfb-mic { display: flex; gap: 4px; align-items: center; }
-.rxfb-mic.rxfb-muted { background: #7f1d1d; color: #fecaca; }
-.rxfb-mic.rxfb-muted:hover { background: #991b1b; }
-.rxfb-remove { border: 0; background: none; color: #64748b; cursor: pointer; font-size: 16px; line-height: 1; padding: 2px; }
-`;
 
 // The tab's sessionStorage names the recording it is making, which IndexedDB
 // holds: both outlive a reload, and the name is the tab's own.
@@ -271,9 +237,9 @@ const MIN_CONTINUE_MS = 1000;
 let session = null;
 let starting = false;
 // Set while a recording the tab kept across a reload is read back, so the
-// launcher does not flash before the toolbar returns.
+// launcher does not flash before the recording returns.
 let restoring = savedId() !== null;
-// Whether a launcher has begun bringing back the kept recording: once per page.
+// Whether the UI has begun bringing back the kept recording: once per page.
 let restoreStarted = false;
 // Cleared once asking for the tab with its sound fails, so later recordings on
 // the page ask for video only.
@@ -281,8 +247,34 @@ let withTabAudio = true;
 /** @type {Set<() => void>} */
 const listeners = new Set();
 
-/** Tell the launchers that a recording started or ended. */
-function changed() {
+/** @type {Readonly<FeedbackState>} */
+const IDLE = {
+  status: "idle",
+  problem: "",
+  error: "",
+  timeLeft: 0,
+  microphone: "off",
+  microphoneProblem: "",
+  drawing: false,
+  comments: [],
+  canResume: false,
+  canSend: false,
+  incomplete: false,
+};
+/** @type {Readonly<FeedbackState>} */
+let state = IDLE;
+// Takes back a problem shown while nothing is being recorded.
+let noticeTimer = 0;
+// The element the UI is in, whose changes and elements are not the page's.
+/** @type {HTMLElement | null} */
+let uiRoot = null;
+
+/**
+ * Change what the UI shows.
+ * @param {Partial<FeedbackState>} patch
+ */
+function publish(patch) {
+  state = { ...state, ...patch };
   for (const listener of listeners) listener();
 }
 
@@ -304,120 +296,347 @@ function supported() {
   );
 }
 
-/** @returns {boolean} Whether the launcher is shown: not while recording. */
-function launcherShown() {
-  return !session && !starting && !restoring && supported();
+/** @returns {FeedbackState["status"]} */
+function currentStatus() {
+  return state.status === "idle" && (restoring || !supported())
+    ? "unavailable"
+    : state.status;
 }
 
 /**
- * The app, and a button that starts recording feedback on it.
+ * Read a field of the recorder's state, rendering again when it changes.
  *
- * The button is not rendered on the server or in browsers that cannot record
- * a tab, and hides while a recording is in progress. Once mounted, it brings
- * back a recording the tab was making before the page reloaded.
+ * On the server, and so while the page hydrates, the recorder is unavailable.
+ * @template {keyof FeedbackState} K
+ * @param {K} field
+ * @returns {FeedbackState[K]}
+ */
+export function useFeedback(field) {
+  return useSyncExternalStore(
+    subscribe,
+    () =>
+      field === "status"
+        ? /** @type {FeedbackState[K]} */ (currentStatus())
+        : state[field],
+    () =>
+      field === "status"
+        ? /** @type {FeedbackState[K]} */ ("unavailable")
+        : IDLE[field],
+  );
+}
+
+// The UI's root is in the browser's top layer, so nothing on the page covers
+// it, while it stays in the app's tree, where it takes the app's theme. It has
+// no size of its own: what it holds is positioned against the window.
+/** @type {import("react").CSSProperties} */
+const ROOT_STYLE = {
+  // Modal dialogs can disable pointer events on the body.
+  pointerEvents: "auto",
+  position: "fixed",
+  inset: "0 auto auto 0",
+  width: 0,
+  height: 0,
+  margin: 0,
+  border: 0,
+  padding: 0,
+  overflow: "visible",
+  background: "none",
+  color: "inherit",
+  // Where the browser has no popovers.
+  zIndex: 2147483000,
+};
+
+/**
+ * Holds the feedback UI. Once mounted, it brings back a recording the tab was
+ * making before the page reloaded.
  * @param {{children?: import("react").ReactNode}} props
  */
-export function FeedbackLauncher({ children }) {
-  const shown = useSyncExternalStore(subscribe, launcherShown, () => false);
+export function FeedbackRoot({ children }) {
+  /** @type {import("react").RefObject<HTMLDivElement | null>} */
+  const ref = useRef(null);
   useEffect(() => {
-    if (restoreStarted) return;
-    restoreStarted = true;
-    void restoreFeedback();
+    const root = ref.current;
+    uiRoot = root;
+    if (root?.showPopover && !root.matches(":popover-open")) root.showPopover();
+    if (!restoreStarted) {
+      restoreStarted = true;
+      void restoreFeedback();
+    }
+    return () => {
+      if (uiRoot === root) uiRoot = null;
+    };
   }, []);
   return createElement(
-    Fragment,
-    null,
+    "div",
+    {
+      ref,
+      popover: "manual",
+      "data-feedback-capture": "",
+      style: ROOT_STYLE,
+    },
     children,
-    createElement(
-      "style",
-      { href: "reflex-feedback", precedence: "default" },
-      STYLES,
-    ),
-    shown &&
-      createElement(
-        "button",
-        {
-          type: "button",
-          className: "rxfb-launcher",
-          title: "Record this tab and comment on it",
-          onClick: () => void startFeedback(),
-        },
-        VIDEO_ICON,
-        "Feedback",
-      ),
   );
 }
 
 /**
- * Ask to record the current tab and, once allowed, show the feedback toolbar.
+ * A comment's box, kept over the part of the page it was drawn on.
  *
- * Does nothing while a recording is in progress or being started, or when the
- * user dismisses the browser's capture prompt.
+ * The box lets clicks through to the page. It is hidden while its part of the
+ * page is not shown, and its `data-placement` is "above" while there is no
+ * room for a note below it, "below" otherwise. A note the user just drew the
+ * box for takes the focus.
+ * @param {{commentId: number, noteHeight?: number, onBlur?: (event: import("react").FocusEvent) => void, children?: import("react").ReactNode}
+ *   & Omit<import("react").HTMLAttributes<HTMLDivElement>, "onBlur">} props
+ */
+export function FeedbackCommentBox({
+  commentId,
+  noteHeight = 120,
+  onBlur,
+  children,
+  ...props
+}) {
+  /** @type {import("react").RefObject<HTMLDivElement | null>} */
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const comment = session?.comments.find(({ id }) => id === commentId);
+    const el = ref.current;
+    if (!comment || !el) return;
+    el.style.width = `${comment.size.width}px`;
+    el.style.height = `${comment.size.height}px`;
+    Object.assign(comment, { el, noteHeight, placed: "", placement: "" });
+    placeAll([comment]);
+    if (comment.drawn) {
+      comment.drawn = false;
+      const input = el.querySelector("textarea, input, [contenteditable]");
+      if (input instanceof HTMLElement) input.focus();
+    }
+    return () => {
+      if (comment.el === el) comment.el = null;
+    };
+  }, [commentId, noteHeight]);
+  return createElement(
+    "div",
+    {
+      ...props,
+      ref,
+      style: { position: "fixed", left: 0, top: 0, pointerEvents: "none" },
+      // Leaving the box is when the user is done adding or editing the note.
+      onBlur: (/** @type {import("react").FocusEvent} */ event) => {
+        onBlur?.(event);
+        if (!event.currentTarget.contains(event.relatedTarget))
+          finishComment(commentId);
+      },
+    },
+    children,
+  );
+}
+
+/**
+ * Covers the page while the user draws a comment's box over it.
+ *
+ * Its children fill the box as it is drawn.
+ * @param {import("react").HTMLAttributes<HTMLDivElement>} props
+ */
+export function FeedbackDrawingSurface(props) {
+  return useFeedback("drawing") ? createElement(Surface, props) : null;
+}
+
+/** @param {import("react").HTMLAttributes<HTMLDivElement>} props */
+function Surface({ children, ...props }) {
+  /** @type {import("react").RefObject<{x: number, y: number} | null>} */
+  const origin = useRef(null);
+  const [rect, setRect] = useState(
+    /** @type {ReturnType<typeof rectTo> | null} */ (null),
+  );
+  /** @param {import("react").PointerEvent} event */
+  const rectTo = (event) => {
+    const { x, y } = /** @type {{x: number, y: number}} */ (origin.current);
+    return {
+      left: Math.min(x, event.clientX),
+      top: Math.min(y, event.clientY),
+      width: Math.abs(event.clientX - x),
+      height: Math.abs(event.clientY - y),
+    };
+  };
+  useEffect(() => {
+    /** @param {KeyboardEvent} event */
+    const key = (event) => {
+      if (event.key === "Escape") publish({ drawing: false });
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, []);
+  return createElement(
+    "div",
+    {
+      ...props,
+      style: { position: "fixed", inset: 0, pointerEvents: "auto" },
+      onPointerDown: (
+        /** @type {import("react").PointerEvent<HTMLDivElement>} */ event,
+      ) => {
+        props.onPointerDown?.(event);
+        origin.current = { x: event.clientX, y: event.clientY };
+        event.currentTarget.setPointerCapture(event.pointerId);
+        setRect(rectTo(event));
+      },
+      onPointerMove: (
+        /** @type {import("react").PointerEvent<HTMLDivElement>} */ event,
+      ) => {
+        props.onPointerMove?.(event);
+        if (origin.current) setRect(rectTo(event));
+      },
+      onPointerUp: (
+        /** @type {import("react").PointerEvent<HTMLDivElement>} */ event,
+      ) => {
+        props.onPointerUp?.(event);
+        if (!origin.current) return;
+        const drawn = rectTo(event);
+        publish({ drawing: false });
+        if (
+          session?.capture &&
+          !session.stopping &&
+          drawn.width >= MIN_BOX_SIZE &&
+          drawn.height >= MIN_BOX_SIZE
+        )
+          addComment(session, drawn);
+      },
+    },
+    rect &&
+      createElement("div", { style: { position: "fixed", ...rect } }, children),
+  );
+}
+
+/**
+ * Record the current tab, once the browser allows it: as a new recording, or
+ * as the next video of one that a reload paused.
+ *
+ * Does nothing while a recording is in progress or being started.
  * @returns {Promise<void>}
  */
 export async function startFeedback() {
-  if (session || starting || restoring || !supported()) return;
+  const paused = session;
+  if (starting || restoring || !supported()) return;
+  if (paused && !(state.status === "paused" && state.canResume)) return;
   starting = true;
-  changed();
+  clearTimeout(noticeTimer);
+  publish({ status: paused ? "resuming" : "starting", problem: "", error: "" });
   try {
-    const display = await requestDisplay(startFeedback, showNotice);
+    const display = await requestDisplay();
     if (!display) return;
-    // Here rather than on every page load, so the database is only opened
-    // for the users who record.
-    void deleteStale();
-    const id = crypto.randomUUID();
-    const release = (await claim(id, 0)) ?? (() => {});
-    const s = createSession(id, release, {
-      startedAt: Date.now(),
-      title: document.title,
-      viewport: { width: window.innerWidth, height: window.innerHeight },
-      navigations: [{ time_ms: 0, url: location.href }],
-      nextId: 1,
-      stopped: false,
-      parts: [],
-      comments: [],
-    });
-    session = s;
+    const s = paused ?? (await newSession());
     try {
       startCapture(s, display);
     } catch (err) {
       console.error("Feedback recording could not start:", err);
       for (const track of display.getTracks()) track.stop();
-      teardown(s);
-      showNotice(`Recording could not start: ${err}`);
+      if (!paused) teardown(s);
+      else if (s.capture) dropCapture(s);
+      showProblem("failed", err);
     }
   } finally {
     starting = false;
-    changed();
+    if (!session?.capture) publish({ status: paused ? "paused" : "idle" });
   }
 }
 
 /**
- * Stop the recording in progress, or the one the page kept, and submit it.
+ * Stop the recording in progress, or take the one the page kept, and submit
+ * it; or submit it again when that failed.
  * @returns {Promise<void>}
  */
-export async function stopFeedback() {
+export async function sendFeedback() {
   const s = session;
-  if (!s || s.stopping) return;
+  if (!s || starting) return;
+  if (state.status === "failed") {
+    await submit(s);
+    return;
+  }
+  if (s.stopping || !(s.capture || state.canSend)) return;
   s.stopping = true;
   clearTimeout(s.limitTimer);
-  endDrawing(s);
   for (const comment of s.comments) {
-    comment.input.readOnly = true;
     // A note still being edited has not had its frame taken, nor has one a
     // reload cut short: on another page, a frame would not show it.
     if (
       s.capture &&
       comment.url === location.href &&
-      comment.input.value !== comment.capturedText
+      comment.text !== comment.capturedText
     )
       captureFrame(s, comment);
   }
-  setStatus(s, "Finishing…", []);
+  publish({ status: "finishing", drawing: false, problem: "", error: "" });
   await Promise.all(s.comments.map((comment) => comment.capturing));
   await finishCapture(s);
   void save(s);
   await submit(s);
+}
+
+/**
+ * Throw the recording away, unless it is being sent.
+ */
+export function discardFeedback() {
+  if (
+    session &&
+    !starting &&
+    state.status !== "finishing" &&
+    state.status !== "uploading"
+  )
+    teardown(session);
+}
+
+/**
+ * Download the videos, when they could not be uploaded.
+ */
+export function saveFeedbackVideos() {
+  if (!session || state.status !== "failed") return;
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  videosOf(recordedParts(session)).forEach((video, i) => {
+    const url = URL.createObjectURL(video);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `feedback-${stamp}-${i + 1}.${extension(video.type)}`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  });
+}
+
+/**
+ * Tell the user why recording did not start. While there is no recording to
+ * show it with, it is taken back after a while.
+ * @param {FeedbackState["problem"]} problem
+ * @param {unknown} err
+ */
+function showProblem(problem, err) {
+  publish({ problem, error: String(err) });
+  if (!session) noticeTimer = window.setTimeout(dismissFeedback, NOTICE_MS);
+}
+
+/** Take back the problem shown. */
+export function dismissFeedback() {
+  clearTimeout(noticeTimer);
+  publish({ problem: "", error: "" });
+}
+
+/**
+ * Create the session of a new recording.
+ * @returns {Promise<Session>}
+ */
+async function newSession() {
+  // Here rather than on every page load, so the database is only opened
+  // for the users who record.
+  void deleteStale();
+  const id = crypto.randomUUID();
+  const release = (await claim(id, 0)) ?? (() => {});
+  return createSession(id, release, {
+    startedAt: Date.now(),
+    title: document.title,
+    viewport: { width: window.innerWidth, height: window.innerHeight },
+    navigations: [{ time_ms: 0, url: location.href }],
+    nextId: 1,
+    stopped: false,
+    parts: [],
+    comments: [],
+  });
 }
 
 /**
@@ -437,11 +656,12 @@ async function restoreFeedback() {
       return;
     }
     const saved = await load(id);
-    if (!saved || session) {
+    if (!saved) {
       release();
-      if (!saved) forgetId();
+      forgetId();
       return;
     }
+    const { stopped } = saved.state;
     const s = createSession(
       id,
       release,
@@ -449,100 +669,23 @@ async function restoreFeedback() {
       saved.parts,
       saved.frames,
     );
-    session = s;
-    offerToResume(s, saved.state.stopped ? "stopped" : "reloaded");
+    publish({
+      status: stopped ? "unsent" : "paused",
+      canResume: !stopped && s.limitMs - recordedMs(s) >= MIN_CONTINUE_MS,
+      canSend: recordedParts(s).length > 0,
+      incomplete: s.parts.some((part) => part.incomplete),
+    });
   } finally {
     restoring = false;
-    changed();
+    publish({});
   }
 }
 
 /**
- * Record the tab again, as the next video of a recording the page kept.
- * @param {Session} s
- * @returns {Promise<void>}
- */
-async function continueFeedback(s) {
-  if (s.capture || s.stopping || starting) return;
-  starting = true;
-  setStatus(s, "Pick this tab to continue…", []);
-  let reported = false;
-  try {
-    const display = await requestDisplay(
-      () => continueFeedback(s),
-      (message, actions = []) => {
-        reported = true;
-        setStatus(s, message, [...actions, ...resumeButtons(s, "reloaded")]);
-      },
-    );
-    if (!display) {
-      if (!reported) offerToResume(s, "reloaded");
-      return;
-    }
-    try {
-      startCapture(s, display);
-    } catch (err) {
-      console.error("Feedback recording could not continue:", err);
-      for (const track of display.getTracks()) track.stop();
-      setStatus(s, `Recording could not continue: ${err}`, [
-        ...resumeButtons(s, "reloaded"),
-      ]);
-    }
-  } finally {
-    starting = false;
-  }
-}
-
-/**
- * Show what the page kept of a recording, and what can be done with it.
- * @param {Session} s
- * @param {"reloaded" | "stopped"} why The recording was paused by a reload, or
- *   had been stopped.
- */
-function offerToResume(s, why) {
-  for (const comment of s.comments) comment.input.readOnly = true;
-  const message =
-    why === "stopped"
-      ? "Your feedback was not sent before the page reloaded."
-      : "Reloading the page paused the recording.";
-  setStatus(
-    s,
-    s.parts.some((part) => part.incomplete)
-      ? `${message} The browser could not keep all of it.`
-      : message,
-    resumeButtons(s, why),
-  );
-}
-
-/**
- * The buttons offered for a recording the page kept.
- * @param {Session} s
- * @param {"reloaded" | "stopped"} why
- * @returns {HTMLButtonElement[]}
- */
-function resumeButtons(s, why) {
-  const buttons = [];
-  if (why === "reloaded" && s.limitMs - recordedMs(s) >= MIN_CONTINUE_MS) {
-    buttons.push(
-      button("Continue recording", "", () => void continueFeedback(s)),
-    );
-  }
-  if (recordedParts(s).length) {
-    buttons.push(button("Send", "", () => void stopFeedback()));
-  }
-  buttons.push(button("Discard", "rxfb-danger", () => teardown(s)));
-  return buttons;
-}
-
-/**
- * Ask the browser for the current tab.
- * @param {() => void} retry Asks again, for the button offered when the tab's
- *   sound could not be recorded.
- * @param {(message: string, actions?: HTMLButtonElement[]) => void} report
- *   Tells the user why recording did not start.
+ * Ask the browser for the current tab, showing why when it cannot be recorded.
  * @returns {Promise<MediaStream | null>} The tab, or null when it was not shared.
  */
-async function requestDisplay(retry, report) {
+async function requestDisplay() {
   try {
     return await navigator.mediaDevices.getDisplayMedia(
       withTabAudio ? DISPLAY_OPTIONS : VIDEO_ONLY_OPTIONS,
@@ -555,75 +698,58 @@ async function requestDisplay(retry, report) {
     } else if (withTabAudio) {
       // Some browsers fail outright rather than leave out sound they cannot
       // capture. Firefox spends the click on the failed request, so asking
-      // again without sound takes another one.
+      // again, now without sound, takes another one.
       console.warn("Recording the tab with its sound failed:", err);
       withTabAudio = false;
-      report(`Recording the tab with its sound failed (${name || err}).`, [
-        button("Record without sound", "", () => void retry()),
-      ]);
+      showProblem("no_sound", name || err);
     } else {
       console.error("Feedback recording could not start:", err);
-      report(
-        name === "NotFoundError"
-          ? "Your browser found nothing it may record. On macOS, allow it under System Settings → Privacy & Security → Screen & System Audio Recording, then restart the browser."
-          : `Recording could not start: ${err}`,
-      );
+      showProblem(name === "NotFoundError" ? "no_source" : "failed", err);
     }
     return null;
   }
 }
 
 /**
- * Create a session with its toolbar, from a new or kept recording.
+ * Make a new or kept recording the tab's session.
  * @param {string} id
  * @param {() => void} release Lets go of the recording's lock.
- * @param {SavedState} state
+ * @param {SavedState} saved
  * @param {Part[]} [parts] The kept videos.
  * @param {Map<number, Frame>} [frames] Each kept comment's frame.
  * @returns {Session}
  */
-function createSession(id, release, state, parts = [], frames = new Map()) {
+function createSession(id, release, saved, parts = [], frames = new Map()) {
   /** @type {Session} */
   const s = {
     id,
     release,
     capture: null,
     parts,
-    startedAt: state.startedAt,
+    startedAt: saved.startedAt,
     limitMs: env.FEEDBACK.max_duration * 1000,
     limitTimer: 0,
     comments: [],
-    nextId: state.nextId,
-    navigations: state.navigations,
-    title: state.title,
-    viewport: state.viewport,
+    nextId: saved.nextId,
+    navigations: saved.navigations,
+    title: saved.title,
+    viewport: saved.viewport,
     stopping: false,
     sent: false,
     unwatch: () => {},
-    shownSeconds: -1,
-    cancelDrawing: null,
-    ui: buildUi(),
   };
-  s.ui.add.addEventListener("click", () =>
-    s.cancelDrawing ? endDrawing(s) : beginDrawing(s),
-  );
-  s.ui.stop.addEventListener("click", () => void stopFeedback());
-  s.ui.mic.addEventListener("click", () => void toggleMic(s));
-  for (const saved of state.comments) {
-    const comment = showComment(s, {
-      id: saved.id,
+  for (const comment of saved.comments) {
+    const frame = frames.get(comment.id) ?? null;
+    s.comments.push({
+      ...newComment,
+      ...comment,
       // Not in the page, so the comment finds its anchor by its selector.
-      anchor: element("div"),
-      url: saved.url,
-      selector: saved.selector,
-      offset: saved.offset,
-      size: saved.size,
-      record: saved.record,
+      anchor: document.createElement("div"),
+      frame,
+      capturedText: frame?.record.text ?? null,
     });
-    comment.input.value = saved.text;
-    comment.frame = frames.get(saved.id) ?? null;
-    comment.capturedText = comment.frame?.record.text ?? null;
   }
+  session = s;
   try {
     sessionStorage.setItem(STORAGE_KEY, id);
   } catch (err) {
@@ -631,6 +757,7 @@ function createSession(id, release, state, parts = [], frames = new Map()) {
   }
   window.addEventListener("beforeunload", warnBeforeUnload);
   s.unwatch = watch(s);
+  publish({ comments: shownComments(s), timeLeft: secondsLeft(s) });
   return s;
 }
 
@@ -735,22 +862,25 @@ function startCapture(s, display) {
   });
   s.parts.push(part);
   s.capture = c;
-  showControls(s);
-  s.ui.mic.hidden = !config.microphone;
-  renderMic(s);
+  publish({
+    status: "recording",
+    timeLeft: secondsLeft(s),
+    microphoneProblem: "",
+    microphone: config.microphone ? "off" : "disabled",
+  });
   // Starting the mix may need the user's gesture, which started the recording.
   void audioContext.resume();
-  // Not awaited: the toolbar works while the browser asks for the microphone,
+  // Not awaited: the UI works while the browser asks for the microphone,
   // which joins the mix once allowed.
   if (config.microphone) void enableMic(s);
   // A timer rather than the frame loop, which pauses while the tab is hidden.
   s.limitTimer = window.setTimeout(
-    () => void stopFeedback(),
+    () => void sendFeedback(),
     s.limitMs - recordedMs(s),
   );
   // The browser's own "Stop sharing" button ends the track.
   display.getVideoTracks()[0].addEventListener("ended", () => {
-    if (s.capture === c) void stopFeedback();
+    if (s.capture === c) void sendFeedback();
   });
   recorder.start(1000);
   noteNavigation(s);
@@ -792,8 +922,8 @@ async function requestMic(s, c) {
       if (c.mic !== mic) return;
       source.disconnect();
       c.mic = null;
-      c.micProblem = "The microphone stopped. Click to turn it on again.";
-      renderMic(s);
+      c.micProblem = "ended";
+      showMic(s, c);
     });
     c.part.microphone = true;
     c.micProblem = "";
@@ -802,100 +932,47 @@ async function requestMic(s, c) {
     console.info("Recording without the microphone:", err);
     c.micProblem =
       err instanceof DOMException && err.name === "NotAllowedError"
-        ? "Microphone blocked. Allow it in the browser (and on macOS, System Settings → Privacy & Security → Microphone), then click to retry."
-        : "No microphone available. Click to retry.";
+        ? "blocked"
+        : "unavailable";
   }
   // Starting the mix may need the user's gesture; most calls come from one.
   void c.audioContext.resume();
-  renderMic(s);
+  showMic(s, c);
 }
 
 /**
  * Mute or unmute the microphone, or ask for it when it is off.
- * @param {Session} s
  */
-async function toggleMic(s) {
-  const track = s.capture?.mic?.getAudioTracks()[0];
+export function toggleFeedbackMicrophone() {
+  const s = session;
+  const c = s?.capture;
+  if (!s || !c || s.stopping || state.microphone === "disabled") return;
+  const track = c.mic?.getAudioTracks()[0];
   if (!track) {
-    await enableMic(s);
+    void enableMic(s);
     return;
   }
   track.enabled = !track.enabled;
-  renderMic(s);
+  showMic(s, c);
 }
 
 /**
  * Show whether the user is being heard.
  * @param {Session} s
+ * @param {Capture} c
  */
-function renderMic(s) {
-  const c = s.capture;
-  const heard = c?.mic?.getAudioTracks()[0]?.enabled ?? false;
-  const { mic } = s.ui;
-  mic.classList.toggle("rxfb-muted", !heard);
-  mic.innerHTML = heard ? MIC_ICON : `${MIC_OFF_ICON}<span>Muted</span>`;
-  const label = heard
-    ? "Mute microphone"
-    : c?.mic
-      ? "Unmute microphone"
-      : c?.micProblem || "Turn on the microphone";
-  mic.title = label;
-  mic.setAttribute("aria-label", label);
-  mic.setAttribute("aria-pressed", String(!heard));
+function showMic(s, c) {
+  if (s.capture !== c) return;
+  const track = c.mic?.getAudioTracks()[0];
+  publish({
+    microphone: !track ? "off" : track.enabled ? "on" : "muted",
+    microphoneProblem: c.micProblem,
+  });
 }
 
-/**
- * Create the toolbar and the layer comment boxes live in.
- */
-function buildUi() {
-  // The launcher puts the styles in the document's head.
-  const root = element("div", "rxfb-root");
-  root.dataset.feedbackCapture = "";
-  const layer = element("div", "rxfb-layer");
-  const surface = element("div", "rxfb-surface");
-  surface.hidden = true;
-  const toolbar = element("div", "rxfb-toolbar");
-  toolbar.setAttribute("role", "toolbar");
-  toolbar.setAttribute("aria-label", "Feedback recording");
-  const status = element("div", "rxfb-status");
-  const actions = element("div", "rxfb-actions");
-  const mic = button("", "rxfb-mic");
-  const add = button("Add comment");
-  add.setAttribute("aria-pressed", "false");
-  const stop = button("Stop", "rxfb-danger");
-  const dot = element("span", "rxfb-dot");
-  const clock = element("span");
-  clock.title = "Time left";
-  toolbar.append(status, actions);
-  root.append(layer, surface, toolbar);
-  document.body.append(root);
-  return {
-    root,
-    layer,
-    surface,
-    toolbar,
-    status,
-    dot,
-    clock,
-    actions,
-    mic,
-    add,
-    stop,
-  };
-}
-
-/**
- * Show the recording's clock and controls in the toolbar, and let the user
- * edit their notes.
- * @param {Session} s
- */
-function showControls(s) {
-  const { ui } = s;
-  ui.status.replaceChildren(ui.dot, ui.clock);
-  ui.actions.replaceChildren(ui.mic, ui.add, ui.stop);
-  for (const comment of s.comments) comment.input.readOnly = false;
-  s.shownSeconds = -1;
-  updateClock(s);
+/** Start drawing a comment's box over the page, or stop. */
+export function toggleFeedbackDrawing() {
+  if (state.status === "recording") publish({ drawing: !state.drawing });
 }
 
 /**
@@ -918,7 +995,7 @@ function watch(s) {
   };
   const mutations = new MutationObserver((records) => {
     // Placing the boxes changes the feedback UI, which moves no anchor.
-    if (records.every((record) => s.ui.root.contains(record.target))) return;
+    if (records.every((record) => uiRoot?.contains(record.target))) return;
     noteNavigation(s);
     place();
   });
@@ -936,7 +1013,9 @@ function watch(s) {
   }
   let timer = 0;
   const everySecond = () => {
-    updateClock(s);
+    const timeLeft = secondsLeft(s);
+    if (s.capture && !s.stopping && timeLeft !== state.timeLeft)
+      publish({ timeLeft });
     noteNavigation(s);
     timer = window.setTimeout(everySecond, 1000 - (elapsed(s) % 1000));
   };
@@ -953,16 +1032,11 @@ function watch(s) {
 }
 
 /**
- * Show the time left, while recording.
  * @param {Session} s
+ * @returns {number} The seconds left of the time limit.
  */
-function updateClock(s) {
-  if (!s.capture || s.stopping) return;
-  const seconds = Math.ceil(Math.max(0, s.limitMs - recordedMs(s)) / 1000);
-  if (seconds === s.shownSeconds) return;
-  s.shownSeconds = seconds;
-  s.ui.clock.textContent = formatClock(seconds);
-  s.ui.clock.classList.toggle("rxfb-ending", seconds <= WARN_REMAINING_SECONDS);
+function secondsLeft(s) {
+  return Math.ceil(Math.max(0, s.limitMs - recordedMs(s)) / 1000);
 }
 
 /**
@@ -987,24 +1061,33 @@ function noteNavigation(s) {
  */
 function placeAll(comments) {
   const rects = comments.map((comment) =>
-    anchored(comment) ? comment.anchor.getBoundingClientRect() : null,
+    comment.el && anchored(comment)
+      ? comment.anchor.getBoundingClientRect()
+      : null,
   );
   const viewportHeight = window.innerHeight;
   comments.forEach((comment, i) => {
+    const { el } = comment;
+    if (!el) return;
     const rect = rects[i];
-    if (comment.el.hidden !== !rect) comment.el.hidden = !rect;
+    // Over any display the UI gives the box.
+    const display = rect ? "" : "none";
+    if (el.style.display !== display) el.style.display = display;
     if (!rect) return;
     const x = rect.left + comment.offset.x;
     const y = rect.top + comment.offset.y;
     const placed = `translate(${x}px, ${y}px)`;
     if (placed !== comment.placed) {
       comment.placed = placed;
-      comment.el.style.transform = placed;
+      el.style.transform = placed;
     }
-    const above = y + comment.size.height + NOTE_HEIGHT > viewportHeight;
-    if (above !== comment.above) {
-      comment.above = above;
-      comment.el.classList.toggle("rxfb-above", above);
+    const placement =
+      y + comment.size.height + comment.noteHeight > viewportHeight
+        ? "above"
+        : "below";
+    if (placement !== comment.placement) {
+      comment.placement = placement;
+      el.dataset.placement = placement;
     }
   });
 }
@@ -1027,90 +1110,42 @@ function anchored(comment) {
   return true;
 }
 
-/**
- * Let the user drag out a box for a new comment.
- * @param {Session} s
- */
-function beginDrawing(s) {
-  const { surface, add, layer } = s.ui;
-  surface.hidden = false;
-  add.setAttribute("aria-pressed", "true");
-  /** @type {{x: number, y: number} | null} */
-  let origin = null;
-  const ghost = element("div", "rxfb-ghost");
+// What a comment starts with, besides what was drawn.
+const newComment = {
+  text: "",
+  el: null,
+  noteHeight: 0,
+  drawn: false,
+  placed: "",
+  placement: "",
+  frame: null,
+  capturedText: null,
+  capturing: Promise.resolve(),
+};
 
-  /** @param {PointerEvent} event */
-  const rectTo = (event) => ({
-    left: Math.min(origin.x, event.clientX),
-    top: Math.min(origin.y, event.clientY),
-    width: Math.abs(event.clientX - origin.x),
-    height: Math.abs(event.clientY - origin.y),
-  });
-  /** @param {PointerEvent} event */
-  const down = (event) => {
-    origin = { x: event.clientX, y: event.clientY };
-    surface.setPointerCapture(event.pointerId);
-    layer.append(ghost);
-    move(event);
-  };
-  /** @param {PointerEvent} event */
-  const move = (event) => {
-    if (!origin) return;
-    const rect = rectTo(event);
-    ghost.style.transform = `translate(${rect.left}px, ${rect.top}px)`;
-    ghost.style.width = `${rect.width}px`;
-    ghost.style.height = `${rect.height}px`;
-  };
-  /** @param {PointerEvent} event */
-  const up = (event) => {
-    if (!origin) return;
-    const rect = rectTo(event);
-    endDrawing(s);
-    if (rect.width >= MIN_BOX_SIZE && rect.height >= MIN_BOX_SIZE) {
-      addComment(s, rect);
-    }
-  };
-  /** @param {KeyboardEvent} event */
-  const key = (event) => {
-    if (event.key === "Escape") endDrawing(s);
-  };
-  surface.addEventListener("pointerdown", down);
-  surface.addEventListener("pointermove", move);
-  surface.addEventListener("pointerup", up);
-  document.addEventListener("keydown", key);
-  s.cancelDrawing = () => {
-    surface.removeEventListener("pointerdown", down);
-    surface.removeEventListener("pointermove", move);
-    surface.removeEventListener("pointerup", up);
-    document.removeEventListener("keydown", key);
-    ghost.remove();
-    surface.hidden = true;
-    add.setAttribute("aria-pressed", "false");
-  };
+/**
+ * @param {Session} s
+ * @returns {FeedbackState["comments"]} What the UI shows of the comments.
+ */
+function shownComments(s) {
+  return s.comments.map(({ id, text }) => ({ id, text }));
 }
 
 /**
- * Leave drawing mode, if active.
- * @param {Session} s
- */
-function endDrawing(s) {
-  s.cancelDrawing?.();
-  s.cancelDrawing = null;
-}
-
-/**
- * Pin a comment box to the page element under it and open its note.
+ * Pin a comment to the page element under its box.
  * @param {Session} s
  * @param {{left: number, top: number, width: number, height: number}} rect
  *   The box in viewport coordinates.
  */
 function addComment(s, rect) {
-  const anchor = findAnchor(rect, s.ui.root);
+  const anchor = findAnchor(rect);
   const anchorRect = anchor.getBoundingClientRect();
   const id = s.nextId++;
   const url = location.href;
   const selector = cssPath(anchor);
-  const comment = showComment(s, {
+  s.comments.push({
+    ...newComment,
+    drawn: true,
     id,
     anchor,
     url,
@@ -1135,62 +1170,57 @@ function addComment(s, rect) {
       },
     },
   });
-  comment.input.focus();
+  publish({ comments: shownComments(s) });
   void save(s);
 }
 
 /**
- * Show a comment's box and note over the page.
- * @param {Session} s
- * @param {Pick<Comment, "id" | "anchor" | "url" | "selector" | "offset" | "size" | "record">} fields
- * @returns {Comment}
+ * The session and one of its comments, while its note may change.
+ * @param {number} id
+ * @returns {{s: Session, comment: Comment} | null}
  */
-function showComment(s, fields) {
-  const { id, size } = fields;
-  const el = element("div", "rxfb-comment");
-  el.style.width = `${size.width}px`;
-  el.style.height = `${size.height}px`;
-  const badge = element("span", "rxfb-badge");
-  badge.textContent = String(id);
-  const note = element("div", "rxfb-note");
-  const input = document.createElement("textarea");
-  input.placeholder = "What should we know about this?";
-  input.setAttribute("aria-label", `Comment ${id}`);
-  const remove = element("button", "rxfb-remove");
-  remove.type = "button";
-  remove.textContent = "×";
-  remove.title = "Remove comment";
-  remove.setAttribute("aria-label", `Remove comment ${id}`);
-  note.append(input, remove);
-  el.append(badge, note);
-  s.ui.layer.append(el);
-  /** @type {Comment} */
-  const comment = {
-    ...fields,
-    el,
-    input,
-    placed: "",
-    above: false,
-    frame: null,
-    capturedText: null,
-    capturing: Promise.resolve(),
-  };
+function editable(id) {
+  const s = session;
+  if (!s?.capture || s.stopping) return null;
+  const comment = s.comments.find((other) => other.id === id);
+  return comment ? { s, comment } : null;
+}
+
+/**
+ * Change a comment's note.
+ * @param {number} id
+ * @param {string} text
+ */
+export function editFeedbackComment(id, text) {
+  const found = editable(id);
+  if (!found) return;
+  found.comment.text = text;
+  publish({ comments: shownComments(found.s) });
   // Kept as it is typed, as a reload does not leave the note first.
-  input.addEventListener("input", () => void save(s));
-  // Leaving the note is when the user is done adding or editing it.
-  input.addEventListener("blur", () => {
-    if (s.capture && !s.stopping && input.value !== comment.capturedText)
-      captureFrame(s, comment);
-  });
-  remove.addEventListener("click", () => {
-    if (!s.capture || s.stopping) return;
-    s.comments.splice(s.comments.indexOf(comment), 1);
-    el.remove();
-    void save(s);
-  });
-  s.comments.push(comment);
-  placeAll([comment]);
-  return comment;
+  void save(found.s);
+}
+
+/**
+ * Take a comment's frame, once the user is done with its note.
+ * @param {number} id
+ */
+function finishComment(id) {
+  const found = editable(id);
+  if (found && found.comment.text !== found.comment.capturedText)
+    captureFrame(found.s, found.comment);
+}
+
+/**
+ * Remove a comment.
+ * @param {number} id
+ */
+export function removeFeedbackComment(id) {
+  const found = editable(id);
+  if (!found) return;
+  const { s, comment } = found;
+  s.comments.splice(s.comments.indexOf(comment), 1);
+  publish({ comments: shownComments(s) });
+  void save(s);
 }
 
 /**
@@ -1203,7 +1233,7 @@ function showComment(s, fields) {
  */
 function captureFrame(s, comment) {
   const { preview } = /** @type {Capture} */ (s.capture);
-  const text = comment.input.value;
+  const { text } = comment;
   const timeMs = elapsed(s);
   const url = location.href;
   comment.capturedText = text;
@@ -1269,7 +1299,7 @@ function streamCaughtUp(preview) {
 function drawFrame(preview) {
   if (!preview.videoWidth) return null;
   const scale = Math.min(1, FRAME_MAX_WIDTH / preview.videoWidth);
-  const canvas = element("canvas");
+  const canvas = document.createElement("canvas");
   canvas.width = Math.round(preview.videoWidth * scale);
   canvas.height = Math.round(preview.videoHeight * scale);
   canvas
@@ -1298,15 +1328,15 @@ async function encodeFrame(canvas) {
 
 /**
  * The innermost page element that contains the whole box, so the box follows
- * the content it was drawn over through scrolling and layout changes.
+ * the content it was drawn over through scrolling and layout changes. The
+ * feedback UI is never an anchor.
  * @param {{left: number, top: number, width: number, height: number}} rect
- * @param {HTMLElement} ignore The feedback UI, which is never an anchor.
  * @returns {HTMLElement}
  */
-function findAnchor(rect, ignore) {
+function findAnchor(rect) {
   const hit = document
     .elementsFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
-    .find((el) => !ignore.contains(el));
+    .find((el) => !uiRoot?.contains(el));
   let el = /** @type {HTMLElement} */ (hit ?? document.body);
   while (el.parentElement) {
     const r = el.getBoundingClientRect();
@@ -1375,10 +1405,22 @@ async function finishCapture(s) {
 }
 
 /**
- * Stop a capture's tracks and audio graph.
+ * Leave out a capture that failed to start recording.
+ * @param {Session} s
+ */
+function dropCapture(s) {
+  releaseCapture(s.capture);
+  clearTimeout(s.limitTimer);
+  s.parts.splice(s.parts.indexOf(s.capture.part), 1);
+  s.capture = null;
+}
+
+/**
+ * Stop a capture's recorder, tracks and audio graph.
  * @param {Capture} c
  */
 function releaseCapture(c) {
+  if (c.recorder.state !== "inactive") c.recorder.stop();
   for (const stream of [c.display, c.mic]) {
     for (const track of stream?.getTracks() ?? []) track.stop();
   }
@@ -1442,46 +1484,45 @@ function describe(s, parts, videos) {
     navigations: s.navigations,
     comments: s.comments.map((comment) => ({
       ...comment.record,
-      text: comment.input.value,
+      text: comment.text,
       frame: comment.frame?.record ?? null,
     })),
   };
 }
 
 /**
+ * @param {Part[]} parts
+ * @returns {Blob[]} Each video.
+ */
+function videosOf(parts) {
+  return parts.map((part) => new Blob(part.chunks, { type: part.mimeType }));
+}
+
+/**
  * Send the recording to the app's backend.
  *
- * On failure the toolbar offers to retry, to save the videos locally or to
- * discard them, so the user's feedback is not lost.
+ * On failure it is kept, to be sent again, saved as videos or discarded, so
+ * the user's feedback is not lost.
  * @param {Session} s
  */
 async function submit(s) {
   const parts = recordedParts(s);
   if (!parts.length) {
-    setStatus(s, "Nothing was recorded.", [
-      button("Close", "", () => teardown(s)),
-    ]);
+    publish({ status: "empty" });
     return;
   }
-  const videos = parts.map(
-    (part) => new Blob(part.chunks, { type: part.mimeType }),
-  );
-  const metadata = describe(s, parts, videos);
-  setStatus(s, "Uploading…", []);
+  const videos = videosOf(parts);
+  publish({ status: "uploading" });
   try {
-    await send(s, videos, metadata);
+    await send(s, videos, describe(s, parts, videos));
   } catch (err) {
     console.error("Feedback upload failed:", err);
-    setStatus(s, "Upload failed.", [
-      button("Retry", "", () => void submit(s)),
-      button("Save video", "", () => saveVideos(videos)),
-      button("Discard", "rxfb-danger", () => teardown(s)),
-    ]);
+    publish({ status: "failed" });
     return;
   }
   s.sent = true;
   void forget(s.id);
-  setStatus(s, "Thanks! Your feedback was sent.", []);
+  publish({ status: "sent" });
   setTimeout(() => teardown(s), DONE_DELAY_MS);
 }
 
@@ -1517,39 +1558,20 @@ async function send(s, videos, metadata) {
 }
 
 /**
- * Download the videos, when they could not be uploaded.
- * @param {Blob[]} videos
- */
-function saveVideos(videos) {
-  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  videos.forEach((video, i) => {
-    const url = URL.createObjectURL(video);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `feedback-${stamp}-${i + 1}.${extension(video.type)}`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  });
-}
-
-/**
- * Remove the feedback UI, forget the session and delete what the page kept
- * of it.
+ * Forget the session and delete what the page kept of it.
  * @param {Session} s
  */
 function teardown(s) {
+  if (session !== s) return;
   s.unwatch();
   clearTimeout(s.limitTimer);
   if (s.capture) releaseCapture(s.capture);
   s.capture = null;
-  s.ui.root.remove();
   if (!s.sent) void forget(s.id);
   s.release();
-  if (session === s) {
-    session = null;
-    window.removeEventListener("beforeunload", warnBeforeUnload);
-    changed();
-  }
+  session = null;
+  window.removeEventListener("beforeunload", warnBeforeUnload);
+  publish(IDLE);
 }
 
 /**
@@ -1686,7 +1708,7 @@ async function save(s, put) {
       offset: comment.offset,
       size: comment.size,
       record: comment.record,
-      text: comment.input.value,
+      text: comment.text,
     })),
   };
   return transact("readwrite", (stores) => {
@@ -1849,81 +1871,9 @@ function claim(id, waitMs) {
 }
 
 /**
- * Replace the toolbar's content with a message and the given buttons.
- * @param {Session} s
- * @param {string} message
- * @param {HTMLButtonElement[]} buttons
- */
-function setStatus(s, message, buttons) {
-  showMessage(s.ui, message, buttons);
-}
-
-/**
- * Replace a toolbar's content with a message and the given buttons.
- * @param {Ui} ui
- * @param {string} message
- * @param {HTMLButtonElement[]} buttons
- */
-function showMessage(ui, message, buttons) {
-  ui.status.textContent = message;
-  ui.actions.replaceChildren(...buttons);
-}
-
-/**
- * Tell the user why recording did not start, in the toolbar's place.
- * @param {string} message
- * @param {HTMLButtonElement[]} [actions] Buttons offered besides Dismiss; any
- *   of them also dismisses the notice.
- */
-function showNotice(message, actions = []) {
-  const ui = buildUi();
-  const dismiss = () => {
-    clearTimeout(timer);
-    ui.root.remove();
-  };
-  const timer = setTimeout(dismiss, NOTICE_MS);
-  for (const action of actions) action.addEventListener("click", dismiss);
-  showMessage(ui, message, [...actions, button("Dismiss", "", dismiss)]);
-}
-
-/**
- * @param {number} seconds
- * @returns {string} `m:ss`
- */
-function formatClock(seconds) {
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-}
-
-/**
  * @param {string} mimeType A video's type.
  * @returns {string} The file extension for the video's container.
  */
 function extension(mimeType) {
   return mimeType.startsWith("video/mp4") ? "mp4" : "webm";
-}
-
-/**
- * @template {keyof HTMLElementTagNameMap} K
- * @param {K} tag
- * @param {string} [className]
- * @returns {HTMLElementTagNameMap[K]}
- */
-function element(tag, className) {
-  const el = document.createElement(tag);
-  if (className) el.className = className;
-  return el;
-}
-
-/**
- * @param {string} label
- * @param {string} [variant] An extra class name.
- * @param {() => void} [onClick]
- * @returns {HTMLButtonElement}
- */
-function button(label, variant = "", onClick) {
-  const el = element("button", `rxfb-button ${variant}`.trim());
-  el.type = "button";
-  el.textContent = label;
-  if (onClick) el.addEventListener("click", onClick);
-  return el;
 }
