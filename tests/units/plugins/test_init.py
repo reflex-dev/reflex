@@ -1,13 +1,25 @@
-"""Tests for the names reflex.plugins resolves on first use."""
+"""Tests for the plugin API reflex.plugins re-exports, and the names it resolves on first use."""
 
 import subprocess
 import sys
 
 import pytest
+import reflex_base.plugins
 import reflex_components_ui.plugin
 
 import reflex as rx
 import reflex.plugins
+
+
+def test_reexports_reflex_base_plugins() -> None:
+    """reflex.plugins offers every name of reflex_base.plugins, and the Radix and upload plugins."""
+    assert sorted(reflex.plugins.__all__) == sorted([
+        *reflex_base.plugins.__all__,
+        "RadixThemesPlugin",
+        "UploadPlugin",
+    ])
+    for name in reflex_base.plugins.__all__:
+        assert getattr(reflex.plugins, name) is getattr(reflex_base.plugins, name)
 
 
 @pytest.fixture
