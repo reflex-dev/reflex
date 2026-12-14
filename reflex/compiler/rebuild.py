@@ -110,15 +110,14 @@ def _expand_miss_pages(
         return []
     # Without a disposable worker we cannot retry a bad prediction. Preserve
     # the full compile's ordering of dynamically allocated state names.
-    return [
-        page
-        for page in pages
-        if page.route in routes
-        or (
-            not state_cache.predict_dynamic_names
-            and manifest["pages"][page.route]["dynamic_claims"]
+    if not state_cache.predict_dynamic_names:
+        routes.update(
+            route
+            for route, entry in manifest["pages"].items()
+            if entry["dynamic_claims"]
         )
-    ]
+    reconciliation.include_memo_owners(routes, manifest["memo_files"].values())
+    return [page for page in pages if page.route in routes]
 
 
 def _app_root_change(
@@ -600,7 +599,9 @@ def try_incremental_rebuild(
         _fall_back_after_evaluation(reason)
         return build.ctx if build.ctx is not None else False
 
-    memos.finish(build.routes)
+    if not memos.finish(build.routes):
+        _fall_back_after_evaluation("memo file ownership changed")
+        return build.ctx if build.ctx is not None else False
     emitted = build.stage_memos(memos.dirty, changed_files)
     build.register_pages()
     recorded_states = build.stage_contexts(module_states)

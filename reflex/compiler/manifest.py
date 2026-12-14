@@ -29,9 +29,9 @@ class PageRecord(TypedDict):
 class MemoRecord(TypedDict):
     """Definitions and input files for a generated memo module."""
 
-    def_keys: list[list[str]]
+    import_defs: list[list[str]]
+    route_defs: dict[str, list[list[str]]]
     deps: list[str]
-    owner_route: str | None
 
 
 def _strings(value: object) -> TypeGuard[list[str]]:
@@ -124,7 +124,7 @@ def _page(entry: object) -> TypeGuard[PageRecord]:
 
 
 def _memo(entry: object) -> TypeGuard[MemoRecord]:
-    """Validate a memo module before looking up its owner.
+    """Validate every definition group in a shared memo module.
 
     Args:
         entry: Memo record from the manifest.
@@ -134,9 +134,11 @@ def _memo(entry: object) -> TypeGuard[MemoRecord]:
     """
     return (
         isinstance(entry, dict)
-        and _pairs(entry["def_keys"])
+        and _pairs(entry["import_defs"])
+        and isinstance(entry["route_defs"], dict)
+        and all(_pairs(keys) and keys for keys in entry["route_defs"].values())
+        and bool(entry["import_defs"] or entry["route_defs"])
         and _strings(entry["deps"])
-        and isinstance(entry["owner_route"], str | None)
     )
 
 
@@ -181,7 +183,10 @@ def validate(data: object, schema: int) -> bool:
             and isinstance(data["pages"], dict)
             and all(_page(v) for v in data["pages"].values())
             and isinstance(data["memo_files"], dict)
-            and all(_memo(v) for v in data["memo_files"].values())
+            and all(
+                _memo(v) and v["route_defs"].keys() <= data["pages"].keys()
+                for v in data["memo_files"].values()
+            )
             and _strings(data["install_libraries"])
             and isinstance(data["files"], dict)
             and all(

@@ -11,6 +11,8 @@ from reflex.compiler import invalidation, page_cache
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
+    from reflex.compiler.manifest import MemoRecord
+
 
 def _module_source_file(module_name: str | None) -> str | None:
     """Resolve a loaded module's source file path.
@@ -69,20 +71,12 @@ def memo_state_entries(
     files: dict[str, page_cache.FileEntry],
     root: Path | None,
     include_owner: Callable[[str | None], bool],
-) -> dict[str, dict[str, Any]]:
+) -> dict[str, MemoRecord]:
     """Describe the user-memo output files the current registry demands.
 
-    For each mirrored memo output file: the definitions landing in it, the
-    source module's first-party import closure (as file-table paths), and the
-    route owning the definitions (see ``registration_owner``) — None for memos
-    registered at module import. Import-owned entries are a pure function of
-    app import, so any process can compare them pre-evaluation; route-owned
-    entries only exist after their owner page evaluates, so they are compared
-    post-evaluation for recompiled routes and validated by their owner's
-    hit/miss status otherwise. Memos without a resolvable module file (exec'd
-    docs demos in synthetic modules) are excluded — they have no file to
-    track and are covered by the ``changed_files`` net in
-    :func:`memo_defs_for_rewrite`.
+    A mirrored module can contain definitions registered at import time
+    and definitions registered by several pages. Keep the groups separate
+    so that an all-hit rebuild need not execute any of those pages.
 
     Args:
         hasher: A memoized path -> :func:`page_cache.file_entry` function.
@@ -94,17 +88,15 @@ def memo_state_entries(
             which registry slice to describe.
 
     Returns:
-        A JSON-able mapping of output path ->
-        ``def_keys``/``deps``/``owner_route``.
+        Output paths mapped to source dependencies and definitions by owner.
     """
     from reflex_base.components.memo import MEMOS
 
-    state: dict[str, dict[str, Any]] = {}
+    state: dict[str, MemoRecord] = {}
     for (name, source_module), definition in MEMOS.items():
         if not include_owner(definition.owner_route):
             continue
-        path = memo_output_path(source_module)
-        if path is None:
+        if source_module is None or (path := memo_output_path(source_module)) is None:
             continue
         entry = state.get(path)
         if entry is None:
@@ -117,15 +109,46 @@ def memo_state_entries(
                 if dep_entry is not None:
                     files[dep] = dep_entry
                     deps.append(dep)
-            entry = state[path] = {
-                "def_keys": [],
-                "deps": deps,
-                "owner_route": definition.owner_route,
-            }
-        entry["def_keys"].append([name, source_module])
+            entry = state[path] = {"import_defs": [], "route_defs": {}, "deps": deps}
+        owner = definition.owner_route
+        keys = (
+            entry["import_defs"]
+            if owner is None
+            else entry["route_defs"].setdefault(owner, [])
+        )
+        keys.append([name, source_module])
     for entry in state.values():
-        entry["def_keys"].sort()
+        entry["import_defs"].sort()
+        for keys in entry["route_defs"].values():
+            keys.sort()
     return state
+
+
+def include_memo_owners(routes: set[str], records: Iterable[MemoRecord]) -> None:
+    """Include all pages needed to regenerate any shared module in full.
+
+    A page may own definitions in several modules. Traverse each group once,
+    including owners reached through another module.
+
+    Args:
+        routes: Routes to evaluate, extended in place.
+        records: The previous build's memo files.
+    """
+    shared: dict[str, list[set[str]]] = {}
+    for record in records:
+        if len(record["route_defs"]) > 1:
+            owners = set(record["route_defs"])
+            for owner in owners:
+                shared.setdefault(owner, []).append(owners)
+    pending = list(routes)
+    while pending:
+        for owners in shared.get(pending.pop(), ()):
+            if owners:
+                pending.extend(owners - routes)
+                routes.update(owners)
+                # All routes in the group reference this same set. Avoid
+                # traversing it again when another member leaves the queue.
+                owners.clear()
 
 
 class MemoChanges:
@@ -147,47 +170,58 @@ class MemoChanges:
             changed_hint: Paths reported by the watcher, if known.
         """
         self._root = root
-        self._validator = validator
-        self._changed_hint = changed_hint
         self._hasher = page_cache.make_hasher()
-        self._stored = manifest["memo_files"]
+        self._stored: dict[str, MemoRecord] = manifest["memo_files"]
         self.files: dict[str, page_cache.FileEntry] = {}
-        self.entries: dict[str, dict[str, Any]] = {}
-        self.dirty: set[str] = set()
-        self._collect(lambda owner: owner is None)
+        self.entries = memo_state_entries(
+            self._hasher, self.files, root, lambda owner: owner is None
+        )
+        # Compare the live import-time groups with the full previous file.
+        # Route registrations only become available after the owner runs.
+        for path, old in self._stored.items():
+            if old["route_defs"]:
+                entry = self.entries.setdefault(
+                    path, {"deps": old["deps"], "import_defs": [], "route_defs": {}}
+                )
+                entry["route_defs"] = old["route_defs"]
+        self.dirty = invalidation.dirty_memo_paths(
+            self.entries, self._stored, validator, changed_hint
+        )
         self.owners = {
-            owner
-            for entry in self._stored.values()
-            if (owner := entry["owner_route"]) is not None
-            and owner in manifest["pages"]
-            and invalidation.memo_deps_changed(entry["deps"], validator, changed_hint)
+            route for path in self.dirty for route in self.entries[path]["route_defs"]
         }
 
-    def _collect(self, include: Callable[[str | None], bool]) -> None:
-        """Check newly registered definitions without mutating the old file table.
+    def finish(self, routes: set[str]) -> bool:
+        """Replace the registrations of evaluated pages as a group.
 
         Args:
-            include: Select owners from the current phase of registration.
-        """
-        entries = memo_state_entries(self._hasher, self.files, self._root, include)
-        self.dirty.update(
-            invalidation.dirty_memo_paths(
-                entries, self._stored, self._validator, self._changed_hint
-            )
-        )
-        self.entries.update(entries)
+            routes: Routes evaluated in this build, including known co-owners.
 
-    def finish(self, routes: set[str]) -> None:
-        """Preserve hit-owned memos and replace entries of evaluated owners.
-
-        Args:
-            routes: Routes evaluated in this build.
+        Returns:
+            False if a new co-owner requires a previously skipped page, or
+            an entire output disappeared and full-build pruning is needed.
         """
-        for path, entry in self._stored.items():
-            if (owner := entry["owner_route"]) is not None and owner not in routes:
-                self.entries.setdefault(path, entry)
         if routes:
-            self._collect(lambda owner: owner is not None and owner in routes)
+            for path, entry in self.entries.items():
+                if not routes.isdisjoint(entry["route_defs"]):
+                    # The page may capture new data without changing the key.
+                    self.dirty.add(path)
+                    entry["route_defs"] = {}
+            registered = memo_state_entries(
+                self._hasher, self.files, self._root, lambda owner: owner in routes
+            )
+            for path, fresh in registered.items():
+                if (existing := self.entries.get(path)) is not None:
+                    if existing["route_defs"]:
+                        return False
+                    fresh["import_defs"] = existing["import_defs"]
+                self.entries[path] = fresh
+                self.dirty.add(path)
+        return all(
+            path in self.entries
+            and (self.entries[path]["import_defs"] or self.entries[path]["route_defs"])
+            for path in self._stored
+        )
 
 
 def memo_defs_for_rewrite(

@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from reflex_base.plugins import PageDefinition
 
     from reflex.compiler.compile_queries import CompileQueries
+    from reflex.compiler.manifest import MemoRecord
 
 
 logger = logging.getLogger(__name__)
@@ -149,8 +150,8 @@ def memo_deps_changed(
 
 
 def dirty_memo_paths(
-    state: dict[str, dict[str, Any]],
-    stored: dict[str, dict[str, Any]],
+    state: dict[str, MemoRecord],
+    stored: dict[str, MemoRecord],
     validator: page_cache.FileValidator,
     changed_hint: set[str] | None,
 ) -> set[str]:

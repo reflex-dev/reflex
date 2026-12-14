@@ -39,11 +39,12 @@ if TYPE_CHECKING:
     from reflex_base.utils.imports import ParsedImportDict
 
     from reflex.compiler import utils as compiler_utils
+    from reflex.compiler.manifest import MemoRecord
 
 logger = logging.getLogger(__name__)
 
 #: Bump when the manifest layout changes (old manifests are then ignored).
-_SCHEMA = 29
+_SCHEMA = 30
 #: Manifest filename under the web directory.
 _MANIFEST_FILE = "reflex_compile_cache.json"
 
@@ -335,7 +336,7 @@ def update_manifest_for_misses(
     libraries: set[str],
     root: Path | None = None,
     *,
-    memo_state: dict[str, dict[str, Any]],
+    memo_state: dict[str, MemoRecord],
     memo_file_entries: dict[str, page_cache.FileEntry],
     registrations: dict[str, str],
     module_states: dict[str, list[str]],

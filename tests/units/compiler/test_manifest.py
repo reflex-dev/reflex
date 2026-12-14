@@ -21,6 +21,26 @@ from .test_disk_cache import _compile, _FakePage, _page_a, _use_tmp_web_dir
         ("queries", {"nodes": {}, "revision": 0}),
         ("queries.nodes", {"contexts": {"digest": "state"}}),
         ("memo_files", {"memo.jsx": {"def_keys": [], "deps": []}}),
+        (
+            "memo_files",
+            {
+                "memo.jsx": {
+                    "import_defs": [],
+                    "route_defs": {"a": [["Badge"]]},
+                    "deps": [],
+                }
+            },
+        ),
+        (
+            "memo_files",
+            {
+                "memo.jsx": {
+                    "import_defs": [],
+                    "route_defs": {"gone": [["Badge", "widgets"]]},
+                    "deps": [],
+                }
+            },
+        ),
         ("install_libraries", ["react", {}]),
         ("import_names", {"page.py": [None, []]}),
         ("import_names", {"page.py": "garbage"}),

@@ -7,6 +7,7 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+from reflex_base.components.memo import MEMOS
 from reflex_base.registry import RegistrationContext
 from reflex_components_core.core.upload import Upload
 
@@ -70,6 +71,10 @@ def compiler_project(
         monkeypatch.setenv("REFLEX_COMPILE_CACHE", "1" if cache else "0")
         page_cache.clear_import_graph()
         page_cache.forget_module_reads()
+        # The daemon drops registrations from modules it is about to reload.
+        for key in tuple(MEMOS):
+            if key[1] == config.module:
+                del MEMOS[key]
         with RegistrationContext(), pytest.MonkeyPatch.context() as modules:
             module = ModuleType(config.module)
             module.__file__ = str(source)

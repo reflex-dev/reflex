@@ -32,6 +32,7 @@ from reflex.compiler import (
     reconciliation,
     state_cache,
 )
+from reflex.compiler.manifest import MemoRecord
 from reflex.compiler.plugins import default_page_plugins
 from reflex.compiler.utils import ContextsSnapshot
 from reflex.state import BaseState, _frontend_schema_entries
@@ -2319,9 +2320,9 @@ def test_route_owned_memo_entry_carried_while_owner_hits(
     manifest_path = web / disk_cache._MANIFEST_FILE
     manifest = json.loads(manifest_path.read_text())
     manifest["memo_files"][str(lazy_file)] = {
-        "def_keys": [["Lazy", "lazy_module"]],
+        "import_defs": [],
         "deps": [],
-        "owner_route": owner_route,
+        "route_defs": {owner_route: [["Lazy", "lazy_module"]]},
     }
     manifest_path.write_text(json.dumps(manifest))
 
@@ -2333,7 +2334,9 @@ def test_route_owned_memo_entry_carried_while_owner_hits(
     assert lazy_file.read_text() == "export const Lazy = () => null;"
     # The all-hit rebuild left the manifest record (including the entry) intact.
     written = json.loads(manifest_path.read_text())
-    assert written["memo_files"][str(lazy_file)]["owner_route"] == owner_route
+    assert (
+        written["memo_files"][str(lazy_file)] == manifest["memo_files"][str(lazy_file)]
+    )
 
 
 def test_new_lazy_memo_module_is_emitted_on_first_use(
@@ -2376,7 +2379,9 @@ def test_new_lazy_memo_module_is_emitted_on_first_use(
         lazy_path = reconciliation.memo_output_path(module_name)
         assert lazy_path is not None
         # Sanity: the full compile recorded the entry as owned by the page.
-        assert manifest["memo_files"][lazy_path]["owner_route"] == lazy_route
+        assert manifest["memo_files"][lazy_path]["route_defs"] == {
+            lazy_route: [["LazyBadge", module_name]]
+        }
 
         # Surgery: the previous compile never saw the lazy module, and the
         # page misses via an unrelated changed file.
@@ -2398,7 +2403,9 @@ def test_new_lazy_memo_module_is_emitted_on_first_use(
         assert lazy_def.export_name in out_path.read_text(encoding="utf-8")
         # The refreshed manifest re-records the entry with its owner.
         written = json.loads(manifest_path.read_text())
-        assert written["memo_files"][lazy_path]["owner_route"] == lazy_route
+        assert written["memo_files"][lazy_path]["route_defs"] == {
+            lazy_route: [["LazyBadge", module_name]]
+        }
     finally:
         sys.modules.pop(module_name, None)
 
@@ -2897,17 +2904,37 @@ def test_expand_miss_pages_keeps_page_order(monkeypatch, predict):
         return {"dynamic_claims": claims}
 
     manifest = {
+        "memo_files": {},
         "pages": {
             "/a": entry([]),
             "/b": entry([["LocalState", "LocalState"]]),
             "/c": entry([]),
             "/d": entry([]),
-        }
+        },
     }
     monkeypatch.setattr(state_cache, "predict_dynamic_names", predict)
     misses = rebuild._expand_miss_pages([pages[3]], pages, manifest, {"/a"})
     expected = ["/a", "/d"] if predict else ["/a", "/b", "/d"]
     assert [page.route for page in misses] == expected
+
+
+def test_expand_shared_memo_owners_transitively():
+    """A route owning definitions in two files connects both owner groups."""
+    routes = {"last"}
+    records: list[MemoRecord] = [
+        {
+            "import_defs": [],
+            "route_defs": {owner: [[owner, module]] for owner in owners},
+            "deps": [],
+        }
+        for module, owners in (
+            ("one", ("first", "middle")),
+            ("two", ("middle", "last")),
+            ("three", ("unrelated", "another")),
+        )
+    ]
+    reconciliation.include_memo_owners(routes, records)
+    assert routes == {"first", "middle", "last"}
 
 
 @pytest.mark.parametrize("predict", [False, True])
@@ -2986,11 +3013,11 @@ def test_memo_only_edit_refreshes_source_hash_without_changing_ownership(tmp_pat
     source = tmp_path / "memo.py"
     source.write_text("value = 1")
     path = str(source)
-    record = {
+    record: dict[str, MemoRecord] = {
         "memo.jsx": {
             "deps": [path],
-            "def_keys": [["Badge", "memo"]],
-            "owner_route": None,
+            "import_defs": [["Badge", "memo"]],
+            "route_defs": {},
         },
     }
     manifest = _manifest(

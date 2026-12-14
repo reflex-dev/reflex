@@ -446,3 +446,77 @@ def test_lazy_import_keeps_the_evaluated_source_index(tmp_path, monkeypatch, moc
         assert [call.args[-1] for call in parse.call_args_list].count(str(source)) == 1
     finally:
         sys.modules.pop("sample_lazy_helper", None)
+
+
+@pytest.mark.usefixtures("preserve_memo_registries")
+def test_shared_user_memo_file_keeps_all_definitions(tmp_path, monkeypatch):
+    """Import-time and page-local memos in one module must survive cache hits."""
+    build = compiler_project(tmp_path, monkeypatch)
+    source = tmp_path / "differential.py"
+    code = """import reflex as rx
+import os
+calls = []
+
+@rx.memo
+def imported(text: rx.Var[str]) -> rx.Component:
+    return rx.el.span(text)
+
+@rx.compile_dependencies(env=["PAGE_LOCALE"])
+def index():
+    calls.append('index')
+
+    @rx.memo
+    def badge(text: rx.Var[str]) -> rx.Component:
+        return rx.el.strong(text, os.getenv("PAGE_LOCALE", "one"))
+
+    return rx.el.div(imported(text='title'), badge(text='label'))
+
+def about():
+    calls.append('about')
+
+    @rx.memo
+    def details(text: rx.Var[str]) -> rx.Component:
+        return rx.el.em(text)
+
+    return details(text="about")
+
+@rx.compile_dependencies(env=["ADD_BADGE"])
+def other():
+    calls.append('other')
+    if os.getenv("ADD_BADGE"):
+        @rx.memo
+        def extra(text: rx.Var[str]) -> rx.Component:
+            return rx.el.i(text)
+        return extra(text="extra")
+    return rx.el.div('independent')
+
+app = rx.App()
+app.add_page(index, route="/")
+app.add_page(about, route="/about")
+app.add_page(other, route="/other")
+"""
+    monkeypatch.delenv("ADD_BADGE", raising=False)
+    monkeypatch.delenv("PAGE_LOCALE", raising=False)
+    write_input(source, code)
+    cached = tmp_path / ".web"
+    assert build(cached, cache=True) == ["index", "about", "other"]
+    initial = _outputs(cached)
+    assert build(cached, cache=True) == []
+    assert _outputs(cached) == initial
+    monkeypatch.setenv("PAGE_LOCALE", "two")
+    assert build(cached, cache=True) == ["index", "about"]
+    assert _outputs(cached) != initial
+    clean = tmp_path / "clean"
+    build(clean, cache=False)
+    assert _outputs(cached) == _outputs(clean)
+    assert build(cached, cache=True) == []
+    assert _outputs(cached) == _outputs(clean)
+    for enabled in ("1", ""):
+        monkeypatch.setenv("ADD_BADGE", enabled)
+        evaluated = build(cached, cache=True)
+        assert sorted(evaluated) == ["about", "index", "other"]
+        clean = tmp_path / ("added" if enabled else "removed")
+        build(clean, cache=False)
+        assert _outputs(cached) == _outputs(clean)
+        assert build(cached, cache=True) == []
+        assert _outputs(cached) == _outputs(clean)

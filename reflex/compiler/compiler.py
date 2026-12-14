@@ -1974,11 +1974,19 @@ def _compile_frontend(
         })
 
     # A snapshot: evaluating a memo body may register another memo.
+    definitions = list(MEMOS.values())
+    if evaluated is not None:
+        # During fallback the miss pages ran first. Restore registration
+        # order within shared files, keeping import-time definitions first.
+        order: dict[str | None, int] = {
+            page.route: index for index, page in enumerate(all_pages)
+        }
+        definitions.sort(key=lambda memo: order.get(memo.owner_route, -1))
     memos = [
         scope_memo_body_hooks(memo, compile_ctx)
         if isinstance(memo, MemoComponentDefinition)
         else memo
-        for memo in tuple(MEMOS.values())
+        for memo in definitions
     ]
     memo_component_files, memo_components_imports, memo_body_imports = (
         _compile_memo_components((
