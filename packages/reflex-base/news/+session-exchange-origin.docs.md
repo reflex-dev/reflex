@@ -1,1 +1,1 @@
-`cors_allowed_origins=["*"]` does not give another origin a browser session. List the host origins of an `EmbedPlugin` explicitly; see the [browser sessions guide](https://reflex.dev/docs/api-routes/sessions/#origins,-cookies,-and-embedding).
+Clarified why `cors_allowed_origins=["*"]` does not grant [browser sessions](https://reflex.dev/docs/api-routes/sessions/#origins,-cookies,-and-embedding) to embedded apps and how to allow their host origins.
