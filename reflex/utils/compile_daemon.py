@@ -97,9 +97,6 @@ def running(
 
     Yields:
         None, once the daemon owns compilation or has declined it.
-
-    Raises:
-        TimeoutError: A hung child failed to make its startup decision.
     """
     env = {**os.environ}
     # The daemon DOES compile; ensure the cache is on and the skip flag is off.
@@ -138,6 +135,16 @@ def running(
     supervisor = threading.Thread(
         target=supervise, name="reflex-compile-daemon", daemon=True
     )
+
+    def stop_supervisor() -> None:
+        """Prevent a restart before terminating the current child."""
+        nonlocal stopping
+        with lock:
+            stopping = True
+            current = proc
+        _stop(current)
+        supervisor.join(timeout=3)
+
     supervisor.start()
     try:
         # A skip-compile worker must observe ownership before it checks the
@@ -146,16 +153,16 @@ def running(
         deadline = time.monotonic() + _LOCK_WAIT_TIMEOUT
         while supervisor.is_alive() and not daemon_active():
             if time.monotonic() >= deadline:
-                msg = "Timed out waiting for the compile daemon to start."
-                raise TimeoutError(msg)
+                stop_supervisor()
+                logger.warning(
+                    "Compile daemon startup timed out. Continuing without the daemon."
+                )
+                break
             supervisor.join(timeout=0.02)
         yield
     finally:
-        with lock:
-            stopping = True
-            current = proc
-        _stop(current)
-        supervisor.join(timeout=3)
+        if not stopping:
+            stop_supervisor()
 
 
 def _reload_roots() -> list[Path]:
@@ -254,6 +261,7 @@ class _WatchState:
     #: Last post-compile snapshot, reconciled once the watcher subscribes again.
     checkpoint: _Snapshot | None = None
     glob_matches: set[Path] = field(default_factory=set)
+    _missing_parents: set[Path] = field(default_factory=set, init=False)
 
     @classmethod
     def build(cls, roots: list[Path], root: Path) -> _WatchState:
@@ -293,9 +301,16 @@ class _WatchState:
         targets.update(
             dict.fromkeys(dependencies.glob_roots(self.globs, self.directories))
         )
-        for dep in self.known:
-            if not page_cache.under_roots(dep, self.roots):
-                targets[dep.parent] = None
+        self._missing_parents.clear()
+        for parent in {dep.parent for dep in self.known}:
+            if page_cache.under_roots(parent, self.roots):
+                continue
+            # A rename can create the whole subtree in one event.
+            ancestor = parent
+            while ancestor != ancestor.parent and not ancestor.is_dir():
+                self._missing_parents.add(ancestor)
+                ancestor = ancestor.parent
+            targets[ancestor] = None
         for path in self.globals_:
             targets[path] = None
         if (assets := self.assets) is not None:
@@ -314,7 +329,7 @@ class _WatchState:
         """
         if _in_skipped_dir(path, [self.root, *self.roots]):
             return False
-        if path in self.globals_ or path in self.known:
+        if path in self.globals_ or path in self.known or path in self._missing_parents:
             return True
         # A listing includes subdirectories and names with arbitrary suffixes.
         # Deleted paths need not exist by the time an event reaches us.
@@ -354,6 +369,23 @@ class _WatchState:
         return paths
 
 
+def _watch_key(path: Path) -> page_cache.StatKey | None:
+    """Keep dangling links visible across gaps between watch subscriptions.
+
+    Args:
+        path: A watched input.
+
+    Returns:
+        The target metadata, the link metadata if dangling, or None if absent.
+    """
+    if (key := page_cache._stat_key(path)) is not None:
+        return key
+    try:
+        return page_cache._metadata(path.lstat())
+    except OSError:
+        return None
+
+
 def _snapshot(
     paths: set[Path], directories: dependencies.DirectoryInputs | None = None
 ) -> _Snapshot:
@@ -368,7 +400,7 @@ def _snapshot(
     """
     snapshot: _Snapshot = {}
     for path in paths:
-        if (stat := page_cache._stat_key(path)) is None:
+        if (stat := _watch_key(path)) is None:
             continue
         if directories and (listing := directories.get(path)):
             # A rename within one clock tick can preserve every stat field.
@@ -970,7 +1002,7 @@ def _built_inputs_current() -> bool:
     except (OSError, ValueError):
         return False
     return isinstance(built, dict) and all(
-        isinstance(key, list) and page_cache._stat_key(path) == tuple(key)
+        isinstance(key, list) and _watch_key(Path(path)) == tuple(key)
         for path, key in built.items()
     )
 
@@ -1324,7 +1356,10 @@ def _run_compile_child(
     # send once the child is gone: a forked child must not start the
     # telemetry thread, nor touch macOS's proxy lookup after a fork, and
     # ``os._exit`` would drop what it queued.
-    spool = prerequisites.get_backend_dir().resolve() / f".telemetry.{os.getpid()}"
+    spool = (
+        prerequisites.get_backend_dir().resolve()
+        / f".telemetry.{os.getpid()}.{time.monotonic_ns()}"
+    )
     environment.REFLEX_TELEMETRY_SPOOL.set(spool)
     try:
         if sys.platform != "win32" and _can_fork():

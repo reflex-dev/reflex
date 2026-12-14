@@ -1032,6 +1032,17 @@ def test_compile_child_telemetry_is_sent_by_the_daemon(tmp_path, monkeypatch):
     assert environment.REFLEX_TELEMETRY_SPOOL.get() is None
     assert compile_daemon.owns_compilation() is True
 
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", Mock(side_effect=PermissionError))
+        for _ in range(2):
+            assert (
+                compile_daemon._run_compile_child(
+                    [tmp_path], False, None, predict=False
+                )
+                == 0
+            )
+    assert sent == [("compile", {"properties": {"pages_count": 1}})] * 3
+
 
 def test_daemon_startup_timeout_stops_unclaimed_child(monkeypatch):
     """A stalled child cannot leave a worker running against a stale marker."""
@@ -1041,11 +1052,9 @@ def test_daemon_startup_timeout_stops_unclaimed_child(monkeypatch):
     monkeypatch.setattr(compile_daemon.subprocess, "Popen", Mock(return_value=child))
     monkeypatch.setattr(compile_daemon, "_LOCK_WAIT_TIMEOUT", 0)
     monkeypatch.setattr(compile_daemon, "daemon_active", lambda: False)
-    with (
-        pytest.raises(TimeoutError, match="compile daemon to start"),
-        compile_daemon.running(),
-    ):
-        pytest.fail("worker launched before daemon startup")
+    with compile_daemon.running():
+        assert child.poll() is not None
+        assert compile_daemon.owns_compilation()
     assert child.poll() is not None
 
 
@@ -1889,3 +1898,37 @@ def test_listing_accepts_real_and_logical_child_paths(tmp_path, monkeypatch):
     assert state.accepts(alias / "item")
     assert state.accepts(data / "item")
     assert data in state.targets()
+
+
+def test_missing_external_input_watches_existing_ancestor(tmp_path):
+    """A whole new directory tree may arrive as one rename event."""
+    root = tmp_path / "app"
+    root.mkdir()
+    external = tmp_path / "external"
+    external.mkdir()
+    dep = external / "new" / "nested" / "settings.json"
+    state = compile_daemon._WatchState([root], root, known={dep})
+    assert set(state.targets()) == {root, external}
+    dep.parent.mkdir(parents=True)
+    dep.touch()
+    assert state.accepts(external / "new")
+    assert not state.accepts(external / "unrelated")
+
+
+def test_dangling_link_changes_during_watch_gap(tmp_path):
+    """The watcher and the backend agree on the presence of a broken link."""
+    link = tmp_path / "marker"
+    before = compile_daemon._snapshot({link})
+    try:
+        link.symlink_to(tmp_path / "missing")
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    after = compile_daemon._snapshot({link})
+    assert compile_daemon._missed_changes(before, after) == {link}
+    compile_daemon._record_built_inputs(after)
+    assert compile_daemon._built_inputs_current()
+    link.unlink()
+    assert not compile_daemon._built_inputs_current()
+    assert compile_daemon._missed_changes(after, compile_daemon._snapshot({link})) == {
+        link
+    }
