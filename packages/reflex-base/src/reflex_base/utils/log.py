@@ -29,6 +29,7 @@ import os
 import shutil
 import sys
 import time
+import zipimport
 from collections.abc import Generator
 from pathlib import Path
 from types import FrameType, ModuleType
@@ -870,7 +871,6 @@ def _component_package_names() -> list[str]:
         The package names, each once.
     """
     import pkgutil
-    import zipimport
 
     prefix = "reflex_components_"
     names: dict[str, None] = {}
