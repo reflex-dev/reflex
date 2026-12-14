@@ -2877,3 +2877,39 @@ def test_compile_app_without_state_ignores_unused_stateful_memos(state_label: st
     app.add_page(lambda: static_card(), route="/")
 
     assert compiler.compile_app(app, dry_run=True, use_rich=False) is True
+
+
+def test_into_component_plain_mapping_indexed_with_var():
+    """Indexing a plain mapping with a Var explains the State/Var requirement."""
+    data = {"a": {"b": "hello"}}
+
+    def page() -> Component:
+        return rx.foreach(
+            rx.Var.create(["a"]),
+            lambda key: rx.text(data[key]["b"]),
+        )
+
+    with pytest.raises(TypeError) as err:
+        compiler.into_component(page)
+    assert str(err.value) == (
+        "Cannot index a plain Python mapping with a Var. The Var is only a placeholder at compile time and has no key to look up. Attach the data to a State field, wrap the mapping with rx.Var.create(), or pass the mapping as an rx.Var[...] argument to an @rx.memo function."
+    )
+
+
+def test_into_component_var_mapping_indexed_with_var():
+    """A mapping wrapped in a Var can still be indexed with a Var inside foreach."""
+    data = {"a": {"b": "hello"}}
+
+    def page() -> Component:
+        return rx.foreach(
+            rx.Var.create(["a"]),
+            lambda key: rx.text(rx.Var.create(data)[key]["b"]),
+        )
+
+    component = compiler.into_component(page)
+    rendered = re.sub(r"index_[0-9a-f]{32}", "index_<hash>", str(component))
+    assert rendered == (
+        'Array.prototype.map.call(["a"] ?? [],((key_rx_state_,index_<hash>)=>'
+        '(jsx(RadixThemesText,{as:"p",key:index_<hash>},'
+        '({ ["a"] : ({ ["b"] : "hello" }) })?.[key_rx_state_]?.["b"]))))'
+    )
