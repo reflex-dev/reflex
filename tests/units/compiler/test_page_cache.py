@@ -1420,3 +1420,85 @@ def index():
                 initial, digests(source.replace(before, after)), strict=True
             )
         )
+
+
+@pytest.mark.parametrize("imports_first", [True, False])
+def test_one_parse_for_imports_entrypoint_and_page_slices(
+    tmp_path, monkeypatch, imports_first
+):
+    """All consumers share syntax, retaining imports inside projected handlers."""
+    import ast
+
+    source = tmp_path / "combined.py"
+    source.write_text("""import reflex as rx
+class State(rx.State):
+    @rx.event
+    def change(self):
+        from . import backend
+
+def page():
+    return rx.text("hello")
+""")
+    calls = []
+    parse = ast.parse
+
+    def track_parse(*args, **kwargs):
+        calls.append(args[0])
+        return parse(*args, **kwargs)
+
+    monkeypatch.setattr(ast, "parse", track_parse)
+    path = str(source)
+    if imports_first:
+        page_cache._module_import_names(path, "app.combined")
+    assert page_cache.entrypoint_digest(path) is not None
+    assert page_cache.function_slice_digest(path, "page") is not None
+    assert page_cache._module_import_names(path, "app.combined") == [
+        "reflex",
+        "app",
+        "app.backend",
+    ]
+    assert calls == [source.read_bytes()]
+
+
+def test_recursive_and_transitive_function_slices(tmp_path):
+    """A cycle shares its dependencies but cannot affect an independent route."""
+    source = tmp_path / "recursive.py"
+    code = """def even(n): return n == 0 or odd(n - 1)
+def odd(n): return n > 0 and even(n - 1) and flag()
+def flag(): return True
+def page(): return even(2)
+def other(): return "unrelated"
+"""
+
+    def digests():
+        return {
+            name: page_cache.function_slice_digest(str(source), name)
+            for name in ("even", "odd", "page", "flag", "other")
+        }
+
+    source.write_text(code)
+    before = digests()
+    _rewrite_module(source, code.replace("True", "False"))
+    after = digests()
+    assert {name for name in before if before[name] != after[name]} == {
+        "even",
+        "odd",
+        "flag",
+        "page",
+    }
+    _rewrite_module(source, code.replace("True", "globals()"))
+    assert digests() == {
+        **dict.fromkeys(("even", "odd", "page", "flag")),
+        "other": before["other"],
+    }
+
+
+def test_deep_helper_chain_has_no_recursion_limit(tmp_path):
+    """Every upstream function sees an edit at the end of a long dependency chain."""
+    path = tmp_path / "chain.py"
+    chain = "".join(f"def f{i}(): return f{i + 1}()\n" for i in range(1500))
+    path.write_text(chain + "def f1500(): return 0\n")
+    initial = page_cache.function_slice_digest(str(path), "f0")
+    assert initial is not None
+    _rewrite_module(path, chain + "def f1500(): return 1\n")
+    assert page_cache.function_slice_digest(str(path), "f0") != initial

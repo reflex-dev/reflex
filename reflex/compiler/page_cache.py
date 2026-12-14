@@ -17,10 +17,8 @@ evaluates, and is then recompiled by every compile.
 
 from __future__ import annotations
 
-import ast
 import builtins
 import contextlib
-import dataclasses
 import functools
 import hashlib
 import importlib
@@ -40,6 +38,8 @@ from typing import TYPE_CHECKING, Any
 
 from reflex_base import constants
 from reflex_base.environment import environment
+
+from reflex.compiler.analysis import ModuleAnalysis
 
 if TYPE_CHECKING:
     from reflex_base.components.component import BaseComponent
@@ -762,76 +762,10 @@ def _is_racy(mtime_ns: int) -> bool:
     return mtime_ns >= start
 
 
-def _is_page_registration(statement: ast.stmt) -> bool:
-    """Whether a top-level statement is an ``<app>.add_page(...)`` call.
-
-    Args:
-        statement: A module-level statement.
-
-    Returns:
-        True for an ``add_page`` call statement.
-    """
-    return (
-        isinstance(statement, ast.Expr)
-        and isinstance(statement.value, ast.Call)
-        and isinstance(statement.value.func, ast.Attribute)
-        and statement.value.func.attr == "add_page"
-    )
-
-
-def _loaded_names(nodes: Iterable[ast.AST]) -> set[str]:
-    """Collect the names the given syntax trees read.
-
-    Args:
-        nodes: The syntax trees.
-
-    Returns:
-        Every name loaded anywhere within them.
-    """
-    return {
-        node.id
-        for tree in nodes
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
-    }
-
-
 #: Separates a module file from a module-level function name in a dependency
 #: on the parts of the module that function can read (see
 #: :func:`function_slice_digest`).
 SLICE_SEPARATOR = "::"
-
-#: Names through which code reaches module globals, or the module's own
-#: source text or line numbers, that no syntax tree names: a slice reading
-#: any of them depends on the whole module file.
-_DYNAMIC_GLOBAL_NAMES = frozenset({
-    "globals",
-    "vars",
-    "locals",
-    "eval",
-    "exec",
-    "__import__",
-    "sys",
-    "inspect",
-    "linecache",
-    "tokenize",
-    "getsource",
-    "getsourcelines",
-    "getsourcefile",
-})
-
-#: Decorators (``<module>.<name>``) that keep the function they wrap to
-#: themselves at import time.
-_INERT_DECORATORS = frozenset({
-    ("rx", "page"),
-    ("rx", "memo"),
-    ("rx", "compile_dependencies"),
-    ("reflex", "page"),
-    ("reflex", "memo"),
-    ("reflex", "compile_dependencies"),
-    ("functools", "cache"),
-    ("functools", "lru_cache"),
-})
 
 
 def dep_file(dep: str) -> str:
@@ -847,306 +781,55 @@ def dep_file(dep: str) -> str:
     return file if separator else dep
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
-class _ModulePart:
-    """One top-level statement of a module, as a slice sees it."""
-
-    # The statement's syntax tree and the names it reads.
-    dump: str
-    loads: frozenset[str]
-    # A function or class: its name, and the parts that run at import time
-    # (decorators, defaults, bases) with the names they read.
-    name: str | None = None
-    is_class: bool = False
-    header: str = ""
-    header_loads: frozenset[str] = frozenset()
-    # An import: each bound name (``*`` for a star import) and its syntax tree.
-    aliases: tuple[tuple[str, str], ...] = ()
+_module_cache: dict[str, tuple[StatKey, ModuleAnalysis]] = {}
 
 
-def _is_inert_decorator(decorator: ast.expr) -> bool:
-    """Whether a decorator keeps the function it wraps to itself.
+def _module_analysis(path: str, key: StatKey | None) -> ModuleAnalysis | None:
+    """Share a single parse of a source version between all compiler queries.
 
     Args:
-        decorator: The decorator expression.
+        path: Source file.
+        key: Fresh file metadata or None if missing.
 
     Returns:
-        True for a known decorator such as ``rx.page`` or ``functools.cache``.
+        Analysis of this file version, or None on failure.
     """
-    if isinstance(decorator, ast.Call):
-        decorator = decorator.func
-    return (
-        isinstance(decorator, ast.Attribute)
-        and isinstance(decorator.value, ast.Name)
-        and (decorator.value.id, decorator.attr) in _INERT_DECORATORS
-    )
-
-
-def _module_part(statement: ast.stmt) -> _ModulePart:
-    """Describe one top-level statement for slicing.
-
-    Args:
-        statement: The statement.
-
-    Returns:
-        Its slice description.
-    """
-    if isinstance(statement, (ast.Import, ast.ImportFrom)):
-        origin = (
-            f"{statement.module}:{statement.level}:"
-            if isinstance(statement, ast.ImportFrom)
-            else ""
-        )
-        return _ModulePart(
-            dump="",
-            loads=frozenset(),
-            aliases=tuple(
-                (
-                    (alias.asname or alias.name).partition(".")[0],
-                    origin + ast.dump(alias),
-                )
-                for alias in statement.names
-            ),
-        )
-    dump = ast.dump(statement)
-    loads = frozenset(_loaded_names([statement]))
-    # A decorator other than the inert ones may hand the function to code
-    # that runs at import (a registry), so it counts as import-time code.
-    if isinstance(
-        statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
-    ) and all(_is_inert_decorator(d) for d in statement.decorator_list):
-        header: list[ast.expr] = list(statement.decorator_list)
-        if isinstance(statement, ast.ClassDef):
-            header.extend(statement.bases)
-            header.extend(keyword.value for keyword in statement.keywords)
-        else:
-            header.extend(statement.args.defaults)
-            header.extend(d for d in statement.args.kw_defaults if d is not None)
-        return _ModulePart(
-            dump=dump,
-            loads=loads,
-            name=statement.name,
-            is_class=isinstance(statement, ast.ClassDef),
-            header="".join(ast.dump(node) for node in header),
-            header_loads=frozenset(_loaded_names(header)),
-        )
-    return _ModulePart(dump=dump, loads=loads)
-
-
-#: File -> (stat key, parts) for the modules sliced in this process.
-_module_parts_cache: dict[str, tuple[StatKey, list[_ModulePart]]] = {}
-
-
-def _project_event_handlers(tree: ast.Module) -> None:
-    """Remove runtime-only event statements from a freshly parsed frontend AST.
-
-    Restrict this to direct State subclasses and plain Reflex event decorators.
-    Keep signatures, defaults, decorators and async/generator semantics. A
-    module accessing raw handler functions still requires their full bodies.
-
-    Args:
-        tree: Parsed module used exclusively for frontend slicing.
-    """
-    aliases = {
-        alias.asname or alias.name
-        for statement in tree.body
-        if isinstance(statement, ast.Import)
-        for alias in statement.names
-        if alias.name == "reflex"
-    }
-    if not aliases or any(
-        isinstance(node, ast.Attribute)
-        and node.attr in {"fn", "__code__", "__wrapped__"}
-        for node in ast.walk(tree)
-    ):
-        return
-    for cls in tree.body:
-        if not isinstance(cls, ast.ClassDef) or cls.decorator_list or cls.keywords:
-            continue
-        match cls.bases:
-            case [ast.Attribute(value=ast.Name(id=module), attr="State")] if (
-                module in aliases
-            ):
-                pass
-            case _:
-                continue
-        for method in cls.body:
-            if not isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
-            match method.decorator_list:
-                case [ast.Attribute(value=ast.Name(id=owner), attr="event")] if (
-                    owner == module
-                ):
-                    if not any(
-                        isinstance(n, (ast.Yield, ast.YieldFrom))
-                        for n in ast.walk(method)
-                    ):
-                        method.body = [ast.Pass()]
-
-
-def _module_parts(path: str) -> list[_ModulePart] | None:
-    """Parse a module into slice parts, leaving out its page registrations.
-
-    Args:
-        path: The module file.
-
-    Returns:
-        The parts in source order, or None when the file cannot be read or
-        parsed.
-    """
-    key = _stat_key(path)
-    cached = _module_parts_cache.get(path)
-    if key is not None and cached is not None and cached[0] == key:
+    if key is None:
+        return None
+    cached = _module_cache.get(path)
+    if cached is not None and cached[0] == key:
         return cached[1]
-    try:
-        tree = ast.parse(Path(path).read_bytes())
-    except (OSError, SyntaxError, ValueError):
-        return None
-    _project_event_handlers(tree)
-    parts = [_module_part(s) for s in tree.body if not _is_page_registration(s)]
-    if key is not None:
-        _module_parts_cache[path] = (key, parts)
-    return parts
-
-
-def _definition_closure(
-    definitions: Mapping[str, Sequence[_ModulePart]], starts: Iterable[str]
-) -> set[str]:
-    """Name the definitions reachable from ``starts`` through the names they read.
-
-    Args:
-        definitions: The module's definitions by name.
-        starts: The names to start from.
-
-    Returns:
-        The reachable definition names.
-    """
-    closure: set[str] = set()
-    stack = [name for name in starts if name in definitions]
-    while stack:
-        name = stack.pop()
-        if name in closure:
-            continue
-        closure.add(name)
-        stack.extend(
-            load
-            for part in definitions[name]
-            for load in part.loads
-            if load in definitions and load not in closure
-        )
-    return closure
-
-
-def _sliced_texts(part: _ModulePart, closure: set[str]) -> list[str]:
-    """Return what one module part adds to a slice.
-
-    Args:
-        part: The part.
-        closure: The definitions in the slice.
-
-    Returns:
-        The texts to digest.
-    """
-    if part.aliases:
-        # Every import counts: importing a module runs it, and that can
-        # change what any code in this module sees.
-        return [dump for _, dump in part.aliases]
-    if part.name is None or part.name in closure:
-        return [part.dump]
-    return [part.header] if part.header else []
-
-
-def _slice_digest(parts: Sequence[_ModulePart], seeds: Iterable[str]) -> str | None:
-    """Digest the parts of a module that code starting at ``seeds`` can read.
-
-    That is every statement that runs at import (imports included), the
-    import-time parts of every definition, and the whole definitions named
-    (transitively) by those or by ``seeds``. Like a dependency across modules,
-    a call-time mutation of a shared object is not tracked.
-
-    Args:
-        parts: The module's parts (see :func:`_module_parts`).
-        seeds: The definition names to start from.
-
-    Returns:
-        The hex digest, or None when the code reaches module globals or the
-        module's own source by a computed name, so only the whole file is a
-        safe dependency.
-    """
-    definitions: dict[str, list[_ModulePart]] = {}
-    always: set[str] = set()
-    for part in parts:
-        if part.name is not None:
-            definitions.setdefault(part.name, []).append(part)
-            always |= part.header_loads
-        else:
-            always |= part.loads
-    closure = _definition_closure(definitions, (*seeds, *always))
-    used = always.union(*(part.loads for name in closure for part in definitions[name]))
-    if not used.isdisjoint(_DYNAMIC_GLOBAL_NAMES):
-        return None
-    digest = hashlib.sha256()
-    for part in parts:
-        for text in _sliced_texts(part, closure):
-            digest.update(text.encode())
-            digest.update(b"\n")
-    return digest.hexdigest()
-
-
-def _class_names(parts: Sequence[_ModulePart]) -> list[str]:
-    """Name a module's top-level classes.
-
-    Args:
-        parts: The module's parts.
-
-    Returns:
-        The class names.
-    """
-    return [part.name for part in parts if part.name is not None and part.is_class]
+    module = ModuleAnalysis.parse(path)
+    if module is not None:
+        _module_cache[path] = key, module
+    return module
 
 
 def function_slice_digest(path: str, name: str) -> str | None:
-    """Digest the parts of a module a module-level function can read.
-
-    Every class counts: a page reaches the states and components of its own
-    module through its rendered tree, not only through names it reads.
+    """Fingerprint the import-time effects and all code reachable from a page.
 
     Args:
-        path: The module file.
-        name: The function's name.
+        path: Source file.
+        name: Module-level definition.
 
     Returns:
-        The digest, or None when the file cannot be parsed, defines no such
-        module-level function or class, or reaches its globals or source by
-        a computed name (see :func:`_slice_digest`).
+        Slice digest or None when only a whole-file dependency is safe.
     """
-    parts = _module_parts(path)
-    if parts is None or not any(part.name == name for part in parts):
-        return None
-    return _slice_digest(parts, (name, *_class_names(parts)))
+    analysis = _module_analysis(path, _stat_key(path))
+    return analysis.slices.functions.get(name) if analysis is not None else None
 
 
 def entrypoint_digest(path: str) -> str | None:
-    """Digest the app entry module apart from its pages.
-
-    Left out are top-level ``<app>.add_page(...)`` statements and the page
-    functions defined in the module (each page tracks its own slice, see
-    :func:`function_slice_digest`). Every import counts, a page's included:
-    importing a module runs it. Class bodies run at import, so every class
-    counts, with runtime-only event bodies projected out. Formatting and
-    comments are absent from the AST. Each page checks its own slice.
+    """Fingerprint the app entry module separately from its pages.
 
     Args:
-        path: The entry module's file.
+        path: Source file.
 
     Returns:
-        The digest, or None when the file cannot be read or parsed, or
-        reaches its globals or source by a computed name.
+        Import-time digest or None when only a whole-file dependency is safe.
     """
-    parts = _module_parts(path)
-    if parts is None:
-        return None
-    return _slice_digest(parts, _class_names(parts))
+    analysis = _module_analysis(path, _stat_key(path))
+    return analysis.slices.entrypoint if analysis is not None else None
 
 
 def _app_entrypoint_file(root: Path | None = None) -> Path | None:
@@ -1372,41 +1055,6 @@ def _first_party_module_file(file: str, roots: tuple[Path, ...]) -> str | None:
     return str(resolved) if _under_any(resolved, roots) else None
 
 
-def _import_from_targets(
-    node: object, modname: str, *, is_package: bool = False
-) -> list[str]:
-    """Resolve a ``from ... import ...`` node to candidate module names.
-
-    Handles relative imports via the importing module's package. Returns the
-    base module and each ``base.name``. A name may be a submodule or an
-    attribute; both candidates are resolved against ``sys.modules`` by the
-    caller.
-
-    Args:
-        node: An ``ast.ImportFrom`` node.
-        modname: The dotted name of the module containing the import.
-        is_package: Whether the importing module is a package initializer.
-
-    Returns:
-        Candidate dotted module names to resolve.
-    """
-    if not isinstance(node, ast.ImportFrom):
-        return []
-    if node.level:  # relative import: walk up from the importing package
-        package = modname if is_package else modname.rpartition(".")[0]
-        try:
-            base = importlib.util.resolve_name(
-                "." * node.level + (node.module or ""), package
-            )
-        except (ImportError, ValueError):
-            return []
-    else:
-        base = node.module or ""
-    if not base:
-        return []
-    return [base, *(f"{base}.{a.name}" for a in node.names)]
-
-
 #: file -> (stat key, imported dotted names). Parsing every
 #: first-party module on every hot reload is the cost this avoids; the daemon
 #: persists it in the manifest so a fresh process only parses changed files.
@@ -1513,20 +1161,10 @@ def _module_import_names(file: str, modname: str) -> list[str]:
     cached = _import_names_cache.get(file)
     if cached is not None and key is not None and cached[0] == key:
         return cached[1]
-    names: list[str] = []
-    try:
-        tree = ast.parse(Path(file).read_bytes())
-    except (OSError, SyntaxError, ValueError):
-        return names
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            names.extend(a.name for a in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            names.extend(
-                _import_from_targets(
-                    node, modname, is_package=Path(file).name == "__init__.py"
-                )
-            )
+    module = _module_analysis(file, key)
+    if module is None:
+        return []
+    names = module.import_names(modname, is_package=Path(file).name == "__init__.py")
     if key is not None:
         _import_names_cache[file] = (key, names)
     return names
@@ -1583,6 +1221,7 @@ def build_import_graph(root: Path | None = None) -> dict[str, set[str]]:
 def clear_import_graph() -> None:
     """Drop cached import graphs (e.g. after modules are reloaded)."""
     _import_graph_cache.clear()
+    _module_cache.clear()
     _app_import_reads.clear()
 
 
@@ -1740,8 +1379,12 @@ def file_entry(path: str) -> FileEntry | None:
     file, separator, name = path.rpartition(SLICE_SEPARATOR)
     if separator:
         key = _stat_key(file)
-        digest = function_slice_digest(file, name)
-        if key is None or digest is None:
+        module = _module_analysis(file, key)
+        if (
+            key is None
+            or module is None
+            or (digest := module.slices.functions.get(name)) is None
+        ):
             return None
         return RACY_ENTRY if _is_racy(key[0]) else [digest, *key]
     try:
@@ -1803,7 +1446,7 @@ class FileValidator:
         if self._force:
             _import_graph_cache.clear()
             for file in self._force:
-                _module_parts_cache.pop(file, None)
+                _module_cache.pop(file, None)
                 _import_names_cache.pop(file, None)
         self._changed: dict[str, bool] = {}
         self.refreshed: dict[str, FileEntry] = {}
