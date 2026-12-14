@@ -597,13 +597,16 @@ def test_windows_stat_and_fstat_agree_on_file_identity(monkeypatch):
     assert page_cache._metadata(cast(os.stat_result, named)) == (17, 9, 4, 2)
 
 
-def test_windows_racy_edit_within_one_clock_tick(monkeypatch):
-    """NTFS can date an edit within the first timer tick before the start."""
-    monkeypatch.setattr(page_cache, "sys", SimpleNamespace(platform="win32"))
+@pytest.mark.parametrize(
+    ("platform", "tick_ns"), [("win32", 16_000_000), ("linux", 10_000_000)]
+)
+def test_racy_edit_within_one_clock_tick(monkeypatch, platform, tick_ns):
+    """The filesystem clock can lag the wall clock by one timer tick."""
+    monkeypatch.setattr(page_cache, "sys", SimpleNamespace(platform=platform))
     start = 1_750_000_000_123_400_000
     monkeypatch.setattr(page_cache, "_compile_start_ns", start)
-    assert page_cache._is_racy(start - 15_625_000)
-    assert not page_cache._is_racy(start - 17_000_000)
+    assert page_cache._is_racy(start - tick_ns)
+    assert not page_cache._is_racy(start - tick_ns - 1)
 
 
 def test_windows_checks_content_without_watcher_events(tmp_path, monkeypatch):
@@ -1658,6 +1661,28 @@ def test_first_party_listing_inside_python_prefix(tmp_path, monkeypatch):
         assert os.listdir(project) == []  # noqa: PTH208
     key = f"list:{project}"
     assert reads.observed == {key: page_cache.observation(key)}
+
+
+def test_environment_tracking_across_many_recorders(tmp_path, monkeypatch):
+    """A specialized mapping lookup must keep seeing each page's recorder."""
+    page_cache.enable_read_tracking(tmp_path)
+    environ = os.environ
+    original_type = type(environ)
+    monkeypatch.setenv("PAGE_LOCALE", "first")
+    monkeypatch.delenv("MISSING_INPUT", raising=False)
+    for index in range(1100):
+        environ["PAGE_LOCALE"] = locale = str(index)
+        expected = {
+            key: page_cache.observation(key)
+            for key in ("env:PAGE_LOCALE", "env:MISSING_INPUT")
+        }
+        with page_cache.record_reads() as reads:
+            for _ in range(10):
+                assert os.getenv("PAGE_LOCALE") == locale
+            assert environ.get("MISSING_INPUT") is None
+        assert reads.observed == expected
+        assert os.environ is environ
+        assert type(environ) is original_type
 
 
 def test_direct_observation_wins_over_an_earlier_shared_input(tmp_path, monkeypatch):

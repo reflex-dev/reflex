@@ -616,26 +616,40 @@ def enable_read_tracking(root: Path | None = None) -> None:
     _recorder_root = resolved_root
 
 
-def _install_read_hooks() -> None:
-    """Wrap Python read and import APIs until the last recorder exits."""
-    orig_getitem = type(os.environ).__getitem__
-    orig_listdir = os.listdir
-    orig_scandir = os.scandir
+class _RecordingEnviron(os._Environ[str]):
+    """Record string lookups while retaining existing references to os.environ."""
 
-    def getitem(self: Any, key: Any):
-        if (
-            self is not os.environ
-            or _active_reads.get() is None
-            or not isinstance(key, str)
-        ):
-            return orig_getitem(self, key)
+    __slots__ = ()
+
+    def __getitem__(self, key: str) -> str:
+        if _active_reads.get() is None or not isinstance(key, str):
+            return super().__getitem__(key)
         try:
-            value = orig_getitem(self, key)
+            value = super().__getitem__(key)
         except KeyError:
             _observe("env:" + key, fingerprint(None))
             raise
         _observe("env:" + key, fingerprint(value))
         return value
+
+
+def _hook_value(obj: Any, name: str) -> Any:
+    """Read a hook without invoking descriptors such as staticmethod.
+
+    Args:
+        obj: Object being instrumented.
+        name: Attribute holding the hook.
+
+    Returns:
+        The installed object, or None for a removed attribute.
+    """
+    return type(obj) if name == "__class__" else vars(obj).get(name)
+
+
+def _install_read_hooks() -> None:
+    """Wrap Python read and import APIs until the last recorder exits."""
+    orig_listdir = os.listdir
+    orig_scandir = os.scandir
 
     def directory_key(path: Any, kind: str) -> str | None:
         if _active_reads.get() is None:
@@ -741,7 +755,10 @@ def _install_read_hooks() -> None:
     # Path.open (including read_text and read_bytes) delegates to io.open.
     # Wrapping it separately would record and resolve the same file twice.
     hooks: list[tuple[Any, str, Any]] = [
-        (type(os.environ), "__getitem__", getitem),
+        # Repeatedly patching the mapping class can exhaust CPython 3.13's
+        # type version tags and leave specialized lookups calling a stale
+        # method. Switch between two stable types on the same mapping.
+        (os.environ, "__class__", _RecordingEnviron),
         (os, "listdir", listdir),
         (os, "scandir", scandir),
         (builtins, "open", track_open(builtins.open)),
@@ -789,7 +806,7 @@ def _install_read_hooks() -> None:
     ):
         hooks.append((globber, "scandir", staticmethod(scandir)))
     for obj, name, wrapper in hooks:
-        _read_hooks.append((obj, name, vars(obj)[name], wrapper))
+        _read_hooks.append((obj, name, _hook_value(obj, name), wrapper))
         setattr(obj, name, wrapper)
 
 
@@ -815,7 +832,7 @@ def record_reads():
             _hook_users -= 1
             if not _hook_users:
                 for obj, name, original, wrapper in reversed(_read_hooks):
-                    if vars(obj).get(name) is wrapper:
+                    if _hook_value(obj, name) is wrapper:
                         setattr(obj, name, original)
                 _read_hooks.clear()
 
@@ -868,6 +885,10 @@ def _is_racy(mtime_ns: int) -> bool:
         # Windows file timestamps can lag the precise wall clock by one
         # system timer tick (normally 15.625 ms).
         start -= 16_000_000
+    elif sys.platform == "linux":
+        # Linux filesystems can use the coarse realtime clock. A 100 Hz
+        # kernel can date a concurrent write up to one 10 ms tick earlier.
+        start -= 10_000_000
     if mtime_ns % 1_000_000_000 == 0:
         start -= start % 1_000_000_000
     return mtime_ns >= start
