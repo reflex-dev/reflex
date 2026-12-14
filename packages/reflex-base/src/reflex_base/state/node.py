@@ -31,7 +31,6 @@ from reflex_base.utils.exceptions import (
     StateSerializationError,
     StateTooLargeError,
 )
-from reflex_base.utils.format import to_snake_case
 from reflex_base.vars.base import (
     ComputedVar,
     EvenMoreBasicBaseState,
@@ -516,19 +515,29 @@ class StateNode(EvenMoreBasicBaseState):
         """
         return RegistrationContext.get().get_substates(cls)
 
+    # Unbounded on purpose: the resolved name depends on the active resolver,
+    # which lives in a ContextVar, so an evicted entry can be recomputed from a
+    # scope that has no context and pin the default name process-wide. Not per
+    # class: installing a resolver must clear every class, registered or not.
     @classmethod
-    @_cache_per_class
+    @functools.cache
     def get_name(cls) -> str:
-        """Get the name of the state.
+        """Get the user-visible name of the state.
+
+        Defers to the active :class:`~reflex_base.registry.NameResolver`
+        (e.g. ``minify.json`` rewrites), falling back to the built-in
+        snake-cased ``module___ClassName`` when no context is attached.
 
         Returns:
-            The name of the state.
+            The resolved name of the state.
         """
-        module = cls.__module__.replace(".", "___")
-        return to_snake_case(f"{module}___{cls.__name__}")
+        ctx = RegistrationContext.try_get()
+        if ctx is None:
+            return RegistrationContext.default_state_name(cls)  # pyright: ignore[reportArgumentType]
+        return ctx.get_state_name(cls)  # pyright: ignore[reportArgumentType]
 
     @classmethod
-    @_cache_per_class
+    @functools.cache
     def get_full_name(cls) -> str:
         """Get the full name of the state.
 
@@ -542,12 +551,35 @@ class StateNode(EvenMoreBasicBaseState):
         return name
 
     @classmethod
+    @functools.cache
+    def _get_default_full_name(cls) -> str:
+        """Get the full name of the state under the built-in names.
+
+        Unlike :meth:`get_full_name`, it never depends on the name resolver, so
+        it keys what must survive a resolver change: persisted state, shared
+        state links and browser storage.
+
+        Returns:
+            The dotted path of built-in ``module___ClassName`` names.
+        """
+        name = RegistrationContext.default_state_name(cls)  # pyright: ignore[reportArgumentType]
+        parent_state = cls.get_parent_state()
+        if parent_state is not None:
+            name = parent_state._get_default_full_name() + "." + name
+        return name
+
+    @classmethod
     @functools.lru_cache
-    def get_class_substate(cls, path: Sequence[str] | str) -> type[BaseState]:
+    def get_class_substate(
+        cls, path: Sequence[str] | str, _skip_self: bool = True
+    ) -> type[BaseState]:
         """Get the class substate.
 
         Args:
             path: The path to the substate.
+            _skip_self: Internal recursion flag; leave at the default. Allows
+                ``"a.b.b"`` to resolve to a child that shares its parent's
+                minified name.
 
         Returns:
             The class substate.
@@ -560,18 +592,21 @@ class StateNode(EvenMoreBasicBaseState):
 
         if len(path) == 0:
             return cls  # pyright: ignore[reportReturnType]
-        if path[0] == cls.get_name():
+        if _skip_self and path[0] == cls.get_name():
             if len(path) == 1:
                 return cls  # pyright: ignore[reportReturnType]
             path = path[1:]
         for substate in cls.get_substates():
             if path[0] == substate.get_name():
-                return substate.get_class_substate(path[1:])
+                return substate.get_class_substate(path[1:], _skip_self=False)
         msg = f"Invalid path: {path}"
         raise ValueError(msg)
 
     def get_substate(self, path: Sequence[str]) -> BaseState:
         """Get the substate.
+
+        Only the first segment may name this state itself, so ``"a.b.b"``
+        resolves to a child that shares its parent's (minified) name.
 
         Args:
             path: The path to the substate.
@@ -583,12 +618,8 @@ class StateNode(EvenMoreBasicBaseState):
             ValueError: If the substate is not found.
         """
         state = self
-        index = 0
+        index = 1 if path and path[0] == self.get_name() else 0
         while index < len(path):
-            if path[index] == state.get_name():
-                index += 1
-                if index == len(path):
-                    return state  # pyright: ignore[reportReturnType]
             if path[index] not in state.substates:
                 msg = f"Invalid path: {path[index:]}"
                 raise ValueError(msg)

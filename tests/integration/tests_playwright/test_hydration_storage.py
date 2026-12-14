@@ -5,7 +5,7 @@ import re
 import time
 from collections.abc import Callable, Generator
 from itertools import pairwise
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from playwright.sync_api import Page, WebSocketRoute, expect
@@ -971,6 +971,14 @@ def test_client_token_stays_out_of_socket_url(
     assert page.evaluate(CLIENT_TOKEN_JS) == token
     frontend_host = urlsplit(hydration_storage_app.frontend_url).hostname
     api_port = urlsplit(get_config().api_url).port
-    expected = f"ws://{frontend_host}:{api_port}/_event/?EIO=4&transport=websocket"
     assert len(urls) >= 2
-    assert urls == [expected] * len(urls)
+    assert len(set(urls)) == 1, urls
+    url = urlsplit(urls[0])
+    assert f"{url.scheme}://{url.netloc}{url.path}" == (
+        f"ws://{frontend_host}:{api_port}/_event/"
+    )
+    # Besides the transport's own parameters, only the minification scheme.
+    query = parse_qs(url.query, keep_blank_values=True)
+    assert query.keys() == {"EIO", "transport", "scheme"}, query
+    assert query["EIO"] == ["4"]
+    assert query["transport"] == ["websocket"]

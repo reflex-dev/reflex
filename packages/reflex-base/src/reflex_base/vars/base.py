@@ -52,6 +52,7 @@ from reflex_base.constants.colors import Color
 from reflex_base.constants.compiler import Hooks
 from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.environment import _on_env_var_set, environment
+from reflex_base.registry import RegistrationContext
 from reflex_base.state.proxy import MutableProxy, _check_writable
 from reflex_base.utils import console, exceptions, imports, serializers, types
 from reflex_base.utils.compat import MISSING_TYPE, annotations_from_namespace
@@ -68,7 +69,7 @@ from reflex_base.utils.exceptions import (
     VarDependencyError,
     VarTypeError,
 )
-from reflex_base.utils.format import format_state_name, json_dumps
+from reflex_base.utils.format import format_state_local, format_state_name, json_dumps
 from reflex_base.utils.imports import (
     ImmutableImportDict,
     ImmutableParsedImportDict,
@@ -300,6 +301,23 @@ def insert_app_wraps(
                 raise exceptions.ReflexError(msg)
             continue
         target[key] = wrapper
+
+
+def _registered_state(state: type[BaseState] | str) -> type[BaseState] | str:
+    """Resolve a registered state's full name, resolved or default, to its class.
+
+    The two names differ once a resolver renames the state, and only the class
+    knows both, so a name taken as given would break on one of them.
+
+    Args:
+        state: A state, or the full name of one.
+
+    Returns:
+        The registered state, else ``state`` unchanged.
+    """
+    if isinstance(state, str) and (ctx := RegistrationContext.try_get()) is not None:
+        return ctx._get_state_by_name(state) or state
+    return state
 
 
 def _normalize_field_dependencies(
@@ -625,7 +643,7 @@ class VarData:
         """Set the state of the var.
 
         Args:
-            state: The state to set or the full name of the state.
+            state: The state, or the full name of one.
             field_name: The name of the field in the state. Optional.
 
         Returns:
@@ -635,15 +653,20 @@ class VarData:
         from reflex_base.components.state_context import get_event_app_wraps
         from reflex_base.utils import format
 
-        state_name = state if isinstance(state, str) else state.get_full_name()
-        state_var_name = format.format_state_name(state_name)
+        state = _registered_state(state)
+        if isinstance(state, str):
+            state_name = state
+            local = format.format_state_name(state)
+        else:
+            state_name = state.get_full_name()
+            local = format.format_state_local(state)
         hook_args = json.dumps(state_name)
         if field_name:
             hook_args += f", {json.dumps([field_name + FIELD_MARKER])}"
         return VarData(
             state=state_name,
             field_name=field_name,
-            hooks={f"const {state_var_name} = useStateContext({hook_args})": None},
+            hooks={f"const {local} = useStateContext({hook_args})": None},
             imports={
                 f"$/{constants.Dirs.UTILS}/context-registry": [
                     ImportVar(tag="useStateContext")
@@ -918,12 +941,17 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
         from reflex_base.event import _dispatch_value
 
         var_data = self._get_all_var_data()
-        if (
-            var_data is None
-            or not var_data.field_name
-            or self._js_expr
-            != f"{format_state_name(var_data.state)}.{var_data.field_name}{FIELD_MARKER}"
-        ):
+        state_name = js_expr = ""
+        if var_data is not None and var_data.field_name:
+            # The name the state goes by in the frontend's store, which the
+            # resolver can rename, and the local its var is read from.
+            state = _registered_state(var_data.state)
+            if isinstance(state, str):
+                state_name, local = state, format_state_name(state)
+            else:
+                state_name, local = state.get_full_name(), format_state_local(state)
+            js_expr = f"{local}.{var_data.field_name}{FIELD_MARKER}"
+        if var_data is None or not var_data.field_name or self._js_expr != js_expr:
             msg = (
                 f"`dispatch_value` needs a state var sent to the client, not {self!s}."
             )
@@ -935,9 +963,7 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
                 f" to have type '{self._var_type}', but got '{value!s}' of type"
                 f" '{value_type}'."
             )
-        return _dispatch_value(
-            var_data.state, {var_data.field_name + FIELD_MARKER: value}
-        )
+        return _dispatch_value(state_name, {var_data.field_name + FIELD_MARKER: value})
 
     def equals(self, other: Var) -> builtins.bool:
         """Check if two vars are equal.
@@ -1427,15 +1453,14 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
         """Set the state of the var.
 
         Args:
-            state: The state to set.
+            state: The state, or the full name of one.
 
         Returns:
             The var with the state set.
         """
+        state = _registered_state(state)
         formatted_state_name = (
-            state
-            if isinstance(state, str)
-            else format_state_name(state.get_full_name())
+            state if isinstance(state, str) else format_state_local(state)
         )
 
         return StateOperation.create(  # pyright: ignore [reportReturnType]
@@ -3098,14 +3123,8 @@ class ComputedVar(Var[RETURN_TYPE]):
         if instance is None:
             state_where_defined = self._owner or owner
 
-            field_name = (
-                format_state_name(state_where_defined.get_full_name())
-                + "."
-                + self._js_expr
-            )
-
             return dispatch(
-                field_name,
+                f"{format_state_local(state_where_defined)}.{self._js_expr}",
                 var_data=VarData.from_state(state_where_defined, self._name),
                 result_var_type=self._var_type,
                 existing_var=self,
