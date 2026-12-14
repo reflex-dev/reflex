@@ -55,9 +55,9 @@ async def test_duplicate_token_uses_session_bound_factory(
         holder = SocketRecord(instance_id="other-instance", sid="sid1")
         redis = AsyncMock()
         redis.get_connection_kwargs = Mock(return_value={"db": 0})
-        redis.get.return_value = pickle.dumps(holder)
+        redis.eval.return_value = pickle.dumps(holder)
         if backend == "redis-down":
-            redis.get.side_effect = ConnectionError("unavailable")
+            redis.eval.side_effect = ConnectionError("unavailable")
         manager = RedisTokenManager(redis)
         mocker.patch.object(manager, "_ensure_socket_record_task")
     manager.token_to_socket[token] = holder
@@ -344,13 +344,12 @@ class TestRedisTokenManager:
             mock_redis: Mock Redis client fixture.
         """
         token, sid = "token1", "sid1"
-        mock_redis.get.return_value = None
         mock_redis.eval.return_value = 1
 
         result = await manager.link_token_to_sid(token, sid)
 
         assert result is None
-        mock_redis.get.assert_called_once_with(f"token_manager_socket_record_{token}")
+        mock_redis.get.assert_not_called()
         mock_redis.eval.assert_called_once_with(
             _CLAIM_SOCKET_RECORD_SCRIPT,
             1,
@@ -392,7 +391,8 @@ class TestRedisTokenManager:
             mock_redis: Mock Redis client fixture.
         """
         token, sid = "token1", "sid1"
-        mock_redis.get.return_value = pickle.dumps(
+        record = pickle.dumps(SocketRecord(instance_id=manager.instance_id, sid=sid))
+        mock_redis.eval.return_value = pickle.dumps(
             SocketRecord(instance_id="other-instance", sid="sid0")
         )
 
@@ -402,13 +402,17 @@ class TestRedisTokenManager:
         assert result != token
         assert len(result) == 36  # UUID4 length
 
-        mock_redis.get.assert_called_once_with(f"token_manager_socket_record_{token}")
-        mock_redis.eval.assert_not_called()
+        mock_redis.get.assert_not_called()
+        mock_redis.eval.assert_called_once_with(
+            _CLAIM_SOCKET_RECORD_SCRIPT,
+            1,
+            f"token_manager_socket_record_{token}",
+            b"",
+            record,
+            3600,
+        )
         mock_redis.set.assert_called_once_with(
-            f"token_manager_socket_record_{result}",
-            pickle.dumps(SocketRecord(instance_id=manager.instance_id, sid=sid)),
-            ex=3600,
-            nx=False,
+            f"token_manager_socket_record_{result}", record, ex=3600, nx=False
         )
         assert manager.token_to_sid[result] == sid
         assert manager.sid_to_token[sid] == result
@@ -421,7 +425,7 @@ class TestRedisTokenManager:
             mock_redis: Mock Redis client fixture.
         """
         token, sid = "token1", "sid1"
-        mock_redis.get.side_effect = Exception("Redis connection error")
+        mock_redis.eval.side_effect = Exception("Redis connection error")
         token_factory = Mock(return_value="replacement-token")
 
         with patch.object(
@@ -448,7 +452,6 @@ class TestRedisTokenManager:
             mock_redis: Mock Redis client fixture.
         """
         token, sid = "token1", "sid1"
-        mock_redis.get.return_value = None
         mock_redis.eval.side_effect = Exception("Redis eval error")
 
         result = await manager.link_token_to_sid(token, sid)
@@ -649,7 +652,7 @@ class TestRedisTokenManager:
             redis_error: Exception to test error handling.
         """
         token, sid = "token1", "sid1"
-        mock_redis.get.side_effect = redis_error
+        mock_redis.eval.side_effect = redis_error
 
         with patch.object(
             LocalTokenManager, "link_token_to_sid", new_callable=AsyncMock
@@ -1161,23 +1164,24 @@ async def test_a_takeover_loses_to_a_record_that_changed_meanwhile(
 ):
     """A takeover replaces only the record it found, so of two claims one wins.
 
-    Another socket claimed the token between the read and the takeover: the
-    tab is then a duplicate, and gets a token of its own.
+    Another socket claimed the token between the claim that found the tab's old
+    record and the takeover: the tab is then a duplicate, and gets a token of
+    its own.
     """
     manager = redis_token_manager
     key = manager._get_redis_key("token1")
     found = SocketRecord(instance_id="other-instance", sid="sid1", page="page1")
     rival = SocketRecord(instance_id="third-instance", sid="sid3", page="page3")
     await manager.redis.set(key, pickle.dumps(found), ex=60)
-    get = manager.redis.get
+    evaluate = manager.redis.eval
 
-    async def get_then_claimed(name: str) -> Any:
-        record = await get(name)
-        monkeypatch.setattr(manager.redis, "get", get)
+    async def evaluate_then_claimed(*args: Any) -> Any:
+        reply = await evaluate(*args)
+        monkeypatch.setattr(manager.redis, "eval", evaluate)
         await manager.redis.set(key, pickle.dumps(rival), ex=60)
-        return record
+        return reply
 
-    monkeypatch.setattr(manager.redis, "get", get_then_claimed)
+    monkeypatch.setattr(manager.redis, "eval", evaluate_then_claimed)
 
     assert (
         await manager.link_token_to_sid(
@@ -1244,11 +1248,7 @@ async def test_without_redis_a_tab_takes_its_token_over_only_on_this_instance(
         await manager.redis.set(key, pickle.dumps(holder), ex=60)
         assert await manager._get_token_owner("token1") == "other-instance"
 
-    failure = RedisError("unavailable")
-    with (
-        patch.object(manager.redis, "get", side_effect=failure),
-        patch.object(manager.redis, "eval", side_effect=failure),
-    ):
+    with patch.object(manager.redis, "eval", side_effect=RedisError("unavailable")):
         replacement = await manager.link_token_to_sid(
             "token1", "sid2", page="page1", token_factory=lambda: "token2"
         )

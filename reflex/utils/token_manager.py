@@ -11,7 +11,7 @@ import uuid
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from types import MappingProxyType
-from typing import TYPE_CHECKING, ClassVar, cast
+from typing import TYPE_CHECKING, ClassVar, Literal, cast
 
 from reflex.istate.manager.redis import (
     _RELEASE_LOCK_SCRIPT,
@@ -43,15 +43,16 @@ return record
 """
 
 # Stores the socket record ARGV[2] with an expiration of ARGV[3] seconds while
-# the record in KEYS[1] is absent or still ARGV[1], the one its claimant found,
-# so of two sockets claiming a token one wins. Replies with 1 when it did.
+# the record in KEYS[1] is absent or still ARGV[1], the one its claimant
+# expects, so of two sockets claiming a token one wins. Replies with 1 when it
+# did, else with the record held.
 _CLAIM_SOCKET_RECORD_SCRIPT = """
 local record = redis.call("get", KEYS[1])
 if record == false or record == ARGV[1] then
     redis.call("set", KEYS[1], ARGV[2], "ex", ARGV[3])
     return 1
 end
-return 0
+return record
 """
 
 if TYPE_CHECKING:
@@ -560,8 +561,9 @@ class RedisTokenManager(LocalTokenManager):
     ) -> bool:
         """Store a socket's record for its token, unless a socket of another page load holds it.
 
-        The record replaces only the one found, or none, so of two sockets
-        claiming the token at once one wins. Redis errors propagate.
+        The record replaces only the one expected, or none, so of two sockets
+        claiming the token at once one wins. A token without a record, as after
+        its socket disconnected, takes one round trip. Redis errors propagate.
 
         Args:
             token: The client token.
@@ -571,28 +573,32 @@ class RedisTokenManager(LocalTokenManager):
         Returns:
             Whether the record was stored.
         """
-        key = self._get_redis_key(token)
-        if holder is not None and holder.instance_id == self.instance_id:
-            if not _same_page_load(holder, socket_record.page):
-                return False
-            found = pickle.dumps(holder)
-        elif (found := cast("bytes | None", await self.redis.get(key))) is None:
-            found = b""
-        elif not _same_page_load(pickle.loads(found), socket_record.page):
+        if holder is None or holder.instance_id != self.instance_id:
+            expected = b""
+        elif _same_page_load(holder, socket_record.page):
+            expected = pickle.dumps(holder)
+        else:
             return False
+        key, record = self._get_redis_key(token), pickle.dumps(socket_record)
         # redis-py types EVAL arguments as str; the records are bytes and the
         # expiration an int here.
-        claim = cast("Callable[..., Awaitable[int]]", self.redis.eval)
-        return bool(
-            await claim(
+        evaluate = cast("Callable[..., Awaitable[Literal[1] | bytes]]", self.redis.eval)
+
+        async def claim(expected: bytes) -> Literal[1] | bytes:
+            return await evaluate(
                 _CLAIM_SOCKET_RECORD_SCRIPT,
                 1,
                 key,
-                found,
-                pickle.dumps(socket_record),
+                expected,
+                record,
                 self.token_expiration,
             )
-        )
+
+        if (held := await claim(expected)) == 1:
+            return True
+        if not _same_page_load(pickle.loads(held), socket_record.page):
+            return False
+        return await claim(held) == 1
 
     async def _store_socket_record(
         self, token: str, socket_record: SocketRecord, nx: bool = False
