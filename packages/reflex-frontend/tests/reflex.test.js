@@ -30,6 +30,16 @@ test("ref finds a component by id, named as format_ref names it", () => {
   expect(reflex.ref("never-mounted")).toBe(undefined);
 });
 
+test("addEvents returns undefined before the event loop mounts", () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    expect(reflex.addEvents([])).toBeUndefined();
+    expect(warn.mock.calls).toEqual([["addEvents called before EventLoopProvider mounted", []]]);
+  } finally {
+    warn.mockRestore();
+  }
+});
+
 test("addEvents dispatches through the event loop mounted at call time, and returns its result stream", () => {
   const stream = {};
   const first = vi.fn(() => stream);

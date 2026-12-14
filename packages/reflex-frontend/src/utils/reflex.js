@@ -6,6 +6,9 @@
 import { eventLoop } from "$/utils/context-registry";
 import { ReflexEvent, refs } from "$/utils/state";
 
+/** @typedef {ReturnType<typeof ReflexEvent>} Event */
+/** @typedef {import("$/utils/event_results").ResultStream} ResultStream */
+
 /**
  * Get the name a component id is registered under in `refs`.
  *
@@ -20,7 +23,7 @@ export const reflex = Object.freeze({
   /**
    * Get the ref of a component by its id.
    * @param {string} id The component id.
-   * @returns {{current: any} | undefined} The ref, or undefined if no
+   * @returns {{current: unknown} | undefined} The ref, or undefined if no
    *   component with that id has rendered or the component's id is a Var,
    *   which registers no ref. Its `current` is null until React attaches the
    *   element.
@@ -29,9 +32,10 @@ export const reflex = Object.freeze({
 
   /**
    * Dispatch events through the mounted event loop, as event triggers do.
-   * @param {any[]} events The events, built with `reflex.event`.
-   * @returns {any} The result stream of the handlers' yielded and returned
+   * @param {Event[]} events The events, built with `reflex.event`.
+   * @returns {ResultStream | undefined} The result stream of the handlers' yielded and returned
    *   values: await it for the last one, or iterate it with `for await`.
+   *   Returns undefined before the event loop mounts.
    */
   addEvents: (events) => eventLoop.addEvents(events),
 
@@ -40,7 +44,7 @@ export const reflex = Object.freeze({
    * @param {string} name The full name of the event handler, built in Python
    *   as `f"{State.get_full_name()}.handler_name"` and passed in.
    * @param {object} [payload] The handler's arguments, by name.
-   * @returns {any} The event.
+   * @returns {Event} The event.
    */
   event: (name, payload = {}) => ReflexEvent(name, payload),
 });
