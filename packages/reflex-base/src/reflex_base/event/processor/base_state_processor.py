@@ -24,6 +24,7 @@ from reflex_base.constants import CompileVars
 from reflex_base.event import (
     _UNDECORATED_STATE_METHOD_HINT,
     _UNDECORATED_STATE_METHOD_MARKER,
+    CallableEventSpec,
     Event,
     EventCallback,
     EventHandler,
@@ -337,7 +338,7 @@ def _is_event_callback_hint(hint: Any) -> bool:
     """
     if types.is_union(hint):
         return all(_is_event_callback_hint(arg) for arg in get_args(hint))
-    return (get_origin(hint) or hint) in (EventHandler, EventSpec, EventCallback)
+    return (get_origin(hint) or hint) in (EventSpec, EventCallback)
 
 
 def _decode_event_callback(value: dict) -> EventSpec:
@@ -369,7 +370,7 @@ def _decode_event_callback(value: dict) -> EventSpec:
     if (
         not isinstance(payload, dict)
         or not isinstance(actions, dict)
-        or not all(isinstance(action, (bool, int)) for action in actions.values())
+        or not all(isinstance(action, int) for action in actions.values())
     ):
         msg = f"Invalid payload or event actions for callback {name!r}."
         raise ValueError(msg)
@@ -386,7 +387,9 @@ def _decode_event_callback(value: dict) -> EventSpec:
     except TypeError as exc:
         msg = f"Invalid bound arguments for event callback {name!r}."
         raise ValueError(msg) from exc
-    return dataclasses.replace(spec, event_actions=actions)
+    return CallableEventSpec(
+        fn=dataclasses.replace(spec, event_actions=actions).add_args
+    )
 
 
 def _transform_event_arg(value: Any, hinted_args: Any) -> Any:

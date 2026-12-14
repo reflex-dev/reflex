@@ -32,6 +32,7 @@ from reflex_base.environment import environment
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor import BaseStateEventProcessor
 from reflex_base.event.processor.base_state_processor import (
+    _is_event_callback_hint,
     _prepare_event_payload,
     _transform_event_arg,
     _transform_event_payload,
@@ -2576,7 +2577,7 @@ def test_prepare_event_payload_restores_only_registered_callback_arguments(caplo
                 result: The response from the browser.
             """
 
-    def relay(callback: EventHandler | EventSpec, data: dict[str, Any]):
+    def relay(callback: rx.event.EventCallback[str], data: dict[str, Any]):
         """Receive a callback and an ordinary payload argument.
 
         Args:
@@ -2598,6 +2599,12 @@ def test_prepare_event_payload_restores_only_registered_callback_arguments(caplo
     callback = args["callback"]
     assert isinstance(callback, EventSpec)
     assert callback.handler is save
+    assert callable(callback)
+    assert not _is_event_callback_hint(EventHandler)
+    assert callback("r")._to_event().payload == {
+        "prefix": "from browser",
+        "result": "r",
+    }
     assert callback._to_event().payload == {"prefix": "from browser"}
     assert callback.event_actions == {"preventDefault": True}
     assert args["data"] is callback_data
@@ -2622,6 +2629,10 @@ def test_prepare_event_payload_restores_only_registered_callback_arguments(caplo
             "An event callback argument must refer to a registered state event handler.",
         ),
         (
+            {"name": name, "event_actions": {"debounce": "oops"}},
+            f"Invalid payload or event actions for callback {name!r}.",
+        ),
+        (
             {"name": name, "payload": {"missing": "value"}},
             f"Invalid bound arguments for event callback {name!r}.",
         ),
@@ -2639,7 +2650,7 @@ def test_prepare_event_payload_restores_only_registered_callback_arguments(caplo
             (
                 f"Error transforming event payload for handler {relay.__qualname__}: "
                 f"Error transforming event argument 'callback' with value '{invalid}' "
-                f"and type hint '{EventHandler | EventSpec}'"
+                f"and type hint '{rx.event.EventCallback[str]}'"
             )
         ]
 
