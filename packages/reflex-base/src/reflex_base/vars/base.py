@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import builtins
 import contextlib
+import contextvars
 import copy
 import dataclasses
 import datetime
@@ -50,6 +52,7 @@ from reflex_base.constants.colors import Color
 from reflex_base.constants.compiler import Hooks
 from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.environment import _on_env_var_set, environment
+from reflex_base.state.proxy import MutableProxy, _check_writable
 from reflex_base.utils import console, exceptions, imports, serializers, types
 from reflex_base.utils.compat import MISSING_TYPE, annotations_from_namespace
 from reflex_base.utils.decorator import once
@@ -57,6 +60,7 @@ from reflex_base.utils.exceptions import (
     BackendVarFormatError,
     ComputedVarSignatureError,
     EventHandlerShadowsBuiltInStateMethodError,
+    MixinVarNameConflictError,
     ReflexRuntimeError,
     StateValueError,
     UntypedComputedVarError,
@@ -89,6 +93,8 @@ logger = logging.getLogger(__name__)
 if TYPE_CHECKING:
     from reflex.state import BaseState
     from reflex_base.components.component import BaseComponent
+    from reflex_base.event import EventSpec
+    from reflex_base.state.node import StateNode
     from reflex_base.vars.function import FunctionArgs
 
     from .color import LiteralColorVar
@@ -631,12 +637,13 @@ class VarData:
 
         state_name = state if isinstance(state, str) else state.get_full_name()
         state_var_name = format.format_state_name(state_name)
+        hook_args = json.dumps(state_name)
+        if field_name:
+            hook_args += f", {json.dumps([field_name + FIELD_MARKER])}"
         return VarData(
             state=state_name,
             field_name=field_name,
-            hooks={
-                f"const {state_var_name} = useStateContext({json.dumps(state_name)})": None
-            },
+            hooks={f"const {state_var_name} = useStateContext({hook_args})": None},
             imports={
                 f"$/{constants.Dirs.UTILS}/context-registry": [
                     ImportVar(tag="useStateContext")
@@ -893,6 +900,45 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
         """
         return self
 
+    def dispatch_value(self, value: Any) -> EventSpec:
+        """Show a value for this state var on the frontend right away.
+
+        A value whose type does not match the var's is logged as an error, as a
+        backend write of it would be.
+
+        Args:
+            value: The value to show, or a var (checked by its type).
+
+        Returns:
+            An event setting the value on the frontend only.
+
+        Raises:
+            TypeError: If the var is not a state var sent to the client.
+        """
+        from reflex_base.event import _dispatch_value
+
+        var_data = self._get_all_var_data()
+        if (
+            var_data is None
+            or not var_data.field_name
+            or self._js_expr
+            != f"{format_state_name(var_data.state)}.{var_data.field_name}{FIELD_MARKER}"
+        ):
+            msg = (
+                f"`dispatch_value` needs a state var sent to the client, not {self!s}."
+            )
+            raise TypeError(msg)
+        if not _isinstance(value, self._var_type, nested=1, treat_var_as_type=True):
+            value_type = value._var_type if isinstance(value, Var) else type(value)
+            logger.error(
+                f"Expected the value dispatched to state var '{var_data.field_name}'"
+                f" to have type '{self._var_type}', but got '{value!s}' of type"
+                f" '{value_type}'."
+            )
+        return _dispatch_value(
+            var_data.state, {var_data.field_name + FIELD_MARKER: value}
+        )
+
     def equals(self, other: Var) -> builtins.bool:
         """Check if two vars are equal.
 
@@ -1148,10 +1194,12 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
     ) -> ObjectVar[VAR_TYPE]: ...
 
     @overload
-    def to(self, output: VAR_SUBCLASS, var_type: None = None) -> VAR_SUBCLASS: ...
+    def to(
+        self, output: type[VAR_SUBCLASS], var_type: types.GenericType | None = None
+    ) -> VAR_SUBCLASS: ...
 
     @overload
-    def to(
+    def to(  # pyright: ignore[reportOverlappingOverload]
         self,
         output: type[OUTPUT] | types.GenericType,
         var_type: types.GenericType | None = None,
@@ -1393,8 +1441,15 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
         return StateOperation.create(  # pyright: ignore [reportReturnType]
             formatted_state_name,
             self,
+            # The expression can read any key of the substate, so its hook
+            # subscribes to the whole substate rather than a named field.
             _var_data=VarData.merge(
-                VarData.from_state(state, self._js_expr), self._var_data
+                VarData.from_state(state),
+                VarData(
+                    state=state if isinstance(state, str) else state.get_full_name(),
+                    field_name=self._js_expr,
+                ),
+                self._var_data,
             ),
         ).guess_type()
 
@@ -1769,6 +1824,21 @@ class ToOperation:
     def __post_init__(self):
         """Post initialization."""
         object.__delattr__(self, "_js_expr")
+
+    def dispatch_value(self, value: Any) -> EventSpec:
+        """Show a value for the var converted on the frontend right away.
+
+        Class access to a state var or a computed var returns a converted var,
+        so this is how the original var's checks apply: a converted computed
+        var keeps its expression and var data, which would pass for a state var.
+
+        Args:
+            value: The value to show.
+
+        Returns:
+            An event setting the value on the frontend only.
+        """
+        return self._original.dispatch_value(value)
 
     def _hash_key(self) -> tuple[Any, ...]:
         """Return the canonical identity of this var.
@@ -2246,6 +2316,24 @@ def figure_out_type(value: Any) -> types.GenericType:
     return type(value)
 
 
+def _infer_field_type(default: Any) -> types.GenericType:
+    """Infer the type of an unannotated field from its default.
+
+    An empty container says nothing about its elements, so the field takes the
+    bare container type and accepts any contents.
+
+    Args:
+        default: The default value of the field.
+
+    Returns:
+        The type of the field.
+    """
+    type_ = figure_out_type(default)
+    if isinstance(default, (list, tuple, Mapping)) and not default:
+        return get_origin(type_) or type_
+    return type_
+
+
 GLOBAL_CACHE = {}
 
 
@@ -2601,6 +2689,15 @@ def is_computed_var(obj: Any) -> TypeGuard[ComputedVar]:
     return isinstance(obj, FakeComputedVarBaseClass)
 
 
+# Set while the initial state dict is built, where a computed var read by another
+# one yields its initial value instead of running its getter. Holds the values
+# computed from initial values (tasks for async computed vars), keyed by state
+# instance id and cache attribute, which are kept out of the instance caches.
+_initial_dict_cache: contextvars.ContextVar[dict[tuple[int, str], Any] | None] = (
+    contextvars.ContextVar("_initial_dict_cache", default=None)
+)
+
+
 @dataclasses.dataclass(
     eq=False,
     frozen=True,
@@ -2767,6 +2864,22 @@ class ComputedVar(Var[RETURN_TYPE]):
         return deps
 
     @override
+    def dispatch_value(self, value: Any) -> NoReturn:
+        """Refuse to show a value for a computed var on the frontend.
+
+        Only the backend computes the var: a dispatched value would stay until a
+        var it depends on changes, and nothing else could replace it.
+
+        Args:
+            value: The value to show.
+
+        Raises:
+            TypeError: Always.
+        """
+        msg = f"`dispatch_value` cannot show a value for the computed var {self!s}: only the backend computes it."
+        raise TypeError(msg)
+
+    @override
     def _replace(
         self,
         merge_var_data: VarData | None = None,
@@ -2837,7 +2950,7 @@ class ComputedVar(Var[RETURN_TYPE]):
         return f"__last_delta_{self._js_expr}"
 
     def _pending_delta_record(
-        self, instance: BaseState, value: Any, token: str
+        self, instance: StateNode, value: Any, token: str
     ) -> tuple[str, tuple[str, Any] | None] | None:
         """Decide whether the value an uncached var contributes has to be sent.
 
@@ -2876,7 +2989,7 @@ class ComputedVar(Var[RETURN_TYPE]):
             return None
         return attr, recorded
 
-    def needs_update(self, instance: BaseState) -> bool:
+    def needs_update(self, instance: StateNode) -> bool:
         """Check if the computed var needs to be updated.
 
         Args:
@@ -3002,6 +3115,8 @@ class ComputedVar(Var[RETURN_TYPE]):
         if owner_cls is not None and type(instance) is not owner_cls:
             instance = _owner_state(instance, owner_cls)
         if not self._cache:
+            if (initial_cache := _initial_dict_cache.get()) is not None:
+                return self._initial_dict_value(instance, initial_cache)
             value = self.fget(instance)
             self._check_deprecated_return_type(instance, value)
             return value
@@ -3013,6 +3128,9 @@ class ComputedVar(Var[RETURN_TYPE]):
         if value is _NOT_CACHED or (
             self._update_interval is not None and self.needs_update(instance)
         ):
+            if (initial_cache := _initial_dict_cache.get()) is not None:
+                # A value derived from initial values must not reach the cache.
+                return self._initial_dict_value(instance, initial_cache)
             # Set cache attr on state instance.
             value = cache[cache_attr] = self.fget(instance)
             # Ensure the computed var gets serialized to redis.
@@ -3021,6 +3139,31 @@ class ComputedVar(Var[RETURN_TYPE]):
                 # Only needs_update reads the last updated timestamp.
                 cache[self._last_updated_attr] = datetime.datetime.now()
             self._check_deprecated_return_type(instance, value)
+        return value
+
+    def _initial_dict_value(
+        self, instance: BaseState, initial_cache: dict[tuple[int, str], Any]
+    ) -> RETURN_TYPE:
+        """Get the value of a computed var while the initial state dict is built.
+
+        Args:
+            instance: The instance of the owning state.
+            initial_cache: The values already computed for the initial dict.
+
+        Returns:
+            A copy of the initial value if one was given, otherwise the value
+            computed from initial values; either is made once per build.
+        """
+        key = (id(instance), self._cache_attr)
+        value = initial_cache.get(key, _NOT_CACHED)
+        if value is _NOT_CACHED:
+            if not isinstance(initial_value := self._initial_value, types.Unset):
+                # A copy, so a getter that mutates it leaves the default intact.
+                value = copy.deepcopy(cast("RETURN_TYPE", initial_value))
+            else:
+                value = self.fget(instance)
+                self._check_deprecated_return_type(instance, value)
+            initial_cache[key] = value
         return value
 
     def __set_name__(self, owner: type[BaseState], name: str) -> None:
@@ -3121,7 +3264,7 @@ class ComputedVar(Var[RETURN_TYPE]):
             )
             return d
 
-    def mark_dirty(self, instance: BaseState) -> None:
+    def mark_dirty(self, instance: StateNode) -> None:
         """Mark this ComputedVar as dirty.
 
         Args:
@@ -3325,6 +3468,8 @@ class AsyncComputedVar(ComputedVar[RETURN_TYPE]):
             return super(AsyncComputedVar, self).__get__(instance, owner)
 
         instance = self._owner_instance(instance)
+        if (initial_cache := _initial_dict_cache.get()) is not None:
+            return self._initial_dict_result(instance, initial_cache)
         if not self._cache:
 
             async def _awaitable_result(instance: Any = instance) -> RETURN_TYPE:
@@ -3353,6 +3498,54 @@ class AsyncComputedVar(ComputedVar[RETURN_TYPE]):
             return value
 
         return _awaitable_result()
+
+    async def _initial_dict_result(
+        self, instance: BaseState, initial_cache: dict[tuple[int, str], Any]
+    ) -> RETURN_TYPE:
+        """Get the value of an async computed var while the initial state dict is built.
+
+        Args:
+            instance: The instance of the owning state.
+            initial_cache: The values already computed for the initial dict.
+
+        Returns:
+            A copy of the initial value if one was given, otherwise the value
+            computed from initial values; either is made once per build.
+        """
+        key = (id(instance), self._cache_attr)
+        # A task, so concurrent readers of the same var share one computation.
+        task = initial_cache.get(key)
+        if task is None:
+            task = initial_cache[key] = asyncio.ensure_future(
+                self._initial_dict_compute(instance, initial_cache)
+            )
+        return await task
+
+    async def _initial_dict_compute(
+        self, instance: BaseState, initial_cache: dict[tuple[int, str], Any]
+    ) -> RETURN_TYPE:
+        """Compute the value of an async computed var for the initial state dict.
+
+        Args:
+            instance: The instance of the owning state.
+            initial_cache: The values already computed for the initial dict.
+
+        Returns:
+            A copy of the initial value if one was given, otherwise the getter's
+            value, computed with the computed vars it reads yielding theirs.
+        """
+        if not isinstance(initial_value := self._initial_value, types.Unset):
+            # A copy, so a getter that mutates it leaves the default intact.
+            return copy.deepcopy(cast("RETURN_TYPE", initial_value))
+        # The getter is awaited after the initial dict is built, so restore the
+        # build's cache for the computed vars it reads.
+        token = _initial_dict_cache.set(initial_cache)
+        try:
+            value = await self.fget(instance)
+        finally:
+            _initial_dict_cache.reset(token)
+        self._check_deprecated_return_type(instance, value)
+        return value
 
     @property
     def fget(self) -> Callable[[BaseState], Coroutine[None, None, RETURN_TYPE]]:
@@ -3990,6 +4183,23 @@ def get_unique_variable_name() -> str:
     return get_unique_variable_name()
 
 
+@functools.cache
+def scoped_var_data(name: str) -> VarData:
+    """Get the var data that makes a scoped variable name itself as a dependency.
+
+    Every var built from a loop variable, or from an ``@rx.memo`` parameter,
+    carries the name, so a generated function that reads it can receive it as
+    a prop.
+
+    Args:
+        name: The JavaScript name of the scoped variable.
+
+    Returns:
+        The var data, shared by every var with this name.
+    """
+    return VarData(deps=[Var(_js_expr=name)])
+
+
 # Compile regex for finding reflex var tags.
 _decode_var_pattern_re = (
     rf"{constants.REFLEX_VAR_OPENING_TAG}(.*?){constants.REFLEX_VAR_CLOSING_TAG}"
@@ -4155,6 +4365,7 @@ _RESERVED_FIELD_ATTRS = frozenset({
     "_tracked",
     "_plain_types",
     "_var",
+    "_default_from_type",
 })
 
 # Exact types of values that are never wrapped in a MutableProxy. Checking them
@@ -4212,11 +4423,6 @@ class Field(Generic[FIELD_TYPE]):
         default: FIELD_TYPE | MISSING_TYPE | None
         default_factory: Callable[[], FIELD_TYPE | None] | None
 
-    # The MutableProxy type, installed by reflex.istate.proxy: mutable values
-    # are wrapped in it when read, so in-place changes mark the field dirty.
-    # Until then no value is a proxy: isinstance against () is always false.
-    _proxy: ClassVar[Any] = ()
-
     # The class and attribute the field is bound to, set by __set_name__.
     _owner: type | None = None
     _name: str = ""
@@ -4228,6 +4434,8 @@ class Field(Generic[FIELD_TYPE]):
     _plain_types: frozenset[Any] = frozenset()
     # The Var standing for the field on its owner, if sent to the client.
     _var: Var | None = None
+    # Whether the declaration gave no default, so it comes from the type.
+    _default_from_type: bool = False
 
     def __init__(
         self,
@@ -4263,6 +4471,7 @@ class Field(Generic[FIELD_TYPE]):
                 type_origin = get_origin(annotated_type) or annotated_type
 
             if self.default is MISSING and self.default_factory is None:
+                self._default_from_type = True
                 # A type with no computed default gets None, even when FIELD_TYPE
                 # itself excludes None; `annotated_type` is widened to match below.
                 default_value: FIELD_TYPE | None = types.get_default_value_for_type(
@@ -4319,9 +4528,11 @@ class Field(Generic[FIELD_TYPE]):
         Returns:
             The new field.
         """
+        # A default from the type is derived again, from the new type if any.
+        from_type = self._default_from_type
         return type(self)(**{
-            "default": self.default,
-            "default_factory": self.default_factory,
+            "default": MISSING if from_type else self.default,
+            "default_factory": None if from_type else self.default_factory,
             "is_var": self.is_var,
             "annotated_type": self.annotated_type,
             "source_field": self,
@@ -4374,6 +4585,7 @@ class Field(Generic[FIELD_TYPE]):
         else:
             self.default = MISSING
             self.default_factory = default_factory
+        self._default_from_type = False
 
     def default_value(self) -> FIELD_TYPE | None:
         """Get the default value for the field.
@@ -4428,6 +4640,56 @@ class Field(Generic[FIELD_TYPE]):
             BackendVarFormatError: Always; the field has no frontend var.
         """
         raise self._no_frontend_var_error()
+
+    def _has_no_frontend_var(self) -> bool:
+        """Whether class access reaches the field itself, not a Var.
+
+        Returns:
+            Whether the field is a backend var or a mixin's field.
+        """
+        return self._var is None and (
+            self._backend or getattr(self._owner, "_mixin", False)
+        )
+
+    def __eq__(self, other: object) -> bool:
+        """Compare by identity, refusing to compare a backend var with a value.
+
+        Class access reaches a backend var's field itself, so ``State._x == "a"``
+        would otherwise be a plain ``False``, and ``rx.cond`` on it would always
+        take the same branch. Comparing two fields still works, by identity.
+        ``!=`` uses this method too.
+
+        Args:
+            other: The object to compare with.
+
+        Returns:
+            Whether the two are the same field.
+
+        Raises:
+            BackendVarFormatError: If the field has no frontend var and the
+                other object is not a field.
+        """
+        if not isinstance(other, Field):
+            if self._has_no_frontend_var():
+                raise self._no_frontend_var_error()
+            return NotImplemented
+        return self is other
+
+    # Defining __eq__ would otherwise make fields unhashable.
+    __hash__ = object.__hash__
+
+    def __bool__(self) -> bool:
+        """Refuse to truth-test a backend var, which would always be true.
+
+        Returns:
+            True, for a field with a frontend var.
+
+        Raises:
+            BackendVarFormatError: If the field has no frontend var.
+        """
+        if self._has_no_frontend_var():
+            raise self._no_frontend_var_error()
+        return True
 
     def _no_frontend_var_error(self) -> BackendVarFormatError:
         """Build the error for using the field where a frontend var is needed.
@@ -4495,7 +4757,9 @@ class Field(Generic[FIELD_TYPE]):
             if type(instance) is self._owner
             else _owner_state(instance, self._owner)  # pyright: ignore[reportArgumentType]
         )
-        if isinstance(value, self._proxy):
+        if self._tracked:
+            _check_writable(state)
+        if isinstance(value, MutableProxy):
             value = value.__wrapped__  # pyright: ignore[reportAttributeAccessIssue]
         if (
             # Only values sent to the client are type checked.
@@ -4650,7 +4914,7 @@ class Field(Generic[FIELD_TYPE]):
             and self.is_var
             and is_mutable_type(value_type)
         ):
-            return self._proxy(wrapped=value, state=state, field_name=self._name)
+            return MutableProxy(wrapped=value, state=state, field_name=self._name)
         return value
 
 
@@ -4759,6 +5023,49 @@ def _inherited_value(lookup_order: Sequence[type], name: str) -> Any:
         if name in klass.__dict__:
             return klass.__dict__[name]
     return MISSING
+
+
+def _restates_type(value: Any) -> bool:
+    """Whether a class attribute is a var a mixin declares without a default.
+
+    Args:
+        value: The class attribute.
+
+    Returns:
+        True for a mixin's field whose default comes from its type.
+    """
+    return (
+        isinstance(value, Field)
+        and value._default_from_type
+        and getattr(value._owner, "_mixin", False)
+    )
+
+
+def _declared_value(lookup_order: Sequence[type], name: str) -> Any:
+    """Look up the class attribute declaring a name, as `_inherited_value` does.
+
+    A var a mixin declares without a default only restates the type of a var
+    declared further along the lookup order, as re-annotating that var on a
+    substate does, so that var is the one found. Only when no field further
+    along declares it does the mixin's var declare it.
+
+    Args:
+        lookup_order: The bases in method resolution order.
+        name: The attribute name to look up.
+
+    Returns:
+        The value declaring `name`, or MISSING.
+    """
+    found = MISSING
+    for klass in lookup_order:
+        if name not in klass.__dict__:
+            continue
+        value = klass.__dict__[name]
+        if not _restates_type(value):
+            return value if found is MISSING or isinstance(value, Field) else found
+        if found is MISSING:
+            found = value
+    return found
 
 
 _FIELD_MAP_NAMES = frozenset({"__fields__", "__own_fields__", "__inherited_fields__"})
@@ -4873,13 +5180,104 @@ def _validate_state_declaration(
                 f"{base.__name__}; use different names instead."
             )
             raise StateValueError(msg)
-        if (
-            not issubclass(base, root)
-            and base is not EvenMoreBasicBaseState
-            and base is not object
-        ):
+        if not issubclass(base, root) and base not in root.__mro__:
             _validate_inherited_members(root, base, seen)
         seen.update(vars(base))
+
+
+def _type_name(hint: Any) -> str:
+    """Name a type hint for a message.
+
+    Args:
+        hint: The type hint.
+
+    Returns:
+        A class's qualified name, or the hint as written otherwise.
+    """
+    return hint.__qualname__ if isinstance(hint, type) else str(hint)
+
+
+def _warn_restated_type(
+    class_name: str, key: str, mixin: type, restated: Field, declared: Any
+) -> None:
+    """Warn when a mixin types a var as other than the var it uses is declared.
+
+    Args:
+        class_name: The qualified name of the class being created.
+        key: The var name.
+        mixin: The mixin declaring the var without a default.
+        restated: The mixin's field.
+        declared: What the var resolves to further along the lookup order.
+    """
+    owner = declared._owner if isinstance(declared, Field) else None
+    if owner is None:
+        return
+    try:
+        matches = types.typehint_issubclass(
+            declared.annotated_type, restated.annotated_type
+        )
+    except TypeError:
+        # A TypedDict refuses class checks, so it cannot be compared.
+        return
+    if matches:
+        return
+    # A registered state's module is rewritten; name the one it was declared in.
+    module = getattr(owner, "__original_module__", owner.__module__)
+    declared_type = _type_name(declared.annotated_type)
+    console.warn(
+        f"The var `{key}` in {class_name} is declared as {declared_type} by "
+        f"{module}.{owner.__name__}, but the mixin "
+        f"{mixin.__module__}.{mixin.__name__} types it as "
+        f"{_type_name(restated.annotated_type)}; the mixin's code uses the var "
+        f"declared as {declared_type}"
+    )
+
+
+def _validate_mixin_vars(
+    class_name: str, lookup_order: Sequence[type], own_fields: Mapping[str, Field]
+) -> None:
+    """Reject a var that two mixins not inheriting from one another both declare.
+
+    A state combines its mixins into one coherent state, and two independent
+    mixins would each use their shared var as their own. A var the class
+    declares itself is the one its mixins share. A mixin's var without a
+    default only types the var `_declared_value` finds further along, if any,
+    for the mixin. The mixins of the parent state are left out: they were
+    checked with it, and its vars may be redeclared.
+
+    Args:
+        class_name: The qualified name of the class being created.
+        lookup_order: The bases of the class in method resolution order.
+        own_fields: The fields the class declares itself.
+
+    Raises:
+        MixinVarNameConflictError: If two such mixins declare the same var.
+    """
+    parent = next((base for base in lookup_order if _is_tree_state(base)), None)
+    declared_by: dict[str, type] = {}
+    for base in lookup_order:
+        if not getattr(base, "_mixin", False) or (
+            parent is not None and issubclass(parent, base)
+        ):
+            continue
+        for key, base_field in base.__own_fields__.items():
+            if key in own_fields:
+                continue
+            if base_field._default_from_type:
+                declared = _declared_value(lookup_order, key)
+                if not _restates_type(declared):
+                    _warn_restated_type(class_name, key, base, base_field, declared)
+                    continue
+            first = declared_by.setdefault(key, base)
+            if not issubclass(first, base):
+                msg = (
+                    f"The var `{key}` in {class_name} is declared "
+                    f"by both {first.__module__}.{first.__name__} and "
+                    f"{base.__module__}.{base.__name__}, mixins that do not inherit "
+                    "from one another; declare it on the state, rename it in one of "
+                    "them, or declare it in a mixin both inherit from"
+                )
+                raise MixinVarNameConflictError(msg)
 
 
 def _private_prefixes(class_name: str) -> tuple[str, str]:
@@ -4922,7 +5320,7 @@ def _unannotated_fields(
                 fields[key] = value._replace(
                     annotated_type=Any
                     if value.default is MISSING
-                    else figure_out_type(value.default)
+                    else _infer_field_type(value.default)
                 )
         elif (
             not key.startswith(private)
@@ -4930,7 +5328,7 @@ def _unannotated_fields(
             and not isinstance(value, (staticmethod, classmethod, Var))
             and not _is_descriptor(value)
         ):
-            fields[key] = Field._with_default(value, figure_out_type(value))
+            fields[key] = Field._with_default(value, _infer_field_type(value))
     return fields
 
 
@@ -4958,7 +5356,7 @@ def _annotated_fields(
         if key in slots:
             continue
         value = namespace.get(key, MISSING)
-        inherited = _inherited_value(lookup_order, key)
+        inherited = _declared_value(lookup_order, key)
         if (
             key.startswith(private)
             and not isinstance(value, Field)
@@ -5188,6 +5586,9 @@ class BaseStateMeta(ABCMeta):
 
         Returns:
             The new class.
+
+        Raises:
+            StateValueError: If a class attribute is a dataclasses.field(...).
         """
         lookup_order = _linearize_bases(bases)
         state_bases = [
@@ -5215,6 +5616,13 @@ class BaseStateMeta(ABCMeta):
                     ).items()
                     if key.startswith("_")
                 )
+        for key, value in namespace.items():
+            if isinstance(value, dataclasses.Field):
+                msg = (
+                    f"{name}.{key} uses dataclasses.field(...), which state "
+                    "classes do not support. Use rx.field(...) instead."
+                )
+                raise StateValueError(msg)
         private = _private_prefixes(name)
         own_fields = _unannotated_fields(namespace, private) | _annotated_fields(
             namespace, lookup_order, private, strict=True
@@ -5233,6 +5641,9 @@ class BaseStateMeta(ABCMeta):
                 own_fields[key] = inherited_fields[key]._replace(
                     **_default_arguments(value)
                 )
+        _validate_mixin_vars(
+            f"{namespace['__module__']}.{name}", lookup_order, own_fields
+        )
 
         # The fields are the class attributes: descriptors storing the values.
         namespace.update(own_fields)

@@ -9,6 +9,8 @@ services:
   app:
     environment:
       REFLEX_DB_URL: sqlite:///data/reflex.db
+      # Signs the browser session cookies. Without it, sessions reset on restart.
+      REFLEX_SECRET_KEY: ${REFLEX_SECRET_KEY:-}
     build:
       context: .
     volumes:

@@ -3,13 +3,12 @@
 import functools
 import os
 import sys
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 from urllib.parse import quote
 
 import reflex as rx
 import reflex_components_internal as ui
-from reflex.components.radix.themes.base import LiteralAccentColor
 from reflex.utils.format import to_snake_case, to_title_case
 from reflex_site_shared.components.blocks.code import *
 from reflex_site_shared.components.blocks.demo import *
@@ -23,10 +22,12 @@ from reflex_site_shared.components.docs_shell import (
     docs_right_sidebar,
 )
 from reflex_site_shared.components.icons import get_icon
-from reflex_site_shared.components.marketing_button import button as marketing_button
 from reflex_site_shared.route import Route, get_path
 from reflex_site_shared.templates.docs import docs_layout_shell
 from reflex_site_shared.utils.docpage import right_sidebar_item_highlight
+
+from reflex_docs.sections import navbar_tab
+from reflex_docs.utils.acronyms import uppercase_acronyms
 
 _REGISTERED_DOC_ROUTES: set[str] = set()
 
@@ -39,15 +40,6 @@ GITHUB_REPO_URL = "https://github.com/reflex-dev/reflex"
 
 # Normalized route -> GitHub edit URL used by the page footer.
 doc_edit_hrefs: dict[str, str] = {}
-
-# Title-cased breadcrumb labels that should be displayed as acronyms.
-_BREADCRUMB_LABEL_OVERRIDES: dict[str, str] = {
-    "Ai": "AI",
-    "Api": "API",
-    "Sdk": "SDK",
-    "Cli": "CLI",
-    "Css": "CSS",
-}
 
 
 def _normalize_doc_route(path: str) -> str:
@@ -118,44 +110,6 @@ def feedback_button_toc() -> rx.Component:
     return docs_feedback_button_toc()
 
 
-@rx.memo
-def copy_to_markdown(text: rx.Var[str]) -> rx.Component:
-    copied = rx.client_state(False)
-    return marketing_button(
-        rx.cond(
-            copied.value,
-            ui.icon(
-                "CheckmarkCircle02Icon",
-            ),
-            get_icon("markdown", class_name="[&_svg]:h-4 [&_svg]:w-auto"),
-        ),
-        "Copy to markdown",
-        type="button",
-        size="sm",
-        variant="ghost",
-        class_name="justify-start pl-0 text-muted-foreground",
-        on_click=[
-            rx.call_function(copied.set(True)),
-            rx.set_clipboard(text),
-        ],
-        on_mouse_down=rx.call_function(copied.set(False)).debounce(1500),
-    )
-
-
-def ask_ai_chat() -> rx.Component:
-    return rx.el.a(
-        marketing_button(
-            ui.icon("AiChat02Icon"),
-            "Ask AI about this page",
-            size="sm",
-            variant="ghost",
-            class_name="justify-start pl-0 text-muted-foreground",
-            native_button=False,
-        ),
-        to="/ai/integrations/mcp-overview/",
-    )
-
-
 DOCS_PROD_BASE = "https://reflex.dev/docs"
 
 
@@ -211,11 +165,10 @@ def breadcrumb_data(path: str, title: str) -> dict:
         href = _resolve_breadcrumb_href("/" + "/".join(segments[:index]))
         if href is None or base + href in seen:
             continue
-        label = to_title_case(to_snake_case(segment), sep=" ")
         items.append({
             "@type": "ListItem",
             "position": len(items) + 1,
-            "name": _BREADCRUMB_LABEL_OVERRIDES.get(label, label),
+            "name": _breadcrumb_label(segment),
             "item": base + href,
         })
         seen.add(base + href)
@@ -233,32 +186,96 @@ def breadcrumb_data(path: str, title: str) -> dict:
     }
 
 
-def breadcrumb(path: str, nav_sidebar: rx.Component, doc_content: str | None = None):
+# Route segments whose section goes by another name in the navbar and sidebar.
+_SECTION_LABELS = {"hosting": "Cloud", "library": "Components"}
+
+
+def _breadcrumb_label(segment: str) -> str:
+    """Turn a route segment into a breadcrumb label, keeping acronyms uppercase.
+
+    Args:
+        segment: A kebab- or snake-case route segment, such as ``api-reference``.
+
+    Returns:
+        The section's navigation name for a section segment, such as ``Cloud``
+        for ``hosting``; otherwise the title-cased label, such as ``API Reference``.
+    """
+    if (label := _SECTION_LABELS.get(segment)) is not None:
+        return label
+    return uppercase_acronyms(to_title_case(to_snake_case(segment), sep=" "))
+
+
+def _same_letters(label: str, segment: str) -> bool:
+    """Whether a label spells a route segment, ignoring case and punctuation.
+
+    Args:
+        label: A display name, such as ``Upgrading to 0.11``.
+        segment: A route segment, such as ``upgrading-to-0-11``.
+
+    Returns:
+        True when both have the same letters and digits in the same order.
+    """
+    return [c for c in label.lower() if c.isalnum()] == [
+        c for c in segment.lower() if c.isalnum()
+    ]
+
+
+def _breadcrumb_items(
+    path: str, names: Sequence[str] = ()
+) -> list[tuple[str, str | None]]:
+    """List the visible breadcrumb labels and their links.
+
+    Args:
+        path: The app-relative documentation path.
+        names: The current page's display names, such as its title and sidebar
+            label. The first one that spells the last route segment labels it, so
+            "upgrading-to-0-11" reads "Upgrading to 0.11"; a name with other words
+            is skipped and the segment is title-cased like its parents.
+
+    Returns:
+        A ``(label, href)`` pair per path segment. ``href`` is None for category
+        segments that have no page of their own.
+    """
+    segments = [segment for segment in path.split("/") if segment and segment != "docs"]
+    items = []
+    current_path = ""
+    for segment in segments:
+        current_path += f"/{segment}"
+        items.append((
+            _breadcrumb_label(segment),
+            _resolve_breadcrumb_href(current_path),
+        ))
+    if items:
+        for name in names:
+            label = uppercase_acronyms(name)
+            if _same_letters(label, segments[-1]):
+                items[-1] = (label, items[-1][1])
+                break
+    return items
+
+
+def breadcrumb(
+    path: str,
+    nav_sidebar: rx.Component,
+    doc_content: str | None = None,
+    names: Sequence[str] = (),
+):
     from reflex_docs.components.docpage.navbar.buttons.sidebar import (
         docs_sidebar_drawer,
     )
 
-    # Split the path into segments, removing 'docs'.
-    segments = [segment for segment in path.split("/") if segment and segment != "docs"]
-
     # Initialize an empty list to store the breadcrumbs and their separators
     breadcrumbs = []
 
-    # Iteratively build the href for each segment (paths are app-relative, no /docs prefix)
-    current_path = ""
-    for i, segment in enumerate(segments):
-        current_path += f"/{segment}"
-
-        label = to_title_case(to_snake_case(segment), sep=" ")
-        label = _BREADCRUMB_LABEL_OVERRIDES.get(label, label)
+    items = _breadcrumb_items(path, names)
+    for i, (label, href) in enumerate(items):
         base_class = ui.cn(
             "min-h-8 flex items-center text-sm font-[525] text-foreground last:text-muted-foreground",
-            "truncate" if i == len(segments) - 1 else "",
+            "truncate" if i == len(items) - 1 else "",
         )
 
         # Category segments (e.g. /ai, /hosting) often have no page of their own.
         # Render those as plain text so the breadcrumb doesn't link to a 404.
-        href = _resolve_breadcrumb_href(current_path)
         if href is None:
             breadcrumbs.append(rx.el.span(label, class_name=base_class))
         else:
@@ -275,7 +292,7 @@ def breadcrumb(path: str, nav_sidebar: rx.Component, doc_content: str | None = N
             )
 
         # If it's not the last segment, add a separator
-        if i < len(segments) - 1:
+        if i < len(items) - 1:
             breadcrumbs.append(
                 ui.icon(
                     "ArrowRight01Icon",
@@ -431,7 +448,10 @@ def docpage(
             Returns:
                 The page with the template applied.
             """
-            from reflex_docs.templates.docpage.sidebar import get_prev_next
+            from reflex_docs.templates.docpage.sidebar import (
+                get_prev_next,
+                sidebar_label,
+            )
             from reflex_docs.templates.docpage.sidebar import sidebar as sb
             from reflex_docs.views.docs_navbar import docs_navbar
 
@@ -478,7 +498,7 @@ def docpage(
 
             show_right_sidebar = right_sidebar and len(toc) >= 2
             return docs_layout_shell(
-                docs_navbar(),
+                docs_navbar(active_tab=navbar_tab(path)),
                 rx.el.main(
                     docs_left_sidebar(sidebar),
                     rx.box(
@@ -487,9 +507,14 @@ def docpage(
                                 path=path if show_breadcrumb else "",
                                 nav_sidebar=nav_sidebar,
                                 doc_content=doc_content,
+                                names=[
+                                    name
+                                    for name in (title, sidebar_label(path))
+                                    if name is not None
+                                ],
                             ),
                             class_name=(
-                                "docs-breadcrumb px-0 pt-0 mb-[2rem]"
+                                "docs-breadcrumb px-0 pt-0 mb-4"
                                 + ("" if show_breadcrumb else " lg:hidden")
                             ),
                         ),
@@ -555,251 +580,3 @@ def docpage(
         )
 
     return docpage
-
-
-class RadixDocState(rx.State):
-    """The app state."""
-
-    color: str = "tomato"
-
-    @rx.event
-    def set_color(self, color: str):
-        self.color = color
-
-
-def hover_item(component: rx.Component, component_str: str) -> rx.Component:
-    return rx.hover_card.root(
-        rx.hover_card.trigger(rx.flex(component)),
-        rx.hover_card.content(
-            rx.el.button(
-                get_icon(icon="copy", class_name="p-[5px]"),
-                rx.text(
-                    component_str,
-                    class_name="flex-1 font-small truncate",
-                ),
-                on_click=rx.set_clipboard(component_str),
-                class_name="flex flex-row items-center gap-1.5 border-border bg-background hover:bg-accent shadow-small pr-1.5 border rounded-md w-full max-w-[300px] text-muted-foreground transition-bg cursor-pointer",
-            ),
-        ),
-    )
-
-
-def dict_to_formatted_string(input_dict):
-    # List to hold formatted string parts
-    formatted_parts = []
-
-    # Iterate over dictionary items
-    for key, value in input_dict.items():
-        # Format each key-value pair
-        if isinstance(value, str):
-            formatted_part = f'{key}="{value}"'  # Enclose string values in quotes
-        else:
-            formatted_part = f"{key}={value}"  # Non-string values as is
-
-        # Append the formatted part to the list
-        formatted_parts.append(formatted_part)
-
-    # Join all parts with a comma and a space
-    return ", ".join(formatted_parts)
-
-
-def used_component(
-    component_used: rx.Component,
-    components_passed: rx.Component | str | None,
-    color_scheme: str,
-    variant: str,
-    high_contrast: bool,
-    disabled: bool = False,
-    **kwargs,
-) -> rx.Component:
-    if components_passed is None and disabled is False:
-        return component_used(
-            color_scheme=color_scheme,
-            variant=variant,
-            high_contrast=high_contrast,
-            **kwargs,
-        )
-
-    elif components_passed is not None and disabled is False:
-        return component_used(
-            components_passed,
-            color_scheme=color_scheme,
-            variant=variant,
-            high_contrast=high_contrast,
-            **kwargs,
-        )
-
-    elif components_passed is None and disabled is True:
-        return component_used(
-            color_scheme=color_scheme,
-            variant=variant,
-            high_contrast=high_contrast,
-            disabled=True,
-            **kwargs,
-        )
-
-    else:
-        return component_used(
-            components_passed,
-            color_scheme=color_scheme,
-            variant=variant,
-            high_contrast=high_contrast,
-            disabled=True,
-            **kwargs,
-        )
-
-
-def style_grid(
-    component_used: rx.Component,
-    component_used_str: str,
-    variants: list,
-    components_passed: rx.Component | str | None = None,
-    disabled: bool = False,
-    **kwargs,
-) -> rx.Component:
-    text_cn = "text-nowrap font-md flex items-center"
-    return rx.box(
-        rx.grid(
-            rx.text("", size="5"),
-            *[
-                rx.text(variant, class_name=text_cn + " text-muted-foreground")
-                for variant in variants
-            ],
-            rx.text(
-                "Accent",
-                color=f"var(--{RadixDocState.color}-10)",
-                class_name=text_cn,
-            ),
-            *[
-                hover_item(
-                    component=used_component(
-                        component_used=component_used,
-                        components_passed=components_passed,
-                        color_scheme=RadixDocState.color,
-                        variant=variant,
-                        high_contrast=False,
-                        **kwargs,
-                    ),
-                    component_str=f"{component_used_str}(color_scheme={RadixDocState.color}, variant={variant}, high_contrast=False, {dict_to_formatted_string(kwargs)})",
-                )
-                for variant in variants
-            ],
-            rx.text("", size="5"),
-            *[
-                hover_item(
-                    component=used_component(
-                        component_used=component_used,
-                        components_passed=components_passed,
-                        color_scheme=RadixDocState.color,
-                        variant=variant,
-                        high_contrast=True,
-                        **kwargs,
-                    ),
-                    component_str=f"{component_used_str}(color_scheme={RadixDocState.color}, variant={variant}, high_contrast=True, {dict_to_formatted_string(kwargs)})",
-                )
-                for variant in variants
-            ],
-            rx.text("Gray", class_name=text_cn + " text-muted-foreground"),
-            *[
-                hover_item(
-                    component=used_component(
-                        component_used=component_used,
-                        components_passed=components_passed,
-                        color_scheme="gray",
-                        variant=variant,
-                        high_contrast=False,
-                        **kwargs,
-                    ),
-                    component_str=f"{component_used_str}(color_scheme={RadixDocState.color}, variant={variant}, high_contrast=False, {dict_to_formatted_string(kwargs)})",
-                )
-                for variant in variants
-            ],
-            rx.text("", size="5"),
-            *[
-                hover_item(
-                    component=used_component(
-                        component_used=component_used,
-                        components_passed=components_passed,
-                        color_scheme="gray",
-                        variant=variant,
-                        high_contrast=True,
-                        **kwargs,
-                    ),
-                    component_str=f"{component_used_str}(color_scheme={RadixDocState.color}, variant={variant}, high_contrast=True, {dict_to_formatted_string(kwargs)})",
-                )
-                for variant in variants
-            ],
-            (
-                rx.fragment(
-                    rx.text("Disabled", class_name=text_cn + " text-muted-foreground"),
-                    *[
-                        hover_item(
-                            component=used_component(
-                                component_used=component_used,
-                                components_passed=components_passed,
-                                color_scheme="gray",
-                                variant=variant,
-                                high_contrast=True,
-                                disabled=disabled,
-                                **kwargs,
-                            ),
-                            component_str=f"{component_used_str}(color_scheme={RadixDocState.color}, variant={variant}, disabled=True, {dict_to_formatted_string(kwargs)})",
-                        )
-                        for variant in variants
-                    ],
-                )
-                if disabled
-                else ""
-            ),
-            flow="column",
-            columns="5",
-            rows=str(len(variants) + 1),
-            spacing="3",
-        ),
-        rx.popover.root(
-            rx.popover.trigger(
-                rx.box(
-                    rx.button(
-                        rx.text(RadixDocState.color, class_name="font-small"),
-                        # Match the select.trigger svg icon
-                        rx.html(
-                            """<svg width="9" height="9" viewBox="0 0 9 9" fill="currentcolor" xmlns="http://www.w3.org/2000/svg" class="rt-SelectIcon" aria-hidden="true"><path d="M0.135232 3.15803C0.324102 2.95657 0.640521 2.94637 0.841971 3.13523L4.5 6.56464L8.158 3.13523C8.3595 2.94637 8.6759 2.95657 8.8648 3.15803C9.0536 3.35949 9.0434 3.67591 8.842 3.86477L4.84197 7.6148C4.64964 7.7951 4.35036 7.7951 4.15803 7.6148L0.158031 3.86477C-0.0434285 3.67591 -0.0536285 3.35949 0.135232 3.15803Z"></path></svg>"""
-                        ),
-                        color_scheme=RadixDocState.color,
-                        variant="surface",
-                        class_name="justify-between w-32",
-                    ),
-                ),
-            ),
-            rx.popover.content(
-                rx.grid(
-                    *[
-                        rx.box(
-                            rx.icon(
-                                "check",
-                                size=15,
-                                class_name="top-1/2 left-1/2 absolute text-foreground transform -translate-x-1/2 -translate-y-1/2"
-                                + rx.cond(
-                                    RadixDocState.color == color,
-                                    " block",
-                                    " hidden",
-                                ),
-                            ),
-                            on_click=RadixDocState.set_color(color),
-                            background_color=f"var(--{color}-9)",
-                            class_name="relative rounded-md cursor-pointer shrink-0 size-[30px]"
-                            + rx.cond(
-                                RadixDocState.color == color,
-                                " border-2 border-foreground",
-                                "",
-                            ),
-                        )
-                        for color in list(map(str, LiteralAccentColor.__args__))
-                    ],
-                    columns="6",
-                    spacing="3",
-                ),
-            ),
-        ),
-        class_name="flex flex-col justify-center items-center gap-6 border-border-subtle bg-muted mb-4 p-6 border rounded-xl",
-    )

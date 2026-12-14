@@ -46,8 +46,13 @@ Several of the bugs found in this code came from state a function reads or write
 without it appearing in its arguments. What there is, and where it is pinned:
 
 - **Module-level state in `utils/state.js`**: the event queue, the session
-  token, the socket warmed up before React mounts, the record of sent
-  localStorage values. Every mounted event loop and every drain shares them.
+  token, the id of the page load (sent on every connect, so the backend tells
+  a reconnect from a reload), the socket warmed up before React mounts, the
+  record of sent localStorage values, the in-memory stand-ins used when the
+  browser denies the page localStorage or sessionStorage, and the flag that
+  limits the dev warning about a cross-site session cookie to one per page
+  load. Every mounted event
+  loop and every drain shares them.
   A test that needs a clean copy reloads the module (`vi.resetModules()`, as
   `tests/state_connection.test.js` does). Code that awaits must not assume the
   queue or the socket is as it left them.
@@ -57,12 +62,14 @@ without it appearing in its arguments. What there is, and where it is pinned:
   evaluates every module in node to prerender pages, so anything added here has
   to load without either. `tests/public_api.test.js` imports each module in
   node to keep it that way.
-- **`eval` scope**: event code sent by the backend (`rx.call_script`, event
-  callbacks) is evaluated inside `utils/state.js` and resolves names from the
-  scopes around the `eval`: `queueEvents`, `processEvent`, `refs`, `addEvents`,
-  and the `socket`, `navigate` and `params` parameters. This is why the file is
-  one module, why the linter's unused-variable rules are off for it
-  (`lint.biome.jsonc`), and why nothing there is renamed or moved casually.
+- **Script scope**: event code sent by the backend (`rx.call_script`, event
+  callbacks) runs through `runScript` in `utils/state.js`, which compiles it
+  with the Function constructor and passes in every export of that module, the
+  late-bound `addEvents`, the `socket`, `navigate` and `params` of the event
+  being applied, and the session `token`. A direct `eval` would see every
+  module local, but it stops the minifier from mangling the chunk that holds
+  it. So a script sees those names and the globals, and nothing else. Renaming
+  an export changes what compiled callbacks can call.
 - **Globals the runtime reads**: hooks other code installs on `window`
   (`__reflex_otel`, `__reflex`, `__reflex_load`) and the per-app `$/env.json`.
   Each is declared in `types/globals.d.ts`; reading one that is not fails the

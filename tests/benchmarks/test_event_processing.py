@@ -72,7 +72,7 @@ def event_processing_harness():
             emit_delta_impl=emit_delta_impl,
             emit_event_impl=emit_event_impl,
         )
-        processor._root_context = root_context
+        processor._set_root_context(root_context)
 
         handler_name = format_event_handler(BenchmarkState.event_handlers["increment"])
         event = Event(
@@ -180,7 +180,8 @@ def test_process_event_warm(
         loop.close()
 
 
-@pytest.mark.parametrize("num_events", [1, 10, 100])
+# A single event would repeat test_process_event_warm.
+@pytest.mark.parametrize("num_events", [10, 100])
 def test_process_event_burst_same_token(
     num_events: int,
     event_processing_harness,
@@ -208,7 +209,8 @@ def test_process_event_burst_same_token(
         loop.close()
 
 
-@pytest.mark.parametrize("num_events", [1, 10, 100])
+# A single event would repeat test_process_event_warm.
+@pytest.mark.parametrize("num_events", [10, 100])
 def test_process_event_burst_independent_tokens(
     num_events: int,
     event_processing_harness,
@@ -329,12 +331,14 @@ async def _event_pipeline(
     # Skip initial hydration because there is no frontend.
     with mock.patch.object(processor, "_rehydrate", new=mock.AsyncMock()):
         state_manager = StateManagerMemory()
-        processor._root_context = EventContext(
-            token="",
-            state_manager=state_manager,
-            enqueue_impl=processor.enqueue_many,
-            emit_delta_impl=emit_delta_impl,
-            emit_event_impl=emit_event_impl,
+        processor._set_root_context(
+            EventContext(
+                token="",
+                state_manager=state_manager,
+                enqueue_impl=processor.enqueue_many,
+                emit_delta_impl=emit_delta_impl,
+                emit_event_impl=emit_event_impl,
+            )
         )
 
         async def run_events() -> None:
@@ -444,12 +448,16 @@ def on_event_harness():
     done = loop.create_future()
     done.set_result(None)
     app = App()
-    app._event_processor = mock.Mock(enqueue=mock.AsyncMock(return_value=done))
+    app._event_processor = mock.Mock(
+        enqueue=mock.AsyncMock(return_value=done),
+        _root_context=EventContext(
+            token="", state_manager=app.state_manager, enqueue_impl=mock.AsyncMock()
+        ),
+    )
     namespace = EventNamespace("/event", app)
 
     sid = "benchmark-sid"
     environ = {
-        "QUERY_STRING": "token=benchmark-token",
         "asgi.scope": {
             "headers": [
                 (b"host", b"localhost:3000"),
@@ -484,7 +492,9 @@ def on_event_harness():
                 },
             )
 
-    loop.run_until_complete(namespace.on_connect(sid, environ))
+    loop.run_until_complete(
+        namespace.on_connect(sid, environ, {"token": "benchmark-token"})
+    )
     yield run_events, loop
     loop.close()
 
