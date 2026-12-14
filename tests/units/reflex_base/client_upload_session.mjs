@@ -174,7 +174,11 @@ for (const [name, devMode, status, reason, description, page] of [
     CROSS_SITE_HTTP,
     {
       framed: true,
-      ancestorOrigins: ["http://docs.example.test", "http://host.other.test"],
+      ancestorOrigins: {
+        0: "http://docs.example.test",
+        1: "http://host.other.test",
+        length: 2,
+      },
     },
   ],
   [

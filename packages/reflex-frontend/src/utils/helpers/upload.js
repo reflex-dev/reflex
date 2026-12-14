@@ -24,7 +24,8 @@ const isCrossSiteHttpFrame = (url) => {
     return false;
   }
   const suffix = siteSuffix(url.hostname);
-  return [origin, ...(ancestorOrigins ?? [])].some((frameOrigin) => {
+  /** @param {string} frameOrigin */
+  const isCrossSite = (frameOrigin) => {
     if (frameOrigin === "null") {
       return false;
     }
@@ -32,7 +33,10 @@ const isCrossSiteHttpFrame = (url) => {
     return (
       frame.protocol !== url.protocol || siteSuffix(frame.hostname) !== suffix
     );
-  });
+  };
+  return (
+    isCrossSite(origin) || Array.from(ancestorOrigins ?? []).some(isCrossSite)
+  );
 };
 
 /**
