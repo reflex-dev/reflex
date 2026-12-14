@@ -471,17 +471,23 @@ function Surface({ children, ...props }) {
     {
       ...props,
       style: { position: "fixed", inset: 0, pointerEvents: "auto" },
-      onPointerDown: (/** @type {import("react").PointerEvent<HTMLDivElement>} */ event) => {
+      onPointerDown: (
+        /** @type {import("react").PointerEvent<HTMLDivElement>} */ event,
+      ) => {
         props.onPointerDown?.(event);
         origin.current = { x: event.clientX, y: event.clientY };
         event.currentTarget.setPointerCapture(event.pointerId);
         setRect(rectTo(event));
       },
-      onPointerMove: (/** @type {import("react").PointerEvent<HTMLDivElement>} */ event) => {
+      onPointerMove: (
+        /** @type {import("react").PointerEvent<HTMLDivElement>} */ event,
+      ) => {
         props.onPointerMove?.(event);
         if (origin.current) setRect(rectTo(event));
       },
-      onPointerUp: (/** @type {import("react").PointerEvent<HTMLDivElement>} */ event) => {
+      onPointerUp: (
+        /** @type {import("react").PointerEvent<HTMLDivElement>} */ event,
+      ) => {
         props.onPointerUp?.(event);
         if (!origin.current) return;
         const drawn = rectTo(event);
