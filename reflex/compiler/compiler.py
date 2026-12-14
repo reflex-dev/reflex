@@ -1718,23 +1718,34 @@ def compile_app(
     app._pages = {}
     app._cached_component_counts = None
 
-    should_compile = app._should_compile()
-    if not dry_run and not should_compile:
-        from reflex.utils import compile_daemon
+    from reflex.utils import compile_daemon
 
-        if compile_daemon.daemon_active():
-            # The compile daemon reacts to the same save; read its marker only
-            # once it has finished rewriting .web for this change.
-            compile_daemon.wait_for_compile()
+    # The explicit skip decision can consume a one-shot marker. Keep it
+    # separate from daemon ownership, which can change during the wait.
+    requested = app._should_compile()
+    should_compile = requested and compile_daemon.owns_compilation()
+    outputs_current = True
+    if (
+        not dry_run
+        and not should_compile
+        and (requested or compile_daemon.daemon_active())
+    ):
+        outputs_current = compile_daemon.wait_for_compile()
+        if requested and not outputs_current:
+            should_compile = compile_daemon.owns_compilation()
+
+    # When a wait fails and this process cannot take over, register state
+    # from all pages without reading or publishing stale build metadata.
+    use_markers = outputs_current and not dry_run
     # Without the registry a compile saves, the libraries the frontend bundles
     # are derived from the compiler plugins' page hooks, which need every page.
     derive_libraries = (
         not should_compile
         and compile_initial_state
         and app._state is not None
-        and not utils._restore_bundled_libraries()
+        and (not outputs_current or not utils._restore_bundled_libraries())
     )
-    if not dry_run and not should_compile and not derive_libraries:
+    if use_markers and not should_compile and not derive_libraries:
         stateful_pages = _read_stateful_pages_marker()
     else:
         stateful_pages = None
@@ -1777,11 +1788,11 @@ def compile_app(
                     _walk_page_with_plugins(compile_ctx, page, component)
         _bundle_plugin_frontend_dependencies(compiler_plugins)
 
-        if not dry_run:
+        if use_markers:
             app._write_stateful_pages_marker()
         if compile_initial_state and app._state is not None:
             utils._compile_initial_state(app._state)
-            if derive_libraries and not dry_run:
+            if derive_libraries and use_markers:
                 utils._save_bundled_libraries()
         return False
 

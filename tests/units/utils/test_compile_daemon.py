@@ -242,12 +242,12 @@ def test_wait_for_compile_respects_lock(tmp_path, monkeypatch):
     # A ready daemon with no compile in progress returns at once.
     compile_daemon._record_built_inputs({})
     start = time.monotonic()
-    compile_daemon.wait_for_compile(timeout=1)
+    assert compile_daemon.wait_for_compile(timeout=1)
     assert time.monotonic() - start < 0.2
     # A compile in progress -> waits until it finishes (or the timeout).
     with compile_daemon._compile_lock():
         start = time.monotonic()
-        compile_daemon.wait_for_compile(timeout=0.3)
+        assert not compile_daemon.wait_for_compile(timeout=0.3)
         assert time.monotonic() - start >= 0.3
     # A lock file nobody holds (a compile killed mid-way) is not waited on,
     # even when it holds the pid of a live process.
@@ -262,7 +262,7 @@ def test_wait_for_compile_respects_lock(tmp_path, monkeypatch):
     monkeypatch.setattr(compile_daemon, "daemon_active", lambda: False)
     with compile_daemon._compile_lock():
         start = time.monotonic()
-        compile_daemon.wait_for_compile(timeout=5)
+        assert not compile_daemon.wait_for_compile(timeout=5)
         assert time.monotonic() - start < 0.5
 
 

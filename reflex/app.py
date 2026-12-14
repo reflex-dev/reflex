@@ -2147,10 +2147,10 @@ class App(MiddlewareMixin, LifespanMixin):
         return None
 
     def _should_compile(self) -> bool:
-        """Check if the app should be compiled.
+        """Check explicit compile settings before deciding daemon ownership.
 
         Returns:
-            Whether the app should be compiled.
+            Whether this invocation may compile the frontend.
         """
         # Check the environment variable.
         if environment.REFLEX_SKIP_COMPILE.get():
@@ -2164,11 +2164,7 @@ class App(MiddlewareMixin, LifespanMixin):
                 nocompile.unlink(missing_ok=True)
                 return False
 
-        # A running compile daemon owns .web; backend workers only evaluate
-        # pages to register state.
-        from reflex.utils import compile_daemon
-
-        return compile_daemon.owns_compilation()
+        return True
 
     def _setup_sticky_badge(self):
         """Add the sticky badge to the app."""

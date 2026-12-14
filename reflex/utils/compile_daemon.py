@@ -1024,31 +1024,31 @@ def _built_inputs_current() -> bool:
     )
 
 
-def wait_for_compile(timeout: float = _LOCK_WAIT_TIMEOUT) -> None:
+def wait_for_compile(timeout: float = _LOCK_WAIT_TIMEOUT) -> bool:
     """Block until the compile daemon has rewritten ``.web`` for the current inputs.
 
-    Called by a backend worker that skips frontend compilation
-    (``REFLEX_SKIP_COMPILE``) before it reads the stateful-pages marker. Waits
-    while a compile is in progress, and otherwise while a built input changed
-    since the last compile (the daemon has not picked the edit up yet).
-    Returns when the build is current, when the daemon is gone, or after
-    ``timeout``.
+    Backend workers need the stateful-pages marker for the same edit, even
+    when the watcher has not started compiling yet.
 
     Args:
         timeout: Maximum seconds to wait.
+
+    Returns:
+        True for a current build. False on daemon exit or timeout.
     """
     lock = _lock_path()
     deadline = time.monotonic() + timeout
     waited = False
     while time.monotonic() < deadline and daemon_active():
         if not path_ops.is_locked(lock) and _built_inputs_current():
-            break
+            return True
         if not waited:
             logger.debug(
                 "Waiting for the compile daemon to finish the current compile."
             )
             waited = True
         time.sleep(0.02)
+    return False
 
 
 def _prepare_fork_parent(roots: list[Path]) -> None:

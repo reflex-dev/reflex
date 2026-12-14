@@ -178,6 +178,74 @@ def test_read_stateful_pages_marker_sharing_violation(mocker, windows):
             compiler._read_stateful_pages_marker()
 
 
+@pytest.mark.parametrize(
+    ("skip", "outcome"),
+    [
+        ("none", "exit"),
+        ("none", "timeout"),
+        ("env", "exit"),
+        ("marker", "exit"),
+        ("none", "ready"),
+    ],
+)
+def test_backend_worker_waits_for_current_build(
+    tmp_path, mocker, monkeypatch, skip, outcome
+):
+    """A daemon exit or timeout never licenses reuse of a stale page marker."""
+    from reflex.compiler import disk_cache
+    from reflex.utils import compile_daemon
+
+    app = rx.App(enable_state=False)
+    app.add_page(lambda: rx.fragment(), route="index")
+    mocker.patch.object(app, "_apply_decorated_pages")
+    monkeypatch.setenv(environment.REFLEX_DEV_BACKEND_RELOAD_ACTIVE.name, "1")
+    monkeypatch.delenv(environment.REFLEX_COMPILE_DAEMON.name, raising=False)
+    monkeypatch.delenv(environment.REFLEX_SKIP_COMPILE.name, raising=False)
+    mocker.patch.object(prerequisites, "get_web_dir", return_value=tmp_path)
+    if skip == "env":
+        monkeypatch.setenv(environment.REFLEX_SKIP_COMPILE.name, "1")
+    elif skip == "marker":
+        (tmp_path / constants.NOCOMPILE_FILE).touch()
+
+    active = mocker.patch.object(compile_daemon, "daemon_active", return_value=True)
+
+    def wait_for_build():
+        """Simulate the daemon's ownership at the end of the wait.
+
+        Returns:
+            Whether a current build was published.
+        """
+        active.return_value = outcome != "exit"
+        return outcome == "ready"
+
+    wait = mocker.patch.object(
+        compile_daemon, "wait_for_compile", side_effect=wait_for_build
+    )
+    mocker.patch.object(
+        disk_cache, "_manifest_path", return_value=tmp_path / "manifest"
+    )
+    mocker.patch.object(
+        compiler, "get_config", return_value=rx.Config(app_name="testing", plugins=[])
+    )
+    read_marker = mocker.patch.object(
+        compiler, "_read_stateful_pages_marker", return_value=[]
+    )
+    write_marker = mocker.patch.object(app, "_write_stateful_pages_marker")
+    frontend = mocker.patch.object(compiler, "_compile_frontend", return_value=True)
+    evaluate = mocker.patch.object(app, "_compile_page")
+
+    takeover = skip == "none" and outcome == "exit"
+    assert compiler.compile_app(app, use_rich=False) is takeover
+    wait.assert_called_once_with()
+    assert read_marker.call_count == int(outcome == "ready")
+    write_marker.assert_not_called()
+    assert frontend.call_count == int(takeover)
+    assert {call.args[0] for call in evaluate.call_args_list} == (
+        set() if takeover or outcome == "ready" else {"index", constants.Page404.SLUG}
+    )
+    assert not (tmp_path / constants.NOCOMPILE_FILE).exists()
+
+
 def test_compile_app_backend_only_ignores_stale_stateful_pages_marker(tmp_path, mocker):
     """Backend-only startup falls back to full evaluation when stateful_pages lists a removed route (#8198)."""
     from reflex.app import App
