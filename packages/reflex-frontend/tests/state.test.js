@@ -8,7 +8,7 @@
  * `tests/units`, which predate this package.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { act, createElement, memo } from "react";
+import { act, createElement, memo, startTransition } from "react";
 import { createRoot } from "react-dom/client";
 
 import {
@@ -66,6 +66,32 @@ beforeEach(() => {
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
+test("a suspended target cannot replace a mounted ref", async () => {
+  const name = "ref_suspended";
+  const handle = getRegisteredRef(name);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const pending = new Promise(() => {});
+  function Target({ suspend }) {
+    const ref = useRegisteredRef(name);
+    if (suspend) throw pending;
+    return createElement("div", { ref });
+  }
+  try {
+    await act(() => root.render(createElement(Target, { key: "mounted" })));
+    const mounted = container.firstChild;
+    await act(() => {
+      startTransition(() => {
+        root.render(createElement(Target, { key: "pending", suspend: true }));
+      });
+    });
+    expect(container.firstChild).toBe(mounted);
+    expect(handle.current).toBe(mounted);
+  } finally {
+    await act(() => root.unmount());
+  }
+});
+
 test("repeated ids keep independent refs and a stable public lookup", async () => {
   const name = "ref_repeated";
   const handle = getRegisteredRef(name);
@@ -88,11 +114,17 @@ test("repeated ids keep independent refs and a stable public lookup", async () =
     expect(new Set(instances).size).toBe(3);
     expect(getRegisteredRef(name)).toBe(handle);
     expect(handle.current).toBe(container.lastChild);
+    await act(() =>
+      root.render([0, 2].map((key) => createElement(Target, { key }))),
+    );
+    expect(handle.current).toBe(container.lastChild);
+    await act(() => root.render(createElement(Target, { key: 0 })));
+    expect(handle.current).toBe(container.firstChild);
   } finally {
     await act(() => root.unmount());
-    delete refs[name];
   }
   expect(handle.current).toBeNull();
+  expect(Object.hasOwn(refs, name)).toBe(false);
 });
 
 describe("python truthiness", () => {
