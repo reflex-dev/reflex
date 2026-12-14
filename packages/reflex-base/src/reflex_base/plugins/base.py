@@ -106,6 +106,12 @@ class RegisterRouteContext(CommonContext):
     has_app_page: Callable[[str], bool]
 
 
+class PostFrontendCompileContext(CommonContext):
+    """Context for post-frontend-compile hooks."""
+
+    app: "App"
+
+
 class PostCompileContext(CommonContext):
     """Context for post-compile hooks."""
 
@@ -196,6 +202,21 @@ class Plugin:
 
     def pre_compile(self, **context: Unpack[PreCompileContext]) -> None:
         """Called before the compilation of the plugin.
+
+        Args:
+            context: The context for the plugin.
+        """
+
+    def post_frontend_compile(
+        self, **context: Unpack[PostFrontendCompileContext]
+    ) -> None:
+        """Called once a compile has built and written the whole frontend.
+
+        That is every page, the app root with its wraps, and the initial state;
+        never on a dry run, nor on a backend start that does not render the
+        frontend. Such a start may evaluate only the pages that define state, so
+        this is where a plugin records what it learned from building the rest,
+        for ``post_compile`` to read then.
 
         Args:
             context: The context for the plugin.

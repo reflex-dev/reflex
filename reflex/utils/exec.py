@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import gc
 import hashlib
 import importlib.util
 import json
@@ -531,13 +532,20 @@ def _backend_app():
     """Load the config, then import the app and create its ASGI app.
 
     Backend workers import this factory instead of the app module, so the config
-    exists before the app defines its State classes.
+    exists before the app defines its State classes. A prod worker keeps the app
+    for its whole life, so it then freezes the heap: full collections skip what
+    the build left alive instead of walking it on every pass.
 
     Returns:
         The backend ASGI app.
     """
     app_module = importlib.import_module(get_app_module())
-    return getattr(app_module, constants.CompileVars.APP)()
+    asgi_app = getattr(app_module, constants.CompileVars.APP)()
+    if is_prod_mode():
+        # Collect first, so the build's garbage is freed rather than frozen.
+        gc.collect()
+        gc.freeze()
+    return asgi_app
 
 
 def get_app_instance():
@@ -981,6 +989,7 @@ def run_backend_prod(
     port: int,
     loglevel: constants.LogLevel = constants.LogLevel.ERROR,
     mount_frontend_compiled_app: bool = False,
+    on_shutdown: Callable[[], None] | None = None,
 ):
     """Run the backend.
 
@@ -989,11 +998,15 @@ def run_backend_prod(
         port: The app port
         loglevel: The log level.
         mount_frontend_compiled_app: Whether to mount the compiled frontend app with the backend.
+        on_shutdown: Called when granian, which runs in this process, begins
+            to shut down, before it waits for its workers. Not called for
+            gunicorn or uvicorn: that server is a subprocess, which a Ctrl-C
+            to the CLI kills shortly after, without waiting for its cleanup.
     """
     environment.REFLEX_MOUNT_FRONTEND_COMPILED_APP.set(mount_frontend_compiled_app)
 
     if should_use_granian():
-        run_granian_backend_prod(host, port, loglevel)
+        run_granian_backend_prod(host, port, loglevel, on_shutdown=on_shutdown)
     else:
         run_uvicorn_backend_prod(host, port, loglevel)
 
@@ -1115,8 +1128,6 @@ def _freeze_for_fork() -> bool:
     Returns:
         Whether forking is safe; False when a telemetry thread is still alive.
     """
-    import gc
-
     from reflex.utils import telemetry
 
     if not telemetry._shutdown_executor():
@@ -1149,7 +1160,11 @@ def _preload_for_fork(app_target: str | None) -> bool:
 
 
 def run_granian_backend_prod(
-    host: str, port: int, loglevel: LogLevel, app_target: str | None = None
+    host: str,
+    port: int,
+    loglevel: LogLevel,
+    app_target: str | None = None,
+    on_shutdown: Callable[[], None] | None = None,
 ):
     """Run the backend in production mode using Granian.
 
@@ -1158,6 +1173,8 @@ def run_granian_backend_prod(
         port: The app port
         loglevel: The log level.
         app_target: The ASGI app target to run. Defaults to the reflex app instance.
+        on_shutdown: Called when the server begins to shut down, before it
+            waits for its workers.
 
     Raises:
         EnvironmentVarValueError: If GRANIAN_RESPAWN_FAILED_WORKERS is not a boolean.
@@ -1166,7 +1183,7 @@ def run_granian_backend_prod(
 
     from granian.constants import Interfaces
     from granian.log import LogLevels
-    from granian.server import Server as Granian
+    from granian.server import Server
 
     logger.debug("Using Granian for backend")
 
@@ -1186,6 +1203,22 @@ def run_granian_backend_prod(
     except click.BadParameter as err:
         msg = f"{_GRANIAN_RESPAWN_ENV}: {err.message}"
         raise EnvironmentVarValueError(msg) from None
+
+    class Granian(Server):  # pyright: ignore[reportGeneralTypeIssues]
+        """Granian server that reports the start of its shutdown."""
+
+        def shutdown(self, exit_code: int = 0):
+            """Report the shutdown, then stop the workers.
+
+            Granian waits here for every worker to finish its lifespan
+            cleanup, with its own signal handlers still installed.
+
+            Args:
+                exit_code: The exit code to terminate with.
+            """
+            if on_shutdown is not None:
+                on_shutdown()
+            super().shutdown(exit_code)
 
     granian_app = Granian(
         target=app_target or get_app_instance_from_file(),

@@ -9,11 +9,12 @@ import types
 import warnings
 from base64 import b64encode
 from collections.abc import Callable, Generator, Mapping, Sequence
-from functools import cached_property, lru_cache, partial
+from functools import cache, cached_property, lru_cache, partial, wraps
 from typing import (
     TYPE_CHECKING,
     Annotated,
     Any,
+    ClassVar,
     Generic,
     Literal,
     NoReturn,
@@ -38,6 +39,7 @@ from typing_extensions import (
 
 from reflex_base import constants
 from reflex_base.components.field import BaseField
+from reflex_base.config import _check_browser_call_timeout
 from reflex_base.constants.compiler import CompileVars, Imports
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils import console, format
@@ -45,6 +47,7 @@ from reflex_base.utils.decorator import once
 from reflex_base.utils.exceptions import (
     EventFnArgMismatchError,
     EventHandlerArgTypeMismatchError,
+    EventHandlerValueError,
     MissingAnnotationError,
 )
 from reflex_base.utils.types import (
@@ -474,6 +477,50 @@ class EventActionsMixin:
         )
 
 
+@cache
+def _on_owner(fn: Callable, state: type) -> Callable:
+    """Wrap an inherited event handler function to run on the ancestor declaring it.
+
+    The ancestor is found when called, as entering the state may have reloaded
+    its tree since the handler was accessed. The wrapper is the same kind of
+    function as the handler, with its name.
+
+    Args:
+        fn: The handler function.
+        state: The state class declaring the handler.
+
+    Returns:
+        A function taking the state the handler was accessed on as ``self``.
+    """
+    if inspect.iscoroutinefunction(fn):
+
+        async def on_owner_co(self: Any, *args: Any, **kwargs: Any) -> Any:
+            return await fn(_owner_state(self, state), *args, **kwargs)
+
+        on_owner = on_owner_co
+    elif inspect.isasyncgenfunction(fn):
+
+        async def on_owner_gen(self: Any, *args: Any, **kwargs: Any) -> Any:
+            async for value in fn(_owner_state(self, state), *args, **kwargs):
+                yield value
+
+        on_owner = on_owner_gen
+    elif inspect.isgeneratorfunction(fn):
+
+        def on_owner_sync_gen(self: Any, *args: Any, **kwargs: Any) -> Any:
+            # The value a generator handler returns is an event to run, too.
+            return (yield from fn(_owner_state(self, state), *args, **kwargs))  # noqa: B901
+
+        on_owner = on_owner_sync_gen
+    else:
+
+        def on_owner_fn(self: Any, *args: Any, **kwargs: Any) -> Any:
+            return fn(_owner_state(self, state), *args, **kwargs)
+
+        on_owner = on_owner_fn
+    return wraps(fn)(on_owner)
+
+
 # Set on the stand-in a background handler binds to on a state instance, so a
 # returned or yielded `self.background_handler` is recognized as a mistake.
 _BOUND_BACKGROUND_TASK_MARKER = "_reflex_bound_background_task"
@@ -523,24 +570,22 @@ def _is_bound_event_handler(value: Any) -> bool:
 
     That is what ``self.handler`` evaluates to (see ``EventHandler.__get__``):
     returned or yielded as an event, it is a mistake for ``type(self).handler``.
-    An inherited handler accessed through a background task's state proxy is a
-    ``functools.partial`` and is not recognized.
 
     Args:
         value: The value to check.
 
     Returns:
-        True for a handler's function bound to its state, or to a proxy of it,
-        and for the stand-in a background handler binds to.
+        True for a handler's function bound to its state, or to a substate
+        inheriting it, and for the stand-in a background handler binds to.
     """
     if type(value) is not types.MethodType:
         return getattr(value, _BOUND_BACKGROUND_TASK_MARKER, None) is True
     func = value.__func__
-    handlers = getattr(value.__self__, "event_handlers", None)
-    return (
-        isinstance(handlers, dict)
-        and (handler := handlers.get(func.__name__)) is not None
-        and handler.fn is func
+    # Looked up on the class, so a handler a substate inherits is found too;
+    # that one is bound through the wrapper `_on_owner` makes.
+    handler = getattr(type(value.__self__), func.__name__, None)
+    return isinstance(handler, EventHandler) and handler.fn is getattr(
+        func, "__wrapped__", func
     )
 
 
@@ -772,8 +817,8 @@ class EventHandler(EventActionsMixin):
 
         Returns:
             This handler for class access, else its function bound to the
-            instance of the handler's state (an ancestor of ``instance`` for
-            an inherited handler).
+            instance of the handler's state (for an inherited handler, the
+            ancestor of ``instance`` declaring it, found when called).
         """
         if instance is None:
             return self
@@ -784,14 +829,20 @@ class EventHandler(EventActionsMixin):
         if not isinstance(instance, self.state):
             # Held by a class that is not its state, nor a substate of it.
             return self
-        state = (
-            instance
-            if type(instance) is self.state
-            else _owner_state(instance, self.state)
-        )
-        if self.is_background:
-            return _no_chain_background_task(state, self.fn)
-        return types.MethodType(self.fn, state)
+        instance_type = type(instance)
+        # A handler the instance's class overrides is only reached through
+        # `super()`, which runs the overridden background handler in the
+        # overriding one's task.
+        if (
+            self.is_background
+            and getattr(instance_type, self.fn.__name__, None) is self
+        ):
+            return _no_chain_background_task(
+                _owner_state(instance, self.state), self.fn
+            )
+        if instance_type is self.state:
+            return types.MethodType(self.fn, instance)
+        return types.MethodType(_on_owner(self.fn, self.state), instance)
 
     def __call__(self, *args: Any, **kwargs: Any) -> "EventSpec":
         """Pass arguments to the handler to get an event spec.
@@ -807,8 +858,12 @@ class EventHandler(EventActionsMixin):
 
         Raises:
             EventHandlerTypeError: If the arguments are invalid.
+            BackendVarFormatError: If an argument is a field with no frontend var.
         """
-        from reflex_base.utils.exceptions import EventHandlerTypeError
+        from reflex_base.utils.exceptions import (
+            BackendVarFormatError,
+            EventHandlerTypeError,
+        )
 
         if args and isinstance(args[0], self.state or _base_state_type()):
             # A decorator stacked above @rx.event calls the handler like the
@@ -826,11 +881,10 @@ class EventHandler(EventActionsMixin):
             return self.fn(*args, **kwargs)
 
         # Get the function args.
-        if self.state is not None:
-            # Skip the `self` arg for state-bound event handlers.
-            fn_args = list(self._parameters)[1:]
-        else:
-            fn_args = list(self._parameters)
+        # Skip the `self` arg for state-bound event handlers.
+        fn_args = _named_parameters(
+            self._parameters, 1 if self.state is not None else 0
+        )
 
         if not isinstance(
             repeated_arg := next(
@@ -875,6 +929,8 @@ class EventHandler(EventActionsMixin):
             # Otherwise, convert to JSON.
             try:
                 payload.append((Var(_js_expr=fn_arg), LiteralVar.create(arg)))
+            except BackendVarFormatError:
+                raise
             except TypeError as e:
                 msg = f"Arguments to event handlers must be Vars or JSON-serializable. Got {arg!r} of type {type(arg)}."
                 raise EventHandlerTypeError(msg) from e
@@ -1004,9 +1060,8 @@ class EventSpec(EventActionsMixin):
         """
         return Event(
             name=format.format_event_handler(self.handler),
-            # Detach mutable values from any state-bound proxies (e.g.
-            # ImmutableMutableProxy from a background task's StateProxy),
-            # copying only subtrees that are actually proxied.
+            # Detach mutable values from any state-bound proxies, copying
+            # only subtrees that are actually proxied.
             payload={
                 k._js_expr: _detach_state_proxies(v._decode()) for k, v in self.args
             },
@@ -1040,13 +1095,19 @@ class EventSpec(EventActionsMixin):
 
         Raises:
             EventHandlerTypeError: If the arguments are invalid.
+            BackendVarFormatError: If an argument is a field with no frontend var.
         """
-        from reflex_base.utils.exceptions import EventHandlerTypeError
+        from reflex_base.utils.exceptions import (
+            BackendVarFormatError,
+            EventHandlerTypeError,
+        )
 
         n_self_args = 1 if self.handler.state is not None else 0
 
         # Get the remaining unfilled function args.
-        fn_args = list(self.handler._parameters)[n_self_args + len(self.args) :]
+        fn_args = _named_parameters(self.handler._parameters, n_self_args)[
+            len(self.args) :
+        ]
         fn_args = (Var(_js_expr=arg) for arg in fn_args)
 
         # Construct the payload.
@@ -1055,6 +1116,8 @@ class EventSpec(EventActionsMixin):
         try:
             for arg in args:
                 values.append(LiteralVar.create(value=arg))  # noqa: PERF401, RUF100
+        except BackendVarFormatError:
+            raise
         except TypeError as e:
             msg = f"Arguments to event handlers must be Vars or JSON-serializable. Got {arg!r} of type {type(arg)}."
             raise EventHandlerTypeError(msg) from e
@@ -1495,6 +1558,20 @@ def passthrough_event_spec(
 
 
 @overload
+def passthrough_event_spec(
+    event_type: types.UnionType, /
+) -> Callable[[Var[Any]], tuple[Var[Any]]]: ...
+
+
+@overload
+def passthrough_event_spec(
+    event_type_1: types.UnionType | type[T],
+    event_type2: types.UnionType | type[U],
+    /,
+) -> Callable[[Var[Any], Var[Any]], tuple[Var[Any], Var[Any]]]: ...
+
+
+@overload
 def passthrough_event_spec(*event_types: type[T]) -> IdentityEventReturn[T]: ...
 
 
@@ -1835,11 +1912,32 @@ def window_alert(message: str | Var[str]) -> EventSpec:
     return run_script(Var("window").to(dict).alert.to(FunctionVar).call(message))
 
 
-def set_focus(ref: str) -> EventSpec:
+def _element_lookup_arguments(ref: str | Var[str]) -> dict[str, Var]:
+    """Get the event argument that names the component with an id.
+
+    A component registers its ref under a name derived from a literal id,
+    which is sent as ``ref``. An id built from Vars is only known when the
+    event runs, and inside ``rx.foreach`` it differs for each item, so it is
+    sent as it evaluates, as ``id``, and the frontend looks the element up in
+    the document: it never names a registered ref, even one spelled the same.
+
+    Args:
+        ref: The id of the component.
+
+    Returns:
+        The name of the registered ref as ``ref``, or the id itself as ``id``
+        if built from Vars.
+    """
+    if isinstance(ref, Var) or constants.REFLEX_VAR_OPENING_TAG in ref:
+        return {"id": LiteralVar.create(ref)}
+    return {"ref": LiteralVar.create(format.format_ref(ref))}
+
+
+def set_focus(ref: str | Var[str]) -> EventSpec:
     """Set focus to specified ref.
 
     Args:
-        ref: The ref.
+        ref: The id of the component to focus.
 
     Returns:
         An event to set focus on the ref
@@ -1847,15 +1945,15 @@ def set_focus(ref: str) -> EventSpec:
     return server_side(
         "_set_focus",
         inspect.signature(set_focus),
-        ref=LiteralVar.create(format.format_ref(ref)),
+        **_element_lookup_arguments(ref),
     )
 
 
-def blur_focus(ref: str) -> EventSpec:
+def blur_focus(ref: str | Var[str]) -> EventSpec:
     """Blur focus of specified ref.
 
     Args:
-        ref: The ref.
+        ref: The id of the component to blur.
 
     Returns:
         An event to blur focus on the ref
@@ -1863,7 +1961,7 @@ def blur_focus(ref: str) -> EventSpec:
     return server_side(
         "_blur_focus",
         inspect.signature(blur_focus),
-        ref=LiteralVar.create(format.format_ref(ref)),
+        **_element_lookup_arguments(ref),
     )
 
 
@@ -1888,11 +1986,11 @@ def scroll_to(elem_id: str, align_to_top: bool | Var[bool] = True) -> EventSpec:
     )
 
 
-def set_value(ref: str, value: Any) -> EventSpec:
+def set_value(ref: str | Var[str], value: Any) -> EventSpec:
     """Set the value of a ref.
 
     Args:
-        ref: The ref.
+        ref: The id of the component to set the value of.
         value: The value to set.
 
     Returns:
@@ -1901,8 +1999,26 @@ def set_value(ref: str, value: Any) -> EventSpec:
     return server_side(
         "_set_value",
         inspect.signature(set_value),
-        ref=LiteralVar.create(format.format_ref(ref)),
+        **_element_lookup_arguments(ref),
         value=value,
+    )
+
+
+def _dispatch_value(state: str, delta: dict[str, Any]) -> EventSpec:
+    """Apply a delta to a state on the frontend only.
+
+    Args:
+        state: The full name of the state.
+        delta: The values of its vars to show, by delta key.
+
+    Returns:
+        An event applying the delta on the frontend.
+    """
+    return server_side(
+        "_dispatch_value",
+        inspect.signature(_dispatch_value),
+        state=state,
+        delta=delta,
     )
 
 
@@ -2083,29 +2199,119 @@ def download(
     )
 
 
+@dataclasses.dataclass(init=True, frozen=True, kw_only=True, eq=False)
+class _BrowserCallSpec(EventSpec):
+    """The spec of a script run in the browser, whose result a background handler can await.
+
+    Attributes:
+        timeout: Seconds an awaited call waits for the result, None for no
+            limit, or Unset for ``rx.Config.browser_call_timeout``. It is not
+            one of the args, which go to the browser, since only the backend
+            uses it.
+    """
+
+    timeout: float | Unset | None = Unset()
+
+    def with_args(self, args: tuple[tuple[Var, Var], ...]) -> "_BrowserCallSpec":
+        """Copy the spec with updated args, keeping its timeout.
+
+        Args:
+            args: The new args to pass to the function.
+
+        Returns:
+            A copy of the spec, with the new args.
+        """
+        return dataclasses.replace(
+            self, args=args, event_actions=self.event_actions.copy()
+        )
+
+    def __await__(self) -> Generator[Any, None, Any]:
+        """Run the script in the client's browser and wait for its result.
+
+        Returns:
+            The awaitable's iterator; awaiting it yields the script's result.
+        """
+        from reflex_base.event.processor.base_state_processor import _await_browser_call
+
+        return _await_browser_call(self).__await__()
+
+
+@lru_cache
+def _script_signature(fn: Callable) -> inspect.Signature:
+    """Get the signature of a script event, without the timeout of an awaited call.
+
+    The timeout is not an argument of the event: ``add_args`` must not bind to it.
+
+    Args:
+        fn: The function creating the script event.
+
+    Returns:
+        The function's signature without its ``timeout`` parameter.
+    """
+    sig = inspect.signature(fn)
+    return sig.replace(
+        parameters=[p for name, p in sig.parameters.items() if name != "timeout"]
+    )
+
+
+def _browser_call_spec(
+    name: str,
+    fn: Callable,
+    callback: "EventType[Any] | None",
+    timeout: float | Unset | None,
+    **kwargs: Any,
+) -> EventSpec:
+    """Build the spec of a script event, which a background handler can await.
+
+    Args:
+        name: The name of the event.
+        fn: The function creating the script event.
+        callback: EventHandler that will receive the result of the script.
+        timeout: Seconds an awaited call waits for the result.
+        **kwargs: The script, under the name the frontend reads it from.
+
+    Returns:
+        The spec of the script event.
+
+    Raises:
+        EventHandlerValueError: If the timeout is not None or a positive,
+            finite number of seconds.
+    """
+    if not isinstance(timeout, Unset):
+        _check_browser_call_timeout(timeout, "timeout", "", EventHandlerValueError)
+    spec = server_side(
+        name,
+        _script_signature(fn),
+        **kwargs,
+        callback=None
+        if callback is None
+        else str(
+            format.format_queue_events(callback, args_spec=lambda result: [result])
+        ),
+    )
+    return _BrowserCallSpec(handler=spec.handler, args=spec.args, timeout=timeout)
+
+
 def call_script(
     javascript_code: str | Var[str],
     callback: "EventType[Any] | None" = None,
+    *,
+    timeout: float | Unset | None = Unset(),
 ) -> EventSpec:
     """Create an event handler that executes arbitrary javascript code.
+
+    Awaited in a background event handler, outside ``async with self``, it
+    returns the script's result: ``value = await rx.call_script(...)``.
 
     Args:
         javascript_code: The code to execute.
         callback: EventHandler that will receive the result of evaluating the javascript code.
+        timeout: Seconds to wait for the result when it is awaited, or None to
+            wait until it arrives. Defaults to ``rx.Config.browser_call_timeout``.
 
     Returns:
         EventSpec: An event that will execute the client side javascript.
     """
-    callback_kwargs = {"callback": None}
-    if callback is not None:
-        callback_kwargs = {
-            "callback": str(
-                format.format_queue_events(
-                    callback,
-                    args_spec=lambda result: [result],
-                )
-            ),
-        }
     if isinstance(javascript_code, str):
         # When there is VarData, include it and eval the JS code inline on the client.
         javascript_code, original_code = (
@@ -2116,59 +2322,56 @@ def call_script(
             # Without VarData, cast to string and eval the code in the event loop.
             javascript_code = str(Var(_js_expr=original_code))
 
-    return server_side(
-        "_call_script",
-        inspect.signature(call_script),
-        javascript_code=javascript_code,
-        **callback_kwargs,
+    return _browser_call_spec(
+        "_call_script", call_script, callback, timeout, javascript_code=javascript_code
     )
 
 
 def call_function(
     javascript_code: str | Var,
     callback: "EventType[Any] | None" = None,
+    *,
+    timeout: float | Unset | None = Unset(),
 ) -> EventSpec:
     """Create an event handler that executes arbitrary javascript code.
+
+    Awaited in a background event handler, outside ``async with self``, it
+    returns the script's result: ``value = await rx.call_function(...)``.
 
     Args:
         javascript_code: The code to execute.
         callback: EventHandler that will receive the result of evaluating the javascript code.
+        timeout: Seconds to wait for the result when it is awaited, or None to
+            wait until it arrives. Defaults to ``rx.Config.browser_call_timeout``.
 
     Returns:
         EventSpec: An event that will execute the client side javascript.
     """
-    callback_kwargs = {"callback": None}
-    if callback is not None:
-        callback_kwargs = {
-            "callback": str(
-                format.format_queue_events(
-                    callback,
-                    args_spec=lambda result: [result],
-                ),
-            )
-        }
-
     javascript_code = (
         Var(javascript_code) if isinstance(javascript_code, str) else javascript_code
     )
 
-    return server_side(
-        "_call_function",
-        inspect.signature(call_function),
-        function=javascript_code,
-        **callback_kwargs,
+    return _browser_call_spec(
+        "_call_function", call_function, callback, timeout, function=javascript_code
     )
 
 
 def run_script(
     javascript_code: str | Var,
     callback: "EventType[Any] | None" = None,
+    *,
+    timeout: float | Unset | None = Unset(),
 ) -> EventSpec:
     """Create an event handler that executes arbitrary javascript code.
+
+    Awaited in a background event handler, outside ``async with self``, it
+    returns the script's result: ``value = await rx.run_script(...)``.
 
     Args:
         javascript_code: The code to execute.
         callback: EventHandler that will receive the result of evaluating the javascript code.
+        timeout: Seconds to wait for the result when it is awaited, or None to
+            wait until it arrives. Defaults to ``rx.Config.browser_call_timeout``.
 
     Returns:
         EventSpec: An event that will execute the client side javascript.
@@ -2177,7 +2380,9 @@ def run_script(
         Var(javascript_code) if isinstance(javascript_code, str) else javascript_code
     )
 
-    return call_function(ArgsFunctionOperation.create((), javascript_code), callback)
+    return call_function(
+        ArgsFunctionOperation.create((), javascript_code), callback, timeout=timeout
+    )
 
 
 def get_event(state: "BaseState", event: str):
@@ -2397,18 +2602,14 @@ def call_event_handler(
             event_callback.handler.fn.__qualname__,
         )
 
-        event_callback_spec_args = list(parameters)
+        event_callback_spec_args = _named_parameters(parameters, n_self_args)
 
         type_hints_of_provided_callback = event_callback.handler._get_type_hints()
 
         argument_names = [str(arg) for arg, value in event_callback.args]
 
         _check_event_args_subclass_of_callback(
-            [
-                arg
-                for arg in event_callback_spec_args[n_self_args:]
-                if arg not in argument_names
-            ],
+            [arg for arg in event_callback_spec_args if arg not in argument_names],
             event_spec_return_types,
             type_hints_of_provided_callback,
             event_callback.handler.fn.__qualname__,
@@ -2432,12 +2633,12 @@ def call_event_handler(
     )
 
     if event_spec_return_types:
-        event_callback_spec_args = list(parameters)
+        event_callback_spec_args = _named_parameters(parameters, n_self_args)
 
         type_hints_of_provided_callback = event_callback._get_type_hints()
 
         _check_event_args_subclass_of_callback(
-            event_callback_spec_args[n_self_args:],
+            event_callback_spec_args,
             event_spec_return_types,
             type_hints_of_provided_callback,
             event_callback.fn.__qualname__,
@@ -2624,6 +2825,87 @@ def args_specs_from_fields(
     }
 
 
+# The parameter kinds that take any number of arguments, none included.
+_VARIADIC_PARAMETER_KINDS = (
+    inspect.Parameter.VAR_POSITIONAL,
+    inspect.Parameter.VAR_KEYWORD,
+)
+
+
+def _named_parameters(
+    parameters: Mapping[str, inspect.Parameter], n_self_args: int = 0
+) -> list[str]:
+    """Get the names an event handler's arguments are sent by.
+
+    ``*args`` and ``**kwargs`` take no argument by their own name.
+
+    Args:
+        parameters: The parameters of the event handler's function.
+        n_self_args: How many leading parameters take the state, which is
+            not sent.
+
+    Returns:
+        The names of its other parameters, in order.
+    """
+    return [
+        parameter.name
+        for parameter in list(parameters.values())[n_self_args:]
+        if parameter.kind not in _VARIADIC_PARAMETER_KINDS
+    ]
+
+
+def _max_positional_args(parameters: Mapping[str, inspect.Parameter]) -> int | None:
+    """Get how many of a trigger's arguments a function takes by position.
+
+    Args:
+        parameters: The parameters of the function.
+
+    Returns:
+        The number of its positional parameters, or None when it takes ``*args``.
+    """
+    count = 0
+    for parameter in parameters.values():
+        if parameter.kind is inspect.Parameter.VAR_POSITIONAL:
+            return None
+        if parameter.kind in (
+            inspect.Parameter.POSITIONAL_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        ):
+            count += 1
+    return count
+
+
+def _check_no_required_keyword_only(
+    fn: Callable, parameters: Mapping[str, inspect.Parameter], key: str | None
+) -> None:
+    """Reject a callable with a keyword-only parameter that has no default.
+
+    A callable gets the trigger's arguments by position, so it never gets one.
+
+    Args:
+        fn: The callable given to the event trigger.
+        parameters: Its parameters.
+        key: The name of the event trigger.
+
+    Raises:
+        EventFnArgMismatchError: If it has a required keyword-only parameter.
+    """
+    for parameter in parameters.values():
+        if (
+            parameter.kind is inspect.Parameter.KEYWORD_ONLY
+            and parameter.default is inspect.Parameter.empty
+        ):
+            msg = (
+                f"Event {key} cannot pass the keyword-only argument "
+                f"{parameter.name!r} of {fn}: a function given to an event "
+                "trigger gets the trigger's arguments by position only. Give "
+                f"{parameter.name!r} a default value, or move it before the `*` "
+                "so it takes one of the trigger's arguments.\n"
+                "See https://reflex.dev/docs/events/event-arguments/"
+            )
+            raise EventFnArgMismatchError(msg)
+
+
 def check_fn_match_arg_spec(
     user_func: Callable,
     user_func_parameters: Mapping[str, inspect.Parameter],
@@ -2646,15 +2928,19 @@ def check_fn_match_arg_spec(
     Raises:
         EventFnArgMismatchError: Raised if the number of mandatory arguments do not match
     """
-    user_args = list(user_func_parameters)
+    # `*args` and `**kwargs` take no argument of their own; a keyword-only
+    # parameter without a default is as required as a positional one.
+    user_args = [
+        p
+        for p in user_func_parameters.values()
+        if p.kind not in _VARIADIC_PARAMETER_KINDS
+    ]
     # Drop the first argument if it's a bound method
     if inspect.ismethod(user_func) and user_func.__self__ is not None:
         user_args = user_args[1:]
 
     user_default_args = [
-        p.default
-        for p in user_func_parameters.values()
-        if p.default is not inspect.Parameter.empty
+        p.default for p in user_args if p.default is not inspect.Parameter.empty
     ]
     number_of_user_args = len(user_args) - number_of_bound_args
     number_of_user_default_args = len(user_default_args) if user_default_args else 0
@@ -2746,12 +3032,11 @@ def call_event_fn(
     parameters = inspect.signature(fn).parameters
 
     # Check that fn signature matches arg_spec
+    _check_no_required_keyword_only(fn, parameters, key)
     check_fn_match_arg_spec(fn, parameters, parsed_args, key=key)
 
-    number_of_fn_args = len(parameters)
-
-    # Call the function with the parsed args.
-    out = fn(*[*parsed_args][:number_of_fn_args])
+    # Call the function with as many of the parsed args as it takes.
+    out = fn(*parsed_args[: _max_positional_args(parameters)])
 
     def _dispatch_mixed_event_var(event_like_var: Var) -> FunctionVar:
         """Wrap a mixed event-like Var into a callable frontend dispatcher.
@@ -3218,6 +3503,11 @@ class EventCallback(Generic[*P], EventActionsMixin):
         self.func = func
 
     @overload
+    def __call__(  # pyright: ignore [reportOverlappingOverload]
+        self: "EventCallback[()]",
+    ) -> "EventSpec": ...
+
+    @overload
     def __call__(
         self: "EventCallback[*Q]",
     ) -> "EventCallback[*Q]": ...
@@ -3228,21 +3518,19 @@ class EventCallback(Generic[*P], EventActionsMixin):
     # cover longer handlers, so that each receiver matches one overload per number of
     # values, and a wrong value is reported as such rather than as no overload matching.
     @overload
-    def __call__(
-        self: "EventCallback[V]", value: V | Var[V]
-    ) -> "EventCallback[()]": ...
+    def __call__(self: "EventCallback[V]", value: V | Var[V]) -> "EventSpec": ...
 
     # An upload spec stands in for the files, or the chunks, that reflex uploads to the
     # handler. Only as the handler's sole argument: bound args next to it aren't typed.
     @overload
     def __call__(
         self: "EventCallback[list[UploadFile]]", value: FileUpload
-    ) -> "EventCallback[()]": ...
+    ) -> "EventSpec": ...
 
     @overload
     def __call__(
         self: "EventCallback[UploadChunkIterator]", value: UploadFilesChunk
-    ) -> "EventCallback[()]": ...
+    ) -> "EventSpec": ...
 
     @overload
     def __call__(
@@ -3252,7 +3540,7 @@ class EventCallback(Generic[*P], EventActionsMixin):
     @overload
     def __call__(
         self: "EventCallback[V, V2]", value: V | Var[V], value2: V2 | Var[V2]
-    ) -> "EventCallback[()]": ...
+    ) -> "EventSpec": ...
 
     @overload
     def __call__(
@@ -3270,7 +3558,7 @@ class EventCallback(Generic[*P], EventActionsMixin):
         value: V | Var[V],
         value2: V2 | Var[V2],
         value3: V3 | Var[V3],
-    ) -> "EventCallback[()]": ...
+    ) -> "EventSpec": ...
 
     @overload
     def __call__(
@@ -3297,7 +3585,7 @@ class EventCallback(Generic[*P], EventActionsMixin):
         value2: V2 | Var[V2],
         value3: V3 | Var[V3],
         value4: V4 | Var[V4],
-    ) -> "EventCallback[()]": ...
+    ) -> "EventSpec": ...
 
     @overload
     def __call__(
@@ -3339,7 +3627,7 @@ class EventCallback(Generic[*P], EventActionsMixin):
         value3: V3 | Var[V3],
         value4: V4 | Var[V4],
         value5: V5 | Var[V5],
-    ) -> "EventCallback[()]": ...
+    ) -> "EventSpec": ...
 
     @overload
     def __call__(
@@ -3360,7 +3648,7 @@ class EventCallback(Generic[*P], EventActionsMixin):
         value4: V4 | Var[V4],
         value5: V5 | Var[V5],
         value6: V6 | Var[V6],
-    ) -> "EventCallback[()]": ...
+    ) -> "EventSpec": ...
 
     @overload
     def __call__(
@@ -3383,7 +3671,7 @@ class EventCallback(Generic[*P], EventActionsMixin):
         value5: V5 | Var[V5],
         value6: V6 | Var[V6],
         value7: V7 | Var[V7],
-    ) -> "EventCallback[()]": ...
+    ) -> "EventSpec": ...
 
     @overload
     def __call__(
@@ -3408,7 +3696,7 @@ class EventCallback(Generic[*P], EventActionsMixin):
         value6: V6 | Var[V6],
         value7: V7 | Var[V7],
         value8: V8 | Var[V8],
-    ) -> "EventCallback[()]": ...
+    ) -> "EventSpec": ...
 
     @overload
     def __call__(
@@ -3423,7 +3711,7 @@ class EventCallback(Generic[*P], EventActionsMixin):
         value8: V8 | Var[V8],
     ) -> "EventCallback[V9, *Q]": ...
 
-    def __call__(self, *values) -> "EventCallback":  # pyright: ignore [reportInconsistentOverload]
+    def __call__(self, *values) -> "EventCallback | EventSpec":  # pyright: ignore [reportInconsistentOverload]
         """Call the function with the values.
 
         Args:
@@ -3538,8 +3826,17 @@ if TYPE_CHECKING:
 class EventDecorator(Protocol):
     """The decorator ``rx.event(...)`` returns."""
 
+    # A repeated @rx.event decorates the handler the inner one returned.
+    @overload
+    def __call__(self, func: EventCallback[*P]) -> EventCallback[*P]: ...
+
+    @overload
     def __call__(
         self, func: "Callable[[BASE_STATE, Unpack[P]], Any]"
+    ) -> EventCallback[*P]: ...
+
+    def __call__(
+        self, func: "EventCallback[*P] | Callable[[BASE_STATE, Unpack[P]], Any]"
     ) -> EventCallback[*P]:
         """Wrap a function to be used as an event.
 
@@ -3563,6 +3860,7 @@ class EventNamespace:
     EventHandler: TypeAlias = EventHandler
     EventSpec: TypeAlias = EventSpec
     CallableEventSpec: TypeAlias = CallableEventSpec
+    _BrowserCallSpec: TypeAlias = _BrowserCallSpec
     EventChain: TypeAlias = EventChain
     EventVar: TypeAlias = EventVar
     LiteralEventVar: TypeAlias = LiteralEventVar
@@ -3637,6 +3935,20 @@ class EventNamespace:
         debounce: int | None = None,
         temporal: bool | None = None,
     ) -> EventDecorator: ...
+
+    @overload
+    def __new__(
+        cls,
+        func: EventCallback[*P],
+        *,
+        background: bool | None = None,
+        supersedes: bool | None = None,
+        stop_propagation: bool | None = None,
+        prevent_default: bool | None = None,
+        throttle: int | None = None,
+        debounce: int | None = None,
+        temporal: bool | None = None,
+    ) -> EventCallback[*P]: ...
 
     @overload
     def __new__(
@@ -3855,6 +4167,8 @@ class EventNamespace:
     call_script = staticmethod(call_script)
     call_function = staticmethod(call_function)
     run_script = staticmethod(run_script)
+    # For Var.dispatch_value, which imports it lazily.
+    _dispatch_value = staticmethod(_dispatch_value)
     __file__ = __file__
 
     @property

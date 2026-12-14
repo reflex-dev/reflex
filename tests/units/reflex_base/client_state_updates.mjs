@@ -29,7 +29,7 @@ const element = (tag) => ({
 async function createConnection(
   t,
   dispatch = {},
-  { isDevMode = false, lastReload } = {},
+  { isDevMode = false, lastReload, denyStorage = false } = {},
 ) {
   const warn = t.mock.method(console, "warn", () => {});
   const handlers = new Map();
@@ -45,10 +45,39 @@ async function createConnection(
     getItem: (key) => session.get(key) ?? null,
     setItem: (key, value) => session.set(key, String(value)),
   };
+  const localStorage = {
+    getItem: (key) => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, value),
+  };
+  const window = {
+    clearTimeout,
+    location: {
+      pathname: "/",
+      search: "",
+      hash: "",
+      reload: () => reloads.push(true),
+    },
+    sessionStorage,
+    localStorage,
+    clearTimeout() {},
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent: (event) => windowEvents.dispatchEvent(event),
+  };
+  if (denyStorage) {
+    // What a browser that blocks site storage does: reading either throws.
+    for (const name of ["sessionStorage", "localStorage"]) {
+      Object.defineProperty(window, name, {
+        get() {
+          throw new Error("SecurityError: Access is denied for this document.");
+        },
+      });
+    }
+  }
   const body = element("body");
   let authPayload;
   const socket = {
-    connected: true,
+    connected: false,
     io: {
       opts: {},
       encoder: { encode: (packet) => [JSON.stringify(packet)] },
@@ -75,22 +104,22 @@ async function createConnection(
     stateSchema: FRONTEND_SCHEMA,
     isDevMode,
   };
+  // Every ref the event loop creates, so its socket ref can share this socket.
+  const refs = [];
   const runtime = await createQueueRuntime(source, {
     dependencies: {
-      "test:browser": {
-        window: {
-          clearTimeout,
-          location: {
-            pathname: "/",
-            search: "",
-            hash: "",
-            reload: () => reloads.push(true),
-          },
-          sessionStorage,
-          addEventListener() {},
-          removeEventListener() {},
-          dispatchEvent: (event) => windowEvents.dispatchEvent(event),
+      react: {
+        useCallback: (callback) => callback,
+        useEffect: () => {},
+        useRef: (value) => {
+          const ref = { current: value };
+          refs.push(ref);
+          return ref;
         },
+        useState: (value) => [value, () => {}],
+      },
+      "test:browser": {
+        window,
         document: {
           body,
           addEventListener() {},
@@ -98,7 +127,7 @@ async function createConnection(
           getElementById: (id) =>
             body.children.find((node) => node.id === id) ?? null,
         },
-        localStorage: { setItem: (key, value) => saved.set(key, value) },
+        localStorage,
         sessionStorage,
       },
       "socket.io-client": { default: () => socket },
@@ -118,7 +147,13 @@ async function createConnection(
     navigate,
     params,
   );
+  // The real addEvents, sending on this connection: its first ref is the socket.
+  const firstRef = refs.length;
+  const [addEvents] = runtime.useEventLoop(dispatch);
+  refs[firstRef].current = socketRef.current;
   return {
+    addEvents,
+    disconnect: (reason) => handlers.get("disconnect")(reason),
     sent,
     saved,
     warn,
@@ -246,6 +281,21 @@ test("a reload inside the cooldown window is skipped, outside it is taken", asyn
   assert.equal(stale.banner(), undefined);
 });
 
+test("a mismatch where the browser denies sessionStorage shows the banner instead of reloading", async (t) => {
+  // The page cannot remember a reload, so the cooldown cannot stop a loop.
+  const c = await createConnection(t, {}, { denyStorage: true });
+  c.mismatch();
+  c.mismatch();
+  assert.equal(c.reloads.length, 0);
+  assert.ok(c.banner());
+
+  // The person can still reload.
+  c.banner()
+    .children.find((node) => node.tag === "button")
+    .onclick();
+  assert.equal(c.reloads.length, 1);
+});
+
 test("a mismatch in prod dispatches a cancelable window event first", async (t) => {
   const c = await createConnection(t);
   const seen = [];
@@ -304,4 +354,104 @@ test("a mismatch in dev only warns", async (t) => {
   assert.equal(c.reloads.length, 0);
   assert.equal(c.banner(), undefined);
   assert.equal(c.session.has(LAST_RELOADED_KEY), false);
+});
+
+/** The events sent to the backend, by name. */
+const sentEvent = (connection, name) =>
+  connection.sent.find(
+    (message) => message.name === "event" && message.value.name === name,
+  ).value;
+
+test("a dispatched event receives its results by request id, after the delta", async (t) => {
+  const log = [];
+  const connection = await createConnection(t, {
+    known: (delta) => log.push(["delta", delta]),
+  });
+  const stream = connection.addEvents([{ name: "known.load" }]);
+  stream.pipe({
+    push: (value) => log.push(["value", value]),
+    close: () => log.push(["done"]),
+    fail: () => log.push(["failed"]),
+  });
+  const { id } = sentEvent(connection, "known.load");
+  assert.match(id, /^[a-z0-9]+:[a-z0-9]+$/);
+  connection.addEvents([{ name: "known.other" }]);
+  assert.notEqual(sentEvent(connection, "known.other").id, id);
+
+  connection.receive({ results: [{ id: "stale:0", value: "ignored" }] });
+  connection.receive({ results: [{ id, value: 1 }] });
+  connection.receive({
+    delta: { known: { n: 2 } },
+    results: [{ id, value: 2, done: true }],
+  });
+  assert.deepEqual(log, [
+    ["value", 1],
+    ["delta", { n: 2 }],
+    ["value", 2],
+    ["done"],
+  ]);
+  assert.equal(await stream, 2);
+});
+
+test("a frontend-only event completes at once without values", async (t) => {
+  const connection = await createConnection(t);
+  const stream = connection.addEvents([
+    { name: "_call_function", payload: { function: () => 1 } },
+  ]);
+  assert.equal(await stream, undefined);
+  assert.deepEqual(stream.values, []);
+});
+
+test("a disconnect fails the requests still waiting for results", async (t) => {
+  const connection = await createConnection(t);
+  const stream = connection.addEvents([{ name: "known.load" }]);
+  const { id } = sentEvent(connection, "known.load");
+  connection.receive({ results: [{ id, value: "partial" }] });
+  connection.disconnect("io server disconnect");
+  await assert.rejects(stream, {
+    message:
+      "Disconnected from the backend (io server disconnect) before the event finished.",
+  });
+  assert.deepEqual(stream.values, ["partial"]);
+});
+
+test("an event object dispatched twice gets a request and a result for each", async (t) => {
+  const connection = await createConnection(t);
+  const event = { name: "known.load" };
+  const stream = connection.addEvents([event, event]);
+  // The queue sends the second event once the first one's dispatch resolves.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const ids = connection.sent
+    .filter(
+      (message) =>
+        message.name === "event" && message.value.name === "known.load",
+    )
+    .map((message) => message.value.id);
+  assert.equal(ids.length, 2);
+  assert.notEqual(ids[0], ids[1]);
+  // The caller's object is left as it was given.
+  assert.deepEqual(event, { name: "known.load" });
+
+  connection.receive({ results: [{ id: ids[0], value: 1, done: true }] });
+  assert.equal(stream.settled, false);
+  connection.receive({ results: [{ id: ids[1], value: 2, done: true }] });
+  assert.equal(await stream, 2);
+});
+
+test("a send that throws fails the event's stream instead of leaving it open", async (t) => {
+  const connection = await createConnection(t);
+  const logged = t.mock.method(console, "error", () => {});
+  const emit = connection.socket.emit;
+  connection.socket.emit = () => {
+    throw new Error("encode failed");
+  };
+  const stream = connection.addEvents([{ name: "known.load" }]);
+  connection.socket.emit = emit;
+  await assert.rejects(stream, { message: "encode failed" });
+  // The failure is logged as well, for a stream nobody awaits.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(
+    logged.mock.calls.map((call) => call.arguments[1].message),
+    ["encode failed"],
+  );
 });
