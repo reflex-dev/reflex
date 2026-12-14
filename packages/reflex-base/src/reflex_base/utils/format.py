@@ -742,32 +742,6 @@ def _get_json_encoder(separators: tuple[str, str] | None) -> json.JSONEncoder:
     )
 
 
-@lru_cache(maxsize=1)
-def _get_sorted_json_encoder() -> json.JSONEncoder:
-    """Get a shared JSON encoder with sorted keys for deterministic hashing.
-
-    Returns:
-        The shared sorted-key encoder.
-    """
-    return json.JSONEncoder(
-        ensure_ascii=False,
-        default=_get_serialize(),
-        sort_keys=True,
-    )
-
-
-def json_dumps_sorted(obj: Any) -> str:
-    """Serialize an object with sorted dictionary keys for deterministic hashing.
-
-    Args:
-        obj: The object to be serialized.
-
-    Returns:
-        A JSON string with sorted keys.
-    """
-    return _get_sorted_json_encoder().encode(obj)
-
-
 def json_dumps(obj: Any, separators: tuple[str, str] | None = None, **kwargs) -> str:
     """Takes an object and returns a jsonified string.
 

@@ -25,7 +25,7 @@ from pathlib import Path
 from textwrap import dedent
 from types import FunctionType, MethodType, ModuleType
 from typing import Any, ClassVar, ForwardRef, Literal, TypeVar, cast
-from unittest.mock import AsyncMock, MagicMock, Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 import pytest_asyncio
@@ -2155,27 +2155,8 @@ async def test_uncached_computed_var_unkeyable_value_always_sent():
         cs._clean()
 
 
-async def test_uncached_computed_var_unserializable_type_always_sent():
-    """Non-None values without a registered serializer are unkeyable and always sent."""
-
-    class UnserializableState(BaseState):
-        step: int = 0
-
-        @rx.var(cache=False)
-        def unknown(self) -> complex:
-            return complex(self.step, 1)
-
-    us = UnserializableState()
-    for step in range(2):
-        us.step = step
-        us._clean()
-        delta = await us._get_resolved_delta()
-        assert list(delta[us.get_name()]) == ["unknown" + FIELD_MARKER]
-        us._clean()
-
-
-async def test_uncached_computed_var_dict_key_order_deduped():
-    """Dicts with identical entries in different key orders are deduplicated."""
+async def test_uncached_computed_var_dict_key_order_sent():
+    """Reordering keys changes the order rendered by foreach."""
 
     class DictOrderState(BaseState):
         flip: bool = False
@@ -2191,11 +2172,15 @@ async def test_uncached_computed_var_dict_key_order_deduped():
 
     dos.flip = True
     dos._clean()
-    assert await dos._get_resolved_delta() == {}
+    delta = await dos._get_resolved_delta()
+    assert list(delta[dos.get_name()]["mapping" + FIELD_MARKER].items()) == [
+        ("b", 2),
+        ("a", 1),
+    ]
 
 
 async def test_uncached_computed_var_mixed_key_dict_deduped():
-    """Dicts with mixed key types fall back to unsorted serialization and still dedupe."""
+    """Dicts with mixed key types still dedupe."""
 
     class MixedKeyDictState(BaseState):
         @rx.var(cache=False)
@@ -2209,8 +2194,16 @@ async def test_uncached_computed_var_mixed_key_dict_deduped():
     assert await mks._get_resolved_delta() == {}
 
 
-async def test_uncached_computed_var_recorded_on_hydrate():
-    """Hydration records uncached computed vars so the next delta does not re-send them."""
+async def test_uncached_computed_var_recorded_on_hydrate(
+    attached_mock_event_context: EventContext,
+    emitted_deltas: list,
+):
+    """Hydration records uncached values so the next delta omits them.
+
+    Args:
+        attached_mock_event_context: An active session for the test client.
+        emitted_deltas: Deltas captured by the event context.
+    """
 
     class HydrateUncachedState(BaseState):
         is_hydrated: bool = False
@@ -2219,21 +2212,11 @@ async def test_uncached_computed_var_recorded_on_hydrate():
         def steady(self) -> int:
             return 42
 
-    capture_delta = AsyncMock()
     s = HydrateUncachedState()
-    with EventContext(
-        token=s.router.session.client_token,
-        state_manager=MagicMock(),
-        enqueue_impl=AsyncMock(),
-        emit_delta_impl=capture_delta,
-    ):
-        await State.hydrate.fn(s)  # pyright: ignore[reportArgumentType]
-
-    capture_delta.assert_awaited_once()
-    call = capture_delta.await_args
-    assert call is not None
-    emitted_delta = call.args[1]
-    assert emitted_delta[s.get_full_name()]["steady" + FIELD_MARKER] == 42
+    expected = s.dict()
+    assert expected[s.get_full_name()]["steady" + FIELD_MARKER] == 42
+    await State.hydrate.fn(s)  # pyright: ignore[reportArgumentType]
+    assert emitted_deltas == [(attached_mock_event_context.token, expected)]
     assert await s._get_resolved_delta() == {}
 
 

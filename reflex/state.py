@@ -52,7 +52,6 @@ from reflex_base.state.delta import (
     _replay_client_storage,
     _resolve_delta,
     _snapshot_errors,
-    record_delta_values,
 )
 from reflex_base.state.delta import Delta as Delta
 from reflex_base.state.node import StateNode, _entering_context, _serialize_type
@@ -2024,8 +2023,9 @@ class State(BaseState):
         ctx = EventContext.get()
         if ctx.emit_delta_impl is not None:
             delta = await _resolve_delta(self.dict())
+            for state_name, changes in (await self._get_resolved_delta()).items():
+                delta.setdefault(state_name, {}).update(changes)
             await ctx.emit_delta(delta=delta)
-            record_delta_values(self, delta)
 
         # since a full dict was captured, clean any dirtiness
         self._clean()
@@ -2094,22 +2094,13 @@ class State(BaseState):
         if ctx.emit_delta_impl is not None:
             errors_token = _snapshot_errors.set(errors)
             try:
-                snapshot = await _resolve_delta(self.dict())
-                delta = (
-                    await _diff_against_initial_state(type(self), snapshot, hashes)
-                    if hashes
-                    else snapshot
-                )
+                delta = await _resolve_delta(self.dict())
+                if hashes:
+                    delta = await _diff_against_initial_state(type(self), delta, hashes)
                 # Include the guard and values changed while resolving the snapshot.
                 for state_name, changes in (await self._get_resolved_delta()).items():
                     delta.setdefault(state_name, {}).update(changes)
-                    # Keep the tracked snapshot aligned with the final value sent.
-                    if delta is not snapshot:
-                        snapshot.setdefault(state_name, {}).update(changes)
                 await ctx.emit_delta(delta=delta)
-                # Record only after emission succeeds, retaining hash-omitted
-                # defaults that the frontend already holds.
-                record_delta_values(self, snapshot)
                 # Follow-up corrections must be allowed to write browser storage.
                 self.dirty_vars.discard(constants.CompileVars.IS_HYDRATED)
                 if applied:
