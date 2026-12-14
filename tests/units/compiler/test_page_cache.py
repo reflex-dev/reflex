@@ -1729,6 +1729,39 @@ def test_glob_of_missing_directory_records_its_creation(tmp_path, recursive):
     assert reads.observed[key] != page_cache.observation(key)
 
 
+@pytest.mark.parametrize("loader", ["importlib.import_module", "__import__"])
+def test_cached_helper_shares_runtime_imports(tmp_path, monkeypatch, loader):
+    """Consumers of an already loaded helper inherit its nonliteral imports."""
+    helper = "rx_cached_runtime_helper"
+    shared = _prepare_runtime_module(tmp_path, monkeypatch, helper)
+    shared.write_text(
+        "import importlib\nfrom functools import cache\n"
+        f"@cache\ndef load(name):\n    return {loader}(name).title\n"
+    )
+    dependency = tmp_path / "rx_cached_choice.py"
+    message = tmp_path / "rx_cached_message.py"
+    message.write_text("title = 'welcome'")
+    dependency.write_text(f"from {message.stem} import title")
+    page_cache.enable_read_tracking(root=tmp_path)
+    try:
+        # Preload both modules. No loader opens either source during recording.
+        importlib.import_module(dependency.stem)
+        for _ in range(2):
+            with page_cache.record_reads() as reads:
+                assert (
+                    importlib.import_module(helper).load(dependency.stem) == "welcome"
+                )
+            page = SimpleNamespace(
+                root_component=object(), memo_uses={}, source_files=reads
+            )
+            deps = page_cache.page_dependency_files(
+                cast(Any, page), None, {}, root=tmp_path
+            )
+            assert deps == {str(shared), str(dependency), str(message)}
+    finally:
+        _forget_modules(helper, dependency.stem, message.stem)
+
+
 @pytest.mark.parametrize("dynamic", [False, True])
 def test_cached_importer_keeps_failed_import_and_its_reads(
     tmp_path, monkeypatch, dynamic
