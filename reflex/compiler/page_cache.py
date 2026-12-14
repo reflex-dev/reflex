@@ -27,6 +27,7 @@ import io
 import os
 import re
 import sys
+import threading
 import time
 import tokenize
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -153,11 +154,6 @@ def _under_any(path: Path, roots: Iterable[Path]) -> bool:
     return _containing_root(path, roots) is not None
 
 
-# A page's markdown/data dependencies are read lazily while the page is
-# evaluated. Track those reads only while ``record_reads`` is active, so the
-# idle overhead is one contextvar read.
-
-
 class SourceReads(set[str]):
     """File reads plus value fingerprints captured at the point of observation."""
 
@@ -243,7 +239,11 @@ def observed_inputs(reads: set[str], deps: Iterable[str]) -> dict[str, str]:
 
 
 _active_reads: ContextVar[set[str] | None] = ContextVar("_active_reads", default=None)
-_patched = False
+# The hooks belong to the interpreter, while reads belong to a task. Overlapping
+# recorders share one installation and the last one restores the original APIs.
+_hook_lock = threading.Lock()
+_hook_users = 0
+_read_hooks: list[tuple[Any, str, Any, Any]] = []
 _recorder_root: Path | None = None
 #: The first-party roots of ``_recorder_root``, resolved once per root.
 _recorder_roots: tuple[Path, ...] = ()
@@ -553,18 +553,12 @@ def _record_imported_modules(
 
 
 def enable_read_tracking(root: Path | None = None) -> None:
-    """Install per-page source-read tracking and register the recorder hook.
-
-    Idempotent. Patches the read entry points named in the module docstring
-    and the import functions to record reads and imported module files (only
-    while a recording set is active) and points the reflex-base compile loop
-    at :func:`record_reads`. Called when an incremental cache flag is on; a
-    no-op to the compile otherwise.
+    """Set the roots for source tracking during app import and page evaluation.
 
     Args:
-        root: Project root; only reads under it are recorded. Defaults to cwd.
+        root: Project root. Defaults to cwd.
     """
-    global _patched, _recorder_root, _recorder_roots
+    global _recorder_root, _recorder_roots
     resolved_root = (root or Path.cwd()).resolve()
     if _recorder_root != resolved_root:
         _module_file_cache.clear()
@@ -572,14 +566,9 @@ def enable_read_tracking(root: Path | None = None) -> None:
         _recorder_roots = first_party_roots(resolved_root)
     _recorder_root = resolved_root
 
-    from reflex_base.plugins import compiler as _bc
 
-    _bc.page_source_recorder = record_reads
-
-    if _patched:
-        return
-    _patched = True
-
+def _install_read_hooks() -> None:
+    """Wrap Python read and import APIs until the last recorder exits."""
     orig_getitem = type(os.environ).__getitem__
     orig_listdir = os.listdir
     orig_scandir = os.scandir
@@ -639,41 +628,27 @@ def enable_read_tracking(root: Path | None = None) -> None:
             return entries
         return observations.ObservedScandir(entries, key, targets)
 
-    type(os.environ).__getitem__ = getitem
-    os.listdir = listdir
-    os.scandir = scandir
-
-    orig_read_text = Path.read_text
-    orig_read_bytes = Path.read_bytes
-    orig_path_open = Path.open
-    orig_open = builtins.open
     orig_open_code = io.open_code
     orig_tokenize_open = tokenize.open
     orig_import = builtins.__import__
     orig_import_module = importlib.import_module
 
-    def _is_read_mode(mode: str) -> bool:
-        return "r" in mode and not ("w" in mode or "a" in mode or "x" in mode)
+    def track_open(original: Callable[..., Any]) -> Callable[..., Any]:
+        """Wrap a file opener while preserving the host's own implementation.
 
-    def read_text(self: Path, *args: object, **kwargs: object):
-        _record_read(self)
-        return orig_read_text(self, *args, **kwargs)  # type: ignore[arg-type]
+        Args:
+            original: Opener to call after recording.
 
-    def read_bytes(self: Path):
-        _record_read(self)
-        return orig_read_bytes(self)
+        Returns:
+            An opener that records read access.
+        """
 
-    # ``Path.open`` calls ``io.open`` directly (not ``builtins.open``), so it
-    # needs its own patch for reads through it to be recorded.
-    def path_open(self: Path, mode: str = "r", *args: object, **kwargs: object):
-        if _is_read_mode(mode):
-            _record_read(self)
-        return orig_path_open(self, mode, *args, **kwargs)  # type: ignore[arg-type]
+        def open_(file: object, mode: str = "r", *args: object, **kwargs: object):
+            if "r" in mode and not ("w" in mode or "a" in mode or "x" in mode):
+                _record_read(file)
+            return original(file, mode, *args, **kwargs)
 
-    def open_(file: object, mode: str = "r", *args: object, **kwargs: object):
-        if _is_read_mode(mode):
-            _record_read(file)
-        return orig_open(file, mode, *args, **kwargs)  # type: ignore[arg-type]
+        return open_
 
     # ``importlib`` loaders (``pkgutil.get_data``) read through the C module.
     def open_code(path: str):
@@ -688,14 +663,14 @@ def enable_read_tracking(root: Path | None = None) -> None:
 
     def import_(
         name: str,
-        globals_: dict[str, object] | None = None,
-        locals_: dict[str, object] | None = None,
+        globals: dict[str, object] | None = None,
+        locals: dict[str, object] | None = None,
         fromlist: Sequence[str] | None = (),
         level: int = 0,
     ):
-        result = orig_import(name, globals_, locals_, fromlist, level)
+        result = orig_import(name, globals, locals, fromlist, level)
         if (target := _active_reads.get()) is not None:
-            absolute = _absolute_import_name(name, globals_, level)
+            absolute = _absolute_import_name(name, globals, level)
             _record_imported_modules(absolute, result, target, fromlist)
         return result
 
@@ -705,17 +680,22 @@ def enable_read_tracking(root: Path | None = None) -> None:
             _record_imported_modules(result.__name__, result, target)
         return result
 
-    Path.read_text = read_text  # type: ignore[method-assign,assignment]
-    Path.read_bytes = read_bytes  # type: ignore[method-assign,assignment]
-    Path.open = path_open  # type: ignore[method-assign,assignment]
-    builtins.open = open_  # type: ignore[assignment]
-    io.open = open_  # type: ignore[assignment]
-    io.open_code = open_code
-    # ``importlib`` loaders call ``open_code`` on the C module object.
-    setattr(sys.modules["_io"], "open_code", open_code)  # noqa: B010
-    tokenize.open = tokenize_open  # type: ignore[assignment]
-    builtins.__import__ = import_  # type: ignore[assignment]
-    importlib.import_module = import_module
+    # Path.open (including read_text and read_bytes) delegates to io.open.
+    # Wrapping it separately would record and resolve the same file twice.
+    for obj, name, wrapper in (
+        (type(os.environ), "__getitem__", getitem),
+        (os, "listdir", listdir),
+        (os, "scandir", scandir),
+        (builtins, "open", track_open(builtins.open)),
+        (io, "open", track_open(io.open)),
+        (io, "open_code", open_code),
+        (sys.modules["_io"], "open_code", open_code),
+        (tokenize, "open", tokenize_open),
+        (builtins, "__import__", import_),
+        (importlib, "import_module", import_module),
+    ):
+        _read_hooks.append((obj, name, getattr(obj, name), wrapper))
+        setattr(obj, name, wrapper)
 
 
 @contextlib.contextmanager
@@ -725,12 +705,24 @@ def record_reads():
     Yields:
         The set of resolved source-file path strings read within the block.
     """
+    global _hook_users
+    with _hook_lock:
+        if not _hook_users:
+            _install_read_hooks()
+        _hook_users += 1
     reads = SourceReads()
     token = _active_reads.set(reads)
     try:
         yield reads
     finally:
         _active_reads.reset(token)
+        with _hook_lock:
+            _hook_users -= 1
+            if not _hook_users:
+                for obj, name, original, wrapper in reversed(_read_hooks):
+                    if getattr(obj, name) is wrapper:
+                        setattr(obj, name, original)
+                _read_hooks.clear()
 
 
 @contextlib.contextmanager

@@ -33,10 +33,6 @@ else:
 _BaseComponentT = TypeVar("_BaseComponentT", bound=BaseComponent)
 
 
-#: Optional recorder for source files read during each page evaluation.
-page_source_recorder: Callable[[], AbstractContextManager[set[str]]] | None = None
-
-
 class PageDefinition(Protocol):
     """Protocol for page-like objects compiled by :class:`CompileContext`."""
 
@@ -717,6 +713,8 @@ class CompileContext(BaseContext):
         evaluate_progress: Callable[[], None] | None = None,
         render_progress: Callable[[], None] | None = None,
         render_page: Callable[[PageContext], tuple[str, str]] | None = None,
+        page_source_recorder: Callable[[], AbstractContextManager[set[str]]]
+        | None = None,
         **kwargs: Any,
     ) -> dict[str, PageContext]:
         """Compile all configured pages through the plugin pipeline.
@@ -725,6 +723,7 @@ class CompileContext(BaseContext):
             evaluate_progress: Callback invoked after each page evaluation.
             render_progress: Callback invoked after each page render.
             render_page: Optional renderer for a collected page context.
+            page_source_recorder: Optional dependency recorder for this compile only.
             kwargs: Additional compiler-specific context.
 
         Returns:
@@ -755,7 +754,6 @@ class CompileContext(BaseContext):
 
         if render_page is None:
             render_page = compiler.compile_page_from_context
-        recorder = page_source_recorder
         for page in self.pages:
             page_fn = page.component
             n_states_before = len(all_base_state_classes)
@@ -766,8 +764,8 @@ class CompileContext(BaseContext):
             # Memos registered while this page evaluates (e.g. from modules
             # imported inside the page function) are owned by this route.
             with registration_owner(page.route):
-                if recorder is not None:
-                    with recorder() as read_set:
+                if page_source_recorder is not None:
+                    with page_source_recorder() as read_set:
                         page_ctx = self.hooks.eval_page(
                             page_fn,
                             page=page,

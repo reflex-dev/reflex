@@ -1,5 +1,6 @@
 """Measure compiler work without network, frontend installation or process startup."""
 
+import builtins
 import json
 import multiprocessing
 from concurrent.futures import ProcessPoolExecutor
@@ -8,7 +9,6 @@ from statistics import median
 from time import perf_counter_ns
 
 import pytest
-from reflex_base.plugins import compiler as base_compiler
 
 from reflex.compiler import rebuild
 from tests.compiler_project import compiler_project
@@ -82,11 +82,12 @@ def _measure(
     timings: dict[str, list[float]] = {}
     evaluations: dict[str, int] = {}
     with pytest.MonkeyPatch.context() as patch:
+        original_import = builtins.__import__
         build = compiler_project(root, patch)
         source = root / "differential.py"
         source.write_text(_source(count, 0, 0, 1))
         build(root / "warmup", cache=cache)
-        assert (base_compiler.page_source_recorder is not None) == cache
+        assert builtins.__import__ is original_import
         for i in range(rounds):
             web = root / f"web-{i}"
             for name, single, shared, backend, expected in scenarios:
@@ -122,8 +123,7 @@ def test_incremental_compilation(
     count, rounds = (20, 5) if performance_scale == "smoke" else (100, 20)
     timings: dict[str, list[float]] = {}
     evaluations: dict[str, int] = {}
-    # The recorder patches Python I/O for the life of the process. Spawn fresh
-    # workers sequentially so neither mode inherits hooks or competes for CPU.
+    # Keep warmup, compiler globals and timing isolated between modes.
     for cache in (False, True):
         root = tmp_path / ("cached" if cache else "clean")
         with ProcessPoolExecutor(

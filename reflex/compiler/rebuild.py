@@ -267,6 +267,7 @@ class _Rebuild:
         try:
             with ctx:
                 ctx.compile(
+                    page_source_recorder=page_cache.record_reads,
                     render_page=partial(
                         compiler.compile_page_from_context, previous=self.manifest
                     ),

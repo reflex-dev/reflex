@@ -1838,11 +1838,13 @@ def _compile_frontend(
     # attempt already compiled before falling back are adopted, not redone.
     evaluated: CompileContext | None = None
     registrations: dict[str, str] | None = None
+    recorder = None
     if cache_on:
         from reflex.compiler import disk_cache, page_cache
         from reflex.compiler.fingerprint import registration_digests
 
         page_cache.enable_read_tracking()
+        recorder = page_cache.record_reads
         # Taken before any page evaluates: evaluation mutates components.
         registrations = registration_digests(app._unevaluated_pages.values())
         from reflex.utils import compile_daemon
@@ -1905,6 +1907,7 @@ def _compile_frontend(
         compile_ctx,
     ):
         compile_ctx.compile(
+            page_source_recorder=recorder,
             render_page=partial(compile_page_from_context, previous={})
             if cache_on
             else None,

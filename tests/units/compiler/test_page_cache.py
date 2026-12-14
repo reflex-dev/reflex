@@ -1,6 +1,8 @@
 """Tests for the per-page dependency graph used by the incremental compile cache."""
 
+import builtins
 import importlib
+import io
 import os
 import sys
 from pathlib import Path
@@ -400,7 +402,7 @@ def test_record_reads_tracks_executed_builtin_import(tmp_path, monkeypatch):
 
     try:
         with page_cache.record_reads() as reads:
-            __import__("runtime_import_pkg.child")
+            __import__("runtime_import_pkg.child", globals=globals(), locals=locals())
     finally:
         _forget_modules("runtime_import_pkg", "runtime_import_pkg.child")
 
@@ -433,6 +435,32 @@ def test_read_tracking_root_change_invalidates_module_cache(tmp_path, monkeypatc
         assert str(module_file.resolve()) not in reads_b
     finally:
         _forget_modules(module_name)
+
+
+def test_read_hooks_are_scoped_to_recording_even_on_failure(tmp_path, mocker):
+    """Nested recorders isolate their reads and restore the host's import and I/O hooks."""
+    original = (builtins.__import__, builtins.open, io.open, os.scandir, os.listdir)
+    outer_path = tmp_path / "page.md"
+    inner_path = tmp_path / "content.md"
+    outer_path.write_text("page")
+    inner_path.write_text("content")
+    recorded = mocker.spy(page_cache, "_record_read")
+    page_cache.enable_read_tracking(tmp_path)
+    with pytest.raises(RuntimeError), page_cache.record_reads() as outer:
+        with page_cache.record_reads() as inner:
+            assert inner_path.read_text() == "content"
+        assert inner == {str(inner_path)}
+        assert outer_path.read_bytes() == b"page"
+        raise RuntimeError
+    assert outer == {str(outer_path)}
+    assert (
+        builtins.__import__,
+        builtins.open,
+        io.open,
+        os.scandir,
+        os.listdir,
+    ) == original
+    assert recorded.call_args_list == [mocker.call(inner_path), mocker.call(outer_path)]
 
 
 def test_record_reads_tracks_path_open(tmp_path):
