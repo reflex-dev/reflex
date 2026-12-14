@@ -87,6 +87,7 @@ def LinkedStateApp():
 
     class PrivateState(rx.State):
         fetched_note: str = ""
+        pings: int = 0
 
         @rx.var
         async def greeting(self) -> str:
@@ -102,6 +103,15 @@ def LinkedStateApp():
         async def fetch_shared_note(self):
             notes = await self.get_state(SharedNotes)
             self.fetched_note = notes.note
+
+        @rx.event
+        def ping(self):
+            self.pings += 1
+
+        @rx.event
+        async def ping_others(self):
+            shared = await self.get_state(SharedState)
+            shared._send_to_linked_clients(PrivateState.ping)
 
         @rx.event(background=True)
         async def bump_counter_bg(self):
@@ -213,6 +223,12 @@ def LinkedStateApp():
                 id="fetch-note-button",
             ),
             rx.text(PrivateState.fetched_note, id="fetched-note"),
+            rx.text(PrivateState.pings, id="pings"),
+            rx.button(
+                "Ping Others",
+                on_click=PrivateState.ping_others,
+                id="ping-others-button",
+            ),
             *(
                 rx.text(getattr(RaceState, f"race_val_{i}"), id=f"race-val-{i}")
                 for i in range(4)
@@ -471,6 +487,27 @@ def test_modify_shared_state_by_shared_token(
     page1.locator("#counter-button").click()
     expect(page1.locator("#counter-button")).to_have_text("43")
     expect(page2.locator("#counter-button")).to_have_text("43")
+
+
+def test_send_to_linked_clients(
+    linked_state: AppHarness, tab_factory: Callable[[], Page]
+):
+    """An event handler sent to linked clients runs on the other pages of the token.
+
+    Args:
+        linked_state: harness for the shared-state app.
+        tab_factory: factory that creates pages sharing local storage.
+    """
+    shared_token = f"ping-test-{uuid.uuid4()}"
+    sender = _open_linked_page(linked_state, tab_factory, shared_token)
+    receiver = _open_linked_page(linked_state, tab_factory, shared_token)
+    elsewhere = _open_linked_page(
+        linked_state, tab_factory, f"ping-elsewhere-{uuid.uuid4()}"
+    )
+    sender.locator("#ping-others-button").click()
+    expect(receiver.locator("#pings")).to_have_text("1")
+    for page in (sender, elsewhere):
+        expect(page.locator("#pings")).to_have_text("0")
 
 
 def test_get_state_returns_linked_state(

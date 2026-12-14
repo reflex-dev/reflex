@@ -159,6 +159,22 @@ async def set_counter(room: str, value: int):
         counter.count = value
 ```
 
+### Sending Events to Linked Clients
+
+Changes to a shared state reach every linked client on their own. To send them a one-off event, such as a toast, pass it to `_send_to_linked_clients` on the linked state. Every other client linked to the token receives the events after the changes of the current event, and runs each event handler among them as a separate event. The client whose event sends them is left out; return the events from its handler to reach it as well. An event that raises sends none of the events it queued.
+
+```python
+class ChatRoom(rx.SharedState):
+    messages: list[str] = []
+
+    @rx.event
+    def post(self, text: str):
+        self.messages.append(text)
+        self._send_to_linked_clients(rx.toast.info("New message"))
+```
+
+Server code reaches every linked client by calling `_send_to_linked_clients` inside an `app.modify_state` block for the state's `shared_state_token`. A background task calls it inside `async with self`.
+
 ### Introspecting Linked Clients
 
 An `rx.SharedState` subclass has two attributes for determining link status and peers, which are updated during linking and unlinking, and come with some caveats.
