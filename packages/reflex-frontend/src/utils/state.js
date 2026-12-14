@@ -14,6 +14,7 @@ import { app, eventLoop } from "$/utils/context-registry";
 // This module's own exports, passed to server-provided scripts by runScript.
 import * as stateExports from "$/utils/state";
 import { reflex } from "$/utils/reflex";
+import { createScriptModules } from "$/utils/helpers/script_modules";
 import scriptModules from "$/utils/scripts";
 import {
   CLIENT_STATE_REF,
@@ -879,83 +880,8 @@ const runScript = (code, addEvents, socket, navigate, params) => {
   );
 };
 
-/**
- * Each JavaScript module the app imports from Python whose load has settled,
- * by the module's Python name: its namespace, or the error it failed with.
- * @type {Record<string, {namespace: Record<string, any>} | {error: any}>}
- */
-const settledScriptModules = {};
-/**
- * The load of each of those modules that has started, by the same name.
- * @type {Record<string, Promise<void>>}
- */
-const scriptModuleLoads = {};
-
-/**
- * Load a JavaScript module the app imports from Python, once.
- * @param {string} module The module's Python name.
- * @returns {Promise<void>} Resolves once the module has loaded or failed to.
- */
-const loadScriptModule = (module) =>
-  (scriptModuleLoads[module] ??= scriptModules[module]().then(
-    (namespace) => {
-      settledScriptModules[module] = { namespace };
-    },
-    (error) => {
-      settledScriptModules[module] = { error };
-    },
-  ));
-
-// Load the app's modules with the page, so that a module call rarely waits for
-// one. An app that imports no module loads nothing. A module that fails to load
-// is reported when one of its functions is called.
-if (typeof window !== "undefined") {
-  for (const module of Object.keys(scriptModules)) {
-    void loadScriptModule(module);
-  }
-}
-
-/**
- * Get the load a module call waits for before it runs.
- * @param {{name: string, payload: any}} event An event.
- * @returns {Promise<void> | undefined} The load of the module the event calls a
- * function of, while it loads; undefined for any other event.
- */
-const pendingModuleLoad = ({ name, payload }) =>
-  name === "_call_js" &&
-  Object.hasOwn(scriptModules, payload.module) &&
-  !Object.hasOwn(settledScriptModules, payload.module)
-    ? loadScriptModule(payload.module)
-    : undefined;
-
-/**
- * Call an exported function of a JavaScript module the app imports from
- * Python, once its module has loaded or failed to. The modules are bundled, so
- * nothing is evaluated: the event names the module and the function, and
- * carries the arguments as JSON.
- *
- * A promise the function returns is not awaited, as a script's is not: it can
- * wait on the user, and the events after the call do not wait for it.
- * @param {{module: string, function: string, args: any[]}} payload The call.
- */
-const callModuleFunction = ({ module, function: name, args }) => {
-  if (!Object.hasOwn(scriptModules, module)) {
-    throw new TypeError(
-      `Cannot call ${module}.${name}: the frontend does not include the JavaScript module ${module}, as when Python first imports it inside an event handler, after the app compiled. Import it at the top of a Python module that the app imports when it loads.`,
-    );
-  }
-  const settled = settledScriptModules[module];
-  if ("error" in settled) {
-    throw settled.error;
-  }
-  const fn = settled.namespace[name];
-  if (typeof fn !== "function") {
-    throw new TypeError(
-      `Cannot call ${module}.${name}: the JavaScript module ${module} exports no function named ${name}. Export a function named ${name} from it, or correct the name in Python.`,
-    );
-  }
-  fn(...args);
-};
+// A null registry lets the bundler remove the loader from apps without modules.
+const scripts = scriptModules && createScriptModules(scriptModules);
 
 /**
  * Report an error thrown by code an event ran, as an uncaught error would be.
@@ -1488,10 +1414,15 @@ export const applyEvent = async (event, socket, navigate, params) => {
     // processEvent applies a module call once its module has settled, but a
     // caller of this exported function may not. A settled module's function
     // runs before anything is awaited, so the next event sees what it did.
-    const load = pendingModuleLoad(event);
+    const load = scripts?.pendingModuleLoad(event);
     if (load) await load;
     try {
-      callModuleFunction(event.payload);
+      if (!scripts) {
+        throw new TypeError(
+          "Import JavaScript modules before the app compiles.",
+        );
+      }
+      scripts.callModuleFunction(event.payload);
     } catch (e) {
       reportEventError("_call_js", e);
     }
@@ -1688,7 +1619,7 @@ export const processEvent = async (socket, navigate, params) => {
 
   // A module call stays at the head of the queue while its module loads, so
   // no event after it starts before its function has run.
-  const moduleLoad = pendingModuleLoad(event_queue[0]);
+  const moduleLoad = scripts?.pendingModuleLoad(event_queue[0]);
   if (moduleLoad !== undefined) {
     await moduleLoad;
     return processEvent(socket, navigate, params);

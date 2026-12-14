@@ -637,3 +637,26 @@ describe("awaited script results", () => {
     expect(socket.emit).not.toHaveBeenCalled();
   });
 });
+
+test("a late module call explains why the app has no loaders", async () => {
+  const previous = window.onerror;
+  const report = vi.fn();
+  window.onerror = report;
+  try {
+    await applyEvent(
+      {
+        name: "_call_js",
+        payload: { module: "app.party", function: "start", args: [] },
+      },
+      null,
+      null,
+      null,
+    );
+    const message = "Import JavaScript modules before the app compiles.";
+    expect(report.mock.calls).toEqual([
+      [message, null, null, null, new TypeError(message)],
+    ]);
+  } finally {
+    window.onerror = previous;
+  }
+});

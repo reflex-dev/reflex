@@ -1323,7 +1323,7 @@ def test_compile_script_modules_without_modules(
     """
     _, _, runs = script_app
     assert utils.compile_script_modules({}) == (
-        [(str(utils.get_web_dir() / "utils" / "scripts.js"), "export default {};\n")],
+        [(str(utils.get_web_dir() / "utils" / "scripts.js"), "export default null;\n")],
         {},
         {},
     )
@@ -2771,7 +2771,7 @@ def test_write_script_stubs_follows_only_what_the_types_read(
     (package / "index.d.ts").write_text('export type Shape = "circle";\n')
     (web_dir / "package.json").write_text('{"dependencies": {"shapes": "1.0.0"}}')
     (web_dir / "env.json").write_text('{"EVENT": "http://localhost:8000/_event"}')
-    (web_dir / "utils" / "scripts.js").write_text("export default {};\n")
+    (web_dir / "utils" / "scripts.js").write_text("export default null;\n")
     (web_dir / "utils" / "reflex.js").write_text(
         'import env from "$/env.json";\n'
         'import scripts from "$/utils/scripts";\n'
