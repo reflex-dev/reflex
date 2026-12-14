@@ -8,8 +8,8 @@
  * `tests/units`, which predate this package.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { createElement, memo } from "react";
-import { renderToString } from "react-dom/server";
+import { act, createElement, memo } from "react";
+import { createRoot } from "react-dom/client";
 
 import {
   applyDelta,
@@ -64,26 +64,35 @@ beforeEach(() => {
   clearCookies();
 });
 
-test("component refs are stable when read before a memoized target mounts", () => {
-  const name = `ref_memo_target_${generateUUID()}`;
-  let parentRef;
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-  const MemoTarget = memo(() => {
-    const targetRef = useRegisteredRef(name);
-    expect(targetRef).toBe(parentRef);
-    return createElement("div", { ref: targetRef });
+test("repeated ids keep independent refs and a stable public lookup", async () => {
+  const name = "ref_repeated";
+  const handle = getRegisteredRef(name);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const instances = [];
+  const Target = memo(() => {
+    const ref = useRegisteredRef(name);
+    instances.push(ref);
+    return createElement("div", { ref });
   });
-
-  const Parent = () => {
-    parentRef = getRegisteredRef(name);
-    return createElement(MemoTarget);
-  };
-
   try {
-    expect(renderToString(createElement(Parent))).toBe("<div></div>");
+    expect(handle.current).toBeNull();
+    await act(() =>
+      root.render([0, 1, 2].map((key) => createElement(Target, { key }))),
+    );
+    instances.forEach((ref, index) => {
+      expect(ref.current).toBe(container.children[index]);
+    });
+    expect(new Set(instances).size).toBe(3);
+    expect(getRegisteredRef(name)).toBe(handle);
+    expect(handle.current).toBe(container.lastChild);
   } finally {
+    await act(() => root.unmount());
     delete refs[name];
   }
+  expect(handle.current).toBeNull();
 });
 
 describe("python truthiness", () => {

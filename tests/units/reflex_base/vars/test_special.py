@@ -80,7 +80,7 @@ def test_ref_uses_component_registry_key_and_imports_registered_ref():
     """Check that ref uses the registry key and imports the stable lookup."""
     v = ref("my-grid")
 
-    assert isinstance(v, StringVar)
+    assert str(v.current) == 'getRegisteredRef("ref_my_grid")?.["current"]'
     assert str(v) == 'getRegisteredRef("ref_my_grid")'
     vd = v._get_all_var_data()
     assert vd is not None
