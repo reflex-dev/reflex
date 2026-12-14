@@ -11,6 +11,7 @@ from types import FunctionType, MethodType, ModuleType
 from typing import TYPE_CHECKING, Any
 
 from reflex_base.components.component import BaseComponent
+from reflex_base.event import EventHandler
 from reflex_base.utils.format import json_dumps
 from reflex_base.vars import Var
 
@@ -38,6 +39,15 @@ def _stable_value(value: Any) -> Any:
         return ["var", str(value)]
     if isinstance(value, BaseComponent):
         return ["component", value.render()]
+    if type(value) is EventHandler:
+        # A bound event's frontend identity is its owning state and handler.
+        # Its cached type hints and state class are process-local objects.
+        return [
+            "event",
+            value.state_full_name,
+            _stable_value(value.fn),
+            _stable_value(value.event_actions),
+        ]
     if type(value) is dict:
         return [
             "dict",

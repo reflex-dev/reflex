@@ -74,6 +74,7 @@ def memo_state_entries(
     routes: Collection[str],
     *,
     phase: Literal["all", "imports", "pages"] = "all",
+    root_memos: set[tuple[str, str | None]] | None = None,
 ) -> dict[str, MemoRecord]:
     """Describe the user-memo output files the current registry demands.
 
@@ -91,6 +92,7 @@ def memo_state_entries(
             pages phase.
         phase: Collect the whole registry, import-time definitions, or only
             definitions registered by the evaluated pages.
+        root_memos: Definitions created by the app root during a full build.
 
     Returns:
         Output paths mapped to source dependencies and definitions by owner.
@@ -122,15 +124,22 @@ def memo_state_entries(
                 if dep_entry is not None:
                     files[dep] = dep_entry
                     deps.append(dep)
-            entry = state[path] = {"import_defs": [], "route_defs": {}, "deps": deps}
-        keys = (
-            entry["import_defs"]
-            if owner is None
-            else entry["route_defs"].setdefault(owner, [])
-        )
+            entry = state[path] = {
+                "import_defs": [],
+                "root_defs": [],
+                "route_defs": {},
+                "deps": deps,
+            }
+        if owner is not None:
+            keys = entry["route_defs"].setdefault(owner, [])
+        elif root_memos and (name, source_module) in root_memos:
+            keys = entry["root_defs"]
+        else:
+            keys = entry["import_defs"]
         keys.append([name, source_module])
     for entry in state.values():
         entry["import_defs"].sort()
+        entry["root_defs"].sort()
         for keys in entry["route_defs"].values():
             keys.sort()
     return state
@@ -188,14 +197,27 @@ class MemoChanges:
         self.entries = memo_state_entries(
             self._hasher, self.files, root, manifest["pages"], phase="imports"
         )
-        # Compare the live import-time groups with the full previous file.
-        # Route registrations only become available after the owner runs.
+        # Routes and root factories only register their definitions when
+        # evaluated. Keep them until the owner or the module needs rebuilding.
         for path, old in self._stored.items():
-            if old["route_defs"]:
-                entry = self.entries.setdefault(
-                    path, {"deps": old["deps"], "import_defs": [], "route_defs": {}}
-                )
-                entry["route_defs"] = old["route_defs"]
+            if not (old["root_defs"] or old["route_defs"]):
+                continue
+            entry = self.entries.setdefault(
+                path,
+                {
+                    "deps": old["deps"],
+                    "import_defs": [],
+                    "root_defs": [],
+                    "route_defs": {},
+                },
+            )
+            entry["route_defs"] = old["route_defs"]
+            if root_defs := old["root_defs"]:
+                entry["root_defs"] = root_defs
+                # A previous in-process build may have left these registered.
+                entry["import_defs"] = [
+                    key for key in entry["import_defs"] if key not in root_defs
+                ]
         self.dirty = invalidation.dirty_memo_paths(
             self.entries, self._stored, validator, changed_hint
         )
@@ -229,11 +251,16 @@ class MemoChanges:
                     fresh["import_defs"] = existing["import_defs"]
                 self.entries[path] = fresh
                 self.dirty.add(path)
-        return all(
-            path in self.entries
-            and (self.entries[path]["import_defs"] or self.entries[path]["route_defs"])
-            for path in self._stored
-        )
+        for path, old in self._stored.items():
+            if old["root_defs"]:
+                # Rewriting even one co-owner requires building the app root.
+                if path in self.dirty:
+                    return False
+            elif path not in self.entries or not (
+                self.entries[path]["import_defs"] or self.entries[path]["route_defs"]
+            ):
+                return False
+        return True
 
 
 def memo_defs_for_rewrite(

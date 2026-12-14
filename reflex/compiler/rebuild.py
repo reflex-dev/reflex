@@ -28,7 +28,7 @@ from reflex.compiler import (
 from reflex.compiler import utils as compiler_utils
 from reflex.compiler.compile_queries import CompileQueries
 from reflex.compiler.fingerprint import registration_digests
-from reflex.compiler.page_results import PageAnalysis
+from reflex.compiler.page_results import PageAnalysis, record_page_reads
 from reflex.compiler.plugins import default_page_plugins
 from reflex.compiler.queries import fingerprint
 from reflex.compiler.utils import installable_libraries
@@ -267,7 +267,7 @@ class _Rebuild:
         try:
             with ctx:
                 ctx.compile(
-                    page_source_recorder=page_cache.record_reads,
+                    page_source_recorder=record_page_reads,
                     render_page=partial(
                         compiler.compile_page_from_context, previous=self.manifest
                     ),
@@ -558,9 +558,15 @@ def try_incremental_rebuild(
         manifest,
         memos.owners,
     )
-    # Only a full compile can prove the last use of uploads disappeared.
+    miss_routes = {page.route for page in miss_pages}
+    # An unchanged page that enabled uploads still needs the endpoint. When
+    # usage was unattributed or that page changed, recheck all possible users.
     if manifest["uses_upload"] and not Upload.is_used:
-        if miss_pages or memos.dirty or module_states is not None:
+        if (miss_pages or memos.dirty or module_states is not None) and not any(
+            entry["enabled_upload"]
+            for route, entry in manifest["pages"].items()
+            if route not in miss_routes
+        ):
             _log_fallback("rechecking upload usage after an input change")
             return False
         Upload.is_used = True
@@ -574,7 +580,7 @@ def try_incremental_rebuild(
         graph=graph,
         outputs=pending.files,
         libraries=set(manifest["install_libraries"]),
-        routes={page.route for page in miss_pages},
+        routes=miss_routes,
     )
     _enable_radix_for_hit_pages(compiler_plugins, manifest, build.routes)
     changed_files: set[str] = set()

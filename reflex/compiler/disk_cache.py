@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 #: Bump when the manifest layout changes (old manifests are then ignored).
-_SCHEMA = 30
+_SCHEMA = 31
 #: Manifest filename under the web directory.
 _MANIFEST_FILE = "reflex_compile_cache.json"
 
@@ -154,6 +154,7 @@ def write_manifest(
     root: Path | None = None,
     *,
     outputs: publication.Inventory | None = None,
+    root_memos: set[tuple[str, str | None]] | None = None,
     plugin_sources: dict[str, str] | None = None,
     contexts_snapshot: compiler_utils.ContextsSnapshot | None = None,
     registrations: dict[str, str] | None = None,
@@ -174,6 +175,7 @@ def write_manifest(
             install from this complete set, not just the per-page union.
         root: Project root for fingerprinting. Defaults to cwd.
         outputs: Fingerprints of the files published by the compiler.
+        root_memos: Definitions registered while building the app root.
         plugin_sources: Unmodified source content for plugin file modifiers.
         contexts_snapshot: The state-tree inputs used for the contexts output.
             When absent, a snapshot is captured for direct callers.
@@ -218,7 +220,9 @@ def write_manifest(
 
         # Post-evaluation and complete: the full compile evaluated every page,
         # so both import-owned and route-owned memos are recorded.
-        memo_files = reconciliation.memo_state_entries(hasher, files, root, pages_data)
+        memo_files = reconciliation.memo_state_entries(
+            hasher, files, root, pages_data, root_memos=root_memos
+        )
 
         globals_: dict[str, str] = {"reflex": page_cache._reflex_version()}
         absent: list[str] = []

@@ -24,12 +24,14 @@ class PageRecord(TypedDict):
     dynamic_claims: list[list[str]]
     memo_keys: list[str]
     radix: bool
+    enabled_upload: bool
 
 
 class MemoRecord(TypedDict):
     """Definitions and input files for a generated memo module."""
 
     import_defs: list[list[str]]
+    root_defs: list[list[str]]
     route_defs: dict[str, list[list[str]]]
     deps: list[str]
 
@@ -120,6 +122,7 @@ def _page(entry: object) -> TypeGuard[PageRecord]:
         and _pairs(entry["dynamic_claims"])
         and _strings(entry["memo_keys"])
         and isinstance(entry["radix"], bool)
+        and isinstance(entry["enabled_upload"], bool)
     )
 
 
@@ -135,9 +138,10 @@ def _memo(entry: object) -> TypeGuard[MemoRecord]:
     return (
         isinstance(entry, dict)
         and _pairs(entry["import_defs"])
+        and _pairs(entry["root_defs"])
         and isinstance(entry["route_defs"], dict)
         and all(_pairs(keys) and keys for keys in entry["route_defs"].values())
-        and bool(entry["import_defs"] or entry["route_defs"])
+        and bool(entry["import_defs"] or entry["root_defs"] or entry["route_defs"])
         and _strings(entry["deps"])
     )
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import hashlib
 from operator import attrgetter
@@ -9,13 +10,14 @@ from typing import TYPE_CHECKING, Any
 
 from reflex_base.utils.format import json_dumps
 from reflex_base.utils.imports import ImportVar
+from reflex_components_core.core.upload import Upload
 
 from reflex.compiler import page_cache, state_cache
 from reflex.compiler.dependencies import declared_inputs
 from reflex.compiler.queries import fingerprint
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterator, Sequence
     from pathlib import Path
 
     from reflex_base.plugins import PageContext, PageDefinition
@@ -24,6 +26,20 @@ if TYPE_CHECKING:
     from reflex.compiler import utils as compiler_utils
     from reflex.compiler.compile_queries import CompileQueries
     from reflex.compiler.manifest import PageRecord
+
+
+@contextlib.contextmanager
+def record_page_reads() -> Iterator[page_cache.SourceReads]:
+    """Attribute the first upload API call to the page that made it.
+
+    Yields:
+        The page's inputs. Only a transition during evaluation proves the
+        page needs uploads, including calls without an upload component.
+    """
+    already_used = Upload.is_used
+    with page_cache.record_reads() as reads:
+        yield reads
+    reads.enabled_upload = not already_used and Upload.is_used
 
 
 def reuse_jsx(
@@ -272,4 +288,6 @@ class PageAnalysis:
             "dynamic_claims": self.dynamic_claims,
             "memo_keys": self.memo_keys,
             "radix": _uses_radix(classes),
+            "enabled_upload": isinstance(self.ctx.source_files, page_cache.SourceReads)
+            and self.ctx.source_files.enabled_upload,
         }

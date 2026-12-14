@@ -128,14 +128,20 @@ def test_incremental_matches_clean_after_each_edit(
         yield post, ["index"]
         yield None, []
 
-        # A fresh compiler process must preserve the backend upload marker on
-        # a hit, and drop it when the last page using uploads changes.
+        # Both upload APIs need the marker on hits and unrelated edits. A
+        # fresh process must remove it when the last use disappears.
         previous = source.read_text()
-        write_input(
-            source, previous.replace('"About"', 'rx.get_upload_url("avatar.png")')
-        )
-        yield source, None
-        yield None, []
+        for content, locale in (
+            ('rx.el.p(rx.get_upload_url("avatar.png"))', "es"),
+            ('rx.upload(id="avatar")', "pt"),
+        ):
+            write_input(
+                source, previous.replace('rx.el.p("About", PageState.counter)', content)
+            )
+            yield source, None
+            yield None, []
+            monkeypatch.setenv("PAGE_LOCALE", locale)
+            yield None, ["index"]
         write_input(source, previous)
         yield source, None
 
@@ -277,6 +283,69 @@ app.add_page(about, route="/about")
     monkeypatch.setenv("PAGE_LOCALE", "fr")
     assert build(cached, cache=True) == ["index", "about"]
     clean = tmp_path / "clean"
+    build(clean, cache=False)
+    assert _outputs(cached) == _outputs(clean)
+
+
+def test_on_load_registration_is_stable_across_imports(tmp_path, monkeypatch):
+    """State-bound on_load handlers permit hits and still detect replacements."""
+    build = compiler_project(tmp_path, monkeypatch)
+    source = tmp_path / "differential.py"
+    base = _APP.replace(
+        "    counter: int = 7",
+        """    counter: int = 7
+
+    @rx.event
+    def load(self) -> None:
+        self.counter += 1
+
+    @rx.event
+    def reset_count(self) -> None:
+        self.counter = 0""",
+    ).replace('route="/about"', 'route="/about", on_load=PageState.load')
+    write_input(source, base)
+    write_input(tmp_path / "message.md", "one")
+    cached = tmp_path / ".web"
+    assert build(cached, cache=True) == ["index", "about"]
+    assert build(cached, cache=True) == []
+    write_input(source, base.replace('"About"', '"Team"'))
+    assert build(cached, cache=True) == ["about"]
+    write_input(
+        source, base.replace("on_load=PageState.load", "on_load=PageState.reset_count")
+    )
+    assert build(cached, cache=True) == ["index", "about"]
+    assert build(cached, cache=True) == []
+    clean = tmp_path / "clean"
+    build(clean, cache=False)
+    assert _outputs(cached) == _outputs(clean)
+
+
+@pytest.mark.usefixtures("preserve_memo_registries")
+def test_root_memos_survive_a_fresh_registry(tmp_path, monkeypatch):
+    """Root wrappers register their memos only on the full compile path."""
+    from reflex_base.components.memo import MEMOS
+
+    build = compiler_project(tmp_path, monkeypatch)
+    source = tmp_path / "differential.py"
+    write_input(source, _APP)
+    write_input(tmp_path / "message.md", "one")
+    cached = tmp_path / ".web"
+    MEMOS.clear()
+    assert build(cached, cache=True) == ["index", "about"]
+    manifest = disk_cache.load_manifest()
+    assert manifest is not None
+    assert sorted(
+        key for record in manifest["memo_files"].values() for key in record["root_defs"]
+    ) == [
+        ["DefaultOverlayComponents", "reflex.app"],
+        ["MemoizedToastProvider", "reflex.compiler.compiler"],
+    ]
+    MEMOS.clear()
+    assert build(cached, cache=True) == []
+    write_input(source, _APP.replace('"About"', '"Team"'))
+    assert build(cached, cache=True) == ["about"]
+    clean = tmp_path / "clean"
+    MEMOS.clear()
     build(clean, cache=False)
     assert _outputs(cached) == _outputs(clean)
 

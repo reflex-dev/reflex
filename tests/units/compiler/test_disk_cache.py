@@ -684,12 +684,14 @@ def test_write_and_load_manifest(tmp_path, monkeypatch):
             "dynamic_claims",
             "memo_keys",
             "radix",
+            "enabled_upload",
         }
         # these static pages register no new state and use no memos
         assert entry["is_stateful"] is False
         assert entry["state_slice"] is None
         assert entry["memo_keys"] == []
         assert entry["radix"] is False
+        assert entry["enabled_upload"] is False
         assert entry["dynamic_claims"] == []
         # every dependency has a file-table entry: [sha256, *stat_key]
         for dep in entry["deps"]:
@@ -2353,6 +2355,7 @@ def test_route_owned_memo_entry_carried_while_owner_hits(
     manifest = json.loads(manifest_path.read_text())
     manifest["memo_files"][str(lazy_file)] = {
         "import_defs": [],
+        "root_defs": [],
         "deps": [],
         "route_defs": {owner_route: [["Lazy", "lazy_module"]]},
     }
@@ -2956,6 +2959,7 @@ def test_expand_shared_memo_owners_transitively():
     records: list[MemoRecord] = [
         {
             "import_defs": [],
+            "root_defs": [],
             "route_defs": {owner: [[owner, module]] for owner in owners},
             "deps": [],
         }
@@ -3049,6 +3053,7 @@ def test_memo_only_edit_refreshes_source_hash_without_changing_ownership(tmp_pat
         "memo.jsx": {
             "deps": [path],
             "import_defs": [["Badge", "memo"]],
+            "root_defs": [],
             "route_defs": {},
         },
     }

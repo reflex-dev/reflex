@@ -165,6 +165,7 @@ class SourceReads(set[str]):
         """Start a new page evaluation."""
         super().__init__()
         self.observed: dict[str, str] = {}
+        self.enabled_upload = False
 
 
 def observation(key: str) -> str:

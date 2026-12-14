@@ -1840,11 +1840,11 @@ def _compile_frontend(
     registrations: dict[str, str] | None = None
     recorder = None
     if cache_on:
-        from reflex.compiler import disk_cache, page_cache
+        from reflex.compiler import disk_cache, page_cache, page_results
         from reflex.compiler.fingerprint import registration_digests
 
         page_cache.enable_read_tracking()
-        recorder = page_cache.record_reads
+        recorder = page_results.record_page_reads
         # Taken before any page evaluates: evaluation mutates components.
         registrations = registration_digests(app._unevaluated_pages.values())
         from reflex.utils import compile_daemon
@@ -1957,8 +1957,16 @@ def _compile_frontend(
     all_imports = compile_ctx.all_imports
     progress.advance(task)
 
+    before_root = MEMOS.copy() if cache_on else None
     app_root, hydrate_fallback_export = _build_app_root(
         app, compile_ctx.app_wrap_components, compile_ctx
+    )
+    # A fresh process has not run these factories when it checks the cache.
+    # A warm process can already hold an older definition for the same key.
+    root_memos = (
+        {key for key, memo in MEMOS.items() if before_root.get(key) is not memo}
+        if before_root is not None
+        else None
     )
     all_imports = utils.merge_imports(all_imports, app_root._get_all_imports())
     # Fail on a read in a page or the app root before the memos compile.
@@ -2140,6 +2148,7 @@ def _compile_frontend(
             all_imports,
             plugin_sources=plugin_sources,
             outputs=inventory,
+            root_memos=root_memos,
             contexts_snapshot=contexts_snapshot,
             registrations=registrations,
         )

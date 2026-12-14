@@ -26,6 +26,7 @@ from .test_disk_cache import _compile, _FakePage, _page_a, _use_tmp_web_dir
             {
                 "memo.jsx": {
                     "import_defs": [],
+                    "root_defs": [],
                     "route_defs": {"a": [["Badge"]]},
                     "deps": [],
                 }
@@ -36,6 +37,7 @@ from .test_disk_cache import _compile, _FakePage, _page_a, _use_tmp_web_dir
             {
                 "memo.jsx": {
                     "import_defs": [],
+                    "root_defs": [],
                     "route_defs": {"gone": [["Badge", "widgets"]]},
                     "deps": [],
                 }
