@@ -1,1 +1,0 @@
-Add the `Plugin.post_frontend_compile` hook. It runs once a compile has written the whole frontend, and never on a dry run. A plugin can save there what only the full compile sees, and read it in `post_compile` on a backend start that skips the frontend compile. See [Plugin Architecture](https://reflex.dev/docs/api-reference/plugins/#plugin-architecture).

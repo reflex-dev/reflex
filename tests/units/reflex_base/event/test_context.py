@@ -1,5 +1,6 @@
 """Tests for EventContext."""
 
+import asyncio
 import dataclasses
 import json
 import subprocess
@@ -10,7 +11,11 @@ from unittest import mock
 import pytest
 from reflex_base.event.context import EventContext, StateLocks
 from reflex_base.session import SessionToken, SessionTokenManager, authorize
+from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.exceptions import SessionAuthorizationError
+
+from reflex.istate.manager import StateManager
+from reflex.state import BaseState
 
 
 def test_fork_creates_child(mock_root_event_context: EventContext):
@@ -188,6 +193,45 @@ def test_state_locks_nested_hold_of_the_same_root():
     assert locks.holds(root)
     locks.release("token", previous)
     assert not locks.holds(root)
+
+
+class LockingTaskState(BaseState):
+    """A state whose lock a task holds."""
+
+    value: int = 0
+
+
+@pytest.mark.asyncio
+async def test_task_started_while_the_lock_is_held_does_not_take_part(
+    token: str,
+    state_manager: StateManager,
+    attached_mock_event_context: EventContext,
+):
+    """A task the body of `modify_state` starts does not take part in its lock.
+
+    Only a task started while the lock is taken or released, like one
+    resolving a computed var of the delta, passes for the task taking it. A
+    task user code starts in the body runs on its own, even while the task
+    that started it waits for its next lock.
+
+    Args:
+        token: The client token.
+        state_manager: The state manager holding the state.
+        attached_mock_event_context: The attached event context.
+    """
+    locks = attached_mock_event_context.state_locks
+
+    async def taking_part() -> bool:
+        await asyncio.sleep(0)
+        return locks.taking_part()
+
+    async with attached_mock_event_context.modify_state(
+        BaseStateToken(ident=token, cls=LockingTaskState)
+    ):
+        assert (locks.taking_part(), await asyncio.create_task(taking_part())) == (
+            True,
+            False,
+        )
 
 
 @pytest.mark.parametrize("operation", ["constructor", "fork", "replace"])

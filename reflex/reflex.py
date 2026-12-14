@@ -666,9 +666,19 @@ def _run_prod(running_mode: constants.RunningMode, port: int, host: str):
         backend_present=running_mode.has_backend(),
     )
     if running_mode.has_backend():
-        exec.run_backend_prod(
-            host, port, config.loglevel.subprocess_level(), running_mode.has_frontend()
-        )
+        # Granian runs in this process: it takes the first signal as its
+        # graceful stop, then waits for the workers' lifespan cleanup, where a
+        # later repeat forces the exit. A gunicorn or uvicorn server is a
+        # subprocess and keeps the signal handling it had.
+        signals = _shutdown_signals() if exec.should_use_granian() else nullcontext()
+        with signals as begin_cleanup:
+            exec.run_backend_prod(
+                host,
+                port,
+                config.loglevel.subprocess_level(),
+                running_mode.has_frontend(),
+                on_shutdown=begin_cleanup,
+            )
     else:
         exec.run_frontend_prod(host, port)
 
@@ -711,7 +721,14 @@ def _run(
 
     if running_mode.has_backend():
         # Backend workers and reloads inherit the environment, so they share one key.
-        ensure_secret_key()
+        try:
+            ensure_secret_key()
+        except ValueError as err:
+            logger.error(
+                f"{err}. Generate one with:\n"
+                'python -c "import secrets; print(secrets.token_hex(32))"'
+            )
+            raise SystemExit(1) from err
 
     # Preview serves a real (but readable) frontend bundle: disable JS/CSS
     # minification by default for readable output and to speed up rebuilds.
@@ -812,10 +829,11 @@ def _run(
 @click.option(
     "--env",
     type=click.Choice([e.value for e in constants.Env], case_sensitive=False),
-    default=constants.Env.DEV.value,
+    default=None,
     help=(
         "The environment to run the app in. 'preview' hot reloads like 'dev' but "
-        "serves a freshly built, un-minified frontend bundle instead of the Vite dev server."
+        "serves a freshly built, un-minified frontend bundle instead of the Vite dev server. "
+        "Defaults to 'dev', or 'preview' in GitHub Codespaces."
     ),
 )
 @click.option(
@@ -855,7 +873,7 @@ def _run(
     default=False,
 )
 def run(
-    env: LITERAL_ENV,
+    env: LITERAL_ENV | None,
     frontend_only: bool,
     backend_only: bool,
     frontend_port: int | None,
@@ -908,6 +926,22 @@ def run(
         frontend_port = frontend_port or config.frontend_port
     if running_mode.has_backend():
         backend_port = backend_port or config.backend_port
+
+    if env is None:
+        env = constants.Env.DEV.value
+        if (
+            running_mode == constants.RunningMode.FULLSTACK
+            and os.environ.get("CODESPACES") == "true"
+        ):
+            # Codespaces forwards each port on its own origin behind GitHub
+            # sign-in, which the browser cannot pass for the backend's port on
+            # a cross-origin request, so serve the app on one port.
+            logger.info(
+                "Running in preview mode on one port: in GitHub Codespaces "
+                "the page cannot reach a separately forwarded backend port."
+            )
+            env = constants.Env.PREVIEW.value
+            backend_port = None
 
     _run(
         env=constants.Env(env),
