@@ -1,0 +1,1 @@
+A component serialized for the frontend, such as one in a state's initial value, now lists the dynamic imports of its client-only components in sorted order, so compiling the same app twice writes the same `context.js`.
