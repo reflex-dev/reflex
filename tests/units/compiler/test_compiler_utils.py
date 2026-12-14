@@ -31,7 +31,7 @@ from reflex_components_core.el.elements.typography import Div
 
 import reflex as rx
 from reflex.assets import _unlinked_shared_assets
-from reflex.compiler import utils
+from reflex.compiler import script_stubs, utils
 from reflex.compiler.utils import compile_state, create_document_root
 from reflex.compiler.utils import write_file as compiler_write_file
 from reflex.constants.state import FIELD_MARKER
@@ -1681,7 +1681,7 @@ def _write_stubs(modules: Mapping[Path, Any]) -> list[tuple[str, str]]:
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(utils.path_ops, "_replace_file", record)
-        utils.write_script_stubs(modules)
+        script_stubs.write_script_stubs(modules)
     return written
 
 
@@ -1833,7 +1833,7 @@ def test_write_script_stubs_after_an_upgrade_keeps_a_stub_of_the_same_text(
         "_renderer_digest",
         functools.cache(stubs._renderer_digest.__wrapped__),
     )
-    utils.write_script_stubs(modules)
+    script_stubs.write_script_stubs(modules)
     # In the past, so that a write, even of the same bytes, shows.
     os.utime(stub, ns=(10**9, 10**9))
     before = _contents_and_mtime(stub)
@@ -1844,8 +1844,8 @@ def test_write_script_stubs_after_an_upgrade_keeps_a_stub_of_the_same_text(
         generator = tmp_path / "stubs.py"
         generator.write_text(Path(stubs.__file__).read_text() + "# Changed.\n")
         monkeypatch.setattr(stubs, "__file__", str(generator))
-    utils.write_script_stubs(modules)
-    utils.write_script_stubs(modules)
+    script_stubs.write_script_stubs(modules)
+    script_stubs.write_script_stubs(modules)
     assert (utils.get_web_dir() / "script-signatures.js.log").read_text() == (
         f"{party}\n" * 2
     )
@@ -1883,7 +1883,7 @@ def test_write_script_stubs_rewrites_a_stub_changed_since_it_was_written(
     party, modules = stub_app
     stub = party.with_suffix(".pyi")
     _fake_signatures(_print_signatures(_GO_SIGNATURES, "[sys.argv[1]]"))
-    utils.write_script_stubs(modules)
+    script_stubs.write_script_stubs(modules)
     # An older stub of the module, with the same header.
     stub.write_text(
         _PARTY_STUB.replace("_float | _Var[_float]", "_str").replace(
@@ -1908,13 +1908,13 @@ def test_write_script_stubs_in_a_fresh_clone_keeps_a_stub_of_the_same_text(
     party, modules = stub_app
     stub = party.with_suffix(".pyi")
     _fake_signatures(_print_signatures(_GO_SIGNATURES, "[sys.argv[1]]"))
-    utils.write_script_stubs(modules)
+    script_stubs.write_script_stubs(modules)
     (utils.get_web_dir() / "script_stubs.json").unlink()
     # In the past, so that a write, even of the same bytes, shows.
     os.utime(stub, ns=(10**9, 10**9))
     before = _contents_and_mtime(stub)
-    utils.write_script_stubs(modules)
-    utils.write_script_stubs(modules)
+    script_stubs.write_script_stubs(modules)
+    script_stubs.write_script_stubs(modules)
     assert (utils.get_web_dir() / "script-signatures.js.log").read_text() == (
         f"{party}\n" * 2
     )
@@ -1998,15 +1998,15 @@ def test_write_script_stubs_after_a_compile_killed_mid_write(
         handle.write = killed
         return handle
 
-    utils.write_script_stubs(modules)
+    script_stubs.write_script_stubs(modules)
     party.write_text(party.read_text().replace("{number}", "{string}"))
     if new_type_file:
         shapes.write_text("export type Shape = string;\n")
     type_files = [str(party), *([str(shapes)] if new_type_file else [])]
     with monkeypatch.context() as patch, pytest.raises(KeyboardInterrupt):
         patch.setattr(io, "open", open_killed)
-        utils.write_script_stubs(modules)
-    utils.write_script_stubs(modules)
+        script_stubs.write_script_stubs(modules)
+    script_stubs.write_script_stubs(modules)
 
     assert party.with_suffix(".pyi").read_text() == _PARTY_STR_STUB
     assert json.loads((web_dir / "script_stubs.json").read_text()) == {
@@ -2094,7 +2094,7 @@ def test_write_script_stubs_warns_when_a_stub_cannot_be_written(
     stub = party.with_suffix(".pyi")
     _fake_signatures(_print_signatures(_GO_SIGNATURES, "[sys.argv[1]]"))
     warnings: list[str] = []
-    monkeypatch.setattr(utils.console, "warn", warnings.append)
+    monkeypatch.setattr(script_stubs.logger, "warning", warnings.append)
     write_file, unlink = utils.write_file, Path.unlink
 
     def refuse(path: Path) -> None:
@@ -2130,17 +2130,17 @@ def test_write_script_stubs_warns_when_a_stub_cannot_be_written(
         refuse(self)
         unlink(self, missing_ok=missing_ok)
 
-    utils.write_script_stubs(modules)
+    script_stubs.write_script_stubs(modules)
     party.write_text(party.read_text().replace("{number}", "{string}"))
     with monkeypatch.context() as patch:
         patch.setattr(utils, "write_file", read_only_write)
-        utils.write_script_stubs(modules)
+        script_stubs.write_script_stubs(modules)
     assert stub.read_text() == _PARTY_STUB
-    utils.write_script_stubs(modules)
+    script_stubs.write_script_stubs(modules)
     assert stub.read_text() == _PARTY_STR_STUB
     with monkeypatch.context() as patch:
         patch.setattr(Path, "unlink", read_only_unlink)
-        utils.write_script_stubs({})
+        script_stubs.write_script_stubs({})
     assert stub.exists()
     assert warnings == [
         (
@@ -2168,8 +2168,8 @@ def test_write_stub_warns_when_a_stub_cannot_be_encoded(
     """
     party, _ = stub_app
     warnings: list[str] = []
-    monkeypatch.setattr(utils.console, "warn", warnings.append)
-    assert utils._write_stub(party, "# A lone surrogate: \ud800\n") is False
+    monkeypatch.setattr(script_stubs.logger, "warning", warnings.append)
+    assert script_stubs._write_stub(party, "# A lone surrogate: \ud800\n") is False
     assert warnings == [
         (
             f"Reflex could not write the type stub {party.with_suffix('.pyi')}: "
@@ -2212,9 +2212,9 @@ def test_write_script_stubs_keeps_a_stub_written_by_hand(
     os.utime(stub, ns=(10**9, 10**9))
     before = _contents_and_mtime(stub)
     _fake_signatures(_print_signatures("{}", repr([str(party)])))
-    utils.write_script_stubs(modules)
+    script_stubs.write_script_stubs(modules)
     (utils.get_web_dir() / "script_stubs.json").unlink()
-    utils.write_script_stubs(modules)
+    script_stubs.write_script_stubs(modules)
     assert _contents_and_mtime(stub) == before
     # Nor are its module's types read.
     assert not (utils.get_web_dir() / "script-signatures.js.log").exists()
@@ -2235,9 +2235,9 @@ def test_write_script_stubs_keeps_a_stub_that_is_not_utf8(
     stub.write_bytes(code.encode("latin-1"))
     _fake_signatures(_print_signatures("{}", repr([str(party)])))
     warnings: list[str] = []
-    monkeypatch.setattr(utils.console, "warn", warnings.append)
-    utils.write_script_stubs(modules)
-    utils.write_script_stubs({})
+    monkeypatch.setattr(script_stubs.logger, "warning", warnings.append)
+    script_stubs.write_script_stubs(modules)
+    script_stubs.write_script_stubs({})
     assert stub.read_bytes() == code.encode("latin-1")
     assert warnings == []
 
@@ -2259,8 +2259,8 @@ def test_write_script_stubs_keeps_a_stub_it_cannot_read(
         stub.open("rb")
     _fake_signatures(_print_signatures("{}", repr([str(party)])))
     warnings: list[str] = []
-    monkeypatch.setattr(utils.console, "warn", warnings.append)
-    utils.write_script_stubs(modules)
+    monkeypatch.setattr(script_stubs.logger, "warning", warnings.append)
+    script_stubs.write_script_stubs(modules)
     assert stub.is_dir()
     assert not (utils.get_web_dir() / "script-signatures.js.log").exists()
     assert warnings == [
@@ -2381,7 +2381,7 @@ def test_write_script_stubs_removes_stubs_of_deleted_modules_without_the_record(
     for module in (gone, kept, elsewhere):
         module.write_text(party.read_text())
         imported[module] = _script_exports([module], ["go"])
-    utils.write_script_stubs(imported)
+    script_stubs.write_script_stubs(imported)
     stubs = {
         path.with_suffix(".pyi"): path.with_suffix(".pyi").read_text()
         for path in (party, kept, elsewhere)
@@ -2391,15 +2391,18 @@ def test_write_script_stubs_removes_stubs_of_deleted_modules_without_the_record(
     # A stub of Reflex's whose header is not one this version writes.
     other_header = party.with_name("other.pyi")
     other_header.write_text("# Generated by Reflex from other.js; edited.\n")
+    mismatched = party.with_name("mismatched.pyi")
+    mismatched.write_text("# Generated by Reflex from gone.ts; do not edit.\n")
     (web_dir / "script_stubs.json").unlink()
     for module in (gone, elsewhere):
         module.unlink()
 
-    utils.write_script_stubs(modules)
+    script_stubs.write_script_stubs(modules)
     assert sorted(path.name for path in party.parent.iterdir()) == [
         "handwritten.pyi",
         "kept.js",
         "kept.pyi",
+        "mismatched.pyi",
         "other.pyi",
         "party.js",
         "party.pyi",
@@ -2443,7 +2446,7 @@ def _print_signatures(modules: str, files: str = "[]", format_: str = "1") -> st
                 "sys.stderr.write(\"Error: Cannot find module 'typescript'\\n\")\n"
                 "sys.exit(1)\n"
             ),
-            utils._SIGNATURES_TIMEOUT,
+            script_stubs._SIGNATURES_TIMEOUT,
             (
                 "script-signatures.js failed. If this repeats, delete "
                 "{web_dir}/node_modules so that the next run reinstalls typescript, "
@@ -2461,23 +2464,35 @@ def _print_signatures(modules: str, files: str = "[]", format_: str = "1") -> st
                 "Command '{command}' timed out after 0.5 seconds"
             ),
         ),
-        ("print('Debugger attached.')\n", 1, _UNREADABLE_SIGNATURES),
+        (
+            "print('Debugger attached.')\n",
+            script_stubs._SIGNATURES_TIMEOUT,
+            _UNREADABLE_SIGNATURES,
+        ),
         # The output of another version of the script.
         (
             'print(\'{"modules": {}, "files": []}\')\n',
-            1,
+            script_stubs._SIGNATURES_TIMEOUT,
             _UNREADABLE_SIGNATURES,
         ),
-        (_print_signatures("{}", format_="2"), 1, _UNREADABLE_SIGNATURES),
+        (
+            _print_signatures("{}", format_="2"),
+            script_stubs._SIGNATURES_TIMEOUT,
+            _UNREADABLE_SIGNATURES,
+        ),
         # The right version, of another shape: files not strings, a parameter
         # without `rest`, a type of an unknown kind deep in another.
-        (_print_signatures("{}", files="[1]"), 1, _UNREADABLE_SIGNATURES),
+        (
+            _print_signatures("{}", files="[1]"),
+            script_stubs._SIGNATURES_TIMEOUT,
+            _UNREADABLE_SIGNATURES,
+        ),
         (
             _print_signatures(
                 "{'go': [{'parameters': [{'name': 'n', 'type': 'float', "
                 "'optional': False}]}]}"
             ),
-            1,
+            script_stubs._SIGNATURES_TIMEOUT,
             _UNREADABLE_SIGNATURES,
         ),
         (
@@ -2486,14 +2501,14 @@ def _print_signatures(modules: str, files: str = "[]", format_: str = "1") -> st
                 "'rest': False, 'type': {'kind': 'list', 'item': {'kind': "
                 "'union', 'members': ['str', {'kind': 'set', 'item': 'str'}]}}}]}]}"
             ),
-            1,
+            script_stubs._SIGNATURES_TIMEOUT,
             _UNREADABLE_SIGNATURES,
         ),
         # The output leaves the module out, as for one deleted since the
         # compile read it.
         (
             "import json\nprint(json.dumps({'format': 1, 'modules': {}, 'files': {}}))\n",
-            1,
+            script_stubs._SIGNATURES_TIMEOUT,
             "script-signatures.js found no such files.",
         ),
     ],
@@ -2530,9 +2545,9 @@ def test_write_script_stubs_warns_when_the_types_cannot_be_read(
     party, modules = stub_app
     web_dir = utils.get_web_dir()
     _fake_signatures(body)
-    monkeypatch.setattr(utils, "_SIGNATURES_TIMEOUT", timeout)
+    monkeypatch.setattr(script_stubs, "_SIGNATURES_TIMEOUT", timeout)
     warnings: list[str] = []
-    monkeypatch.setattr(utils.console, "warn", warnings.append)
+    monkeypatch.setattr(script_stubs.logger, "warning", warnings.append)
     untyped = (
         str(party.with_suffix(".pyi")),
         (
@@ -2576,7 +2591,7 @@ def test_write_script_stubs_keeps_a_typed_stub_when_the_types_cannot_be_read(
     party, modules = stub_app
     stub = party.with_suffix(".pyi")
     web_dir = utils.get_web_dir()
-    monkeypatch.setattr(utils.console, "warn", lambda message: None)
+    monkeypatch.setattr(script_stubs.logger, "warning", lambda message: None)
     signatures = _print_signatures(_GO_SIGNATURES, "[sys.argv[1]]")
     _fake_signatures(signatures)
     assert _write_stubs(modules) == [(str(stub), _PARTY_STUB)]

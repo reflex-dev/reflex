@@ -44,7 +44,7 @@ from reflex_components_core.el.elements.other import Html
 
 import reflex as rx
 from reflex.assets import _unlinked_shared_assets
-from reflex.compiler import compiler, utils
+from reflex.compiler import compiler, script_stubs, utils
 from reflex.compiler.plugins import default_page_plugins
 from reflex.state import BaseState
 from reflex.utils import prerequisites
@@ -2834,7 +2834,9 @@ def test_install_frontend_packages_reads_modules_after_the_parser_is_installed(
     mocker.patch.object(
         utils, "compile_script_modules", side_effect=compile_script_modules
     )
-    mocker.patch.object(utils, "write_script_stubs", side_effect=write_script_stubs)
+    mocker.patch.object(
+        script_stubs, "write_script_stubs", side_effect=write_script_stubs
+    )
     imports = {"react": [ImportVar(tag="useState")]}
 
     assert compiler._install_frontend_packages(app, imports) == outputs

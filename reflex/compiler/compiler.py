@@ -51,7 +51,7 @@ from reflex_components_radix.plugin import RadixThemesPlugin
 from rich.progress import Progress
 
 from reflex.assets import AssetPathStr, _unlinked_shared_assets
-from reflex.compiler import templates, utils
+from reflex.compiler import script_stubs, templates, utils
 from reflex.compiler.plugins import default_page_plugins
 from reflex.compiler.plugins.memoize import MemoizeStatefulPlugin, scope_memo_body_hooks
 from reflex.state import BaseState, state_snapshot_hashes
@@ -1365,7 +1365,7 @@ def _install_frontend_packages(
     # Stubs are for type checkers during development: a production build leaves
     # the source tree alone. After the install: reading types needs typescript.
     if not is_prod_mode():
-        utils.write_script_stubs(modules)
+        script_stubs.write_script_stubs(modules)
     return outputs
 
 
