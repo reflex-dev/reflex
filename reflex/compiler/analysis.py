@@ -360,17 +360,21 @@ class ModuleAnalysis:
         self._references: dict[ast.stmt, set[str]] = {}
         for statement in tree.body:
             names: set[str] = set()
-            for node in ast.walk(statement):
-                if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
-                    names.add(node.id)
+            # Preserve ast.walk's breadth-first import order, without walking
+            # expression contexts or allocating child iterators for leaves.
+            nodes: list[ast.AST] = [statement]
+            for node in nodes:
+                if isinstance(node, ast.Name):
+                    if isinstance(node.ctx, ast.Load):
+                        names.add(node.id)
+                elif isinstance(node, ast.Attribute):
+                    if node.attr in {"fn", "__code__", "__wrapped__"}:
+                        self._raw_handlers = True
+                    nodes.append(node.value)
                 elif isinstance(node, (ast.Import, ast.ImportFrom)):
                     self._imports.append(node)
-                elif isinstance(node, ast.Attribute) and node.attr in {
-                    "fn",
-                    "__code__",
-                    "__wrapped__",
-                }:
-                    self._raw_handlers = True
+                elif not isinstance(node, ast.Constant):
+                    nodes.extend(ast.iter_child_nodes(node))
             self._references[statement] = names
 
     @classmethod
