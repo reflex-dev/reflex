@@ -562,10 +562,23 @@ def test_dynamic_component_codegen_sorts_dynamic_imports(mocker) -> None:
     player = 'const Player = ClientSide(lazy(() => import("player")));'
     mocker.patch.object(Bare, "_get_all_dynamic_imports", return_value=[player, chart])
 
-    code = serializers.serialize(rx.el.div())
+    with RegistrationContext():
+        code = serializers.serialize(rx.el.div())
 
-    assert isinstance(code, str)
-    assert [line for line in code.splitlines() if line in (chart, player)] == [
+    assert code == "\n".join([
+        "//__reflex_evaluate:[]",
+        "const React = window.__reflex.react;",
+        "",
+        "const {jsx} = window.__reflex['@emotion/react']",
+        "const {Fragment,useEffect} = window.__reflex['react']",
+        "const {pyOr} = window.__reflex['$/utils/state']",
         chart,
         player,
-    ]
+        "",
+        "export default function MySSRComponent () {",
+        "  ",
+        "  return (",
+        '    (jsx("div", ({})))',
+        "  )",
+        "}",
+    ])

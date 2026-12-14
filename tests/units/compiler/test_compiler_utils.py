@@ -871,6 +871,14 @@ def test_compile_client_storage_orders_substates_by_name(
         b_cookie: str = rx.Cookie(name="b_cookie")
 
     def substates_in_reverse(cls: type[BaseState]) -> list[type[BaseState]]:
+        """Return the substates of a state in reverse name order.
+
+        Args:
+            cls: The state whose substates to return.
+
+        Returns:
+            The substates sorted by full name, last name first.
+        """
         return sorted(
             forked_registration_context.get_substates(cls),
             key=lambda substate: substate.get_full_name(),

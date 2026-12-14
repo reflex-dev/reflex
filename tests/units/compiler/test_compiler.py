@@ -2559,11 +2559,69 @@ def test_compile_app_root_sorts_dynamic_imports(mocker: MockerFixture):
     mocker.patch.object(
         type(root), "_get_all_dynamic_imports", return_value=[player, chart]
     )
-    template = mocker.spy(compiler.templates, "app_root_template")
 
-    compiler.compile_app_root(root)
+    with RegistrationContext():
+        _, code = compiler.compile_app_root(root)
 
-    assert template.call_args.kwargs["dynamic_imports"] == [chart, player]
+    assert code == "\n".join([
+        "",
+        'import {jsx} from "@emotion/react"',
+        'import {Fragment,useEffect} from "react"',
+        chart,
+        player,
+        'import { defaultColorMode } from "$/utils/context";',
+        "import { ThemeProvider } from '$/utils/react-theme';",
+        "import { Layout as AppLayout } from './_document';",
+        "import { Outlet } from 'react-router';",
+        'import * as React from "react";',
+        'import * as emotion_react from "@emotion/react";',
+        'import * as utils_context from "$/utils/context";',
+        'import * as utils_context_registry from "$/utils/context-registry";',
+        'import * as utils_state from "$/utils/state";',
+        "",
+        "",
+        "",
+        "",
+        "function ReflexProviders({children}) {",
+        "  useEffect(() => {",
+        "    // Make contexts and state objects available globally for dynamic eval'd components",
+        "    window.__reflex = {",
+        '          "react": React,',
+        '    "@emotion/react": emotion_react,',
+        '    "$/utils/context": utils_context,',
+        '    "$/utils/context-registry": utils_context_registry,',
+        '    "$/utils/state": utils_state,',
+        "    };",
+        "  }, []);",
+        "",
+        '  return jsx(ThemeProvider, {defaultTheme: defaultColorMode, attribute: "class"},',
+        "    jsx(AppWrap, {}, children)",
+        "  );",
+        "}",
+        "",
+        "",
+        "function AppWrap({children}) {",
+        "",
+        'return (jsx("div",{},))',
+        "}",
+        "",
+        "export function Layout({children}) {",
+        "  return jsx(AppLayout, {}, jsx(ReflexProviders, {}, children));",
+        "}",
+        "",
+        "// Used by entry.client.js when mount_target is configured: skips the document",
+        "// shell (which renders react-router's <Meta>/<Scripts>/<Links> and requires a",
+        "// framework router context) but keeps the runtime providers.",
+        "export function EmbedLayout({children}) {",
+        "  return jsx(ReflexProviders, {}, children);",
+        "}",
+        "",
+        "export default function App() {",
+        "  return jsx(Outlet, {});",
+        "}",
+        "",
+        "",
+    ])
 
 
 def test_compile_app_drops_event_caches_from_earlier_compiles(
