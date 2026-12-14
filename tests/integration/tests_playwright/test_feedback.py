@@ -164,9 +164,7 @@ def feedback_app(tmp_path_factory) -> Generator[AppHarness, None, None]:
 
 
 @pytest.fixture
-def capture_page(
-    playwright: Playwright, feedback_app: AppHarness
-) -> Generator[Page, None, None]:
+def capture_page(playwright: Playwright) -> Generator[Page, None, None]:
     """A page in a Chromium that may record its own tab, on another site than the backend.
 
     The page is served from localhost and the backend from 127.0.0.1, so the
@@ -174,7 +172,6 @@ def capture_page(
 
     Args:
         playwright: The Playwright instance.
-        feedback_app: The running app.
 
     Yields:
         The page.
@@ -500,7 +497,7 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
                 "url": f"{base}/",
                 "rect": {"x": 900, "y": 500, "width": 100, "height": 50},
                 "viewport": {"width": 1200, "height": 800},
-                "anchor": {"selector": "body > div:nth-of-type(1)", "x": 900, "y": 500},
+                "anchor": {"selector": "body > div", "x": 900, "y": 500},
                 "frame": {
                     "filename": "comment-2.webp",
                     "time_ms": second_record["time_ms"],
@@ -720,3 +717,163 @@ def test_reload_keeps_note_being_written(feedback_app: AppHarness, capture_page:
     assert [(c["text"], c["frame"]) for c in metadata["comments"]] == [
         ("Half a thou", None)
     ]
+
+
+def CustomFeedbackApp():
+    from collections.abc import Sequence
+
+    import reflex_feedback
+    from reflex_feedback import recorder, ui
+
+    import reflex as rx
+
+    # What the handler received: the text of each comment.
+    received: list[list[str]] = []
+
+    class FeedbackState(rx.State):
+        opened: int = 0
+
+        @rx.event
+        def count(self):
+            self.opened += 1
+
+        @rx.event(background=True)
+        async def receive_feedback(
+            self,
+            metadata: reflex_feedback.FeedbackMetadata,
+            artifacts: Sequence[reflex_feedback.FeedbackArtifact],
+        ):
+            received.append([comment.text for comment in metadata.comments])
+
+    def note(comment):
+        return recorder.comment_box(
+            comment,
+            rx.text_area(
+                default_value=comment.text,
+                on_change=recorder.edit(comment),
+                aria_label=f"Note {comment.id}",
+            ),
+            class_name="note-box",
+        )
+
+    def custom_ui():
+        return rx.fragment(
+            ui.comments(note),
+            ui.drawing_surface(),
+            ui.launcher(
+                "Report a problem",
+                background="rgb(1, 2, 3)",
+                on_click=[recorder.start, FeedbackState.count],
+            ),
+            rx.cond(
+                recorder.status == "recording",
+                rx.hstack(
+                    rx.text(recorder.comments.length(), id="count"),
+                    rx.text(FeedbackState.opened, id="opened"),
+                    rx.button("Mark", on_click=recorder.toggle_drawing, id="mark"),
+                    rx.button("Cancel", on_click=recorder.discard),
+                    rx.button("Submit", on_click=recorder.send),
+                    position="fixed",
+                    top="0",
+                    right="0",
+                ),
+            ),
+            rx.cond(recorder.status == "sent", rx.text("All done", id="done")),
+        )
+
+    def index():
+        return rx.box(
+            rx.text(FeedbackState.router.session.client_token, id="client-token"),
+            rx.button("Record from the page", on_click=recorder.start, id="page-start"),
+            rx.box(width="100%", height="500px"),
+        )
+
+    app = rx.App()
+    app.add_page(index)
+
+    # Set after rx.App(), which reloads the config from rxconfig.py.
+    config = rx.config.get_config()
+    config.plugins = [
+        rx.plugins.RadixThemesPlugin(theme=rx.theme(accent_color="red")),
+        reflex_feedback.FeedbackPlugin(
+            on_feedback_received=FeedbackState.receive_feedback,
+            microphone=False,
+            ui=custom_ui,
+        ),
+    ]
+
+
+@pytest.fixture(scope="module")
+def custom_feedback_app(tmp_path_factory) -> Generator[AppHarness, None, None]:
+    """Start the app with a feedback UI of its own.
+
+    Args:
+        tmp_path_factory: pytest tmp_path_factory fixture.
+
+    Yields:
+        The running app harness.
+    """
+    with AppHarnessProd.create(
+        root=tmp_path_factory.mktemp("custom_feedback"), app_source=CustomFeedbackApp
+    ) as harness:
+        assert harness.app_instance is not None, "app is not running"
+        yield harness
+
+
+def test_custom_ui(custom_feedback_app: AppHarness, capture_page: Page):
+    """An app's own UI replaces the default one, with the app's state and theme.
+
+    Args:
+        custom_feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    assert custom_feedback_app.app_module is not None
+    received = custom_feedback_app.app_module.received
+    page = capture_page
+    _open_app(custom_feedback_app, page)
+
+    launcher = page.get_by_role("button", name="Report a problem")
+    expect(launcher).to_have_css("background-color", "rgb(1, 2, 3)")
+    expect(launcher).to_have_css("position", "fixed")
+    launcher.click()
+    # The click both started the recording and reached the app's state.
+    expect(page.locator("#opened")).to_have_text("1")
+    expect(page.get_by_role("toolbar")).to_have_count(0)
+    # The UI is in the app's theme, which gives the page's button its red.
+    red = page.locator("#page-start").evaluate(
+        "(button) => getComputedStyle(button).backgroundColor"
+    )
+    assert red == "rgb(229, 72, 77)"
+    expect(page.locator("#mark")).to_have_css("background-color", red)
+
+    def draw():
+        page.get_by_role("button", name="Mark").click()
+        page.mouse.move(300, 300)
+        page.mouse.down()
+        page.mouse.move(400, 350, steps=5)
+        page.mouse.up()
+
+    # Cancelling throws the recording away, and a button of the page starts another.
+    draw()
+    expect(page.locator("#count")).to_have_text("1")
+    page.get_by_role("button", name="Cancel").click()
+    expect(launcher).to_be_visible()
+    expect(page.locator(".note-box")).to_have_count(0)
+    page.locator("#page-start").click()
+    expect(page.locator("#count")).to_have_text("0")
+
+    draw()
+    # The note takes the focus once its box is drawn.
+    note = page.get_by_role("textbox", name="Note 1")
+    expect(note).to_be_focused()
+    page.keyboard.type("Too plain")
+    assert page.locator(".note-box").bounding_box() == {
+        "x": 300,
+        "y": 300,
+        "width": 100,
+        "height": 50,
+    }
+    _wait_for_saved(page, chunks=1)
+    page.get_by_role("button", name="Submit").click()
+    expect(page.locator("#done")).to_have_text("All done", timeout=20_000)
+    assert received == [["Too plain"]]
