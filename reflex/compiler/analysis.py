@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import importlib.util
+from collections import deque
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from functools import cached_property
@@ -362,8 +363,9 @@ class ModuleAnalysis:
             names: set[str] = set()
             # Preserve ast.walk's breadth-first import order, without walking
             # expression contexts or allocating child iterators for leaves.
-            nodes: list[ast.AST] = [statement]
-            for node in nodes:
+            nodes: deque[ast.AST] = deque([statement])
+            while nodes:
+                node = nodes.popleft()
                 if isinstance(node, ast.Name):
                     if isinstance(node.ctx, ast.Load):
                         names.add(node.id)
