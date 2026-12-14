@@ -31,6 +31,7 @@ from reflex.istate.manager import (
     _dev_hot_reload_active,
     _drop_cached_var_values,
     _save_after_failure,
+    _session_state_keys,
 )
 from reflex.state import BaseState
 from reflex.utils.tasks import ensure_task
@@ -601,7 +602,9 @@ class StateManagerRedis(StateManager):
             return
 
         written_keys = {key for key, _ in writes}
-        renewals = [key for key in token._tree_state_keys() if key not in written_keys]
+        renewals = [
+            key for key in _session_state_keys(token) if key not in written_keys
+        ]
 
         if lock_id is None:
             pipeline = self.redis.pipeline(transaction=bool(renewals))
@@ -1019,20 +1022,19 @@ class StateManagerRedis(StateManager):
         """
         # redis-py types EVAL arguments as str; the lock key and ID are bytes here.
         extend = cast("Callable[..., Awaitable[int]]", self.redis.eval)
-        if isinstance(token, BaseStateToken):
-            state_keys = list(token._tree_state_keys())
-            return bool(
-                await extend(
-                    _EXTEND_LOCK_SCRIPT,
-                    1 + len(state_keys),
-                    lock_key,
-                    *state_keys,
-                    lock_id,
-                    px,
-                    max(px, self.token_expiration * 1000),
-                )
+        state_keys = list(_session_state_keys(token))
+        ttl = (max(px, self.token_expiration * 1000),) if state_keys else ()
+        return bool(
+            await extend(
+                _EXTEND_LOCK_SCRIPT,
+                1 + len(state_keys),
+                lock_key,
+                *state_keys,
+                lock_id,
+                px,
+                *ttl,
             )
-        return bool(await extend(_EXTEND_LOCK_SCRIPT, 1, lock_key, lock_id, px))
+        )
 
     async def _try_get_lock(self, lock_key: bytes, lock_id: bytes) -> bool | None:
         """Try to get a redis lock for a token.
@@ -1073,7 +1075,7 @@ class StateManagerRedis(StateManager):
             message: The redis message.
         """
         # Opportunistic lock contention notification.
-        token = message["channel"].rsplit(b":", 1)[1][: -len(b"_lock_waiters")].decode()
+        token = message["channel"].split(b":", 1)[1][: -len(b"_lock_waiters")].decode()
         if (
             message["data"] == b"sadd"
             and (state_lock := self._cached_states_locks.get(token)) is not None

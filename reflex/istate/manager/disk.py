@@ -9,10 +9,11 @@ import os
 import threading
 import time
 from _thread import LockType
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Iterable, Iterator
 from hashlib import md5
 from pathlib import Path
 from typing import Any, Generic, cast
+from uuid import uuid4
 
 from reflex_base.environment import state_manager_disk_debounce
 from reflex_base.state.token import TOKEN_TYPE, BaseStateToken, StateToken
@@ -26,12 +27,36 @@ from reflex.istate.manager import (
     _drop_cached_var_values,
     _release_state_tree,
     _save_after_failure,
+    _session_state_keys,
 )
 from reflex.state import BaseState
 from reflex.utils import path_ops, prerequisites
 from reflex.utils.misc import run_in_thread
 
 logger = logging.getLogger(__name__)
+
+
+def _atomic_write_bytes(target: Path, data: bytes) -> None:
+    """Atomically write bytes to ``target`` via a sibling temp file and ``os.replace``.
+
+    Writing in place with ``Path.write_bytes()`` truncates the existing file
+    first, which can wipe committed state if the process crashes mid-write.
+    There is no fsync: ``reflex run`` clears the states directory on start, so
+    a file only has to survive a crash of the process, not of the machine.
+
+    Args:
+        target: Destination file path.
+        data: Serialized bytes to persist.
+    """
+    tmp_path = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
+    try:
+        with tmp_path.open("xb") as tmp_file:
+            tmp_file.write(data)
+        tmp_path.replace(target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp_path.unlink(missing_ok=True)
+        raise
 
 
 @dataclasses.dataclass
@@ -149,7 +174,7 @@ class StateManagerDisk(StateManager):
         now = time.time()
         next_expiration = now + token_expiration
         for path in path_ops.ls(self.states_directory):
-            if path.suffix != ".pkl":
+            if path.suffix not in {".pkl", ".tmp"}:
                 continue
             with contextlib.suppress(FileNotFoundError):
                 expires_at = path.stat().st_mtime + token_expiration
@@ -158,7 +183,7 @@ class StateManagerDisk(StateManager):
                         # A save might have renewed the file since the scan saw it.
                         expires_at = path.stat().st_mtime + token_expiration
                         if expires_at < now:
-                            path.unlink()
+                            path.unlink(missing_ok=True)
                             continue
                 next_expiration = min(next_expiration, expires_at)
         return token_expiration, scan_started + next_expiration - now
@@ -180,7 +205,7 @@ class StateManagerDisk(StateManager):
             self._next_disk_purge,
         ) = await run_in_thread(self._purge_expired_states)
 
-    def token_path(self, token: StateToken) -> Path:
+    def token_path(self, token: StateToken | str) -> Path:
         """Get the path for a token.
 
         Args:
@@ -298,33 +323,17 @@ class StateManagerDisk(StateManager):
         session_files = self._session_files(token)
         writes: list[tuple[Path, bytes]] = []
         dirty: list[BaseState] = []
-        store_token = token
-        remaining = [substate]
         try:
             try:
-                while remaining:
-                    state = remaining.pop()
-                    tree_state = (
-                        state
-                        if isinstance(token, BaseStateToken)
-                        and isinstance(state, BaseState)
-                        else None
-                    )
-                    if store_token.get_and_reset_touched_state(state):
-                        if tree_state is not None:
-                            dirty.append(tree_state)
-                        if pickle_state := store_token.serialize(state):
+                for state in _iter_saved_states(token, substate):
+                    if token.get_and_reset_touched_state(state):
+                        if isinstance(state, BaseState):
+                            dirty.append(state)
+                        if pickle_state := token.serialize(state):
                             writes.append((
-                                self.token_path(store_token.with_cls(type(state))),
+                                self.token_path(token.with_cls(type(state))),
                                 pickle_state,
                             ))
-                    if tree_state is not None:
-                        remaining.extend(
-                            cast(
-                                "Iterable[TOKEN_TYPE]",
-                                reversed(tree_state.substates.values()),
-                            )
-                        )
             finally:
                 # Keep the successfully serialized prefix if a later state fails.
                 if writes or session_files:
@@ -346,14 +355,7 @@ class StateManagerDisk(StateManager):
         Returns:
             The paths of all state classes in its tree, if it has one.
         """
-        return (
-            [
-                self.token_path(token.with_cls(cls))
-                for cls in token._tree_state_classes()
-            ]
-            if isinstance(token, BaseStateToken)
-            else []
-        )
+        return [self.token_path(key) for key in _session_state_keys(token)]
 
     def _save_state_files(
         self, writes: list[tuple[Path, bytes]], session_files: list[Path]
@@ -368,7 +370,7 @@ class StateManagerDisk(StateManager):
             if writes:
                 self.states_directory.mkdir(parents=True, exist_ok=True)
                 for path, payload in writes:
-                    path.write_bytes(payload)
+                    _atomic_write_bytes(path, payload)
             if session_files:
                 now = time.time()
                 for path in session_files:
@@ -533,7 +535,9 @@ class StateManagerDisk(StateManager):
             else:
                 queued_item.state = state
             try:
-                if session_files := self._session_files(token):
+                if queued_item is None and (
+                    session_files := self._session_files(token)
+                ):
                     # Keep persisted siblings alive before the queued write runs.
                     await run_in_thread(
                         functools.partial(self._save_state_files, [], session_files)
@@ -593,3 +597,25 @@ class StateManagerDisk(StateManager):
             for token, lock in tuple(self._states_locks.items()):
                 if not lock.locked():
                     self._states_locks.pop(token)
+
+
+def _iter_saved_states(
+    token: StateToken[TOKEN_TYPE], substate: TOKEN_TYPE
+) -> Iterator[TOKEN_TYPE]:
+    """Visit loaded states in save order.
+
+    Args:
+        token: The token deciding whether this is a tree.
+        substate: The root of the subtree being saved.
+
+    Yields:
+        The supplied state followed by its loaded descendants.
+    """
+    remaining = [substate]
+    while remaining:
+        state = remaining.pop()
+        yield state
+        if isinstance(token, BaseStateToken) and isinstance(state, BaseState):
+            remaining.extend(
+                cast("Iterable[TOKEN_TYPE]", reversed(state.substates.values()))
+            )

@@ -183,6 +183,18 @@ describe("python string operations", () => {
     expect(pyTitle("\u{10428}\u{10428} x")).toBe("\u{10400}\u{10428} X");
   });
 
+  test("title starts each word in its titlecase form, like str.title", () => {
+    // Titlecase is not always uppercase: digraphs, ligatures and sharp s.
+    expect(pyTitle("\u01c6emal \u01c9ubljana")).toBe(
+      "\u01c5emal \u01c8ubljana",
+    );
+    expect(pyTitle("\ufb01sh \ufb02our")).toBe("Fish Flour");
+    expect(pyTitle("\u00dfa \u00dfb")).toBe("Ssa Ssb");
+    // Georgian letters keep their form; a Greek iota subscript becomes adscript.
+    expect(pyTitle("\u10d0\u10d1 \u10d2")).toBe("\u10d0\u10d1 \u10d2");
+    expect(pyTitle("\u1fb3\u03c3 \u1f80")).toBe("\u1fbc\u03c3 \u1f88");
+  });
+
   test("capitalize title-cases the first character and lower-cases the rest, like str.capitalize", () => {
     expect(pyCapitalize("hello WORLD")).toBe("Hello world");
     expect(pyCapitalize("1st PLACE")).toBe("1st place");
@@ -573,6 +585,29 @@ describe("client storage", () => {
 
   test("hydrateClientStorage sends nothing for an app without client storage", () => {
     expect(hydrateClientStorage({})).toEqual({});
+  });
+
+  test("hydrateClientStorage sends no stored values when the browser denies storage", () => {
+    // What Chromium does for a cross-site iframe with third-party cookies blocked.
+    const denied = ["localStorage", "sessionStorage"].map((name) =>
+      vi.spyOn(window, name, "get").mockImplementation(() => {
+        throw new DOMException(
+          "Access is denied for this document.",
+          "SecurityError",
+        );
+      }),
+    );
+    try {
+      expect(
+        hydrateClientStorage({
+          local_storage: { "state.local": {} },
+          session_storage: { "state.session": {} },
+        }),
+      ).toEqual({});
+      for (const spy of denied) expect(spy).toHaveBeenCalled();
+    } finally {
+      for (const spy of denied) spy.mockRestore();
+    }
   });
 });
 

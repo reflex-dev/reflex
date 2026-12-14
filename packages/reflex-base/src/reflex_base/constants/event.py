@@ -10,7 +10,6 @@ class Endpoint(Enum):
     PING = "ping"
     EVENT = "_event"
     UPLOAD = "_upload"
-    AUTH_CODESPACE = "auth-codespace"
     HEALTH = "_health"
 
     def __str__(self) -> str:
