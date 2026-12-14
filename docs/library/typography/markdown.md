@@ -78,9 +78,29 @@ By default Reflex uses the following plugins:
 - `remark-gfm` for Github Flavored Markdown support (`use_gfm`).
 - `remark-math` and `rehype-katex` for math equation support (`use_math`, `use_katex`).
 - `rehype-unwrap-images` to remove paragraph tags around images (`use_unwrap_images`).
-- `rehype-raw` to render raw HTML in markdown (`use_raw`). NOTE: in a future release this will be disabled by default for security reasons.
+- `rehype-raw` to render raw HTML in markdown (`use_raw`).
 
 These default plugins can be disabled by passing `use_[plugin_name]=False` to the `rx.markdown` component. For example, to disable raw HTML rendering, use `rx.markdown(..., use_raw=False)`.
+
+## Sanitizing Raw HTML
+
+Markdown that depends on state, such as user input or LLM output, may contain HTML that runs scripts in your users' browsers. When the markdown source is a state var, Reflex sanitizes its raw HTML with `rehype-sanitize`, using GitHub's schema: scripts, event handlers, iframes, `style` attributes and other markup outside the schema are removed, and element ids gain a `user-content-` prefix. Markdown written as a literal string in your app is trusted and renders raw HTML as is.
+
+Pass `sanitize=True` to sanitize literal markdown too, or `sanitize=False` to render trusted state-dependent markdown unchanged:
+
+```python
+rx.markdown(State.chat_message)  # sanitized
+rx.markdown(State.trusted_markdown, sanitize=False)  # rendered as is
+```
+
+```python demo
+rx.markdown(
+    """Here is some **bold** text and an <img src="x" onerror="alert('XSS Attack!')">.""",
+    sanitize=True,
+)
+```
+
+Only pass `sanitize=False` when no user can influence the markdown.
 
 ## Arbitrary Plugins
 
@@ -92,6 +112,8 @@ and `rehype_plugins` props in conjunction with the `rx.markdown.plugin` helper.
 1. The npm package name and version of the plugin (e.g. `remark-emoji@5.0.2`).
 2. The named export to use from the plugin (e.g. `remarkEmoji`).
 
+Plugins you pass run after the built-in ones, so rehype plugins see sanitized HTML when sanitizing is on.
+
 ### Remark Plugin Example
 
 For example, to add support for emojis using the `remark-emoji` plugin:
@@ -101,20 +123,6 @@ rx.markdown(
     "Hello :smile:! :rocket: :tada:",
     remark_plugins=[
         rx.markdown.plugin("remark-emoji@5.0.2", "remarkEmoji"),
-    ],
-)
-```
-
-### Rehype Plugin Example
-
-To make `rehype-raw` safer for untrusted HTML input we can use `rehype-sanitize`, which defaults to a safe schema similar to that used by Github.
-
-```python demo
-rx.markdown(
-    """Here is some **bold** text and a <script>alert("XSS Attack!")</script>.""",
-    use_raw=True,
-    rehype_plugins=[
-        rx.markdown.plugin("rehype-sanitize@5.0.1", "rehypeSanitize"),
     ],
 )
 ```

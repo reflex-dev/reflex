@@ -57,7 +57,7 @@ export function formatCell(value, column) {
         readonly: !editable,
       };
     case "dropdown": {
-      const cellValue = value ? String(value) : "";
+      const cellValue = value == null ? "" : String(value);
       return {
         kind: GridCellKind.Custom,
         allowOverlay: editable,
@@ -78,7 +78,12 @@ export function formatCell(value, column) {
       return {
         kind: GridCellKind.Text,
         data: value,
-        displayData: column.type,
+        displayData:
+          value == null
+            ? ""
+            : typeof value === "object"
+              ? JSON.stringify(value)
+              : String(value),
       };
   }
 }

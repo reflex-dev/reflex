@@ -101,12 +101,15 @@ class TokenManager(ABC):
         return token in self.token_to_socket
 
     @abstractmethod
-    async def link_token_to_sid(self, token: str, sid: str) -> str | None:
+    async def link_token_to_sid(
+        self, token: str, sid: str, *, token_factory: Callable[[], str] = _get_new_token
+    ) -> str | None:
         """Link a token to a session ID.
 
         Args:
             token: The client token.
             sid: The Socket.IO session ID.
+            token_factory: Create a replacement token when a duplicate tab connects.
 
         Returns:
             New token if duplicate detected and new token generated, None otherwise.
@@ -159,12 +162,15 @@ class LocalTokenManager(TokenManager):
         """Initialize the local token manager."""
         super().__init__()
 
-    async def link_token_to_sid(self, token: str, sid: str) -> str | None:
+    async def link_token_to_sid(
+        self, token: str, sid: str, *, token_factory: Callable[[], str] = _get_new_token
+    ) -> str | None:
         """Link a token to a session ID.
 
         Args:
             token: The client token.
             sid: The Socket.IO session ID.
+            token_factory: Create a replacement token when a duplicate tab connects.
 
         Returns:
             New token if duplicate detected and new token generated, None otherwise.
@@ -173,7 +179,7 @@ class LocalTokenManager(TokenManager):
         if (
             socket_record := self.token_to_socket.get(token)
         ) is not None and sid != socket_record.sid:
-            new_token = _get_new_token()
+            new_token = token_factory()
             self.token_to_socket[new_token] = SocketRecord(
                 instance_id=self.instance_id, sid=sid
             )
@@ -321,12 +327,15 @@ class RedisTokenManager(LocalTokenManager):
             suppress_exceptions=[Exception],
         )
 
-    async def link_token_to_sid(self, token: str, sid: str) -> str | None:
+    async def link_token_to_sid(
+        self, token: str, sid: str, *, token_factory: Callable[[], str] = _get_new_token
+    ) -> str | None:
         """Link a token to a session ID with Redis-based duplicate detection.
 
         Args:
             token: The client token.
             sid: The Socket.IO session ID.
+            token_factory: Create a replacement token when a duplicate tab connects.
 
         Returns:
             New token if duplicate detected and new token generated, None otherwise.
@@ -347,12 +356,14 @@ class RedisTokenManager(LocalTokenManager):
             token_exists_in_redis = await self.redis.exists(redis_key)
         except Exception as e:
             logger.error(f"Redis error checking token existence: {e}")
-            return await super().link_token_to_sid(token, sid)
+            return await super().link_token_to_sid(
+                token, sid, token_factory=token_factory
+            )
 
         new_token = None
         if token_exists_in_redis:
             # Duplicate exists somewhere - generate new token
-            token = new_token = _get_new_token()
+            token = new_token = token_factory()
 
         # Store in local dicts
         socket_record = self.token_to_socket[token] = SocketRecord(
@@ -504,41 +515,19 @@ class RedisTokenManager(LocalTokenManager):
         while not self._lost_and_found_subscribed.is_set():
             # Re-read each time: a timeout can fire up to a clock tick early,
             # and a new subscription attempt moves the deadline.
-            if (
-                self._lost_and_found_wait_deadline <= loop.time()
-                and not self._lost_and_found_subscription_active
-            ):
-                if (
-                    self._lost_and_found_task is None
-                    or self._lost_and_found_task.done()
-                ):
+            if not self._lost_and_found_subscription_active:
+                subscriber = self._lost_and_found_task
+                if subscriber is None or subscriber.done():
                     return
                 self._lost_and_found_state_changed.clear()
-                if self._lost_and_found_wait_deadline <= loop.time():
-                    subscriber_task = self._lost_and_found_task
-
-                    if subscriber_task is None or subscriber_task.done():
-                        return
-
-                    event_task = asyncio.create_task(
-                        self._lost_and_found_state_changed.wait()
+                changed = asyncio.create_task(self._lost_and_found_state_changed.wait())
+                try:
+                    await asyncio.wait(
+                        {changed, subscriber}, return_when=asyncio.FIRST_COMPLETED
                     )
-
-                    try:
-                        await asyncio.wait(
-                            {event_task, subscriber_task},
-                            return_when=asyncio.FIRST_COMPLETED,
-                        )
-                    finally:
-                        if not event_task.done():
-                            event_task.cancel()
-
-                        with contextlib.suppress(asyncio.CancelledError):
-                            await event_task
-
-                    if subscriber_task.done():
-                        return
-
+                finally:
+                    changed.cancel()
+                    await asyncio.gather(changed, return_exceptions=True)
                 continue
             if (remaining := self._lost_and_found_wait_deadline - loop.time()) <= 0:
                 if waited:

@@ -1,16 +1,41 @@
+import fs from "node:fs";
 import { SourceTextModule, SyntheticModule } from "node:vm";
+
+// Dependency-free frontend modules state.js imports, evaluated for real.
+const REAL_MODULES = {
+  "$/utils/event_results": new URL(
+    "../../../packages/reflex-frontend/src/utils/event_results.js",
+    import.meta.url,
+  ),
+};
 
 /** Evaluate the complete frontend module with isolated dependency stubs. */
 export async function createQueueRuntime(
   source,
-  { uploadFiles, throttle, dependencies: dependencyOverrides } = {},
+  {
+    uploadFiles,
+    throttle,
+    dispatch,
+    dependencies: dependencyOverrides,
+    io,
+    env,
+    browser,
+    initialState = {},
+    isDevMode = false,
+  } = {},
 ) {
   const unused = () => {
     throw new Error("Unexpected frontend dependency in queue test");
   };
   const app = {
-    initialEvents: () => [],
-    initialState: {},
+    initialEvents: (first) => [
+      {
+        name: "reflex___state.test.hydrate_and_load",
+        payload: first ? { hashes: { test_state: "compiled-defaults" } } : {},
+      },
+    ],
+    initialState,
+    isDevMode,
     onLoadInternalEvent: unused,
     state_name: "test_state",
     exception_state_name: "test_exception_state",
@@ -23,10 +48,11 @@ export async function createQueueRuntime(
       document: {},
       localStorage: { clear() {}, removeItem() {} },
       sessionStorage: { clear() {}, removeItem() {} },
+      ...browser,
     },
-    "socket.io-client": { default: unused },
+    "socket.io-client": { default: io ?? unused },
     mergician: { mergician: unused },
-    "$/env.json": { default: {} },
+    "$/env.json": { default: env ?? {} },
     "universal-cookie": {
       default: class {
         remove() {}
@@ -54,7 +80,7 @@ export async function createQueueRuntime(
     },
     "$/utils/context-registry": {
       app,
-      eventLoop: { addEvents: unused },
+      eventLoop: { addEvents: unused, dispatch },
     },
     "$/utils/helpers/debounce": { default: unused },
     "$/utils/helpers/json": { parseJson: unused },
@@ -75,6 +101,12 @@ export { event_queue };
   await module.link((specifier) => {
     // state.js imports itself to hand its exports to server-provided scripts.
     if (specifier === "$/utils/state") return module;
+    if (!linked.has(specifier) && specifier in REAL_MODULES) {
+      linked.set(
+        specifier,
+        new SourceTextModule(fs.readFileSync(REAL_MODULES[specifier], "utf8")),
+      );
+    }
     if (!linked.has(specifier)) {
       const exports = dependencies[specifier];
       if (!exports)

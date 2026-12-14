@@ -35,6 +35,11 @@ toast_ref = Var(
     _var_data=VarData(imports={f"$/{Dirs.STATE_PATH}": [ImportVar(tag="refs")]}),
 )
 
+_TOAST_STYLE_PROP_ALIASES = (
+    ("actionButtonStyles", "actionButtonStyle"),
+    ("cancelButtonStyles", "cancelButtonStyle"),
+)
+
 
 @dataclasses.dataclass
 class ToastAction:
@@ -125,7 +130,6 @@ class ToastProps(NoExtrasAllowedProps):
     # Class name for the toast.
     class_name: str | None
 
-    # XXX: These still do not seem to work Custom style for the toast primary button.
     action_button_styles: Style | None
 
     # Custom style for the toast secondary button.
@@ -148,6 +152,9 @@ class ToastProps(NoExtrasAllowedProps):
             The object as a dictionary with ToastAction fields intact.
         """
         d = super().dict(*args, **kwargs)
+        for reflex_name, sonner_name in _TOAST_STYLE_PROP_ALIASES:
+            if reflex_name in d:
+                d[sonner_name] = d.pop(reflex_name)
         # Keep these fields as ToastAction so they can be serialized specially
         if "action" in d:
             d["action"] = self.action
@@ -201,8 +208,8 @@ class Toaster(Component):
 
     dir: Var[str] = field(doc="directionality of the toast (default: ltr)")
 
-    hotkey: Var[str] = field(
-        doc="Keyboard shortcut that will move focus to the toaster area."
+    hotkey: Var[list[str]] = field(
+        doc='Keyboard shortcut that will move focus to the toaster area, as a list of KeyboardEvent modifier properties and key codes (default: ["altKey", "KeyT"]).'
     )
 
     invert: Var[bool] = field(doc="Dark toasts in light mode and vice versa.")
@@ -263,18 +270,26 @@ class Toaster(Component):
             ObjectVar.__getattr__(toast_ref.to(dict), level) if level else toast_ref
         ).to(FunctionVar)
 
+        has_title = "title" in props
+        title = props.pop("title", None)
         if isinstance(message, Var):
-            props.setdefault("title", message)
-            message = ""
-        elif message == "" and "title" not in props and "description" not in props:
+            # Without a title, a Var message is shown as the title, so the fallback
+            # alert shows it too.
+            if title is None:
+                title = message
+        elif message == "" and not has_title and "description" not in props:
             msg = "Toast message or title or description must be provided."
             raise ValueError(msg)
 
+        # Sonner takes the title from the message argument when it updates a toast
+        # that has the same id, so the title is passed as the message.
+        text = message if title is None else title
+
         if props:
             args = LiteralVar.create(ToastProps(component_name="rx.toast", **props))  # pyright: ignore [reportCallIssue]
-            toast = toast_command.call(message, args)
+            toast = toast_command.call(text, args)
         else:
-            toast = toast_command.call(message)
+            toast = toast_command.call(text)
 
         if fallback_to_alert:
             toast = ternary_operation(
@@ -285,7 +300,7 @@ class Toaster(Component):
                     .create(
                         message
                         if isinstance(message, str) and message
-                        else props.get("title", props.get("description", ""))
+                        else (props.get("description", "") if title is None else title)
                     )
                     .to(str)
                     .replace("<br/>", "\n")
@@ -369,19 +384,8 @@ class Toaster(Component):
         Returns:
             The toast dismiss event.
         """
-        dismiss_var_data = None
-
-        if isinstance(id, Var):
-            dismiss = f"{toast_ref}.dismiss({id!s})"
-            dismiss_var_data = id._get_all_var_data()
-        elif isinstance(id, str):
-            dismiss = f"{toast_ref}.dismiss('{id}')"
-        else:
-            dismiss = f"{toast_ref}.dismiss()"
-        dismiss_action = Var(
-            _js_expr=dismiss, _var_data=VarData.merge(dismiss_var_data)
-        )
-        return run_script(dismiss_action)
+        dismiss = ObjectVar.__getattr__(toast_ref.to(dict), "dismiss").to(FunctionVar)
+        return run_script(dismiss.call() if id is None else dismiss.call(id))
 
     @classmethod
     def create(cls, *children: Any, **props: Any) -> Component:

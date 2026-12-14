@@ -29,7 +29,11 @@ from reflex_base.utils.exceptions import ClientStateConflictError, VarTypeError
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars import VarData
 from reflex_base.vars.base import LiteralVar, Var
-from reflex_base.vars.function import ArgsFunctionOperationBuilder, FunctionVar
+from reflex_base.vars.function import (
+    ArgsFunctionOperationBuilder,
+    FunctionStringVar,
+    FunctionVar,
+)
 
 if TYPE_CHECKING:
     from typing_extensions import deprecated
@@ -38,6 +42,9 @@ NoValue = object()
 
 _CLIENT_STATE_IMPORT = {
     f"$/{Dirs.CLIENT_STATE_PATH}": [ImportVar(tag="useClientState")],
+}
+_CLIENT_STATE_SETTER_IMPORT = {
+    f"$/{Dirs.CLIENT_STATE_PATH}": [ImportVar(tag="useClientStateSetter")],
 }
 _CLIENT_STATE_ESCAPE_IMPORT = {
     f"$/{Dirs.CLIENT_STATE_PATH}": [
@@ -87,15 +94,16 @@ _GETTER_SUFFIX = CAMEL_CASE_CLIENT_STATE_MARKER
 _SETTER_SUFFIX = f"{CAMEL_CASE_CLIENT_STATE_MARKER}Set"
 _PLACEHOLDER_SUFFIX = f"{CAMEL_CASE_CLIENT_STATE_MARKER}Arg"
 
-# A `useClientState` declaration: the default expression, which may span
-# lines, then the name.
+# A `useClientState` or `useClientStateSetter` declaration: the default
+# expression, which may span lines, then the name.
 _DECLARATION = re.compile(
-    r'= useClientState\((.*), "([A-Za-z0-9_$]+)"(?:, true)?\)\Z', re.DOTALL
+    r'= useClientState(?:Setter)?\((.*), "([A-Za-z0-9_$]+)"(?:, true)?\)\Z',
+    re.DOTALL,
 )
 
-# The declarations rendered so far in the current compile, by name. Unset
-# outside a compile, where only declarations within one body are compared.
-_compile_declarations: ContextVar[dict[str, str] | None] = ContextVar(
+# The default and hook of each name declared so far in the current compile.
+# Unset outside a compile, where only declarations within one body are compared.
+_compile_declarations: ContextVar[dict[str, tuple[str, str]] | None] = ContextVar(
     "_compile_declarations", default=None
 )
 
@@ -205,11 +213,11 @@ def _check_declarations(hooks: Iterable[str]) -> None:
     if seen is None:
         seen = {}
     for hook in hooks:
-        if "= useClientState(" not in hook or not (match := _DECLARATION.search(hook)):
+        if "= useClientState" not in hook or not (match := _DECLARATION.search(hook)):
             continue
-        name = match[2]
-        first = seen.setdefault(name, hook)
-        if first != hook:
+        default, name = match.groups()
+        first_default, first = seen.setdefault(name, (default, hook))
+        if first_default != default:
             msg = (
                 f"Client state var {name!r} is declared with two different "
                 f"defaults: {_describe_declaration(first)} and "
@@ -238,14 +246,11 @@ def _collect_declarations() -> Iterator[None]:
         _compile_declarations.reset(token)
 
 
-# The store's entry point on the global `refs` object. This is the only binding
-# reachable from the scope `run_script` code is evaluated in, and doubles as the
-# devtools handle for inspecting client state.
-_client_state_store_ref = Var(
-    _js_expr=f"refs[{json.dumps(CLIENT_STATE_REF)}]",
-    _var_data=VarData(
-        imports={f"$/{Dirs.STATE_PATH}": [ImportVar(tag="refs")]},
-    ),
+# The store's `set`, on the global `refs` object that `run_script` code can reach
+# and devtools can inspect.
+_client_state_store_set = FunctionStringVar.create(
+    f"refs[{json.dumps(CLIENT_STATE_REF)}].set",
+    _var_data=VarData(imports={f"$/{Dirs.STATE_PATH}": [ImportVar(tag="refs")]}),
 )
 
 
@@ -358,6 +363,10 @@ class ClientStateVar(Var):
     # reachable from the backend) rather than being owned by a component tree.
     _is_global: bool = dataclasses.field(default=True)
 
+    # VarData of `set`, whose hook binds the setter without subscribing to
+    # the value.
+    _setter_var_data: VarData | None = dataclasses.field(default=None)
+
     # VarData without the hook, for accessors that work in any JS scope.
     _escape_var_data: VarData | None = dataclasses.field(default=None)
 
@@ -463,12 +472,21 @@ class ClientStateVar(Var):
         args = f"{default_var!s}, {LiteralVar.create(var_name)!s}"
         if is_global:
             args += ", true"
-        hook = f"const [{getter_name}, {setter_name}] = useClientState({args})"
+        # Separate hooks, so a component that only writes the var does not
+        # subscribe to it and re-render on every change.
+        value_hook = f"const [{getter_name}] = useClientState({args})"
+        setter_hook = f"const {setter_name} = useClientStateSetter({args})"
         if is_global and "$" not in var_name:
             # Only a chosen name can be declared twice (a generated one, `$`
             # and all, is unique), so only its site is kept.
-            _declaration_sites[hook] = _caller_site()
-        hooks: dict[str, VarData | None] = {hook: None}
+            _declaration_sites[value_hook] = _declaration_sites[setter_hook] = (
+                _caller_site()
+            )
+        # ``_get_all_var_data``, not ``._var_data``: a derived or cast default
+        # (a state var read, a cast var) keeps its hooks and imports on the var
+        # it wraps, and dropping them compiles the default's identifier into a
+        # dangling reference.
+        default_var_data = default_var._get_all_var_data()
         app_wraps = get_client_state_app_wraps()
         return cls(
             _js_expr="null",
@@ -478,14 +496,18 @@ class ClientStateVar(Var):
             _is_global=is_global,
             _var_type=default_var._var_type,
             _var_data=VarData.merge(
-                # ``_get_all_var_data``, not ``._var_data``: a derived or cast
-                # default (a state var read, a cast var) keeps its hooks and
-                # imports on the var it wraps, and dropping them compiles the
-                # default's identifier into a dangling reference.
-                default_var._get_all_var_data(),
+                default_var_data,
                 VarData(
-                    hooks=hooks,
+                    hooks={value_hook: None},
                     imports=_CLIENT_STATE_IMPORT,
+                    app_wraps=app_wraps,
+                ),
+            ),
+            _setter_var_data=VarData.merge(
+                default_var_data,
+                VarData(
+                    hooks={setter_hook: None},
+                    imports=_CLIENT_STATE_SETTER_IMPORT,
                     app_wraps=app_wraps,
                 ),
             ),
@@ -556,7 +578,7 @@ class ClientStateVar(Var):
         return ClientStateSetter(
             _js_expr=self._setter_name,
             _var_type=EventChain,
-            _var_data=self._var_data,
+            _var_data=self._setter_var_data,
             _value_type=self._var_type,
         )
 
@@ -602,9 +624,9 @@ class ClientStateVar(Var):
 
         Unlike `value` this needs no hook, so it can be used in any javascript
         scope that has the page's imports -- a wrapped library's callback or
-        `add_custom_code`. It is a point-in-time read with no reactivity; prefer
-        `value` inside components. Code passed to `rx.call_script` runs in the
-        runtime module instead; it reaches the store through ``refs``.
+        `add_custom_code` -- and in `rx.call_script` code, which runs in the
+        runtime module, or a Var passed to `push`. It is a point-in-time read
+        with no reactivity; prefer `value` inside components.
 
         Returns:
             An accessor for the client state variable.
@@ -619,12 +641,12 @@ class ClientStateVar(Var):
         ).to(self._var_type)
 
     @property
-    def global_set(self) -> Var:
+    def global_set(self) -> FunctionVar:
         """Set the client state variable from JS outside a React component.
 
         Unlike `set` this needs no hook, so the returned function can be handed
-        to a wrapped library as a plain callback. Every subscribed component
-        re-renders.
+        to a wrapped library as a plain callback, or called from `rx.call_script`
+        code. Every subscribed component re-renders.
 
         Returns:
             A function Var which sets the value when called.
@@ -690,11 +712,10 @@ class ClientStateVar(Var):
         if isinstance(value, Var):
             # A Var is a client-side expression, which cannot survive the JSON
             # event payload -- it would arrive as its own source text. Evaluate
-            # it on the client instead, reaching the store through `refs` (the
-            # only binding in scope where run_script's code is evaluated).
-            return run_script(
-                f"{_client_state_store_ref!s}.set({LiteralVar.create(self._state_name)!s}, {value!s})"
-            )
+            # it on the client instead, reaching the store through `refs`. The
+            # call keeps the Var's imports, which a page that compiles the push
+            # into one of its triggers needs.
+            return run_script(_client_state_store_set.call(self._state_name, value))
         return server_side(
             "_client_state_set",
             inspect.signature(_client_state_set),

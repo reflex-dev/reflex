@@ -20,6 +20,7 @@ from reflex_site_shared.meta.meta import (
     to_cdn_image_url,
 )
 
+from reflex_docs.changelogs import UNPUBLISHED_CHANGELOGS
 from reflex_docs.pages import page404, routes
 from reflex_docs.redirects import DocsRedirectMiddleware
 from reflex_docs.templates.docpage.docpage import breadcrumb_data
@@ -201,10 +202,9 @@ for route in routes:
             )
         meta.append({"name": "theme-color", "content": route.background_color})
 
-        # Reflex's compiler always renders exactly one og:image from add_page's
-        # `image` kwarg (defaulting to the favicon). Pass the real preview as
-        # `image` and drop og:image from the meta list, so the page has a single
-        # og:image (the preview) rather than the favicon default + the preview.
+        # Reflex's compiler renders the og:image from add_page's `image` kwarg.
+        # Pass the real preview as `image` and drop og:image from the meta list,
+        # so the page has a single og:image (the preview).
         meta = [
             m
             for m in meta
@@ -254,6 +254,7 @@ redirects.extend([
     ("/ai-builder/features/ide/", "/ai/features/editor-modes/"),
     ("/ai/features/customization/", "/ai/features/design-systems/"),
     ("/ai-builder/features/customization/", "/ai/features/design-systems/"),
+    ("/overview/", "/hosting/overview/"),
     ("/hosting/adding-members/", "/hosting/project-members/"),
     ("/hosting/projects/", "/hosting/project-members/"),
     ("/authentication/authentication-overview/", "/enterprise/auth/overview/"),
@@ -261,6 +262,11 @@ redirects.extend([
     ("/custom-components/overview/", "/wrapping-react/overview/"),
     ("/custom-components/command-reference/", "/wrapping-react/overview/"),
     ("/custom-components/prerequisites-for-publishing/", "/wrapping-react/overview/"),
+    # Changelog pages that are no longer published point at the changelog index.
+    *(
+        (f"/changelog/{package}/", "/changelog/")
+        for package in sorted(UNPUBLISHED_CHANGELOGS)
+    ),
 ])
 
 
