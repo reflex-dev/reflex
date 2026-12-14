@@ -175,6 +175,12 @@ class _RedisCluster(RedisCluster):
     """
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
+        """Reserve the configured retry policy for complete cluster operations.
+
+        Args:
+            *args: Positional arguments for RedisCluster.
+            **kwargs: Keyword arguments for RedisCluster.
+        """
         super().__init__(*args, **kwargs)
         self._operation_retry = self.retry
         self.set_retry(Retry(NoBackoff(), 0))
@@ -214,6 +220,11 @@ class _RedisCluster(RedisCluster):
         retry.update_supported_errors(self.ERRORS_ALLOW_RETRY)  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
 
         async def watched() -> Any:
+            """Watch for failover while one attempt holds connections.
+
+            Returns:
+                The result of this attempt.
+            """
             # A retry may outlive the previous watch while it backs off.
             self._ensure_primary_watch()
             self._in_flight += 1
@@ -353,6 +364,11 @@ async def execute_pipeline(
     """
 
     async def attempt() -> list[Any]:
+        """Queue the batch on a fresh pipeline and execute it.
+
+        Returns:
+            The replies in command order.
+        """
         pipe = (
             client.pipeline()
             if transaction is None

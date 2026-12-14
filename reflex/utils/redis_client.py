@@ -394,6 +394,12 @@ class _SentinelConnectionPool(SentinelConnectionPool, BlockingConnectionPool):
     _master_checked_at: float = float("-inf")
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
+        """Track active leases separately from the Sentinel connection pool.
+
+        Args:
+            *args: Positional arguments for SentinelConnectionPool.
+            **kwargs: Keyword arguments for SentinelConnectionPool.
+        """
         self._leased: weakref.WeakSet[SentinelManagedConnection] = weakref.WeakSet()
         super().__init__(*args, **kwargs)
 

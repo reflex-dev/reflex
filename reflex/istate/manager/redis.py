@@ -639,6 +639,11 @@ class StateManagerRedis(StateManager):
             if writes:
 
                 def enqueue(pipeline: Any) -> None:
+                    """Queue serialized state writes with their expiration.
+
+                    Args:
+                        pipeline: The Redis pipeline for this attempt.
+                    """
                     for key, payload in writes:
                         pipeline.set(key, payload, ex=self.token_expiration)
 
@@ -1292,6 +1297,11 @@ class StateManagerRedis(StateManager):
         lock_waiter_key = lock_key + b"_waiters"
 
         def enqueue(pipeline: Any) -> None:
+            """Register this waiter and set its lease duration.
+
+            Args:
+                pipeline: The Redis pipeline for this attempt.
+            """
             pipeline.sadd(lock_waiter_key, self._instance_id)
             pipeline.pexpire(lock_waiter_key, self.lock_expiration)
 

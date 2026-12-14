@@ -312,6 +312,11 @@ class RedisTokenManager(LocalTokenManager):
         values = [pickle.dumps(socket_record) for _, socket_record in own_records]
 
         def store(pipeline: Any) -> None:
+            """Restore missing local socket records without replacing newer links.
+
+            Args:
+                pipeline: The Redis pipeline for this attempt.
+            """
             for (token, _), value in zip(own_records, values, strict=True):
                 pipeline.set(
                     self._get_redis_key(token),
@@ -341,6 +346,11 @@ class RedisTokenManager(LocalTokenManager):
             # newer one (a claim by another instance or a relink here),
             # which is adopted as in _handle_socket_record_del.
             def fetch(pipeline: Any) -> None:
+                """Read back records that Redis kept during restoration.
+
+                Args:
+                    pipeline: The Redis pipeline for this attempt.
+                """
                 for token, _ in kept:
                     pipeline.get(self._get_redis_key(token))
 
