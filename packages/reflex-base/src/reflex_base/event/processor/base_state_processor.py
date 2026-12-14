@@ -340,6 +340,38 @@ def _is_event_callback_hint(hint: Any) -> bool:
     return (get_origin(hint) or hint) in (EventSpec, EventCallback)
 
 
+@dataclasses.dataclass(frozen=True, eq=False, kw_only=True)
+class _CallbackData(Var):
+    """Keep bound JSON available to Python when its JS expression uses JSON.parse."""
+
+    _value: dict | list
+
+    def _decode(self) -> dict | list:
+        """Return the bound data for a backend event.
+
+        Returns:
+            The original dictionary or list.
+        """
+        return self._value
+
+
+def _callback_arg(value: Any) -> Var:
+    """Bind browser data without interpreting object keys or Var markup.
+
+    Args:
+        value: A JSON value received from the browser.
+
+    Returns:
+        A value usable in backend events and generated browser callbacks.
+    """
+    encoded = json.dumps(value)
+    if isinstance(value, (dict, list)):
+        # JS object literals treat __proto__ as a prototype setter at any depth.
+        quoted = json.dumps(encoded).replace("<", "\\u003c")
+        return _CallbackData(_js_expr=f"JSON.parse({quoted})", _value=value)
+    return Var(_js_expr=encoded.replace("<", "\\u003c"))
+
+
 class _EventCallbackSpec(EventSpec):
     """A browser callback that can bind its remaining arguments in stages."""
 
@@ -382,12 +414,9 @@ def _decode_event_callback(value: dict) -> _EventCallbackSpec:
 
     try:
         # Bind by the registered handler's parameter names, never by forwarding
-        # arbitrary keys to the JavaScript callback generator. Values are bound
-        # as JSON so browser data is never parsed as Var markup; escaping "<"
-        # keeps it out of the markup parser when call_script embeds the callback.
+        # arbitrary keys to the JavaScript callback generator.
         spec = registered.handler(**{
-            key: Var(_js_expr=json.dumps(arg).replace("<", "\\u003c"))
-            for key, arg in payload.items()
+            key: _callback_arg(arg) for key, arg in payload.items()
         })
     except TypeError as exc:
         msg = f"Invalid bound arguments for event callback {name!r}."

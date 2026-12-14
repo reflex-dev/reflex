@@ -9,6 +9,7 @@ import gc
 import importlib.abc
 import importlib.util
 import inspect
+import json
 import logging
 import sys
 import time
@@ -2685,6 +2686,33 @@ def test_event_callback_binds_browser_strings_as_data():
     assert script_args["callback"] == (
         f'(_result) => {{addEvents([ReflexEvent("{name}", '
         '{prefix:"\\u003creflex.Var>hello\\u003c/reflex.Var>",result:_result})])}'
+    )
+
+
+def test_event_callback_preserves_nested_dictionary_keys():
+    """Forwarding a callback preserves JSON keys in both Python and JavaScript."""
+
+    class DataState(BaseState):
+        @event
+        def save(self, data: list[dict], result: str):
+            """Receive the bound data and script result.
+
+            Args:
+                data: Bound browser data.
+                result: The script result.
+            """
+
+    name = format_event_handler(DataState.event_handlers["save"])
+    data = [{"__proto__": {"value": 1}, "label": "<test>"}]
+    callback = _transform_event_arg(
+        {"name": name, "payload": {"data": data}}, EventSpec
+    )
+    assert callback._to_event().payload == {"data": data}
+    script = rx.call_script("1", callback=callback)._to_event().payload["callback"]
+    encoded = json.dumps(json.dumps(data)).replace("<", "\\u003c")
+    assert script == (
+        f'(_result) => {{addEvents([ReflexEvent("{name}", '
+        f"{{data:JSON.parse({encoded}),result:_result}})])}}"
     )
 
 
