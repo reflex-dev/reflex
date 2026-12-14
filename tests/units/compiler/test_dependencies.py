@@ -71,7 +71,7 @@ def test_watch_files(tmp_path):
     paths, patterns, directories = deps.watch_inputs({
         "pages": {"blog": entry, "home": {}}
     })
-    assert directories == set()
+    assert directories == {}
     assert paths == {tmp_path / "data.csv"}
     assert deps.glob_roots(patterns) == {tmp_path}
     article = tmp_path / "posts" / "hello.txt"

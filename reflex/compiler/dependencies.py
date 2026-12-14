@@ -9,10 +9,10 @@ import os
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from fnmatch import fnmatch
-from functools import cache, lru_cache, partial
+from functools import lru_cache, partial
 from pathlib import Path
 from stat import S_ISREG
-from typing import Any, TypedDict, TypeVar
+from typing import Any, NamedTuple, TypedDict, TypeVar
 
 from reflex.compiler import page_cache
 
@@ -193,22 +193,38 @@ def matches_glob(path: Path, patterns: Iterable[str]) -> bool:
     return False
 
 
-def watch_inputs(manifest: dict[str, Any]) -> tuple[set[Path], set[str], set[Path]]:
+class Listing(NamedTuple):
+    """A directory observation and the digest of its ordered entries."""
+
+    key: str
+    digest: str
+
+
+DirectoryInputs = dict[Path, Listing | None]
+
+
+def watch_inputs(
+    manifest: dict[str, Any],
+) -> tuple[set[Path], set[str], DirectoryInputs]:
     """Collect declared inputs and inferred directory watches.
 
     Args:
         manifest: Last successful compile manifest.
 
     Returns:
-        Files, declared glob patterns and literal directory paths.
+        Files, glob patterns and directories mapped to their observations.
+        Resolved symlink targets needed only for event routing have no listing.
     """
     files: set[Path] = set()
     patterns: set[str] = set()
-    directories: set[Path] = set()
+    directories: DirectoryInputs = {}
     for page in manifest.get("pages", {}).values():
-        for key in page.get("observed", {}):
-            if key.startswith(("dir:", "list:")):
-                directories.add(Path(key.partition(":")[2]))
+        for key, digest in page.get("observed", {}).items():
+            if key.startswith("dir:"):
+                # A scandir observation covers both names and entry types.
+                directories[Path(key[4:])] = Listing(key, digest)
+            elif key.startswith("list:"):
+                directories.setdefault(Path(key[5:]), Listing(key, digest))
         if declared := page.get("declared"):
             files.update(map(Path, declared["files"]))
             patterns.update(declared["globs"])
@@ -216,27 +232,33 @@ def watch_inputs(manifest: dict[str, Any]) -> tuple[set[Path], set[str], set[Pat
     # when the page opened a symlink. Keep the link itself for retargeting.
     for directory in tuple(directories):
         with contextlib.suppress(OSError, RuntimeError):
-            directories.add(directory.resolve())
+            directories.setdefault(directory.resolve(), None)
     return files, patterns, directories
 
 
-def changed_membership(manifest: dict[str, Any], matches: set[Path]) -> set[Path]:
+def changed_membership(
+    manifest: dict[str, Any], matches: set[Path], listings: dict[str, str]
+) -> set[Path]:
     """Catch edits made before the daemon took its first watcher snapshot.
 
     Args:
         manifest: Last successful build.
         matches: Files matched when taking the watcher snapshot.
+        listings: Directory digests from that snapshot, filled on demand for
+            missing paths and secondary observation kinds.
 
     Returns:
         Changed directory listings and paths added to or removed from a glob.
     """
-    current = cache(page_cache.observation)
     changes: set[Path] = set()
     previous: set[Path] = set()
     for page in manifest.get("pages", {}).values():
         for key, digest in page.get("observed", {}).items():
-            if digest and key.startswith(("dir:", "list:")) and current(key) != digest:
-                changes.add(Path(key.partition(":")[2]))
+            if digest and key.startswith(("dir:", "list:")):
+                if key not in listings:
+                    listings[key] = page_cache.observation(key)
+                if listings[key] != digest:
+                    changes.add(Path(key.partition(":")[2]))
         if (declared := page.get("declared")) and declared["globs"]:
             previous.update(
                 path

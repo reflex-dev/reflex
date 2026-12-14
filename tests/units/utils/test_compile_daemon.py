@@ -1540,6 +1540,8 @@ def test_daemon_without_its_lock_does_not_serve(tmp_path, monkeypatch, lock):
     compile_daemon._record_built_inputs({})
     monkeypatch.setattr(compile_daemon, "_daemon_lock_path", lambda: lock_path)
     monkeypatch.setattr(compile_daemon, "_LOCK_ACQUIRE_TIMEOUT", 0.05)
+    warning = Mock()
+    monkeypatch.setattr(compile_daemon.logger, "warning", warning)
     served: list[bool] = []
     monkeypatch.setattr(compile_daemon, "_serve", lambda: served.append(True))
     holder = None
@@ -1559,6 +1561,15 @@ def test_daemon_without_its_lock_does_not_serve(tmp_path, monkeypatch, lock):
         if holder is not None:
             os.close(holder)
     assert served == []
+    if lock == "compiling":
+        warning.assert_called_once_with(
+            "Compile daemon: cannot claim compilation (timed out waiting for the "
+            "compile lock); backend workers compile instead."
+        )
+    elif lock == "held":
+        warning.assert_called_once_with(
+            "Another compile daemon owns this project's .web; leaving the compiles to it."
+        )
     assert compile_daemon._built_inputs_current()
     assert not compile_daemon.daemon_active()
     assert not path_ops.is_locked(progress)
@@ -1707,7 +1718,8 @@ def test_declared_glob_watches_new_files(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("kind", ["dir", "list"])
-def test_listing_watches_deleted_and_renamed_entries(tmp_path, monkeypatch, kind):
+@pytest.mark.parametrize("poll", [True, False])
+def test_listing_watches_deleted_and_renamed_entries(tmp_path, monkeypatch, kind, poll):
     """Membership changes can arrive after a child vanished from the filesystem."""
     app = tmp_path / "app"
     app.mkdir()
@@ -1718,8 +1730,14 @@ def test_listing_watches_deleted_and_renamed_entries(tmp_path, monkeypatch, kind
     observed = {f"{kind}:{directory}": "observed"}
     manifest = {"pages": {"index": {"observed": observed}}}
     monkeypatch.setattr(disk_cache, "load_manifest", lambda: manifest)
+    # A rename within one clock tick can preserve all directory metadata.
+    stat_key = page_cache._stat_key
+    original = stat_key(directory)
+    monkeypatch.setattr(
+        page_cache, "_stat_key", lambda p: original if p == directory else stat_key(p)
+    )
     watch = compile_daemon._WatchState.build([app], app)
-    before = compile_daemon._dependency_snapshot(watch)
+    watch.checkpoint = compile_daemon._dependency_snapshot(watch)
     new = old.rename(directory / ".renamed")
     assert watch.accepts(old)
     assert watch.accepts(new)
@@ -1728,9 +1746,12 @@ def test_listing_watches_deleted_and_renamed_entries(tmp_path, monkeypatch, kind
     assert not watch.accepts(directory / "nested" / "ignored.csv")
     assert not watch.accepts(tmp_path / "external1" / "unrelated.csv")
     assert directory in watch.targets()
-    assert compile_daemon._missed_changes(
-        before, compile_daemon._dependency_snapshot(watch)
-    )
+    if poll:
+        assert compile_daemon._poll_changes(watch, lambda: False) == {directory}
+    else:
+        assert compile_daemon._missed_changes(
+            watch.checkpoint, compile_daemon._dependency_snapshot(watch)
+        ) == {directory}
 
 
 def test_listing_watches_creation_of_a_missing_directory(tmp_path, monkeypatch):
@@ -1774,14 +1795,67 @@ def test_unbuilt_changes_catch_listing_and_glob_before_watch(tmp_path, monkeypat
     (data / "ignored.bin").touch()
     new = data / "added.csv"
     new.touch()
-    state.checkpoint = compile_daemon._dependency_snapshot(state)
-    assert compile_daemon._unbuilt_changes(state) == {listing, new}
+    read = Mock(wraps=page_cache.observation)
+    with monkeypatch.context() as patch:
+        patch.setattr(page_cache, "observation", read)
+        state.checkpoint = compile_daemon._dependency_snapshot(state)
+        assert compile_daemon._unbuilt_changes(state) == {listing, new}
+    read.assert_called_once_with(key)
     observed[key] = page_cache.observation(key)
     declared["files"] = [str(new)]
     assert compile_daemon._unbuilt_changes(state) == set()
     new.unlink()
     state.checkpoint = compile_daemon._dependency_snapshot(state)
     assert compile_daemon._unbuilt_changes(state) == {new}
+
+
+@pytest.mark.parametrize("edited_during_compile", [False, True])
+def test_new_directory_watch_rebuilds_only_for_a_missed_edit(
+    tmp_path, monkeypatch, edited_during_compile
+):
+    """Discovering a new dependency is not itself an edit to the listing."""
+    from reflex.utils import prerequisites
+
+    app = tmp_path / "app"
+    app.mkdir()
+    page = app / "page.py"
+    page.touch()
+    listing = tmp_path / "listing"
+    listing.mkdir()
+    key = f"dir:{listing}"
+    observed = {}
+    manifest = {"files": {}, "pages": {"index": {"observed": observed}}}
+    monkeypatch.chdir(app)
+    monkeypatch.setenv("REFLEX_COMPILE_DAEMON_PRECOMPILED", "1")
+    monkeypatch.setattr(compile_daemon, "_reload_roots", lambda: [app])
+    monkeypatch.setattr(compile_daemon, "_prepare_fork_parent", lambda roots: None)
+    monkeypatch.setattr(prerequisites, "get_app", lambda: None)
+    monkeypatch.setattr(prerequisites, "get_backend_dir", lambda: tmp_path)
+    monkeypatch.setattr(disk_cache, "load_manifest", lambda: manifest)
+    batches = iter([{page}, None])
+    monkeypatch.setattr(compile_daemon, "_next_changes", lambda *args: next(batches))
+    builds = []
+
+    def compile_once(roots, prerender_routes, changed):
+        """Simulate the first page evaluation that observes the directory.
+
+        Args:
+            roots: Reload roots.
+            prerender_routes: Whether routes are prerendered.
+            changed: Watcher hints.
+
+        Returns:
+            True for a successful build.
+        """
+        builds.append(changed)
+        observed[key] = page_cache.observation(key)
+        if edited_during_compile and len(builds) == 1:
+            (listing / "late").touch()
+        return True
+
+    monkeypatch.setattr(compile_daemon, "_compile_once", compile_once)
+    assert compile_daemon._serve() == 0
+    assert builds == ([{page}, {listing}] if edited_during_compile else [{page}])
 
 
 def test_listing_accepts_real_and_logical_child_paths(tmp_path, monkeypatch):

@@ -22,7 +22,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from reflex_base import constants
 from reflex_base.environment import environment
@@ -187,7 +187,9 @@ def _iter_source_files(root: Path):
                 yield path.resolve()
 
 
-def _manifest_watch_inputs() -> tuple[set[Path], set[str], set[Path]]:
+def _manifest_watch_inputs() -> tuple[
+    set[Path], set[str], dependencies.DirectoryInputs
+]:
     """Collect both inferred and declared dependencies from one manifest.
 
     Returns:
@@ -197,7 +199,7 @@ def _manifest_watch_inputs() -> tuple[set[Path], set[str], set[Path]]:
 
     manifest = disk_cache.load_manifest()
     if not manifest:
-        return set(), set(), set()
+        return set(), set(), {}
     files, globs, directories = dependencies.watch_inputs(manifest)
     files.update(map(Path, disk_cache.manifest_dependency_files(manifest)))
     return files, globs, directories
@@ -219,7 +221,14 @@ def _global_files(root: Path) -> set[Path]:
     }
 
 
-_Snapshot = dict[Path, page_cache.StatKey]
+class _DirectoryStamp(NamedTuple):
+    """Directory identity and the ordered membership a page observes."""
+
+    inode: int
+    listing: dependencies.Listing
+
+
+_Snapshot = dict[Path, page_cache.StatKey | _DirectoryStamp]
 
 
 @dataclass
@@ -233,7 +242,7 @@ class _WatchState:
     known: set[Path] = field(default_factory=set)
     globals_: set[Path] = field(default_factory=set)
     globs: set[str] = field(default_factory=set)
-    directories: set[Path] = field(default_factory=set)
+    directories: dependencies.DirectoryInputs = field(default_factory=dict)
     #: Last post-compile snapshot, reconciled once the watcher subscribes again.
     checkpoint: _Snapshot | None = None
     glob_matches: set[Path] = field(default_factory=set)
@@ -321,9 +330,7 @@ class _WatchState:
         Returns:
             The set of paths to stat.
         """
-        # Directory metadata catches membership changes between subscriptions,
-        # including creation of a directory that was absent on the last build.
-        paths: set[Path] = self.known | self.directories
+        paths = self.known | self.directories.keys()
         self.glob_matches = dependencies.glob_files(self.globs)
         paths.update(self.glob_matches)
         for r in self.roots:
@@ -339,16 +346,31 @@ class _WatchState:
         return paths
 
 
-def _snapshot(paths: set[Path]) -> _Snapshot:
-    """Snapshot ``{path: stat key}`` for the given files.
+def _snapshot(
+    paths: set[Path], directories: dependencies.DirectoryInputs | None = None
+) -> _Snapshot:
+    """Snapshot file metadata and observed directory contents.
 
     Args:
         paths: The files to stat.
+        directories: Listing observations to compare across watcher gaps.
 
     Returns:
-        A mapping of file path to its metadata (unreadable files omitted).
+        Metadata or listing identity for each readable input.
     """
-    return {p: key for p in paths if (key := page_cache._stat_key(p)) is not None}
+    snapshot: _Snapshot = {}
+    for path in paths:
+        if (stat := page_cache._stat_key(path)) is None:
+            continue
+        if directories and (listing := directories.get(path)):
+            # A rename within one clock tick can preserve every stat field.
+            snapshot[path] = _DirectoryStamp(
+                stat[3],
+                dependencies.Listing(listing.key, page_cache.observation(listing.key)),
+            )
+        else:
+            snapshot[path] = stat
+    return snapshot
 
 
 def _poll_changes(state: _WatchState, alive: Callable[[], bool]) -> set[Path] | None:
@@ -366,7 +388,7 @@ def _poll_changes(state: _WatchState, alive: Callable[[], bool]) -> set[Path] | 
         False.
     """
     paths = state.watch_paths()
-    snapshot = _snapshot(paths)
+    snapshot = _snapshot(paths, state.directories)
     if state.checkpoint is not None and (
         changed := _missed_changes(state.checkpoint, snapshot)
     ):
@@ -379,12 +401,8 @@ def _poll_changes(state: _WatchState, alive: Callable[[], bool]) -> set[Path] | 
         if time.monotonic() - last_rescan >= _RESCAN_INTERVAL:
             paths = state.watch_paths()
             last_rescan = time.monotonic()
-        current = _snapshot(paths)
-        changed = {
-            p
-            for p in current.keys() | snapshot.keys()
-            if current.get(p) != snapshot.get(p)
-        }
+        current = _snapshot(paths, state.directories)
+        changed = _missed_changes(snapshot, current)
         state.checkpoint = current
         if changed:
             time.sleep(_DEBOUNCE_MS / 1000)  # absorb the rest of a burst
@@ -481,9 +499,9 @@ def _dependency_snapshot(state: _WatchState) -> _Snapshot:
         state: The watch state whose known dependencies to stat.
 
     Returns:
-        ``{path: stat key}`` for every readable watched input.
+        Metadata or ordered listing for every readable watched input.
     """
-    return _snapshot(state.watch_paths())
+    return _snapshot(state.watch_paths(), state.directories)
 
 
 def _known_snapshot(state: _WatchState, snapshot: _Snapshot) -> _Snapshot:
@@ -499,7 +517,11 @@ def _known_snapshot(state: _WatchState, snapshot: _Snapshot) -> _Snapshot:
     Returns:
         The entries of ``snapshot`` for ``state.known``.
     """
-    return {p: m for p, m in snapshot.items() if p in state.known}
+    return {
+        p: m
+        for p, m in snapshot.items()
+        if p in state.known and not isinstance(m, _DirectoryStamp)
+    }
 
 
 def _recorded_inputs(
@@ -544,7 +566,13 @@ def _unbuilt_changes(state: _WatchState) -> set[Path]:
     if (manifest := disk_cache.load_manifest()) is None:
         return set()
     validator, entries = _recorded_inputs(manifest, state.known)
-    changes = dependencies.changed_membership(manifest, state.glob_matches)
+    checkpoint = state.checkpoint or {}
+    listings = {
+        stamp.listing.key: stamp.listing.digest
+        for path in state.directories
+        if isinstance(stamp := checkpoint.get(path), _DirectoryStamp)
+    }
+    changes = dependencies.changed_membership(manifest, state.glob_matches, listings)
     changes.update(
         path for path, keys in entries.items() if not validator.unchanged(keys)
     )
@@ -928,7 +956,10 @@ def _claim_daemon() -> int | None:
     # A worker can observe ownership the instant we take the daemon lock.
     # Block readers first, and never clear another daemon's ready marker.
     with _compile_lock() as locked:
-        if not locked or (descriptor := _acquire_lock(_daemon_lock_path())) is None:
+        if not locked:
+            msg = "timed out waiting for the compile lock"
+            raise TimeoutError(msg)
+        if (descriptor := _acquire_lock(_daemon_lock_path())) is None:
             return None
         try:
             _built_inputs_path().unlink(missing_ok=True)
@@ -1468,8 +1499,16 @@ def _serve() -> int:
         # input the compile started to read was not watched before it; it
         # changed unless the compile recorded its current content.
         pending = _missed_changes(before, state.checkpoint)
-        if appeared := (pending - before.keys()) & state.known:
-            pending -= _built_inputs(appeared)
+        if appeared := pending - before.keys():
+            for path in appeared & state.directories.keys():
+                stamp = state.checkpoint[path]
+                if (
+                    isinstance(stamp, _DirectoryStamp)
+                    and stamp.listing == state.directories[path]
+                ):
+                    pending.remove(path)
+            if files := appeared & state.known:
+                pending -= _built_inputs(files)
     return 0
 
 
