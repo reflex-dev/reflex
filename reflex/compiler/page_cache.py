@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import builtins
 import contextlib
+import errno
 import functools
 import glob
 import hashlib
@@ -35,6 +36,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from importlib import metadata
 from pathlib import Path
+from stat import S_ISDIR
 from typing import TYPE_CHECKING, Any
 
 from reflex_base import constants
@@ -734,6 +736,34 @@ def _install_read_hooks() -> None:
         (builtins, "__import__", import_),
         (importlib, "import_module", import_module),
     ]
+    if sys.version_info < (3, 13):
+        # Older pathlib checks is_dir() and skips scandir for absent roots.
+        # Capture that negative lookup when the generator first runs.
+        def track_glob(method: Callable[..., Any]) -> Callable[..., Any]:
+            """Observe a missing search root without consuming the glob early.
+
+            Args:
+                method: Original Path.glob or Path.rglob implementation.
+
+            Returns:
+                A lazy glob with the original iteration order.
+            """
+
+            def glob_(self: Path, *args: Any, **kwargs: Any):
+                if (key := directory_key(self, "dir:")) is not None:
+                    try:
+                        if not S_ISDIR(self.stat().st_mode):
+                            _observe(key, observations.digest(errno.ENOTDIR))
+                    except OSError as exc:
+                        _observe(key, observations.digest(exc.errno))
+                yield from method(self, *args, **kwargs)
+
+            return glob_
+
+        hooks.extend([
+            (Path, "glob", track_glob(Path.glob)),
+            (Path, "rglob", track_glob(Path.rglob)),
+        ])
     # Python 3.13's pathlib binds scandir once when glob is imported.
     globber = getattr(glob, "_StringGlobber", None)
     if (

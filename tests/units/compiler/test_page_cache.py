@@ -1658,3 +1658,18 @@ def test_pathlib_glob_records_directory_membership(tmp_path, pattern):
     assert reads.observed == {key: page_cache.observation(key)}
     (tmp_path / "post.md").touch()
     assert reads.observed[key] != page_cache.observation(key)
+
+
+@pytest.mark.parametrize("recursive", [False, True])
+def test_glob_of_missing_directory_records_its_creation(tmp_path, recursive):
+    """Older pathlib skips scandir when the search root does not exist."""
+    page_cache.enable_read_tracking(tmp_path)
+    missing = tmp_path / "missing"
+    with page_cache.record_reads() as reads:
+        matches = missing.rglob("*.md") if recursive else missing.glob("*.md")
+        assert list(matches) == []
+    key = f"dir:{missing}"
+    assert reads.observed == {key: page_cache.observation(key)}
+    missing.mkdir()
+    (missing / "post.md").touch()
+    assert reads.observed[key] != page_cache.observation(key)
