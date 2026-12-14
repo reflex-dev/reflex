@@ -177,3 +177,24 @@ def test_glob_event_never_walks_the_tree(tmp_path, mocker, pattern, matches, mis
     assert not any(deps.matches_glob(tmp_path / path, patterns) for path in misses)
     assert not deps.matches_glob(tmp_path.parent / "unrelated.csv", patterns)
     expand.assert_not_called()
+
+
+@pytest.mark.parametrize("kind", ["exists", "lexists"])
+def test_presence_watch_tracks_only_followed_symlink_targets(tmp_path, kind):
+    """Creating a dangling link's target changes only a following check."""
+    link = tmp_path / "current"
+    target = tmp_path / "missing"
+    try:
+        link.symlink_to(target)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    key = f"{kind}:{link}"
+    observed = {key: page_cache.observation(key)}
+    manifest = {"pages": {"index": {"observed": observed}}}
+    files, patterns, directories = deps.watch_inputs(manifest)
+    assert files == ({link, target} if kind == "exists" else {link})
+    assert (patterns, directories) == (set(), {})
+    target.touch()
+    assert deps.changed_membership(manifest, set(), {}) == (
+        {link} if kind == "exists" else set()
+    )

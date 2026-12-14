@@ -1868,3 +1868,16 @@ def test_exists_tracks_presence_without_reading_content(tmp_path):
     assert present.observed == {key: page_cache.observation(key)}
     flag.unlink()
     assert present.observed[key] != page_cache.observation(key)
+
+
+def test_presence_validation_handles_permission_error(tmp_path, mocker):
+    """Python versions that raise on a failed stat must invalidate the observation."""
+    import errno
+
+    from reflex.compiler.queries import fingerprint
+
+    key = f"exists:{tmp_path / 'feature'}"
+    mocker.patch.object(
+        Path, "exists", side_effect=PermissionError(errno.EACCES, "denied")
+    )
+    assert page_cache.observation(key) == fingerprint(errno.EACCES)

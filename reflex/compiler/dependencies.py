@@ -218,12 +218,14 @@ def watch_inputs(
     files: set[Path] = set()
     patterns: set[str] = set()
     directories: DirectoryInputs = {}
+    followed: set[str] = set()
     for page in manifest.get("pages", {}).values():
         for key, digest in page.get("observed", {}).items():
-            if key.startswith(("exists:", "lexists:")):
-                files.add(Path(key.partition(":")[2]))
-                continue
-            if key.startswith("dir:"):
+            if key.startswith("exists:"):
+                followed.add(key[7:])
+            elif key.startswith("lexists:"):
+                files.add(Path(key[8:]))
+            elif key.startswith("dir:"):
                 # A scandir observation covers both names and entry types.
                 directories[Path(key[4:])] = Listing(key, digest)
             elif key.startswith("list:"):
@@ -231,6 +233,12 @@ def watch_inputs(
         if declared := page.get("declared"):
             files.update(map(Path, declared["files"]))
             patterns.update(declared["globs"])
+    # A dangling link can become present through a change at its destination.
+    for path in map(Path, followed):
+        files.add(path)
+        with contextlib.suppress(OSError, RuntimeError):
+            if path.is_symlink():
+                files.add(path.resolve())
     # Native watchers can report a change under the resolved directory even
     # when the page opened a symlink. Keep the link itself for retargeting.
     for directory in tuple(directories):

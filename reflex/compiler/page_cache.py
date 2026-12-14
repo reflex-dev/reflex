@@ -8,8 +8,8 @@ set so only pages whose dependencies changed need to be recompiled.
 Reads are tracked through ``open``, ``io.open``, ``Path.open``,
 ``Path.read_text``/``read_bytes``, ``tokenize.open`` (``linecache`` and
 ``inspect.getsource``) and ``io.open_code`` (``pkgutil.get_data``), on the
-thread that evaluates the page. Existence checks, environment lookups and directory scans
-are fingerprinted separately. A page depending on anything else
+thread that evaluates the page. ``Path.exists`` checks, environment lookups
+and directory scans are fingerprinted separately. A page depending on anything else
 (a read from a C extension or a worker thread, the clock, a subprocess)
 calls :func:`mark_volatile` while it
 evaluates, and is then recompiled by every compile.

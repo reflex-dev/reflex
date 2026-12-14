@@ -1,4 +1,4 @@
-"""Fingerprint environment and directory reads without storing their contents."""
+"""Fingerprint environment reads, path presence and directory listings."""
 
 from __future__ import annotations
 
@@ -44,13 +44,13 @@ def current(key: str) -> str:
         Current input fingerprint.
     """
     kind, _, name = key.partition(":")
-    if kind == "exists":
-        return "present" if Path(name).exists() else "absent"
-    if kind == "lexists":
-        return "present" if os.path.lexists(name) else "absent"
     if kind == "env":
         return fingerprint(os.environ.get(name))
     try:
+        if kind == "exists":
+            return "present" if Path(name).exists() else "absent"
+        if kind == "lexists":
+            return "present" if os.path.lexists(name) else "absent"
         if kind == "list":
             return listing(os.listdir(name))  # noqa: PTH208
         with os.scandir(name) as entries:
