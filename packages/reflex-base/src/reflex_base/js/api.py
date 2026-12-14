@@ -25,15 +25,15 @@ _REFLEX_REF = FunctionStringVar.create(
 )
 
 
-def ref(id: str | Var[str]) -> ObjectVar[Mapping[str, Mapping[str, Any]]]:
+def ref(component_id: str | Var[str]) -> ObjectVar[Mapping[str, Mapping[str, Any]]]:
     """Get the ref of a component by its id.
 
     Args:
-        id: The component's id.
+        component_id: The component's id.
 
     Returns:
         The ref, whose ``current`` is the mounted element, or undefined if no
         component with that id has mounted or the component's id is a Var,
         which registers no ref.
     """
-    return _REFLEX_REF.call(id).to(ObjectVar, Mapping[str, Mapping[str, Any]])
+    return _REFLEX_REF.call(component_id).to(ObjectVar, Mapping[str, Mapping[str, Any]])

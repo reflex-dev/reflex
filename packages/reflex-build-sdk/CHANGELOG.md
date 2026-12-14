@@ -2,6 +2,27 @@
 
 <!-- towncrier release notes start -->
 
+## v0.1.7 (2026-12-08)
+
+### Features
+
+- `apps.connections` `status`, `credential`, `connect_link` and `disconnect` take `end_user_token`, the signed-in person's access token: the client trades it at Reflex Build for a short-lived token scoped to connections, caches it until 30 seconds before it expires, and sends that as `X-End-User-Token`. ([#8184](https://github.com/reflex-dev/reflex/issues/8184))
+
+
+## v0.1.6 (2026-12-07)
+
+### Features
+
+- `reflex_build_sdk.triggers` verifies the platform's ML-DSA-65 (`v1m65`) delivery signatures, which are designed to resist quantum attacks, against the `whpk_mldsa65_` key in `REFLEX_TRIGGER_MLDSA_PUBLIC_KEY`. Once that variable is set, a delivery must carry a matching ML-DSA-65 signature, and a matching Ed25519 one too while `REFLEX_TRIGGER_PUBLIC_KEY` is set; without it, nothing changes. `sign` and `public_key` take `whsk_mldsa65_` keys too. The `triggers` extra now requires `cryptography` 48 or later. ([#8149](https://github.com/reflex-dev/reflex/issues/8149))
+
+
+## v0.1.5 (2026-12-04)
+
+### Features
+
+- `connections.connect_link` takes optional `scopes`, the OAuth scopes a feature needs (e.g. `["crm.objects.deals.write"]`), to connect at the narrowest permission level covering them instead of the provider's default. ([#8107](https://github.com/reflex-dev/reflex/issues/8107))
+
+
 ## v0.1.4 (2026-12-02)
 
 ### Features

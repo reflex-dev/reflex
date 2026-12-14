@@ -450,26 +450,29 @@ def compile_or_validate_app(
         return True
 
 
-def _redis_pool_limits() -> tuple[int, float] | None:
-    """Read the optional redis pool cap and its wait time.
+def _redis_pool_limits() -> tuple[int, float]:
+    """Read the redis pool cap and its wait time.
 
     Returns:
-        The max connections and the pool timeout in seconds, or None if uncapped.
+        The max connections and the pool timeout in seconds.
 
     Raises:
         EnvironmentVarValueError: If the cap or the pool timeout is out of range.
     """
-    if (max_connections := environment.REFLEX_REDIS_MAX_CONNECTIONS.get()) is None:
-        return None
+    max_connections = environment.REFLEX_REDIS_MAX_CONNECTIONS.get()
     # The token manager keeps two pub/sub listeners on this separate client;
     # leave at least one connection for ordinary commands.
     if max_connections < 3:
-        msg = "REFLEX_REDIS_MAX_CONNECTIONS must be at least 3 when set."
+        msg = "REFLEX_REDIS_MAX_CONNECTIONS must be at least 3."
         raise EnvironmentVarValueError(msg)
+    lock_seconds = get_config().redis_lock_expiration / 1000
     timeout = environment.REFLEX_REDIS_POOL_TIMEOUT.get().total_seconds()
+    if not environment.REFLEX_REDIS_POOL_TIMEOUT.is_set():
+        # Fit the default wait under a state lock configured shorter than it.
+        timeout = min(timeout, lock_seconds / 2)
     # A state lock defaults to ten seconds. Do not wait longer for a pool
     # connection while holding that lock; reserve time for the state write.
-    if not 0 < timeout < get_config().redis_lock_expiration / 1000:
+    if not 0 < timeout < lock_seconds:
         msg = (
             "REFLEX_REDIS_POOL_TIMEOUT must be greater than 0 and shorter than "
             "the configured redis_lock_expiration."
@@ -495,8 +498,9 @@ def _redis_client_kwargs() -> dict[str, Any]:
 def get_redis() -> Redis | None:
     """Get the asynchronous redis client.
 
-    When REFLEX_REDIS_MAX_CONNECTIONS is set, the client uses a blocking pool of
-    that size, so callers wait for a free connection instead of opening more.
+    The client uses a blocking pool of REFLEX_REDIS_MAX_CONNECTIONS connections,
+    so callers wait for a free connection instead of opening more. redis-py's
+    own default pool raises once it holds 100 connections (redis-py 8).
 
     Returns:
         The asynchronous redis client.
@@ -509,9 +513,7 @@ def get_redis() -> Redis | None:
     if (redis_url := parse_redis_url()) is None:
         return None
     kwargs = _redis_client_kwargs()
-    if (limits := _redis_pool_limits()) is None:
-        return Redis.from_url(redis_url, **kwargs)
-    max_connections, timeout = limits
+    max_connections, timeout = _redis_pool_limits()
     pool = BlockingConnectionPool.from_url(
         redis_url, max_connections=max_connections, timeout=timeout, **kwargs
     )

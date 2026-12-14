@@ -1,1 +1,0 @@
-Reading a computed var declared with `initial_value` from the getter of a computed var, sync or async, now yields a copy of the initial value while the initial state dict is built, instead of running its getter. Every other computed var read that way runs its getter once per build.
