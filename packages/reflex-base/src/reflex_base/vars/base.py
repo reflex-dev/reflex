@@ -5224,7 +5224,7 @@ def _warn_restated_type(
     # A registered state's module is rewritten; name the one it was declared in.
     module = getattr(owner, "__original_module__", owner.__module__)
     declared_type = _type_name(declared.annotated_type)
-    console.warn(
+    logger.warning(
         f"The var `{key}` in {class_name} is declared as {declared_type} by "
         f"{module}.{owner.__name__}, but the mixin "
         f"{mixin.__module__}.{mixin.__name__} types it as "

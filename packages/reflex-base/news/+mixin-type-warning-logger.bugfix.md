@@ -1,0 +1,1 @@
+Stop printing a `console.warn` deprecation notice, attributed to your state class, before the warning about a mixin typing an inherited var differently. The warning itself now goes through the `reflex_base.vars.base` logger.
