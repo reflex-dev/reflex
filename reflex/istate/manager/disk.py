@@ -162,12 +162,12 @@ class StateManagerDisk(StateManager):
         return prerequisites.get_states_dir().absolute()
 
     def _purge_expired_states(
-        self, pending_files: frozenset[Path] = frozenset()
+        self, pending_tokens: tuple[StateToken, ...] = ()
     ) -> tuple[int, float]:
         """Purge expired files and find the next possible disk expiration.
 
         Args:
-            pending_files: Session files that a queued write will renew.
+            pending_tokens: Sessions that still have a queued write.
 
         Returns:
             The lifetime used and the monotonic time of the next possible
@@ -178,12 +178,21 @@ class StateManagerDisk(StateManager):
         scan_started = time.monotonic()
         now = time.time()
         next_expiration = now + token_expiration
+        pending_files: set[Path] | None = None
         for path in path_ops.ls(self.states_directory):
-            if path.suffix not in {".pkl", ".tmp"} or path in pending_files:
+            if path.suffix not in {".pkl", ".tmp"}:
                 continue
             with contextlib.suppress(FileNotFoundError):
                 expires_at = path.stat().st_mtime + token_expiration
                 if expires_at < now:
+                    if pending_files is None:
+                        pending_files = {
+                            file
+                            for token in pending_tokens
+                            for file in self._session_files(token)
+                        }
+                    if path in pending_files:
+                        continue
                     with self._state_files_lock:
                         # A save might have renewed the file since the scan saw it.
                         expires_at = path.stat().st_mtime + token_expiration
@@ -205,15 +214,11 @@ class StateManagerDisk(StateManager):
             and self.token_expiration == self._disk_purge_token_expiration
         ):
             return
-        # Snapshot on the event loop before the worker scans the directory.
-        pending_files = frozenset(
-            path for token in self._write_queue for path in self._session_files(token)
-        )
         (
             self._disk_purge_token_expiration,
             self._next_disk_purge,
         ) = await run_in_thread(
-            functools.partial(self._purge_expired_states, pending_files)
+            functools.partial(self._purge_expired_states, tuple(self._write_queue))
         )
 
     def token_path(self, token: StateToken | str) -> Path:
