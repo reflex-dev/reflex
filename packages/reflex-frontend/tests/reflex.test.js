@@ -34,7 +34,9 @@ test("addEvents returns undefined before the event loop mounts", () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   try {
     expect(reflex.addEvents([])).toBeUndefined();
-    expect(warn.mock.calls).toEqual([["addEvents called before EventLoopProvider mounted", []]]);
+    expect(warn.mock.calls).toEqual([
+      ["addEvents called before EventLoopProvider mounted", []],
+    ]);
   } finally {
     warn.mockRestore();
   }
