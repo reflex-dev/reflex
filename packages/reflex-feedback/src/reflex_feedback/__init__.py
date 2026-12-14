@@ -1,5 +1,6 @@
 """Feedback for Reflex apps: users record the app with comments pinned to the page."""
 
+from . import recorder, ui
 from .metadata import (
     FeedbackAnchor,
     FeedbackArtifact,
@@ -26,4 +27,6 @@ __all__ = [
     "FeedbackRecording",
     "FeedbackRect",
     "FeedbackSize",
+    "recorder",
+    "ui",
 ]

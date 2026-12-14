@@ -186,30 +186,6 @@ def ls(path: str | Path) -> list[Path]:
     return list(Path(path).iterdir())
 
 
-def ln(src: str | Path, dest: str | Path, overwrite: bool = False) -> bool:
-    """Create a symbolic link.
-
-    Args:
-        src: The path to the file or directory.
-        dest: The path to the destination.
-        overwrite: Whether to overwrite the destination.
-
-    Returns:
-        Whether the link was successful.
-    """
-    src, dest = Path(src), Path(dest)
-    if src == dest:
-        return False
-    if not overwrite and (dest.exists() or dest.is_symlink()):
-        return False
-    if src.is_dir():
-        rm(dest)
-        src.symlink_to(dest, target_is_directory=True)
-    else:
-        src.symlink_to(dest)
-    return True
-
-
 def which(program: str | Path) -> Path | None:
     """Find the path to an executable.
 

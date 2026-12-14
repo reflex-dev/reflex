@@ -314,6 +314,12 @@ def test_default_app(app: App):
     assert app.admin_dash is None
 
 
+def test_scroll_restoration_is_keyword_only():
+    """scroll_restoration keeps the positions of App's older positional fields."""
+    field = next(f for f in dataclasses.fields(App) if f.name == "scroll_restoration")
+    assert field.kw_only is True
+
+
 def test_multiple_states_error(
     monkeypatch: pytest.MonkeyPatch,
     test_state: BaseState,
@@ -8407,9 +8413,9 @@ def test_write_stateful_pages_marker_concurrent_readers_see_valid_json(
             for future in writers:
                 future.result()
         except BaseException:
-            # Free the readers so the pool can join. Never on success: a reader
-            # released from the last round but not yet scheduled would see the
-            # aborted barrier and raise.
+            # Frees the readers at once instead of after the barrier's timeout.
+            # Only on failure: once the last round is released, a reader can
+            # still be waking up in wait(), and an abort then breaks it.
             round_started.abort()
             raise
         for future in readers:
