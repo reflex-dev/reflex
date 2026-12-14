@@ -100,7 +100,10 @@ def running(
         initial_compiled: Whether the parent already produced the initial frontend.
 
     Yields:
-        None, while the daemon runs.
+        None, once the daemon owns compilation or has declined it.
+
+    Raises:
+        TimeoutError: A hung child failed to make its startup decision.
     """
     env = {**os.environ}
     # The daemon DOES compile; ensure the cache is on and the skip flag is off.
@@ -141,6 +144,15 @@ def running(
     )
     supervisor.start()
     try:
+        # A skip-compile worker must observe ownership before it checks the
+        # previous stateful-pages marker. A child that declines ownership
+        # exits, leaving workers in charge. Follow restarts during startup.
+        deadline = time.monotonic() + _LOCK_WAIT_TIMEOUT
+        while supervisor.is_alive() and not daemon_active():
+            if time.monotonic() >= deadline:
+                msg = "Timed out waiting for the compile daemon to start."
+                raise TimeoutError(msg)
+            supervisor.join(timeout=0.02)
         yield
     finally:
         with lock:

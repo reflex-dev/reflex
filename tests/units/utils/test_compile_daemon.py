@@ -879,7 +879,7 @@ def test_lock_files_live_outside_the_web_dir(tmp_path, monkeypatch):
     assert compile_daemon._daemon_lock_path() != this_project
 
 
-def test_running_restarts_the_daemon_on_its_restart_code(tmp_path, monkeypatch):
+def test_running_restarts_the_daemon_on_its_restart_code(monkeypatch):
     """A daemon exiting for a global config change is started again.
 
     The daemon cannot apply such a change to its warm parent; a new process
@@ -915,8 +915,10 @@ def test_running_restarts_the_daemon_on_its_restart_code(tmp_path, monkeypatch):
         return original_spawn(args, **kwargs)
 
     monkeypatch.setattr(compile_daemon.subprocess, "Popen", spawn_recording_env)
+    # The fake daemon claims ownership only after the requested restart.
+    monkeypatch.setattr(compile_daemon, "daemon_active", lambda: len(spawned) == 2)
     with compile_daemon.running(initial_compiled=True):
-        assert AppHarness._poll_for(lambda: len(spawned) == 2, timeout=10)
+        assert len(spawned) == 2
         assert spawned[0].poll() == compile_daemon._RESTART_EXIT_CODE
         assert spawned[1].poll() is None
     assert spawned[1].poll() is not None
@@ -1029,6 +1031,22 @@ def test_compile_child_telemetry_is_sent_by_the_daemon(tmp_path, monkeypatch):
     assert not list(tmp_path.glob(".telemetry.*"))
     assert environment.REFLEX_TELEMETRY_SPOOL.get() is None
     assert compile_daemon.owns_compilation() is True
+
+
+def test_daemon_startup_timeout_stops_unclaimed_child(monkeypatch):
+    """A stalled child cannot leave a worker running against a stale marker."""
+    import subprocess
+
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    monkeypatch.setattr(compile_daemon.subprocess, "Popen", Mock(return_value=child))
+    monkeypatch.setattr(compile_daemon, "_LOCK_WAIT_TIMEOUT", 0)
+    monkeypatch.setattr(compile_daemon, "daemon_active", lambda: False)
+    with (
+        pytest.raises(TimeoutError, match="compile daemon to start"),
+        compile_daemon.running(),
+    ):
+        pytest.fail("worker launched before daemon startup")
+    assert child.poll() is not None
 
 
 def test_failed_daemon_spawn_propagates(monkeypatch):
