@@ -28,7 +28,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # The scope key where SessionMiddleware tells the session endpoint whether the
-# page that sent the request is served over plain HTTP.
+# page that sent the request is served over plain HTTP: its Origin is http, and
+# the request did not arrive over https.
 _HTTP_PAGE_SCOPE_KEY = "reflex.session_http_page"
 
 # The session managers whose worker already logged an exchange refused to a
@@ -155,18 +156,25 @@ class SessionMiddleware:
     Browsers drop a Secure cookie over plain HTTP, and Safari even on localhost,
     so a page served over plain HTTP also gets a plain cookie. Only such a page
     may authenticate with it, and only without a __Host- cookie, so a cookie
-    tossed over plain HTTP cannot fixate the session of an HTTPS page.
+    tossed over plain HTTP cannot fixate the session of an HTTPS page. Any
+    client can send an http Origin, so a request that arrived over https is
+    never such a page's.
     """
 
-    def __init__(self, app: ASGIApp, manager: SessionTokenManager):
+    def __init__(
+        self, app: ASGIApp, manager: SessionTokenManager, trusted_proxy_hops: int = 0
+    ):
         """Wrap an ASGI app with browser session handling.
 
         Args:
             app: The next ASGI application.
             manager: The app's session manager.
+            trusted_proxy_hops: The number of trusted reverse proxies, whose
+                X-Forwarded-Proto says whether a request arrived over https.
         """
         self.app = app
         self.manager = manager
+        self._trusted_proxy_hops = trusted_proxy_hops
         # Each session cookie name, mapped to whether it is the Secure one.
         self._cookie_names = {
             _cookie_name(manager, secure=True): True,
@@ -225,7 +233,9 @@ class SessionMiddleware:
             return
 
         headers, origin, found = self._split_session_headers(scope)
-        http_page = origin.startswith("http://")
+        http_page = origin.startswith("http://") and not _is_https(
+            _request_scheme(scope, self._trusted_proxy_hops)
+        )
         credentials = found[True]
         if not credentials and http_page:
             credentials = found[False]
@@ -346,6 +356,46 @@ def _trusted_forwarded_value(
     return None if appended or not entries else entries[0]
 
 
+def _is_https(scheme: str | None) -> bool:
+    """Whether a request scheme, or an ``X-Forwarded-Proto`` entry, is a TLS one.
+
+    Args:
+        scheme: The scheme, if known.
+
+    Returns:
+        Whether it is https or wss, in any case.
+    """
+    return (scheme or "").lower() in ("https", "wss")
+
+
+def _request_scheme(scope: Scope, trusted_proxy_hops: int) -> str | None:
+    """Get the scheme that a request arrived over, at the backend or a trusted proxy.
+
+    The session exchange's origin check and the session cookies both go by it,
+    so that they agree on which requests arrived over https.
+
+    Args:
+        scope: The request's ASGI scope.
+        trusted_proxy_hops: The number of trusted reverse proxies; 0 trusts none.
+
+    Returns:
+        ``https`` when the ASGI scheme is https or wss, otherwise the trusted
+        ``X-Forwarded-Proto`` entry, if any.
+    """
+    if _is_https(scope.get("scheme")):
+        return "https"
+    # Join repeated header lines as engine.io does for the websocket.
+    return _trusted_forwarded_value(
+        ",".join(
+            value.decode("latin-1")
+            for name, value in scope.get("headers", [])
+            if name.lower() == b"x-forwarded-proto"
+        ),
+        trusted_proxy_hops,
+        appended=False,
+    )
+
+
 def _request_hosts(
     host: str | None,
     forwarded_host: str | None,
@@ -354,8 +404,9 @@ def _request_hosts(
 ) -> tuple[tuple[str | None, str | None], str | None]:
     """Get the hosts that a request was sent to, as trusted proxies report them.
 
-    The event websocket and the session exchange both read the forwarding
-    headers here, so that they trust the same page origins.
+    The event websocket and the session exchange both read the forwarded host
+    here, so that they trust the same page origins. The session exchange reads
+    the scheme with ``_request_scheme``, which also counts the ASGI scheme.
 
     Args:
         host: The request's ``Host`` header.
@@ -413,7 +464,7 @@ def _origin_matches_request(
         or origin != f"{parts.scheme}://{parts.netloc}"
     ):
         return False
-    if parts.scheme == "http" and (forwarded_proto or "").lower() in ("https", "wss"):
+    if parts.scheme == "http" and _is_https(forwarded_proto):
         return False
     hostname, port = parts.hostname, port or default_port
     return any(
@@ -455,13 +506,13 @@ def _trusted_origin(
     if origin in allowed_origins:
         return True
     # Join repeated header lines as engine.io does for the websocket.
-    (host, forwarded_host), forwarded_proto = _request_hosts(
+    (host, forwarded_host), _ = _request_hosts(
         headers.get("host"),
         ",".join(headers.getlist("x-forwarded-host")),
-        ",".join(headers.getlist("x-forwarded-proto")),
+        None,
         trusted_proxy_hops,
     )
-    scheme = "https" if request.scope.get("scheme") == "https" else forwarded_proto
+    scheme = _request_scheme(request.scope, trusted_proxy_hops)
     any_port = environment.REFLEX_ENV_MODE.get() == constants.Env.DEV
     if _origin_matches_request(origin, (host,), scheme, any_port=any_port):
         return True
@@ -527,8 +578,9 @@ async def session_endpoint(
                 logger.warning(
                     f"Refused a browser session to the page at {_clip(origin)}, "
                     "whose origin the backend does not trust, so the page loses "
-                    "its state on every reload. Add the origin to deploy_url or "
-                    "cors_allowed_origins. This warning is logged once per worker."
+                    "its state on every reload and every reconnect. Add the "
+                    "origin to deploy_url or cors_allowed_origins. This warning "
+                    "is logged once per worker."
                 )
             return JSONResponse(
                 {"detail": "Session exchange requires a trusted Origin."},

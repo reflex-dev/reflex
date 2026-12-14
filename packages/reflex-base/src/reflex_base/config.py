@@ -954,22 +954,13 @@ class Config(BaseConfig):
         if "api_url" not in self._non_default_attributes and "backend_port" in kwargs:
             self.api_url = f"http://localhost:{kwargs['backend_port']}"
 
-        if "api_url" not in self._non_default_attributes:
-            # If running in Github Codespaces, override API_URL
-            codespace_name = os.getenv("CODESPACE_NAME")
-            github_codespaces_port_forwarding_domain = os.getenv(
-                "GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN"
-            )
-            # If running on Replit.com interactively, override API_URL to ensure we maintain the backend_port
-            replit_dev_domain = os.getenv("REPLIT_DEV_DOMAIN")
-            backend_port = kwargs.get("backend_port", self.backend_port)
-            if codespace_name and github_codespaces_port_forwarding_domain:
-                self.api_url = (
-                    f"https://{codespace_name}-{kwargs.get('backend_port', self.backend_port)}"
-                    f".{github_codespaces_port_forwarding_domain}"
-                )
-            elif replit_dev_domain and backend_port:
-                self.api_url = f"https://{replit_dev_domain}:{backend_port}"
+        if (
+            "api_url" not in self._non_default_attributes
+            and (replit_dev_domain := os.getenv("REPLIT_DEV_DOMAIN"))
+            and (backend_port := kwargs.get("backend_port", self.backend_port))
+        ):
+            # On Replit.com interactively, keep the backend_port in API_URL.
+            self.api_url = f"https://{replit_dev_domain}:{backend_port}"
 
     def _set_persistent(self, **kwargs):
         """Set values in this config and in the environment so they persist into subprocess.

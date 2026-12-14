@@ -357,7 +357,9 @@ jobs:
       - name: Run Playwright integration tests
         env:
           REFLEX_REDIS_URL: ${{ matrix.state_manager == 'redis' && 'redis://localhost:6379' || '' }}
-        run: uv run pytest tests/integration/tests_playwright --reruns 3 -rs -v --maxfail=5 --splits 2 --group ${{ matrix.split_index }}
+        # Each module's app is built once, so a module stays on one xdist
+        # worker (loadscope) and the workers share the runner's CPUs.
+        run: uv run pytest tests/integration/tests_playwright --reruns 3 -rs -v --maxfail=5 --splits 2 --group ${{ matrix.split_index }} --numprocesses logical --dist loadscope
 
   bun-only-startup:
     needs: changes

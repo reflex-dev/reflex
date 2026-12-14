@@ -37,6 +37,12 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# The task taking or releasing a state lock through `modify_state`. A task it
+# starts meanwhile, like one resolving a computed var of the delta, inherits it.
+_locking_task: contextvars.ContextVar[asyncio.Task | None] = contextvars.ContextVar(
+    "_locking_task", default=None
+)
+
 
 @functools.lru_cache
 def get_name(cls: type | Callable) -> str:
@@ -175,6 +181,21 @@ class StateLocks:
     # context. A state the framework gets meanwhile is not one a handler
     # fetched, even before the lock is recorded as held and after its release.
     locking: dict[asyncio.Task | None, int] = dataclasses.field(default_factory=dict)
+
+    def taking_part(self) -> bool:
+        """Whether the running task takes, holds or releases a lock through this context.
+
+        A task started by one while it takes or releases the lock, like one
+        resolving a computed var of the delta, takes part in it too. A task
+        started while the lock is held does not.
+
+        Returns:
+            True if the running task or the task that started it is locking.
+        """
+        locking = self.locking
+        return bool(locking) and (
+            asyncio.current_task() in locking or _locking_task.get() in locking
+        )
 
     def holds(self, root: Any) -> bool:
         """Whether a state tree is locked.
@@ -356,6 +377,8 @@ class EventContext(BaseContext):
         locks = self.state_locks
         task = asyncio.current_task()
         locks.locking[task] = locks.locking.get(task, 0) + 1
+        previous_locking_task = _locking_task.get()
+        _locking_task.set(task)
         try:
             async with modify(token, **context) as root:
                 # The states of the tree are writable in this context while
@@ -366,9 +389,13 @@ class EventContext(BaseContext):
                 previous_owner = tree_lock.owner
                 tree_lock.owner = self
                 previous = locks.hold(token.ident, root, task)
+                # Only while the lock is taken and released: a task started
+                # by the body does not take part in it.
+                _locking_task.set(previous_locking_task)
                 try:
                     yield root
                 finally:
+                    _locking_task.set(task)
                     try:
                         if self.inline_tasks and token.ident == self.token:
                             await self._finish_inline_tasks()
@@ -376,6 +403,9 @@ class EventContext(BaseContext):
                         locks.release(token.ident, previous)
                         tree_lock.owner = previous_owner
         finally:
+            # Not reset with a token: a lock taken by a task resolving the
+            # delta is released by the task that started it, in its context.
+            _locking_task.set(previous_locking_task)
             if locks.locking[task] == 1:
                 del locks.locking[task]
             else:

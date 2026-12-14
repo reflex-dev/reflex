@@ -12,13 +12,20 @@ declare module "$/env.json" {
     PING: string;
     EVENT: string;
     UPLOAD: string;
-    AUTH_CODESPACE: string;
     HEALTH: string;
     TRANSPORT: "websocket" | "polling";
     TEST_MODE: boolean;
     REFLEX_VERSION: string;
     /** Set by the embed plugin: the selector of the element to mount in. */
     MOUNT_TARGET?: string;
+    /** Set by reflex-feedback's plugin: where feedback goes and how it is recorded. */
+    FEEDBACK?: {
+      endpoint: string;
+      /** Seconds after which a recording stops on its own. */
+      max_duration: number;
+      /** Whether to ask for the microphone. */
+      microphone: boolean;
+    };
   };
   export default env;
 }
