@@ -313,6 +313,55 @@ async def test_close_waits_for_an_in_flight_disk_write(
     await reader.close()
 
 
+async def test_close_flushes_updates_queued_during_final_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A second save during the shutdown flush is persisted before close returns.
+
+    Args:
+        tmp_path: The state directory.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+    manager = StateManagerDisk(_write_debounce_seconds=60)
+    token = StateToken(ident="client", cls=int)
+    write = manager.set_state_for_substate
+
+    async def write_and_update(self, current, state):
+        await write(current, state)
+        if state == 1:
+            await self.set_state(current, 2)
+
+    monkeypatch.setattr(StateManagerDisk, "set_state_for_substate", write_and_update)
+    await manager.set_state(token, 1)
+    await manager.close()
+    assert manager._write_queue == {}
+    assert await StateManagerDisk().get_state(token) == 2
+
+
+@pytest.mark.parametrize("cancel_close", [False, True])
+async def test_close_and_writer_cancelled_together(cancel_close: bool):
+    """Only cancellation of the caller propagates through shutdown.
+
+    Args:
+        cancel_close: Whether shutdown is cancelled along with the writer.
+    """
+    manager = StateManagerDisk()
+    writer = manager._write_queue_task = asyncio.create_task(asyncio.sleep(60))
+    close = asyncio.create_task(manager.close())
+    await asyncio.sleep(0)
+    assert manager._write_queue_stop.is_set()
+    writer.cancel()
+    if cancel_close:
+        close.cancel()
+    await asyncio.wait({close}, timeout=5)
+    assert writer.cancelled()
+    assert manager._write_queue_task is None
+    assert close.cancelled() is cancel_close
+    if not cancel_close:
+        close.result()
+
+
 def test_disk_manager_can_restart_its_writer_in_another_loop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):

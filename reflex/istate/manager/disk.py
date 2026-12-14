@@ -438,20 +438,13 @@ class StateManagerDisk(StateManager):
 
     async def _flush_write_queue(self):
         """Flush any remaining items in the write queue to disk."""
-        outstanding_items = list(self._write_queue.values())
-        n_outstanding_items = len(outstanding_items)
-        self._write_queue.clear()
-        logger.debug(
-            f"StateManagerDisk._flush_write_queue: writing {n_outstanding_items} remaining items to disk"
-        )
-        for item in outstanding_items:
-            await self.set_state_for_substate(
-                item.token,
-                item.state,
-            )
-        logger.debug(
-            f"StateManagerDisk._flush_write_queue: Finished writing {n_outstanding_items} items"
-        )
+        while self._write_queue:
+            # Saves during disk I/O go into the next batch, including updates
+            # to a token whose previous value is still being written.
+            batch, self._write_queue = self._write_queue, {}
+            logger.debug("Flushing %d queued states to disk", len(batch))
+            for item in batch.values():
+                await self.set_state_for_substate(item.token, item.state)
 
     async def _schedule_process_write_queue(self):
         """Schedule the write queue processing task if not already running."""
@@ -545,13 +538,13 @@ class StateManagerDisk(StateManager):
         async with self._state_manager_lock:
             if task := self._write_queue_task:
                 self._write_queue_stop.set()
-                # Cancelling the caller must not interrupt the writer mid-state.
+                # wait() only raises cancellation for its caller. The writer's
+                # own cancellation is reported separately by result().
                 while not task.done():
                     try:
-                        await asyncio.shield(task)
+                        await asyncio.wait({task})
                     except asyncio.CancelledError:
-                        if not task.cancelled():
-                            caller_cancelled = True
+                        caller_cancelled = True
                 with contextlib.suppress(asyncio.CancelledError):
                     task.result()
                 self._write_queue_task = None
