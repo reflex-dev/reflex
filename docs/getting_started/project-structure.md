@@ -58,6 +58,20 @@ For example, if you save an image to `assets/image.png` you can display it from 
 rx.image(src="https://web.reflex-assets.dev/other/image.png", alt="Example image asset")
 ```
 
+`rx.Config(assets_dir=...)` and `rx.Config(lockfile_dir=...)` move the `assets` and `reflex.lock` directories, to a path relative to the project root or an absolute one. This lets two apps that share a root keep their own assets and frontend lockfiles (and their own `.web` with `REFLEX_WEB_WORKDIR`):
+
+```python
+from pathlib import Path
+
+import reflex as rx
+
+config = rx.Config(
+    app_name="website",
+    assets_dir=Path("website/assets"),
+    lockfile_dir=Path("website/reflex.lock"),
+)
+```
+
 ## Main Project
 
 Initializing your project creates a directory with the same name as your app. This is where you will write your app's logic.

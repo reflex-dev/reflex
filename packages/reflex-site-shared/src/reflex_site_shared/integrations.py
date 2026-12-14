@@ -16,7 +16,7 @@ RAW_DOC_IMAGES_PREFIX = (
 
 
 def _integrations_images_url(subdir: str) -> str:
-    """Symlink integrations_docs/images/<subdir> into assets/external and return its public URL.
+    """Symlink integrations_docs/images/<subdir> into the app's external assets and return its public URL.
 
     Args:
         subdir: The image subdirectory to expose (e.g. ``"logos"`` or ``"docs"``).
@@ -35,7 +35,7 @@ def _integrations_images_url(subdir: str) -> str:
     if not EnvironmentVariables.REFLEX_BACKEND_ONLY.get():
         dst = (
             Path.cwd()
-            / constants.Dirs.APP_ASSETS
+            / get_config().assets_dir
             / constants.Dirs.EXTERNAL_APP_ASSETS
             / "integrations_docs"
             / subdir
