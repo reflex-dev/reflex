@@ -1640,3 +1640,48 @@ def test_declared_glob_watches_new_files(tmp_path, monkeypatch):
     page.write_text("a,b")
     assert state.accepts(page)
     assert page in state.watch_paths()
+
+
+@pytest.mark.parametrize("kind", ["dir", "list"])
+def test_listing_watches_deleted_and_renamed_entries(tmp_path, monkeypatch, kind):
+    """Membership changes can arrive after a child vanished from the filesystem."""
+    app = tmp_path / "app"
+    app.mkdir()
+    directory = tmp_path / "external[1]"
+    directory.mkdir()
+    old = directory / "first.csv"
+    old.touch()
+    observed = {f"{kind}:{directory}": "observed"}
+    manifest = {"pages": {"index": {"observed": observed}}}
+    monkeypatch.setattr(disk_cache, "load_manifest", lambda: manifest)
+    watch = compile_daemon._WatchState.build([app], app)
+    before = compile_daemon._dependency_snapshot(watch)
+    new = old.rename(directory / ".renamed")
+    assert watch.accepts(old)
+    assert watch.accepts(new)
+    assert watch.accepts(directory / "subdirectory")
+    assert watch.accepts(directory)
+    assert not watch.accepts(directory / "nested" / "ignored.csv")
+    assert not watch.accepts(tmp_path / "external1" / "unrelated.csv")
+    assert directory in watch.targets()
+    assert compile_daemon._missed_changes(
+        before, compile_daemon._dependency_snapshot(watch)
+    )
+
+
+def test_listing_watches_creation_of_a_missing_directory(tmp_path, monkeypatch):
+    """An optional listing must wake the daemon when its directory appears."""
+    directory = tmp_path / "outside" / "missing"
+    directory.parent.mkdir()
+    app = tmp_path / "app"
+    app.mkdir()
+    manifest = {"pages": {"index": {"observed": {f"dir:{directory}": "absent"}}}}
+    monkeypatch.setattr(disk_cache, "load_manifest", lambda: manifest)
+    watch = compile_daemon._WatchState.build([app], app)
+    assert directory.parent in watch.targets()
+    before = compile_daemon._dependency_snapshot(watch)
+    directory.mkdir()
+    assert watch.accepts(directory)
+    assert directory in compile_daemon._missed_changes(
+        before, compile_daemon._dependency_snapshot(watch)
+    )

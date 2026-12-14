@@ -24,7 +24,6 @@ import hashlib
 import importlib
 import importlib.util
 import io
-import json
 import os
 import re
 import sys
@@ -39,6 +38,7 @@ from typing import TYPE_CHECKING, Any
 from reflex_base import constants
 from reflex_base.environment import environment
 
+from reflex.compiler import observations
 from reflex.compiler.analysis import ModuleAnalysis
 
 if TYPE_CHECKING:
@@ -176,33 +176,27 @@ def observation(key: str) -> str:
     Returns:
         A digest that distinguishes absence, enumeration order and entry types.
     """
-    kind, _, name = key.partition(":")
     with _suspend_tracking():
-        if kind == "env":
-            value = os.environ.get(name)
-        else:
-            try:
-                with os.scandir(name) as entries:
-                    value = [
-                        (e.name, e.is_dir(), e.is_file(), e.is_symlink())
-                        for e in entries
-                    ]
-            except OSError as exc:
-                value = exc.errno
-        return hashlib.sha256(json.dumps(value).encode()).hexdigest()
+        return observations.current(key)
 
 
-def _observe(key: str) -> None:
-    """Record a non-file input once, preserving the earliest observed value.
+def _observe(key: str, digest: str) -> list[dict[str, str]]:
+    """Retain the earliest direct and shared value of each observed input.
 
     Args:
         key: Input kind and name.
+        digest: Observed value digest, empty while a scan is in progress.
+
+    Returns:
+        New observation tables to update when a lazy scan finishes.
     """
     reads = _active_reads.get()
     if not isinstance(reads, SourceReads):
-        return
+        return []
+    targets = []
     if key not in reads.observed:
-        reads.observed[key] = observation(key)
+        reads.observed[key] = digest
+        targets.append(reads.observed)
     # Module initialization and cached helpers may run only for the first
     # consumer. Preserve their reads for the whole import closure.
     with _suspend_tracking():
@@ -222,10 +216,12 @@ def _observe(key: str) -> None:
                 name == "<module>"
                 or hasattr(type(frame.f_globals.get(name)), "cache_info")
             ) and (module := _recordable_module_file(frame.f_code.co_filename)):
-                _shared_observations.setdefault(module, {}).setdefault(
-                    key, reads.observed[key]
-                )
+                shared = _shared_observations.setdefault(module, {})
+                if key not in shared:
+                    shared[key] = reads.observed[key]
+                    targets.append(shared)
             frame = frame.f_back
+    return targets
 
 
 def observed_inputs(reads: set[str], deps: Iterable[str]) -> dict[str, str]:
@@ -590,34 +586,58 @@ def enable_read_tracking(root: Path | None = None) -> None:
 
     def getitem(self: Any, key: Any):
         if (
-            self is os.environ
-            and _active_reads.get() is not None
-            and isinstance(key, str)
+            self is not os.environ
+            or _active_reads.get() is None
+            or not isinstance(key, str)
         ):
-            _observe("env:" + key)
-        return orig_getitem(self, key)
+            return orig_getitem(self, key)
+        try:
+            value = orig_getitem(self, key)
+        except KeyError:
+            _observe("env:" + key, observations.digest(None))
+            raise
+        _observe("env:" + key, observations.digest(value))
+        return value
 
-    def observe_directory(path: Any):
+    def directory_key(path: Any, kind: str) -> str | None:
         if _active_reads.get() is None:
-            return
+            return None
         if isinstance(path, int):
             mark_volatile()
-            return
+            return None
         with _suspend_tracking():
             directory = Path(os.fsdecode(path) if path is not None else ".").absolute()
             if _excluded(directory, _recorder_roots) or _is_python_install_file(
                 directory
             ):
-                return
-        _observe("dir:" + str(directory))
+                return None
+        return kind + str(directory)
 
     def listdir(path: Any = None):
-        observe_directory(path)
-        return orig_listdir(path)
+        key = directory_key(path, "list:")
+        if key is None:
+            return orig_listdir(path)
+        try:
+            names = orig_listdir(path)
+        except OSError as exc:
+            _observe(key, observations.digest(exc.errno))
+            raise
+        _observe(key, observations.listing(names))
+        return names
 
-    def scandir(path: Any = None):
-        observe_directory(path)
-        return orig_scandir(path)
+    def scandir(path: Any = None) -> Any:
+        key = directory_key(path, "dir:")
+        if key is None:
+            return orig_scandir(path)
+        try:
+            entries = orig_scandir(path)
+        except OSError as exc:
+            _observe(key, observations.digest(exc.errno))
+            raise
+        targets = _observe(key, "")
+        if not targets:
+            return entries
+        return observations.ObservedScandir(entries, key, targets)
 
     type(os.environ).__getitem__ = getitem
     os.listdir = listdir

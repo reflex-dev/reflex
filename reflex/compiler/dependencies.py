@@ -7,7 +7,8 @@ import json
 import os
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from functools import partial
+from fnmatch import fnmatch
+from functools import lru_cache, partial
 from pathlib import Path
 from stat import S_ISREG
 from typing import Any, TypedDict, TypeVar
@@ -73,6 +74,7 @@ def compile_dependencies(
     return decorate
 
 
+@lru_cache(maxsize=256)
 def _glob_root(pattern: str) -> Path:
     """Return the literal directory prefix of an absolute glob.
 
@@ -90,18 +92,18 @@ def _glob_root(pattern: str) -> Path:
     return root
 
 
-def glob_roots(patterns: Iterable[str]) -> set[Path]:
-    """Locate watchable directories even before a glob matches.
+def glob_roots(patterns: Iterable[str], directories: Iterable[Path] = ()) -> set[Path]:
+    """Locate watchable ancestors even before a directory or glob match exists.
 
     Args:
         patterns: Absolute path patterns.
+        directories: Literal directories read by the page.
 
     Returns:
-        Closest existing ancestors of the glob bases.
+        Closest existing ancestors of glob bases and directory inputs.
     """
     roots = set()
-    for pattern in patterns:
-        root = _glob_root(pattern)
+    for root in {*directories, *map(_glob_root, patterns)}:
         while root != root.parent and not root.is_dir():
             root = root.parent
         if root.is_dir():
@@ -126,41 +128,90 @@ def glob_files(patterns: Iterable[str]) -> set[Path]:
     return files
 
 
-def matches_glob(path: Path, patterns: Iterable[str]) -> bool:
-    """Check a newly created file against the page declarations.
+@lru_cache(maxsize=256)
+def _glob_parts(pattern: str) -> tuple[str, ...]:
+    """Split a declared glob once for all events delivered to the watcher.
 
     Args:
-        path: Watch event path. Deletions are handled by the known file set.
+        pattern: Absolute pattern.
+
+    Returns:
+        Pattern segments after the literal directory prefix.
+    """
+    return Path(pattern).relative_to(_glob_root(pattern)).parts
+
+
+def _matches_parts(path: tuple[str, ...], pattern: tuple[str, ...]) -> bool:
+    """Match path segments using pathlib's recursive wildcard semantics.
+
+    Args:
+        path: Parts relative to the literal prefix.
+        pattern: Pattern parts after that prefix.
+
+    Returns:
+        Whether the entire relative path matches.
+    """
+    # Python 3.11 and 3.12 have no Path.full_match. Only a complete **
+    # segment may consume more than one name. Extend the most recent **
+    # one segment at a time if the remaining suffix fails to match.
+    i = j = 0
+    recursive = None
+    consumed = 0
+    while i < len(path):
+        if j < len(pattern) and pattern[j] == "**":
+            recursive = j
+            consumed = i
+            j += 1
+        elif j < len(pattern) and fnmatch(path[i], pattern[j]):
+            i += 1
+            j += 1
+        elif recursive is not None:
+            consumed += 1
+            i, j = consumed, recursive + 1
+        else:
+            return False
+    return all(part == "**" for part in pattern[j:])
+
+
+def matches_glob(path: Path, patterns: Iterable[str]) -> bool:
+    """Check an event by name, including after deletion, without walking the tree.
+
+    Args:
+        path: Watch event path.
         patterns: Absolute path patterns.
 
     Returns:
-        Whether the file currently matches any pattern.
+        Whether a declared pattern matches the path.
     """
-    return any(
-        path.is_relative_to(_glob_root(pattern)) and path in glob_files([pattern])
-        for pattern in patterns
-    )
+    for pattern in patterns:
+        root = _glob_root(pattern)
+        if path.is_relative_to(root) and _matches_parts(
+            path.parts[len(root.parts) :], _glob_parts(pattern)
+        ):
+            return True
+    return False
 
 
-def watch_inputs(manifest: dict[str, Any]) -> tuple[set[Path], set[str]]:
-    """Collect declared watch targets across the application.
+def watch_inputs(manifest: dict[str, Any]) -> tuple[set[Path], set[str], set[Path]]:
+    """Collect declared inputs and inferred directory watches.
 
     Args:
         manifest: Last successful compile manifest.
 
     Returns:
-        Files and glob patterns to watch.
+        Files, declared glob patterns and literal directory paths.
     """
     files: set[Path] = set()
     patterns: set[str] = set()
+    directories: set[Path] = set()
     for page in manifest.get("pages", {}).values():
         for key in page.get("observed", {}):
-            if key.startswith("dir:"):
-                patterns.add(str(Path(key[4:]) / "*"))
+            if key.startswith(("dir:", "list:")):
+                directories.add(Path(key.partition(":")[2]))
         if declared := page.get("declared"):
             files.update(map(Path, declared["files"]))
             patterns.update(declared["globs"])
-    return files, patterns
+    return files, patterns, directories
 
 
 def declared_inputs(

@@ -354,3 +354,52 @@ def test_equal_template_inputs_skip_jsx_generation(tmp_path, monkeypatch, mocker
     clean = tmp_path / "clean"
     assert build(clean, cache=False) == ["index", "about"]
     assert _outputs(cached) == _outputs(clean)
+
+
+@pytest.mark.parametrize(
+    "listing", ["os.listdir('posts')", "[e.name for e in os.scandir('posts')]"]
+)
+def test_shared_directory_listing_is_validated_after_removal(
+    tmp_path, monkeypatch, listing
+):
+    """Both consumers of a cached directory read must see a deletion."""
+    build = compiler_project(tmp_path, monkeypatch)
+    source = tmp_path / "differential.py"
+    directory = tmp_path / "posts"
+    directory.mkdir()
+    item = directory / "unusual.bin"
+    item.touch()
+    source.write_text(f"""import functools
+import os
+import reflex as rx
+calls = []
+
+@functools.lru_cache()
+def items():
+    return str({listing})
+
+def index():
+    calls.append("index")
+    return rx.el.p(items())
+
+def about():
+    calls.append("about")
+    return rx.el.span(items())
+
+app = rx.App()
+app.add_page(index, route="/")
+app.add_page(about, route="/about")
+""")
+    cached = tmp_path / ".web"
+    assert build(cached, cache=True) == ["index", "about"]
+    assert build(cached, cache=True) == []
+    item.unlink()
+    rebuild.set_changed_hint({item})
+    try:
+        assert build(cached, cache=True) == ["index", "about"]
+    finally:
+        rebuild.set_changed_hint(None)
+    assert build(cached, cache=True) == []
+    clean = tmp_path / "clean"
+    build(clean, cache=False)
+    assert _outputs(cached) == _outputs(clean)

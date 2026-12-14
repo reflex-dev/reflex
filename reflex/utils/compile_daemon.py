@@ -210,20 +210,20 @@ def _iter_source_files(root: Path):
                 yield path.resolve()
 
 
-def _manifest_watch_inputs() -> tuple[set[Path], set[str]]:
+def _manifest_watch_inputs() -> tuple[set[Path], set[str], set[Path]]:
     """Collect both inferred and declared dependencies from one manifest.
 
     Returns:
-        Known files and glob patterns, both empty without a manifest.
+        Known files, declared patterns and literal directory listings.
     """
     from reflex.compiler import disk_cache
 
     manifest = disk_cache.load_manifest()
     if not manifest:
-        return set(), set()
-    files, globs = dependencies.watch_inputs(manifest)
+        return set(), set(), set()
+    files, globs, directories = dependencies.watch_inputs(manifest)
     files.update(map(Path, disk_cache.manifest_dependency_files(manifest)))
-    return files, globs
+    return files, globs, directories
 
 
 def _global_files(root: Path) -> set[Path]:
@@ -256,6 +256,7 @@ class _WatchState:
     known: set[Path] = field(default_factory=set)
     globals_: set[Path] = field(default_factory=set)
     globs: set[str] = field(default_factory=set)
+    directories: set[Path] = field(default_factory=set)
     #: Last post-compile snapshot, reconciled once the watcher subscribes again.
     checkpoint: _Snapshot | None = None
 
@@ -270,12 +271,13 @@ class _WatchState:
         Returns:
             The populated watch state.
         """
-        files, globs = _manifest_watch_inputs()
+        files, globs, directories = _manifest_watch_inputs()
         return cls(
             roots=roots,
             root=root,
             known=files,
             globs=globs,
+            directories=directories,
             globals_=_global_files(root),
         )
 
@@ -293,7 +295,9 @@ class _WatchState:
             them, the project root's global files and the assets directory.
         """
         targets: dict[Path, None] = dict.fromkeys([self.root, *self.roots])
-        targets.update(dict.fromkeys(dependencies.glob_roots(self.globs)))
+        targets.update(
+            dict.fromkeys(dependencies.glob_roots(self.globs, self.directories))
+        )
         for dep in self.known:
             if not _under_roots(dep, self.roots):
                 targets[dep.parent] = None
@@ -317,6 +321,12 @@ class _WatchState:
             return False
         if path in self.globals_ or path in self.known:
             return True
+        # A listing includes subdirectories and names with arbitrary suffixes.
+        # Deleted paths need not exist by the time an event reaches us.
+        if self.directories and (
+            path.parent in self.directories or path in self.directories
+        ):
+            return True
         if self.globs and dependencies.matches_glob(path, self.globs):
             return True
         if (assets := self.assets) is not None and _under_roots(path, [assets]):
@@ -331,7 +341,9 @@ class _WatchState:
         Returns:
             The set of paths to stat.
         """
-        paths: set[Path] = set(self.known)
+        # Directory metadata catches membership changes between subscriptions,
+        # including creation of a directory that was absent on the last build.
+        paths: set[Path] = self.known | self.directories
         paths.update(dependencies.glob_files(self.globs))
         for r in self.roots:
             paths.update(_iter_source_files(r))

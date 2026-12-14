@@ -92,7 +92,7 @@ def _page(entry: object) -> TypeGuard[PageRecord]:
         _strings(entry["deps"])
         and _mapping(entry["observed"])
         and all(
-            key.startswith(("env:", "dir:")) and "\0" not in key
+            key.startswith(("env:", "dir:", "list:")) and "\0" not in key
             for key in entry["observed"]
         )
         and (

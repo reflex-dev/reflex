@@ -68,7 +68,10 @@ def test_watch_files(tmp_path):
         return "hello"
 
     entry = {"declared": deps.declared_inputs(page, tmp_path)}
-    paths, patterns = deps.watch_inputs({"pages": {"blog": entry, "home": {}}})
+    paths, patterns, directories = deps.watch_inputs({
+        "pages": {"blog": entry, "home": {}}
+    })
+    assert directories == set()
     assert paths == {tmp_path / "data.csv"}
     assert deps.glob_roots(patterns) == {tmp_path}
     article = tmp_path / "posts" / "hello.txt"
@@ -156,3 +159,21 @@ def test_declared_symlink_watches_target_and_link(tmp_path):
     link.unlink()
     link.symlink_to(replacement)
     assert deps.declarations_changed(page, before, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("pattern", "matches", "misses"),
+    [
+        ("*.csv", ["a.csv", ".hidden.csv"], ["sub/a.csv", "a.txt"]),
+        ("**/*.csv", ["a.csv", "sub/dir/a.csv"], ["a.txt", "sub/file.md"]),
+        ("**/a/**/b?.[ch]", ["a/b1.h", "lib/a/nested/b2.c"], ["a/b11.h", "b1.h"]),
+    ],
+)
+def test_glob_event_never_walks_the_tree(tmp_path, mocker, pattern, matches, misses):
+    """Events are matched by path, including deleted files, without enumerating."""
+    patterns = [str(tmp_path / pattern)]
+    expand = mocker.spy(deps, "glob_files")
+    assert all(deps.matches_glob(tmp_path / path, patterns) for path in matches)
+    assert not any(deps.matches_glob(tmp_path / path, patterns) for path in misses)
+    assert not deps.matches_glob(tmp_path.parent / "unrelated.csv", patterns)
+    expand.assert_not_called()

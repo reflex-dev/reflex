@@ -1498,3 +1498,63 @@ def test_deep_helper_chain_has_no_recursion_limit(tmp_path):
     assert initial is not None
     _rewrite_module(path, chain + "def f1500(): return 1\n")
     assert page_cache.function_slice_digest(str(path), "f0") != initial
+
+
+@pytest.mark.parametrize("method", ["listdir", "scandir"])
+def test_record_listing_uses_the_consumed_enumeration(tmp_path, mocker, method):
+    """Observation must not make a second pass that could see different entries."""
+    directory = tmp_path / "articles"
+    directory.mkdir()
+    item = directory / "item.csv"
+    item.touch()
+    page_cache.enable_read_tracking(tmp_path)
+    scans = mocker.spy(os, "scandir")
+    with page_cache.record_reads() as reads:
+        if method == "scandir":
+            with os.scandir(directory) as entries:
+                names = [entry.name for entry in entries]
+        else:
+            names = os.listdir(directory)  # noqa: PTH208
+    assert names == ["item.csv"]
+    assert scans.call_count == (1 if method == "scandir" else 0)
+    [(key, digest)] = reads.observed.items()
+    assert page_cache.observation(key) == digest
+    item.unlink()
+    assert page_cache.observation(key) != digest
+
+
+@pytest.mark.parametrize("method", ["listdir", "scandir"])
+def test_observed_listing_bytes_and_missing_directory(tmp_path, method):
+    """Presence and decoded names must revalidate for text and byte paths."""
+    page_cache.enable_read_tracking(tmp_path)
+    path = tmp_path / "some files"
+    raw = os.fsencode(path)
+    with page_cache.record_reads() as absent, pytest.raises(FileNotFoundError):
+        getattr(os, method)(raw)
+    [(key, missing)] = absent.observed.items()
+    assert page_cache.observation(key) == missing
+    path.mkdir()
+    (path / "data.csv").touch()
+    assert page_cache.observation(key) != missing
+    with page_cache.record_reads() as present:
+        if method == "listdir":
+            assert os.listdir(raw) == [b"data.csv"]  # noqa: PTH208
+        else:
+            with os.scandir(raw) as entries:
+                assert [entry.name for entry in entries] == [b"data.csv"]
+    assert present.observed == {key: page_cache.observation(key)}
+
+
+def test_abandoned_scandir_is_never_a_false_hit(tmp_path):
+    """Closing early preserves native iteration behavior and requires rechecking."""
+    page_cache.enable_read_tracking(tmp_path)
+    (tmp_path / "one").touch()
+    (tmp_path / "two").touch()
+    with page_cache.record_reads() as reads:
+        entries = os.scandir(tmp_path)
+        first = next(entries)
+        assert isinstance(first, os.DirEntry)
+        entries.close()
+        assert list(entries) == []
+    [(key, partial)] = reads.observed.items()
+    assert partial != page_cache.observation(key)
