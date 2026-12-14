@@ -166,6 +166,9 @@ class SourceReads(set[str]):
         super().__init__()
         self.observed: dict[str, str] = {}
         self.enabled_upload = False
+        # Keep duplicates so a failed import can retain its own dependencies
+        # even when an earlier import on this page loaded them first.
+        self.imports: list[str] = []
 
 
 def observation(key: str) -> str:
@@ -192,7 +195,7 @@ def _observe(key: str, digest: str) -> list[dict[str, str]]:
         New observation tables to update when a lazy scan finishes.
     """
     reads = _active_reads.get()
-    if not isinstance(reads, SourceReads):
+    if reads is None:
         return []
     targets = []
     if key not in reads.observed:
@@ -244,7 +247,9 @@ def observed_inputs(reads: set[str], deps: Iterable[str]) -> dict[str, str]:
     return observed
 
 
-_active_reads: ContextVar[set[str] | None] = ContextVar("_active_reads", default=None)
+_active_reads: ContextVar[SourceReads | None] = ContextVar(
+    "_active_reads", default=None
+)
 # The hooks belong to the interpreter, while reads belong to a task. Overlapping
 # recorders share one installation and the last one restores the original APIs.
 _hook_lock = threading.Lock()
@@ -493,12 +498,17 @@ def _record_module_path(file: Any, target: set[str]) -> None:
         target: The active read set.
     """
     if file and (resolved_file := _recordable_module_file(file)):
-        target.add(resolved_file)
-        if file != resolved_file:
-            target.add(str(Path(file).absolute()))
+        paths = (
+            (resolved_file,)
+            if file == resolved_file
+            else (resolved_file, str(Path(file).absolute()))
+        )
+        target.update(paths)
+        if isinstance(target, SourceReads):
+            target.imports.extend(paths)
 
 
-def _record_failed_import(error: Exception) -> None:
+def _record_failed_import(error: Exception, target: SourceReads, start: int) -> None:
     """Retain origins that Python removes from sys.modules on import failure.
 
     A page may catch this exception and display fallback content. The loader
@@ -507,9 +517,9 @@ def _record_failed_import(error: Exception) -> None:
 
     Args:
         error: Exception propagated by the import machinery.
+        target: Active source recorder.
+        start: Position in the successful import log when this import began.
     """
-    if (target := _active_reads.get()) is None:
-        return
     origins: set[str] = set()
     if isinstance(error, SyntaxError):
         _record_module_path(error.filename, origins)
@@ -531,7 +541,11 @@ def _record_failed_import(error: Exception) -> None:
     if origins:
         target.update(origins)
         if (importer := _reading_module_file()) is not None:
-            _module_reads.setdefault(importer, set()).update(origins)
+            # Python discards the failed module, including its import edges.
+            # Preserve successful imports that ran before the exception.
+            shared = _module_reads.setdefault(importer, set())
+            shared.update(origins)
+            shared.update(target.imports[start:])
 
 
 def _absolute_import_name(
@@ -732,24 +746,30 @@ def _install_read_hooks() -> None:
         fromlist: Sequence[str] | None = (),
         level: int = 0,
     ):
+        target = _active_reads.get()
+        if target is None:
+            return orig_import(name, globals, locals, fromlist, level)
+        start = len(target.imports)
         try:
             result = orig_import(name, globals, locals, fromlist, level)
         except Exception as error:
-            _record_failed_import(error)
+            _record_failed_import(error, target, start)
             raise
-        if (target := _active_reads.get()) is not None:
-            absolute = _absolute_import_name(name, globals, level)
-            _record_imported_modules(absolute, result, target, fromlist)
+        absolute = _absolute_import_name(name, globals, level)
+        _record_imported_modules(absolute, result, target, fromlist)
         return result
 
     def import_module(name: str, package: str | None = None):
+        target = _active_reads.get()
+        if target is None:
+            return orig_import_module(name, package)
+        start = len(target.imports)
         try:
             result = orig_import_module(name, package)
         except Exception as error:
-            _record_failed_import(error)
+            _record_failed_import(error, target, start)
             raise
-        if (target := _active_reads.get()) is not None:
-            _record_imported_modules(result.__name__, result, target)
+        _record_imported_modules(result.__name__, result, target)
         return result
 
     # Path.open (including read_text and read_bytes) delegates to io.open.
@@ -828,6 +848,7 @@ def record_reads():
         yield reads
     finally:
         _active_reads.reset(token)
+        reads.imports.clear()
         with _hook_lock:
             _hook_users -= 1
             if not _hook_users:
@@ -1323,6 +1344,15 @@ class PageSources:
         self.barriers: set[str] = set()
         self._resolved: dict[str, str | None] = {}
         self._imports: dict[str, set[str]] = {}
+        # Imports through a failed module can themselves have static imports,
+        # including modules loaded before recording started.
+        self.shared_reads: dict[str, set[str]] = {}
+        for owner, reads in _module_reads.items():
+            inherited = reads.copy()
+            for path in reads:
+                if path in self.graph:
+                    inherited.update(self.imports(path))
+            self.shared_reads[owner] = inherited
         self._memo_states: dict[tuple[str, str | None], set[str] | None] = {}
 
     def used_state_files(
@@ -1721,10 +1751,10 @@ def page_dependency_files(
     deps.update(imports)
     # What the modules in the closure read on any page's behalf (a read
     # behind a shared cache happens for the first caller only).
-    if _module_reads:
+    if sources.shared_reads:
         # A cached fallback can depend on a failed module and in turn on
         # everything that module read before raising.
-        deps = _walk_import_closure(_module_reads, deps)
+        deps = _walk_import_closure(sources.shared_reads, deps)
     name = getattr(component, "__name__", None)
     if (
         len(starts) == 1

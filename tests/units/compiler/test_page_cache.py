@@ -1729,16 +1729,29 @@ def test_glob_of_missing_directory_records_its_creation(tmp_path, recursive):
     assert reads.observed[key] != page_cache.observation(key)
 
 
-def test_cached_importer_keeps_failed_import_and_its_reads(tmp_path, monkeypatch):
+@pytest.mark.parametrize("dynamic", [False, True])
+def test_cached_importer_keeps_failed_import_and_its_reads(
+    tmp_path, monkeypatch, dynamic
+):
     """Every consumer of a cached fallback depends on the failed source and data."""
     helper = "rx_cached_fallback"
     broken = "rx_dynamic_failure"
     shared = _prepare_runtime_module(tmp_path, monkeypatch, helper)
     source = tmp_path / f"{broken}.py"
+    dependency = tmp_path / "rx_fallback_dependency.py"
+    nested = tmp_path / "rx_fallback_suffix.py"
+    nested.write_text("suffix = '!'")
+    dependency.write_text(f"from {nested.stem} import suffix")
     data = tmp_path / "message.txt"
     data.write_text("fallback")
+    load = (
+        f"import importlib\ndep = importlib.import_module({dependency.stem!r})"
+        if dynamic
+        else f"import {dependency.stem} as dep"
+    )
     source.write_text(
-        f"from pathlib import Path\nraise ValueError(Path({str(data)!r}).read_text())\n"
+        f"from pathlib import Path\n{load}\n"
+        f"raise ValueError(Path({str(data)!r}).read_text() + dep.suffix)\n"
     )
     shared.write_text(
         f"import importlib\ntry:\n    importlib.import_module({broken!r})\n"
@@ -1748,18 +1761,29 @@ def test_cached_importer_keeps_failed_import_and_its_reads(tmp_path, monkeypatch
     py_compile.compile(str(shared), doraise=True)
     page_cache.enable_read_tracking(root=tmp_path)
     try:
-        for _ in range(2):
+        # These modules are already loaded, so the failed import sees no
+        # fresh file reads from either module.
+        importlib.import_module(dependency.stem)
+        for first in (True, False):
             with page_cache.record_reads() as reads:
-                assert importlib.import_module(helper).title == "fallback"
+                if first:
+                    importlib.import_module(dependency.stem)
+                assert importlib.import_module(helper).title == "fallback!"
             page = SimpleNamespace(
                 root_component=object(), memo_uses={}, source_files=reads
             )
             deps = page_cache.page_dependency_files(
                 cast(Any, page), None, {}, root=tmp_path
             )
-            assert deps == {str(shared), str(source), str(data)}
+            assert deps == {
+                str(shared),
+                str(source),
+                str(data),
+                str(dependency),
+                str(nested),
+            }
     finally:
-        _forget_modules(helper, broken)
+        _forget_modules(helper, broken, dependency.stem, nested.stem)
 
 
 def test_cached_importer_invalidates_when_optional_module_appears(
