@@ -249,6 +249,10 @@ def test_dataeditor_vertical_border_mapping_contains_state_values():
     editor = _create(vertical_border={0: GridState.show_border})
 
     state_context = format_state_name(GridState.get_full_name())
+    assert (
+        f'const {state_context} = useStateContext("{GridState.get_full_name()}", '
+        f'["show_border{FIELD_MARKER}"])'
+    ) in _hooks(editor)
     state_values = json.dumps({"show_border" + FIELD_MARKER: False})
     callback = _border_expression(editor)
     assert _run_node(
