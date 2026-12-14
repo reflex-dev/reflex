@@ -297,7 +297,9 @@ async def test_close_waits_for_an_in_flight_disk_write(
         assert not close.done()
     finally:
         release_write.set()
-        await asyncio.wait_for(close, timeout=5)
+        with contextlib.suppress(asyncio.CancelledError):
+            await asyncio.wait_for(close, timeout=5)
+    assert close.cancelled() is cancel_close
 
     reader = StateManagerDisk()
     restored = await reader.get_state(token)

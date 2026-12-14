@@ -536,14 +536,22 @@ class StateManagerDisk(StateManager):
             await self.set_state(token, state, **context)
 
     async def close(self):
-        """Close the state manager, flushing any pending writes to disk."""
+        """Close the state manager, flushing any pending writes to disk.
+
+        Raises:
+            asyncio.CancelledError: If the caller was cancelled during shutdown.
+        """
+        caller_cancelled = False
         async with self._state_manager_lock:
             if task := self._write_queue_task:
                 self._write_queue_stop.set()
                 # Cancelling the caller must not interrupt the writer mid-state.
                 while not task.done():
-                    with contextlib.suppress(asyncio.CancelledError):
+                    try:
                         await asyncio.shield(task)
+                    except asyncio.CancelledError:
+                        if not task.cancelled():
+                            caller_cancelled = True
                 with contextlib.suppress(asyncio.CancelledError):
                     task.result()
                 self._write_queue_task = None
@@ -551,3 +559,5 @@ class StateManagerDisk(StateManager):
             for token, lock in tuple(self._states_locks.items()):
                 if not lock.locked():
                     self._states_locks.pop(token)
+        if caller_cancelled:
+            raise asyncio.CancelledError
