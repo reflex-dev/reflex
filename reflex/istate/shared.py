@@ -625,9 +625,10 @@ class SharedState(SharedStateBaseInternal, mixin=True):
         """Send frontend events to the other clients linked to this state's token.
 
         Each connected client receives them after the changes of the current
-        event, with the update of its linked state, and runs an event handler
-        among them as an event of its own. The client whose event sends them
-        is left out; return them from its event handler to reach it too.
+        event, with the update of its linked state, and runs each event handler
+        among them as a separate event. The client whose event sends them is
+        left out; return them from its event handler to reach it too. An event
+        that raises sends none of the events it queued.
 
         Args:
             events: The events to send, such as ``rx.toast.info("...")``.
