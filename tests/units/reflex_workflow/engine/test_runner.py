@@ -18,11 +18,12 @@ import operator
 import os
 import re
 import time
+import types
 import uuid
 import zoneinfo
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from typing import Any
-from unittest.mock import ANY
+from unittest.mock import ANY, AsyncMock
 
 import pytest
 import pytest_asyncio
@@ -4355,26 +4356,73 @@ async def test_a_preempted_claim_gives_its_lease_back_on_a_pool_of_one(
 
 
 async def test_giving_rows_back_holds_shutdown_up_by_the_same_bound_either_way(
-    session_factory, monkeypatch
+    session_factory, monkeypatch, caplog
 ):
     keys = [uuid.uuid4().hex for _ in range(5)]
     worker = await stopped_mid_step(*keys)
+    loop = asyncio.get_running_loop()
+    began: list[float] = []
+    abandoned: list[float] = []
+    give_back = runner.Runner._give_back
+
+    async def timed_give_back(self, holding) -> None:
+        """Note, on the loop's clock, when the give-back began.
+
+        Taken before the give-back sets its deadline, so a stall between the
+        two (a GC pause, or the separate task Python 3.11's `wait_for` starts)
+        counts toward the time measured rather than hiding from it.
+
+        Args:
+            self: The worker.
+            holding: The rows to give back.
+        """
+        began.append(loop.time())
+        await give_back(self, holding)
 
     async def never(*args, **kwargs) -> None:
-        """Stand in for a database that has stopped answering."""
-        await asyncio.sleep(3600)
+        """Stand in for a database that has stopped answering.
 
-    budget = datetime.timedelta(milliseconds=200)
+        Notes, on the loop's clock, when the row was given up on.
+
+        Args:
+            *args: The row being given back.
+            **kwargs: How it is given back.
+        """
+        try:
+            await asyncio.sleep(3600)
+        finally:
+            abandoned.append(loop.time())
+
+    # Long enough that the upper bound below leaves a whole budget for a
+    # stalled loop: about four times the worst overrun CI has recorded (0.55 s).
+    budget = datetime.timedelta(seconds=2)
+    monkeypatch.setattr(runner.Runner, "_give_back", timed_give_back)
     monkeypatch.setattr(runner, "release", never)
     monkeypatch.setattr(runner, "GIVE_BACK", budget)
 
-    started = time.monotonic()
-    await worker.drain(datetime.timedelta(milliseconds=50))
-    took = time.monotonic() - started
+    # Bounds a regression that waits on the hung row instead of failing the
+    # test by hanging it; the 3600 s stand-in is what it would wait for.
+    await asyncio.wait_for(worker.drain(datetime.timedelta(milliseconds=50)), 30)
 
-    # One budget for all five, not one each: the rows left over wait out
-    # their leases rather than holding shutdown open a row at a time.
-    assert took < (budget * 3).total_seconds()
+    # One budget for all five, not one each: the first row the database never
+    # answers uses up the budget, and the four after it are not tried and wait
+    # out their leases rather than holding shutdown open a row at a time.
+    # Counting the rows tried pins that without racing wall-clock time, which a
+    # stalled loop (a GC pause, a busy CI runner) stretches past any bound.
+    assert len(began) == 1
+    assert len(abandoned) == 1
+    # The give-back held on for the whole budget before giving the row up, and
+    # gave up within it: the bound the code keeps is the budget plus however
+    # long the loop stalls, and a deadline of twice the budget or more fails.
+    # The loop may fire a timer up to its clock's resolution early.
+    held = abandoned[0] - began[0]
+    assert held >= budget.total_seconds() - time.get_clock_info("monotonic").resolution
+    assert held < (budget * 2).total_seconds()
+    assert [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == runner.__name__
+    ] == ["reflex_workflow ran out of time giving back 5 lease(s)"]
 
 
 async def test_a_row_the_database_refuses_does_not_strand_the_others(
@@ -4768,6 +4816,94 @@ async def test_wake_settles_once_the_worker_has_nothing_left_to_take(
     # Settled means a pass that took nothing, which this worker could only make
     # once it had run what was due.
     assert left is None
+
+
+@pytest.mark.parametrize(("telemetry", "asks"), [(False, 0), (True, 1)])
+async def test_a_full_worker_asks_when_work_is_next_due_only_for_its_gauge(
+    session_factory, monkeypatch, request, telemetry: bool, asks: int
+):
+    if telemetry:
+        request.getfixturevalue("workflow_metrics")
+    await Resting.by().cancel()
+    keys = [uuid.uuid4().hex, uuid.uuid4().hex]
+    async with session_factory() as session, session.begin():
+        await session.execute(
+            insert(Resting),
+            [
+                {"key": key, "next_step": "rest", "attempts": 0, "wf_version": 0}
+                | {"wake_at": datetime.datetime.now(datetime.UTC) - MINUTE}
+                for key in keys
+            ],
+        )
+    running = asyncio.Event()
+    release = asyncio.Event()
+    real = runner.execute
+
+    async def held(*args, **kwargs):
+        """Run the step only once the test lets it, the way a slow one would.
+
+        Args:
+            *args: Passed on to execute.
+            **kwargs: Passed on to execute.
+
+        Returns:
+            What execute returns.
+        """
+        running.set()
+        await release.wait()
+        return await real(*args, **kwargs)
+
+    asked = 0
+    ask = runner.next_due
+
+    async def next_due(*args) -> claim.Due | None:
+        """Count the question when this test's worker asks it, then ask it.
+
+        Args:
+            *args: Passed on to next_due; the runtime of whoever asks is first.
+
+        Returns:
+            What next_due returns.
+        """
+        nonlocal asked
+        # The module's own worker asks through this too.
+        asked += args[0] is mine
+        return await ask(*args)
+
+    monkeypatch.setattr(runner, "execute", held)
+    monkeypatch.setattr(runner, "next_due", next_due)
+    mine = runtime.Runtime(session_factory, asyncio.Event(), LEASE)
+    worker = runner.Runner(mine, [Resting], 1, MINUTE)
+    loop = asyncio.create_task(worker.loop())
+    try:
+        await asyncio.wait_for(running.wait(), 10)
+        # One run is held and the other is due behind it. Every wake is a pass,
+        # as every run started anywhere would be, and none of them can take it.
+        for _ in range(5):
+            mine.wake.set()
+            await asyncio.sleep(0.05)
+        # Never for itself, since no answer would let it take anything. Once
+        # per poll_interval for the gauge, which has a minute to go.
+        assert asked == asks
+        release.set()
+
+        async def finished() -> bool:
+            async with session_factory() as session:
+                left = await session.execute(
+                    select(func.count())
+                    .select_from(Resting)
+                    .where(Resting.key.in_(keys), Resting.next_step.is_not(None))
+                )
+                return left.scalar_one() == 0
+
+        await wait_until(finished)
+        # With room again it asks, as a worker with nothing to take does.
+        await wait_until(lambda: asked > asks)
+    finally:
+        worker.stop()
+        release.set()
+        await asyncio.wait_for(loop, 10)
+        await worker.drain(datetime.timedelta(seconds=10))
 
 
 async def test_wake_waits_for_the_steps_it_took_to_finish(session_factory, monkeypatch):
@@ -6983,3 +7119,67 @@ async def test_a_retried_event_step_keeps_naming_its_event(session_factory, capl
         row = await Fumbled.by(Fumbled.key == key).get()
         assert row is not None
         assert row.status == "decided:approve"
+
+
+@pytest.mark.parametrize(
+    ("running", "telemetry", "since", "backoff", "asked", "seconds"),
+    [
+        # With room to run more, the answer is how long it sleeps.
+        pytest.param(0, True, None, None, 1, 3600.0, id="room-to-run-more"),
+        # Full, it asks for its gauge, which is owed another answer in a
+        # poll_interval however far off this one says work is.
+        pytest.param(1, True, None, None, 1, 60.0, id="full-with-a-gauge"),
+        # Asked twenty seconds ago, it waits out the rest of the interval.
+        pytest.param(1, True, 20.0, None, 0, 40.0, id="full-asked-recently"),
+        pytest.param(1, False, None, None, 0, 7200.0, id="full-without-one"),
+        # A database that keeps failing is asked no more often for a full
+        # worker's gauge than for an idle worker: halfway through a four minute
+        # backoff it waits out the rest, and at its end the next failure doubles
+        # it.
+        pytest.param(1, True, 120.0, 4 * MINUTE, 0, 120.0, id="full-backing-off"),
+        pytest.param(1, True, 240.0, 4 * MINUTE, 1, 480.0, id="full-backed-off"),
+    ],
+)
+async def test_a_full_worker_looks_again_in_time_for_its_gauge(
+    monkeypatch,
+    running: int,
+    telemetry: bool,
+    since: float | None,
+    backoff: datetime.timedelta | None,
+    asked: int,
+    seconds: float,
+):
+    now = 10_000.0
+    monkeypatch.setattr(runner, "time", types.SimpleNamespace(monotonic=lambda: now))
+    worker = runner.Runner(
+        runtime.Runtime(async_sessionmaker(), asyncio.Event(), LEASE),
+        [Resting],
+        1,
+        MINUTE,
+        max_idle_interval=2 * 60 * MINUTE,
+    )
+    worker.asked = None if since is None else now - since
+    worker.unanswered = backoff
+
+    def ask() -> float:
+        """Answer as the database would: work an hour off, or failing again.
+
+        Returns:
+            Seconds to wait, doubling the backoff while the database is failing.
+        """
+        worker.asked = now
+        if worker.unanswered is None:
+            return 3600.0
+        worker.unanswered *= 2
+        return worker.unanswered.total_seconds()
+
+    due = AsyncMock(side_effect=ask)
+    monkeypatch.setattr(worker, "until_something_is_due", due)
+    monkeypatch.setattr(runner.otel, "enabled", telemetry)
+    held = [asyncio.create_task(asyncio.sleep(60, "ok")) for _ in range(running)]
+    worker.inflight.update(held)
+    try:
+        assert (await worker.until_next_look(), due.await_count) == (seconds, asked)
+    finally:
+        for task in held:
+            task.cancel()
