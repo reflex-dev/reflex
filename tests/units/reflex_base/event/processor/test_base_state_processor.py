@@ -16,7 +16,7 @@ import traceback
 import unittest.mock
 import warnings
 import weakref
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Coroutine, Iterator, Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import Any, TypedDict, cast
@@ -37,6 +37,7 @@ from reflex_base.event.processor.base_state_processor import (
     _transform_event_payload,
 )
 from reflex_base.registry import RegistrationContext
+from reflex_base.state.node import StateNode
 from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.exceptions import BrowserDisconnectedError, EventHandlerTypeError
 from reflex_base.utils.form import FORM_DATA_ENTRIES_KEY, FormData
@@ -58,9 +59,11 @@ from reflex.state import (
     OnLoadInternalState,
     State,
     StateUpdate,
+    _initial_snapshot_cache,
     _override_base_method,
     state_snapshot_hashes,
 )
+from reflex.utils import telemetry
 from reflex.utils import types as reflex_types
 from tests.units.conftest import metric_points
 from tests.units.mock_redis import mock_redis
@@ -270,7 +273,7 @@ def real_base_state_processor(
         emit_delta_impl=emit_delta_impl,
         emit_event_impl=emit_event_impl,
     )
-    _real_base_state_processor_obj._root_context = root_ctx
+    _real_base_state_processor_obj._set_root_context(root_ctx)
 
     return _real_base_state_processor_obj
 
@@ -294,8 +297,8 @@ def wired_app(
     assert root_ctx is not None
     app._state_manager = root_ctx.state_manager
     # As ``configure`` does: events pass through the app's middleware.
-    real_base_state_processor._root_context = dataclasses.replace(
-        root_ctx, middleware=app
+    real_base_state_processor._set_root_context(
+        dataclasses.replace(root_ctx, middleware=app)
     )
     return app
 
@@ -707,8 +710,11 @@ async def test_background_yield_inside_context_flushes_delta_before_event(
     async def record_event(tok: str, *events: Event) -> None:  # noqa: RUF029
         timeline.append(("event", tuple(ev.name for ev in events)))
 
-    object.__setattr__(root_ctx, "emit_delta_impl", record_delta)
-    object.__setattr__(root_ctx, "emit_event_impl", record_event)
+    real_base_state_processor._set_root_context(
+        dataclasses.replace(
+            root_ctx, emit_delta_impl=record_delta, emit_event_impl=record_event
+        )
+    )
 
     class BgYieldOrderState(State):
         marker: str = ""
@@ -2667,6 +2673,272 @@ async def test_hydrate_and_load_single_lock_cycle(
     }
 
 
+async def test_hydrate_and_load_survives_raising_computed_vars(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
+    emitted_events: list[tuple[str, tuple[Event, ...]]],
+    token: str,
+):
+    """A computed var that raises does not stop hydration of the rest of the tree.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: List to capture emitted deltas.
+        emitted_events: List to capture emitted events.
+        token: The client token.
+    """
+
+    class BrokenState(State):
+        msg: str = "page a"
+        _data: dict[str, str] = {"user": "default"}
+
+        @event
+        def expire(self):
+            self._data = {}
+
+        @rx.var
+        def user(self) -> str:
+            return self._data["user"]
+
+        @rx.var
+        async def async_user(self) -> str:
+            return self._data["user"]
+
+        @rx.var
+        def greeting(self) -> str:
+            return f"hi {self.user}"
+
+    class PageState(State):
+        loads: int = 0
+
+        @event
+        def on_load_handler(self):
+            self.loads += 1
+
+    wired_app.add_page(
+        lambda: rx.text(PageState.loads),
+        route="/",
+        on_load=PageState.on_load_handler,
+    )
+    wired_app._compile_page("index")
+    errors: list[Exception] = []
+
+    def recover(ex: Exception) -> EventSpec:
+        errors.append(ex)
+        return rx.redirect("/login")
+
+    # As in an app: the processor reports through the app's handler.
+    real_base_state_processor.backend_exception_handler = recover
+    wired_app.backend_exception_handler = recover
+    boot = _boot_event(
+        Event.from_event_type(State.hydrate_and_load())[0].name,  # pyright: ignore[reportCallIssue]
+        {},
+    )
+    async with real_base_state_processor as processor:
+        await _send(processor, token, boot)
+        await processor.enqueue(token, Event.from_event_type(BrokenState.expire())[0])
+    assert [(type(e), e.args) for e in errors] == [(KeyError, ("user",))]
+    errors.clear()
+    emitted_deltas.clear()
+    emitted_events.clear()
+    async with real_base_state_processor as processor:
+        await _send(processor, token, boot)
+
+    # Three vars raise for one cause, which is reported once.
+    assert [(type(e), e.args) for e in errors] == [(KeyError, ("user",))]
+    state_name = State.get_full_name()
+    hydrated_key = CompileVars.IS_HYDRATED + FIELD_MARKER
+    snapshot = dict(emitted_deltas[0][1])
+    assert snapshot.pop(BrokenState.get_full_name()) == {"msg" + FIELD_MARKER: "page a"}
+    assert snapshot.pop(PageState.get_full_name()) == {"loads" + FIELD_MARKER: 1}
+    assert snapshot[state_name][hydrated_key] is False
+    assert [d for _, d in emitted_deltas[1:]] == [
+        {state_name: {hydrated_key: False}},
+        {PageState.get_full_name(): {"loads" + FIELD_MARKER: 2}},
+        {state_name: {hydrated_key: True}},
+    ]
+    # The error is reported ahead of the on_load chain.
+    redirect = Event.from_event_type(rx.redirect("/login"))[0]
+    assert [[(e.name, e.payload) for e in events] for _, events in emitted_events] == [
+        [(redirect.name, redirect.payload)]
+    ]
+
+
+async def test_hydrate_and_load_survives_raising_cookie_dependent_var(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
+    emitted_events: list[tuple[str, tuple[Event, ...]]],
+    token: str,
+):
+    """A var depending on a browser cookie is left out of the client storage delta too.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: List to capture emitted deltas.
+        emitted_events: List to capture emitted events.
+        token: The client token.
+    """
+
+    class AuthState(State):
+        auth: str = rx.Cookie("ok")
+        loads: int = 0
+
+        @event
+        def on_load_handler(self):
+            self.loads += 1
+
+        @rx.var
+        def user(self) -> str:
+            return {"ok": "alice"}[self.auth]
+
+    wired_app.add_page(
+        lambda: rx.text(AuthState.loads),
+        route="/",
+        on_load=AuthState.on_load_handler,
+    )
+    wired_app._compile_page("index")
+    errors: list[Exception] = []
+
+    def recover(ex: Exception) -> EventSpec:
+        errors.append(ex)
+        return rx.redirect("/login")
+
+    real_base_state_processor.backend_exception_handler = recover
+    wired_app.backend_exception_handler = recover
+    cookie_key = f"{AuthState.get_full_name()}.auth{FIELD_MARKER}"
+    boot = _boot_event(
+        Event.from_event_type(State.hydrate_and_load())[0].name,  # pyright: ignore[reportCallIssue]
+        {"vars": {cookie_key: "expired"}},
+    )
+    async with real_base_state_processor as processor:
+        await _send(processor, token, boot)
+
+    state_name = State.get_full_name()
+    hydrated_key = CompileVars.IS_HYDRATED + FIELD_MARKER
+    snapshot = dict(emitted_deltas[0][1])
+    assert snapshot.pop(AuthState.get_full_name()) == {
+        "auth" + FIELD_MARKER: "expired",
+        "loads" + FIELD_MARKER: 0,
+    }
+    assert snapshot[state_name][hydrated_key] is False
+    assert [d for _, d in emitted_deltas[1:]] == [
+        {AuthState.get_full_name(): {"auth" + FIELD_MARKER: "expired"}},
+        {state_name: {hydrated_key: False}},
+        {AuthState.get_full_name(): {"loads" + FIELD_MARKER: 1}},
+        {state_name: {hydrated_key: True}},
+    ]
+    assert [(type(e), e.args) for e in errors] == [(KeyError, ("expired",))]
+    redirect = Event.from_event_type(rx.redirect("/login"))[0]
+    assert [[(e.name, e.payload) for e in events] for _, events in emitted_events] == [
+        [(redirect.name, redirect.payload)]
+    ]
+
+
+@pytest.mark.parametrize(
+    ("handler_raises", "expected_logs"),
+    [
+        (False, []),
+        (
+            True,
+            [
+                (
+                    "reflex.state",
+                    logging.ERROR,
+                    (
+                        "The backend exception handler raised while reporting a "
+                        "computed var that hydration left out:"
+                    ),
+                    "RuntimeError('handler broke')",
+                )
+            ],
+        ),
+    ],
+    ids=["handler_returns_none", "handler_raises"],
+)
+async def test_hydrate_and_load_reports_raising_var_like_an_event_error(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
+    emitted_events: list[tuple[str, tuple[Event, ...]]],
+    token: str,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    handler_raises: bool,
+    expected_logs: list[tuple[str, int, str, str]],
+):
+    """A raising var goes to telemetry and the handler, and a page without on_load still hydrates.
+
+    As for an event that raises, a backend exception handler that raises is
+    logged instead of stopping the page load.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: List to capture emitted deltas.
+        emitted_events: List to capture emitted events.
+        token: The client token.
+        caplog: The pytest log capture fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        handler_raises: Whether the backend exception handler raises.
+        expected_logs: The error records expected in the log.
+    """
+
+    class AuthState(State):
+        auth: str = rx.Cookie("ok")
+
+        @rx.var
+        def user(self) -> str:
+            return {"ok": "alice"}[self.auth]
+
+    wired_app.add_page(lambda: rx.text(AuthState.user), route="/")
+    wired_app._compile_page("index")
+    sent: list[tuple[type, tuple, str]] = []
+    monkeypatch.setattr(
+        telemetry,
+        "send_error",
+        lambda error, context: sent.append((type(error), error.args, context)),
+    )
+    handled: list[Exception] = []
+
+    def handler(ex: Exception) -> None:
+        handled.append(ex)
+        if handler_raises:
+            msg = "handler broke"
+            raise RuntimeError(msg)
+
+    real_base_state_processor.backend_exception_handler = handler
+    wired_app.backend_exception_handler = handler
+    cookie_key = f"{AuthState.get_full_name()}.auth{FIELD_MARKER}"
+    boot = _boot_event(
+        Event.from_event_type(State.hydrate_and_load())[0].name,  # pyright: ignore[reportCallIssue]
+        {"vars": {cookie_key: "expired"}},
+    )
+    with caplog.at_level(logging.ERROR):
+        async with real_base_state_processor as processor:
+            await _send(processor, token, boot)
+
+    assert [(type(e), e.args) for e in handled] == [(KeyError, ("expired",))]
+    assert sent == [(KeyError, ("expired",), "backend")]
+    assert [
+        (r.name, r.levelno, r.getMessage(), repr(r.exc_info and r.exc_info[1]))
+        for r in caplog.records
+    ] == expected_logs
+    state_name = State.get_full_name()
+    hydrated_key = CompileVars.IS_HYDRATED + FIELD_MARKER
+    snapshot = dict(emitted_deltas[0][1])
+    assert snapshot.pop(AuthState.get_full_name()) == {"auth" + FIELD_MARKER: "expired"}
+    assert snapshot[state_name][hydrated_key] is False
+    assert [d for _, d in emitted_deltas[1:]] == [
+        {AuthState.get_full_name(): {"auth" + FIELD_MARKER: "expired"}},
+        {state_name: {hydrated_key: True}},
+    ]
+    assert emitted_events == []
+
+
 async def test_hydrate_and_load_diffs_against_compiled_defaults(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
@@ -2770,6 +3042,94 @@ async def test_hydrate_and_load_diffs_against_compiled_defaults(
         await future.wait_all()
     snapshot = emitted_deltas[0][1]
     assert "loads" + FIELD_MARKER in snapshot[CookieState.get_full_name()]
+
+
+async def test_hydrate_and_load_survives_var_raising_on_uncached_defaults(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
+    emitted_events: list[tuple[str, tuple[Event, ...]]],
+    token: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A var raising while a backend that did not compile computes the defaults does not stop hydration.
+
+    The full snapshot is sent instead of a diff, and the defaults are computed
+    again on the next hydrate.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: List to capture emitted deltas.
+        emitted_events: List to capture emitted events.
+        token: The client token.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    service = {"up": True}
+
+    class ServiceState(State):
+        loads: int = 0
+
+        @event
+        def on_load_handler(self):
+            self.loads += 1
+
+        @rx.var
+        def status(self) -> str:
+            if not service["up"]:
+                msg = "service down"
+                raise ConnectionError(msg)
+            return "up"
+
+    wired_app.add_page(
+        lambda: rx.text(ServiceState.loads),
+        route="/",
+        on_load=ServiceState.on_load_handler,
+    )
+    wired_app._compile_page("index")
+    hashes = state_snapshot_hashes(compile_state(State))
+    # The backend runs in a process that did not compile the frontend.
+    monkeypatch.delitem(_initial_snapshot_cache, State)
+    errors: list[Exception] = []
+    real_base_state_processor.backend_exception_handler = errors.append
+    wired_app.backend_exception_handler = errors.append
+    boot = _boot_event(
+        Event.from_event_type(State.hydrate_and_load())[0].name,  # pyright: ignore[reportCallIssue]
+        {"hashes": hashes},
+    )
+    service["up"] = False
+    async with real_base_state_processor as processor:
+        await _send(processor, token, boot)
+
+    assert [(type(e), e.args) for e in errors] == [(ConnectionError, ("service down",))]
+    state_name = State.get_full_name()
+    hydrated_key = CompileVars.IS_HYDRATED + FIELD_MARKER
+    snapshot = emitted_deltas[0][1]
+    # Sent in full: without the defaults nothing can be left out.
+    assert snapshot[ServiceState.get_full_name()] == {"loads" + FIELD_MARKER: 0}
+    assert snapshot[state_name][hydrated_key] is False
+    assert [d for _, d in emitted_deltas[1:]] == [
+        {state_name: {hydrated_key: False}},
+        {ServiceState.get_full_name(): {"loads" + FIELD_MARKER: 1}},
+        {state_name: {hydrated_key: True}},
+    ]
+    assert emitted_events == []
+    assert State not in _initial_snapshot_cache
+
+    service["up"] = True
+    errors.clear()
+    emitted_deltas.clear()
+    async with real_base_state_processor as processor:
+        await _send(processor, token, boot)
+
+    assert errors == []
+    # The defaults are computed now, so only what differs from them is sent.
+    assert emitted_deltas[0][1][ServiceState.get_full_name()] == {
+        "loads" + FIELD_MARKER: 1
+    }
+    assert _initial_snapshot_cache[State].hashes == dict(
+        zip(sorted(compile_state(State)), hashes[1:], strict=True)
+    )
 
 
 async def test_hydrate_keeps_storage_write_guard_for_mismatched_substate(
@@ -3435,8 +3795,8 @@ async def test_disconnect_during_inline_hydration(
 
     processor = real_base_state_processor
     assert processor._root_context is not None
-    processor._root_context = dataclasses.replace(
-        processor._root_context, emit_delta_impl=pause_emit
+    processor._set_root_context(
+        dataclasses.replace(processor._root_context, emit_delta_impl=pause_emit)
     )
     wired_app.add_page(
         lambda: rx.text("load"), route="/", on_load=InlineHydrationState.load
@@ -3873,8 +4233,10 @@ async def test_hydrate_cleans_storage_when_correction_emit_fails(
         emitted_deltas.append((client_token, delta))
 
     assert real_base_state_processor._root_context is not None
-    real_base_state_processor._root_context = dataclasses.replace(
-        real_base_state_processor._root_context, emit_delta_impl=failing_emit
+    real_base_state_processor._set_root_context(
+        dataclasses.replace(
+            real_base_state_processor._root_context, emit_delta_impl=failing_emit
+        )
     )
     real_base_state_processor.backend_exception_handler = handled.append
     wired_app.add_page(lambda: rx.text(StorageState.value), route="/")
@@ -4076,10 +4438,40 @@ async def test_generator_return_value_resolves_future(
     assert (await state.get_state(GenReturnState)).log == ["chained"]
 
 
+@pytest.fixture
+def forgotten_work() -> Iterator[Callable[[], Coroutine[Any, Any, int]]]:
+    """Make coroutines for a handler to return unawaited, closed after the test.
+
+    Nothing awaits them, and one left to the garbage collector warns that it was
+    never awaited in whichever later test happens to collect it.
+
+    Yields:
+        A function making one such coroutine per call.
+    """
+    made: list[Coroutine[Any, Any, int]] = []
+
+    async def work() -> int:  # noqa: RUF029
+        return 1
+
+    def make() -> Coroutine[Any, Any, int]:
+        """Make a coroutine and keep it to close after the test.
+
+        Returns:
+            The coroutine, not started.
+        """
+        made.append(coroutine := work())
+        return coroutine
+
+    yield make
+    for coroutine in made:
+        coroutine.close()
+
+
 async def test_returned_coroutine_still_raises_type_error(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
     token: str,
+    forgotten_work: Callable[[], Coroutine[Any, Any, int]],
 ):
     """A handler returning a coroutine it forgot to await is an error, not a result.
 
@@ -4087,15 +4479,13 @@ async def test_returned_coroutine_still_raises_type_error(
         wired_app: The App wired to the processor's state manager.
         real_base_state_processor: The unmocked BaseStateEventProcessor.
         token: The client token.
+        forgotten_work: Makes the coroutines the handler returns.
     """
-
-    async def _work() -> int:  # noqa: RUF029
-        return 1
 
     class ForgotAwaitState(State):
         @event
         def handler(self):
-            return _work()
+            return forgotten_work()
 
     captured: list[Exception] = []
     real_base_state_processor.backend_exception_handler = captured.append
@@ -4147,6 +4537,7 @@ async def test_returned_list_of_coroutines_raises_type_error(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
     token: str,
+    forgotten_work: Callable[[], Coroutine[Any, Any, int]],
 ):
     """A returned list of coroutines that were never awaited is an error, not a result.
 
@@ -4154,15 +4545,13 @@ async def test_returned_list_of_coroutines_raises_type_error(
         wired_app: The App wired to the processor's state manager.
         real_base_state_processor: The unmocked BaseStateEventProcessor.
         token: The client token.
+        forgotten_work: Makes the coroutines the handler returns.
     """
-
-    async def _work() -> int:  # noqa: RUF029
-        return 1
 
     class ForgotAwaitListState(State):
         @event
         def handler(self):
-            return [_work(), _work()]
+            return [forgotten_work(), forgotten_work()]
 
     captured: list[Exception] = []
     real_base_state_processor.backend_exception_handler = captured.append
@@ -4180,6 +4569,7 @@ async def test_invalid_return_value_still_flushes_the_delta_first(
     real_base_state_processor: BaseStateEventProcessor,
     emitted_deltas: list,
     token: str,
+    forgotten_work: Callable[[], Coroutine[Any, Any, int]],
 ):
     """A handler's state changes reach the frontend before an invalid return value raises.
 
@@ -4188,10 +4578,8 @@ async def test_invalid_return_value_still_flushes_the_delta_first(
         real_base_state_processor: The unmocked BaseStateEventProcessor.
         emitted_deltas: Deltas emitted to the frontend, in order.
         token: The client token.
+        forgotten_work: Makes the coroutines the handler returns.
     """
-
-    async def _work() -> int:  # noqa: RUF029
-        return 1
 
     class FlushThenRaiseState(State):
         value: str = "old"
@@ -4199,7 +4587,7 @@ async def test_invalid_return_value_still_flushes_the_delta_first(
         @event
         def handler(self):
             self.value = "new"
-            return _work()
+            return forgotten_work()
 
     deltas_before_error: list[int] = []
     real_base_state_processor.backend_exception_handler = lambda _ex: (
@@ -5392,6 +5780,270 @@ async def test_gathered_inline_handler_in_place_change_is_kept(
     assert sent_counts[-1] == 2, f"the frontend was left with counts {sent_counts}"
 
 
+async def test_tasks_of_a_regular_handler_share_its_lock(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list,
+    token: str,
+):
+    """Tasks a regular handler starts enter the state under the handler's lock.
+
+    The handler holds the lock for the whole event, so a task entering the
+    state shares it rather than waiting for the handler, which may be waiting
+    for the task. The lock is released only once the last task sharing it
+    exits the state, even one the handler did not wait for and one that task
+    started after the handler returned. A task sharing it can enter the state
+    again, and each sends its changes as it exits.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: Deltas emitted to the frontend, in order.
+        token: The client token.
+    """
+    entered, release = asyncio.Event(), asyncio.Event()
+    detached: list[asyncio.Task] = []
+
+    class SharingState(State):
+        a: int = 0
+        b: int = 0
+        c: int = 0
+
+        async def _set(self, name: str, value: int):
+            async with self, self:
+                setattr(self, name, value)
+
+        async def _set_b_later(self):
+            async with self:
+                entered.set()
+                await release.wait()
+                self.b = 2
+                await asyncio.create_task(self._set("c", 3))
+
+        @event
+        async def run(self):
+            detached.append(asyncio.create_task(self._set_b_later()))
+            await asyncio.create_task(self._set("a", 1))
+
+    async with real_base_state_processor as processor:
+        future = await processor.enqueue(
+            token, Event.from_event_type(SharingState.run())[0]
+        )
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        release.set()
+        await asyncio.wait_for(future.wait_all(), timeout=5)
+        await detached[0]
+    name = SharingState.get_full_name()
+    assert [delta[name] for _, delta in emitted_deltas if delta.get(name)] == [
+        {"a" + FIELD_MARKER: 0, "b" + FIELD_MARKER: 0, "c" + FIELD_MARKER: 0},
+        {"a" + FIELD_MARKER: 1},
+        {"b" + FIELD_MARKER: 2, "c" + FIELD_MARKER: 3},
+    ]
+    state = await real_base_state_processor._root_context.state_manager.get_state(  # pyright: ignore[reportOptionalMemberAccess]
+        BaseStateToken(ident=token, cls=SharingState)
+    )
+    state = await state.get_state(SharingState)
+    assert (state.b, state.c) == (2, 3)
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+async def test_lock_of_a_regular_handler_is_shared_by_its_own_tasks_only(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+    cancel: bool,
+):
+    """Only the tasks of a regular handler's event share its lock, until the last one exits.
+
+    Code outside the event entering one of its states waits for the lock. So
+    does the next event, which also waits for a handler run the last task
+    sharing the lock left behind. Cancelling the event cancels both, so a task
+    that would never exit cannot hold the lock forever, and the lock is still
+    released only once they are done with the tree.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        token: The client token.
+        cancel: Whether the event is cancelled while its task shares the lock.
+    """
+    entered, release = asyncio.Event(), asyncio.Event()
+    order: list[str] = []
+    detached: list[asyncio.Task] = []
+    saved: list[State] = []
+
+    class OwnTasksState(State):
+        n: int = 0
+
+        async def _hold(self):
+            try:
+                async with self:
+                    entered.set()
+                    await release.wait()
+            finally:
+                # Entering again is part of the cleanup: it is not cancelled too.
+                async with self:
+                    asyncio.ensure_future(OwnTasksState.child())  # noqa: RUF006
+                    await asyncio.sleep(0.01)
+                    order.append("task")
+                    self.n += 1
+
+        @event
+        async def child(self):
+            await asyncio.sleep(0.05)
+            order.append("child")
+
+        @event
+        async def run(self):
+            saved.append(self)
+            detached.append(asyncio.create_task(self._hold()))
+            # The task enters the state, sharing the lock, before this returns.
+            await entered.wait()
+
+        @event
+        async def next(self):
+            order.append("next")
+
+    async def outside():
+        async with saved[0]:
+            order.append("outside")
+
+    async with real_base_state_processor as processor:
+        future = await processor.enqueue(
+            token, Event.from_event_type(OwnTasksState.run())[0]
+        )
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        for _ in range(10):
+            await asyncio.sleep(0)
+        if cancel:
+            # The handler returned: its task waits for the one sharing the lock.
+            processor._tasks[future.txid].cancel()
+        following = await processor.enqueue(
+            token, Event.from_event_type(OwnTasksState.next())[0]
+        )
+        detached.append(asyncio.create_task(outside()))
+        for _ in range(10):
+            await asyncio.sleep(0)
+        if not cancel:
+            release.set()
+        try:
+            await asyncio.wait_for(following.wait_all(), timeout=5)
+        finally:
+            release.set()
+        await asyncio.wait_for(
+            asyncio.gather(*detached, return_exceptions=True), timeout=5
+        )
+    held = ["task"] if cancel else ["task", "child"]
+    assert order[: len(held)] == held
+    assert sorted(order[len(held) :]) == ["next", "outside"]
+
+
+async def test_task_of_a_background_handler_waits_for_its_final_flush(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list,
+    token: str,
+):
+    """A task entering the state while a background handler's final flush holds the lock waits for it.
+
+    That lock is taken for the flush alone: sharing it, the task's changes
+    would be cleaned by the flush without being sent.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: Deltas emitted to the frontend, in order.
+        token: The client token.
+    """
+    returned, flushing = asyncio.Event(), asyncio.Event()
+    detached: list[asyncio.Task] = []
+
+    class FlushState(State):
+        a: int = 0
+
+        @rx.var(cache=False)
+        async def slow(self) -> int:
+            if returned.is_set():
+                flushing.set()
+                for _ in range(10):
+                    await asyncio.sleep(0)
+            return 0
+
+        async def _set_a(self):
+            await flushing.wait()
+            async with self:
+                self.a = 1
+
+        @event(background=True)
+        async def run(self):
+            detached.append(asyncio.create_task(self._set_a()))
+            returned.set()
+
+    async with real_base_state_processor as processor:
+        future = await processor.enqueue(
+            token, Event.from_event_type(FlushState.run())[0]
+        )
+        await asyncio.wait_for(future.wait_all(), timeout=5)
+        await asyncio.wait_for(detached[0], timeout=5)
+    name = FlushState.get_full_name()
+    assert [
+        delta[name]["a" + FIELD_MARKER]
+        for _, delta in emitted_deltas
+        if "a" + FIELD_MARKER in delta.get(name, {})
+    ] == [0, 1]
+
+
+async def test_tasks_of_a_background_handler_enter_the_state_one_at_a_time(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Tasks of a background handler each take the lock entering the state.
+
+    A lock taken by entering the state belongs to the task that took it, so
+    a sibling entering meanwhile waits for it instead of sharing it. That
+    holds from the moment the lock is taken: entering suspends after taking
+    it, like while it rehydrates an expired tree.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        token: The client token.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    twins_in = StateNode._twins_in
+
+    async def suspending_twins_in(self, live_root, ctx):
+        await asyncio.sleep(0)
+        return await twins_in(self, live_root, ctx)
+
+    monkeypatch.setattr(StateNode, "_twins_in", suspending_twins_in)
+
+    class BgSiblingState(State):
+        n: int = 0
+
+        async def _increment(self):
+            async with self:
+                n = self.n
+                await asyncio.sleep(0)
+                self.n = n + 1
+
+        @event(background=True)
+        async def run(self):
+            await asyncio.gather(*(self._increment() for _ in range(3)))
+
+    async with real_base_state_processor as processor:
+        future = await processor.enqueue(
+            token, Event.from_event_type(BgSiblingState.run())[0]
+        )
+        await asyncio.wait_for(future.wait_all(), timeout=5)
+    state = await real_base_state_processor._root_context.state_manager.get_state(  # pyright: ignore[reportOptionalMemberAccess]
+        BaseStateToken(ident=token, cls=BgSiblingState)
+    )
+    assert (await state.get_state(BgSiblingState)).n == 3
+
+
 async def test_detached_inline_task_holds_the_lock_until_it_finishes(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
@@ -5737,8 +6389,10 @@ def wire_log(
             log.append(("delta", delta))
         log.extend(("result", record) for record in results)
 
-    real_base_state_processor._root_context = dataclasses.replace(
-        root, emit_delta_impl=emit_delta_impl, emit_result_impl=emit_result_impl
+    real_base_state_processor._set_root_context(
+        dataclasses.replace(
+            root, emit_delta_impl=emit_delta_impl, emit_result_impl=emit_result_impl
+        )
     )
     return log
 
@@ -5906,8 +6560,10 @@ async def test_request_that_chains_completes_with_its_final_delta(
     ) -> None:
         messages.append((delta, results))
 
-    real_base_state_processor._root_context = dataclasses.replace(
-        root, emit_delta_impl=emit_delta_impl, emit_result_impl=emit_result_impl
+    real_base_state_processor._set_root_context(
+        dataclasses.replace(
+            root, emit_delta_impl=emit_delta_impl, emit_result_impl=emit_result_impl
+        )
     )
     async with real_base_state_processor as processor:
         future = await processor.enqueue(
@@ -5994,25 +6650,35 @@ async def test_request_completes_after_an_inline_run_it_scheduled_and_did_not_st
     ]
 
 
+@pytest.mark.parametrize("sharing", [False, True])
 async def test_request_completes_after_the_inline_runs_it_started(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
     wire_log: list[tuple[str, Any]],
     token: str,
+    sharing: bool,
 ):
     """A request whose handler started an inline run completes once that run is done.
+
+    So does one whose handler started a task that shares its lock.
 
     Args:
         wired_app: The App wired to the processor's state manager.
         real_base_state_processor: The unmocked BaseStateEventProcessor.
         wire_log: The ordered log of what reaches the frontend.
         token: The client token.
+        sharing: Whether the handler starts a task sharing its lock instead.
     """
     release = asyncio.Event()
 
     class InlineDoneState(State):
         n: int = 0
         m: int = 0
+
+        async def _share(self):
+            async with self:
+                await release.wait()
+                self.m = 1
 
         @event
         async def child(self):
@@ -6021,7 +6687,9 @@ async def test_request_completes_after_the_inline_runs_it_started(
 
         @event
         async def parent(self):
-            asyncio.ensure_future(InlineDoneState.child())  # noqa: RUF006
+            asyncio.ensure_future(  # noqa: RUF006
+                self._share() if sharing else InlineDoneState.child()
+            )
             # Let the child start under the lock before returning.
             await asyncio.sleep(0)
             self.n = 1
@@ -6446,8 +7114,8 @@ async def test_request_cancelled_while_sending_its_completion_still_completes(
 
     root = real_base_state_processor._root_context
     assert root is not None
-    real_base_state_processor._root_context = dataclasses.replace(
-        root, emit_result_impl=emit_result_impl
+    real_base_state_processor._set_root_context(
+        dataclasses.replace(root, emit_result_impl=emit_result_impl)
     )
 
     class AnswerState(State):
@@ -6734,8 +7402,10 @@ def _record_browser_calls(
         return results[len(calls) - 1]
 
     assert processor._root_context is not None
-    processor._root_context = dataclasses.replace(
-        processor._root_context, call_frontend_impl=call_frontend_impl
+    processor._set_root_context(
+        dataclasses.replace(
+            processor._root_context, call_frontend_impl=call_frontend_impl
+        )
     )
     return calls
 

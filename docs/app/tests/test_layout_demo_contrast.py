@@ -47,11 +47,17 @@ def enclosing_call(source: str, index: int) -> str:
 
 @pytest.mark.parametrize(
     "doc",
-    ["layout/stack.md", "layout/box.md", "layout/spacer.md", "layout/aspect_ratio.md"],
+    [
+        "library/layout/stack.md",
+        "library/layout/box.md",
+        "library/layout/spacer.md",
+        "library/layout/aspect_ratio.md",
+        "styling/layout.md",
+    ],
 )
 def test_fixed_color_boxes_pin_a_text_color(doc):
     """Every component with a fixed CSS background also sets an explicit text color."""
-    source = (DOCS / "library" / doc).read_text()
+    source = (DOCS / doc).read_text()
     for match in FIXED_BACKGROUND.finditer(source):
         call = enclosing_call(source, match.start())
         assert re.search(r'\bcolor="', call), (

@@ -2218,6 +2218,10 @@ async def test_uncached_var_withheld_by_delta_override_is_resent(
         async def secret(self) -> str:
             return f"secret-{self.n}"
 
+    # Here, not before the classes: defining one clears the schema caches, which
+    # can be all that still holds a coroutine an earlier test leaked.
+    gc.collect()
+    recwarn.clear()
     state_cls = AsyncWithheldState if is_async else WithheldState
     full_name = state_cls.get_full_name()
     key = "secret" + FIELD_MARKER
@@ -8341,7 +8345,7 @@ def test_wrapper_above_rx_event_is_deprecated_and_still_runs() -> None:
         )
 
 
-def _wrapped_handler_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+def _deprecation_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
     """Collect the messages of the deprecation warnings that were logged.
 
     Args:
@@ -8370,7 +8374,7 @@ def _expected_wrapped_handler_warning(name: str) -> str:
 
     Returns:
         The complete expected message, as normalized by
-        ``_wrapped_handler_warnings``.
+        ``_deprecation_warnings``.
     """
     return (
         "Decorators above @rx.event has been deprecated in version 0.11.0. "
@@ -8399,7 +8403,7 @@ def test_wrapper_above_rx_event_warning_names_every_method(
             def second_wrapped(self):
                 pass
 
-    assert _wrapped_handler_warnings(caplog) == [
+    assert _deprecation_warnings(caplog) == [
         _expected_wrapped_handler_warning("first_wrapped"),
         _expected_wrapped_handler_warning("second_wrapped"),
     ]
@@ -8408,7 +8412,7 @@ def test_wrapper_above_rx_event_warning_names_every_method(
     caplog.clear()
     with caplog.at_level("WARNING", logger="reflex.deprecation"):
         ManyWrappedState._item_is_event_handler("first_wrapped", class_body_values[0])
-    assert _wrapped_handler_warnings(caplog) == []
+    assert _deprecation_warnings(caplog) == []
 
 
 def test_wrapper_above_rx_event_warns_once_per_method_for_dynamic_states(
@@ -8449,7 +8453,7 @@ def test_wrapper_above_rx_event_warns_once_per_method_for_dynamic_states(
         components = [WrappedCounter.create() for _ in range(10)]
         local_states = [make_local_state() for _ in range(3)]
 
-    assert _wrapped_handler_warnings(caplog) == [
+    assert _deprecation_warnings(caplog) == [
         _expected_wrapped_handler_warning("increment"),
         _expected_wrapped_handler_warning("decrement"),
         _expected_wrapped_handler_warning("local_first"),
@@ -8502,7 +8506,7 @@ def test_wrapper_above_rx_event_of_callable_without_qualname_warns(
         class NoQualnameState(BaseState):
             wrapped_no_qualname = _logged(rx.event(fn))
 
-    assert _wrapped_handler_warnings(caplog) == [
+    assert _deprecation_warnings(caplog) == [
         _expected_wrapped_handler_warning("wrapped_no_qualname"),
     ]
     assert isinstance(NoQualnameState.wrapped_no_qualname, EventHandler)
@@ -8524,7 +8528,7 @@ def test_wrapper_above_rx_event_warning_names_every_alias(
             aliased_copy = aliased_original
             class_body_values.append(aliased_original)
 
-    assert _wrapped_handler_warnings(caplog) == [
+    assert _deprecation_warnings(caplog) == [
         _expected_wrapped_handler_warning("aliased_original"),
         _expected_wrapped_handler_warning("aliased_copy"),
     ]
@@ -8534,7 +8538,7 @@ def test_wrapper_above_rx_event_warning_names_every_alias(
     with caplog.at_level("WARNING", logger="reflex.deprecation"):
         for name in ("aliased_original", "aliased_copy", "not_yet_warned"):
             AliasedWrappedState._item_is_event_handler(name, class_body_values[0])
-    assert _wrapped_handler_warnings(caplog) == [
+    assert _deprecation_warnings(caplog) == [
         _expected_wrapped_handler_warning("not_yet_warned"),
     ]
 
@@ -8808,6 +8812,29 @@ async def test_shared_storage_name_conflicting_writes_pick_by_name(
     assert (await root.get_state(MSibling)).value == "a"
 
 
+def test_dynamic_is_deprecated(caplog: pytest.LogCaptureFixture) -> None:
+    """Applying @rx.dynamic logs a deprecation warning at the decorated definition."""
+    frame = inspect.currentframe()
+    assert frame is not None
+    with caplog.at_level("WARNING", logger="reflex.deprecation"):
+        decorator_line = frame.f_lineno + 2
+
+        @rx.dynamic
+        def dynamic_label(state: State) -> rx.Component:
+            return rx.text(state.router.page.path)
+
+    assert _deprecation_warnings(caplog) == [
+        (
+            "@rx.dynamic has been deprecated. "
+            "It will be completely removed in 1.0. (<location>)"
+        )
+    ]
+    (record,) = caplog.records
+    assert record.location == (  # pyright: ignore[reportAttributeAccessIssue]
+        f"{Path(__file__).relative_to(Path.cwd())}:{decorator_line}"
+    )
+
+
 def test_state_update_serializes_results_only_when_present():
     """Result records ride a state update and are left off when there are none."""
     assert json.loads(json_dumps(StateUpdate(delta={"s": {"x": 1}}))) == {
@@ -8823,3 +8850,160 @@ def test_state_update_serializes_every_field():
         field.name: {field.name: 1} for field in dataclasses.fields(StateUpdate)
     }
     assert json.loads(json_dumps(StateUpdate(**fields))) == fields
+
+
+def _dependency_tables(root: type[BaseState]) -> dict[str, Any]:
+    """Collect the dependency tables of a state tree.
+
+    Args:
+        root: The root state.
+
+    Returns:
+        Each state's var dependencies and potentially dirty states, by name.
+    """
+    tables = {}
+    pending = [root]
+    while pending:
+        state = pending.pop()
+        tables[state.get_full_name()] = (
+            {var: set(deps) for var, deps in state._var_dependencies.items()},
+            set(state._potentially_dirty_states),
+        )
+        pending.extend(state.get_substates())
+    return tables
+
+
+@pytest.mark.parametrize("reader_first", [True, False])
+@pytest.mark.parametrize("one_call", [True, False])
+@pytest.mark.usefixtures("forked_registration_context")
+def test_dynamic_route_arg_dependencies_ignore_substate_order(
+    monkeypatch: pytest.MonkeyPatch, reader_first: bool, one_call: bool
+):
+    """A computed var reading a route arg through another substate depends on it.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+        reader_first: Whether the reading substate is visited before the owner.
+        one_call: Whether all route args are installed in one call.
+    """
+
+    class ArgRoot(BaseState):
+        pass
+
+    class ArgOwner(ArgRoot):
+        def _route_item(self) -> str:
+            return self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+
+    class ArgReader(ArgRoot):
+        @rx.var
+        async def item(self) -> str:
+            return (await self.get_state(ArgOwner))._route_item()
+
+        @rx.var
+        def both(self) -> str:
+            return self.item_id + self.page_id  # pyright: ignore[reportAttributeAccessIssue]
+
+    class ArgReaderChild(ArgReader):
+        @rx.var
+        def nested(self) -> str:
+            return self.both + self.page_id  # pyright: ignore[reportAttributeAccessIssue]
+
+    order = [ArgReader, ArgOwner] if reader_first else [ArgOwner, ArgReader]
+    get_substates = ArgRoot.get_substates.__func__  # pyright: ignore[reportFunctionMemberAccess]
+    monkeypatch.setattr(
+        ArgRoot,
+        "get_substates",
+        classmethod(lambda cls: order if cls is ArgRoot else get_substates(cls)),
+    )
+
+    args = {
+        "page_id": constants.RouteArgType.SINGLE,
+        "item_id": constants.RouteArgType.SINGLE,
+    }
+    if one_call:
+        ArgRoot.setup_dynamic_args(args)
+    else:
+        for name, arg_type in args.items():
+            ArgRoot.setup_dynamic_args({name: arg_type})
+
+    reader = ArgReader.get_full_name()
+    child = ArgReaderChild.get_full_name()
+    assert ArgRoot._var_dependencies["item_id"] == {(reader, "item"), (reader, "both")}
+    assert ArgRoot._var_dependencies["page_id"] == {(reader, "both"), (child, "nested")}
+
+    installed = _dependency_tables(ArgRoot)
+    for state in (ArgRoot, ArgOwner, ArgReader, ArgReaderChild):
+        state._var_dependencies = {}
+        state._potentially_dirty_states = set()
+    for state in (ArgRoot, ArgOwner, ArgReader, ArgReaderChild):
+        state._init_var_dependency_dicts()
+    assert installed == _dependency_tables(ArgRoot)
+
+
+@pytest.mark.usefixtures("forked_registration_context")
+def test_dynamic_route_arg_replacing_a_property_reanalyzes_its_readers():
+    """A cached var reading a property the route arg replaces depends on the arg."""
+
+    class ShadowRoot(BaseState):
+        fallback: str = ""
+
+        @property
+        def slug(self) -> str:
+            return self.fallback
+
+        @rx.var
+        def shown(self) -> str:
+            return self.slug
+
+    assert ShadowRoot._var_dependencies["fallback"] == {
+        (ShadowRoot.get_full_name(), "shown")
+    }
+
+    ShadowRoot.setup_dynamic_args({"slug": constants.RouteArgType.SINGLE})
+
+    assert ShadowRoot._var_dependencies["slug"] == {
+        (ShadowRoot.get_full_name(), "shown")
+    }
+
+
+@pytest.mark.parametrize("auto_deps", [True, False])
+@pytest.mark.usefixtures("forked_registration_context")
+def test_dynamic_route_arg_static_dep_is_tracked_on_the_arg_owner(auto_deps: bool):
+    """A route arg added later must invalidate readers with an explicit dependency.
+
+    Args:
+        auto_deps: Whether to also infer dependencies from the getter.
+    """
+
+    class StaticRoot(BaseState):
+        pass
+
+    class StaticReader(StaticRoot):
+        @rx.var(deps=["item_id"], auto_deps=auto_deps)
+        def label(self) -> str:
+            return "item"
+
+    StaticRoot.setup_dynamic_args({"item_id": constants.RouteArgType.SINGLE})
+
+    assert StaticRoot._var_dependencies["item_id"] == {
+        (StaticReader.get_full_name(), "label")
+    }
+
+
+@pytest.mark.usefixtures("forked_registration_context")
+def test_inferred_dependencies_do_not_become_rebindable():
+    """Repeated analysis must keep inferred fields separate from declared deps."""
+
+    class Reader(BaseState):
+        value: str = ""
+
+        @rx.var(deps=["item_id"])
+        def label(self) -> str:
+            return self.value
+
+    label = Reader.computed_vars["label"]
+    deps, rebindable = label._dep_analysis(objclass=Reader)
+
+    assert deps == {Reader.get_full_name(): {"item_id", "value"}}
+    assert rebindable == frozenset({"item_id"})
+    assert label._static_deps == {None: {"item_id"}}

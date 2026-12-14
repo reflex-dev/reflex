@@ -215,8 +215,18 @@ def _check_writable(state: Any) -> None:
     if owner is None:
         if lock.bound is None:
             return
-    elif owner._context_var.get(None) is owner:
+    elif (current := owner._context_var.get(None)) is owner:
         return
+    elif current is None:
+        # No event context: code outside any event, or a worker thread started
+        # without a copy of the context.
+        msg = (
+            f"{type(state).__name__} is read-only outside the event that holds "
+            "its lock. If this runs in a worker thread, start it with "
+            "`rx.run_in_thread` or `asyncio.to_thread`, which pass the event's "
+            "context to the thread."
+        )
+        raise ImmutableStateError(msg)
     msg = (
         f"{type(state).__name__} is read-only outside of the event that holds "
         "its lock. Use `async with self` to modify state."
