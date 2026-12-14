@@ -253,15 +253,6 @@ def test_new_import_time_state_rebuilds_the_contexts(tmp_path, monkeypatch):
     assert new_state.get_full_name() in initial
 
 
-def test_imports_round_trip():
-    imports = {
-        "react": [ImportVar("useEffect"), ImportVar("Fragment", is_default=False)],
-        "@emotion/react": [ImportVar("jsx", alias="j", install=False)],
-    }
-    restored = page_results.deserialize_imports(page_results.serialize_imports(imports))
-    assert restored == imports
-
-
 @pytest.mark.parametrize("kind", ["date", "pydantic"])
 def test_manifest_serializes_state_defaults_like_contexts(tmp_path, monkeypatch, kind):
     """Persist state defaults that require Reflex's frontend serializer."""
@@ -309,23 +300,17 @@ def test_manifest_write_failure_is_visible(tmp_path, monkeypatch, caplog):
     assert any("disk full" in record.getMessage() for record in caplog.records)
 
 
-def test_serialize_imports_collapses_duplicates():
-    """The manifest only needs the unique import set, in first-seen order.
-
-    A full docs-app compile accumulates ~107k entries of which ~6k are unique;
-    storing duplicates bloats the manifest and every later merge over it.
-    """
-    use_effect = ImportVar("useEffect")
-    fragment = ImportVar("Fragment", is_default=False)
-    imports = {
-        "react": [use_effect, fragment, use_effect, use_effect, fragment],
-        "@emotion/react": [ImportVar("jsx"), ImportVar("jsx")],
-    }
-    restored = page_results.deserialize_imports(page_results.serialize_imports(imports))
-    assert restored == {
-        "react": [use_effect, fragment],
-        "@emotion/react": [ImportVar("jsx")],
-    }
+def test_import_projection_preserves_symbol_order_and_aliases():
+    """Deduplicate only identical imports in query fingerprints."""
+    first = ImportVar("useEffect")
+    second = ImportVar("Fragment")
+    alias = ImportVar("Fragment", alias="Other")
+    project = page_results.import_values
+    assert project({"react": [first, second, first]}) == project({
+        "react": [first, second]
+    })
+    assert project({"react": [first, second]}) != project({"react": [second, first]})
+    assert project({"react": [first, second]}) != project({"react": [first, alias]})
 
 
 def _manifest(pages: dict[str, dict], root: Path | None = None, **overrides) -> dict:
@@ -337,7 +322,7 @@ def _manifest(pages: dict[str, dict], root: Path | None = None, **overrides) -> 
         "files": {},
         "globals": {"reflex": page_cache._reflex_version()},
         "globals_absent": [],
-        "all_imports": {},
+        "install_libraries": [],
         "pages": pages,
         "memo_files": {},
         "entry": {"path": None, "digest": None},
@@ -691,11 +676,10 @@ def test_write_and_load_manifest(tmp_path, monkeypatch):
         # never read back from the manifest) -> keeps the manifest small
         assert "output_code" not in entry
         assert "frontend_imports" not in entry
-    # the app-wide merged imports round-trip cleanly (duplicates collapsed)
-    restored = page_results.deserialize_imports(manifest["all_imports"])
-    assert restored == {
-        lib: list(dict.fromkeys(ivs)) for lib, ivs in ctx.all_imports.items()
-    }
+    # Package installation only consumes the names of installable libraries.
+    assert manifest["install_libraries"] == sorted(
+        lib for lib, tags in ctx.all_imports.items() if any(tag.install for tag in tags)
+    )
 
 
 def test_unchanged_pages_compile_identically(tmp_path, monkeypatch):
@@ -1110,7 +1094,7 @@ def test_contexts_rebuild_installs_the_packages_state_defaults_import(
     )
     assert result is True
     assert "state-only-package" in installed[-1]
-    assert "state-only-package" in refreshed["all_imports"]
+    assert "state-only-package" in refreshed["install_libraries"]
 
 
 def test_incremental_rebuild_all_hits(tmp_path, monkeypatch):
@@ -2750,7 +2734,7 @@ def test_update_manifest_for_misses_keeps_complete_imports(tmp_path, monkeypatch
         memo_uses={},
     )
     analysis = page_results.PageAnalysis(page, cast(Any, page_ctx), None)
-    complete_imports = {"memo-lib": [ImportVar("MemoThing")]}
+    complete_imports = {"memo-lib"}
     manifest = _manifest({"/a": {"deps": [], "app_wraps": {}, "is_stateful": False}})
 
     assert disk_cache._update_manifest_for_misses(
@@ -2766,14 +2750,14 @@ def test_update_manifest_for_misses_keeps_complete_imports(tmp_path, monkeypatch
     disk_cache._write(manifest)
 
     written = json.loads((web / disk_cache._MANIFEST_FILE).read_text())
-    assert page_results.deserialize_imports(written["all_imports"]) == complete_imports
+    assert written["install_libraries"] == ["memo-lib"]
 
 
 def test_update_manifest_refreshes_imports_without_misses(tmp_path, monkeypatch):
     """A memo-only rewrite that adds a package must reach the manifest."""
     web = _use_tmp_web_dir(tmp_path, monkeypatch)
-    manifest = _manifest({}, all_imports={"old-lib": [{"tag": "Old"}]})
-    memo_imports = {"old-lib": [ImportVar("Old")], "memo-lib": [ImportVar("Memo")]}
+    manifest = _manifest({}, install_libraries=["old-lib"])
+    memo_imports = {"old-lib", "memo-lib"}
 
     assert disk_cache._update_manifest_for_misses(
         manifest,
@@ -2788,7 +2772,7 @@ def test_update_manifest_refreshes_imports_without_misses(tmp_path, monkeypatch)
     disk_cache._write(manifest)
 
     written = json.loads((web / disk_cache._MANIFEST_FILE).read_text())
-    assert page_results.deserialize_imports(written["all_imports"]) == memo_imports
+    assert written["install_libraries"] == ["memo-lib", "old-lib"]
     # Nothing changed: nothing to write.
     assert not disk_cache._update_manifest_for_misses(
         written,

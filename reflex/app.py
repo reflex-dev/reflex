@@ -108,6 +108,7 @@ from reflex._upload import UploadFile as UploadFile
 from reflex.app_mixins import AppMixin, LifespanMixin, MiddlewareMixin
 from reflex.compiler import compiler
 from reflex.compiler.compiler import readable_name_from_component
+from reflex.compiler.utils import installable_libraries
 from reflex.istate.data import SessionData
 from reflex.istate.manager import StateManager, StateModificationContext
 from reflex.route import (
@@ -2027,25 +2028,24 @@ class App(MiddlewareMixin, LifespanMixin):
 
     def _get_frontend_packages(
         self,
-        imports: Mapping[str, Collection[ImportVar]],
+        imports: Mapping[str, Collection[ImportVar]] | set[str],
     ) -> None:
         """Gets the frontend packages to be installed and filters out the unnecessary ones.
 
         Args:
-            imports: A dictionary containing the imports used in the current page.
-
-        Example:
-            >>> _get_frontend_packages({"react": "16.14.0", "react-dom": "16.14.0"})
+            imports: Live import metadata or the cached set of installable libraries.
         """
+        libraries = (
+            imports if isinstance(imports, set) else installable_libraries(imports)
+        )
         dependencies = constants.PackageJson.DEPENDENCIES
         dev_dependencies = constants.PackageJson.DEV_DEPENDENCIES
         page_imports = {
             package_name
-            for import_name, tags in imports.items()
+            for import_name in libraries
             if (package_name := self._get_frontend_package_name(import_name))
             and package_name not in dependencies
             and package_name not in dev_dependencies
-            and any(tag.install for tag in tags)
         }
         pinned = {i.rpartition("@")[0] for i in page_imports if "@" in i}
         page_imports = {i for i in page_imports if i not in pinned}

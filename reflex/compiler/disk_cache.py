@@ -3,7 +3,7 @@
 The manifest stores only bookkeeping: a file table (content hash plus stat key
 per dependency file), each page's dependency paths, app-wrap digests, memo
 uses, statefulness and its contribution to the contexts file, the app-wide
-frontend imports, the app root's inputs, and the import-name parse cache.
+installable libraries, the app root's inputs, and the import-name parse cache.
 Rendered files stay in ``.web``. When the global inputs, the page set and the
 registrations still match, unchanged pages are reused from disk and only
 dependency-changed pages are recompiled.
@@ -40,7 +40,6 @@ from reflex_base.plugins import CompileContext, CompilerHooks, Plugin
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils import log
 from reflex_base.utils.format import json_dumps
-from reflex_base.utils.imports import merge_imports
 from reflex_components_core.core.upload import Upload
 
 from reflex.compiler import (
@@ -57,6 +56,7 @@ from reflex.compiler.invalidation import partition_pages as partition_pages
 from reflex.compiler.manifest import validate
 from reflex.compiler.page_results import PageAnalysis
 from reflex.compiler.plugins import default_page_plugins
+from reflex.compiler.utils import installable_libraries
 from reflex.utils import console, prerequisites
 
 if TYPE_CHECKING:
@@ -71,7 +71,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 #: Bump when the manifest layout changes (old manifests are then ignored).
-_SCHEMA = 28
+_SCHEMA = 29
 #: Manifest filename under the web directory.
 _MANIFEST_FILE = "reflex_compile_cache.json"
 
@@ -396,7 +396,7 @@ def write_manifest(
             # can name the exact global input that changed.
             "globals": globals_,
             "globals_absent": sorted(absent),
-            "all_imports": page_results.serialize_imports(install_imports),
+            "install_libraries": sorted(installable_libraries(install_imports)),
             "pages": pages_data,
             "memo_files": memo_files,
             # The states importing the app registers (see
@@ -1255,12 +1255,11 @@ def try_incremental_rebuild(
             graph.record("app-root", root_digest, wrap_inputs)
 
     # Write changed pages + their memo files; reuse everything else on disk.
-    install_imports = page_results.deserialize_imports(manifest["all_imports"])
+    libraries = set(manifest["install_libraries"])
     eval_memo_state: dict[str, dict[str, Any]] = {}
     emitted_memo_files: list[str] = []
     if miss_ctx is not None or dirty_memo_paths:
         memo_uses: dict[tuple[str, str | None], Any] = {}
-        miss_imports = []
         if miss_ctx is not None:
             for page in miss_pages:
                 page_ctx = miss_ctx.compiled_pages[page.route]
@@ -1281,7 +1280,7 @@ def try_incremental_rebuild(
                 if "memos" in changes[page.route]:
                     memo_uses.update(page_ctx.memo_uses)
                 if "imports" in changes[page.route]:
-                    miss_imports.append(page_ctx.frontend_imports)
+                    libraries.update(installable_libraries(page_ctx.frontend_imports))
             # Post-evaluation pass: the miss pages just evaluated, so memos
             # they own (registered during their evaluation, e.g. from modules
             # imported inside the page function) are now in the registry.
@@ -1306,12 +1305,7 @@ def try_incremental_rebuild(
         for mpath, mcode in memo_files:
             _save_incremental_output(mpath, mcode, outputs)
             emitted_memo_files.append(mpath)
-        # Merge once: re-merging the app-wide set per page re-walks its ~100k
-        # entries each time.
-        if miss_imports or memo_imports:
-            install_imports = merge_imports(
-                install_imports, *miss_imports, memo_imports
-            )
+        libraries.update(installable_libraries(memo_imports))
 
     # Record which routes are stateful: miss pages from this compile, hit pages
     # from the manifest, so the stateful-pages marker is complete. We do NOT
@@ -1412,7 +1406,7 @@ def try_incremental_rebuild(
                 component_imports=state_imports,
             )
             _save_incremental_output(context_path, context_code, outputs)
-            install_imports = merge_imports(install_imports, state_imports)
+            libraries.update(installable_libraries(state_imports))
 
     # The bundled-library file and the app root reference every bundled
     # library; a library first requested by this rebuild (a recompiled page,
@@ -1431,7 +1425,7 @@ def try_incremental_rebuild(
     from reflex.utils import frontend_skeleton
 
     with log.timing(logger, "Install Frontend Packages"):
-        app._get_frontend_packages(install_imports)
+        app._get_frontend_packages(libraries)
     frontend_skeleton.update_react_router_config(prerender_routes=prerender_routes)
     frontend_skeleton.update_entry_client()
     _save_incremental_output(
@@ -1475,7 +1469,7 @@ def try_incremental_rebuild(
         _update_manifest_for_misses(
             manifest,
             analyses,
-            install_imports,
+            libraries,
             root,
             memo_state=final_memo_state,
             memo_file_entries=memo_files_table,
@@ -1529,7 +1523,7 @@ def manifest_component_counts(manifest: dict[str, Any]) -> dict[str, int]:
 def _update_manifest_for_misses(
     manifest: dict[str, Any],
     analyses: dict[str, PageAnalysis],
-    all_imports: ParsedImportDict,
+    libraries: set[str],
     root: Path | None = None,
     *,
     memo_state: dict[str, dict[str, Any]],
@@ -1547,7 +1541,7 @@ def _update_manifest_for_misses(
     Args:
         manifest: The loaded manifest (mutated).
         analyses: Current results of the recompiled pages.
-        all_imports: The complete frontend import set after this rebuild.
+        libraries: Installable frontend libraries after this rebuild.
         root: Project root for dependency discovery. Defaults to cwd.
         memo_state: The current user-memo file record to persist (see
             :func:`reconciliation.memo_state_entries`).
@@ -1589,9 +1583,7 @@ def _update_manifest_for_misses(
         manifest["module_states"] = module_states
         dirty = True
     # A memo-only rewrite can add packages with no page recompiled.
-    if (imports := page_results.serialize_imports(all_imports)) != manifest[
-        "all_imports"
-    ]:
-        manifest["all_imports"] = imports
+    if len(libraries) != len(manifest["install_libraries"]):
+        manifest["install_libraries"] = sorted(libraries)
         dirty = True
     return dirty

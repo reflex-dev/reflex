@@ -140,28 +140,6 @@ def _memo(entry: object) -> TypeGuard[MemoRecord]:
     )
 
 
-def _imports(entries: object) -> bool:
-    """Check the exact keyword arguments accepted by ImportVar.
-
-    Args:
-        entries: Serialized imports for one library.
-
-    Returns:
-        Whether every entry can be passed to ImportVar.
-    """
-    return isinstance(entries, list) and all(
-        isinstance(item, dict)
-        and len(item) == 6
-        and isinstance(item["tag"], str | None)
-        and isinstance(item["alias"], str | None)
-        and isinstance(item["package_path"], str)
-        and isinstance(item["is_default"], bool | None)
-        and isinstance(item["install"], bool | None)
-        and isinstance(item["render"], bool | None)
-        for item in entries
-    )
-
-
 def validate(data: object, schema: int) -> bool:
     """Reject partial records before seeding process caches or publishing files.
 
@@ -204,8 +182,7 @@ def validate(data: object, schema: int) -> bool:
             and all(_page(v) for v in data["pages"].values())
             and isinstance(data["memo_files"], dict)
             and all(_memo(v) for v in data["memo_files"].values())
-            and isinstance(data["all_imports"], dict)
-            and all(_imports(v) for v in data["all_imports"].values())
+            and _strings(data["install_libraries"])
             and isinstance(data["files"], dict)
             and all(
                 value in (ABSENT_ENTRY, RACY_ENTRY)

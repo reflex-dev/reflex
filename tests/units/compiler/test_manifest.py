@@ -21,7 +21,7 @@ from .test_disk_cache import _compile, _FakePage, _page_a, _use_tmp_web_dir
         ("queries", {"nodes": {}, "revision": 0}),
         ("queries.nodes", {"contexts": {"digest": "state"}}),
         ("memo_files", {"memo.jsx": {"def_keys": [], "deps": []}}),
-        ("all_imports", {"react": [{"unrecognized": True}]}),
+        ("install_libraries", ["react", {}]),
         ("import_names", {"page.py": [None, []]}),
         ("pages", {"a": None}),
         ("pages.a.dynamic_claims", [["state"]]),

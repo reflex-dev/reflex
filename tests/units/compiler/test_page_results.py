@@ -63,3 +63,28 @@ def test_jsx_reuse_checks_every_template_argument(tmp_path, monkeypatch, mocker,
         render.assert_called_once()
         assert rendered == compiler.compile_page_from_context(page)[1]
         assert (rendered == original) is (edit == "corrupt")
+
+
+def test_install_projection_matches_live_imports(mocker):
+    """Cache only libraries with installable symbols, retaining paths and versions."""
+    install = mocker.patch("reflex.app.js_runtimes.install_frontend_packages")
+    mocker.patch("reflex.app.get_config", return_value=rx.Config(app_name="testing"))
+    app = rx.App(theme=None)
+    imports = {
+        "@scope/pkg@1.2.3/path": [
+            ImportVar("Widget", install=False),
+            ImportVar("Icon"),
+        ],
+        "ignored": [ImportVar("Internal", install=False)],
+        "ignored-null": [ImportVar("Internal", install=None)],
+        "ignored-empty": [],
+        "react": [ImportVar("useEffect")],
+        "library/view": [ImportVar("A"), ImportVar("B")],
+    }
+    app._get_frontend_packages(imports)
+    live, _ = install.call_args.args
+    libraries = utils.installable_libraries(imports)
+    assert libraries == {"@scope/pkg@1.2.3/path", "library/view", "react"}
+    app._get_frontend_packages(libraries)
+    cached, _ = install.call_args.args
+    assert cached == live == {"@scope/pkg@1.2.3", "library"}

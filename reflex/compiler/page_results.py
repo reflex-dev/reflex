@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+from operator import attrgetter
 from typing import TYPE_CHECKING, Any
 
 from reflex_base.utils.format import json_dumps
@@ -76,42 +77,22 @@ def reuse_jsx(
     return code
 
 
-_IMPORT_VAR_FIELDS = tuple(f.name for f in dataclasses.fields(ImportVar))
+_import_fields = attrgetter(*(field.name for field in dataclasses.fields(ImportVar)))
 
 
-def serialize_imports(imports: ParsedImportDict) -> dict[str, list[dict[str, Any]]]:
-    """Serialize a parsed import dict to JSON-able primitives.
-
-    Duplicates are collapsed in first-seen order (a full docs-app compile
-    accumulates ~107k entries, ~6k unique): the manifest's import set only
-    feeds package installation and later merges, where only the unique set
-    matters, and duplicates bloat the manifest and every pass over it.
+def import_values(imports: ParsedImportDict) -> dict[str, list[tuple[Any, ...]]]:
+    """Project import metadata in order without repeating field names per symbol.
 
     Args:
-        imports: The parsed import dict to serialize.
+        imports: Parsed imports from one page or wrapper.
 
     Returns:
-        A JSON-serializable representation.
+        Unique symbols in first-seen order for query fingerprinting.
     """
     return {
-        lib: [
-            {name: getattr(iv, name) for name in _IMPORT_VAR_FIELDS}
-            for iv in dict.fromkeys(ivs)
-        ]
+        lib: list(map(_import_fields, dict.fromkeys(ivs)))
         for lib, ivs in imports.items()
     }
-
-
-def deserialize_imports(data: dict[str, list[dict[str, Any]]]) -> ParsedImportDict:
-    """Rebuild a parsed import dict from its serialized form.
-
-    Args:
-        data: The serialized import dict.
-
-    Returns:
-        The reconstructed parsed import dict.
-    """
-    return {lib: [ImportVar(**iv) for iv in ivs] for lib, ivs in data.items()}
 
 
 def wrap_key_str(key: tuple[int, str]) -> str:
@@ -138,7 +119,7 @@ def wrap_digest(component: Any) -> str:
     """
     payload = [
         component.render(),
-        serialize_imports(component._get_all_imports()),
+        import_values(component._get_all_imports()),
         list(component._get_all_hooks()),
         list(component._get_all_custom_code()),
         sorted(component._get_all_dynamic_imports()),
@@ -229,7 +210,7 @@ class PageAnalysis:
         return graph.evaluate(
             self.page.route,
             self.ctx.output_code or "",
-            serialize_imports(self.ctx.frontend_imports),
+            import_values(self.ctx.frontend_imports),
             self.app_wraps,
             self.memo_keys,
             tree=self.ctx.render_digest,

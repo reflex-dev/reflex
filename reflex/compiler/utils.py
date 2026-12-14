@@ -11,7 +11,7 @@ import operator
 import os
 import tempfile
 import traceback
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import MISSING
 from datetime import datetime
 from pathlib import Path
@@ -65,6 +65,18 @@ if TYPE_CHECKING:
 # To re-export this function.
 merge_imports = imports.merge_imports
 write_file = path_ops.write_file
+
+
+def installable_libraries(imports: Mapping[str, Collection[ImportVar]]) -> set[str]:
+    """Project frontend imports to the only information required for installation.
+
+    Args:
+        imports: Collected imports, possibly including non-rendered dependencies.
+
+    Returns:
+        Library paths with at least one installable symbol.
+    """
+    return {lib for lib, tags in imports.items() if any(tag.install for tag in tags)}
 
 
 def compile_import_statement(fields: list[ImportVar]) -> tuple[str, list[str]]:
