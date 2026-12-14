@@ -115,9 +115,10 @@ and `@react-router/fs-routes`, which every app installs as dev dependencies.
 here vitest brings both.
 
 What `script-modules.js` and `script-signatures.js` print is a contract with
-the compiler, which reads it with `_read_script_modules` and
-`_read_script_signatures` in `reflex/compiler/utils.py` and rejects output of
-any other `format` or shape. Change a script's `format` with its shape, and the
+the compiler, which reads it with `_read_script_modules` in
+`reflex/compiler/utils.py` and `_read_script_signatures` in
+`reflex/compiler/script_stubs.py`, and rejects output of any other `format` or
+shape. Change a script's `format` with its shape, and the
 TypedDicts there (`Signatures` in `reflex_base/js/stubs.py`) with both;
 `test_read_script_modules_contract` runs the real `script-modules.js` through
 that parser, and `test_parse_json_reads_the_signatures_the_real_script_prints`
