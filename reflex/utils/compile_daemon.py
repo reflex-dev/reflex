@@ -994,12 +994,10 @@ def _built_inputs_current() -> bool:
     """Whether every recorded compile input still has its built metadata.
 
     Returns:
-        True when the build reflects the inputs (or nothing was recorded).
+        True when the daemon has published a current input snapshot.
     """
     try:
         built = json.loads(_built_inputs_path().read_text())
-    except FileNotFoundError:
-        return True
     except (OSError, ValueError):
         return False
     return isinstance(built, dict) and all(
@@ -1414,6 +1412,9 @@ def _serve() -> int:
     # through to the watch loop so the next edit that fixes it recompiles.
     try:
         with _compile_lock(root), log.timing(logger, "Compile daemon: initial compile"):
+            # The previous daemon's ready marker cannot cover pending startup edits.
+            # Publish a fresh snapshot only after the first catch-up compile.
+            _built_inputs_path().unlink(missing_ok=True)
             if os.environ.pop("REFLEX_COMPILE_DAEMON_PRECOMPILED", None):
                 prerequisites.get_app()
             else:

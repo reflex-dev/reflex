@@ -251,7 +251,8 @@ def test_wait_for_compile_respects_lock(tmp_path, monkeypatch):
 
     monkeypatch.setattr("reflex.utils.prerequisites.get_backend_dir", lambda: tmp_path)
     monkeypatch.setattr(compile_daemon, "daemon_active", lambda: True)
-    # No compile in progress -> returns at once.
+    # A ready daemon with no compile in progress returns at once.
+    compile_daemon._record_built_inputs({})
     start = time.monotonic()
     compile_daemon.wait_for_compile(timeout=1)
     assert time.monotonic() - start < 0.2
@@ -1301,7 +1302,6 @@ def test_daemon_compiles_an_edit_made_before_its_first_snapshot(tmp_path, monkey
     monkeypatch.setenv("REFLEX_COMPILE_DAEMON_PRECOMPILED", "1")
     monkeypatch.setattr(compile_daemon, "_lock_path", lambda: tmp_path / "lock")
     monkeypatch.setattr(compile_daemon, "_reload_roots", lambda: [tmp_path])
-    monkeypatch.setattr(compile_daemon, "_prepare_fork_parent", lambda roots: None)
     monkeypatch.setattr(compile_daemon, "_next_changes", lambda *args: None)
     monkeypatch.setattr(
         compile_daemon._WatchState,
@@ -1321,7 +1321,17 @@ def test_daemon_compiles_an_edit_made_before_its_first_snapshot(tmp_path, monkey
         lambda roots, prerender, changed: compiled.append(changed) or True,
     )
     monkeypatch.setattr("reflex.utils.prerequisites.get_backend_dir", lambda: tmp_path)
+    # An earlier daemon may have left a valid-looking marker behind.
+    assert not compile_daemon._built_inputs_current()
+    compile_daemon._record_built_inputs({})
+    startup = []
+    monkeypatch.setattr(
+        compile_daemon,
+        "_prepare_fork_parent",
+        lambda roots: startup.append(compile_daemon._built_inputs_current()),
+    )
     compile_daemon._serve()
+    assert startup == [False]
     assert compiled == [{page}]
     assert compile_daemon._built_inputs_current()
 

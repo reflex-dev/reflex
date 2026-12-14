@@ -4,6 +4,7 @@ import builtins
 import importlib
 import io
 import os
+import py_compile
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -1597,3 +1598,51 @@ def test_installed_memo_source_skips_first_party_graph(tmp_path, mocker):
     discover = mocker.spy(page_cache, "_loaded_first_party_modules")
     assert page_cache.module_py_dependencies(str(source), app) == {str(source)}
     discover.assert_not_called()
+
+
+@pytest.mark.parametrize("load", ["import", "import_module"])
+def test_failed_import_records_the_executed_helper(tmp_path, monkeypatch, load):
+    """Code that raises during import can still determine a page's fallback output."""
+    name = "rx_review_raising_module"
+    helper = _prepare_runtime_module(tmp_path, monkeypatch, name)
+    missing = tmp_path / "missing.json"
+    helper.write_text(f"from pathlib import Path\nPath({str(missing)!r}).read_text()\n")
+    # On a bytecode hit the loader does not read the helper's source.
+    py_compile.compile(str(helper), doraise=True)
+    page_cache.enable_read_tracking(tmp_path)
+    with page_cache.record_reads() as reads, pytest.raises(FileNotFoundError):
+        if load == "import":
+            __import__(name)
+        else:
+            importlib.import_module(name)
+    assert name not in sys.modules
+    assert reads == {str(helper), str(missing)}
+
+
+def test_first_party_listing_inside_python_prefix(tmp_path, monkeypatch):
+    """A project under an interpreter prefix must retain its own directory inputs."""
+    project = tmp_path / "app"
+    project.mkdir()
+    monkeypatch.setattr(page_cache, "_PYTHON_PREFIXES", (tmp_path,))
+    page_cache.enable_read_tracking(project)
+    with page_cache.record_reads() as reads:
+        assert os.listdir(project) == []  # noqa: PTH208
+    key = f"list:{project}"
+    assert reads.observed == {key: page_cache.observation(key)}
+
+
+def test_direct_observation_wins_over_an_earlier_shared_input(tmp_path, monkeypatch):
+    """The value the page just read must survive a module-level observation."""
+    module = str(tmp_path / "app.py")
+    key = "env:PAGE_LOCALE"
+    monkeypatch.setenv("PAGE_LOCALE", "first")
+    page_cache.enable_read_tracking(tmp_path)
+    monkeypatch.setitem(
+        page_cache._shared_observations, module, {key: page_cache.observation(key)}
+    )
+    monkeypatch.setenv("PAGE_LOCALE", "second")
+    with page_cache.record_reads() as reads:
+        assert os.getenv("PAGE_LOCALE") == "second"
+    assert page_cache.observed_inputs(reads, [module]) == {
+        key: page_cache.observation(key)
+    }

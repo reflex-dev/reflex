@@ -234,7 +234,8 @@ def observed_inputs(reads: set[str], deps: Iterable[str]) -> dict[str, str]:
     if _shared_observations:
         for dep in deps:
             if shared := _shared_observations.get(dep_file(dep)):
-                observed.update(shared)
+                for key, digest in shared.items():
+                    observed.setdefault(key, digest)
     return observed
 
 
@@ -476,13 +477,42 @@ def _record_module_file(module: object, target: set[str]) -> None:
         module: The imported module object.
         target: The active read set.
     """
-    file = getattr(module, "__file__", None)
-    if not file:
-        return
-    if resolved_file := _recordable_module_file(file):
+    _record_module_path(getattr(module, "__file__", None), target)
+
+
+def _record_module_path(file: Any, target: set[str]) -> None:
+    """Keep both the source path and its resolved symlink target.
+
+    Args:
+        file: Origin of a module, if present.
+        target: The active read set.
+    """
+    if file and (resolved_file := _recordable_module_file(file)):
         target.add(resolved_file)
         if file != resolved_file:
             target.add(str(Path(file).absolute()))
+
+
+def _record_failed_import(error: Exception) -> None:
+    """Retain origins that Python removes from sys.modules on import failure.
+
+    A page may catch this exception and display fallback content. The loader
+    may have read only bytecode, leaving the traceback as the only source of
+    the failing module's path.
+
+    Args:
+        error: Exception propagated by the import machinery.
+    """
+    if (target := _active_reads.get()) is None:
+        return
+    if isinstance(error, SyntaxError):
+        _record_module_path(error.filename, target)
+    tb = error.__traceback__
+    while tb is not None:
+        frame = tb.tb_frame
+        if frame.f_code.co_name == "<module>":
+            _record_module_path(frame.f_globals.get("__file__"), target)
+        tb = tb.tb_next
 
 
 def _absolute_import_name(
@@ -596,8 +626,9 @@ def _install_read_hooks() -> None:
             return None
         with _suspend_tracking():
             directory = Path(os.fsdecode(path) if path is not None else ".").absolute()
-            if _excluded(directory, _recorder_roots) or _is_python_install_file(
-                directory
+            if _excluded(directory, _recorder_roots) or (
+                not _under_any(directory, _recorder_roots)
+                and _is_python_install_file(directory)
             ):
                 return None
         return kind + str(directory)
@@ -668,14 +699,22 @@ def _install_read_hooks() -> None:
         fromlist: Sequence[str] | None = (),
         level: int = 0,
     ):
-        result = orig_import(name, globals, locals, fromlist, level)
+        try:
+            result = orig_import(name, globals, locals, fromlist, level)
+        except Exception as error:
+            _record_failed_import(error)
+            raise
         if (target := _active_reads.get()) is not None:
             absolute = _absolute_import_name(name, globals, level)
             _record_imported_modules(absolute, result, target, fromlist)
         return result
 
     def import_module(name: str, package: str | None = None):
-        result = orig_import_module(name, package)
+        try:
+            result = orig_import_module(name, package)
+        except Exception as error:
+            _record_failed_import(error)
+            raise
         if (target := _active_reads.get()) is not None:
             _record_imported_modules(result.__name__, result, target)
         return result
