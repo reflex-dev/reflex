@@ -1600,7 +1600,7 @@ def _compile_from_cache(
         True when the cache compiled the app, the evaluated pages to adopt
         when it fell back after evaluating, else False.
     """
-    from reflex.compiler import disk_cache, rebuild
+    from reflex.compiler import rebuild
 
     config = get_config()
     pending = publication.PendingBuild()
@@ -1614,12 +1614,6 @@ def _compile_from_cache(
         registrations=registrations,
     )
     if rebuilt is True:
-        manifest_path = disk_cache._manifest_path().absolute()
-        # The refreshed manifest is written last: a manifest on disk must
-        # never vouch for outputs that were not written, so until every
-        # other file is on disk there is none.
-        manifest = pending.manifest
-        manifest_path.unlink(missing_ok=True)
         save_tasks, modify_tasks = _plugin_output_tasks(
             config.plugins,
             radix_themes_plugin,
@@ -1634,18 +1628,13 @@ def _compile_from_cache(
             if result is not None:
                 for path, code in result if isinstance(result, list) else [result]:
                     outputs[utils.resolve_path_of_web_dir(path)] = code
-        sources = _apply_plugin_outputs(
+        pending.plugin_sources = _apply_plugin_outputs(
             outputs,
             config.plugins,
             modify_tasks,
             pending.plugin_sources,
         )
-        inventory = manifest["outputs"] if manifest is not None else {}
-        publication.publish(outputs, inventory)
-        _run_post_frontend_compile(app)
-        if manifest is not None:
-            manifest["plugin_sources"] = sources
-            disk_cache._write(manifest)
+        pending.publish(lambda: _run_post_frontend_compile(app))
     return rebuilt
 
 

@@ -627,10 +627,6 @@ def test_import_names_parse_cache_skips_unchanged_files(tmp_path, monkeypatch):
     page_cache.load_import_names_cache(exported)
     assert page_cache._module_import_names(str(mod), "mod_a") == names
     assert parses == 1
-    # Malformed persisted entries are ignored, not fatal.
-    page_cache.load_import_names_cache({str(mod): "garbage", "x": [[1], []]})
-    assert page_cache._import_names_cache == {}
-
     # An edit re-parses.
     mod.write_text("import sys\n")
     assert page_cache._module_import_names(str(mod), "mod_a") == ["sys"]

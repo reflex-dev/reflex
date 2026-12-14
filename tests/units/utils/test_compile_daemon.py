@@ -107,7 +107,7 @@ def test_under_roots_matches_only_real_ancestors(tmp_path):
     assert not compile_daemon._under_roots(tmp_path, roots)
 
 
-def test_external_dependency_files_includes_sibling_markdown(tmp_path, monkeypatch):
+def test_watch_targets_include_sibling_markdown(tmp_path, monkeypatch):
     """A page's markdown read from a sibling dir (outside the app root) is watched.
 
     This is the regression for markdown edits never triggering a reload: such
@@ -134,14 +134,17 @@ def test_external_dependency_files_includes_sibling_markdown(tmp_path, monkeypat
     }
     monkeypatch.setattr(disk_cache, "load_manifest", lambda: manifest)
 
-    external = compile_daemon._external_dependency_files([app_root.resolve()])
-    assert sibling_md.resolve() in external
-    assert own_module.resolve() not in external
+    watch = compile_daemon._WatchState.build([app_root], app_root)
+    assert set(watch.targets()) == {app_root, sibling_md.parent}
+    assert watch.accepts(sibling_md)
+    assert watch.accepts(own_module)
 
 
-def test_external_dependency_files_empty_without_manifest(tmp_path, monkeypatch):
+def test_watch_targets_without_manifest(tmp_path, monkeypatch):
     monkeypatch.setattr(disk_cache, "load_manifest", lambda: None)
-    assert compile_daemon._external_dependency_files([tmp_path]) == set()
+    watch = compile_daemon._WatchState.build([tmp_path], tmp_path)
+    assert watch.known == set()
+    assert watch.targets() == [tmp_path]
 
 
 def test_snapshot_detects_external_markdown_change(tmp_path, monkeypatch):

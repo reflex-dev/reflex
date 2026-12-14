@@ -27,6 +27,7 @@ from reflex.compiler import (
     invalidation,
     page_cache,
     page_results,
+    publication,
     rebuild,
     reconciliation,
     state_cache,
@@ -99,6 +100,23 @@ def _compile(
     with ctx:
         ctx.compile()
     return ctx
+
+
+def _rebuild(app: rx.App, **kwargs: Any) -> bool | CompileContext:
+    """Run the incremental stages and commit the staged build without plugins.
+
+    Args:
+        app: Application under test.
+        kwargs: Additional arguments for the rebuild planner.
+
+    Returns:
+        The planner's success or fallback result.
+    """
+    pending = publication.PendingBuild()
+    result = rebuild.try_incremental_rebuild(app, pending=pending, **kwargs)
+    if result is True:
+        pending.publish()
+    return result
 
 
 def _unregister_state(cls: type[BaseState]) -> None:
@@ -200,9 +218,7 @@ def test_imported_state_edit_rebuilds_the_contexts(
         )
         captured = _capture_contexts(monkeypatch)
         assert (
-            rebuild.try_incremental_rebuild(
-                app, compiler_plugins=[], prerender_routes=False, root=tmp_path
-            )
+            _rebuild(app, compiler_plugins=[], prerender_routes=False, root=tmp_path)
             is True
         )
         if edited_module == "comment":
@@ -245,9 +261,7 @@ def test_new_import_time_state_rebuilds_the_contexts(tmp_path, monkeypatch):
     captured = _capture_contexts(monkeypatch)
     try:
         assert (
-            rebuild.try_incremental_rebuild(
-                app, compiler_plugins=[], prerender_routes=False, root=tmp_path
-            )
+            _rebuild(app, compiler_plugins=[], prerender_routes=False, root=tmp_path)
             is True
         )
     finally:
@@ -590,9 +604,7 @@ def test_incomplete_cache_miss_falls_back_without_adoption(tmp_path, monkeypatch
     monkeypatch.setattr(CompileContext, "compile", compile_without_output)
 
     assert (
-        rebuild.try_incremental_rebuild(
-            app, compiler_plugins=[], prerender_routes=False, root=tmp_path
-        )
+        _rebuild(app, compiler_plugins=[], prerender_routes=False, root=tmp_path)
         is False
     )
 
@@ -929,7 +941,7 @@ def test_post_evaluation_fallback_hands_over_the_evaluated_pages(tmp_path, monke
         _stale_dep(manifest, route_s, str(tmp_path / "demo.md"))
         manifest_path.write_text(json.dumps(manifest))
 
-        result = rebuild.try_incremental_rebuild(
+        result = _rebuild(
             app, compiler_plugins=[], prerender_routes=False, root=tmp_path
         )
         assert isinstance(result, CompileContext)
@@ -992,9 +1004,7 @@ def test_page_becoming_stateful_rebuilds_incrementally(tmp_path, monkeypatch):
     captured = _capture_contexts(monkeypatch)
     try:
         assert (
-            rebuild.try_incremental_rebuild(
-                app, compiler_plugins=[], prerender_routes=False, root=tmp_path
-            )
+            _rebuild(app, compiler_plugins=[], prerender_routes=False, root=tmp_path)
             is True
         )
     finally:
@@ -1050,9 +1060,7 @@ def _drop_page_state(
         )
     if install is not None:
         monkeypatch.setattr(app, "_get_frontend_packages", install)
-    result = rebuild.try_incremental_rebuild(
-        app, compiler_plugins=[], prerender_routes=False, root=tmp_path
-    )
+    result = _rebuild(app, compiler_plugins=[], prerender_routes=False, root=tmp_path)
     return result, captured, json.loads(manifest_path.read_text())
 
 
@@ -1115,9 +1123,7 @@ def test_incremental_rebuild_all_hits(tmp_path, monkeypatch):
 
     # Nothing changed -> every page is a hit -> fast path runs.
     assert (
-        rebuild.try_incremental_rebuild(
-            app, compiler_plugins=[], prerender_routes=False, root=tmp_path
-        )
+        _rebuild(app, compiler_plugins=[], prerender_routes=False, root=tmp_path)
         is True
     )
 
@@ -1151,9 +1157,7 @@ def test_incremental_rebuild_one_miss_writes_only_that_page(tmp_path, monkeypatc
     manifest_path.write_text(json.dumps(manifest))
 
     assert (
-        rebuild.try_incremental_rebuild(
-            app, compiler_plugins=[], prerender_routes=False, root=tmp_path
-        )
+        _rebuild(app, compiler_plugins=[], prerender_routes=False, root=tmp_path)
         is True
     )
 
@@ -1205,9 +1209,7 @@ def test_stateful_hit_is_marked_but_not_reevaluated(tmp_path, monkeypatch):
     )
 
     assert (
-        rebuild.try_incremental_rebuild(
-            app, compiler_plugins=[], prerender_routes=False, root=tmp_path
-        )
+        _rebuild(app, compiler_plugins=[], prerender_routes=False, root=tmp_path)
         is True
     )
     assert reevaluated == []
@@ -1243,9 +1245,7 @@ def test_incremental_rebuild_preserves_contexts_without_stateful_miss(
     out_path.write_text(full_contexts, encoding="utf-8")
 
     assert (
-        rebuild.try_incremental_rebuild(
-            app, compiler_plugins=[], prerender_routes=False, root=tmp_path
-        )
+        _rebuild(app, compiler_plugins=[], prerender_routes=False, root=tmp_path)
         is True
     )
     assert out_path.read_text(encoding="utf-8") == full_contexts
@@ -1327,9 +1327,7 @@ def test_stateful_miss_rewrites_contexts_from_manifest_slices(tmp_path, monkeypa
     )
 
     assert (
-        rebuild.try_incremental_rebuild(
-            app, compiler_plugins=[], prerender_routes=False, root=tmp_path
-        )
+        _rebuild(app, compiler_plugins=[], prerender_routes=False, root=tmp_path)
         is True
     )
     # No page is re-evaluated; the hit page's stored slice is merged instead.
@@ -1469,9 +1467,7 @@ def test_stateful_miss_with_unchanged_states_reuses_contexts(tmp_path, monkeypat
     out_path.write_text(sentinel, encoding="utf-8")
 
     assert (
-        rebuild.try_incremental_rebuild(
-            app, compiler_plugins=[], prerender_routes=False, root=tmp_path
-        )
+        _rebuild(app, compiler_plugins=[], prerender_routes=False, root=tmp_path)
         is True
     )
     # Unchanged state config: no hit re-evaluation, contexts file untouched.
@@ -1571,9 +1567,7 @@ def test_contexts_rebuild_hashes_the_schema_of_cached_states(tmp_path, monkeypat
 
     try:
         assert (
-            rebuild.try_incremental_rebuild(
-                app, compiler_plugins=[], prerender_routes=False, root=tmp_path
-            )
+            _rebuild(app, compiler_plugins=[], prerender_routes=False, root=tmp_path)
             is True
         )
     finally:
@@ -1596,9 +1590,7 @@ def test_handler_only_state_edit_rebuilds_contexts(tmp_path, monkeypatch):
 
     try:
         assert (
-            rebuild.try_incremental_rebuild(
-                app, compiler_plugins=[], prerender_routes=False, root=tmp_path
-            )
+            _rebuild(app, compiler_plugins=[], prerender_routes=False, root=tmp_path)
             is True
         )
     finally:
@@ -1653,7 +1645,7 @@ def test_state_default_from_new_library_falls_back(tmp_path, monkeypatch):
     monkeypatch.setitem(_COMPONENT_DEFAULT, "recharts", True)
     monkeypatch.setattr(compiler, "compile_contexts", compile_contexts)
     try:
-        result = rebuild.try_incremental_rebuild(
+        result = _rebuild(
             app, compiler_plugins=[], prerender_routes=False, root=tmp_path
         )
     finally:
@@ -1691,9 +1683,7 @@ def test_unchanged_component_default_reuses_the_contexts(tmp_path, monkeypatch):
     out_path.write_text("// pre-existing contexts", encoding="utf-8")
     try:
         assert (
-            rebuild.try_incremental_rebuild(
-                app, compiler_plugins=[], prerender_routes=False, root=tmp_path
-            )
+            _rebuild(app, compiler_plugins=[], prerender_routes=False, root=tmp_path)
             is True
         )
     finally:
@@ -1777,7 +1767,7 @@ def _root_rebuild(
         _unregister_state(_FP_HOLDER.pop("_ProviderState"))
         for flag, value in edit.items():
             monkeypatch.setitem(_WRAP_EDIT, flag, value)
-        result = rebuild.try_incremental_rebuild(
+        result = _rebuild(
             app, compiler_plugins=[], prerender_routes=False, root=tmp_path
         )
     finally:
@@ -1892,7 +1882,7 @@ def _rebuild_second_page(
     prepare()
     monkeypatch.setattr(state_cache, "predict_dynamic_names", predict)
     try:
-        result = rebuild.try_incremental_rebuild(
+        result = _rebuild(
             app, compiler_plugins=[], prerender_routes=False, root=tmp_path
         )
     finally:
@@ -2108,9 +2098,7 @@ def _route_set_rebuild(tmp_path, monkeypatch, edit) -> tuple[Any, Any, Path]:
         return original(self, *args, **kwargs)
 
     monkeypatch.setattr(CompileContext, "compile", recording_compile)
-    result = rebuild.try_incremental_rebuild(
-        app, compiler_plugins=[], prerender_routes=False, root=tmp_path
-    )
+    result = _rebuild(app, compiler_plugins=[], prerender_routes=False, root=tmp_path)
     return result, evaluated, web
 
 
@@ -2180,9 +2168,7 @@ def test_incremental_rebuild_copies_assets(tmp_path, monkeypatch):
     _stub_externals(app, monkeypatch)
 
     assert (
-        rebuild.try_incremental_rebuild(
-            app, compiler_plugins=[], prerender_routes=False, root=tmp_path
-        )
+        _rebuild(app, compiler_plugins=[], prerender_routes=False, root=tmp_path)
         is True
     )
 
@@ -2234,9 +2220,7 @@ def test_incremental_rebuild_rewrites_changed_user_memo(
     manifest_path.write_text(json.dumps(manifest))
 
     assert (
-        rebuild.try_incremental_rebuild(
-            app, compiler_plugins=[], prerender_routes=False, root=tmp_path
-        )
+        _rebuild(app, compiler_plugins=[], prerender_routes=False, root=tmp_path)
         is True
     )
 
@@ -2289,9 +2273,7 @@ def test_new_memo_module_is_emitted_on_first_use(
     manifest_path.write_text(json.dumps(manifest))
 
     assert (
-        rebuild.try_incremental_rebuild(
-            app, compiler_plugins=[], prerender_routes=False, root=tmp_path
-        )
+        _rebuild(app, compiler_plugins=[], prerender_routes=False, root=tmp_path)
         is True
     )
 
@@ -2337,9 +2319,7 @@ def test_route_owned_memo_entry_carried_while_owner_hits(
     manifest_path.write_text(json.dumps(manifest))
 
     assert (
-        rebuild.try_incremental_rebuild(
-            app, compiler_plugins=[], prerender_routes=False, root=tmp_path
-        )
+        _rebuild(app, compiler_plugins=[], prerender_routes=False, root=tmp_path)
         is True
     )
 
@@ -2398,9 +2378,7 @@ def test_new_lazy_memo_module_is_emitted_on_first_use(
         manifest_path.write_text(json.dumps(manifest))
 
         assert (
-            rebuild.try_incremental_rebuild(
-                app, compiler_plugins=[], prerender_routes=False, root=tmp_path
-            )
+            _rebuild(app, compiler_plugins=[], prerender_routes=False, root=tmp_path)
             is True
         )
 
@@ -2490,9 +2468,7 @@ def test_incremental_miss_leaves_the_memo_a_reused_page_shares(
     _stale_dep(manifest, route_one, str(tmp_path / "data.md"))
     manifest_path.write_text(json.dumps(manifest))
     assert (
-        rebuild.try_incremental_rebuild(
-            app, compiler_plugins=[], prerender_routes=False, root=tmp_path
-        )
+        _rebuild(app, compiler_plugins=[], prerender_routes=False, root=tmp_path)
         is True
     )
 
@@ -2541,9 +2517,7 @@ def test_incremental_miss_drops_the_memo_no_page_uses(
     _stale_dep(manifest, route_one, str(tmp_path / "data.md"))
     manifest_path.write_text(json.dumps(manifest))
     assert (
-        rebuild.try_incremental_rebuild(
-            app, compiler_plugins=[], prerender_routes=False, root=tmp_path
-        )
+        _rebuild(app, compiler_plugins=[], prerender_routes=False, root=tmp_path)
         is True
     )
     assert not old_file.exists()
@@ -2579,9 +2553,7 @@ def test_failed_manifest_refresh_leaves_no_manifest(
 
     monkeypatch.setattr(disk_cache, "update_manifest_for_misses", fail)
     assert (
-        rebuild.try_incremental_rebuild(
-            app, compiler_plugins=[], prerender_routes=False, root=tmp_path
-        )
+        _rebuild(app, compiler_plugins=[], prerender_routes=False, root=tmp_path)
         is True
     )
     assert not manifest_path.exists()
@@ -2621,9 +2593,7 @@ def test_incremental_miss_keeps_the_memo_the_app_root_shares(
     _stale_dep(manifest, route_one, str(tmp_path / "data.md"))
     manifest_path.write_text(json.dumps(manifest))
     assert (
-        rebuild.try_incremental_rebuild(
-            app, compiler_plugins=[], prerender_routes=False, root=tmp_path
-        )
+        _rebuild(app, compiler_plugins=[], prerender_routes=False, root=tmp_path)
         is True
     )
     assert shared.exists()
@@ -2685,7 +2655,7 @@ def test_reused_radix_page_keeps_the_implicit_plugin_enabled(tmp_path, monkeypat
         plugin = RadixThemesPlugin.create_implicit()
         assert not plugin.enabled
         assert (
-            rebuild.try_incremental_rebuild(
+            _rebuild(
                 app, compiler_plugins=[plugin], prerender_routes=False, root=tmp_path
             )
             is True
@@ -2742,7 +2712,7 @@ def test_update_manifest_for_misses_keeps_complete_imports(tmp_path, monkeypatch
     complete_imports = {"memo-lib"}
     manifest = _manifest({"/a": {"deps": [], "app_wraps": {}, "is_stateful": False}})
 
-    assert disk_cache.update_manifest_for_misses(
+    disk_cache.update_manifest_for_misses(
         manifest,
         {"/a": analysis},
         complete_imports,
@@ -2751,6 +2721,7 @@ def test_update_manifest_for_misses_keeps_complete_imports(tmp_path, monkeypatch
         memo_file_entries={},
         registrations={"/a": "recorded"},
         module_states=manifest["module_states"],
+        validator=_validator(manifest),
     )
     disk_cache._write(manifest)
 
@@ -2764,7 +2735,7 @@ def test_update_manifest_refreshes_imports_without_misses(tmp_path, monkeypatch)
     manifest = _manifest({}, install_libraries=["old-lib"])
     memo_imports = {"old-lib", "memo-lib"}
 
-    assert disk_cache.update_manifest_for_misses(
+    disk_cache.update_manifest_for_misses(
         manifest,
         {},
         memo_imports,
@@ -2773,22 +2744,12 @@ def test_update_manifest_refreshes_imports_without_misses(tmp_path, monkeypatch)
         memo_file_entries={},
         registrations={"/a": "recorded"},
         module_states=manifest["module_states"],
+        validator=_validator(manifest),
     )
     disk_cache._write(manifest)
 
     written = json.loads((web / disk_cache._MANIFEST_FILE).read_text())
     assert written["install_libraries"] == ["memo-lib", "old-lib"]
-    # Nothing changed: nothing to write.
-    assert not disk_cache.update_manifest_for_misses(
-        written,
-        {},
-        memo_imports,
-        root=tmp_path,
-        memo_state={},
-        memo_file_entries={},
-        registrations={"/a": "recorded"},
-        module_states=written["module_states"],
-    )
 
 
 def _page_loop_a() -> Component:
@@ -2875,7 +2836,7 @@ def test_incremental_rebuild_recompiles_only_the_edited_function(
         module.write_text(_TWO_PAGE_MODULE.replace('rx.el.p("a")', 'rx.el.p("a2")'))
         mod.CALLS.update(a=0, b=0)
         rebuild.set_changed_hint({module} if hinted else None)
-        result = rebuild.try_incremental_rebuild(
+        result = _rebuild(
             app, compiler_plugins=[], prerender_routes=False, root=tmp_path
         )
     finally:
@@ -2964,7 +2925,7 @@ def test_reordering_pages_falls_back_before_evaluating(tmp_path, monkeypatch, pr
     monkeypatch.setitem(_COLLIDE, "two", 0)
     monkeypatch.setattr(state_cache, "predict_dynamic_names", predict)
     try:
-        result = rebuild.try_incremental_rebuild(
+        result = _rebuild(
             app, compiler_plugins=[], prerender_routes=False, root=tmp_path
         )
     finally:
@@ -3013,3 +2974,37 @@ def test_racy_inputs_survive_unrelated_watcher_event(tmp_path):
     hints = invalidation.with_hinted_slices({str(tmp_path / "other.py")}, m)
     assert hints is not None
     assert sliced in hints
+
+
+def test_memo_only_edit_refreshes_source_hash_without_changing_ownership(tmp_path):
+    """An edit to a memo body must not keep invalidating all later builds."""
+    source = tmp_path / "memo.py"
+    source.write_text("value = 1")
+    path = str(source)
+    record = {
+        "memo.jsx": {
+            "deps": [path],
+            "def_keys": [["Badge", "memo"]],
+            "owner_route": None,
+        },
+    }
+    manifest = _manifest(
+        {}, files={path: page_cache.file_entry(path)}, memo_files=record
+    )
+    source.write_text("value = 2")
+    current = page_cache.file_entry(path)
+    assert current is not None
+    assert current != manifest["files"][path]
+    disk_cache.update_manifest_for_misses(
+        manifest,
+        {},
+        set(),
+        root=tmp_path,
+        memo_state=record,
+        memo_file_entries={path: current},
+        registrations={},
+        module_states=manifest["module_states"],
+        validator=_validator(manifest),
+    )
+    assert manifest["files"][path] == current
+    assert _validator(manifest).unchanged([path])

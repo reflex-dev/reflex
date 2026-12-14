@@ -1094,26 +1094,18 @@ def _stat_key(path: str | Path) -> StatKey | None:
         return None
 
 
-def load_import_names_cache(data: Mapping[str, Sequence[object]]) -> None:
+def load_import_names_cache(data: Mapping[str, Sequence[Any]]) -> None:
     """Seed the import-name parse cache from its persisted form.
 
     Args:
         data: ``{path: [[mtime_ns, size, ctime_ns, ino], [names...]]}`` as written by
             :func:`export_import_names_cache`.
     """
+    # manifest.validate has already checked every stat key and name.
     _import_names_cache.clear()
-    for path, entry in data.items():
-        if (
-            isinstance(entry, Sequence)
-            and len(entry) == 2
-            and isinstance(entry[0], Sequence)
-            and len(entry[0]) == 4
-            and all(isinstance(n, int) for n in entry[0])
-            and isinstance(entry[1], Sequence)
-        ):
-            mtime, size, ctime, ino = entry[0]
-            key = (mtime, size, ctime, ino)
-            _import_names_cache[path] = (key, [str(n) for n in entry[1]])
+    for path, (stat_key, names) in data.items():
+        mtime, size, ctime, ino = stat_key
+        _import_names_cache[path] = ((mtime, size, ctime, ino), names)
 
 
 def export_import_names_cache() -> dict[str, list[object]]:

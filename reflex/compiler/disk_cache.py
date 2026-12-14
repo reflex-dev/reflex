@@ -74,7 +74,7 @@ def load_manifest() -> dict[str, Any] | None:
         return None
     if not validate(data, _SCHEMA) or not CompileQueries.valid(data.get("queries")):
         return None
-    page_cache.load_import_names_cache(data.get("import_names", {}))
+    page_cache.load_import_names_cache(data["import_names"])
     return data
 
 
@@ -311,24 +311,6 @@ def write_manifest(
         )
 
 
-def _refresh_file_table(
-    manifest: dict[str, Any], validator: page_cache.FileValidator
-) -> bool:
-    """Fold touched-but-identical files' fresh stat keys into the manifest.
-
-    Args:
-        manifest: The loaded manifest (mutated).
-        validator: The validator whose ``refreshed`` entries to apply.
-
-    Returns:
-        True if any entry was updated.
-    """
-    if not validator.refreshed:
-        return False
-    manifest["files"].update(validator.refreshed)
-    return True
-
-
 def manifest_component_counts(manifest: dict[str, Any]) -> dict[str, int]:
     """Sum the component counts the manifest records per page.
 
@@ -358,13 +340,12 @@ def update_manifest_for_misses(
     memo_file_entries: dict[str, page_cache.FileEntry],
     registrations: dict[str, str],
     module_states: dict[str, list[str]],
-    validator: page_cache.FileValidator | None = None,
-) -> bool:
+    validator: page_cache.FileValidator,
+) -> None:
     """Update the manifest entries for the recompiled pages.
 
     Also refreshes the stat keys of files that were touched without changing
-    (so they are not re-hashed on every later reload). The caller persists
-    the manifest when something changed.
+    so they are not re-hashed on every later reload.
 
     Args:
         manifest: The loaded manifest (mutated).
@@ -379,39 +360,26 @@ def update_manifest_for_misses(
         module_states: The import-time states and their source files.
         validator: The validator used for this rebuild, for its refreshed
             entries.
-
-    Returns:
-        Whether the manifest changed and must be written.
     """
-    dirty = validator is not None and _refresh_file_table(manifest, validator)
-    # An entry module whose edit only changed page registrations stays the
-    # recorded one; record its new content so the next rebuild skips it.
+    files = manifest["files"]
+    files.update(validator.refreshed)
+    # Refresh source fingerprints even when a memo body edit left ownership,
+    # exported symbols and dependency paths unchanged.
+    files.update(memo_file_entries)
+    manifest["memo_files"] = memo_state
+    manifest["module_states"] = module_states
+    manifest["install_libraries"] = sorted(libraries)
     if (
-        validator is not None
-        and (entry_path := manifest["entry"]["path"]) is not None
+        (entry_path := manifest["entry"]["path"]) is not None
         and validator.changed(entry_path)
         and (entry := page_cache.file_entry(entry_path)) is not None
     ):
-        manifest["files"][entry_path] = list(entry)
-        dirty = True
-    if manifest["memo_files"] != memo_state:
-        manifest["memo_files"] = memo_state
-        manifest["files"].update(memo_file_entries)
-        dirty = True
+        files[entry_path] = entry
     if analyses:
         sources = page_cache.PageSources(root)
         state_index, _ = page_cache.state_dependency_index(root)
         hasher = page_cache.make_hasher()
         for route, result in analyses.items():
             manifest["pages"][route] = result.entry(
-                sources, state_index, hasher, manifest["files"], registrations[route]
+                sources, state_index, hasher, files, registrations[route]
             )
-        dirty = True
-    if manifest["module_states"] != module_states:
-        manifest["module_states"] = module_states
-        dirty = True
-    # A memo-only rewrite can add packages with no page recompiled.
-    if len(libraries) != len(manifest["install_libraries"]):
-        manifest["install_libraries"] = sorted(libraries)
-        dirty = True
-    return dirty

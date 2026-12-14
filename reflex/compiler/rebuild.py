@@ -492,7 +492,7 @@ def try_incremental_rebuild(
     prerender_routes: bool,
     root: Path | None = None,
     use_rich: bool = True,
-    pending: publication.PendingBuild | None = None,
+    pending: publication.PendingBuild,
     registrations: dict[str, str] | None = None,
 ) -> bool | CompileContext:
     """Validate, evaluate affected pages, then stage a coherent partial build.
@@ -507,7 +507,7 @@ def try_incremental_rebuild(
         prerender_routes: Whether to prerender routes.
         root: Project root for fingerprinting. Defaults to cwd.
         use_rich: Whether to use a rich progress bar (else a plain fallback).
-        pending: Stage files and metadata here for plugin processing instead of writing.
+        pending: Accumulate generated files and metadata for plugin processing.
         registrations: Each route's registration digest, taken before any page
             evaluated; computed now when absent.
 
@@ -540,9 +540,7 @@ def try_incremental_rebuild(
     if not publication.valid(manifest["outputs"]):
         _log_fallback("generated output missing or changed")
         return False
-    outputs = pending.files if pending is not None else {}
-    if pending is not None:
-        pending.plugin_sources = manifest["plugin_sources"]
+    pending.plugin_sources = manifest["plugin_sources"]
     graph = CompileQueries(manifest["queries"])
     resolved_root = (root or Path.cwd()).resolve()
     module_states = state_cache.changed_module_states(
@@ -576,7 +574,7 @@ def try_incremental_rebuild(
         root=resolved_root,
         manifest=manifest,
         graph=graph,
-        outputs=outputs,
+        outputs=pending.files,
         libraries=set(manifest["install_libraries"]),
         routes={page.route for page in miss_pages},
     )
@@ -635,16 +633,8 @@ def try_incremental_rebuild(
             f"Compile cache: could not refresh manifest ({exc!r}). "
             "The next reload may need a full compile."
         )
-        # No manifest may vouch for the outputs about to be written.
-        disk_cache._manifest_path().unlink(missing_ok=True)
-        if pending is None:
-            publication.publish(outputs, {})
     else:
-        if pending is None:
-            publication.publish(outputs, manifest["outputs"])
-            disk_cache._write(manifest)
-        else:
-            pending.manifest = manifest
+        pending.manifest = manifest
 
     app._cached_component_counts = disk_cache.manifest_component_counts(manifest)
     return True

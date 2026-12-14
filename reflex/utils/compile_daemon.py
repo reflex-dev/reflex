@@ -226,22 +226,6 @@ def _manifest_watch_inputs() -> tuple[set[Path], set[str]]:
     return files, globs
 
 
-def _external_dependency_files(roots: list[Path]) -> set[Path]:
-    """Recorded dependencies that live *outside* the reload roots.
-
-    Such files (a docs app's markdown in a sibling directory, say) are invisible
-    to ``get_reload_paths`` and must be watched explicitly so editing them
-    rebuilds.
-
-    Args:
-        roots: The resolved reload roots.
-
-    Returns:
-        Resolved external dependency file paths to watch.
-    """
-    return {p for p in _manifest_watch_inputs()[0] if not _under_roots(p, roots)}
-
-
 def _global_files(root: Path) -> set[Path]:
     """Genuinely-global files whose change forces a full rebuild / daemon restart.
 
