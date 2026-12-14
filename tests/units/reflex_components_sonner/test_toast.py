@@ -14,6 +14,7 @@ from reflex_components_sonner import toast
 from reflex_components_sonner.toast import Toaster, ToastProps, toast_ref
 
 import reflex as rx
+from reflex.compiler.plugins.builtin import DefaultCollectorPlugin
 
 
 def test_toaster_hotkey_accepts_key_list():
@@ -347,4 +348,7 @@ def test_toast_collects_component_icon_custom_code() -> None:
         on_click=toast.success("Saved", icon=ToastTestIcon.create()),
     )
 
-    assert trigger._get_all_custom_code() == {definition: None}
+    module_code: dict[str, None] = {}
+    DefaultCollectorPlugin._collect_component_custom_code(module_code, trigger)
+
+    assert module_code == trigger._get_all_custom_code() == {definition: None}
