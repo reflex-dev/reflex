@@ -66,8 +66,6 @@ def load_manifest() -> dict[str, Any] | None:
         The parsed manifest dict, or None.
     """
     path = _manifest_path()
-    if not path.exists():
-        return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
@@ -182,7 +180,7 @@ def write_manifest(
     """
     _manifest_path().unlink(missing_ok=True)
     try:
-        state_index, _ = page_cache.state_dependency_index(root)
+        state_index = page_cache.state_dependency_index(root)
         hasher = page_cache.make_hasher()
         files: dict[str, page_cache.FileEntry] = {}
         if registrations is None:
@@ -279,7 +277,7 @@ def write_manifest(
             # project directory only.
             "root": str((root or Path.cwd()).resolve()),
             "plugin_sources": plugin_sources or {},
-            "reflex_version": page_cache._reflex_version(),
+            "reflex_version": globals_["reflex"],
             "mode": invalidation.compile_mode(),
             "files": files,
             # Per-input labels (not one combined digest) so a later mismatch
@@ -377,7 +375,7 @@ def update_manifest_for_misses(
         files[entry_path] = entry
     if analyses:
         sources = page_cache.PageSources(root)
-        state_index, _ = page_cache.state_dependency_index(root)
+        state_index = page_cache.state_dependency_index(root)
         hasher = page_cache.make_hasher()
         for route, result in analyses.items():
             manifest["pages"][route] = result.entry(

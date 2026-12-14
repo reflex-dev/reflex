@@ -256,7 +256,8 @@ class PageAnalysis:
         """
         from reflex.utils.telemetry_accounting import _count_components
 
-        classes = page_cache.component_tree_classes(self.ctx.root_component)
+        classes: set[type] = set()
+        counts = _count_components([self.ctx.root_component], classes=classes)
         deps = page_cache.page_dependency_entries(
             self.ctx,
             self.page.component,
@@ -269,7 +270,7 @@ class PageAnalysis:
         return {
             "declared": declared_inputs(self.page.component, sources.roots[0]),
             "observed": page_cache.observed_inputs(self.ctx.source_files, deps),
-            "component_counts": _count_components([self.ctx.root_component]),
+            "component_counts": counts,
             "deps": deps,
             "registration": registration,
             "app_wraps": self.app_wraps,

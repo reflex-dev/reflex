@@ -609,8 +609,8 @@ def test_incomplete_cache_miss_falls_back_without_adoption(tmp_path, monkeypatch
     )
 
 
-def test_absorb_preserves_page_order_for_app_wraps():
-    """A later reused page must override an earlier recompiled page's wrap."""
+def test_absorb_preserves_page_order_for_app_wraps_and_imports():
+    """A fallback must merge page contributions in full compile order."""
     first = _FakePage(route="/first", component=_page_a)
     second = _FakePage(route="/second", component=_page_b)
     key = (1, "shared")
@@ -621,27 +621,34 @@ def test_absorb_preserves_page_order_for_app_wraps():
         route=first.route,
         root_component=rx.box(),
         app_wrap_components={key: first_wrap},
+        frontend_imports={"shared": [ImportVar("First"), ImportVar("Both")]},
     )
     second_ctx = PageContext(
         name="second",
         route=second.route,
         root_component=rx.box(),
         app_wrap_components={key: second_wrap},
+        frontend_imports={"shared": [ImportVar("Second"), ImportVar("Both")]},
     )
     reused = CompileContext(
         pages=[second],
         compiled_pages={second.route: second_ctx},
+        all_imports=second_ctx.frontend_imports,
         app_wrap_components={key: second_wrap},
     )
     recompiled = CompileContext(
         pages=[first],
         compiled_pages={first.route: first_ctx},
+        all_imports=first_ctx.frontend_imports,
         app_wrap_components={key: first_wrap},
     )
 
     reused.absorb(recompiled, [first, second])
 
     assert reused.app_wrap_components[key] is second_wrap
+    assert reused.all_imports == {
+        "shared": [ImportVar("First"), ImportVar("Both"), ImportVar("Second")]
+    }
 
 
 def test_write_and_load_manifest(tmp_path, monkeypatch):
@@ -2695,9 +2702,7 @@ def test_load_manifest_rejects_wrong_schema(tmp_path, monkeypatch):
 
 def test_update_manifest_for_misses_keeps_complete_imports(tmp_path, monkeypatch):
     web = _use_tmp_web_dir(tmp_path, monkeypatch)
-    monkeypatch.setattr(
-        page_cache, "state_dependency_index", lambda root=None: ({}, set())
-    )
+    monkeypatch.setattr(page_cache, "state_dependency_index", lambda root=None: {})
     monkeypatch.setattr(page_cache, "page_dependency_entries", lambda *a, **k: [])
 
     page = _FakePage(route="/a", component=_page_a)

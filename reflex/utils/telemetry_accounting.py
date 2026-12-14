@@ -112,7 +112,9 @@ def _collect_compile_event_payload(
     }
 
 
-def _count_components(pages: Iterable[BaseComponent]) -> dict[str, int]:
+def _count_components(
+    pages: Iterable[BaseComponent], *, classes: set[type] | None = None
+) -> dict[str, int]:
     """Count component types across one or more component trees.
 
     Auto-memoized components live in the tree as dynamic
@@ -123,6 +125,7 @@ def _count_components(pages: Iterable[BaseComponent]) -> dict[str, int]:
 
     Args:
         pages: Component-tree roots to walk.
+        classes: Collect the component classes for dependency discovery in the same traversal.
 
     Returns:
         Mapping of component class name to occurrence count.
@@ -132,6 +135,8 @@ def _count_components(pages: Iterable[BaseComponent]) -> dict[str, int]:
     while stack:
         node = stack.pop()
         node_cls = type(node)
+        if classes is not None:
+            classes.add(node_cls)
         wrapped = getattr(node_cls, "_wrapped_component_type", None)
         name = wrapped.__name__ if wrapped is not None else node_cls.__name__
         counts[name] = counts.get(name, 0) + 1

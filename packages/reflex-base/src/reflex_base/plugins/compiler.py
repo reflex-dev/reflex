@@ -5,19 +5,27 @@ from __future__ import annotations
 import copy
 import dataclasses
 import inspect
+from collections import defaultdict
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol, TypeAlias, TypeVar, cast
 
 from reflex_base.components.component import BaseComponent, Component
 from reflex_base.context.base import BaseContext
-from reflex_base.utils.imports import ParsedImportDict, collapse_imports, merge_imports
+from reflex_base.utils.imports import (
+    ParsedImportDict,
+    _accumulate,
+    collapse_imports,
+    merge_imports,
+    merge_parsed_imports,
+)
 from reflex_base.vars import VarData
 
 from .base import HookOrder, Plugin
 
 if TYPE_CHECKING:
     from reflex.app import App, ComponentCallable
+    from reflex_base.utils.imports import ImportVar
 
     PageComponent: TypeAlias = Component | ComponentCallable
 else:
@@ -745,7 +753,11 @@ class CompileContext(BaseContext):
         names_before = names_before_first_compile()
         self.ensure_context_attached()
         self.compiled_pages.clear()
-        self.all_imports.clear()
+        # Keep the aggregate available to later plugin hooks without copying
+        # every earlier page's imports on each iteration.
+        all_imports: defaultdict[str, list[ImportVar]] = defaultdict(list)
+        seen: dict[str, set[ImportVar]] = {}
+        self.all_imports = all_imports
         self.app_wrap_components.clear()
         self.stateful_routes.clear()
         self.memoize_wrappers.clear()
@@ -825,10 +837,9 @@ class CompileContext(BaseContext):
                     compile_context=self,
                     **kwargs,
                 )
-            page_ctx.frontend_imports = page_ctx.merged_imports(collapse=True)
-            self.all_imports = merge_imports(
-                self.all_imports, page_ctx.frontend_imports
-            )
+            page_ctx.frontend_imports = page_ctx.merged_imports()
+            for lib, fields in page_ctx.frontend_imports.items():
+                _accumulate(all_imports, seen, lib, fields)
             self.app_wrap_components.update(page_ctx.app_wrap_components)
             page_ctx.output_path, page_ctx.output_code = render_page(page_ctx)
 
@@ -855,7 +866,9 @@ class CompileContext(BaseContext):
         compiled = {**self.compiled_pages, **other.compiled_pages}
         self.pages = pages
         self.compiled_pages = {page.route: compiled[page.route] for page in pages}
-        self.all_imports = merge_imports(self.all_imports, other.all_imports)
+        self.all_imports = merge_parsed_imports(
+            *(page.frontend_imports for page in self.compiled_pages.values())
+        )
         self.app_wrap_components = {}
         for page in pages:
             self.app_wrap_components.update(

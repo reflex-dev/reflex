@@ -1431,14 +1431,7 @@ def make_hasher() -> Callable[[str], FileEntry | None]:
         A function mapping a path string to its :func:`file_entry` (None if
         unreadable).
     """
-    cache: dict[str, FileEntry | None] = {}
-
-    def hasher(path: str) -> FileEntry | None:
-        if path not in cache:
-            cache[path] = file_entry(path)
-        return cache[path]
-
-    return hasher
+    return functools.cache(file_entry)
 
 
 class FileValidator:
@@ -1545,7 +1538,7 @@ def _subclasses(root_cls: type) -> list[type]:
 
 def state_dependency_index(
     root: Path | None = None,
-) -> tuple[dict[str, Path], set[Path]]:
+) -> dict[str, Path]:
     """Build the state-context -> file index for fine-grained invalidation.
 
     A page references the JS state-context identifier
@@ -1559,7 +1552,7 @@ def state_dependency_index(
         root: Project root. Defaults to cwd.
 
     Returns:
-        ``(identifier_to_file, fine_state_files)``.
+        State identifiers mapped to the pure state modules that define them.
     """
     roots = first_party_roots(root)
     from reflex_base.components.component import Component
@@ -1571,16 +1564,12 @@ def state_dependency_index(
         rf for cls in _subclasses(Component) if (rf := _class_module_file(cls, roots))
     }
     id_to_file: dict[str, Path] = {}
-    state_files: set[Path] = set()
     for cls in _subclasses(BaseState):
         rf = _class_module_file(cls, roots)
-        if rf is None:
-            continue
-        with contextlib.suppress(Exception):
-            id_to_file[fmt.format_state_name(cls.get_full_name())] = rf
-            state_files.add(rf)
-    fine = state_files - component_files
-    return {i: f for i, f in id_to_file.items() if f in fine}, fine
+        if rf is not None and rf not in component_files:
+            with contextlib.suppress(Exception):
+                id_to_file[fmt.format_state_name(cls.get_full_name())] = rf
+    return id_to_file
 
 
 def used_state_files(
@@ -1653,11 +1642,12 @@ def page_dependency_files(
         for cls in classes
         if (path := _class_module_file(cls, sources.roots)) is not None
     }
-    files |= used_state_files(
-        page_ctx.output_code or "",
-        [m.component for m in page_ctx.memo_uses.values()],
-        state_index,
-    )
+    if state_index:
+        files |= used_state_files(
+            page_ctx.output_code or "",
+            (m.component for m in page_ctx.memo_uses.values()),
+            state_index,
+        )
     deps = {str(f) for f in files}
     starts = _component_source_files(component, sources)
     sources.barriers.update(starts)
@@ -1716,12 +1706,11 @@ def page_dependency_entries(
     Returns:
         The sorted dependency paths, including missing files (the page's ``deps``).
     """
-    deps: list[str] = []
-    for path in sorted(
+    deps = sorted(
         page_dependency_files(page_ctx, component, state_index, root, sources, classes)
-    ):
+    )
+    for path in deps:
         if path != VOLATILE_DEP:
             entry = hasher(path)
             files[path] = ABSENT_ENTRY if entry is None else entry
-        deps.append(path)
     return deps
