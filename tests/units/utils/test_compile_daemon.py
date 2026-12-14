@@ -1915,8 +1915,31 @@ def test_missing_external_input_watches_existing_ancestor(tmp_path):
     assert not state.accepts(external / "unrelated")
 
 
-def test_dangling_link_changes_during_watch_gap(tmp_path):
+@pytest.mark.parametrize("kind", ["exists", "lexists"])
+def test_presence_under_symlinked_directory(tmp_path, monkeypatch, kind):
+    """A file created through the physical parent must trigger a rebuild."""
+    app = tmp_path / "app"
+    app.mkdir()
+    data = tmp_path / "external"
+    data.mkdir()
+    alias = app / "content"
+    try:
+        alias.symlink_to(data, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    key = f"{kind}:{alias / 'flag'}"
+    manifest = {"pages": {"index": {"observed": {key: "absent"}}}}
+    monkeypatch.setattr(disk_cache, "load_manifest", lambda: manifest)
+    state = compile_daemon._WatchState.build([app], app)
+    (data / "flag").touch()
+    assert state.accepts(data / "flag")
+    assert state.accepts(alias / "flag")
+    assert data in state.targets()
+
+
+def test_dangling_link_changes_during_watch_gap(tmp_path, monkeypatch):
     """The watcher and the backend agree on the presence of a broken link."""
+    monkeypatch.setattr("reflex.utils.prerequisites.get_backend_dir", lambda: tmp_path)
     link = tmp_path / "marker"
     before = compile_daemon._snapshot({link})
     try:
@@ -1925,6 +1948,7 @@ def test_dangling_link_changes_during_watch_gap(tmp_path):
         pytest.skip("symlinks unavailable")
     after = compile_daemon._snapshot({link})
     assert compile_daemon._missed_changes(before, after) == {link}
+    assert compile_daemon._built_inputs_path().parent == tmp_path
     compile_daemon._record_built_inputs(after)
     assert compile_daemon._built_inputs_current()
     link.unlink()

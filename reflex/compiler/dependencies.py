@@ -218,13 +218,13 @@ def watch_inputs(
     files: set[Path] = set()
     patterns: set[str] = set()
     directories: DirectoryInputs = {}
-    followed: set[str] = set()
+    presence: dict[str, bool] = {}
     for page in manifest.get("pages", {}).values():
         for key, digest in page.get("observed", {}).items():
             if key.startswith("exists:"):
-                followed.add(key[7:])
+                presence[key[7:]] = True
             elif key.startswith("lexists:"):
-                files.add(Path(key[8:]))
+                presence.setdefault(key[8:], False)
             elif key.startswith("dir:"):
                 # A scandir observation covers both names and entry types.
                 directories[Path(key[4:])] = Listing(key, digest)
@@ -233,11 +233,19 @@ def watch_inputs(
         if declared := page.get("declared"):
             files.update(map(Path, declared["files"]))
             patterns.update(declared["globs"])
-    # A dangling link can become present through a change at its destination.
-    for path in map(Path, followed):
+    # Both probes follow parent links, but only exists follows the final link.
+    # Share parent resolution across sibling probes for this snapshot.
+    parents: dict[str, str] = {}
+    for name, follow in presence.items():
+        path = Path(name)
         files.add(path)
         with contextlib.suppress(OSError, RuntimeError):
-            if path.is_symlink():
+            parent, leaf = os.path.split(name)
+            if parent not in parents:
+                parents[parent] = os.path.realpath(parent)
+            if parents[parent] != parent:
+                files.add(Path(parents[parent], leaf))
+            if follow and path.is_symlink():
                 files.add(path.resolve())
     # Native watchers can report a change under the resolved directory even
     # when the page opened a symlink. Keep the link itself for retargeting.
