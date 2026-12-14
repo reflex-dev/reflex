@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 from typing import Any, ClassVar, Literal
 
 from reflex_base.components.component import Component, field
@@ -130,7 +131,7 @@ class RadixThemesComponent(Component):
     @staticmethod
     def _get_app_wrap_components() -> dict[tuple[int, str], Component]:
         return {
-            (45, "RadixThemesColorModeProvider"): RadixThemesColorModeProvider.create(),
+            (45, "RadixThemesColorModeProvider"): _color_mode_provider(),
         }
 
 
@@ -272,6 +273,19 @@ class RadixThemesColorModeProvider(Component):
     library = "$/components/reflex/radix_themes_color_mode_provider"
     tag = "RadixThemesColorModeProvider"
     is_default = True
+
+
+@functools.cache
+def _color_mode_provider() -> Component:
+    """Get the color mode provider shared by all radix-themes components.
+
+    The instance must not be mutated: ``App._app_root`` deep-copies app wraps
+    before nesting or styling them.
+
+    Returns:
+        The shared provider.
+    """
+    return RadixThemesColorModeProvider.create()
 
 
 theme = Theme.create
