@@ -24,6 +24,8 @@ from typing import (
     get_type_hints,
 )
 
+from typing_extensions import TypeForm
+
 from reflex_base import constants
 from reflex_base.constants.base import LogLevel
 from reflex_base.plugins import Plugin
@@ -576,9 +578,9 @@ class EnvVar(Generic[T]):
 
     name: str
     default: Any
-    type_: T
+    type_: TypeForm[T]
 
-    def __init__(self, name: str, default: Any, type_: T) -> None:
+    def __init__(self, name: str, default: Any, type_: TypeForm[T]) -> None:
         """Initialize the environment variable.
 
         Args:
