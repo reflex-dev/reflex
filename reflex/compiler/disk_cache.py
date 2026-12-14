@@ -24,10 +24,11 @@ from reflex.compiler import (
     reconciliation,
     state_cache,
 )
-from reflex.compiler.compile_queries import CompileQueries, fingerprint
+from reflex.compiler.compile_queries import CompileQueries
 from reflex.compiler.fingerprint import registration_digests
 from reflex.compiler.manifest import validate
 from reflex.compiler.page_results import PageAnalysis
+from reflex.compiler.queries import fingerprint
 from reflex.compiler.utils import installable_libraries
 from reflex.utils import prerequisites
 

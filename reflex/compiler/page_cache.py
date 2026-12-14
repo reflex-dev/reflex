@@ -44,6 +44,7 @@ from reflex_base.environment import environment
 
 from reflex.compiler import observations
 from reflex.compiler.analysis import ModuleAnalysis
+from reflex.compiler.queries import fingerprint
 
 if TYPE_CHECKING:
     from reflex_base.components.component import BaseComponent
@@ -144,7 +145,7 @@ def _containing_root(path: Path, roots: Iterable[Path]) -> Path | None:
     return None
 
 
-def _under_any(path: Path, roots: Iterable[Path]) -> bool:
+def under_roots(path: Path, roots: Iterable[Path]) -> bool:
     """Whether ``path`` is nested below (or is) one of ``roots``.
 
     Args:
@@ -389,8 +390,8 @@ def _record_read(path: object) -> None:
         if _excluded(resolved, _recorder_roots):
             return
         if (
-            not _under_any(resolved, _recorder_roots)
-            and not _under_any(logical, _recorder_roots)
+            not under_roots(resolved, _recorder_roots)
+            and not under_roots(logical, _recorder_roots)
             and resolved.suffix.lower() not in _CONTENT_SUFFIXES
         ):
             return
@@ -460,14 +461,14 @@ def _recordable_module_file(file: object) -> str | None:
         roots = _recorder_roots
         resolved_str = None
         if not _excluded(path, roots) and (
-            _under_any(path, roots) or not _is_python_install_file(path)
+            under_roots(path, roots) or not _is_python_install_file(path)
         ):
             try:
                 resolved = path.resolve()
             except (OSError, TypeError, ValueError):
                 pass
             else:
-                if _under_any(resolved, roots) and not _excluded(resolved, roots):
+                if under_roots(resolved, roots) and not _excluded(resolved, roots):
                     resolved_str = str(resolved)
         _module_file_cache[file] = resolved_str
         return resolved_str
@@ -616,9 +617,9 @@ def _install_read_hooks() -> None:
         try:
             value = orig_getitem(self, key)
         except KeyError:
-            _observe("env:" + key, observations.digest(None))
+            _observe("env:" + key, fingerprint(None))
             raise
-        _observe("env:" + key, observations.digest(value))
+        _observe("env:" + key, fingerprint(value))
         return value
 
     def directory_key(path: Any, kind: str) -> str | None:
@@ -630,7 +631,7 @@ def _install_read_hooks() -> None:
         with _suspend_tracking():
             directory = Path(os.fsdecode(path) if path is not None else ".").absolute()
             if _excluded(directory, _recorder_roots) or (
-                not _under_any(directory, _recorder_roots)
+                not under_roots(directory, _recorder_roots)
                 and _is_python_install_file(directory)
             ):
                 return None
@@ -643,7 +644,7 @@ def _install_read_hooks() -> None:
         try:
             names = orig_listdir(path)
         except OSError as exc:
-            _observe(key, observations.digest(exc.errno))
+            _observe(key, fingerprint(exc.errno))
             raise
         _observe(key, observations.listing(names))
         return names
@@ -655,7 +656,7 @@ def _install_read_hooks() -> None:
         try:
             entries = orig_scandir(path)
         except OSError as exc:
-            _observe(key, observations.digest(exc.errno))
+            _observe(key, fingerprint(exc.errno))
             raise
         targets = _observe(key, "")
         if not targets:
@@ -753,9 +754,9 @@ def _install_read_hooks() -> None:
                 if (key := directory_key(self, "dir:")) is not None:
                     try:
                         if not S_ISDIR(self.stat().st_mode):
-                            _observe(key, observations.digest(errno.ENOTDIR))
+                            _observe(key, fingerprint(errno.ENOTDIR))
                     except OSError as exc:
-                        _observe(key, observations.digest(exc.errno))
+                        _observe(key, fingerprint(exc.errno))
                 yield from method(self, *args, **kwargs)
 
             return glob_
@@ -991,67 +992,31 @@ def global_input_paths(
     return paths
 
 
-def _module_file(component: object) -> Path | None:
-    """Return the file of the module an object belongs to.
+def _module_file(component: object) -> str | None:
+    """Look up the source filename of a component, state or callable.
 
     Args:
-        component: The object.
+        component: An object defined by a loaded module.
 
     Returns:
-        The module file, or None.
+        Its module's filename if available.
     """
-    mod = sys.modules.get(getattr(component, "__module__", "") or "")
-    file = getattr(mod, "__file__", None)
-    return Path(file) if file else None
-
-
-#: Component/state class and roots -> its first-party module file (or None).
-#: A rendered tree has tens of thousands of nodes but few distinct classes,
-#: and a class's module never moves; resolving per node dominated the
-#: dependency walk. Warmed in the daemon parent so forked children inherit it.
-_class_file_cache: dict[tuple[type, tuple[Path, ...]], Path | None] = {}
+    module = sys.modules.get(getattr(component, "__module__", ""))
+    return getattr(module, "__file__", None)
 
 
 def _class_module_file(cls: type, roots: tuple[Path, ...]) -> Path | None:
-    """Resolve a class's module file when it is first-party.
+    """Resolve the first-party source without retaining generated classes.
 
     Args:
         cls: The component or state class.
         roots: The first-party roots.
 
     Returns:
-        The resolved module file under one of ``roots``, else None.
+        The resolved module file under one of the roots, else None.
     """
-    key = (cls, roots)
-    try:
-        return _class_file_cache[key]
-    except KeyError:
-        pass
-    f = _module_file(cls)
-    resolved = None
-    if f is not None:
-        rf = f.resolve()
-        if _under_any(rf, roots):
-            resolved = rf
-    _class_file_cache[key] = resolved
-    return resolved
-
-
-def warm_module_file_cache(root: Path | None = None) -> None:
-    """Pre-resolve the module file of every loaded component and state class.
-
-    Args:
-        root: Project root. Defaults to cwd.
-    """
-    from reflex_base.components.component import Component
-
-    from reflex.state import BaseState
-
-    roots = first_party_roots(root)
-    for base in (Component, BaseState):
-        for cls in _subclasses(base):
-            _class_module_file(cls, roots)
-    _loaded_first_party_modules(roots[0])
+    file = _module_file(cls)
+    return _first_party_module_file(file, roots) if file else None
 
 
 def component_tree_classes(root_component: object) -> set[type]:
@@ -1082,54 +1047,39 @@ def component_tree_classes(root_component: object) -> set[type]:
 _import_graph_cache: dict[Path, dict[str, set[str]]] = {}
 
 
-def _resolve_module_file(name: str) -> str | None:
-    """Return the resolved file of a loaded module.
+def first_party_modules(roots: tuple[Path, ...]) -> dict[str, str]:
+    """Index loaded modules by name, keeping aliases for import resolution.
 
     Args:
-        name: The dotted module name.
+        roots: Resolved source directories or files.
 
     Returns:
-        The resolved file path, or None.
+        Module names mapped to their resolved first-party filenames.
     """
-    mod = sys.modules.get(name)
-    file = getattr(mod, "__file__", None)
-    return str(Path(file).resolve()) if file else None
+    modules = {}
+    for name, module in list(sys.modules.items()):
+        file = getattr(module, "__file__", None)
+        if file and (path := _first_party_module_file(file, roots)) is not None:
+            modules[name] = str(path)
+    return modules
 
 
-def _loaded_first_party_modules(root: Path) -> dict[str, str]:
-    """Map first-party module files to module names.
-
-    Args:
-        root: Resolved project root.
-
-    Returns:
-        A mapping of resolved file path -> module name for loaded modules under
-        ``root``.
-    """
-    roots = first_party_roots(root)
-    file_to_mod: dict[str, str] = {}
-    for name, mod in list(sys.modules.items()):
-        file = getattr(mod, "__file__", None)
-        if not file:
-            continue
-        if (resolved := _first_party_module_file(file, roots)) is not None:
-            file_to_mod[resolved] = name
-    return file_to_mod
-
-
-@functools.lru_cache(maxsize=8192)
-def _first_party_module_file(file: str, roots: tuple[Path, ...]) -> str | None:
-    """Resolve a stable module filename once per set of reload roots.
+@functools.lru_cache(maxsize=16384)
+def _first_party_module_file(file: str, roots: tuple[Path, ...]) -> Path | None:
+    """Share module resolution across the daemon, source graph and classes.
 
     Args:
         file: The module's source filename.
         roots: Resolved first-party roots.
 
     Returns:
-        The resolved filename if it belongs to a first-party root, else None.
+        Its resolved path within a first-party root, or None.
     """
-    resolved = Path(file).resolve()
-    return str(resolved) if _under_any(resolved, roots) else None
+    try:
+        resolved = Path(file).resolve()
+    except (OSError, RuntimeError):
+        return None
+    return resolved if under_roots(resolved, roots) else None
 
 
 #: file -> (stat key, imported dotted names). Parsing every
@@ -1246,27 +1196,6 @@ def _module_import_names(file: str, modname: str) -> list[str]:
     return names
 
 
-def _module_import_edges(
-    file: str, modname: str, file_to_mod: dict[str, str]
-) -> set[str]:
-    """Return first-party files imported by one module.
-
-    Args:
-        file: The resolved module file path.
-        modname: The module's dotted name.
-        file_to_mod: Loaded first-party module files.
-
-    Returns:
-        The resolved first-party files imported by ``file``.
-    """
-    deps: set[str] = set()
-    for name in _module_import_names(file, modname):
-        target = _resolve_module_file(name)
-        if target is not None and target in file_to_mod:
-            deps.add(target)
-    return deps
-
-
 def build_import_graph(root: Path | None = None) -> dict[str, set[str]]:
     """Build the first-party import graph (file -> files it imports).
 
@@ -1285,10 +1214,14 @@ def build_import_graph(root: Path | None = None) -> dict[str, set[str]]:
     if cached is not None:
         return cached
 
-    file_to_mod = _loaded_first_party_modules(root)
+    modules = first_party_modules(first_party_roots(root))
     graph = {
-        file: _module_import_edges(file, modname, file_to_mod)
-        for file, modname in file_to_mod.items()
+        file: {
+            target
+            for name in _module_import_names(file, modname)
+            if (target := modules.get(name)) is not None
+        }
+        for modname, file in modules.items()
     }
     _import_graph_cache[root] = graph
     return graph
@@ -1354,6 +1287,34 @@ class PageSources:
         self.barriers: set[str] = set()
         self._resolved: dict[str, str | None] = {}
         self._imports: dict[str, set[str]] = {}
+        self._memo_states: dict[tuple[str, str | None], set[str] | None] = {}
+
+    def used_state_files(
+        self, page: PageContext, state_index: dict[str, Path]
+    ) -> set[Path]:
+        """Find state references in page code and shared auto memo bodies.
+
+        Args:
+            page: Evaluated page including its content-addressed memos.
+            state_index: Frontend identifiers mapped to pure state modules.
+
+        Returns:
+            State files used by this page, or all if a memo cannot be inspected.
+        """
+        names = set(STATE_CONTEXT_RE.findall(page.output_code or ""))
+        for key, memo in page.memo_uses.items():
+            if key not in self._memo_states:
+                try:
+                    self._memo_states[key] = set(
+                        STATE_CONTEXT_RE.findall(str(memo.component.render()))
+                    )
+                except Exception:
+                    self._memo_states[key] = None
+            states = self._memo_states[key]
+            if states is None:
+                return set(state_index.values())
+            names.update(states)
+        return {state_index[name] for name in names if name in state_index}
 
     def resolve(self, filename: str) -> str | None:
         """Resolve a callable's file once per build, including symlink targets.
@@ -1367,7 +1328,7 @@ class PageSources:
         if filename not in self._resolved:
             path = Path(filename).resolve()
             self._resolved[filename] = (
-                str(path) if _under_any(path, self.roots) else None
+                str(path) if under_roots(path, self.roots) else None
             )
         return self._resolved[filename]
 
@@ -1404,7 +1365,7 @@ def _component_source_files(component: object, sources: PageSources) -> set[str]
     module = _module_file(component)
     return {
         path
-        for name in (filename, str(module) if module else None)
+        for name in (filename, module)
         if name and (path := sources.resolve(name)) is not None
     }
 
@@ -1421,7 +1382,7 @@ def module_py_dependencies(module_file: str, root: Path | None = None) -> set[st
         ``module_file`` itself.
     """
     roots = first_party_roots(root)
-    if not _under_any(Path(module_file), roots):
+    if not under_roots(Path(module_file), roots):
         return {module_file}
     return _walk_import_closure(build_import_graph(roots[0]), {module_file})
 
@@ -1662,40 +1623,6 @@ def state_dependency_index(
     return id_to_file
 
 
-def used_state_files(
-    output_code: str,
-    memo_components: object,
-    id_to_file: dict[str, Path],
-) -> set[Path]:
-    """Return the fine-grained state files a compiled page depends on.
-
-    Stateful subtrees are auto-memoized into separate components, so a page's
-    own ``output_code`` may not name the state it uses; the state lives in the
-    memo components it uses (its ``memo_uses``), so scanning ``output_code``
-    plus those captures the full dependency set. If a memo can't be
-    introspected, depend on every fine state file.
-
-    Args:
-        output_code: The page's compiled JS.
-        memo_components: The memo component subtrees the page uses (renderable).
-        id_to_file: The state-context identifier -> file index.
-
-    Returns:
-        The set of fine-grained state files this page depends on.
-    """
-    chunks = [output_code or ""]
-    try:
-        chunks.extend(str(comp.render()) for comp in memo_components)  # type: ignore[attr-defined]
-    except Exception:
-        return set(id_to_file.values())  # conservative: depend on all
-    found: set[Path] = set()
-    for chunk in chunks:
-        for ident in STATE_CONTEXT_RE.findall(chunk):
-            if ident in id_to_file:
-                found.add(id_to_file[ident])
-    return found
-
-
 def page_dependency_files(
     page_ctx: PageContext,
     component: BaseComponent | object,
@@ -1719,7 +1646,7 @@ def page_dependency_files(
         state_index: The state-context identifier -> file index.
         root: Project root; only files under it are included. Defaults to cwd.
         sources: The source index shared by this set of pages.
-        classes: Already collected classes in the page tree.
+        classes: Collected page classes, extended here with classes in memo bodies.
 
     Returns:
         The set of resolved dependency file path strings.
@@ -1727,17 +1654,16 @@ def page_dependency_files(
     sources = sources or PageSources(root)
     if classes is None:
         classes = component_tree_classes(page_ctx.root_component)
+    # Snapshot boundaries remove their descendants from the visible page.
+    for memo in page_ctx.memo_uses.values():
+        classes.update(component_tree_classes(memo.component))
     files = {
         path
         for cls in classes
         if (path := _class_module_file(cls, sources.roots)) is not None
     }
     if state_index:
-        files |= used_state_files(
-            page_ctx.output_code or "",
-            (m.component for m in page_ctx.memo_uses.values()),
-            state_index,
-        )
+        files.update(sources.used_state_files(page_ctx, state_index))
     deps = {str(f) for f in files}
     starts = _component_source_files(component, sources)
     sources.barriers.update(starts)
@@ -1753,7 +1679,8 @@ def page_dependency_files(
     deps.update(imports)
     # What the modules in the closure read on any page's behalf (a read
     # behind a shared cache happens for the first caller only).
-    deps.update(*(_module_reads.get(dep, ()) for dep in list(deps)))
+    if _module_reads:
+        deps.update(*(_module_reads.get(dep, ()) for dep in deps))
     name = getattr(component, "__name__", None)
     if (
         len(starts) == 1
@@ -1791,7 +1718,7 @@ def page_dependency_entries(
         files: The manifest file table, extended in place.
         root: Project root. Defaults to cwd.
         sources: The source index shared by this set of pages.
-        classes: Already collected classes in the page tree.
+        classes: Collected page classes, extended here with classes in memo bodies.
 
     Returns:
         The sorted dependency paths, including missing files (the page's ``deps``).

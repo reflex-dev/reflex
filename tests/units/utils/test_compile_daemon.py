@@ -11,7 +11,7 @@ from unittest.mock import Mock
 import pytest
 
 import reflex as rx
-from reflex.compiler import disk_cache, state_cache
+from reflex.compiler import disk_cache, page_cache, state_cache
 from reflex.testing import AppHarness
 from reflex.utils import compile_daemon
 
@@ -93,18 +93,6 @@ def test_iter_source_files_picks_content_skips_build_dirs(tmp_path):
 
     found = {p.name for p in compile_daemon._iter_source_files(tmp_path)}
     assert found == {"page.py", "doc.md", "guide.mdx"}
-
-
-def test_under_roots_matches_only_real_ancestors(tmp_path):
-    root = tmp_path / "app"
-    roots = [root]
-    assert compile_daemon._under_roots(root, roots)
-    assert compile_daemon._under_roots(root / "pages" / "index.py", roots)
-    # A sibling sharing the root's string prefix is NOT under it.
-    assert not compile_daemon._under_roots(tmp_path / "app_extra" / "m.py", roots)
-    assert not compile_daemon._under_roots(tmp_path / "other.py", roots)
-    # The root's own parent is not under it either.
-    assert not compile_daemon._under_roots(tmp_path, roots)
 
 
 def test_watch_targets_include_sibling_markdown(tmp_path, monkeypatch):
@@ -403,7 +391,6 @@ def test_first_party_module_names_caches_file_classification(tmp_path, monkeypat
     monkeypatch.setitem(sys.modules, "fp_cached_mod", mod)
     roots = [tmp_path.resolve()]
     assert "fp_cached_mod" in compile_daemon._first_party_module_names(roots)
-    assert compile_daemon._first_party_file_cache[mod.__file__] is True
 
     calls = 0
     original = Path.resolve
@@ -1289,7 +1276,6 @@ def test_daemon_compiles_an_edit_made_before_its_first_snapshot(tmp_path, monkey
 
     The first snapshot is the watch baseline, so such an edit raises no event.
     """
-    from reflex.compiler import disk_cache, page_cache
     from reflex.utils import prerequisites
 
     page = tmp_path / "page.py"
@@ -1515,7 +1501,6 @@ def test_built_inputs_include_dependencies_the_compile_added(
     manifest records it as read. A file created after the compile read it as
     missing is an edit.
     """
-    from reflex.compiler import disk_cache, page_cache
     from reflex.utils import prerequisites
 
     page, data = tmp_path / "page.py", tmp_path / "data.json"
@@ -1579,8 +1564,6 @@ def test_built_inputs_include_dependencies_the_compile_added(
 
 def test_unbuilt_changes_compare_function_slices(tmp_path, monkeypatch):
     """A module recorded only as function slices still reports its edits."""
-    from reflex.compiler import disk_cache, page_cache
-
     page = tmp_path / "page.py"
     page.write_text("def index():\n    return 'v1'\n")
     dep = f"{page}{page_cache.SLICE_SEPARATOR}index"
@@ -1602,8 +1585,6 @@ def test_unbuilt_changes_ignore_unreferenced_file_table_entries(tmp_path, monkey
     An incremental rebuild extends the file table without pruning it, so a
     renamed page function leaves its old slice behind.
     """
-    from reflex.compiler import disk_cache, page_cache
-
     page = tmp_path / "page.py"
     page.write_text("def home():\n    return 'v1'\n")
     stale = f"{page}{page_cache.SLICE_SEPARATOR}index"
@@ -1699,8 +1680,6 @@ def test_listing_watches_creation_of_a_missing_directory(tmp_path, monkeypatch):
 
 def test_unbuilt_changes_catch_listing_and_glob_before_watch(tmp_path, monkeypatch):
     """Catch additions between a successful build and the first subscription."""
-    from reflex.compiler import page_cache
-
     listing = tmp_path / "listing"
     listing.mkdir()
     data = tmp_path / "data"

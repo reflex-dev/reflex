@@ -1,11 +1,13 @@
 """Tests for the per-page dependency graph used by the incremental compile cache."""
 
 import builtins
+import gc
 import importlib
 import io
 import os
 import py_compile
 import sys
+import weakref
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any, cast
@@ -13,6 +15,18 @@ from typing import Any, cast
 import pytest
 
 from reflex.compiler import page_cache
+
+
+def test_under_roots_matches_only_real_ancestors(tmp_path):
+    root = tmp_path / "app"
+    roots = [root]
+    assert page_cache.under_roots(root, roots)
+    assert page_cache.under_roots(root / "pages" / "index.py", roots)
+    # A sibling sharing the root's string prefix is NOT under it.
+    assert not page_cache.under_roots(tmp_path / "app_extra" / "m.py", roots)
+    assert not page_cache.under_roots(tmp_path / "other.py", roots)
+    # The root's own parent is not under it either.
+    assert not page_cache.under_roots(tmp_path, roots)
 
 
 def test_class_module_file_respects_each_project_root(tmp_path, monkeypatch):
@@ -23,6 +37,35 @@ def test_class_module_file_respects_each_project_root(tmp_path, monkeypatch):
     cls = type("RootScoped", (), {"__module__": module.__name__})
     assert page_cache._class_module_file(cls, (tmp_path / "other",)) is None
     assert page_cache._class_module_file(cls, (tmp_path,)) == Path(module.__file__)
+
+
+def test_class_lookup_releases_generated_classes(tmp_path, monkeypatch):
+    """A cached module path must not keep a discarded compile's classes alive."""
+    module = ModuleType("ephemeral_widgets")
+    module.__file__ = str(tmp_path / "widgets.py")
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    cls = type("Widget", (), {"__module__": module.__name__})
+    reference = weakref.ref(cls)
+    assert page_cache._class_module_file(cls, (tmp_path,)) == Path(module.__file__)
+    del cls
+    gc.collect()
+    assert reference() is None
+
+
+def test_memo_body_class_is_a_page_dependency(tmp_path, monkeypatch):
+    """A snapshot wrapper can hide a first-party class from the page tree."""
+    module = ModuleType("snapshot_widgets")
+    module.__file__ = str(tmp_path / "widgets.py")
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    cls = type("Widget", (), {"__module__": module.__name__})
+    page = SimpleNamespace(
+        root_component=object(),
+        memo_uses={("Widget", None): SimpleNamespace(component=cls())},
+        source_files=set(),
+    )
+    assert page_cache.page_dependency_files(
+        cast(Any, page), None, {}, root=tmp_path
+    ) == {module.__file__}
 
 
 def test_loaded_modules_reuse_resolution_and_discover_new_modules(
@@ -48,13 +91,16 @@ def test_loaded_modules_reuse_resolution_and_discover_new_modules(
         return original(path, *args, **kwargs)
 
     monkeypatch.setattr(Path, "resolve", resolve)
-    assert str(source) in page_cache._loaded_first_party_modules(tmp_path)
+    assert page_cache.first_party_modules((tmp_path,)) == {module.__name__: str(source)}
     added = ModuleType("new_review_module")
     added.__file__ = str(tmp_path / "added.py")
     monkeypatch.setitem(sys.modules, added.__name__, added)
-    assert added.__file__ in page_cache._loaded_first_party_modules(tmp_path)
+    assert page_cache.first_party_modules((tmp_path,)) == {
+        module.__name__: str(source),
+        added.__name__: added.__file__,
+    }
     assert len(resolutions) == 1
-    assert str(source) not in page_cache._loaded_first_party_modules(tmp_path / "other")
+    assert page_cache.first_party_modules((tmp_path / "other",)) == {}
 
 
 def _prepare_runtime_module(root, monkeypatch, module_name, *, import_root=None):
@@ -136,7 +182,6 @@ def test_global_inputs_tracks_app_entrypoint(tmp_path, monkeypatch):
 
 def test_app_entrypoint_file_resolution(tmp_path, monkeypatch):
     import sys
-    from types import ModuleType, SimpleNamespace
 
     monkeypatch.setattr(
         "reflex.config.get_config", lambda: SimpleNamespace(module="fake_entry_mod")
@@ -168,8 +213,6 @@ def test_app_dependency_files_keeps_config_excludes_pages(tmp_path, monkeypatch)
     the entrypoint directly, even though a page imports it too) and exclude the
     page module and its view (tracked per page).
     """
-    from types import SimpleNamespace
-
     entry = tmp_path / "myapp.py"
     theme = tmp_path / "theme.py"
     page = tmp_path / "pages" / "index.py"
@@ -181,21 +224,7 @@ def test_app_dependency_files_keeps_config_excludes_pages(tmp_path, monkeypatch)
         str(view): set(),
     }
     monkeypatch.setattr(page_cache, "_app_entrypoint_file", lambda root=None: entry)
-    monkeypatch.setattr(
-        page_cache,
-        "_loaded_first_party_modules",
-        lambda root: {
-            str(entry): "myapp",
-            str(theme): "theme",
-            str(page): "pages.index",
-            str(view): "components.hero",
-        },
-    )
-    monkeypatch.setattr(
-        page_cache,
-        "_module_import_edges",
-        lambda file, modname, file_to_mod: graph[file],
-    )
+    monkeypatch.setattr(page_cache, "build_import_graph", lambda root: graph)
     monkeypatch.setattr(
         page_cache, "_component_source_files", lambda comp, root: {str(page)}
     )
@@ -208,8 +237,6 @@ def test_app_dependency_files_keeps_config_excludes_pages(tmp_path, monkeypatch)
 
 def test_global_inputs_excludes_page_modules(tmp_path, monkeypatch):
     """A page-module edit keeps the epoch (incremental); an app-config edit bumps it."""
-    from types import SimpleNamespace
-
     (tmp_path / "rxconfig.py").write_text("c = 1\n")
     entry = tmp_path / "myapp.py"
     entry.write_text("app = 1\n")
@@ -219,20 +246,7 @@ def test_global_inputs_excludes_page_modules(tmp_path, monkeypatch):
     page.write_text("p = 1\n")
     graph = {str(entry): {str(theme), str(page)}, str(page): set(), str(theme): set()}
     monkeypatch.setattr(page_cache, "_app_entrypoint_file", lambda root=None: entry)
-    monkeypatch.setattr(
-        page_cache,
-        "_loaded_first_party_modules",
-        lambda root: {
-            str(entry): "myapp",
-            str(theme): "theme",
-            str(page): "index",
-        },
-    )
-    monkeypatch.setattr(
-        page_cache,
-        "_module_import_edges",
-        lambda file, modname, file_to_mod: graph[file],
-    )
+    monkeypatch.setattr(page_cache, "build_import_graph", lambda root: graph)
     monkeypatch.setattr(
         page_cache, "_component_source_files", lambda comp, root: {str(page)}
     )
@@ -249,8 +263,6 @@ def test_global_inputs_excludes_page_modules(tmp_path, monkeypatch):
 
 def test_global_inputs_hashes_only_app_dependency_closure(tmp_path, monkeypatch):
     """Unrelated first-party modules do not make the app epoch coarse."""
-    from types import SimpleNamespace
-
     entry = tmp_path / "myapp.py"
     theme = tmp_path / "theme.py"
     unrelated = tmp_path / "unrelated.py"
@@ -262,20 +274,7 @@ def test_global_inputs_hashes_only_app_dependency_closure(tmp_path, monkeypatch)
         path.write_text(code)
     graph = {str(entry): {str(theme)}, str(theme): set(), str(unrelated): set()}
     monkeypatch.setattr(page_cache, "_app_entrypoint_file", lambda root=None: entry)
-    monkeypatch.setattr(
-        page_cache,
-        "_loaded_first_party_modules",
-        lambda root: {
-            str(entry): "myapp",
-            str(theme): "theme",
-            str(unrelated): "unrelated",
-        },
-    )
-    monkeypatch.setattr(
-        page_cache,
-        "_module_import_edges",
-        lambda file, modname, file_to_mod: graph[file],
-    )
+    monkeypatch.setattr(page_cache, "build_import_graph", lambda root: graph)
 
     epoch = _global_inputs(tmp_path, [SimpleNamespace(component=object())])
     unrelated.write_text("x = 2\n")
@@ -287,19 +286,16 @@ def test_global_inputs_hashes_only_app_dependency_closure(tmp_path, monkeypatch)
 def test_app_dependency_files_skips_graph_without_entrypoint(tmp_path, monkeypatch):
     monkeypatch.setattr(page_cache, "_app_entrypoint_file", lambda root=None: None)
 
-    def fail_loaded_first_party_modules(root):
+    def fail_first_party_modules(roots):
         msg = "module map should not be built without an entrypoint"
         raise AssertionError(msg)
 
-    monkeypatch.setattr(
-        page_cache, "_loaded_first_party_modules", fail_loaded_first_party_modules
-    )
+    monkeypatch.setattr(page_cache, "first_party_modules", fail_first_party_modules)
 
     assert page_cache.app_dependency_files(root=tmp_path) == set()
 
 
 def test_app_dependency_files_tracks_dynamic_import_config_read(tmp_path, monkeypatch):
-    from types import SimpleNamespace
 
     from reflex.utils import prerequisites
 
@@ -342,7 +338,6 @@ def test_app_dependency_files_tracks_dynamic_import_config_read(tmp_path, monkey
 def test_app_dependency_files_subtracts_pages_from_app_import_reads(
     tmp_path, monkeypatch
 ):
-    from types import SimpleNamespace
 
     from reflex.utils import prerequisites
 
@@ -564,26 +559,32 @@ def test_record_reads_tracks_symlinked_project_import(tmp_path, monkeypatch):
     assert str(module_file.resolve()) in reads
 
 
-def test_used_state_files_from_output_and_memos(tmp_path):
-    from types import SimpleNamespace
-
-    sfile = (tmp_path / "state.py").resolve()
-    mfile = (tmp_path / "mstate.py").resolve()
-    id_to_file = {
-        "reflex___state____state____app_____s": sfile,
-        "reflex___state____state____app_____m": mfile,
+def test_used_state_files_from_output_and_memos(tmp_path, mocker):
+    """Index shared memo bodies once per build and keep conservative fallbacks."""
+    sources = page_cache.PageSources(tmp_path)
+    direct = tmp_path / "state.py"
+    nested = tmp_path / "memo.py"
+    other = tmp_path / "other.py"
+    state_index = {
+        "reflex___state_s": direct,
+        "reflex___state_m": nested,
+        "reflex___state_o": other,
     }
-    out = 'jsx("div",{},reflex___state____state____app_____s.x_rx_state_)'
-    assert page_cache.used_state_files(out, [], id_to_file) == {sfile}
-    assert page_cache.used_state_files("no state", [], id_to_file) == set()
-    # state hidden inside an auto-memoized component is still captured
-    memo = SimpleNamespace(
-        render=lambda: {"contents": "reflex___state____state____app_____m.y_rx_state_"}
-    )
-    assert page_cache.used_state_files(out, [memo], id_to_file) == {sfile, mfile}
-    # un-introspectable memo -> conservative (all fine files)
-    boom = SimpleNamespace(render=lambda: (_ for _ in ()).throw(RuntimeError()))
-    assert page_cache.used_state_files(out, [boom], id_to_file) == {sfile, mfile}
+    page = cast(Any, SimpleNamespace(output_code="reflex___state_s.x", memo_uses={}))
+    assert sources.used_state_files(page, state_index) == {direct}
+    memo = mocker.Mock()
+    memo.component.render.return_value = {"contents": "reflex___state_m.y"}
+    page.memo_uses["shared", None] = memo
+    assert sources.used_state_files(page, state_index) == {direct, nested}
+    page.output_code = "no state"
+    assert sources.used_state_files(page, state_index) == {nested}
+    memo.component.render.assert_called_once_with()
+    memo.component.render.side_effect = RuntimeError()
+    assert page_cache.PageSources(tmp_path).used_state_files(page, state_index) == {
+        direct,
+        nested,
+        other,
+    }
 
 
 def test_windows_stat_and_fstat_agree_on_file_identity(monkeypatch):
@@ -709,8 +710,6 @@ def test_page_dependency_files_closes_over_dynamic_imports(tmp_path, monkeypatch
     The helper may already be loaded (an earlier page imported it), so its own
     imports never re-execute under the recorder; the graph supplies them.
     """
-    from types import SimpleNamespace
-
     helper = _prepare_runtime_module(tmp_path, monkeypatch, "dyn_helper_for_closure")
     leaf = _prepare_runtime_module(tmp_path, monkeypatch, "dyn_leaf_for_closure")
     helper.write_text("import dyn_leaf_for_closure\n")
@@ -767,8 +766,6 @@ def test_package_relative_import_names(tmp_path):
 
 def test_entrypoint_is_not_a_page_barrier(tmp_path, monkeypatch):
     """A page defined beside its App cannot hide app-wide configuration."""
-    from types import SimpleNamespace
-
     entry = tmp_path / "app.py"
     entry.write_text("THEME = 'dark'\n")
     monkeypatch.setattr(page_cache, "_app_entrypoint_file", lambda root: entry)
@@ -838,8 +835,6 @@ def test_reads_behind_a_shared_cache_reach_every_dependent_page(tmp_path, monkey
     attributed to the helper's module, so a page whose import closure holds
     that module depends on the file even when its own evaluation read nothing.
     """
-    from types import SimpleNamespace
-
     posts = tmp_path / "posts.md"
     posts.write_text("v1")
     helper = _prepare_runtime_module(tmp_path, monkeypatch, "cached_posts_loader")
@@ -939,7 +934,6 @@ def test_mark_volatile_makes_the_page_miss_every_compile(tmp_path):
     with page_cache.record_reads() as reads:
         page_cache.mark_volatile()
     assert reads == {page_cache.VOLATILE_DEP}
-    from types import SimpleNamespace
 
     page_ctx = SimpleNamespace(
         root_component=SimpleNamespace(children=[]),
@@ -1168,8 +1162,6 @@ def test_function_slice_falls_back_to_the_whole_file_for_computed_access(
     tmp_path, monkeypatch, body
 ):
     """A page reaching its module by a computed name depends on the whole file."""
-    from types import SimpleNamespace
-
     module = _prepare_runtime_module(tmp_path, monkeypatch, "computed_access_page")
     module.write_text(
         "import inspect\nimport sys\n\n\ndef widget():\n    return 1\n\n\n"
@@ -1224,8 +1216,6 @@ def test_entrypoint_digest_ignores_page_function_bodies(tmp_path):
 
 def test_page_dependency_files_track_the_page_function_slice(tmp_path, monkeypatch):
     """A page depends on its function's slice of its module, not the whole file."""
-    from types import SimpleNamespace
-
     module = _prepare_runtime_module(tmp_path, monkeypatch, "sliced_pages_module")
     module.write_text(_SLICED_MODULE.replace("from .other import unused\n", ""))
     try:
@@ -1614,7 +1604,7 @@ def test_installed_memo_source_skips_first_party_graph(tmp_path, mocker):
     source.write_text("VALUE = 1")
     app = tmp_path / "app"
     app.mkdir()
-    discover = mocker.spy(page_cache, "_loaded_first_party_modules")
+    discover = mocker.spy(page_cache, "first_party_modules")
     assert page_cache.module_py_dependencies(str(source), app) == {str(source)}
     discover.assert_not_called()
 

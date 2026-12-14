@@ -3,28 +3,15 @@
 from __future__ import annotations
 
 import hashlib
-import json
 from typing import TYPE_CHECKING, Any
 
 from reflex.compiler import page_cache
-from reflex.compiler.queries import QueryGraph
+from reflex.compiler.queries import QueryGraph, fingerprint
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
     from reflex.compiler.queries import History
-
-
-def fingerprint(value: object) -> str:
-    """Hash an ordered JSON projection, preserving wrapper and import order.
-
-    Args:
-        value: JSON-compatible query result.
-
-    Returns:
-        Stable result digest.
-    """
-    return hashlib.sha256(json.dumps(value).encode()).hexdigest()
 
 
 class CompileQueries(QueryGraph):

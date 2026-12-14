@@ -26,10 +26,11 @@ from reflex.compiler import (
     state_cache,
 )
 from reflex.compiler import utils as compiler_utils
-from reflex.compiler.compile_queries import CompileQueries, fingerprint
+from reflex.compiler.compile_queries import CompileQueries
 from reflex.compiler.fingerprint import registration_digests
 from reflex.compiler.page_results import PageAnalysis
 from reflex.compiler.plugins import default_page_plugins
+from reflex.compiler.queries import fingerprint
 from reflex.compiler.utils import installable_libraries
 from reflex.utils import console, frontend_skeleton
 

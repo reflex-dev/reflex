@@ -11,8 +11,8 @@ from reflex_base.utils.format import json_dumps
 from reflex_base.utils.imports import ImportVar
 
 from reflex.compiler import page_cache, state_cache
-from reflex.compiler.compile_queries import fingerprint
 from reflex.compiler.dependencies import declared_inputs
+from reflex.compiler.queries import fingerprint
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -155,25 +155,18 @@ def _memo_keys(page_ctx: PageContext) -> list[str]:
     return sorted(tag for tag, _ in page_ctx.memo_uses)
 
 
-def _uses_radix(page_ctx: PageContext, classes: set[type]) -> bool:
+def _uses_radix(classes: set[type]) -> bool:
     """Include Radix components hidden behind auto memo wrappers.
 
     Args:
-        page_ctx: Compiled page including memo definitions.
-        classes: Classes already collected from the rendered page.
+        classes: Classes collected from the page and its memo bodies.
 
     Returns:
         Whether this page enables the implicit Radix Themes plugin.
     """
     from reflex_components_radix.themes.base import RadixThemesComponent
 
-    if any(issubclass(cls, RadixThemesComponent) for cls in classes):
-        return True
-    return any(
-        issubclass(cls, RadixThemesComponent)
-        for definition in page_ctx.memo_uses.values()
-        for cls in page_cache.component_tree_classes(definition.component)
-    )
+    return any(issubclass(cls, RadixThemesComponent) for cls in classes)
 
 
 @dataclasses.dataclass(slots=True)
@@ -278,5 +271,5 @@ class PageAnalysis:
             "state_slice": self.state_slice,
             "dynamic_claims": self.dynamic_claims,
             "memo_keys": self.memo_keys,
-            "radix": _uses_radix(self.ctx, classes),
+            "radix": _uses_radix(classes),
         }

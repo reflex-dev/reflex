@@ -2,10 +2,24 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import TYPE_CHECKING, TypedDict
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+
+
+def fingerprint(value: object) -> str:
+    """Hash an ordered JSON projection, preserving wrapper and import order.
+
+    Args:
+        value: JSON-compatible query result.
+
+    Returns:
+        Stable result digest.
+    """
+    return hashlib.sha256(json.dumps(value).encode()).hexdigest()
 
 
 class Node(TypedDict):

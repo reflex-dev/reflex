@@ -2,23 +2,11 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import os
 from collections.abc import Iterator
 from typing import Any
 
-
-def digest(value: object) -> str:
-    """Hash a read result, retaining order and distinguishing missing values.
-
-    Args:
-        value: Observed input, or an error number for an unavailable directory.
-
-    Returns:
-        An opaque fingerprint.
-    """
-    return hashlib.sha256(json.dumps(value).encode()).hexdigest()
+from reflex.compiler.queries import fingerprint
 
 
 def _entry(entry: os.DirEntry[Any]) -> tuple[str, bool, bool, bool]:
@@ -42,7 +30,7 @@ def listing(names: list[Any]) -> str:
     Returns:
         Ordered name fingerprint.
     """
-    return digest([os.fsdecode(name) for name in names])
+    return fingerprint([os.fsdecode(name) for name in names])
 
 
 def current(key: str) -> str:
@@ -56,14 +44,14 @@ def current(key: str) -> str:
     """
     kind, _, name = key.partition(":")
     if kind == "env":
-        return digest(os.environ.get(name))
+        return fingerprint(os.environ.get(name))
     try:
         if kind == "list":
             return listing(os.listdir(name))  # noqa: PTH208
         with os.scandir(name) as entries:
-            return digest([_entry(entry) for entry in entries])
+            return fingerprint([_entry(entry) for entry in entries])
     except OSError as exc:
-        return digest(exc.errno)
+        return fingerprint(exc.errno)
 
 
 class ObservedScandir(Iterator[os.DirEntry[Any]]):
@@ -121,7 +109,7 @@ class ObservedScandir(Iterator[os.DirEntry[Any]]):
             entry = next(self._entries)
         except StopIteration:
             if self._targets:
-                result = digest(self._values)
+                result = fingerprint(self._values)
                 for target in self._targets:
                     target[self._key] = result
                 self._targets.clear()

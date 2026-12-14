@@ -161,30 +161,6 @@ def _reload_roots() -> list[Path]:
     return [Path(p).resolve() for p in exec_utils.get_reload_paths()]
 
 
-def _under_roots(path: Path, roots: list[Path]) -> bool:
-    """Whether ``path`` is one of, or lives under, the reload roots.
-
-    Compares path strings: this runs for every loaded module on every hot
-    reload, and ``root in path.parents`` constructs a Path object per ancestor
-    per check, which dominated the reset phase of a reload.
-
-    Args:
-        path: The resolved path to test.
-        roots: The resolved reload roots.
-
-    Returns:
-        True if the path is covered by a reload root.
-    """
-    path_str = str(path)
-    for root in roots:
-        root_str = str(root)
-        if path_str == root_str or path_str.startswith(
-            root_str if root_str.endswith(os.sep) else root_str + os.sep
-        ):
-            return True
-    return False
-
-
 def _iter_source_files(root: Path):
     """Yield watchable source files under ``root`` (skipping build/dep dirs).
 
@@ -301,7 +277,7 @@ class _WatchState:
             dict.fromkeys(dependencies.glob_roots(self.globs, self.directories))
         )
         for dep in self.known:
-            if not _under_roots(dep, self.roots):
+            if not page_cache.under_roots(dep, self.roots):
                 targets[dep.parent] = None
         for path in self.globals_:
             targets[path] = None
@@ -331,10 +307,12 @@ class _WatchState:
             return True
         if self.globs and dependencies.matches_glob(path, self.globs):
             return True
-        if (assets := self.assets) is not None and _under_roots(path, [assets]):
+        if (assets := self.assets) is not None and page_cache.under_roots(
+            path, [assets]
+        ):
             return True
         return path.suffix in _WATCH_SUFFIXES and (
-            path.parent == self.root or _under_roots(path, self.roots)
+            path.parent == self.root or page_cache.under_roots(path, self.roots)
         )
 
     def watch_paths(self) -> set[Path]:
@@ -487,7 +465,7 @@ def _in_skipped_dir(path: Path, roots: Iterable[Path]) -> bool:
     """
     parts = path.parts
     for root in roots:
-        if _under_roots(path, [root]):
+        if page_cache.under_roots(path, [root]):
             parts = parts[len(root.parts) :]
             break
     return not _SKIP_DIRS.isdisjoint(parts)
@@ -603,11 +581,6 @@ def _missed_changes(before: _Snapshot, after: _Snapshot) -> set[Path]:
     return {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
 
 
-#: ``__file__`` -> whether it is under the reload roots; the "" key holds the
-#: roots the cache was built for.
-_first_party_file_cache: dict[str, object] = {}
-
-
 def _first_party_module_names(roots: list[Path]) -> set[str]:
     """Names of all loaded modules belonging to the user's first-party packages.
 
@@ -624,27 +597,9 @@ def _first_party_module_names(roots: list[Path]) -> set[str]:
     Returns:
         The set of ``sys.modules`` keys to purge.
     """
-    roots_key = tuple(str(r) for r in roots)
-    if _first_party_file_cache.get("") != roots_key:
-        _first_party_file_cache.clear()
-        _first_party_file_cache[""] = roots_key
-    top_level: set[str] = set()
-    for name, mod in list(sys.modules.items()):
-        file = getattr(mod, "__file__", None)
-        if not file:
-            continue
-        # Resolving every loaded module's file is thousands of realpath
-        # syscalls per hot reload; module files never move, so classify each
-        # ``__file__`` once. The parent warms this before forking.
-        is_first_party = _first_party_file_cache.get(file)
-        if is_first_party is None:
-            try:
-                is_first_party = _under_roots(Path(file).resolve(), roots)
-            except OSError:
-                is_first_party = False
-            _first_party_file_cache[file] = is_first_party
-        if is_first_party:
-            top_level.add(name.partition(".")[0])
+    top_level = {
+        name.partition(".")[0] for name in page_cache.first_party_modules(tuple(roots))
+    }
     if not top_level:
         return set()
     return {name for name in sys.modules if name.partition(".")[0] in top_level}
@@ -1044,8 +999,10 @@ def _prepare_fork_parent(roots: list[Path]) -> None:
         roots: The resolved reload roots.
     """
     _quiesce_parent()
-    _first_party_module_names(roots)
-    page_cache.warm_module_file_cache()
+    page_cache.first_party_modules(tuple(roots))
+    # The graph also tracks app configuration outside the reload roots.
+    if (source_roots := page_cache.first_party_roots()) != tuple(roots):
+        page_cache.first_party_modules(source_roots)
 
 
 def _use_private_pycache() -> None:
