@@ -33,6 +33,8 @@ A step that is interrupted before its result is saved runs again from the beginn
 
 ## Create a workflow
 
+You need permission to start threads in the project and edit the app that runs the workflow. If you build the workflow in a new app, you also need permission to create apps. See [Roles and permissions](/docs/ai/organization/roles-and-permissions/).
+
 ### Ask the agent
 
 Describe the workflow in the builder chat. Say what starts it, what it should do, and what should happen when something fails:

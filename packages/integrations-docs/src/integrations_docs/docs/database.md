@@ -77,7 +77,9 @@ For PostgreSQL and MSSQL, turn on **Use TLS certificates** when the server needs
 
 ## Managed Postgres
 
-If you don't have a database, open **Data & integrations → Your integrations**, filter by **Databases**, pick the app under **Browse by app**, and select **Provision database** to have Reflex Build create a managed Postgres database for the app. While an app uses a managed database, the Database card shows a notice instead of the connection form; manage the database, or delete it to connect your own, from its page in **Data & integrations → Your integrations**. Deleting it permanently erases its data and disconnects running deployments, so back up or move your data first.
+If you don't have a database, open **Data & integrations → Your integrations**, filter by **Databases**, pick the app under **Browse by app**, and select **Provision database** to have Reflex Build create a managed Postgres database for the app.
+
+While the app uses a managed database, the Database card shows a notice instead of the connection form. To switch to your own database, back up or move your data first. Open **Apps**, select the app, then choose **Delete database** in the **Managed database** section. Deleting the database permanently erases its data and disconnects running deployments. You can then connect your own database.
 
 For branch selection, sharing, and table operations, see [Managed Database](/docs/ai/features/managed-database/).
 
