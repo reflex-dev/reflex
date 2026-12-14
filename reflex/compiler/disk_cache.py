@@ -29,6 +29,7 @@ import json
 import logging
 import re
 import sys
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -70,7 +71,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 #: Bump when the manifest layout changes (old manifests are then ignored).
-_SCHEMA = 27
+_SCHEMA = 28
 #: Manifest filename under the web directory.
 _MANIFEST_FILE = "reflex_compile_cache.json"
 
@@ -355,10 +356,10 @@ def write_manifest(
                 files[path] = entry
                 globals_[label] = path
 
-        graph.record(
-            "module",
+        graph.record_module(
             state_cache.module_digest(module_states["names"], contexts_snapshot),
-            graph.sources(module_states["files"], files),
+            module_states["files"],
+            files,
         )
         graph.combine("contexts", ["module", *("state:" + r for r in pages_data)])
         graph.combine("memo-index", ("memos:" + r for r in pages_data))
@@ -1205,6 +1206,9 @@ def try_incremental_rebuild(
         try:
             with miss_ctx:
                 miss_ctx.compile(
+                    render_page=partial(
+                        compiler.compile_page_from_context, previous=manifest
+                    ),
                     evaluate_progress=lambda: progress.advance(task),
                     render_progress=lambda: progress.advance(task),
                 )
@@ -1363,11 +1367,18 @@ def try_incremental_rebuild(
     if check_contexts:
         inputs = ["module", *("state:" + page.route for page in pages)]
         if module_states_changed:
-            graph.record(
-                "module",
+            recorded_module_states = _record_module_states(
+                live_module_states,
+                page_cache.make_hasher(),
+                manifest["files"],
+                root,
+            )
+            graph.record_module(
                 state_cache.module_digest(
-                    sorted(live_module_states), contexts_snapshot
+                    recorded_module_states["names"], contexts_snapshot
                 ),
+                recorded_module_states["files"],
+                manifest["files"],
             )
         if graph.reuse("contexts", inputs):
             logger.info(
@@ -1469,22 +1480,9 @@ def try_incremental_rebuild(
             memo_state=final_memo_state,
             memo_file_entries=memo_files_table,
             registrations=registrations,
-            module_states=(
-                _record_module_states(
-                    live_module_states,
-                    page_cache.make_hasher(),
-                    manifest["files"],
-                    root,
-                )
-                if module_states_changed
-                else recorded_module_states
-            ),
+            module_states=recorded_module_states,
             validator=validator,
         )
-        if module_states_changed:
-            graph.nodes["module"]["inputs"] = graph.sources(
-                manifest["module_states"]["files"], manifest["files"]
-            )
         for route in miss_routes:
             record = manifest["pages"][route]
             graph.bind(route, record, manifest["files"])

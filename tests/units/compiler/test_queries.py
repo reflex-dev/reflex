@@ -101,3 +101,27 @@ def test_replacing_dependencies_retires_old_inputs():
     assert "file:old" not in history["nodes"]
     assert history["nodes"]["analysis:index"]["inputs"] == ["file:new"]
     assert QueryGraph.valid(history)
+
+
+def test_validates_deep_dependencies_and_repeated_edges_without_recursion():
+    """Shared inputs and chains deeper than the call stack must validate."""
+    graph = QueryGraph()
+    for step in range(2500):
+        graph.record(str(step), "same", [str(step + 1), "shared", "shared"])
+    graph.record("2500", "tail")
+    graph.record("shared", "leaf")
+    assert QueryGraph.valid(graph.dump())
+    graph.record("shared", "cycle", ["0"])
+    assert not QueryGraph.valid(graph.dump())
+
+
+def test_tree_and_jsx_backdate_independently():
+    """A new template input can still produce the same artifact."""
+    from reflex.compiler.compile_queries import CompileQueries
+
+    graph = CompileQueries()
+    graph.evaluate("index", "unchanged", {}, {}, [], tree="first")
+    next_run = CompileQueries(graph.dump())
+    assert next_run.evaluate("index", "unchanged", {}, {}, [], tree="new") == {"tree"}
+    assert next_run.nodes["tree:index"]["changed_at"] == 2
+    assert next_run.nodes["jsx:index"]["changed_at"] == 1

@@ -30,6 +30,40 @@ def fingerprint(value: object) -> str:
 class CompileQueries(QueryGraph):
     """Schedule page evaluation and independently backdate its projections."""
 
+    def __init__(self, history: History | None = None) -> None:
+        """Start a revision with the previous build's dependency edges.
+
+        Args:
+            history: Validated record of the last successful build.
+        """
+        super().__init__(history)
+        self._retired: set[str] = set()
+
+    def _retire_inputs(self, key: str, sources: list[str]) -> None:
+        """Remember dropped dependencies only for consumers that changed.
+
+        Args:
+            key: Consumer with direct source dependencies.
+            sources: Current dependencies.
+        """
+        old = self.nodes.get(key)
+        if old and old["inputs"] != sources:
+            self._retired.update(set(old["inputs"]).difference(sources))
+
+    def record_module(
+        self, digest: str, paths: Iterable[str], files: dict[str, Any]
+    ) -> None:
+        """Record import-time state and the sources it depends on.
+
+        Args:
+            digest: Fingerprint of the frontend state contribution.
+            paths: Current module dependencies.
+            files: Validated content table.
+        """
+        sources = self.sources(paths, files)
+        self._retire_inputs("module", sources)
+        self.record("module", digest, sources)
+
     def page_inputs(
         self, route: str, entry: Mapping[str, Any], files: dict[str, Any]
     ) -> list[str]:
@@ -49,6 +83,7 @@ class CompileQueries(QueryGraph):
             sources.append(key)
         analysis = "analysis:" + route
         if not self.reuse(analysis, sources):
+            self._retire_inputs(analysis, sources)
             self.combine(analysis, sources)
         registration = "registration:" + route
         self.record(
@@ -84,8 +119,10 @@ class CompileQueries(QueryGraph):
         imports: object,
         wraps: dict[str, str],
         memos: list[str],
+        *,
+        tree: str | None = None,
     ) -> set[str]:
-        """Project evaluated pages using rendered JSX as the observable tree.
+        """Backdate the component tree and resulting JSX independently.
 
         Page evaluation discovers new edges. Bind them after collecting source
         files and state contributions, before committing this revision.
@@ -96,13 +133,15 @@ class CompileQueries(QueryGraph):
             imports: Serialized frontend imports.
             wraps: Ordered app wrapper digests.
             memos: Content-addressed memo definitions.
+            tree: Template input digest, or None when only the output is comparable.
 
         Returns:
             Projections requiring downstream work.
         """
         page = "page:" + route
+        jsx = hashlib.sha256(code.encode()).hexdigest()
         values = {
-            "tree": hashlib.sha256(code.encode()).hexdigest(),
+            "tree": tree if tree is not None else "opaque:" + jsx,
             "imports": fingerprint(imports),
             "wraps": fingerprint(wraps),
             "memos": fingerprint(memos),
@@ -114,9 +153,7 @@ class CompileQueries(QueryGraph):
             if self.record(stage + ":" + route, digest, [page])
         }
         inputs = ["tree:" + route, "imports:" + route]
-        if not self.reuse("jsx:" + route, inputs) and self.record(
-            "jsx:" + route, values["tree"], inputs
-        ):
+        if self.record("jsx:" + route, jsx, inputs):
             changed.add("jsx")
         return changed
 
@@ -167,17 +204,14 @@ class CompileQueries(QueryGraph):
         Returns:
             This build's history, retaining inputs shared by any live consumer.
         """
-        if self.revision > 1:
-            sources = {
-                dep
-                for key, node in self.nodes.items()
-                if key == "module" or key.startswith("analysis:")
-                for dep in node["inputs"]
-            }
-            self.nodes = {
-                key: node
-                for key, node in self.nodes.items()
-                if not key.startswith(("file:", "slice:", "dir:", "env:"))
-                or key in sources
-            }
+        if self._retired:
+            for key, node in self.nodes.items():
+                if key == "module" or key.startswith("analysis:"):
+                    self._retired.difference_update(node["inputs"])
+                    if not self._retired:
+                        break
+            for key in self._retired:
+                if key.startswith(("file:", "slice:", "dir:", "env:")):
+                    self.nodes.pop(key, None)
+            self._retired.clear()
         return super().dump()

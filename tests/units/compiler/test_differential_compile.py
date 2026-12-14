@@ -317,3 +317,40 @@ def test_page_analysis_once_per_evaluated_route(tmp_path, monkeypatch, mocker):
     assert [fn.call_count for fn in functions] == [4, 4, 4]
     assert build(cached, cache=True) == []
     assert [fn.call_count for fn in functions] == [4, 4, 4]
+
+
+def test_equal_template_inputs_skip_jsx_generation(tmp_path, monkeypatch, mocker):
+    """A changed source with an identical frontend must stop before the template."""
+    from reflex.compiler import templates
+
+    build = compiler_project(tmp_path, monkeypatch)
+    source = tmp_path / "differential.py"
+    source.write_text(_APP)
+    (tmp_path / "message.md").write_text("same")
+    cached = tmp_path / ".web"
+    render = mocker.spy(templates, "page_template")
+
+    assert build(cached, cache=True) == ["index", "about"]
+    assert render.call_count == 3
+    original = _outputs(cached)
+    before = disk_cache.load_manifest()
+    assert before is not None
+
+    source.write_text(_APP.replace("str(posts)", "str(list(posts))"))
+    assert build(cached, cache=True) == ["index"]
+    assert render.call_count == 3
+    assert _outputs(cached) == original
+    after = disk_cache.load_manifest()
+    assert after is not None
+    nodes = after["queries"]["nodes"]
+    assert nodes["tree:index"]["digest"] != nodes["jsx:index"]["digest"]
+    assert nodes["tree:index"]["changed_at"] == before["queries"]["revision"]
+    assert nodes["jsx:index"]["changed_at"] == before["queries"]["revision"]
+    assert nodes["jsx:index"]["verified_at"] == after["queries"]["revision"]
+
+    source.write_text(_APP.replace("str(posts)", "str(posts) + '!'"))
+    assert build(cached, cache=True) == ["index"]
+    assert render.call_count == 4
+    clean = tmp_path / "clean"
+    assert build(clean, cache=False) == ["index", "about"]
+    assert _outputs(cached) == _outputs(clean)

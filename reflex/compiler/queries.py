@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from graphlib import CycleError, TopologicalSorter
 from typing import TYPE_CHECKING, TypedDict
 
 if TYPE_CHECKING:
@@ -52,22 +51,43 @@ class QueryGraph:
             and type(revision := history.get("revision")) is int
             and revision > 0
             and isinstance(nodes := history.get("nodes"), dict)
-            and all(
-                isinstance(node, dict)
-                and isinstance(node.get("digest"), str)
-                and isinstance(node.get("inputs"), list)
-                and all(isinstance(dep, str) and dep in nodes for dep in node["inputs"])
-                and type(changed := node.get("changed_at")) is int
-                and type(verified := node.get("verified_at")) is int
-                and 0 < changed <= verified <= revision
-                for node in nodes.values()
-            )
         ):
             return False
-        try:
-            TopologicalSorter({k: v["inputs"] for k, v in nodes.items()}).prepare()
-        except CycleError:
-            return False
+
+        # Walk the existing input lists directly. A vertex on the current
+        # path is gray (False), a fully checked one is black (True). Avoid
+        # allocating a reverse graph and avoid recursion on untrusted JSON.
+        checked: dict[str, bool] = {}
+        for root in nodes:
+            if root in checked:
+                continue
+            stack = [(root, False)]
+            while stack:
+                key, leaving = stack.pop()
+                if leaving:
+                    checked[key] = True
+                    continue
+                if key in checked:
+                    if not checked[key]:
+                        return False
+                    continue
+                node = nodes.get(key)
+                if not (
+                    isinstance(node, dict)
+                    and isinstance(node.get("digest"), str)
+                    and isinstance(inputs := node.get("inputs"), list)
+                    and type(changed := node.get("changed_at")) is int
+                    and type(verified := node.get("verified_at")) is int
+                    and 0 < changed <= verified <= revision
+                ):
+                    return False
+                checked[key] = False
+                stack.append((key, True))
+                for dep in inputs:
+                    if not isinstance(dep, str):
+                        return False
+                    if not checked.get(dep):
+                        stack.append((dep, False))
         return True
 
     def check_previous(self, key: str, digest: str) -> None:
@@ -115,18 +135,19 @@ class QueryGraph:
             Whether the cached value can be carried into this revision.
         """
         old = self.nodes.get(key)
-        if (
-            old is None
-            or old["inputs"] != list(inputs)
-            or any(
-                (node := self.nodes.get(dep)) is None
+        if old is None or old["inputs"] != (
+            inputs if isinstance(inputs, list) else list(inputs)
+        ):
+            return False
+        for dep in old["inputs"]:
+            node = self.nodes.get(dep)
+            if (
+                node is None
                 or node["verified_at"] != self.revision
                 or node["changed_at"] > old["verified_at"]
                 or node["changed_at"] == self.revision
-                for dep in old["inputs"]
-            )
-        ):
-            return False
+            ):
+                return False
         self.nodes[key] = {**old, "verified_at": self.revision}
         return True
 

@@ -10,6 +10,7 @@ from reflex_base.utils.format import json_dumps
 from reflex_base.utils.imports import ImportVar
 
 from reflex.compiler import page_cache, state_cache
+from reflex.compiler.compile_queries import fingerprint
 from reflex.compiler.dependencies import declared_inputs
 
 if TYPE_CHECKING:
@@ -22,6 +23,57 @@ if TYPE_CHECKING:
     from reflex.compiler import utils as compiler_utils
     from reflex.compiler.compile_queries import CompileQueries
     from reflex.compiler.manifest import PageRecord
+
+
+def reuse_jsx(
+    previous: dict[str, Any],
+    ctx: PageContext,
+    output_path: str,
+    inputs: list[Any],
+) -> str | None:
+    """Stop before JSX generation when every template argument is unchanged.
+
+    Args:
+        previous: Validated manifest, empty on a cold compile.
+        ctx: Evaluated page, updated with the ordered template input digest.
+        output_path: Current compiler-selected destination.
+        inputs: Render tree and ordered arguments as consumed by the template.
+
+    Returns:
+        Verified pre-plugin source or None to render the template.
+    """
+    from reflex_base.client_state import _check_declarations
+
+    from reflex.compiler import utils
+
+    try:
+        ctx.render_digest = fingerprint(inputs)
+    except (TypeError, ValueError, RecursionError):
+        # Custom component renders can contain objects that are printable
+        # but have no lossless JSON representation.
+        ctx.render_digest = None
+        return None
+    if not previous:
+        return None
+    nodes = previous["queries"]["nodes"]
+    tree = nodes.get("tree:" + ctx.route)
+    jsx = nodes.get("jsx:" + ctx.route)
+    if not tree or not jsx or tree["digest"] != ctx.render_digest:
+        return None
+    path = utils.resolve_path_of_web_dir(output_path)
+    if str(path) not in previous["outputs"]:
+        return None
+    code = previous["plugin_sources"].get(str(path))
+    if code is None:
+        try:
+            code = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            return None
+    if hashlib.sha256(code.encode()).hexdigest() != jsx["digest"]:
+        return None
+    # The template also checks client state conflicts across rendered bodies.
+    _check_declarations(ctx.hooks)
+    return code
 
 
 _IMPORT_VAR_FIELDS = tuple(f.name for f in dataclasses.fields(ImportVar))
@@ -180,6 +232,7 @@ class PageAnalysis:
             serialize_imports(self.ctx.frontend_imports),
             self.app_wraps,
             self.memo_keys,
+            tree=self.ctx.render_digest,
         )
 
     def record_state(

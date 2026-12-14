@@ -8,6 +8,7 @@ import dataclasses
 import json
 import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from functools import partial
 from inspect import getattr_static, getmodule
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -832,11 +833,17 @@ def compile_page(path: str, component: BaseComponent) -> tuple[str, str]:
     return output_path, code
 
 
-def compile_page_from_context(page_ctx: PageContext) -> tuple[str, str]:
+def compile_page_from_context(
+    page_ctx: PageContext,
+    *,
+    previous: dict[str, Any] | None = None,
+) -> tuple[str, str]:
     """Compile a single page from a collected page context.
 
     Args:
         page_ctx: The collected page context to render.
+        previous: Validated cache manifest, empty for a cold cache, or None
+            when incremental compilation is disabled.
 
     Returns:
         The path and code of the compiled page.
@@ -850,14 +857,39 @@ def compile_page_from_context(page_ctx: PageContext) -> tuple[str, str]:
     }
     _apply_common_imports(imports)
 
+    compiled_imports = utils.compile_imports(imports)
+    render = page_ctx.root_component.render()
+    dynamic_imports = sorted(page_ctx.dynamic_imports)
+    client_state_owns = sorted(page_ctx.client_state_names)
+    custom_codes = page_ctx.custom_code_dict()
+    if previous is not None:
+        from reflex.compiler.page_results import reuse_jsx
+
+        cached = reuse_jsx(
+            previous,
+            page_ctx,
+            output_path,
+            [
+                render,
+                compiled_imports,
+                dynamic_imports,
+                list(custom_codes),
+                list(page_ctx.hooks),
+                page_ctx.route,
+                client_state_owns,
+            ],
+        )
+        if cached is not None:
+            return output_path, cached
+
     code = templates.page_template(
-        imports=utils.compile_imports(imports),
-        dynamic_imports=sorted(page_ctx.dynamic_imports),
-        custom_codes=page_ctx.custom_code_dict(),
+        imports=compiled_imports,
+        dynamic_imports=dynamic_imports,
+        custom_codes=custom_codes,
         hooks=page_ctx.hooks,
-        render=page_ctx.root_component.render(),
+        render=render,
         route=page_ctx.route,
-        client_state_owns=sorted(page_ctx.client_state_names),
+        client_state_owns=client_state_owns,
     )
     return output_path, code
 
@@ -1883,6 +1915,9 @@ def _compile_frontend(
         compile_ctx,
     ):
         compile_ctx.compile(
+            render_page=partial(compile_page_from_context, previous={})
+            if cache_on
+            else None,
             evaluate_progress=lambda: progress.advance(task),
             render_progress=lambda: progress.advance(task),
         )

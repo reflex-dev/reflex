@@ -603,6 +603,8 @@ class PageContext(BaseContext):
     frontend_imports: ParsedImportDict = dataclasses.field(default_factory=dict)
     output_path: str | None = None
     output_code: str | None = None
+    # Set by the incremental renderer when all template inputs can be hashed.
+    render_digest: str | None = None
     source_module: str | None = None
     # Source files read while evaluating this page, when a recorder is installed.
     source_files: set[str] = dataclasses.field(default_factory=set)
@@ -714,6 +716,7 @@ class CompileContext(BaseContext):
         *,
         evaluate_progress: Callable[[], None] | None = None,
         render_progress: Callable[[], None] | None = None,
+        render_page: Callable[[PageContext], tuple[str, str]] | None = None,
         **kwargs: Any,
     ) -> dict[str, PageContext]:
         """Compile all configured pages through the plugin pipeline.
@@ -721,6 +724,7 @@ class CompileContext(BaseContext):
         Args:
             evaluate_progress: Callback invoked after each page evaluation.
             render_progress: Callback invoked after each page render.
+            render_page: Optional renderer for a collected page context.
             kwargs: Additional compiler-specific context.
 
         Returns:
@@ -749,6 +753,8 @@ class CompileContext(BaseContext):
         self.auto_memo_components.clear()
         self.app_root_memo_keys.clear()
 
+        if render_page is None:
+            render_page = compiler.compile_page_from_context
         recorder = page_source_recorder
         for page in self.pages:
             page_fn = page.component
@@ -826,9 +832,7 @@ class CompileContext(BaseContext):
                 self.all_imports, page_ctx.frontend_imports
             )
             self.app_wrap_components.update(page_ctx.app_wrap_components)
-            page_ctx.output_path, page_ctx.output_code = (
-                compiler.compile_page_from_context(page_ctx)
-            )
+            page_ctx.output_path, page_ctx.output_code = render_page(page_ctx)
 
             if render_progress is not None:
                 render_progress()
