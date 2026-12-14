@@ -2796,7 +2796,7 @@ def test_install_frontend_packages_reads_modules_after_the_parser_is_installed(
     mocker.patch.object(
         app, "_get_frontend_packages", side_effect=get_frontend_packages
     )
-    outputs = [("utils/scripts.js", "export default {};\n")]
+    outputs = [("utils/scripts.js", "export default null;\n")]
     script_imports = {"canvas-confetti": [ImportVar(tag=None, render=False)]}
 
     def compile_script_modules(script_modules: dict[str, _ScriptModule]):

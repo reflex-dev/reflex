@@ -1324,7 +1324,7 @@ def test_compile_script_modules_without_modules(
     """
     _, _, runs = script_app
     assert utils.compile_script_modules({}) == (
-        [(str(utils.get_web_dir() / "utils" / "scripts.js"), "export default {};\n")],
+        [(str(utils.get_web_dir() / "utils" / "scripts.js"), "export default null;\n")],
         {},
     )
     assert runs == []

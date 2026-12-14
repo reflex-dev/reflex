@@ -537,7 +537,7 @@ def compile_script_modules(
     web_dir = get_web_dir()
     index = str(web_dir / (constants.Dirs.SCRIPTS_PATH + constants.Ext.JS))
     if not modules:
-        return [(index, "export default {};\n")], {}
+        return [(index, "export default null;\n")], {}
     # Not resolved: the bundler reads each file where the path Python imports
     # names it, through any link on the way.
     paths = {
