@@ -1212,6 +1212,18 @@ def build_import_graph(root: Path | None = None) -> dict[str, set[str]]:
     return graph
 
 
+def refresh_module_edges(root: Path) -> None:
+    """Discard import edges after page evaluation can load new modules.
+
+    Keep parsed source versions and the files read during app import. The
+    next graph request resolves edges against the updated module registry.
+
+    Args:
+        root: Resolved project root.
+    """
+    _import_graph_cache.pop(root, None)
+
+
 def clear_import_graph() -> None:
     """Drop cached import graphs (e.g. after modules are reloaded)."""
     _import_graph_cache.clear()
@@ -1326,8 +1338,10 @@ def module_py_dependencies(module_file: str, root: Path | None = None) -> set[st
         The reachable first-party dependency file paths, including
         ``module_file`` itself.
     """
-    root = (root or Path.cwd()).resolve()
-    return _walk_import_closure(build_import_graph(root), {module_file})
+    roots = first_party_roots(root)
+    if not _under_any(Path(module_file), roots):
+        return {module_file}
+    return _walk_import_closure(build_import_graph(roots[0]), {module_file})
 
 
 def app_dependency_files(

@@ -237,7 +237,6 @@ class _Rebuild:
         Returns:
             Whether all evaluated pages produced complete outputs.
         """
-        modules_before = page_cache._loaded_first_party_modules(self.root)
         plugins = self.plugins
         if state_cache.predict_dynamic_names:
             state_cache.claim_recorded_dynamic_names(self.manifest, self.routes)
@@ -276,9 +275,7 @@ class _Rebuild:
                 )
         finally:
             progress.stop()
-        # Page evaluation can import modules absent from the pre-evaluation graph.
-        if page_cache._loaded_first_party_modules(self.root) != modules_before:
-            page_cache.clear_import_graph()
+        page_cache.refresh_module_edges(self.root)
         state_cache.disown_hit_page_states(ctx, self.manifest, self.routes)
         self.ctx = ctx
         for page in miss_pages:

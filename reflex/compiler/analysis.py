@@ -96,7 +96,7 @@ def _is_inert_decorator(decorator: ast.expr) -> bool:
     )
 
 
-def _project_event_handlers(tree: ast.Module) -> None:
+def _project_event_handlers(tree: ast.Module, loads: dict[ast.stmt, set[str]]) -> None:
     """Remove runtime-only event statements from a freshly parsed frontend AST.
 
     Restrict this to direct State subclasses and plain Reflex event decorators.
@@ -105,6 +105,7 @@ def _project_event_handlers(tree: ast.Module) -> None:
 
     Args:
         tree: Parsed module used exclusively for frontend slicing.
+        loads: Names read by each statement, updated for projected classes.
     """
     aliases = {
         alias.asname or alias.name
@@ -125,6 +126,7 @@ def _project_event_handlers(tree: ast.Module) -> None:
                 pass
             case _:
                 continue
+        projected = False
         for method in cls.body:
             if not isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
@@ -137,6 +139,9 @@ def _project_event_handlers(tree: ast.Module) -> None:
                         for n in ast.walk(method)
                     ):
                         method.body = [ast.Pass()]
+                        projected = True
+        if projected:
+            loads[cls] = _loaded_names([cls])
 
 
 def _import_from_targets(
@@ -276,11 +281,12 @@ class Slices:
     functions: dict[str, str | None]
 
 
-def _slices(tree: ast.Module) -> Slices:
+def _slices(tree: ast.Module, references: dict[ast.stmt, set[str]]) -> Slices:
     """Separate import-time effects from functions only reachable by some pages.
 
     Args:
         tree: Frontend syntax with backend-only statements removed.
+        references: Loaded names indexed during import discovery.
 
     Returns:
         All entrypoint and function slice digests.
@@ -293,7 +299,7 @@ def _slices(tree: ast.Module) -> Slices:
         if _is_page_registration(statement):
             continue
         body = hashlib.sha256(ast.dump(statement).encode()).digest()
-        names = _loaded_names([statement])
+        names = references[statement]
         if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)) and all(
             _is_inert_decorator(d) for d in statement.decorator_list
         ):
@@ -351,15 +357,21 @@ class ModuleAnalysis:
         self._tree = tree
         self._imports: list[ast.Import | ast.ImportFrom] = []
         self._raw_handlers = False
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.Import, ast.ImportFrom)):
-                self._imports.append(node)
-            elif isinstance(node, ast.Attribute) and node.attr in {
-                "fn",
-                "__code__",
-                "__wrapped__",
-            }:
-                self._raw_handlers = True
+        self._references: dict[ast.stmt, set[str]] = {}
+        for statement in tree.body:
+            names: set[str] = set()
+            for node in ast.walk(statement):
+                if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                    names.add(node.id)
+                elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                    self._imports.append(node)
+                elif isinstance(node, ast.Attribute) and node.attr in {
+                    "fn",
+                    "__code__",
+                    "__wrapped__",
+                }:
+                    self._raw_handlers = True
+            self._references[statement] = names
 
     @classmethod
     def parse(cls, path: str) -> ModuleAnalysis | None:
@@ -381,9 +393,9 @@ class ModuleAnalysis:
         """Index the syntax and release the full tree after its last use."""
         tree = self._tree
         if not self._raw_handlers:
-            _project_event_handlers(tree)
-        result = _slices(tree)
-        del self._tree
+            _project_event_handlers(tree, self._references)
+        result = _slices(tree, self._references)
+        del self._tree, self._references
         return result
 
     def import_names(self, modname: str, *, is_package: bool) -> list[str]:

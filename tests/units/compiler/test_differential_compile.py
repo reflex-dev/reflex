@@ -403,3 +403,35 @@ app.add_page(about, route="/about")
     clean = tmp_path / "clean"
     build(clean, cache=False)
     assert _outputs(cached) == _outputs(clean)
+
+
+def test_lazy_import_keeps_the_evaluated_source_index(tmp_path, monkeypatch, mocker):
+    """Adding a module during evaluation must refresh edges without re-parsing."""
+    import sys
+
+    from reflex.compiler import page_cache
+
+    build = compiler_project(tmp_path, monkeypatch)
+    source = tmp_path / "differential.py"
+    source.write_text(_APP)
+    (tmp_path / "message.md").write_text("first")
+    helper = tmp_path / "sample_lazy_helper.py"
+    helper.write_text('title = "Team"')
+    monkeypatch.syspath_prepend(str(tmp_path))
+    web = tmp_path / ".web"
+    assert build(web, cache=True) == ["index", "about"]
+    source.write_text(
+        _APP.replace(
+            'return rx.el.p("About", PageState.counter)',
+            "from sample_lazy_helper import title\n    return rx.el.p(title, PageState.counter)",
+        )
+    )
+    parse = mocker.spy(page_cache.ModuleAnalysis, "parse")
+    try:
+        assert build(web, cache=True) == ["about"]
+        manifest = disk_cache.load_manifest()
+        assert manifest is not None
+        assert str(helper) in manifest["pages"]["about"]["deps"]
+        assert [call.args[-1] for call in parse.call_args_list].count(str(source)) == 1
+    finally:
+        sys.modules.pop("sample_lazy_helper", None)

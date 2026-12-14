@@ -268,6 +268,8 @@ def _module_state_files(state_names: Iterable[str], root: Path | None) -> set[st
         for name in state_names
         if (path := page_cache._class_module_file(base_states[name], roots)) is not None
     }
+    if not sources:
+        return set()
     return page_cache._walk_import_closure(page_cache.build_import_graph(root), sources)
 
 

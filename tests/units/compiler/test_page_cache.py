@@ -1558,3 +1558,14 @@ def test_abandoned_scandir_is_never_a_false_hit(tmp_path):
         assert list(entries) == []
     [(key, partial)] = reads.observed.items()
     assert partial != page_cache.observation(key)
+
+
+def test_installed_memo_source_skips_first_party_graph(tmp_path, mocker):
+    """A memo outside the reload roots has no edges in the app import graph."""
+    source = tmp_path / "external.py"
+    source.write_text("VALUE = 1")
+    app = tmp_path / "app"
+    app.mkdir()
+    discover = mocker.spy(page_cache, "_loaded_first_party_modules")
+    assert page_cache.module_py_dependencies(str(source), app) == {str(source)}
+    discover.assert_not_called()
