@@ -3192,6 +3192,7 @@ async def test_redis_client_retries_failover_errors(
 
     sleep = mock.AsyncMock()
     monkeypatch.setattr(redis.asyncio.retry, "sleep", sleep)
+    monkeypatch.setattr("redis.backoff.random.uniform", lambda *_: 0)
     client = prerequisites.get_redis()
     assert client is not None
     retry = client.connection_pool.connection_kwargs["retry"]
@@ -3201,8 +3202,7 @@ async def test_redis_client_retries_failover_errors(
     assert await retry.call_with_retry(command, mock.AsyncMock()) == "OK"
     assert command.await_count == 4
     delays = [call.args[0] for call in sleep.await_args_list]
-    assert len(delays) == 3
-    assert all(0 < delay <= 1 for delay in delays)
+    assert delays == [0.1, 0.2, 0.4]
 
 
 @pytest.mark.parametrize(
@@ -3435,3 +3435,16 @@ async def test_get_redis_max_connections_waits_for_release(
     for connection in connections[1:]:
         await pool.release(connection)
     await pool.disconnect()
+
+
+async def test_health_probe_does_not_retry(
+    redis_url: str, monkeypatch: pytest.MonkeyPatch
+):
+    """A failing probe returns before the failover retry budget elapses."""
+    monkeypatch.setattr(prerequisites, "_health_redis", None)
+    client = prerequisites._get_health_redis()
+    assert client is not None
+    try:
+        assert client.connection_pool.connection_kwargs["retry"].get_retries() == 0
+    finally:
+        await prerequisites.close_health_redis()

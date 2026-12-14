@@ -501,7 +501,7 @@ def _redis_client_kwargs(retry_class: type[Retry | RetrySync]) -> dict[str, Any]
     # expiration; any other error is deterministic and raised at once.
     retry = retry_class(
         EqualJitterBackoff(cap=1.0, base=0.1),
-        8,
+        retries=8,
         supported_errors=(ConnectionError, TimeoutError, ReadOnlyError),
     )
     # A socket timeout makes redis-py send every command through
@@ -585,8 +585,12 @@ def _get_health_redis() -> Redis | None:
         The asynchronous redis client, or None if redis is not configured.
     """
     global _health_redis
-    if _health_redis is None:
-        _health_redis = get_redis()
+    if _health_redis is None and (client := get_redis()) is not None:
+        from redis.asyncio.retry import Retry
+        from redis.backoff import NoBackoff
+
+        client.set_retry(Retry(NoBackoff(), 0))
+        _health_redis = client
     return _health_redis
 
 
