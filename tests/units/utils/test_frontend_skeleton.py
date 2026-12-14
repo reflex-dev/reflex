@@ -164,3 +164,32 @@ def test_update_package_json_overrides_matches_bun_format(
 
     assert frontend_skeleton.update_package_json_overrides() is True
     _assert_bun_format(package_json_path)
+
+
+@pytest.mark.parametrize("overrides", ["test-pkg@1.0.1", ["test-pkg"], 1])
+def test_update_package_json_overrides_leaves_malformed_overrides(
+    package_json_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    overrides: object,
+):
+    """A non-object ``overrides`` is left for the user to fix, with a warning.
+
+    Args:
+        package_json_path: The rendered package.json path.
+        monkeypatch: Pytest monkeypatch fixture.
+        caplog: Pytest log capture fixture.
+        overrides: The malformed ``overrides`` value.
+    """
+    monkeypatch.setattr(constants.PackageJson, "OVERRIDES", {"test-pkg": "1.0.1"})
+    content = json.dumps({"name": "app", "overrides": overrides})
+    package_json_path.write_text(content)
+
+    assert frontend_skeleton.update_package_json_overrides() is False
+    assert package_json_path.read_text() == content
+    expected = (
+        f"Expected overrides in {package_json_path} to be a JSON object, got "
+        f"{type(overrides).__name__}; not applying framework overrides "
+        "['test-pkg']."
+    )
+    assert caplog.messages == [expected]

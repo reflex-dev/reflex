@@ -13,12 +13,17 @@ from reflex_base.config import Config
 from reflex_base.environment import environment
 from reflex_base.session import (
     _AUTH_CACHE_SIZE,
+    SHARED_TOKEN_PREFIX,
     SessionToken,
     SessionTokenManager,
     _load_secrets,
+    authorize,
     ensure_secret_key,
 )
-from reflex_base.utils.exceptions import EnvironmentVarValueError
+from reflex_base.utils.exceptions import (
+    EnvironmentVarValueError,
+    SessionAuthorizationError,
+)
 
 GENERATED_KEY = environment.REFLEX_GENERATED_SECRET_KEY.name
 SECRET = b"a" * 32
@@ -103,7 +108,7 @@ def test_decode_malformed(manager, token):
         ("sid", "g" * 32),
         ("sid", 123),
         ("sid", "a" * 31),
-        ("iat", 1001),
+        ("iat", 1061),
         ("iat", "1000"),
         ("iat", True),
         ("iat", None),
@@ -341,6 +346,106 @@ def test_unknown_signing_key_warns_once(manager, caplog):
     ]
 
 
+def test_credentials_from_a_backend_with_a_faster_clock(manager, caplog):
+    """A credential issued up to a minute ahead of this clock is accepted.
+
+    Replicas whose clocks differ by up to a minute accept each other's cookies
+    and exchange credentials, and renewing such a session keeps its time of
+    issue. Past that minute the credential is rejected and the cause is logged
+    once.
+
+    Args:
+        manager: The session codec fixture.
+        caplog: The captured log records.
+    """
+    ahead = SessionTokenManager("test", ttl=100, secrets=(SECRET,))
+    with patch("reflex_base.session.time.time", lambda: 1060):
+        session = ahead.create()
+        cookie = ahead.encode(session)
+        exchange = ahead.encode(session, exchange=True)
+    assert manager.decode(cookie) == session
+    exchanged = manager.decode(exchange, exchange=True)
+    assert exchanged is not None
+    assert (exchanged.id, exchanged.issued_at, exchanged.expires_at) == (
+        session.id,
+        1060,
+        1120,
+    )
+    refreshed = manager.refresh(session)
+    assert (refreshed.issued_at, refreshed.expires_at, refreshed.created_at) == (
+        1060,
+        1160,
+        1060,
+    )
+    assert refreshed.id == session.id
+    assert manager.decode(manager.encode(refreshed)) == refreshed
+    assert caplog.messages == []
+
+    # Within the leeway, a credential still must not expire when it is issued.
+    claims = {"v": 1, "aud": "test", "sid": "a" * 32, "iat": 1050, "exp": 1050}
+    header = {"alg": "HS256", "kid": next(iter(manager._keys))}
+    assert manager.decode(_signed_token(header, {**claims, "oat": 1050})) is None
+    assert caplog.messages == []
+
+    with patch("reflex_base.session.time.time", lambda: 1061):
+        too_far = ahead.encode(ahead.create())
+    for _ in range(2):
+        assert manager.decode(too_far) is None
+    assert caplog.messages == [
+        (
+            "Rejected a session credential issued 61 seconds ahead of this "
+            "backend's clock, so browser sessions are lost. Backend clocks may "
+            "be out of sync: synchronize them, for example with NTP. This "
+            "warning is logged once per worker."
+        )
+    ]
+
+
+def test_exchange_credentials_from_a_backend_with_a_slower_clock(manager, caplog):
+    """An exchange credential that expired by this clock logs a likely clock skew.
+
+    A browser exchanges its credential within seconds, so a backend a minute
+    ahead of the one that issued the credential points to unsynchronized
+    clocks. An expired cookie is only old, so it is not logged.
+
+    Args:
+        manager: The session codec fixture.
+        caplog: The captured log records.
+    """
+    behind = SessionTokenManager("test", ttl=100, secrets=(SECRET,))
+    with patch("reflex_base.session.time.time", lambda: 941):
+        session = behind.create()
+        accepted = behind.encode(session, exchange=True)
+    with patch("reflex_base.session.time.time", lambda: 940):
+        session = behind.create()
+        expired = behind.encode(session, exchange=True)
+        cookie = behind.encode(session)
+    assert manager.decode(accepted, exchange=True) is not None
+    with patch("reflex_base.session.time.time", lambda: 1040):
+        assert manager.decode(cookie) is None
+    # A session that ends sooner than the exchange lifetime shortens the
+    # credential, so its expiry is not a sign of clock skew.
+    ending = SessionTokenManager("test", ttl=100, max_age=130, secrets=(SECRET,))
+    with patch("reflex_base.session.time.time", lambda: 900):
+        late = ending.create()
+    with patch("reflex_base.session.time.time", lambda: 999):
+        cut_short = ending.encode(ending.refresh(late), exchange=True)
+    with patch("reflex_base.session.time.time", lambda: 1030):
+        assert ending.decode(cut_short, exchange=True) is None
+    assert caplog.messages == []
+    for _ in range(2):
+        assert manager.decode(expired, exchange=True) is None
+    assert caplog.messages == [
+        (
+            "Rejected a session credential for exchange issued 60 seconds "
+            "before this backend's clock time, past its 60-second lifetime, so "
+            "browser sessions are lost. Backend clocks may be out of sync: "
+            "synchronize them, for example with NTP. This warning is logged "
+            "once per worker."
+        )
+    ]
+
+
 def _session_key(secret: bytes) -> bytes:
     """Derive the session signing key the codec uses for an app secret key.
 
@@ -390,8 +495,9 @@ def test_invalid_secret_never_discloses_its_value(monkeypatch, value):
         (
             "dev",
             (
-                "REFLEX_SECRET_KEY is not set; browser sessions reset when "
-                "`reflex run` restarts."
+                "REFLEX_SECRET_KEY is not set, so Reflex generated a temporary key: "
+                "browser sessions reset when the backend restarts, and backend "
+                "processes that do not share the key reject each other's sessions."
             ),
         ),
         (
@@ -479,14 +585,14 @@ def test_config_defaults_and_secret_is_not_config(monkeypatch):
 
 @pytest.mark.parametrize("mode", ["off", "warn", "enforce"])
 def test_session_rollout_mode(monkeypatch, mode):
-    """Default to warnings and accept only supported rollout modes.
+    """Default to enforcement and accept only supported rollout modes.
 
     Args:
         monkeypatch: The environment override fixture.
         mode: The supported rollout mode to select.
     """
     monkeypatch.delenv("REFLEX_SESSION_TOKEN_MODE", raising=False)
-    assert environment.REFLEX_SESSION_TOKEN_MODE.get() == "warn"
+    assert environment.REFLEX_SESSION_TOKEN_MODE.get() == "enforce"
     monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", mode)
     assert environment.REFLEX_SESSION_TOKEN_MODE.get() == mode
     monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "invalid")
@@ -533,6 +639,28 @@ def test_client_token_for_replaces_unowned_tokens_only_when_enforced(
     kept = manager.client_token_for(session, foreign)
     assert (kept == foreign) is (mode != "enforce")
     assert session.authorizes(kept) is (mode == "enforce")
+    # No mode keeps a token in the namespace of shared states.
+    assert session.authorizes(
+        manager.client_token_for(session, f"{SHARED_TOKEN_PREFIX}lobby")
+    )
+
+
+@pytest.mark.parametrize("mode", ["off", "warn", "enforce"])
+def test_shared_state_tokens_are_never_client_tokens(manager, monkeypatch, mode):
+    """Every mode refuses a token in the namespace of shared states, except to SYSTEM.
+
+    Args:
+        manager: The session codec fixture.
+        monkeypatch: The environment override fixture.
+        mode: The session token mode.
+    """
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", mode)
+    shared = f"{SHARED_TOKEN_PREFIX}lobby"
+    for session in (None, manager.create()):
+        with pytest.raises(SessionAuthorizationError) as error:
+            authorize(session, shared)
+        assert str(error.value) == "A shared state token is not a client token."
+    authorize(SessionToken.SYSTEM, shared)
 
 
 def test_refresh_stops_at_the_maximum_session_age(monkeypatch):
@@ -595,8 +723,9 @@ def test_blank_secret_key_generates_one_key_for_all_workers(monkeypatch, caplog,
     assert len(key.encode()) >= 32
     assert caplog.messages == [
         (
-            "REFLEX_SECRET_KEY is not set; browser sessions reset when "
-            "`reflex run` restarts."
+            "REFLEX_SECRET_KEY is not set, so Reflex generated a temporary key: "
+            "browser sessions reset when the backend restarts, and backend "
+            "processes that do not share the key reject each other's sessions."
         )
     ]
     # A worker inherits the environment, then its config load restores the blank.

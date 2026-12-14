@@ -536,6 +536,64 @@ def test_client_side_state(client_side: AppHarness, opened_page: Page):
     )
 
 
+# What Chromium does for a page it denies site storage (a cross-site iframe
+# while third-party cookies are blocked, or site data blocked): reading either
+# storage throws, and a lock request rejects before its callback runs.
+DENY_STORAGE_JS = """
+(() => {
+  const denied = () =>
+    new DOMException("Access is denied for this document.", "SecurityError");
+  for (const name of ["localStorage", "sessionStorage"]) {
+    Object.defineProperty(window, name, {
+      configurable: true,
+      get() {
+        throw denied();
+      },
+    });
+  }
+  window.__lockRequests = 0;
+  Object.defineProperty(LockManager.prototype, "request", {
+    configurable: true,
+    value() {
+      window.__lockRequests++;
+      return Promise.reject(denied());
+    },
+  });
+})();
+"""
+
+
+def test_storage_denied_by_browser(client_side: AppHarness, page: Page):
+    """A page the browser denies storage and locks connects, and its storage vars act like state.
+
+    Args:
+        client_side: harness for the client-storage app.
+        page: Playwright page.
+    """
+    assert client_side.frontend_url is not None
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.add_init_script(DENY_STORAGE_JS)
+    page.goto(client_side.frontend_url)
+    _wait_for_token(page)
+
+    _set_state_value(page, "l1", "l1 value")
+    _set_state_value(page, "s1", "s1 value")
+    _set_state_value(page, "l1s", "l1s value", sub_sub=True)
+    _expect_displayed_values(
+        page,
+        {
+            "l1": "l1 value",
+            "l2": "l2 default",
+            "s1": "s1 value",
+            "s2": "s2 default",
+            "l1s": "l1s value",
+        },
+    )
+    assert page.evaluate("window.__lockRequests") == 1
+    assert errors == []
+
+
 def test_json_cookie_values(client_side: AppHarness, opened_page: Page):
     """JSON cookie strings survive refresh without parsing or mutation.
 

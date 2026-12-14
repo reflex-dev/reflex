@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+from collections.abc import Sequence
 
 import reflex as rx
 from reflex_site_shared.components.docs_shell import (
@@ -32,7 +33,7 @@ from .sidebar_items.enterprise import (
 from .sidebar_items.learn import backend, frontend, hosting, learn, workflows
 from .sidebar_items.recipes import recipes
 from .sidebar_items.reference import api_reference, changelog_items
-from .state import SideBarBase, SideBarItem
+from .state import SideBarBase, SideBarItem, SideBarSection
 
 Scrollable_SideBar = """
 function scrollToActiveSidebarLink() {
@@ -148,7 +149,7 @@ def sidebar_item_comp(
                 ),
                 href=child.link,
                 aria_current=rx.cond(url == child.link, "page", "false"),
-                class_name="flex min-h-8 w-full items-center rounded-lg py-1 pl-[2.5rem] text-foreground hover:!text-foreground transition-colors [&[aria-current=page]]:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                class_name="flex min-h-8 w-auto ml-[1.5rem] items-center rounded-lg py-1 pl-4 text-foreground hover:!text-foreground transition-colors [&[aria-current=page]]:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
             ),
             class_name="m-0 p-0 w-full list-none",
         )
@@ -260,7 +261,7 @@ def sidebar_label(url: str) -> str | None:
     return _labels_by_route().get(url.strip("/"))
 
 
-def filter_out_non_sidebar_items(items: list[SideBarBase]) -> list[SideBarItem]:
+def filter_out_non_sidebar_items(items: Sequence[SideBarBase]) -> list[SideBarItem]:
     """Filter out non-sidebar items making sure only SideBarItems are present.
 
     Args:
@@ -275,13 +276,31 @@ def filter_out_non_sidebar_items(items: list[SideBarBase]) -> list[SideBarItem]:
 def create_sidebar_section(
     section_title: str,
     section_url: str,
-    items: list[SideBarItem],
+    items: Sequence[SideBarBase],
     index: rx.vars.ArrayVar[list[int]],
     url: rx.vars.StringVar[str],
     connected_line: bool = False,
     guide_margin_class: str = "ml-[2.5rem]",
 ) -> rx.Component:
-    """Render a titled section of the sidebar."""
+    """Render a titled section of the sidebar.
+
+    A SideBarSection among the items stands for the section's landing page: it
+    gets no row of its own, so the heading is marked as the current page there.
+
+    Args:
+        section_title: The section heading.
+        section_url: The section's landing route.
+        items: The section's items.
+        index: The path of open groups leading to the current page.
+        url: The normalized route of the current page.
+        connected_line: Whether to draw the shared vertical guide.
+        guide_margin_class: Indentation aligned with the section guide.
+
+    Returns:
+        The sidebar section.
+    """
+    landing = next((item for item in items if isinstance(item, SideBarSection)), None)
+    items = filter_out_non_sidebar_items(items)
     return docs_sidebar_section(
         section_title,
         section_url,
@@ -296,6 +315,7 @@ def create_sidebar_section(
             for item_index, item in enumerate(items)
         ),
         connected_line=connected_line,
+        active=url == landing.link if landing is not None else False,
     )
 
 
@@ -541,21 +561,21 @@ def sidebar_comp(
         create_sidebar_section(
             "User Interface",
             ui.overview.path,
-            filter_out_non_sidebar_items(frontend),
+            frontend,
             frontend_index,
             url,
         ),
         create_sidebar_section(
             "State",
             state.overview.path,
-            filter_out_non_sidebar_items(backend),
+            backend,
             backend_index,
             url,
         ),
         create_sidebar_section(
             "Workflows",
             workflows_pages.overview.path,
-            filter_out_non_sidebar_items(workflows),
+            workflows,
             workflows_index,
             url,
         ),
