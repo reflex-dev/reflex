@@ -981,7 +981,7 @@ export default defineConfig((config) => ({{
             // Every route needs this runtime. Keep it together as shared
             // memo modules change the chunk boundaries between routes.
             {{
-              test: /(?:^|\/)node_modules\/(?:react|react-dom|react-router|scheduler)\//,
+              test: /(?:^|[\\/])node_modules[\\/](?:react|react-dom|react-router|scheduler)[\\/]/,
               name: "react-vendor",
             }},
             {{

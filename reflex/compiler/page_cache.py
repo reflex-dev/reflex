@@ -509,14 +509,28 @@ def _record_failed_import(error: Exception) -> None:
     """
     if (target := _active_reads.get()) is None:
         return
+    origins: set[str] = set()
     if isinstance(error, SyntaxError):
-        _record_module_path(error.filename, target)
+        _record_module_path(error.filename, origins)
+    elif isinstance(error, ModuleNotFoundError) and error.name:
+        # A missing local module has no frame. Track both possible source
+        # locations so creating the module or package invalidates a fallback.
+        parts = error.name.split(".")
+        if all(part.isidentifier() for part in parts):
+            for root in _recorder_roots:
+                path = root.joinpath(*parts)
+                _record_module_path(str(path.with_suffix(".py")), origins)
+                _record_module_path(str(path / "__init__.py"), origins)
     tb = error.__traceback__
     while tb is not None:
         frame = tb.tb_frame
         if frame.f_code.co_name == "<module>":
-            _record_module_path(frame.f_globals.get("__file__"), target)
+            _record_module_path(frame.f_globals.get("__file__"), origins)
         tb = tb.tb_next
+    if origins:
+        target.update(origins)
+        if (importer := _reading_module_file()) is not None:
+            _module_reads.setdefault(importer, set()).update(origins)
 
 
 def _absolute_import_name(
@@ -1507,7 +1521,13 @@ class FileValidator:
             changed_hint: Recheck these paths even on a matching stat.
         """
         self._files = files
-        self._force = changed_hint or set()
+        # Windows stat exposes creation time, which cannot detect an in-place
+        # edit that restores size and mtime. Without a watcher, check content.
+        self._force = (
+            {dep_file(path) for path in files}
+            if sys.platform == "win32" and changed_hint is None
+            else changed_hint or set()
+        )
         # A watcher event can be the only indication of an edit on a
         # filesystem with coarse timestamps. Drop derived data as well.
         if self._force:
@@ -1680,7 +1700,9 @@ def page_dependency_files(
     # What the modules in the closure read on any page's behalf (a read
     # behind a shared cache happens for the first caller only).
     if _module_reads:
-        deps.update(*(_module_reads.get(dep, ()) for dep in deps))
+        # A cached fallback can depend on a failed module and in turn on
+        # everything that module read before raising.
+        deps = _walk_import_closure(_module_reads, deps)
     name = getattr(component, "__name__", None)
     if (
         len(starts) == 1

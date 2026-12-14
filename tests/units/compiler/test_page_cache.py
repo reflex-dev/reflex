@@ -606,6 +606,26 @@ def test_windows_racy_edit_within_one_clock_tick(monkeypatch):
     assert not page_cache._is_racy(start - 17_000_000)
 
 
+def test_windows_checks_content_without_watcher_events(tmp_path, monkeypatch):
+    """Windows creation time cannot distinguish two in-place file versions."""
+    path = tmp_path / "page.py"
+    path.write_text("def page(): return 1")
+    name = str(path)
+    dep = name + page_cache.SLICE_SEPARATOR + "page"
+    files = {}
+    for key in (name, dep):
+        entry = page_cache.file_entry(key)
+        assert entry is not None
+        files[key] = entry
+    metadata = page_cache._stat_key(path)
+    path.write_text("def page(): return 2")
+    monkeypatch.setattr(page_cache, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(page_cache, "_stat_key", lambda _: metadata)
+    validator = page_cache.FileValidator(files)
+    assert validator.changed(name)
+    assert validator.changed(dep)
+
+
 def test_file_validator_is_stat_first(tmp_path, monkeypatch):
     """Unchanged files are recognised from their stat key without being read."""
     f = tmp_path / "dep.py"
@@ -623,7 +643,7 @@ def test_file_validator_is_stat_first(tmp_path, monkeypatch):
         return original(path)
 
     monkeypatch.setattr(page_cache, "file_entry", counting)
-    v = page_cache.FileValidator(files)
+    v = page_cache.FileValidator(files, changed_hint=set())
     assert v.changed(str(f)) is False
     assert reads == 0  # stat matched, never read
     assert v.unchanged([str(f)]) is True  # memoized, still no read
@@ -1682,3 +1702,67 @@ def test_glob_of_missing_directory_records_its_creation(tmp_path, recursive):
     missing.mkdir()
     (missing / "post.md").touch()
     assert reads.observed[key] != page_cache.observation(key)
+
+
+def test_cached_importer_keeps_failed_import_and_its_reads(tmp_path, monkeypatch):
+    """Every consumer of a cached fallback depends on the failed source and data."""
+    helper = "rx_cached_fallback"
+    broken = "rx_dynamic_failure"
+    shared = _prepare_runtime_module(tmp_path, monkeypatch, helper)
+    source = tmp_path / f"{broken}.py"
+    data = tmp_path / "message.txt"
+    data.write_text("fallback")
+    source.write_text(
+        f"from pathlib import Path\nraise ValueError(Path({str(data)!r}).read_text())\n"
+    )
+    shared.write_text(
+        f"import importlib\ntry:\n    importlib.import_module({broken!r})\n"
+        "except ValueError as exc:\n    title = str(exc)\n"
+    )
+    py_compile.compile(str(source), doraise=True)
+    py_compile.compile(str(shared), doraise=True)
+    page_cache.enable_read_tracking(root=tmp_path)
+    try:
+        for _ in range(2):
+            with page_cache.record_reads() as reads:
+                assert importlib.import_module(helper).title == "fallback"
+            page = SimpleNamespace(
+                root_component=object(), memo_uses={}, source_files=reads
+            )
+            deps = page_cache.page_dependency_files(
+                cast(Any, page), None, {}, root=tmp_path
+            )
+            assert deps == {str(shared), str(source), str(data)}
+    finally:
+        _forget_modules(helper, broken)
+
+
+def test_cached_importer_invalidates_when_optional_module_appears(
+    tmp_path, monkeypatch
+):
+    """Installing a missing local module changes every consumer of its fallback."""
+    helper = "rx_optional_import_helper"
+    missing = "rx_unavailable_page_component"
+    shared = _prepare_runtime_module(tmp_path, monkeypatch, helper)
+    shared.write_text(
+        f"import importlib\ntry:\n    importlib.import_module({missing!r})\n"
+        "except ModuleNotFoundError:\n    title = 'missing'\n"
+    )
+    page_cache.enable_read_tracking(root=tmp_path)
+    try:
+        with page_cache.record_reads():
+            assert importlib.import_module(helper).title == "missing"
+        with page_cache.record_reads() as reads:
+            assert importlib.import_module(helper).title == "missing"
+        page = SimpleNamespace(
+            root_component=object(), memo_uses={}, source_files=reads
+        )
+        files = {}
+        deps = page_cache.page_dependency_entries(
+            cast(Any, page), None, {}, page_cache.make_hasher(), files, root=tmp_path
+        )
+        assert page_cache.FileValidator(files).unchanged(deps)
+        (tmp_path / f"{missing}.py").write_text("title = 'available'")
+        assert not page_cache.FileValidator(files).unchanged(deps)
+    finally:
+        _forget_modules(helper, missing)
