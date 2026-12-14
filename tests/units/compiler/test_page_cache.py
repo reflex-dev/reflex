@@ -1646,3 +1646,15 @@ def test_direct_observation_wins_over_an_earlier_shared_input(tmp_path, monkeypa
     assert page_cache.observed_inputs(reads, [module]) == {
         key: page_cache.observation(key)
     }
+
+
+@pytest.mark.parametrize("pattern", ["*.md", "**/*.md"])
+def test_pathlib_glob_records_directory_membership(tmp_path, pattern):
+    """Pathlib's enumerator must observe the first match, including on Python 3.13."""
+    page_cache.enable_read_tracking(tmp_path)
+    with page_cache.record_reads() as reads:
+        assert list(tmp_path.glob(pattern)) == []
+    key = f"dir:{tmp_path}"
+    assert reads.observed == {key: page_cache.observation(key)}
+    (tmp_path / "post.md").touch()
+    assert reads.observed[key] != page_cache.observation(key)

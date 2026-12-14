@@ -118,7 +118,9 @@ def existing_pages(compile_ctx: CompileContext) -> Inventory:
         if page.output_path is not None and page.output_code is not None:
             path = utils.resolve_path_of_web_dir(page.output_path)
             if path.is_file():
-                inventory[str(path)] = f"{_digest(page.output_code)}:{_metadata(path)}"
+                # Only the publishing writer can vouch for the on-disk bytes.
+                # Leave metadata empty to force verification before first reuse.
+                inventory[str(path)] = f"{_digest(page.output_code)}:"
     return inventory
 
 

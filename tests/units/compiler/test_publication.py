@@ -125,9 +125,34 @@ def test_fallback_retires_manifest_before_mutation(tmp_path, monkeypatch, mocker
 
 def test_inventory_rejects_damaged_record(tmp_path):
     """Broken output names and hashes fail closed like missing artifacts."""
-    assert not publication.valid({"broken\0path": "digest"})
     inventory = {}
     output = tmp_path / "root.jsx"
     publication.publish({output: "valid"}, inventory)
     record = inventory[str(output)]
     assert not publication.valid({str(output): record[1:]})
+    assert not publication.valid({str(tmp_path / "broken\0path"): record})
+
+
+def test_existing_page_inventory_checks_bytes_before_trusting_metadata(
+    tmp_path, monkeypatch
+):
+    """Importing a page from disk must not bless a stale artifact with a new digest."""
+    from reflex_base.plugins import CompileContext, PageContext
+
+    import reflex as rx
+
+    monkeypatch.setenv("REFLEX_WEB_WORKDIR", str(tmp_path))
+    page = tmp_path / "route.jsx"
+    page.write_text("stale")
+    ctx = PageContext(
+        name="page",
+        route="/page",
+        root_component=rx.el.div(),
+        output_path=str(page),
+        output_code="fresh",
+    )
+    build = CompileContext(pages=[], compiled_pages={ctx.route: ctx})
+    inventory = publication.existing_pages(build)
+    assert not publication.valid(inventory)
+    page.write_text("fresh")
+    assert publication.valid(inventory)

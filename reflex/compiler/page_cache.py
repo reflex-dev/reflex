@@ -20,6 +20,7 @@ from __future__ import annotations
 import builtins
 import contextlib
 import functools
+import glob
 import hashlib
 import importlib
 import importlib.util
@@ -721,7 +722,7 @@ def _install_read_hooks() -> None:
 
     # Path.open (including read_text and read_bytes) delegates to io.open.
     # Wrapping it separately would record and resolve the same file twice.
-    for obj, name, wrapper in (
+    hooks: list[tuple[Any, str, Any]] = [
         (type(os.environ), "__getitem__", getitem),
         (os, "listdir", listdir),
         (os, "scandir", scandir),
@@ -732,8 +733,17 @@ def _install_read_hooks() -> None:
         (tokenize, "open", tokenize_open),
         (builtins, "__import__", import_),
         (importlib, "import_module", import_module),
+    ]
+    # Python 3.13's pathlib binds scandir once when glob is imported.
+    globber = getattr(glob, "_StringGlobber", None)
+    if (
+        globber is not None
+        and vars(globber).get("scandir") is not None
+        and globber.scandir is orig_scandir
     ):
-        _read_hooks.append((obj, name, getattr(obj, name), wrapper))
+        hooks.append((globber, "scandir", staticmethod(scandir)))
+    for obj, name, wrapper in hooks:
+        _read_hooks.append((obj, name, vars(obj)[name], wrapper))
         setattr(obj, name, wrapper)
 
 
@@ -759,7 +769,7 @@ def record_reads():
             _hook_users -= 1
             if not _hook_users:
                 for obj, name, original, wrapper in reversed(_read_hooks):
-                    if getattr(obj, name) is wrapper:
+                    if vars(obj).get(name) is wrapper:
                         setattr(obj, name, original)
                 _read_hooks.clear()
 
