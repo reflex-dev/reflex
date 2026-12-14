@@ -220,6 +220,9 @@ def watch_inputs(
     directories: DirectoryInputs = {}
     for page in manifest.get("pages", {}).values():
         for key, digest in page.get("observed", {}).items():
+            if key.startswith(("exists:", "lexists:")):
+                files.add(Path(key.partition(":")[2]))
+                continue
             if key.startswith("dir:"):
                 # A scandir observation covers both names and entry types.
                 directories[Path(key[4:])] = Listing(key, digest)
@@ -254,7 +257,7 @@ def changed_membership(
     previous: set[Path] = set()
     for page in manifest.get("pages", {}).values():
         for key, digest in page.get("observed", {}).items():
-            if digest and key.startswith(("dir:", "list:")):
+            if digest and key.startswith(("dir:", "list:", "exists:", "lexists:")):
                 if key not in listings:
                     listings[key] = page_cache.observation(key)
                 if listings[key] != digest:

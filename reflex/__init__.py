@@ -174,8 +174,6 @@ _MAPPING: lazy_loader.SubmodAttrsType = {
     "admin": ["AdminDash"],
     "app": ["App", "UploadFile"],
     "assets": ["asset"],
-    "compiler.dependencies": ["compile_dependencies"],
-    "compiler.page_cache": ["mark_volatile"],
     "config": ["Config", "DBConfig"],
     "constants": ["Env"],
     "constants.colors": ["Color"],

@@ -70,10 +70,8 @@ _DYNAMIC_GLOBAL_NAMES = frozenset({
 _INERT_DECORATORS = frozenset({
     ("rx", "page"),
     ("rx", "memo"),
-    ("rx", "compile_dependencies"),
     ("reflex", "page"),
     ("reflex", "memo"),
-    ("reflex", "compile_dependencies"),
     ("functools", "cache"),
     ("functools", "lru_cache"),
 })
@@ -90,6 +88,17 @@ def _is_inert_decorator(decorator: ast.expr) -> bool:
     """
     if isinstance(decorator, ast.Call):
         decorator = decorator.func
+    if (
+        isinstance(decorator, ast.Attribute)
+        and decorator.attr == "compile_dependencies"
+    ):
+        namespace = decorator.value
+        return (
+            isinstance(namespace, ast.Attribute)
+            and namespace.attr == "_x"
+            and isinstance(namespace.value, ast.Name)
+            and namespace.value.id in {"rx", "reflex"}
+        )
     return (
         isinstance(decorator, ast.Attribute)
         and isinstance(decorator.value, ast.Name)

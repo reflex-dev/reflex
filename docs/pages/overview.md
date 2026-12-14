@@ -67,11 +67,11 @@ You can directly import the module or import another module that imports the dec
 
 ## Declaring compile-time dependencies
 
-With the experimental incremental compiler enabled (`REFLEX_COMPILE_CACHE=1`), Reflex can reuse a previously rendered page. During page evaluation, Reflex records ordinary Python file reads, environment lookups through `os.getenv` and `os.environ`, and directory listings (including common glob operations). It checks environment and directory fingerprints on each compile, even when the file watcher reports no changes.
+With the experimental incremental compiler enabled (`REFLEX_COMPILE_CACHE=1`), Reflex can reuse a previously rendered page. During page evaluation, Reflex records ordinary Python file reads, `Path.exists()` checks, environment lookups through `os.getenv` and `os.environ`, and directory listings (including common glob operations). It checks file presence, environment values and directory fingerprints on each compile, even when the file watcher reports no changes.
 
 `os.listdir` tracks the names in the order returned. `os.scandir` also tracks entry types. If a page stops a scan early, Reflex evaluates it again on the next compile. Declare a file glob when changes to the contents of unread files should also invalidate the page.
 
-Use `@rx.compile_dependencies` on the page function when inputs may be hidden behind a cache, a worker thread or a native extension. Avoid mutating shared globals during page evaluation. An incremental build can skip the page that normally sets a value.
+Use `@rx._x.compile_dependencies` on the page function when inputs may be hidden behind a cache, a worker thread or a native extension. Avoid mutating shared globals during page evaluation. An incremental build can skip the page that normally sets a value.
 
 ```python
 import os
@@ -81,7 +81,7 @@ import reflex as rx
 
 
 @rx.page(route="/posts")
-@rx.compile_dependencies(files=["posts/**/*.md"], env=["BLOG_LOCALE"])
+@rx._x.compile_dependencies(files=["posts/**/*.md"], env=["BLOG_LOCALE"])
 def posts():
     titles = sorted(path.stem for path in Path("posts").glob("**/*.md"))
     return rx.vstack(
@@ -92,7 +92,7 @@ def posts():
 
 - `files` accepts individual paths and glob patterns. Relative paths start at the project root. A new matching file, a removal, or a content change invalidates the page. Use a glob to track files in a directory.
 - `env` lists environment variable names. Reflex compares a digest on each compile. Restart a running development server to pick up changes in its parent shell. Keep secrets out of rendered output.
-- `volatile=True` re-evaluates the page on every compile. You can also call `rx.mark_volatile()` during page evaluation, for example inside a helper that reads the clock or calls an external service.
+- `volatile=True` re-evaluates the page on every compile. You can also call `rx._x.mark_volatile()` during page evaluation, for example inside a helper that reads the clock or calls an external service.
 
 Use these options for inputs read while building the frontend. Volatile pages still need a compile to update. These declarations do not trigger a compile on a timer or update the page on each visit.
 

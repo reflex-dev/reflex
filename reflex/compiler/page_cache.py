@@ -8,7 +8,7 @@ set so only pages whose dependencies changed need to be recompiled.
 Reads are tracked through ``open``, ``io.open``, ``Path.open``,
 ``Path.read_text``/``read_bytes``, ``tokenize.open`` (``linecache`` and
 ``inspect.getsource``) and ``io.open_code`` (``pkgutil.get_data``), on the
-thread that evaluates the page. Environment lookups and directory scans
+thread that evaluates the page. Existence checks, environment lookups and directory scans
 are fingerprinted separately. A page depending on anything else
 (a read from a C extension or a worker thread, the clock, a subprocess)
 calls :func:`mark_volatile` while it
@@ -192,7 +192,7 @@ def _observe(key: str, digest: str) -> list[dict[str, str]]:
         New observation tables to update when a lazy scan finishes.
     """
     reads = _active_reads.get()
-    if not isinstance(reads, SourceReads):
+    if reads is None:
         return []
     targets = []
     if key not in reads.observed:
@@ -244,7 +244,9 @@ def observed_inputs(reads: set[str], deps: Iterable[str]) -> dict[str, str]:
     return observed
 
 
-_active_reads: ContextVar[set[str] | None] = ContextVar("_active_reads", default=None)
+_active_reads: ContextVar[SourceReads | None] = ContextVar(
+    "_active_reads", default=None
+)
 # The hooks belong to the interpreter, while reads belong to a task. Overlapping
 # recorders share one installation and the last one restores the original APIs.
 _hook_lock = threading.Lock()
@@ -655,17 +657,23 @@ def _hook_value(obj: Any, name: str) -> Any:
 
 def _install_read_hooks() -> None:
     """Wrap Python read and import APIs until the last recorder exits."""
+    orig_exists = Path.exists
     orig_listdir = os.listdir
     orig_scandir = os.scandir
 
-    def directory_key(path: Any, kind: str) -> str | None:
+    def path_key(path: Any, kind: str) -> str | None:
         if _active_reads.get() is None:
             return None
         if isinstance(path, int):
             mark_volatile()
             return None
         with _suspend_tracking():
-            directory = Path(os.fsdecode(path) if path is not None else ".").absolute()
+            target = (
+                path
+                if isinstance(path, Path)
+                else Path(os.fsdecode(path) if path is not None else ".")
+            )
+            directory = target.absolute()
             if _excluded(directory, _recorder_roots) or (
                 not under_roots(directory, _recorder_roots)
                 and _is_python_install_file(directory)
@@ -673,8 +681,15 @@ def _install_read_hooks() -> None:
                 return None
         return kind + str(directory)
 
+    def exists(path: Path, **kwargs: Any) -> bool:
+        present = orig_exists(path, **kwargs)
+        kind = "exists:" if kwargs.get("follow_symlinks", True) else "lexists:"
+        if (key := path_key(path, kind)) is not None:
+            _observe(key, "present" if present else "absent")
+        return present
+
     def listdir(path: Any = None):
-        key = directory_key(path, "list:")
+        key = path_key(path, "list:")
         if key is None:
             return orig_listdir(path)
         try:
@@ -686,7 +701,7 @@ def _install_read_hooks() -> None:
         return names
 
     def scandir(path: Any = None) -> Any:
-        key = directory_key(path, "dir:")
+        key = path_key(path, "dir:")
         if key is None:
             return orig_scandir(path)
         try:
@@ -766,6 +781,7 @@ def _install_read_hooks() -> None:
         # type version tags and leave specialized lookups calling a stale
         # method. Switch between two stable types on the same mapping.
         (os.environ, "__class__", _RecordingEnviron),
+        (Path, "exists", exists),
         (os, "listdir", listdir),
         (os, "scandir", scandir),
         (builtins, "open", track_open(builtins.open)),
@@ -790,7 +806,7 @@ def _install_read_hooks() -> None:
             """
 
             def glob_(self: Path, *args: Any, **kwargs: Any):
-                if (key := directory_key(self, "dir:")) is not None:
+                if (key := path_key(self, "dir:")) is not None:
                     try:
                         if not S_ISDIR(self.stat().st_mode):
                             _observe(key, fingerprint(errno.ENOTDIR))

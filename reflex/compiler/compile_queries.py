@@ -198,7 +198,15 @@ class CompileQueries(QueryGraph):
                     if not self._retired:
                         break
             for key in self._retired:
-                if key.startswith(("file:", "slice:", "dir:", "list:", "env:")):
+                if key.startswith((
+                    "file:",
+                    "slice:",
+                    "dir:",
+                    "list:",
+                    "env:",
+                    "exists:",
+                    "lexists:",
+                )):
                     self.nodes.pop(key, None)
             self._retired.clear()
         return super().dump()

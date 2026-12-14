@@ -22,7 +22,7 @@ calls = []
 class PageState(rx.State):
     counter: int = 7
 
-@rx.compile_dependencies(files=["posts/*.md"], env=["PAGE_LOCALE"])
+@rx._x.compile_dependencies(files=["posts/*.md"], env=["PAGE_LOCALE"])
 def index():
     calls.append("index")
     posts = sorted(p.name for p in Path("posts").glob("*.md"))
@@ -77,7 +77,7 @@ def test_incremental_matches_clean_after_each_edit(
         _APP
         if declared
         else _APP.replace(
-            '@rx.compile_dependencies(files=["posts/*.md"], env=["PAGE_LOCALE"])', ""
+            '@rx._x.compile_dependencies(files=["posts/*.md"], env=["PAGE_LOCALE"])', ""
         )
     )
     write_input(source, base)
@@ -634,7 +634,7 @@ calls = []
 def imported(text: rx.Var[str]) -> rx.Component:
     return rx.el.span(text)
 
-@rx.compile_dependencies(env=["PAGE_LOCALE"])
+@rx._x.compile_dependencies(env=["PAGE_LOCALE"])
 def index():
     calls.append('index')
 
@@ -653,7 +653,7 @@ def about():
 
     return details(text="about")
 
-@rx.compile_dependencies(env=["ADD_BADGE"])
+@rx._x.compile_dependencies(env=["ADD_BADGE"])
 def other():
     calls.append('other')
     if os.getenv("ADD_BADGE"):

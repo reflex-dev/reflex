@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 from reflex.compiler.queries import fingerprint
@@ -43,6 +44,10 @@ def current(key: str) -> str:
         Current input fingerprint.
     """
     kind, _, name = key.partition(":")
+    if kind == "exists":
+        return "present" if Path(name).exists() else "absent"
+    if kind == "lexists":
+        return "present" if os.path.lexists(name) else "absent"
     if kind == "env":
         return fingerprint(os.environ.get(name))
     try:

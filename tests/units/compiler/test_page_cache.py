@@ -1848,3 +1848,21 @@ def test_cached_importer_invalidates_when_optional_module_appears(
         assert not page_cache.FileValidator(files).unchanged(deps)
     finally:
         _forget_modules(helper, missing)
+
+
+def test_exists_tracks_presence_without_reading_content(tmp_path):
+    """A feature flag file's creation or deletion changes the page's inputs."""
+    page_cache.enable_read_tracking(tmp_path)
+    flag = tmp_path / "flag"
+    key = f"exists:{flag}"
+    with page_cache.record_reads() as absent:
+        assert not flag.exists()
+    assert absent.observed == {key: page_cache.observation(key)}
+    flag.touch()
+    assert absent.observed[key] != page_cache.observation(key)
+    with page_cache.record_reads() as present:
+        assert flag.exists()
+    flag.write_text("updated")
+    assert present.observed == {key: page_cache.observation(key)}
+    flag.unlink()
+    assert present.observed[key] != page_cache.observation(key)
