@@ -11,6 +11,7 @@ from reflex_base.event import (
     EventChain,
     EventHandler,
     EventSpec,
+    JavascriptPointerEvent,
     LambdaEventCallback,
     _BrowserCallSpec,
     blur_focus,
@@ -21,6 +22,7 @@ from reflex_base.event import (
     no_args_event_spec,
     parse_args_spec,
     passthrough_event_spec,
+    pointer_event_spec,
     set_focus,
     set_value,
 )
@@ -29,6 +31,7 @@ from reflex_base.utils.exceptions import EventFnArgMismatchError, EventHandlerVa
 from reflex_base.utils.types import Unset
 from reflex_base.vars.base import LiteralVar, Var
 from reflex_base.vars.number import NumberVar
+from reflex_base.vars.object import ObjectVar
 
 import reflex as rx
 
@@ -481,3 +484,15 @@ def test_payload_keys_follow_the_signature_the_handler_is_called_with(
             and must have.
     """
     assert EventHandler(fn=fn)._payload_keys._asdict() == expected
+
+
+def test_pointer_event_spec_passes_the_click_count() -> None:
+    """A click handler can tell the second click of a double click from a single click."""
+    (info,) = pointer_event_spec(Var("_e").to(ObjectVar, JavascriptPointerEvent))
+    assert str(info) == (
+        '({ ["button"] : _e?.["button"], ["buttons"] : _e?.["buttons"], '
+        '["client_x"] : _e?.["clientX"], ["client_y"] : _e?.["clientY"], '
+        '["alt_key"] : _e?.["altKey"], ["ctrl_key"] : _e?.["ctrlKey"], '
+        '["meta_key"] : _e?.["metaKey"], ["shift_key"] : _e?.["shiftKey"], '
+        '["detail"] : _e?.["detail"] })'
+    )
