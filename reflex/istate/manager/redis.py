@@ -1231,8 +1231,8 @@ class StateManagerRedis(StateManager):
     async def _register_lock_contender(self, lock_key: bytes) -> None:
         """Register this instance as a contender for a lock for one lock expiration.
 
-        Adding it to the contenders breaks the lock holder's lease; registering
-        it again while it is still a contender does not.
+        Adding it to the contenders breaks a lease another instance holds on the
+        lock; registering it again while it is still a contender does not.
 
         Args:
             lock_key: The redis key for the lock.
