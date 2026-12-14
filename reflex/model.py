@@ -316,7 +316,7 @@ if TYPE_CHECKING or find_spec("sqlalchemy"):
             sources: dict[sqlalchemy.MetaData, str] = {}
             current_names: set[str] = set()
             for model in sorted(
-                cls.get_models(),
+                cls.get_models(include_empty=True),
                 key=lambda m: (m.__module__, m.__qualname__, not cls._is_current(m)),
             ):
                 name = f"{model.__module__}.{model.__qualname__}"
@@ -324,7 +324,8 @@ if TYPE_CHECKING or find_spec("sqlalchemy"):
                     continue
                 if cls._is_current(model):
                     current_names.add(name)
-                sources.setdefault(model.metadata, name)
+                if not cls._model_metadata_is_empty(model):
+                    sources.setdefault(model.metadata, name)
 
             if len(sources) == 1:
                 metadata = next(iter(sources))

@@ -525,3 +525,15 @@ def test_registered_base_reimport(
     assert tuple(registry.get_metadata().tables["user"].columns.keys()) == tuple(
         new.Base.metadata.tables["user"].columns.keys()
     )
+
+
+def test_empty_reimport_removes_previous_tables(
+    monkeypatch: pytest.MonkeyPatch, registry: type[ModelRegistry]
+):
+    """An empty registered replacement must still supersede the prior base."""
+    old = _import_bases_module(monkeypatch)
+    registry.register(old.Base)
+    new = _import_bases_module(monkeypatch)
+    new.Base.metadata.clear()
+    registry.register(new.Base)
+    assert "user" not in registry.get_metadata().tables
