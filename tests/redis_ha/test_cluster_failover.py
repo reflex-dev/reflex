@@ -37,12 +37,13 @@ from reflex.utils.redis_cluster import (
     create_cluster_client,
     hash_tag,
 )
-from tests.redis_ha.test_sentinel_failover import (
+from tests.redis_ha.harness import (
     LOCK_WAKE_LIMIT,
     RETRY_WINDOW,
     SCENARIO_TIMEOUT,
     FailoverState,
     Load,
+    _lock_wake_latency,
     _print_task_stacks,
     _report,
 )
@@ -378,39 +379,6 @@ def _longest_gap_start(load: Load, since: float) -> float:
     return max(gaps)[1]
 
 
-async def _lock_wake_latency(
-    first: StateManagerRedis, second: StateManagerRedis, slots: frozenset[int]
-) -> float:
-    """Measure how soon an instance waiting for a lock gets it after its release.
-
-    Args:
-        first: The instance holding the lock.
-        second: The instance waiting for it.
-        slots: The slots to put the locks in.
-
-    Returns:
-        The longest of a few delays between release and acquisition, in seconds.
-    """
-    latencies = []
-    for token in _tokens_in(slots, 5):
-        acquired = asyncio.Event()
-
-        async def wait(
-            token: BaseStateToken = token, acquired: asyncio.Event = acquired
-        ) -> float:
-            async with second.modify_state(token):
-                acquired.set()
-                return time.monotonic()
-
-        async with first.modify_state(token):
-            waiter = asyncio.create_task(wait())
-            await asyncio.sleep(0.2)
-            assert not acquired.is_set()
-        released = time.monotonic()
-        latencies.append(await waiter - released)
-    return max(latencies)
-
-
 async def _stop_primary(primary: int, scenario: str) -> Callable[[], Awaitable[None]]:
     """Kill the primary's container outright, or freeze it.
 
@@ -544,7 +512,9 @@ async def _change_under_load(
                     )
                     await asyncio.sleep(0.1)
             errors_after_change = [name for t, _, name in load.errors if t >= triggered]
-            lock_wake = await _lock_wake_latency(managers[0], managers[1], shard.slots)
+            lock_wake = await _lock_wake_latency(
+                managers[0], managers[1], _tokens_in(shard.slots, 5)
+            )
 
         verifier = StateManagerRedis(
             redis=create_cluster_client(URL, prerequisites._redis_client_kwargs())

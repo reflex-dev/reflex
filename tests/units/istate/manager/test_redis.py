@@ -22,6 +22,7 @@ from reflex_base.utils.exceptions import EnvironmentVarValueError, LockExpiredEr
 from reflex_base.vars.base import computed_var
 
 from reflex.istate.manager.redis import (
+    _ACQUIRE_LOCK_SCRIPT,
     _RELEASE_LOCK_SCRIPT,
     NOTIFY_KEYSPACE_EVENTS,
     StateManagerRedis,
@@ -1419,16 +1420,16 @@ async def test_cancel_while_acquiring_lock_releases_it(
     """
     token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
     lock_set = asyncio.Event()
-    redis_set = state_manager_redis.redis.set
+    redis_eval = state_manager_redis.redis.eval
 
     async def set_then_hang(*args: Any, **kwargs: Any) -> Any:
-        result = await redis_set(*args, **kwargs)
-        if kwargs.get("nx"):
+        result = await redis_eval(*args, **kwargs)
+        if args[0] == _ACQUIRE_LOCK_SCRIPT:
             lock_set.set()
             await asyncio.Event().wait()
         return result
 
-    monkeypatch.setattr(state_manager_redis.redis, "set", set_then_hang)
+    monkeypatch.setattr(state_manager_redis.redis, "eval", set_then_hang)
 
     async def modify():
         async with state_manager_redis.modify_state(token):
@@ -1452,7 +1453,7 @@ async def test_retried_lock_acquisition_finds_its_own_lock(
     root_state: type[RedisTestState],
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A SET retried after its reply got lost takes the lock it set, without waiting for it to expire.
+    """An acquisition retried after its reply got lost takes the lock it set, without waiting for it to expire.
 
     Args:
         state_manager_redis: The StateManagerRedis to test.
@@ -1461,19 +1462,19 @@ async def test_retried_lock_acquisition_finds_its_own_lock(
     """
     token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
     lock_key = state_manager_redis._lock_key(token)
-    redis_set = state_manager_redis.redis.set
+    redis_eval = state_manager_redis.redis.eval
     lost_replies = 0
 
     async def set_and_lose_the_first_reply(*args: Any, **kwargs: Any) -> Any:
         nonlocal lost_replies
-        result = await redis_set(*args, **kwargs)
-        if kwargs.get("nx") and not lost_replies:
+        result = await redis_eval(*args, **kwargs)
+        if args[0] == _ACQUIRE_LOCK_SCRIPT and not lost_replies:
             lost_replies += 1
             # As redis-py's retry does once the connection closed.
-            return await redis_set(*args, **kwargs)
+            return await redis_eval(*args, **kwargs)
         return result
 
-    monkeypatch.setattr(state_manager_redis.redis, "set", set_and_lose_the_first_reply)
+    monkeypatch.setattr(state_manager_redis.redis, "eval", set_and_lose_the_first_reply)
 
     async with asyncio.timeout(state_manager_redis.lock_expiration / 2000):
         async with state_manager_redis._lock(token) as lock_id:
@@ -2835,43 +2836,6 @@ async def test_lock_subscription_lapse(monkeypatch: pytest.MonkeyPatch):
         await manager.close()
 
 
-@pytest.mark.parametrize(
-    ("other_instances", "broken"), [((), False), (("other-instance",), True)]
-)
-async def test_lock_contention_from_other_instances_breaks_the_lease(
-    other_instances: tuple[str, ...], broken: bool
-):
-    """A contender breaks the lease only if it is another instance.
-
-    This instance's own waiter can register after the lease began, when it
-    looked for the lease before; the lease serves it.
-
-    Args:
-        other_instances: The other instances waiting for the lock.
-        broken: Whether the lease is broken.
-    """
-    manager = StateManagerRedis(redis=mock_redis())
-    manager._oplock_enabled = True
-    lease = asyncio.create_task(asyncio.Event().wait())
-    manager._local_leases["token"] = lease
-    manager._cached_states_locks["token"] = _CachedStateLock(manager, "token")
-    for instance_id in (manager._instance_id, *other_instances):
-        await manager.redis.sadd(b"token_lock_waiters", instance_id)
-    try:
-        await manager._handle_lock_contention({
-            "type": "pmessage",
-            "pattern": b"__keyspace@0__:*_lock_waiters",
-            "channel": b"__keyspace@0__:token_lock_waiters",
-            "data": b"sadd",
-        })
-
-        assert bool(lease.cancelling()) is broken
-    finally:
-        manager._local_leases.clear()
-        lease.cancel()
-        await manager.close()
-
-
 @pytest.mark.parametrize("resubscribed", [False, True])
 async def test_lease_not_taken_when_the_subscription_lapses_while_it_starts(
     monkeypatch: pytest.MonkeyPatch, resubscribed: bool
@@ -2951,14 +2915,10 @@ async def test_lease_not_taken_when_the_subscription_lapses_while_it_starts(
 async def test_oplock_contention_breaks_lease_when_ident_contains_colon(
     target_ident: str,
     unrelated_ident: str,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Contention notifications must parse token idents containing ':' without truncation."""
     manager = StateManagerRedis(redis=mock_redis())
     manager._oplock_enabled = True
-    # Another instance waits for the lock.
-    contenders = AsyncMock(return_value=1)
-    monkeypatch.setattr(manager, "_n_lock_contenders", contenders)
 
     target_token = BaseStateToken(ident=target_ident, cls=RedisTestState)
     unrelated_token = BaseStateToken(ident=unrelated_ident, cls=RedisTestState)
@@ -2986,9 +2946,6 @@ async def test_oplock_contention_breaks_lease_when_ident_contains_colon(
 
         assert target_lease.cancelled()
         assert not unrelated_lease.cancelled()
-        assert contenders.await_args_list == [
-            call(f"{target_token.lock_key}_lock".encode())
-        ]
     finally:
         for lease in (target_lease, unrelated_lease):
             if not lease.done():

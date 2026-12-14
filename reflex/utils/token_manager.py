@@ -11,13 +11,13 @@ import uuid
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Callable, Coroutine
 from types import MappingProxyType
-from typing import TYPE_CHECKING, ClassVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from redis.asyncio import RedisCluster
 
 from reflex.istate.manager.redis import _RELEASE_LOCK_SCRIPT
 from reflex.state import StateUpdate
-from reflex.utils import prerequisites, redis_pubsub
+from reflex.utils import prerequisites, redis_cluster, redis_pubsub
 from reflex.utils.tasks import ensure_task
 
 logger = logging.getLogger(__name__)
@@ -263,20 +263,8 @@ class RedisTokenManager(LocalTokenManager):
         Yields:
             All client tokens known to the RedisTokenManager.
         """
-        if isinstance(self.redis, RedisCluster):
-            # A cluster client scans every primary, with a cursor for each.
-            async for key in self.redis.scan_iter(match=self._get_redis_key("*")):
-                yield key.decode().replace(self._token_socket_record_prefix, "")
-            return
-        cursor = 0
-        while scan_result := await self.redis.scan(
-            cursor=cursor, match=self._get_redis_key("*")
-        ):
-            cursor = int(scan_result[0])
-            for key in cast("list[bytes]", scan_result[1]):
-                yield key.decode().replace(self._token_socket_record_prefix, "")
-            if not cursor:
-                break
+        async for key in self.redis.scan_iter(match=self._get_redis_key("*")):
+            yield key.decode().removeprefix(self._token_socket_record_prefix)
 
     async def _handle_socket_record_del(self, token: str) -> None:
         """Handle deletion of a socket record from Redis.
@@ -322,15 +310,17 @@ class RedisTokenManager(LocalTokenManager):
         if not own_records:
             return
         values = [pickle.dumps(socket_record) for _, socket_record in own_records]
-        pipeline = self.redis.pipeline(transaction=False)
-        for (token, _), value in zip(own_records, values, strict=True):
-            pipeline.set(
-                self._get_redis_key(token),
-                value,
-                ex=self.token_expiration,
-                nx=True,
-            )
-        stored = await pipeline.execute()
+
+        def store(pipeline: Any) -> None:
+            for (token, _), value in zip(own_records, values, strict=True):
+                pipeline.set(
+                    self._get_redis_key(token),
+                    value,
+                    ex=self.token_expiration,
+                    nx=True,
+                )
+
+        stored = await redis_cluster.execute_pipeline(self.redis, store)
         # A token disconnected meanwhile may have had its record deleted
         # before it was stored again here, which would bring it back.
         delete_if_holds = cast(
@@ -350,11 +340,14 @@ class RedisTokenManager(LocalTokenManager):
             # Redis already holds a record: this one, which survived, or a
             # newer one (a claim by another instance or a relink here),
             # which is adopted as in _handle_socket_record_del.
-            fetch = self.redis.pipeline(transaction=False)
-            for token, _ in kept:
-                fetch.get(self._get_redis_key(token))
+            def fetch(pipeline: Any) -> None:
+                for token, _ in kept:
+                    pipeline.get(self._get_redis_key(token))
+
             for (token, value), record_pkl in zip(
-                kept, await fetch.execute(), strict=True
+                kept,
+                await redis_cluster.execute_pipeline(self.redis, fetch),
+                strict=True,
             ):
                 if record_pkl != value:
                     self._cache_socket_record(token, record_pkl)

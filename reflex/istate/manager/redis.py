@@ -41,6 +41,15 @@ from reflex.utils.tasks import ensure_task
 
 logger = logging.getLogger(__name__)
 
+# A retry after a lost reply can find its own ID. Check it without
+# another round trip or extending the lease.
+_ACQUIRE_LOCK_SCRIPT = """
+if redis.call("set", KEYS[1], ARGV[1], "NX", "PX", ARGV[2]) or redis.call("get", KEYS[1]) == ARGV[1] then
+    return 1
+end
+return 0
+"""
+
 # Deletes a lock only while it holds the releasing ID, so a release that comes
 # after the lock expired leaves the next holder's lock alone. Replies with the
 # ID that held the lock before.
@@ -628,10 +637,12 @@ class StateManagerRedis(StateManager):
 
         if lock_id is None:
             if writes:
-                pipeline = self.redis.pipeline(transaction=False)
-                for key, pickle_state in writes:
-                    pipeline.set(key, pickle_state, ex=self.token_expiration)
-                await pipeline.execute()
+
+                def enqueue(pipeline: Any) -> None:
+                    for key, payload in writes:
+                        pipeline.set(key, payload, ex=self.token_expiration)
+
+                await redis_cluster.execute_pipeline(self.redis, enqueue)
                 self._record_dev_writes(writes)
             return
 
@@ -1053,18 +1064,12 @@ class StateManagerRedis(StateManager):
         Returns:
             True if the lock was obtained.
         """
-        if await self.redis.set(
-            lock_key,
-            lock_id,
-            px=self.lock_expiration,
-            nx=True,  # only set if it doesn't exist
-        ):
-            return True
-        # A SET retried after its connection closed finds the lock it set
-        # itself, whose reply got lost; it would otherwise wait out the lock
-        # expiration for it. A cluster client closes the connections of
-        # commands in flight when it reloads the cluster's slots.
-        return await self.redis.get(lock_key) == lock_id
+        acquire = cast("Callable[..., Awaitable[int]]", self.redis.eval)
+        return bool(
+            await acquire(
+                _ACQUIRE_LOCK_SCRIPT, 1, lock_key, lock_id, self.lock_expiration
+            )
+        )
 
     async def _handle_lock_release(self, message: RedisPubSubMessage) -> None:
         """Handle a lock release message from redis.
@@ -1085,19 +1090,14 @@ class StateManagerRedis(StateManager):
         """
         # Opportunistic lock contention notification.
         waiters_key = message["channel"].split(b":", 1)[1]
-        lock_key = waiters_key[: -len(b"_waiters")]
-        token = self._lock_ident(lock_key)
+        token = self._lock_ident(waiters_key[: -len(b"_waiters")])
         if (
             message["data"] == b"sadd"
             and (state_lock := self._cached_states_locks.get(token)) is not None
         ):
             # Cancel the lease break task to force a lock reacquisition.
             async with state_lock:
-                # This instance's own waiters, which may register after the
-                # lease began, are served by the lease.
-                if (
-                    lease_task := await self._get_local_lease(token)
-                ) is not None and await self._n_lock_contenders(lock_key) > 0:
+                if (lease_task := await self._get_local_lease(token)) is not None:
                     lease_task.cancel()
                     if self._debug_enabled:
                         logger.debug(
@@ -1290,10 +1290,12 @@ class StateManagerRedis(StateManager):
             lock_key: The redis key for the lock.
         """
         lock_waiter_key = lock_key + b"_waiters"
-        pipeline = self.redis.pipeline()
-        pipeline.sadd(lock_waiter_key, self._instance_id)
-        pipeline.pexpire(lock_waiter_key, self.lock_expiration)
-        await pipeline.execute()
+
+        def enqueue(pipeline: Any) -> None:
+            pipeline.sadd(lock_waiter_key, self._instance_id)
+            pipeline.pexpire(lock_waiter_key, self.lock_expiration)
+
+        await redis_cluster.execute_pipeline(self.redis, enqueue, transaction=None)
 
     async def _get_local_lease(
         self, token: str, raise_when_found: bool = False

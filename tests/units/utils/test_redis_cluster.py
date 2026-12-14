@@ -1,7 +1,6 @@
 """Tests for the Redis Cluster clients, their URL format and the key layout of a token."""
 
 import asyncio
-import collections
 import time
 from typing import Any
 from unittest import mock
@@ -457,30 +456,6 @@ async def test_discover_topology_raises_without_an_answer(
     )
 
 
-def _connection() -> mock.Mock:
-    """Create a node connection whose disconnect a test can await.
-
-    Returns:
-        The connection.
-    """
-    return mock.Mock(disconnect=mock.AsyncMock())
-
-
-def _waited_on(node: ClusterNode) -> tuple[mock.Mock, mock.Mock]:
-    """Give a node one connection in use and one idle.
-
-    Args:
-        node: The node.
-
-    Returns:
-        The connection in use and the idle one.
-    """
-    busy, idle = _connection(), _connection()
-    node._connections = [busy, idle]
-    node._free = collections.deque([idle])
-    return busy, idle
-
-
 @pytest.fixture
 def watched(monkeypatch: pytest.MonkeyPatch) -> tuple[_RedisCluster, mock.Mock]:
     """A cluster client whose topology and node probes the test sets.
@@ -510,42 +485,51 @@ def watched(monkeypatch: pytest.MonkeyPatch) -> tuple[_RedisCluster, mock.Mock]:
 
 async def test_cluster_client_frees_commands_from_a_demoted_node_that_hangs(
     watched: tuple[_RedisCluster, mock.Mock],
+    monkeypatch: pytest.MonkeyPatch,
 ):
     """Commands waiting on a node that is no primary and does not answer fail."""
     client, answers = watched
-    busy, idle = _waited_on(client.nodes_manager.startup_nodes["a:1"])
+    client._in_flight = 1
+    disconnect = mock.AsyncMock()
+    monkeypatch.setattr(ClusterNode, "disconnect", disconnect)
 
     await client._check_primaries()
 
     answers.assert_awaited_once_with(client, ("a", 1))
-    busy.disconnect.assert_awaited_once_with(nowait=True)
-    idle.disconnect.assert_awaited_once_with(nowait=True)
+    disconnect.assert_awaited_once_with()
 
 
 async def test_cluster_client_keeps_commands_on_a_node_that_answers(
     watched: tuple[_RedisCluster, mock.Mock],
+    monkeypatch: pytest.MonkeyPatch,
 ):
     """A demoted node that answers redirects its commands itself."""
     client, answers = watched
     answers.return_value = True
-    busy, _ = _waited_on(client.nodes_manager.startup_nodes["a:1"])
+    client._in_flight = 1
+    disconnect = mock.AsyncMock()
+    monkeypatch.setattr(ClusterNode, "disconnect", disconnect)
 
     await client._check_primaries()
 
-    busy.disconnect.assert_not_awaited()
+    disconnect.assert_not_awaited()
 
 
 async def test_cluster_client_keeps_commands_on_a_primary(
     watched: tuple[_RedisCluster, mock.Mock],
+    monkeypatch: pytest.MonkeyPatch,
 ):
     """Commands on a primary wait for it, as the cluster has not given up on it."""
     client, answers = watched
-    busy, _ = _waited_on(client.nodes_manager.startup_nodes["b:2"])
+    client._in_flight = 1
+    del client.nodes_manager.startup_nodes["a:1"]
+    disconnect = mock.AsyncMock()
+    monkeypatch.setattr(ClusterNode, "disconnect", disconnect)
 
     await client._check_primaries()
 
     answers.assert_not_awaited()
-    busy.disconnect.assert_not_awaited()
+    disconnect.assert_not_awaited()
 
 
 async def test_cluster_client_keeps_commands_without_a_topology(
@@ -558,12 +542,14 @@ async def test_cluster_client_keeps_commands_without_a_topology(
         "discover_topology",
         mock.AsyncMock(side_effect=RedisConnectionError("no node")),
     )
-    busy, _ = _waited_on(client.nodes_manager.startup_nodes["a:1"])
+    client._in_flight = 1
+    disconnect = mock.AsyncMock()
+    monkeypatch.setattr(ClusterNode, "disconnect", disconnect)
 
     await client._check_primaries()
 
     answers.assert_not_awaited()
-    busy.disconnect.assert_not_awaited()
+    disconnect.assert_not_awaited()
 
 
 async def test_cluster_client_watches_while_commands_are_in_flight(
@@ -573,8 +559,7 @@ async def test_cluster_client_watches_while_commands_are_in_flight(
     client, _ = watched
     monkeypatch.setattr(redis_cluster, "PRIMARY_CHECK_INTERVAL", 0.01)
     monkeypatch.setattr(RedisCluster, "execute_command", mock.AsyncMock())
-    node = client.nodes_manager.startup_nodes["b:2"]
-    _waited_on(node)
+    client._in_flight = 1
     checks = mock.AsyncMock()
     monkeypatch.setattr(client, "_check_primaries", checks)
 
@@ -584,7 +569,7 @@ async def test_cluster_client_watches_while_commands_are_in_flight(
     assert watch is not None
     await asyncio.sleep(0.05)
     assert not watch.done()
-    node._free.append(node._connections[0])
+    client._in_flight = 0
     await asyncio.wait_for(watch, timeout=1)
 
     assert checks.await_count >= 2
@@ -608,8 +593,7 @@ async def test_cluster_client_watches_a_command_right_after_a_watch_ended(
     assert ended is not None
     await asyncio.wait_for(ended, timeout=1)
 
-    node = client.nodes_manager.startup_nodes["b:2"]
-    _waited_on(node)
+    client._in_flight = 1
     await client.execute_command("GET", "key")
     watch = client._primary_watch
 
@@ -624,7 +608,7 @@ async def test_cluster_client_watches_a_command_right_after_a_watch_ended(
         checked_at[1] - checked_at[0]
         >= 0.2 - time.get_clock_info("monotonic").resolution
     )
-    node._free.append(node._connections[0])
+    client._in_flight = 0
     await asyncio.wait_for(watch, timeout=1)
 
 
@@ -634,7 +618,6 @@ async def test_cluster_client_close_stops_the_watch(
     """Closing the client cancels its watch."""
     client, _ = watched
     monkeypatch.setattr(RedisCluster, "execute_command", mock.AsyncMock())
-    _waited_on(client.nodes_manager.startup_nodes["b:2"])
     monkeypatch.setattr(client, "_check_primaries", mock.AsyncMock())
     await client.execute_command("GET", "key")
     watch = client._primary_watch
@@ -693,6 +676,7 @@ async def test_cluster_client_retries_with_backoff(monkeypatch: pytest.MonkeyPat
     assert await client.execute_command("GET", "key") == "OK"
     assert command.await_count == 3
     assert sleeps == [0.5, 0.5]
+    assert client.retry.get_retries() == 0
 
 
 async def test_cluster_client_watches_a_retry_after_the_watch_ended(
@@ -741,3 +725,19 @@ async def test_cluster_client_raises_other_errors_at_once(
     with pytest.raises(ResponseError):
         await client.execute_command("GET", "key")
     assert command.await_count == 1
+
+
+async def test_cluster_pipeline_rebuilds_after_failure(monkeypatch: pytest.MonkeyPatch):
+    """One retry budget covers the whole pipeline, which redis-py resets on error."""
+    client = create_cluster_client(
+        "redis+cluster://a:1", {"retry": Retry(ConstantBackoff(0), 2)}
+    )
+    pipelines = [mock.Mock() for _ in range(3)]
+    for pipe in pipelines:
+        pipe.execute = mock.AsyncMock(side_effect=RedisConnectionError("down"))
+    monkeypatch.setattr(client, "pipeline", mock.Mock(side_effect=pipelines))
+    with pytest.raises(RedisConnectionError):
+        await redis_cluster.execute_pipeline(client, lambda pipe: pipe.get("key"))
+    for pipe in pipelines:
+        pipe.get.assert_called_once_with("key")
+        pipe.execute.assert_awaited_once_with()

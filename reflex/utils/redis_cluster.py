@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote, urlsplit
 
 from redis.asyncio import ConnectionPool, Redis
-from redis.asyncio.cluster import ClusterNode, ClusterPipeline, RedisCluster
+from redis.asyncio.cluster import ClusterNode, RedisCluster
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 from redis.cluster import ClusterNode as SyncClusterNode
@@ -26,7 +26,7 @@ from redis.utils import str_if_bytes
 from reflex.utils.redis_client import _parse_host, _split_host_list
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Awaitable, Callable, Iterable
 
 logger = logging.getLogger(__name__)
 
@@ -174,16 +174,20 @@ class _RedisCluster(RedisCluster):
     commands fail and are retried on the new primary.
     """
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._operation_retry = self.retry
+        self.set_retry(Retry(NoBackoff(), 0))
+
+    _in_flight: int = 0
     _primary_watch: asyncio.Task[None] | None = None
     _primary_checked_at: float = float("-inf")
 
     async def execute_command(self, *args: Any, **kwargs: Any) -> Any:
         """Run a command, watching the primaries in the background.
 
-        redis-py's cluster client retries a failed command at once, without
-        the backoff of its retry policy, so its retries are over long before
-        a failover is. This repeats them with the policy's backoff, as many
-        times as the policy retries.
+        A single retry budget covers the operation. redis-py's internal
+        command and pipeline retries are disabled to avoid multiplying it.
 
         Args:
             args: The command and its arguments.
@@ -192,30 +196,33 @@ class _RedisCluster(RedisCluster):
         Returns:
             The command's reply.
         """
-        retry = copy.copy(self.retry)
-        # SlotNotCoveredError, which redis-py retries too, is no RedisError.
-        retry.update_supported_errors(self.ERRORS_ALLOW_RETRY)  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
-        return await retry.call_with_retry(
-            functools.partial(self._execute_watched, *args, **kwargs),
-            self._after_failure,
+        return await self.run_with_retry(
+            functools.partial(super().execute_command, *args, **kwargs)
         )
 
-    async def _execute_watched(self, *args: Any, **kwargs: Any) -> Any:
-        """Run one attempt of a command, watching the primaries in the background.
-
-        Each attempt starts a watch unless one is running: a retry holds no
-        connection during its backoff, so the watch may have ended by then, and
-        redis-py closes the client on some errors, which stops it.
+    async def run_with_retry(self, attempt: Callable[[], Awaitable[Any]]) -> Any:
+        """Apply one retry budget to a command or a replayable batch.
 
         Args:
-            args: The command and its arguments.
-            kwargs: The options of the cluster client's execute_command.
+            attempt: One complete attempt, including pipeline setup.
 
         Returns:
-            The command's reply.
+            The successful attempt's result.
         """
-        self._ensure_primary_watch()
-        return await super().execute_command(*args, **kwargs)
+        retry = copy.copy(self._operation_retry)
+        # SlotNotCoveredError, which redis-py retries too, is no RedisError.
+        retry.update_supported_errors(self.ERRORS_ALLOW_RETRY)  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
+
+        async def watched() -> Any:
+            # A retry may outlive the previous watch while it backs off.
+            self._ensure_primary_watch()
+            self._in_flight += 1
+            try:
+                return await attempt()
+            finally:
+                self._in_flight -= 1
+
+        return await retry.call_with_retry(watched, self._after_failure)
 
     async def _after_failure(self, error: Exception) -> None:
         """Raise an error that redis-py's cluster client does not retry.
@@ -228,19 +235,6 @@ class _RedisCluster(RedisCluster):
         """
         if type(error) not in self.ERRORS_ALLOW_RETRY:
             raise error
-
-    def pipeline(self, *args: Any, **kwargs: Any) -> ClusterPipeline:
-        """Create a pipeline, watching the primaries in the background.
-
-        Args:
-            args: The arguments of the cluster client's pipeline.
-            kwargs: The keyword arguments of the cluster client's pipeline.
-
-        Returns:
-            The pipeline.
-        """
-        self._ensure_primary_watch()
-        return super().pipeline(*args, **kwargs)
 
     def _ensure_primary_watch(self) -> None:
         """Start watching the primaries unless that is under way."""
@@ -268,11 +262,11 @@ class _RedisCluster(RedisCluster):
             )
             self._primary_checked_at = loop.time()
             await self._check_primaries()
-            if not self._waited_on_nodes():
+            if not self._in_flight:
                 return
 
-    def _waited_on_nodes(self) -> dict[Address, list[ClusterNode]]:
-        """Get the nodes with commands in flight.
+    def _primary_candidates(self) -> dict[Address, list[ClusterNode]]:
+        """Get known primaries and discovery nodes that could hold a pending command.
 
         Returns:
             The nodes by address. The startup nodes are objects of their own,
@@ -284,15 +278,14 @@ class _RedisCluster(RedisCluster):
             self.nodes_manager.startup_nodes.values(),
         )
         for node in {id(node): node for node in nodes}.values():
-            # More connections than idle ones: commands are in flight.
-            if len(node._connections) > len(node._free):
+            if node.server_type != "replica":
                 waited_on.setdefault((node.host, int(node.port)), []).append(node)
         return waited_on
 
     async def _check_primaries(self) -> None:
         """Close the connections of the nodes waited on that are no longer primaries and do not answer."""
-        waited_on = self._waited_on_nodes()
-        if not waited_on:
+        waited_on = self._primary_candidates()
+        if not self._in_flight:
             return
         try:
             topology = await discover_topology(self)
@@ -307,11 +300,7 @@ class _RedisCluster(RedisCluster):
                 "and does not answer; its commands are retried on the new primary."
             )
             await asyncio.gather(
-                *(
-                    connection.disconnect(nowait=True)
-                    for node in nodes
-                    for connection in list(node._connections)
-                ),
+                *(node.disconnect() for node in nodes),
                 return_exceptions=True,
             )
 
@@ -344,6 +333,37 @@ async def _answers(cluster: RedisCluster, address: Address) -> bool:
     finally:
         await client.aclose()
     return True
+
+
+async def execute_pipeline(
+    client: Redis | RedisCluster,
+    enqueue: Callable[[Any], None],
+    *,
+    transaction: bool | None = False,
+) -> list[Any]:
+    """Rebuild a replayable pipeline on each cluster retry.
+
+    Args:
+        client: The state or token manager's client.
+        enqueue: Queue operations safe to repeat after a lost reply.
+        transaction: Pass None to keep the client's default transaction mode.
+
+    Returns:
+        Replies in the order the commands were queued.
+    """
+
+    async def attempt() -> list[Any]:
+        pipe = (
+            client.pipeline()
+            if transaction is None
+            else client.pipeline(transaction=transaction)
+        )
+        enqueue(pipe)
+        return await pipe.execute()
+
+    if isinstance(client, _RedisCluster):
+        return await client.run_with_retry(attempt)
+    return await attempt()
 
 
 def create_cluster_client(url: str, kwargs: dict[str, Any]) -> RedisCluster:
