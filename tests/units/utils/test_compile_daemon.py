@@ -1685,3 +1685,57 @@ def test_listing_watches_creation_of_a_missing_directory(tmp_path, monkeypatch):
     assert directory in compile_daemon._missed_changes(
         before, compile_daemon._dependency_snapshot(watch)
     )
+
+
+def test_unbuilt_changes_catch_listing_and_glob_before_watch(tmp_path, monkeypatch):
+    """Catch additions between a successful build and the first subscription."""
+    from reflex.compiler import page_cache
+
+    listing = tmp_path / "listing"
+    listing.mkdir()
+    data = tmp_path / "data"
+    data.mkdir()
+    key = f"list:{listing}"
+    observed = {key: page_cache.observation(key)}
+    declared = {"digest": "input", "files": [], "globs": [str(data / "*.csv")]}
+    manifest = {
+        "files": {},
+        "pages": {
+            "index": {"observed": observed, "declared": declared},
+            "about": {"observed": observed},
+        },
+    }
+    monkeypatch.setattr(disk_cache, "load_manifest", lambda: manifest)
+    state = compile_daemon._WatchState.build([tmp_path], tmp_path)
+    assert compile_daemon._unbuilt_changes(state) == set()
+    (listing / "entry").touch()
+    (data / "ignored.bin").touch()
+    new = data / "added.csv"
+    new.touch()
+    state.checkpoint = compile_daemon._dependency_snapshot(state)
+    assert compile_daemon._unbuilt_changes(state) == {listing, new}
+    observed[key] = page_cache.observation(key)
+    declared["files"] = [str(new)]
+    assert compile_daemon._unbuilt_changes(state) == set()
+    new.unlink()
+    state.checkpoint = compile_daemon._dependency_snapshot(state)
+    assert compile_daemon._unbuilt_changes(state) == {new}
+
+
+def test_listing_accepts_real_and_logical_child_paths(tmp_path, monkeypatch):
+    """A directory watch may report a symlink's target path."""
+    app = tmp_path / "app"
+    app.mkdir()
+    data = tmp_path / "external"
+    data.mkdir()
+    alias = app / "alias"
+    try:
+        alias.symlink_to(data, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    manifest = {"pages": {"index": {"observed": {f"dir:{alias}": "observed"}}}}
+    monkeypatch.setattr(disk_cache, "load_manifest", lambda: manifest)
+    state = compile_daemon._WatchState.build([app], app)
+    assert state.accepts(alias / "item")
+    assert state.accepts(data / "item")
+    assert data in state.targets()

@@ -22,6 +22,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from reflex_base import constants
 from reflex_base.environment import environment
@@ -259,6 +260,7 @@ class _WatchState:
     directories: set[Path] = field(default_factory=set)
     #: Last post-compile snapshot, reconciled once the watcher subscribes again.
     checkpoint: _Snapshot | None = None
+    glob_matches: set[Path] = field(default_factory=set)
 
     @classmethod
     def build(cls, roots: list[Path], root: Path) -> _WatchState:
@@ -344,7 +346,8 @@ class _WatchState:
         # Directory metadata catches membership changes between subscriptions,
         # including creation of a directory that was absent on the last build.
         paths: set[Path] = self.known | self.directories
-        paths.update(dependencies.glob_files(self.globs))
+        self.glob_matches = dependencies.glob_files(self.globs)
+        paths.update(self.glob_matches)
         for r in self.roots:
             paths.update(_iter_source_files(r))
         paths.update(
@@ -522,8 +525,9 @@ def _known_snapshot(state: _WatchState, snapshot: _Snapshot) -> _Snapshot:
 
 
 def _recorded_inputs(
+    manifest: dict[str, Any],
     paths: Iterable[Path],
-) -> tuple[page_cache.FileValidator, dict[Path, list[str]]] | None:
+) -> tuple[page_cache.FileValidator, dict[Path, list[str]]]:
     """Find the manifest entries of input files.
 
     A file is recorded whole, as function slices (``<file>::<function>``),
@@ -531,16 +535,14 @@ def _recorded_inputs(
     table keeps the ones a rebuild dropped.
 
     Args:
+        manifest: Last successful build.
         paths: The input files.
 
     Returns:
-        A validator for the manifest's file table and each recorded file's
-        entries, or None without a manifest.
+        A validator for the manifest's file table and each recorded file's entries.
     """
     from reflex.compiler import disk_cache
 
-    if (manifest := disk_cache.load_manifest()) is None:
-        return None
     files = manifest["files"]
     wanted = {str(path): path for path in paths}
     entries: dict[Path, list[str]] = {}
@@ -559,10 +561,16 @@ def _unbuilt_changes(state: _WatchState) -> set[Path]:
     Returns:
         The inputs edited since the last build wrote its manifest.
     """
-    if (recorded := _recorded_inputs(state.known)) is None:
+    from reflex.compiler import disk_cache
+
+    if (manifest := disk_cache.load_manifest()) is None:
         return set()
-    validator, entries = recorded
-    return {path for path, keys in entries.items() if not validator.unchanged(keys)}
+    validator, entries = _recorded_inputs(manifest, state.known)
+    changes = dependencies.changed_membership(manifest, state.glob_matches)
+    changes.update(
+        path for path, keys in entries.items() if not validator.unchanged(keys)
+    )
+    return changes
 
 
 def _built_inputs(paths: set[Path]) -> set[Path]:
@@ -574,9 +582,11 @@ def _built_inputs(paths: set[Path]) -> set[Path]:
     Returns:
         The paths that have entries, all unchanged.
     """
-    if (recorded := _recorded_inputs(paths)) is None:
+    from reflex.compiler import disk_cache
+
+    if (manifest := disk_cache.load_manifest()) is None:
         return set()
-    validator, entries = recorded
+    validator, entries = _recorded_inputs(manifest, paths)
     return {path for path, keys in entries.items() if validator.unchanged(keys)}
 
 

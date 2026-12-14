@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from fnmatch import fnmatch
-from functools import lru_cache, partial
+from functools import cache, lru_cache, partial
 from pathlib import Path
 from stat import S_ISREG
 from typing import Any, TypedDict, TypeVar
@@ -211,7 +212,39 @@ def watch_inputs(manifest: dict[str, Any]) -> tuple[set[Path], set[str], set[Pat
         if declared := page.get("declared"):
             files.update(map(Path, declared["files"]))
             patterns.update(declared["globs"])
+    # Native watchers can report a change under the resolved directory even
+    # when the page opened a symlink. Keep the link itself for retargeting.
+    for directory in tuple(directories):
+        with contextlib.suppress(OSError, RuntimeError):
+            directories.add(directory.resolve())
     return files, patterns, directories
+
+
+def changed_membership(manifest: dict[str, Any], matches: set[Path]) -> set[Path]:
+    """Catch edits made before the daemon took its first watcher snapshot.
+
+    Args:
+        manifest: Last successful build.
+        matches: Files matched when taking the watcher snapshot.
+
+    Returns:
+        Changed directory listings and paths added to or removed from a glob.
+    """
+    current = cache(page_cache.observation)
+    changes: set[Path] = set()
+    previous: set[Path] = set()
+    for page in manifest.get("pages", {}).values():
+        for key, digest in page.get("observed", {}).items():
+            if digest and key.startswith(("dir:", "list:")) and current(key) != digest:
+                changes.add(Path(key.partition(":")[2]))
+        if (declared := page.get("declared")) and declared["globs"]:
+            previous.update(
+                path
+                for path in map(Path, declared["files"])
+                if matches_glob(path, declared["globs"])
+            )
+    changes.update(previous ^ matches)
+    return changes
 
 
 def declared_inputs(
