@@ -558,7 +558,7 @@ def _put_zip_on_sys_path(
         for name, content in files.items():
             archive.writestr(name, content)
     monkeypatch.syspath_prepend(str(path))
-    # The importer an import through the archive leaves cached for it.
+    # The scan caches an importer for the archive; caching it here makes teardown drop it.
     monkeypatch.setitem(
         sys.path_importer_cache, str(path), zipimport.zipimporter(str(path))
     )
@@ -584,7 +584,11 @@ def test_framework_roots_survive_invalidated_zip_on_sys_path(
 def test_component_package_in_zip_on_sys_path_is_framework_code(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
-    """A ``reflex_components_*`` package imported from a zip archive is a framework root, also after cache invalidation."""
+    """A ``reflex_components_*`` package in a zip archive on sys.path is a framework root.
+
+    It stays one after cache invalidation, and an archive that can no longer be
+    read is skipped.
+    """
     archive = tmp_path / "components.zip"
     _put_zip_on_sys_path(
         monkeypatch, archive, {"reflex_components_zipped/__init__.py": ""}
@@ -598,6 +602,9 @@ def test_component_package_in_zip_on_sys_path_is_framework_code(
     assert roots_in_archive() == [archive_root / "reflex_components_zipped"]
     importlib.invalidate_caches()
     assert roots_in_archive() == [archive_root / "reflex_components_zipped"]
+    archive.unlink()
+    importlib.invalidate_caches()
+    assert roots_in_archive() == []
 
 
 def test_deprecate_skips_frames_compiled_from_strings(capsys):
