@@ -1488,8 +1488,8 @@ def test_register_plugin_routes_has_app_page_excludes_plugin_contributions():
                 _: Additional hook context.
             """
             observed.append((
-                has_app_page("/app-page/"),
-                has_app_page("/plugin-page"),
+                has_app_page("/App-Page/"),
+                has_app_page("/Plugin-Page"),
             ))
 
     app = rx.App()

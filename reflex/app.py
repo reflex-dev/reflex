@@ -1681,7 +1681,20 @@ class App(MiddlewareMixin, LifespanMixin):
             Returns:
                 Whether the route belongs to the app rather than a plugin.
             """
-            return format.format_route(route) in app_routes
+            twin = route_keys.get(_route_match_key(format.format_route(route)))
+            return twin is not None and twin not in route_owners
+
+        def owner_of(route: str) -> str:
+            """Describe the owner of an existing route.
+
+            Args:
+                route: The registered spelling of the route.
+
+            Returns:
+                The app or the name of the contributing plugin.
+            """
+            owner = route_owners.get(route)
+            return "the app" if owner is None else f"plugin {owner}"
 
         def make_add_page(plugin_name: str) -> AddPageProtocol:
             """Create a staged page registrar bound to one plugin.
@@ -1733,36 +1746,27 @@ class App(MiddlewareMixin, LifespanMixin):
                 existing_routes = app_routes.keys() | route_owners.keys()
                 if conflict := self._find_route_conflict(existing_routes, route_key):
                     existing_route, existing_segment, new_segment = conflict
-                    existing_owner = (
-                        "the app"
-                        if existing_route in app_routes
-                        else f"plugin {route_owners[existing_route]}"
-                    )
                     msg = (
                         f"Plugin {plugin_name} tried to register route "
                         f"`{route_key}`, but it conflicts with route "
-                        f"`{existing_route}` defined by {existing_owner}; "
+                        f"`{existing_route}` defined by {owner_of(existing_route)}; "
                         "dynamic segment names must match "
                         f"(`{existing_segment}` != `{new_segment}`)."
                     )
                     raise exceptions.RouteValueError(msg)
 
-                if (twin := route_keys.get(_route_match_key(route_key))) is not None:
-                    twin_owner = (
-                        "the app"
-                        if twin not in route_owners
-                        else f"plugin {route_owners[twin]}"
-                    )
+                match_key = _route_match_key(route_key)
+                if (twin := route_keys.get(match_key)) is not None:
                     msg = (
                         f"Plugin {plugin_name} tried to register route "
                         f"`{route_key}`, but it matches the same URLs as route "
-                        f"`{twin}` defined by {twin_owner}; routes are matched "
+                        f"`{twin}` defined by {owner_of(twin)}; routes are matched "
                         "case-insensitively and dynamic segment names do not "
                         "distinguish them."
                     )
                     raise exceptions.RouteValueError(msg)
 
-                route_keys[_route_match_key(route_key)] = route_key
+                route_keys[match_key] = route_key
                 route_owners[route_key] = plugin_name
                 contributions.append(prepared)
 
@@ -1948,11 +1952,6 @@ class App(MiddlewareMixin, LifespanMixin):
         if "[" not in new_route:
             return None
 
-        segments = (
-            constants.RouteRegex.SINGLE_SEGMENT,
-            constants.RouteRegex.DOUBLE_SEGMENT,
-            constants.RouteRegex.DOUBLE_CATCHALL_SEGMENT,
-        )
         replaced_new_route = replace_brackets_with_keywords(new_route)
         for route in existing_routes:
             replaced_route = replace_brackets_with_keywords(route)
@@ -1965,7 +1964,7 @@ class App(MiddlewareMixin, LifespanMixin):
             ):
                 if r == nr:
                     continue
-                if rw in segments and nrw in segments:
+                if rw in _ROUTE_KEYWORDS and nrw in _ROUTE_KEYWORDS:
                     # Two dynamic segments with different names cannot share
                     # the same position in the route tree.
                     return route, r, nr
