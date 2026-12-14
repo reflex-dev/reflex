@@ -224,3 +224,16 @@ def test_ui_module_imported_by_rxconfig(
     assert str(plugin._root) == (
         'jsx(FeedbackRoot,{},jsx("button",{onClick:((_e) => (startFeedback(_e)))},))'
     )
+
+
+@pytest.mark.parametrize("name", ["edit", "remove", "comment_box"])
+def test_comment_helpers_require_the_plugin(recorder_config: Config, name: str):
+    """Comment helpers need the browser module even when given a standalone draft."""
+    recorder_config.plugins = []
+    with pytest.raises(ConfigError) as error:
+        getattr(recorder, name)(_draft())
+    assert str(error.value) == (
+        f"reflex_feedback.recorder.{name} needs the FeedbackPlugin, which is not "
+        "enabled. Add reflex_feedback.FeedbackPlugin() to the plugins in "
+        f"rxconfig.py, or remove the use of {name}."
+    )

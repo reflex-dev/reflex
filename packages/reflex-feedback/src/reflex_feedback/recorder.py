@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from reflex_base.vars.sequence import ArrayVar, StringVar
 
 # The browser module, as the app's modules import it.
-LIBRARY = "$/utils/feedback"
+_LIBRARY = "$/utils/feedback"
 
 Status = Literal[
     # This browser cannot record a tab, or the page is still loading.
@@ -113,7 +113,7 @@ def _state(name: str, type_: Any, js_field: str | None = None) -> Any:
         _js_expr=js_name,
         _var_type=type_,
         _var_data=VarData(
-            imports={LIBRARY: "useFeedback"},
+            imports={_LIBRARY: "useFeedback"},
             hooks={f'const {js_name} = useFeedback("{js_field or name}")': None},
         ),
     ).guess_type()
@@ -137,7 +137,7 @@ def _action(js_expr: str, function: str, *args: Var) -> Var[EventChain]:
         _js_expr=js_expr,
         _var_type=EventChain,
         _var_data=VarData.merge(
-            VarData(imports={LIBRARY: function}),
+            VarData(imports={_LIBRARY: function}),
             *(arg._get_all_var_data() for arg in args),
         ),
     ).guess_type()
@@ -268,6 +268,7 @@ def edit(comment: ObjectVar[DraftComment]) -> Var[EventChain]:
     Returns:
         The event trigger's value.
     """
+    _require_plugin("edit")
     return _action(
         f"((event) => editFeedbackComment({comment.id!s}, event.target.value))",
         "editFeedbackComment",
@@ -284,6 +285,7 @@ def remove(comment: ObjectVar[DraftComment]) -> Var[EventChain]:
     Returns:
         The event trigger's value.
     """
+    _require_plugin("remove")
     return _action(
         f"(() => removeFeedbackComment({comment.id!s}))",
         "removeFeedbackComment",
@@ -291,17 +293,17 @@ def remove(comment: ObjectVar[DraftComment]) -> Var[EventChain]:
     )
 
 
-class FeedbackRoot(Component):
+class _FeedbackRoot(Component):
     """Holds the feedback UI, above everything on the page."""
 
-    library = LIBRARY
+    library = _LIBRARY
     tag = "FeedbackRoot"
 
 
-class CommentBox(Component):
+class _CommentBox(Component):
     """A comment's box, which stays over the part of the page it was drawn on."""
 
-    library = LIBRARY
+    library = _LIBRARY
     tag = "FeedbackCommentBox"
 
     comment_id: NumberVar[int] = field(doc="The id of the comment.")
@@ -319,10 +321,10 @@ class CommentBox(Component):
         return {"& > *": {"pointer_events": "auto"}}
 
 
-class DrawingSurface(Component):
+class _DrawingSurface(Component):
     """Covers the page while the user draws a comment's box over it."""
 
-    library = LIBRARY
+    library = _LIBRARY
     tag = "FeedbackDrawingSurface"
 
 
@@ -347,7 +349,8 @@ def comment_box(
     Returns:
         The box.
     """
-    return CommentBox.create(
+    _require_plugin("comment_box")
+    return _CommentBox.create(
         *children, **{"key": comment.id, "comment_id": comment.id, **props}
     )
 
@@ -365,4 +368,4 @@ def drawing_surface(*children: Any, **props: Any) -> Component:
         The surface.
     """
     _require_plugin("drawing_surface")
-    return DrawingSurface.create(*children, **props)
+    return _DrawingSurface.create(*children, **props)

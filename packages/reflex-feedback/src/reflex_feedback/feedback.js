@@ -330,6 +330,8 @@ export function useFeedback(field) {
 // no size of its own: what it holds is positioned against the window.
 /** @type {import("react").CSSProperties} */
 const ROOT_STYLE = {
+  // Modal dialogs can disable pointer events on the body.
+  pointerEvents: "auto",
   position: "fixed",
   inset: "0 auto auto 0",
   width: 0,
@@ -469,15 +471,18 @@ function Surface({ children, ...props }) {
     {
       ...props,
       style: { position: "fixed", inset: 0, pointerEvents: "auto" },
-      onPointerDown: (/** @type {import("react").PointerEvent} */ event) => {
+      onPointerDown: (/** @type {import("react").PointerEvent<HTMLDivElement>} */ event) => {
+        props.onPointerDown?.(event);
         origin.current = { x: event.clientX, y: event.clientY };
         event.currentTarget.setPointerCapture(event.pointerId);
         setRect(rectTo(event));
       },
-      onPointerMove: (/** @type {import("react").PointerEvent} */ event) => {
+      onPointerMove: (/** @type {import("react").PointerEvent<HTMLDivElement>} */ event) => {
+        props.onPointerMove?.(event);
         if (origin.current) setRect(rectTo(event));
       },
-      onPointerUp: (/** @type {import("react").PointerEvent} */ event) => {
+      onPointerUp: (/** @type {import("react").PointerEvent<HTMLDivElement>} */ event) => {
+        props.onPointerUp?.(event);
         if (!origin.current) return;
         const drawn = rectTo(event);
         publish({ drawing: false });

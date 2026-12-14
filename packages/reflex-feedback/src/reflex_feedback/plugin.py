@@ -42,7 +42,7 @@ from .metadata import (
     FeedbackMetadata,
     FeedbackRecording,
 )
-from .recorder import FeedbackRoot
+from .recorder import _FeedbackRoot
 from .ui import feedback_ui
 
 if TYPE_CHECKING:
@@ -193,7 +193,7 @@ class FeedbackPlugin(Plugin):
             except (ImportError, AttributeError, ValueError) as error:
                 msg = f"FeedbackPlugin could not import the feedback UI {ui!r}: {error}"
                 raise ConfigError(msg) from error
-        return FeedbackRoot.create(into_component(ui))
+        return _FeedbackRoot.create(into_component(ui))
 
     def get_static_assets(
         self, **context: Unpack[CommonContext]

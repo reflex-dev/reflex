@@ -4,7 +4,7 @@
  * against this one's runtime, as it does in an app's `.web`. Recording itself
  * needs a real browser's capture APIs, which the Playwright test exercises.
  */
-import { act, createElement } from "react";
+import { act, createElement, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -17,6 +17,11 @@ import {
   toggleFeedbackDrawing,
   useFeedback,
 } from "$/utils/feedback";
+
+vi.mock(import("react"), async (importOriginal) => {
+  const react = await importOriginal();
+  return { ...react, useSyncExternalStore: vi.fn(react.useSyncExternalStore) };
+});
 
 // React 19 wants this set when driving roots manually.
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -82,6 +87,7 @@ describe("FeedbackRoot", () => {
     const [root, ...rest] = rendered.content.children;
     expect(rest).toEqual([]);
     expect(root.getAttribute("popover")).toBe("manual");
+    expect(/** @type {HTMLElement} */ (root).style.pointerEvents).toBe("auto");
     expect(root.hasAttribute("data-feedback-capture")).toBe(true);
     expect(root.innerHTML).toBe("<output>unavailable|||0</output>");
   });
@@ -160,4 +166,36 @@ describe("the recorder", () => {
     expect(shown()).toBe("idle|||0");
     unmount();
   });
+});
+
+test("the drawing surface forwards pointer events while drawing the box", () => {
+  // Expose the drawing surface without starting a tab capture in jsdom.
+  vi.mocked(useSyncExternalStore).mockReturnValueOnce(true);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const onPointerDown = vi.fn();
+  const onPointerMove = vi.fn();
+  const onPointerUp = vi.fn();
+  act(() => {
+    root.render(
+      createElement(FeedbackDrawingSurface, {
+        onPointerDown,
+        onPointerMove,
+        onPointerUp,
+      }),
+    );
+  });
+  const surface = /** @type {HTMLElement} */ (container.firstElementChild);
+  surface.setPointerCapture = vi.fn();
+  for (const type of ["pointerdown", "pointermove", "pointerup"]) {
+    act(() => {
+      surface.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+    });
+  }
+  expect(surface.setPointerCapture).toHaveBeenCalledTimes(1);
+  expect(surface.childElementCount).toBe(1);
+  expect(onPointerDown).toHaveBeenCalledTimes(1);
+  expect(onPointerMove).toHaveBeenCalledTimes(1);
+  expect(onPointerUp).toHaveBeenCalledTimes(1);
+  act(() => root.unmount());
 });
