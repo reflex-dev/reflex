@@ -118,6 +118,7 @@ def FormSubmitName(
             rx.text(FormState.tags.to_string(), id="tags"),
             dialog_form(rx.dialog, "close"),
             dialog_form(rx.alert_dialog, "action"),
+            dialog_form(rx.alert_dialog, "cancel"),
             rx.text(FormState.dialog_data.to_string(), id="dialog-data"),
             rx.spacer(),
             height="100vh",
@@ -247,3 +248,23 @@ def test_submit_from_dialog_close(
     expect(page.locator("#dialog-data")).to_have_text(
         f'{{"dialog_input":"{close_component}"}}'
     )
+
+
+def test_cancel_control_does_not_submit(page: Page, form_submit: AppHarness):
+    """Cancel dismisses both valid and invalid forms without submitting.
+
+    Args:
+        page: Playwright page.
+        form_submit: Running form app.
+    """
+    assert form_submit.frontend_url is not None
+    page.emulate_media(reduced_motion="reduce")
+    page.goto(form_submit.frontend_url)
+    expect(page.locator("#token")).not_to_have_value("", timeout=15_000)
+    for value in ("", "valid"):
+        page.get_by_role("button", name="Open cancel").click()
+        dialog = page.get_by_role("alertdialog")
+        dialog.locator('[name="dialog_input"]').fill(value)
+        dialog.get_by_role("button", name="Submit cancel").click()
+        expect(dialog).not_to_be_attached()
+        expect(page.locator("#dialog-data")).to_have_text("{}")

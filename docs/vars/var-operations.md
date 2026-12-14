@@ -465,7 +465,7 @@ def var_set_example():
 
 ### Lower, Upper, Split
 
-The `lower` operator converts a string var to lowercase. The `upper` operator converts a string var to uppercase. The `split` operator splits a string var into a list.
+The `lower` operator converts a string var to lowercase. The `upper` operator converts a string var to uppercase. The `split` operator splits a string var into a list on the given separator. With no separator it splits into individual characters, unlike Python's `str.split()`, so pass `" "` to split into words.
 
 ```python demo exec
 class StringState(rx.State):
@@ -482,7 +482,7 @@ def var_string_example():
         rx.vstack(
             rx.heading(f"List 2: {StringState.string_2}", as_="h2", size="3"),
             rx.text(f"List 2 Upper Case: {StringState.string_2.upper()}"),
-            rx.text(f"Split String 2: {StringState.string_2.split()}"),
+            rx.text(f"Split String 2: {StringState.string_2.split(' ')}"),
         ),
     )
 ```

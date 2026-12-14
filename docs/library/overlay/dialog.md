@@ -206,7 +206,7 @@ The UI has:
 - Input fields for name and email
 - Submit and Cancel buttons
 
-The Submit button is wrapped in `rx.dialog.close`, so it submits the form and then closes the dialog. If the form fails validation, it is not submitted and the dialog stays open.
+The Submit button is wrapped in `rx.dialog.close`, so it submits the form and then closes the dialog. If the form fails validation, it is not submitted and the dialog stays open. To prevent submission, put `rx.prevent_default` on the button or its close control. A parent click handler runs after submission.
 
 ```python demo exec
 class State(rx.State):

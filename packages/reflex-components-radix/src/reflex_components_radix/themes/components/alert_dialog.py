@@ -89,7 +89,7 @@ class AlertDialogAction(RadixThemesCloseComponent):
     tag = "AlertDialog.Action"
 
 
-class AlertDialogCancel(RadixThemesCloseComponent):
+class AlertDialogCancel(RadixThemesTriggerComponent):
     """Wraps the control that will close the dialog. This should be distinguished
     visually from the Action control.
     """
