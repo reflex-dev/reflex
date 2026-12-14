@@ -1602,10 +1602,10 @@ def _compile_from_cache(
         True when the cache compiled the app, the evaluated pages to adopt
         when it fell back after evaluating, else False.
     """
-    from reflex.compiler import rebuild
+    from reflex.compiler import disk_cache, rebuild
 
     config = get_config()
-    pending = publication.PendingBuild()
+    pending = disk_cache.PendingBuild()
     outputs = pending.files
     rebuilt = rebuild.try_incremental_rebuild(
         app,

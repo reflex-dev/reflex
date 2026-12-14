@@ -1852,11 +1852,13 @@ def test_cached_importer_invalidates_when_optional_module_appears(
 
 def test_exists_tracks_presence_without_reading_content(tmp_path):
     """A feature flag file's creation or deletion changes the page's inputs."""
+    native_exists = Path.exists
     page_cache.enable_read_tracking(tmp_path)
     flag = tmp_path / "flag"
     key = f"exists:{flag}"
     with page_cache.record_reads() as absent:
         assert not flag.exists()
+    assert Path.exists is native_exists
     assert absent.observed == {key: page_cache.observation(key)}
     flag.touch()
     assert absent.observed[key] != page_cache.observation(key)

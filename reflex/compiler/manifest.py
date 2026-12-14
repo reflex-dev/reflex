@@ -4,10 +4,23 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, TypedDict, TypeGuard
 
-from reflex.compiler.page_cache import ABSENT_ENTRY, RACY_ENTRY
-
 if TYPE_CHECKING:
     from reflex.compiler.dependencies import DeclaredInputs
+
+
+#: A manifest file-table entry: ``[content sha256, *stat_key]``, or
+#: :data:`ABSENT_ENTRY` for a dependency that did not exist, or
+#: :data:`RACY_ENTRY` for one that changed while the compile ran.
+FileEntry = list
+
+#: The file-table entry of a dependency that was absent when recorded. It is
+#: unchanged while the file stays absent.
+ABSENT_ENTRY: FileEntry = ["<absent>"]
+
+#: The file-table entry of a dependency modified at or after the compile
+#: started (the racy-git rule): the content the compile read is unknown, so
+#: the next compile always counts the file as changed and records it afresh.
+RACY_ENTRY: FileEntry = ["<racy>", -1, -1]
 
 
 class PageRecord(TypedDict):

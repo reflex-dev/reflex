@@ -4,52 +4,19 @@ from __future__ import annotations
 
 import hashlib
 import os
-from dataclasses import dataclass, field
 from pathlib import Path
 from stat import S_ISREG
 from tempfile import NamedTemporaryFile
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from reflex.compiler import utils
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from reflex_base.plugins import CompileContext
 
 # Absolute path -> sha256:mtime_ns:size:ctime_ns:ino. The digest identifies
 # the result, while the remaining fields avoid reading unmodified artifacts.
 Inventory = dict[str, str]
-
-
-@dataclass(slots=True)
-class PendingBuild:
-    """Keep metadata separate from files exposed to compiler plugins.
-
-    A refresh failure still needs the original plugin sources, but leaves
-    manifest unset so no future build reuses this generation.
-    """
-
-    files: dict[Path, str] = field(default_factory=dict)
-    plugin_sources: dict[str, str] = field(default_factory=dict)
-    manifest: dict[str, Any] | None = None
-
-    def publish(self, post_compile: Callable[[], None] | None = None) -> None:
-        """Write outputs and run compiler hooks before committing the manifest.
-
-        Args:
-            post_compile: Optional callback to run with the new files in place.
-        """
-        from reflex.compiler import disk_cache
-
-        disk_cache._manifest_path().unlink(missing_ok=True)
-        inventory = self.manifest["outputs"] if self.manifest is not None else {}
-        publish(self.files, inventory)
-        if post_compile is not None:
-            post_compile()
-        if self.manifest is not None:
-            self.manifest["plugin_sources"] = self.plugin_sources
-            disk_cache._write(self.manifest)
 
 
 def atomic_write(path: Path, text: str) -> None:

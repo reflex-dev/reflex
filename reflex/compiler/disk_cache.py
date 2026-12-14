@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -33,7 +34,7 @@ from reflex.compiler.utils import installable_libraries
 from reflex.utils import prerequisites
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from reflex_base.plugins import CompileContext, PageDefinition
     from reflex_base.utils.imports import ParsedImportDict
@@ -47,6 +48,34 @@ logger = logging.getLogger(__name__)
 _SCHEMA = 33
 #: Manifest filename under the web directory.
 _MANIFEST_FILE = "reflex_compile_cache.json"
+
+
+@dataclass(slots=True)
+class PendingBuild:
+    """Keep metadata separate from files exposed to compiler plugins.
+
+    A refresh failure still needs the original plugin sources, but leaves
+    manifest unset so no future build reuses this generation.
+    """
+
+    files: dict[Path, str] = field(default_factory=dict)
+    plugin_sources: dict[str, str] = field(default_factory=dict)
+    manifest: dict[str, Any] | None = None
+
+    def publish(self, post_compile: Callable[[], None] | None = None) -> None:
+        """Write outputs and run compiler hooks before committing the manifest.
+
+        Args:
+            post_compile: Optional callback to run with the new files in place.
+        """
+        _manifest_path().unlink(missing_ok=True)
+        inventory = self.manifest["outputs"] if self.manifest is not None else {}
+        publication.publish(self.files, inventory)
+        if post_compile is not None:
+            post_compile()
+        if self.manifest is not None:
+            self.manifest["plugin_sources"] = self.plugin_sources
+            _write(self.manifest)
 
 
 def _manifest_path() -> Path:

@@ -44,6 +44,7 @@ from reflex_base.environment import environment
 
 from reflex.compiler import observations
 from reflex.compiler.analysis import ModuleAnalysis
+from reflex.compiler.manifest import ABSENT_ENTRY, RACY_ENTRY, FileEntry
 from reflex.compiler.queries import fingerprint
 
 if TYPE_CHECKING:
@@ -52,20 +53,6 @@ if TYPE_CHECKING:
 
 #: Metadata used for file fingerprints, parsed sources and watcher snapshots.
 StatKey = tuple[int, int, int, int]
-
-#: A manifest file-table entry: ``[content sha256, *stat_key]``, or
-#: :data:`ABSENT_ENTRY` for a dependency that did not exist, or
-#: :data:`RACY_ENTRY` for one that changed while the compile ran.
-FileEntry = list
-
-#: The file-table entry of a dependency that was absent when recorded. It is
-#: unchanged while the file stays absent.
-ABSENT_ENTRY: FileEntry = ["<absent>"]
-
-#: The file-table entry of a dependency modified at or after the compile
-#: started (the racy-git rule): the content the compile read is unknown, so
-#: the next compile always counts the file as changed and records it afresh.
-RACY_ENTRY: FileEntry = ["<racy>", -1, -1]
 
 #: The dependency a volatile page records (see :func:`mark_volatile`). It has
 #: no file-table entry, so the page misses on every compile.
@@ -662,24 +649,25 @@ def _install_read_hooks() -> None:
     orig_scandir = os.scandir
 
     def path_key(path: Any, kind: str) -> str | None:
-        if _active_reads.get() is None:
+        reads = _active_reads.get()
+        if reads is None:
             return None
         if isinstance(path, int):
             mark_volatile()
             return None
-        with _suspend_tracking():
-            target = (
-                path
-                if isinstance(path, Path)
-                else Path(os.fsdecode(path) if path is not None else ".")
-            )
-            directory = target.absolute()
-            if _excluded(directory, _recorder_roots) or (
-                not under_roots(directory, _recorder_roots)
-                and _is_python_install_file(directory)
-            ):
-                return None
-        return kind + str(directory)
+        if isinstance(path, Path):
+            target = path.absolute()
+        else:
+            with _suspend_tracking():
+                target = Path(os.fsdecode(path) if path is not None else ".").absolute()
+        key = kind + str(target)
+        if key in reads.observed:
+            return key
+        if _excluded(target, _recorder_roots) or (
+            not under_roots(target, _recorder_roots) and _is_python_install_file(target)
+        ):
+            return None
+        return key
 
     def exists(path: Path, **kwargs: Any) -> bool:
         present = orig_exists(path, **kwargs)

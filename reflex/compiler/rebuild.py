@@ -490,7 +490,7 @@ def try_incremental_rebuild(
     prerender_routes: bool,
     root: Path | None = None,
     use_rich: bool = True,
-    pending: publication.PendingBuild,
+    pending: disk_cache.PendingBuild,
     registrations: dict[str, str] | None = None,
 ) -> bool | CompileContext:
     """Validate, evaluate affected pages, then stage a coherent partial build.

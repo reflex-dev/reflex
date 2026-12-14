@@ -27,7 +27,6 @@ from reflex.compiler import (
     invalidation,
     page_cache,
     page_results,
-    publication,
     rebuild,
     reconciliation,
     state_cache,
@@ -113,7 +112,7 @@ def _rebuild(app: rx.App, **kwargs: Any) -> bool | CompileContext:
     Returns:
         The planner's success or fallback result.
     """
-    pending = publication.PendingBuild()
+    pending = disk_cache.PendingBuild()
     result = rebuild.try_incremental_rebuild(app, pending=pending, **kwargs)
     if result is True:
         pending.publish()
