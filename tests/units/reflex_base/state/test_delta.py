@@ -324,6 +324,7 @@ async def test_resolve_delta_cancels_the_other_values_when_one_raises():
     """
     loop = asyncio.get_running_loop()
     reported: list[str] = []
+    previous_handler = loop.get_exception_handler()
     loop.set_exception_handler(lambda _, context: reported.append(context["message"]))
     cancelled: list[str] = []
 
@@ -345,7 +346,7 @@ async def test_resolve_delta_cancels_the_other_values_when_one_raises():
             })
         gc.collect()
     finally:
-        loop.set_exception_handler(None)
+        loop.set_exception_handler(previous_handler)
 
     assert cancelled == ["wait_forever"]
     assert reported == []
