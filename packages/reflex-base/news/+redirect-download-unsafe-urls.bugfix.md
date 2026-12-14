@@ -1,1 +1,0 @@
-`rx.redirect` refuses `javascript:`, `vbscript:` and `data:` urls, and `rx.download` refuses `javascript:` and `vbscript:` urls and no longer evaluates its url as JavaScript, so passing a user-supplied url to either can no longer run script in the app's page. A refused url logs an error in the browser console instead of navigating.
