@@ -883,7 +883,7 @@ def owns_compilation() -> bool:
 
 
 @contextlib.contextmanager
-def _compile_lock(root: Path):
+def _compile_lock() -> Iterator[bool]:
     """Hold the compile-in-progress lock while a hot-reload compile runs.
 
     The backend's reload worker reacts to the same file save as the daemon.
@@ -891,15 +891,12 @@ def _compile_lock(root: Path):
     and register the old state set before the daemon has rewritten it (see
     :func:`wait_for_compile`).
 
-    Args:
-        root: The project root.
-
     Yields:
-        None.
+        Whether this process acquired the lock.
     """
     descriptor = _acquire_lock(_lock_path())
     try:
-        yield
+        yield descriptor is not None
     finally:
         # Closing releases the lock; the file stays so every holder and
         # waiter uses the same inode.
@@ -916,6 +913,29 @@ def _built_inputs_path() -> Path:
     from reflex.utils import prerequisites
 
     return prerequisites.get_backend_dir() / _BUILT_INPUTS_FILE
+
+
+def _claim_daemon() -> int | None:
+    """Claim daemon ownership without exposing the previous build as ready.
+
+    Returns:
+        The ownership descriptor to keep open until shutdown, or None if a
+        daemon is already running.
+
+    Raises:
+        OSError: When locking or removing the previous snapshot fails.
+    """
+    # A worker can observe ownership the instant we take the daemon lock.
+    # Block readers first, and never clear another daemon's ready marker.
+    with _compile_lock() as locked:
+        if not locked or (descriptor := _acquire_lock(_daemon_lock_path())) is None:
+            return None
+        try:
+            _built_inputs_path().unlink(missing_ok=True)
+        except OSError:
+            os.close(descriptor)
+            raise
+        return descriptor
 
 
 def _record_built_inputs(snapshot: _Snapshot) -> None:
@@ -1368,10 +1388,7 @@ def _serve() -> int:
     # here (e.g. the app is mid-edit and broken) must NOT kill the daemon; fall
     # through to the watch loop so the next edit that fixes it recompiles.
     try:
-        with _compile_lock(root), log.timing(logger, "Compile daemon: initial compile"):
-            # The previous daemon's ready marker cannot cover pending startup edits.
-            # Publish a fresh snapshot only after the first catch-up compile.
-            _built_inputs_path().unlink(missing_ok=True)
+        with _compile_lock(), log.timing(logger, "Compile daemon: initial compile"):
             if os.environ.pop("REFLEX_COMPILE_DAEMON_PRECOMPILED", None):
                 prerequisites.get_app()
             else:
@@ -1430,7 +1447,7 @@ def _serve() -> int:
             else _dependency_snapshot(state)
         )
         state.roots = roots = _reload_roots()
-        with _compile_lock(root):
+        with _compile_lock():
             ok = _compile_once(roots, prerender_routes, changed)
             # Refresh what is watched from the new manifest so a newly
             # referenced content file becomes watched.
@@ -1489,10 +1506,10 @@ def main(argv: list[str] | None = None) -> int:
     # exactly while it lives (see ``daemon_active``). Forked compile children
     # share the lock; a restarted daemon takes it afresh.
     try:
-        descriptor = _acquire_lock(_daemon_lock_path())
+        descriptor = _claim_daemon()
     except OSError as exc:
         logger.warning(
-            f"Compile daemon: this file system cannot lock files ({exc}); "
+            f"Compile daemon: cannot claim compilation ({exc}); "
             "backend workers compile instead."
         )
         return 0
@@ -1504,13 +1521,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     # ``reflex run`` stops the daemon with SIGTERM; raising lets the compile
     # in progress kill its child on the way out (see ``_await_child``).
-    signal.signal(signal.SIGTERM, _exit_on_sigterm)
     try:
+        signal.signal(signal.SIGTERM, _exit_on_sigterm)
         return _serve()
     except KeyboardInterrupt:
         return 0  # clean shutdown (Ctrl-C); no traceback
     except SystemExit:
         return 0
+    finally:
+        os.close(descriptor)
 
 
 class _Terminated(SystemExit):

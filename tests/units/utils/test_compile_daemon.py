@@ -245,7 +245,7 @@ def test_wait_for_compile_respects_lock(tmp_path, monkeypatch):
     compile_daemon.wait_for_compile(timeout=1)
     assert time.monotonic() - start < 0.2
     # A compile in progress -> waits until it finishes (or the timeout).
-    with compile_daemon._compile_lock(tmp_path):
+    with compile_daemon._compile_lock():
         start = time.monotonic()
         compile_daemon.wait_for_compile(timeout=0.3)
         assert time.monotonic() - start >= 0.3
@@ -260,7 +260,7 @@ def test_wait_for_compile_respects_lock(tmp_path, monkeypatch):
     assert time.monotonic() - start < 0.5
     # A daemon that exits mid-wait releases the worker.
     monkeypatch.setattr(compile_daemon, "daemon_active", lambda: False)
-    with compile_daemon._compile_lock(tmp_path):
+    with compile_daemon._compile_lock():
         start = time.monotonic()
         compile_daemon.wait_for_compile(timeout=5)
         assert time.monotonic() - start < 0.5
@@ -1316,7 +1316,8 @@ def test_daemon_compiles_an_edit_made_before_its_first_snapshot(tmp_path, monkey
         "_prepare_fork_parent",
         lambda roots: startup.append(compile_daemon._built_inputs_current()),
     )
-    compile_daemon._serve()
+    monkeypatch.setattr(compile_daemon.signal, "signal", Mock())
+    assert compile_daemon.main([]) == 0
     assert startup == [False]
     assert compiled == [{page}]
     assert compile_daemon._built_inputs_current()
@@ -1466,29 +1467,91 @@ def test_cold_compile_without_a_safe_fork_compiles_in_process(
     assert attempts == []
 
 
-@pytest.mark.parametrize("lock", ["held", "unsupported"])
+def test_claiming_daemon_blocks_readers_of_previous_build(tmp_path, monkeypatch):
+    """Workers cannot observe the previous marker as ready during startup."""
+    from reflex.utils import path_ops, prerequisites
+
+    monkeypatch.setattr(prerequisites, "get_backend_dir", lambda: tmp_path)
+    monkeypatch.setattr(compile_daemon.signal, "signal", Mock())
+    compile_daemon._record_built_inputs({})
+    ownership = compile_daemon._daemon_lock_path()
+    progress = compile_daemon._lock_path()
+    acquire = compile_daemon._acquire_lock
+    observations = []
+
+    def observe_claim(path):
+        """Check the exact moment a worker can first see daemon ownership.
+
+        Args:
+            path: The requested lock.
+
+        Returns:
+            The actual lock descriptor.
+        """
+        descriptor = acquire(path)
+        if path == ownership:
+            observations.append((
+                compile_daemon.daemon_active(),
+                path_ops.is_locked(progress),
+            ))
+        return descriptor
+
+    def serve():
+        """Check readiness before even loading the application.
+
+        Returns:
+            A clean exit code.
+        """
+        observations.append((
+            compile_daemon.daemon_active(),
+            compile_daemon._built_inputs_current(),
+        ))
+        return 0
+
+    monkeypatch.setattr(compile_daemon, "_acquire_lock", observe_claim)
+    monkeypatch.setattr(compile_daemon, "_serve", serve)
+    assert compile_daemon.main([]) == 0
+    assert observations == [(True, True), (True, False)]
+    assert not compile_daemon.daemon_active()
+    assert not path_ops.is_locked(progress)
+
+
+@pytest.mark.parametrize("lock", ["held", "compiling", "unsupported", "unreadable"])
 def test_daemon_without_its_lock_does_not_serve(tmp_path, monkeypatch, lock):
     """Only the daemon holding the ownership lock compiles the project."""
-    from unittest.mock import Mock
-
     from reflex.utils import path_ops
 
     lock_path = tmp_path / "daemon.lock"
+    progress = tmp_path / "in-progress.lock"
+    monkeypatch.setattr(compile_daemon, "_lock_path", lambda: progress)
+    monkeypatch.setattr(
+        compile_daemon, "_built_inputs_path", lambda: tmp_path / "ready"
+    )
+    compile_daemon._record_built_inputs({})
     monkeypatch.setattr(compile_daemon, "_daemon_lock_path", lambda: lock_path)
     monkeypatch.setattr(compile_daemon, "_LOCK_ACQUIRE_TIMEOUT", 0.05)
     served: list[bool] = []
     monkeypatch.setattr(compile_daemon, "_serve", lambda: served.append(True))
-    holder = path_ops.try_lock(lock_path) if lock == "held" else None
+    holder = None
     if lock == "unsupported":
         monkeypatch.setattr(
             path_ops, "try_lock", Mock(side_effect=OSError(errno.ENOLCK, "no locks"))
         )
+    elif lock == "unreadable":
+        record = Mock(wraps=compile_daemon._built_inputs_path())
+        record.unlink.side_effect = PermissionError
+        monkeypatch.setattr(compile_daemon, "_built_inputs_path", lambda: record)
+    else:
+        holder = path_ops.try_lock(lock_path if lock == "held" else progress)
     try:
         assert compile_daemon.main([]) == 0
     finally:
         if holder is not None:
             os.close(holder)
     assert served == []
+    assert compile_daemon._built_inputs_current()
+    assert not compile_daemon.daemon_active()
+    assert not path_ops.is_locked(progress)
 
 
 @pytest.mark.parametrize("recorded", [True, False])
