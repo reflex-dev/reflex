@@ -34,6 +34,7 @@ def get_sidebar_items_ai_builder_overview():
                 ai_builder.features.design_systems,
                 ai_builder.features.image_as_prompt,
                 ai_builder.features.automated_testing,
+                ai_builder.features.workflows,
                 ai_builder.features.agent_toolkit,
                 ai_builder.features.security_scanner,
                 ai_builder.features.user_authentication,
@@ -128,7 +129,9 @@ def get_ai_builder_integrations():
         create_item(
             "Data Infrastructure",
             children=[
+                ai_builder.integrations.atlan,
                 ai_builder.integrations.aws,
+                ai_builder.integrations.box,
                 ai_builder.integrations.database,
                 ai_builder.integrations.databricks,
                 ai_builder.integrations.hubspot,
@@ -142,13 +145,16 @@ def get_ai_builder_integrations():
                 ai_builder.integrations.circleback,
                 ai_builder.integrations.resend,
                 ai_builder.integrations.twilio,
+                ai_builder.integrations.zoom,
             ],
         ),
         create_item(
             "Developer Tools",
             children=[
                 ai_builder.integrations.github,
+                ai_builder.integrations.jira,
                 ai_builder.integrations.linear,
+                ai_builder.integrations.lucid,
             ],
         ),
         create_item("Payments", children=[ai_builder.integrations.stripe]),

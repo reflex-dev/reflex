@@ -35,6 +35,7 @@ class Script(elements.Script):
         char_set = props.pop("char_set", None)
         cross_origin = props.pop("cross_origin", None)
         defer = props.pop("defer", None)
+        fetch_priority = props.pop("fetch_priority", None)
         integrity = props.pop("integrity", None)
         referrer_policy = props.pop("referrer_policy", None)
         src = props.pop("src", None)
@@ -62,6 +63,7 @@ class Script(elements.Script):
                 char_set=char_set,
                 cross_origin=cross_origin,
                 defer=defer,
+                fetch_priority=fetch_priority,
                 integrity=integrity,
                 referrer_policy=referrer_policy,
                 src=src,

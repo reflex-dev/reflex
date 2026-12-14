@@ -135,6 +135,7 @@ class AsyncReflexBuild(BaseClient):
         authenticated: bool = True,
         idempotent: bool | None = None,
         extra_headers: Mapping[str, str] | None = None,
+        from_root: bool = False,
     ) -> T: ...
 
     @overload
@@ -150,6 +151,7 @@ class AsyncReflexBuild(BaseClient):
         authenticated: bool = True,
         idempotent: bool | None = None,
         extra_headers: Mapping[str, str] | None = None,
+        from_root: bool = False,
     ) -> None: ...
 
     async def _request(
@@ -164,6 +166,7 @@ class AsyncReflexBuild(BaseClient):
         authenticated: bool = True,
         idempotent: bool | None = None,
         extra_headers: Mapping[str, str] | None = None,
+        from_root: bool = False,
     ) -> Any:
         """Send an API request, retrying transient failures that are safe to retry.
 
@@ -181,6 +184,8 @@ class AsyncReflexBuild(BaseClient):
                 whether it is retried after it may have reached the server. Defaults
                 to whether the method is idempotent.
             extra_headers: Headers to send beside the ones every request carries.
+            from_root: Whether ``path`` is relative to the Reflex Build URL itself
+                rather than to ``/api/v1/``.
 
         Returns:
             The decoded response body.
@@ -198,6 +203,7 @@ class AsyncReflexBuild(BaseClient):
             form=form,
             authenticated=authenticated,
             extra_headers=extra_headers,
+            from_root=from_root,
         )
         attempt = 0
         while True:

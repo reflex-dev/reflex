@@ -18,6 +18,7 @@ from reflex_components_core.el.elements.metadata import Link
 from reflex_components_core.el.elements.typography import Div
 
 import reflex as rx
+from reflex.assets import _unlinked_shared_assets
 from reflex.compiler import utils
 from reflex.compiler.utils import compile_state, create_document_root
 from reflex.compiler.utils import write_file as compiler_write_file
@@ -354,6 +355,75 @@ def test_sync_app_assets_follows_source_symlinks(asset_project, windows_platform
     assert not (public / "directory").exists()
     assert not (public / "file.txt").exists()
     assert shared.is_dir()
+
+
+def test_sync_app_assets_copies_unlinked_shared_assets(
+    asset_project, monkeypatch: pytest.MonkeyPatch
+):
+    """Shared assets that could not be linked are copied from their source.
+
+    They are refreshed when the source changes and pruned once no longer
+    recorded, without anything being written to the app's assets directory.
+
+    Args:
+        asset_project: The source and destination directories.
+        monkeypatch: A pytest fixture for patching.
+    """
+    assets, public = asset_project
+    library = assets.parent / "library"
+    library.mkdir()
+    source = library / "lib.css"
+    source.write_text("v1")
+    relative = "external/library/lib.css"
+    monkeypatch.setitem(_unlinked_shared_assets, relative, str(source))
+    manifest = public.parent / utils._ASSET_MANIFEST_FILENAME
+    destination = public / relative
+
+    utils._sync_app_assets()
+
+    assert destination.read_text() == "v1"
+    assert list(json.loads(manifest.read_text())) == [relative]
+    assert list(assets.iterdir()) == []
+    source.write_text("v2")
+    new_time = destination.stat().st_mtime_ns + 10_000_000_000
+    os.utime(source, ns=(new_time, new_time))
+    utils._sync_app_assets()
+    assert destination.read_text() == "v2"
+    monkeypatch.delitem(_unlinked_shared_assets, relative)
+
+    utils._sync_app_assets()
+
+    assert not (public / "external").exists()
+    assert json.loads(manifest.read_text()) == {}
+
+
+def test_sync_app_assets_skips_unlinked_shared_asset_without_source(
+    asset_project, monkeypatch: pytest.MonkeyPatch
+):
+    """A recorded shared asset whose source was deleted is pruned, not copied.
+
+    The record outlives the source when the same process compiles again, as
+    an app reloaded in place does.
+
+    Args:
+        asset_project: The source and destination directories.
+        monkeypatch: A pytest fixture for patching.
+    """
+    _, public = asset_project
+    source = public.parent.parent / "library" / "lib.css"
+    source.parent.mkdir()
+    source.write_text("v1")
+    relative = "external/library/lib.css"
+    monkeypatch.setitem(_unlinked_shared_assets, relative, str(source))
+    utils._sync_app_assets()
+    source.unlink()
+
+    utils._sync_app_assets()
+
+    assert not (public / "external").exists()
+    assert (
+        json.loads((public.parent / utils._ASSET_MANIFEST_FILENAME).read_text()) == {}
+    )
 
 
 def test_sync_app_assets_preserves_symlink_replacing_a_copy(
