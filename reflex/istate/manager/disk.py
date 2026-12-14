@@ -161,8 +161,13 @@ class StateManagerDisk(StateManager):
         """
         return prerequisites.get_states_dir().absolute()
 
-    def _purge_expired_states(self) -> tuple[int, float]:
+    def _purge_expired_states(
+        self, pending_files: frozenset[Path] = frozenset()
+    ) -> tuple[int, float]:
         """Purge expired files and find the next possible disk expiration.
+
+        Args:
+            pending_files: Session files that a queued write will renew.
 
         Returns:
             The lifetime used and the monotonic time of the next possible
@@ -174,7 +179,7 @@ class StateManagerDisk(StateManager):
         now = time.time()
         next_expiration = now + token_expiration
         for path in path_ops.ls(self.states_directory):
-            if path.suffix not in {".pkl", ".tmp"}:
+            if path.suffix not in {".pkl", ".tmp"} or path in pending_files:
                 continue
             with contextlib.suppress(FileNotFoundError):
                 expires_at = path.stat().st_mtime + token_expiration
@@ -200,10 +205,16 @@ class StateManagerDisk(StateManager):
             and self.token_expiration == self._disk_purge_token_expiration
         ):
             return
+        # Snapshot on the event loop before the worker scans the directory.
+        pending_files = frozenset(
+            path for token in self._write_queue for path in self._session_files(token)
+        )
         (
             self._disk_purge_token_expiration,
             self._next_disk_purge,
-        ) = await run_in_thread(self._purge_expired_states)
+        ) = await run_in_thread(
+            functools.partial(self._purge_expired_states, pending_files)
+        )
 
     def token_path(self, token: StateToken | str) -> Path:
         """Get the path for a token.

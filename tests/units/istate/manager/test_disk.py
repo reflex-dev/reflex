@@ -50,13 +50,20 @@ class DiskFailureSibling(DiskFailureRoot):
     sibling_value: str = ""
 
 
-@pytest.mark.parametrize("debounce", [0, 10])
-async def test_active_disk_session_keeps_untouched_substates(disk_clock, debounce):
+@pytest.mark.parametrize(
+    ("debounce", "activity", "purge"),
+    [(0, 1096, 1101), (10, 1096, 1101), (200, 1190, 1196)],
+)
+async def test_active_disk_session_keeps_untouched_substates(
+    disk_clock, debounce, activity, purge
+):
     """Activity on one branch preserves a saved sibling beyond its old deadline.
 
     Args:
         disk_clock: A controllable wall and monotonic clock.
         debounce: The debounce used to write the active session's change.
+        activity: Time of the next queued update.
+        purge: Time of the purge triggered before the write runs.
     """
     manager = StateManagerDisk(token_expiration=100, _write_debounce_seconds=0)
     sibling_token = BaseStateToken(ident="active", cls=DiskFailureSibling)
@@ -78,10 +85,10 @@ async def test_active_disk_session_keeps_untouched_substates(disk_clock, debounc
         child.child_value = "recent"
 
     if debounce:
-        disk_clock[0] = 1096
+        disk_clock[0] = activity
         await manager.set_state(child_token, root)
         assert sibling_path.stat().st_mtime == 1095
-    disk_clock[0] = 1101
+    disk_clock[0] = purge
     await manager._maybe_purge_expired_states()
     await manager.close()
     assert not manager.token_path(idle_token).exists()
