@@ -104,6 +104,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from typing_extensions import Unpack, evaluate_forward_ref
 
+from reflex import ssr
 from reflex._upload import UploadFile as UploadFile
 from reflex.app_mixins import AppMixin, LifespanMixin, MiddlewareMixin
 from reflex.compiler import compiler
@@ -1401,6 +1402,12 @@ class App(MiddlewareMixin, LifespanMixin):
             health,
             methods=["GET"],
         )
+        if ssr.is_enabled():
+            self._api.add_route(
+                config.prepend_backend_path(str(constants.Endpoint.SSR_DATA)),
+                ssr.ssr_data(self),
+                methods=["POST"],
+            )
 
     async def _issue_session(self, request: Request) -> Response:
         """Issue a browser session using the current public URLs.

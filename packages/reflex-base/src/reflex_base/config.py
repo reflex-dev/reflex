@@ -208,6 +208,11 @@ class BaseConfig:
         event_loop_blocking_threshold: Minimum event-loop blocking duration in seconds to report in development. Set to 0 to disable detection.
         browser_call_timeout: Seconds an awaited browser call, such as `await rx.call_script(...)` in a background event handler, waits for the browser's result before raising TimeoutError, or None to wait without a limit. A call's own `timeout=` overrides it.
         browser_call_grace_period: Seconds an awaited browser call survives its tab disconnecting: a reconnect to the same backend worker within it delivers the result, otherwise the call raises BrowserDisconnectedError.
+        ssr_mode: Server-side rendering mode ("off" or "always"). The `on_load` handlers of a server render run for an anonymous request: its headers are only Host, Origin, Referer, User-Agent and Accept-Language, and its client IP is 0.0.0.0.
+        isr_render_url: ISR render-tier URL; when set, enables ISR page serving.
+            Pages are rendered and cached per path, without the query string.
+        isr_revalidate: Default seconds until an ISR-cached page goes stale.
+        isr_build_id: Identifier that rotates the ISR cache on each deploy.
     """
 
     app_name: str
@@ -314,6 +319,22 @@ class BaseConfig:
     browser_call_timeout: float | None = 30.0
 
     browser_call_grace_period: float = 5.0
+
+    # Server-side rendering mode: "off" (default) or "always".
+    ssr_mode: constants.SsrMode = constants.SsrMode.OFF
+
+    # ISR render-tier URL. When set, the ISR page-server regenerates pages by
+    # POSTing paths here; when None, ISR is disabled. Pages are rendered and
+    # cached per path without the query string; the page's on_load fills in
+    # query-dependent content after hydration.
+    isr_render_url: str | None = None
+
+    # Default seconds until an ISR-cached page is considered stale.
+    isr_revalidate: int = 60
+
+    # Identifier that rotates the ISR cache on each deploy. Defaults at runtime
+    # to the REFLEX_BUILD_ID env var (see reflex.isr.get_build_id).
+    isr_build_id: str | None = None
 
     # Whether to skip plugin checks.
     _skip_plugins_checks: bool = dataclasses.field(default=False, repr=False)
