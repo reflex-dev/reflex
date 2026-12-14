@@ -3270,11 +3270,9 @@ def test_get_redis_rejects_pool_wait_outside_state_lock(
 def test_get_redis_sentinel(monkeypatch: pytest.MonkeyPatch):
     """A Sentinel URL gives clients of its master, built like the others."""
     from redis.exceptions import RedisError
+    from redis.sentinel import SentinelConnectionPool as _SyncSentinelConnectionPool
 
-    from reflex.utils.redis_client import (
-        _SentinelConnectionPool,
-        _SyncSentinelConnectionPool,
-    )
+    from reflex.utils.redis_client import _SentinelConnectionPool
 
     monkeypatch.setattr(
         prerequisites, "parse_redis_url", lambda: "redis+sentinel://s1/mymaster"

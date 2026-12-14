@@ -32,6 +32,7 @@ jobs:
     outputs:
       run: ${{ steps.filter.outputs.changed }}
       bench: ${{ steps.bench.outputs.changed }}
+      redis: ${{ steps.redis.outputs.changed }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -53,6 +54,17 @@ jobs:
             tests/units/reflex_bench/**
             examples/**
             scripts/hash_examples.py
+            uv.lock
+            .github/workflows/unit_tests.yml
+      - uses: ./.github/actions/changed_paths
+        id: redis
+        with:
+          paths: |
+            reflex/utils/redis*.py
+            reflex/utils/prerequisites.py
+            reflex/utils/token_manager.py
+            reflex/istate/**
+            tests/redis_ha/**
             uv.lock
             .github/workflows/unit_tests.yml
 
@@ -201,7 +213,7 @@ jobs:
   # use redis, through the Sentinels, and failovers under event load.
   redis-sentinel-tests:
     needs: changes
-    if: needs.changes.outputs.run == 'true'
+    if: needs.changes.outputs.redis == 'true'
     timeout-minutes: 30
     strategy:
       fail-fast: false

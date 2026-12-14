@@ -725,13 +725,7 @@ class RedisTokenManager(LocalTokenManager):
         record = LostAndFoundRecord(token=token, update=update)
         channel = f"channel:{self._get_lost_and_found_key(owner_instance_id)}"
         try:
-            if isinstance(self.redis, RedisCluster):
-                # The asynchronous cluster client has publish() from redis-py 8.0 on.
-                await self.redis.execute_command(
-                    "PUBLISH", channel, pickle.dumps(record)
-                )
-            else:
-                await self.redis.publish(channel, pickle.dumps(record))
+            await self.redis.execute_command("PUBLISH", channel, pickle.dumps(record))
         except Exception as e:
             logger.error(f"Redis error publishing lost and found delta: {e}")
         else:

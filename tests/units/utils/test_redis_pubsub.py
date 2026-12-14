@@ -14,7 +14,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 
 from reflex.utils import redis_cluster, redis_pubsub
 from reflex.utils.redis_cluster import ClusterTopology
-from reflex.utils.redis_pubsub import NOTIFY_KEYSPACE_EVENTS, TopologyPubSub
+from reflex.utils.redis_pubsub import NOTIFY_KEYSPACE_EVENTS
 from tests.units.mock_redis import mock_redis
 
 
@@ -119,7 +119,7 @@ class FakeTopology:
         monkeypatch.setattr(
             self.redis.connection_pool, "get_master_address", self.get_master_address
         )
-        monkeypatch.setattr(TopologyPubSub, "_node_client", self.node_client)
+        monkeypatch.setattr(redis_pubsub._Sentinel, "node_client", self.node_client)
         monkeypatch.setattr(redis_pubsub, "TOPOLOGY_CHECK_INTERVAL", 0.01)
         monkeypatch.setattr(redis_pubsub, "RESUBSCRIBE_DELAY_MAX", 0.01)
 
@@ -147,11 +147,10 @@ class FakeTopology:
         """
         return self.nodes.setdefault(address, FakeNode(address))
 
-    def node_client(self, _pool: Any, host: str, port: int) -> FakeNode:
+    def node_client(self, host: str, port: int) -> FakeNode:
         """Stand in for the client of one node.
 
         Args:
-            _pool: The Sentinel client's connection pool.
             host: The node's host.
             port: The node's port.
 
