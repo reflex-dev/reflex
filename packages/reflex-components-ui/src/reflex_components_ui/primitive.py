@@ -315,7 +315,9 @@ class Primitive:
             (known for known, existing in self._parts if existing == mapping), None
         )
         if suffix is None:
-            suffix = str(len(self._parts) + 1) if self._parts else ""
+            # No slot in Pascal case has an underscore, so a later mapping's
+            # exports never take those of a slot whose name ends in a digit.
+            suffix = f"_{len(self._parts) + 1}" if self._parts else ""
             self._parts.append((suffix, mapping))
             js.FILES[self.path] = self.module_code
         return Parts({

@@ -341,9 +341,9 @@ def test_mappings_and_a_root_without_an_element(
     first = switch.create_parts(root="button")
     second = switch.create_parts(input="input", thumb="span")
     assert tree(second.root(second.thumb()).render()) == (
-        "UISDKPrimitiveSwitchPrimitiveRoot2",
+        "UISDKPrimitiveSwitchPrimitiveRoot_2",
         [],
-        [("UISDKPrimitiveSwitchPrimitiveThumb2", [], [])],
+        [("UISDKPrimitiveSwitchPrimitiveThumb_2", [], [])],
     )
     assert tree(first.root().render()) == ("UISDKPrimitiveSwitchPrimitiveRoot", [], [])
     bound_switch = bound("@ui-sdk/core/switch", "switchPrimitive")
@@ -353,11 +353,41 @@ def test_mappings_and_a_root_without_an_element(
         f"const parts = /* @__PURE__ */ createParts({bound_switch}, "
         '{ root: "button" });\n'
         "export const SwitchPrimitiveRoot = parts.Root;\n"
-        f"const parts2 = /* @__PURE__ */ createParts({bound_switch}, "
+        f"const parts_2 = /* @__PURE__ */ createParts({bound_switch}, "
         '{ input: "input", thumb: "span" });\n'
-        "export const SwitchPrimitiveRoot2 = parts2.Root;\n"
-        "export const SwitchPrimitiveInput2 = parts2.Input;\n"
-        "export const SwitchPrimitiveThumb2 = parts2.Thumb;\n"
+        "export const SwitchPrimitiveRoot_2 = parts_2.Root;\n"
+        "export const SwitchPrimitiveInput_2 = parts_2.Input;\n"
+        "export const SwitchPrimitiveThumb_2 = parts_2.Thumb;\n"
+    )
+
+
+def test_a_later_mapping_never_takes_the_export_of_a_slot_ending_in_a_digit(
+    ui_plugin: UIPlugin, primitive_files: dict[str, Any]
+):
+    """The exports of a later mapping stay apart from a slot whose name ends in its number."""
+    demo = rx.ui.define_primitive(
+        "demo", slots={"root": rx.ui.slot(), "root2": rx.ui.slot()}
+    )
+    first = demo.create_parts(root="div", root2="span")
+    second = demo.create_parts(root="section", root2="b")
+    assert tree(first.root2().render()) == ("UIPrimitiveDemoRoot2", [], [])
+    assert tree(second.root().render()) == ("UIPrimitiveDemoRoot_2", [], [])
+    define = bound(CORE, "definePrimitive")
+    assert primitive_files["reflex-ui/primitives/demo.js"]() == (
+        f'import {{ definePrimitive as {define} }} from "@ui-sdk/core";\n'
+        'import { createParts } from "@ui-sdk/react/primitive";\n'
+        f"export const Demo = /* @__PURE__ */ {define}({{\n"
+        '  name: "demo",\n'
+        "  slots: (slot) => ({ root: slot({}), root2: slot({}) }),\n"
+        "});\n"
+        "const parts = /* @__PURE__ */ createParts(Demo, "
+        '{ root: "div", root2: "span" });\n'
+        "export const DemoRoot = parts.Root;\n"
+        "export const DemoRoot2 = parts.Root2;\n"
+        "const parts_2 = /* @__PURE__ */ createParts(Demo, "
+        '{ root: "section", root2: "b" });\n'
+        "export const DemoRoot_2 = parts_2.Root;\n"
+        "export const DemoRoot2_2 = parts_2.Root2;\n"
     )
 
 
