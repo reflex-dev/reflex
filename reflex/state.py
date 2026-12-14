@@ -41,6 +41,7 @@ from reflex_base.event import (
     Event,
     EventHandler,
     EventSpec,
+    _named_parameters,
     call_script,
 )
 from reflex_base.event.context import EventContext
@@ -1926,16 +1927,19 @@ def _handler_parameters(handler: EventHandler) -> list[tuple[str, str, bool]]:
     an event's payload binds to the handler.
 
     Args:
-        handler: The event handler.
+        handler: The event handler of a state.
 
     Returns:
         The name and kind of each parameter, and whether it is required.
     """
+    parameters = handler._parameters
     return [
-        (parameter.name, parameter.kind.name, parameter.default is parameter.empty)
-        for parameter in list(handler._parameters.values())[1:]
-        if parameter.kind
-        not in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
+        (
+            name,
+            parameters[name].kind.name,
+            parameters[name].default is inspect.Parameter.empty,
+        )
+        for name in _named_parameters(parameters, 1)
     ]
 
 

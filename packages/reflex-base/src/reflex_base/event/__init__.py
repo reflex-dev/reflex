@@ -3970,6 +3970,7 @@ class EventNamespace:
     _check_event_args_subclass_of_callback = staticmethod(
         _check_event_args_subclass_of_callback
     )
+    _named_parameters = staticmethod(_named_parameters)
 
     @overload
     def __new__(
