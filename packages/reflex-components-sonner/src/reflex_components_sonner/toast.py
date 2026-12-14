@@ -176,6 +176,15 @@ class ToastProps(NoExtrasAllowedProps):
         return d
 
 
+_BODY_PORTAL = """
+function ReflexBodyPortal({ component, ...props }) {
+    const [mounted, setMounted] = useState(false);
+    useEffect(() => setMounted(true), []);
+    return mounted ? createPortal(createElement(component, props), document.body) : null;
+}
+"""
+
+
 class Toaster(Component):
     """A Toaster Component for displaying toast notifications."""
 
@@ -236,7 +245,10 @@ class Toaster(Component):
         Returns:
             The portal-backed toaster tag.
         """
-        return super()._render(props).set(name="ReflexToastPortal")
+        tag = super()._render(props)
+        return tag.add_props(component=Var(_js_expr=tag.name)).set(
+            name="ReflexBodyPortal"
+        )
 
     def add_imports(self) -> ImportDict:
         """Import React helpers for the browser-only portal.
@@ -255,15 +267,7 @@ class Toaster(Component):
         Returns:
             The portal wrapper's JavaScript definition.
         """
-        return [
-            """
-function ReflexToastPortal(props) {
-    const [mounted, setMounted] = useState(false);
-    useEffect(() => setMounted(true), []);
-    return mounted ? createPortal(createElement(Toaster, props), document.body) : null;
-}
-"""
-        ]
+        return [_BODY_PORTAL]
 
     def add_hooks(self) -> list[Var | str]:
         """Add hooks for the toaster component.

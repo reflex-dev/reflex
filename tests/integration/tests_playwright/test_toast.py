@@ -454,7 +454,7 @@ def InlineToastInDialogApp():
     @rx.page("/")
     def index():
         return rx.container(
-            rx.toast.provider(),
+            rx.toast.provider(alias="AppToaster"),
             rx.alert_dialog.root(
                 rx.alert_dialog.trigger(rx.button("Open Toast Dialog")),
                 rx.alert_dialog.content(
