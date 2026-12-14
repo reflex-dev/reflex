@@ -2609,6 +2609,12 @@ def test_prepare_event_payload_restores_only_registered_callback_arguments(caplo
     assert callback.event_actions == {"preventDefault": True}
     assert args["data"] is callback_data
 
+    unbound = _transform_event_arg({"name": name}, rx.event.EventCallback[str, str])
+    assert unbound("first")("second")._to_event().payload == {
+        "prefix": "first",
+        "result": "second",
+    }
+
     bound_by_name = _transform_event_arg(
         {"name": name, "payload": {"result": "already bound"}}, EventSpec
     )

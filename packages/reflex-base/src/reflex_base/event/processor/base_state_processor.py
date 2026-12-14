@@ -24,7 +24,6 @@ from reflex_base.constants import CompileVars
 from reflex_base.event import (
     _UNDECORATED_STATE_METHOD_HINT,
     _UNDECORATED_STATE_METHOD_MARKER,
-    CallableEventSpec,
     Event,
     EventCallback,
     EventHandler,
@@ -341,7 +340,13 @@ def _is_event_callback_hint(hint: Any) -> bool:
     return (get_origin(hint) or hint) in (EventSpec, EventCallback)
 
 
-def _decode_event_callback(value: dict) -> EventSpec:
+class _EventCallbackSpec(EventSpec):
+    """A browser callback that can bind its remaining arguments in stages."""
+
+    __call__ = EventSpec.add_args
+
+
+def _decode_event_callback(value: dict) -> _EventCallbackSpec:
     """Restore a browser event object as a partially bound, registered state event.
 
     Args:
@@ -387,8 +392,11 @@ def _decode_event_callback(value: dict) -> EventSpec:
     except TypeError as exc:
         msg = f"Invalid bound arguments for event callback {name!r}."
         raise ValueError(msg) from exc
-    return CallableEventSpec(
-        fn=dataclasses.replace(spec, event_actions=actions).add_args
+    return _EventCallbackSpec(
+        handler=spec.handler,
+        args=spec.args,
+        client_handler_name=spec.client_handler_name,
+        event_actions=actions,
     )
 
 
