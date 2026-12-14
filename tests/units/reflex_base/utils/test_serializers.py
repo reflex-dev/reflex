@@ -10,6 +10,8 @@ import weakref
 from unittest import mock
 
 import pytest
+from reflex_base import constants
+from reflex_base.environment import environment
 from reflex_base.utils import serializers
 from reflex_base.utils.format import json_dumps
 from reflex_base.vars.base import Var
@@ -117,16 +119,53 @@ def test_declarative_base_serializer_handles_loaded_and_unloaded_attributes():
     engine.dispose()
 
 
-@pytest.mark.parametrize(("mode", "warns"), [("dev", True), ("prod", False)])
+@pytest.fixture
+def env_mode(request):
+    """Set the serializer mode and restore it after the test.
+
+    Args:
+        request: The mode selected by parametrization.
+
+    Yields:
+        The selected mode.
+    """
+    flag = environment.REFLEX_ENV_MODE
+    previous = flag.getenv()
+    flag.set(constants.Env(request.param))
+    try:
+        yield request.param
+    finally:
+        flag.set(previous)
+
+
+def _serializer_warnings(caplog) -> list[str]:
+    """Collect the warnings from this serializer.
+
+    Args:
+        caplog: The captured test log.
+
+    Returns:
+        Messages logged by the serializer.
+    """
+    return [
+        record.message
+        for record in caplog.records
+        if record.name == serializers.__name__
+    ]
+
+
+@pytest.mark.parametrize(
+    ("env_mode", "warns"), [("dev", True), ("prod", False)], indirect=["env_mode"]
+)
 def test_serialize_expired_sqlalchemy_model_warns_only_in_dev(
-    caplog, monkeypatch, mode: str, warns: bool
+    caplog, monkeypatch, env_mode: str, warns: bool
 ) -> None:
     """Warn once in development and skip expiration scans in production.
 
     Args:
         caplog: Fixture for inspecting serialization warnings.
         monkeypatch: Fixture for selecting the mode and guarding production scans.
-        mode: The Reflex environment mode.
+        env_mode: The Reflex environment mode.
         warns: Whether the serializer should emit a warning.
     """
 
@@ -158,7 +197,7 @@ def test_serialize_expired_sqlalchemy_model_warns_only_in_dev(
         user = ExpiredUser(name="Ada")
         session.add(user)
         session.commit()
-        if mode == "prod":
+        if env_mode == "prod":
             state = instance_state(user)
             monkeypatch.setattr(
                 state,
@@ -166,35 +205,30 @@ def test_serialize_expired_sqlalchemy_model_warns_only_in_dev(
                 UnscannedExpiration(state.expired_attributes),
             )
 
-        monkeypatch.setenv("REFLEX_ENV_MODE", mode)
         with caplog.at_level("WARNING", logger=serializers.__name__):
             assert serializers.serialize_sqlalchemy_base(user) == {}
             assert serializers.serialize_sqlalchemy_base(user) == {}
         assert set(user.__dict__) == {"_sa_instance_state"}
     engine.dispose()
 
-    warnings = [
-        record.message
-        for record in caplog.records
-        if record.name == serializers.__name__
-    ]
     warning = (
         "SQLAlchemy model ExpiredUser has all mapped columns expired and will "
         "serialize without them. Set expire_on_commit=False or reload the model "
         "in an open session before serializing it."
     )
-    assert warnings == ([warning] if warns else [])
+    assert _serializer_warnings(caplog) == ([warning] if warns else [])
 
 
+@pytest.mark.parametrize("env_mode", ["dev"], indirect=True)
 @pytest.mark.parametrize("expired_attribute", [None, "name"], ids=["loaded", "partial"])
 def test_serialize_loaded_sqlalchemy_model_does_not_warn_about_expiration(
-    caplog, monkeypatch, expired_attribute: str | None
+    caplog, env_mode, expired_attribute: str | None
 ) -> None:
     """Avoid expiration warnings for loaded and partially expired models.
 
     Args:
         caplog: Fixture for inspecting serialization warnings.
-        monkeypatch: Fixture for selecting development mode.
+        env_mode: Fixture for selecting development mode.
         expired_attribute: Optional mapped column to expire before serialization.
     """
 
@@ -216,17 +250,12 @@ def test_serialize_loaded_sqlalchemy_model_does_not_warn_about_expiration(
         if expired_attribute is not None:
             session.expire(user, [expired_attribute])
 
-        monkeypatch.setenv("REFLEX_ENV_MODE", "dev")
         with caplog.at_level("WARNING", logger=serializers.__name__):
             result = serializers.serialize_sqlalchemy_base(user)
 
     expected = {"id": 1} if expired_attribute else {"id": 1, "name": "Ada"}
     assert result == expected
-    assert not [
-        record
-        for record in caplog.records
-        if record.name == serializers.__name__ and "LoadedUser" in record.message
-    ]
+    assert _serializer_warnings(caplog) == []
     engine.dispose()
 
 

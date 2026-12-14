@@ -931,6 +931,19 @@ def __dir__() -> list[str]:
     return sorted({*globals(), "PROPERTY_CLASSES"})
 
 
+def _is_sqlalchemy_hybrid(attr: Any) -> bool:
+    """Check for hybrid properties without importing SQLAlchemy.
+
+    Args:
+        attr: The static descriptor.
+
+    Returns:
+        Whether the descriptor is a hybrid property.
+    """
+    hybrid = sys.modules.get("sqlalchemy.ext.hybrid")
+    return hybrid is not None and isinstance(attr, hybrid.hybrid_property)
+
+
 def get_property_hint(attr: Any | None) -> GenericType | None:
     """Check if an attribute is a property and return its type hint.
 
@@ -940,12 +953,8 @@ def get_property_hint(attr: Any | None) -> GenericType | None:
     Returns:
         The type hint of the property, if it is a property, else None.
     """
-    if not isinstance(attr, property):
-        sqlalchemy_hybrid = sys.modules.get("sqlalchemy.ext.hybrid")
-        if sqlalchemy_hybrid is None or not isinstance(
-            attr, sqlalchemy_hybrid.hybrid_property
-        ):
-            return None
+    if not isinstance(attr, property) and not _is_sqlalchemy_hybrid(attr):
+        return None
     if (getter := getattr(attr, "fget", None)) is None:
         return None
     hints = get_type_hints(getter)
@@ -970,11 +979,9 @@ def get_attribute_descriptor(cls: GenericType, name: str) -> Any:
         The resolved attribute/descriptor, or ``None`` if it is absent.
     """
     if isinstance(cls, type) and "__mapper__" in cls.__dict__:
-        sqlalchemy_hybrid = sys.modules.get("sqlalchemy.ext.hybrid")
-        if sqlalchemy_hybrid is not None:
-            descriptor = inspect.getattr_static(cls, name, None)
-            if isinstance(descriptor, sqlalchemy_hybrid.hybrid_property):
-                return descriptor
+        descriptor = inspect.getattr_static(cls, name, None)
+        if _is_sqlalchemy_hybrid(descriptor):
+            return descriptor
     try:
         return getattr(cls, name, None)
     except NotImplementedError:
@@ -1007,12 +1014,8 @@ def is_unserialized_property(
         if not isinstance(cls, type):
             return False
         descriptor = get_attribute_descriptor(cls, name)
-    if not isinstance(descriptor, property):
-        sqlalchemy_hybrid = sys.modules.get("sqlalchemy.ext.hybrid")
-        if sqlalchemy_hybrid is None or not isinstance(
-            descriptor, sqlalchemy_hybrid.hybrid_property
-        ):
-            return False
+    if not isinstance(descriptor, property) and not _is_sqlalchemy_hybrid(descriptor):
+        return False
 
     from reflex_base.utils import serializers
 

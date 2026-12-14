@@ -17,7 +17,7 @@ from typing import (
     overload,
 )
 
-from reflex_base.utils import types
+from reflex_base.utils import serializers, types
 from reflex_base.utils.exceptions import VarAttributeError
 from reflex_base.utils.types import (
     GenericType,
@@ -85,8 +85,6 @@ def _unserialized_property_error(var_type: GenericType, name: str) -> VarAttribu
     if types.is_union(var_type):
         detail = f"union type '{var_type}' may not be included in serialized state."
     else:
-        from reflex_base.utils import serializers
-
         if (
             isinstance(var_type, type)
             and serializers.get_serializer(var_type)
