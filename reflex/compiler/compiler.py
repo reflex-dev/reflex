@@ -1908,6 +1908,7 @@ def _compile_frontend(
     compile_ctx = CompileContext(
         app=app,
         pages=pages_to_compile,
+        separate_page_memos=cache_on,
         hooks=CompilerHooks(
             plugins=default_page_plugins(
                 style=app.style,

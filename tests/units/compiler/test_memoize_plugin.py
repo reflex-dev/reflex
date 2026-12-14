@@ -1250,8 +1250,8 @@ def test_passthrough_memo_definitions_are_not_shared_globally(monkeypatch) -> No
         fake_create_passthrough_component_memo,
     )
 
-    first_compile = SimpleNamespace(memoize_wrappers={}, auto_memo_components={})
-    second_compile = SimpleNamespace(memoize_wrappers={}, auto_memo_components={})
+    first_compile = CompileContext(pages=[])
+    second_compile = CompileContext(pages=[])
     page_context = cast(
         PageContext,
         SimpleNamespace(source_module=None, memo_uses={}, client_state_names=set()),
@@ -1296,17 +1296,17 @@ def test_shared_subtree_across_pages_uses_same_tag() -> None:
         assert f"jsx({tag}," in output
 
 
-def test_shared_subtree_in_distinct_source_modules_shares_one_memo() -> None:
-    """Identical subtrees in different user modules share one auto memo.
+@pytest.mark.parametrize("incremental", [False, True])
+def test_shared_subtree_in_distinct_source_modules(incremental: bool) -> None:
+    """Only incremental compiles share a content-addressed auto memo.
 
-    Auto memos are content-addressed by their tag and compile to one file
-    each under ``utils/components/``, whatever module the page lives in, so
-    the two pages import the same file and neither page's memo files hold
-    another page's memos.
+    Args:
+        incremental: Whether to isolate auto memos from source modules.
     """
     from reflex.compiler.compiler import compile_memo_components
 
     ctx = CompileContext(
+        separate_page_memos=incremental,
         pages=[
             FakePage(
                 route="/a",
@@ -1326,20 +1326,25 @@ def test_shared_subtree_in_distinct_source_modules_shares_one_memo() -> None:
 
     assert len(ctx.memoize_wrappers) == 1
     tag = next(iter(ctx.memoize_wrappers))
-    assert set(ctx.auto_memo_components) == {(tag, None)}
-    for route in ("/a", "/b"):
-        page_ctx = ctx.compiled_pages[route]
-        assert set(page_ctx.memo_uses) == {(tag, None)}
-        assert f'import {{{tag}}} from "$/utils/components/{tag}"' in (
-            page_ctx.output_code or ""
-        )
-
+    expected = {
+        route: f"memo_collision_test.module_{route[-1]}" if not incremental else None
+        for route in ("/a", "/b")
+    }
+    assert set(ctx.auto_memo_components) == {
+        (tag, module) for module in expected.values()
+    }
+    for route, module in expected.items():
+        assert set(ctx.compiled_pages[route].memo_uses) == {(tag, module)}
+        library, symbol = memo_paths.library_and_symbol(module, tag)
+        assert [
+            imp.tag for imp in ctx.compiled_pages[route].frontend_imports[library]
+        ] == [symbol]
     output_files, _ = compile_memo_components(
         memos=tuple(ctx.auto_memo_components.values()),
     )
-    [(path, code)] = output_files
-    assert Path(path).as_posix().endswith(f"utils/components/{tag}.jsx")
-    assert f"const {tag} = memo" in code
+    assert {Path(path).name for path, _ in output_files} == (
+        {f"{tag}.jsx"} if incremental else {"module_a.jsx", "module_b.jsx"}
+    )
 
 
 def test_shared_parent_instance_across_pages_preserves_original() -> None:

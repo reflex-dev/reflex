@@ -32,14 +32,14 @@ def client_state_defaults() -> dict[str, str]:
     """Fingerprint declarations from every rendered body, including memos.
 
     Returns:
-        Client-state names mapped to digests of their declaration hooks.
+        Client-state names mapped to digests of their declared defaults.
     """
     declarations = _compile_declarations.get()
     if not declarations:
         return {}
     return {
-        name: hashlib.sha256(hook.encode()).hexdigest()
-        for name, hook in declarations.items()
+        name: hashlib.sha256(default.encode()).hexdigest()
+        for name, (default, _) in declarations.items()
     }
 
 

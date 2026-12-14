@@ -35,6 +35,7 @@ from reflex.compiler.manifest import MemoRecord
 from reflex.compiler.plugins import default_page_plugins
 from reflex.compiler.utils import ContextsSnapshot
 from reflex.state import BaseState, _frontend_schema_entries
+from tests.compiler_project import write_input
 
 
 @dataclasses.dataclass(slots=True)
@@ -95,6 +96,7 @@ def _compile(
     ctx = CompileContext(
         app=app,
         pages=pages,
+        separate_page_memos=True,
         hooks=CompilerHooks(plugins=default_page_plugins(plugins=plugins)),
     )
     with ctx:
@@ -157,7 +159,7 @@ def test_imported_state_edit_rebuilds_the_contexts(
     _use_tmp_web_dir(tmp_path, monkeypatch)
     source = tmp_path / "state_view.py"
     helper_source = tmp_path / "state_helper.py"
-    helper_source.write_text("DEFAULT = 'old'\n")
+    write_input(helper_source, "DEFAULT = 'old'\n")
     helper = ModuleType("cache_review_state_helper")
     helper.__file__ = str(helper_source)
     helper.__dict__["DEFAULT"] = "old"
@@ -180,7 +182,7 @@ def test_imported_state_edit_rebuilds_the_contexts(
         Returns:
             The module.
         """
-        source.write_text(source_code)
+        write_input(source, source_code)
         module = ModuleType("cache_review_state_view")
         module.__file__ = str(source)
         monkeypatch.setitem(sys.modules, module.__name__, module)
@@ -210,7 +212,7 @@ def test_imported_state_edit_rebuilds_the_contexts(
         elif edited_module == "comment":
             module = load(code + "# no frontend changes\n")
         else:
-            helper_source.write_text("DEFAULT = 'new default'\n")
+            write_input(helper_source, "DEFAULT = 'new default'\n")
             helper.__dict__["DEFAULT"] = "new default"
             module = load(code)
         app._unevaluated_pages["state"] = dataclasses.replace(
@@ -2864,7 +2866,7 @@ def test_incremental_rebuild_recompiles_only_the_edited_function(
 
     module_name = "two_page_module_t7"
     module = tmp_path / f"{module_name}.py"
-    module.write_text(_TWO_PAGE_MODULE)
+    write_input(module, _TWO_PAGE_MODULE)
     monkeypatch.syspath_prepend(str(tmp_path))
     web = _use_tmp_web_dir(tmp_path, monkeypatch)
     try:
@@ -2879,7 +2881,7 @@ def test_incremental_rebuild_recompiles_only_the_edited_function(
         manifest = json.loads((web / disk_cache._MANIFEST_FILE).read_text())
         assert disk_cache.manifest_dependency_files(manifest) >= {str(module.resolve())}
 
-        module.write_text(_TWO_PAGE_MODULE.replace('rx.el.p("a")', 'rx.el.p("a2")'))
+        write_input(module, _TWO_PAGE_MODULE.replace('rx.el.p("a")', 'rx.el.p("a2")'))
         mod.CALLS.update(a=0, b=0)
         rebuild.set_changed_hint({module} if hinted else None)
         result = _rebuild(
@@ -3046,7 +3048,7 @@ def test_racy_inputs_survive_unrelated_watcher_event(tmp_path):
 def test_memo_only_edit_refreshes_source_hash_without_changing_ownership(tmp_path):
     """An edit to a memo body must not keep invalidating all later builds."""
     source = tmp_path / "memo.py"
-    source.write_text("value = 1")
+    write_input(source, "value = 1")
     path = str(source)
     record: dict[str, MemoRecord] = {
         "memo.jsx": {
@@ -3059,7 +3061,7 @@ def test_memo_only_edit_refreshes_source_hash_without_changing_ownership(tmp_pat
     manifest = _manifest(
         {}, files={path: page_cache.file_entry(path)}, memo_files=record
     )
-    source.write_text("value = 2")
+    write_input(source, "value = 2")
     current = page_cache.file_entry(path)
     assert current is not None
     assert current != manifest["files"][path]

@@ -251,6 +251,7 @@ class _Rebuild:
         ctx = CompileContext(
             app=self.app,
             pages=miss_pages,
+            separate_page_memos=True,
             hooks=CompilerHooks(
                 plugins=default_page_plugins(
                     style=self.app.style,

@@ -9,7 +9,7 @@ see the original components and collect their imports/hooks as usual.
 
 Each unique subtree shape contributes:
 
-- One generated experimental memo component definition per tag, compiled into
+- One generated memo component per source module and tag. Incremental builds use
   ``$/utils/components/<name>``. Wrappers inside an explicit ``@rx.memo``
   compile alongside their owner when its module can be mirrored.
 - ``useCallback`` hook lines for each non-lifecycle event trigger, emitted into
@@ -671,7 +671,8 @@ class MemoizeStatefulPlugin(Plugin):
         wrapper_factory, definition = create_passthrough_component_memo(
             comp,
             source_module=page_context.source_module
-            if isinstance(page_context, _MemoBodyContext)
+            if not compile_context.separate_page_memos
+            or isinstance(page_context, _MemoBodyContext)
             else None,
             scope_vars=scope_vars,
         )

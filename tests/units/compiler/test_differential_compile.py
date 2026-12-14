@@ -1,4 +1,8 @@
-"""Compare each incremental build in an edit sequence with an empty-directory build."""
+"""Compare incremental builds with cold builds using the same memo layout.
+
+Each reference build starts in a new directory without a manifest. Turning the
+cache off would also change where generated memo components are written.
+"""
 
 import os
 from collections.abc import Iterator
@@ -153,7 +157,7 @@ def test_incremental_matches_clean_after_each_edit(
         finally:
             rebuild.set_changed_hint(None)
         clean = tmp_path / f"clean-{step}"
-        build(clean, cache=False)
+        build(clean, cache=True)
         assert _outputs(cached) == _outputs(clean), step
         if calls is not None:
             assert evaluated == calls, step
@@ -242,7 +246,7 @@ def test_random_edit_sequence(hinted: bool, edits: list[str]):
             finally:
                 rebuild.set_changed_hint(None)
             clean = root / f"clean-{step}"
-            build(clean, cache=False)
+            build(clean, cache=True)
             assert _outputs(cached) == _outputs(clean), (step, operation)
 
 
@@ -283,7 +287,7 @@ app.add_page(about, route="/about")
     monkeypatch.setenv("PAGE_LOCALE", "fr")
     assert build(cached, cache=True) == ["index", "about"]
     clean = tmp_path / "clean"
-    build(clean, cache=False)
+    build(clean, cache=True)
     assert _outputs(cached) == _outputs(clean)
 
 
@@ -338,7 +342,7 @@ app.add_page(second, route="/second")
     with _collect_declarations():
         assert build(cached, cache=True) == []
     with _collect_declarations():
-        build(tmp_path / "recovery", cache=False)
+        build(tmp_path / "recovery", cache=True)
     assert _outputs(cached) == _outputs(tmp_path / "recovery")
 
 
@@ -387,7 +391,7 @@ app.add_page(second, route="/second")
     write_input(source, base.replace("state(2)", "state(3)"))
     compile_pages(cached, cache=True)
     clean = tmp_path / "clean"
-    compile_pages(clean, cache=False)
+    compile_pages(clean, cache=True)
     assert _outputs(cached) == _outputs(clean)
 
 
@@ -420,7 +424,7 @@ def test_on_load_registration_is_stable_across_imports(tmp_path, monkeypatch):
     assert build(cached, cache=True) == ["index", "about"]
     assert build(cached, cache=True) == []
     clean = tmp_path / "clean"
-    build(clean, cache=False)
+    build(clean, cache=True)
     assert _outputs(cached) == _outputs(clean)
 
 
@@ -450,7 +454,7 @@ def test_root_memos_survive_a_fresh_registry(tmp_path, monkeypatch):
     assert build(cached, cache=True) == ["about"]
     clean = tmp_path / "clean"
     MEMOS.clear()
-    build(clean, cache=False)
+    build(clean, cache=True)
     assert _outputs(cached) == _outputs(clean)
 
 
@@ -532,7 +536,7 @@ def test_equal_template_inputs_skip_jsx_generation(tmp_path, monkeypatch, mocker
     assert build(cached, cache=True) == ["index"]
     assert render.call_count == 4
     clean = tmp_path / "clean"
-    assert build(clean, cache=False) == ["index", "about"]
+    assert build(clean, cache=True) == ["index", "about"]
     assert _outputs(cached) == _outputs(clean)
 
 
@@ -584,7 +588,7 @@ app.add_page(about, route="/about")
         rebuild.set_changed_hint(None)
     assert build(cached, cache=True) == []
     clean = tmp_path / "clean"
-    build(clean, cache=False)
+    build(clean, cache=True)
     assert _outputs(cached) == _outputs(clean)
 
 
@@ -679,7 +683,7 @@ app.add_page(other, route="/other")
     assert build(cached, cache=True) == ["index", "about"]
     assert _outputs(cached) != initial
     clean = tmp_path / "clean"
-    build(clean, cache=False)
+    build(clean, cache=True)
     assert _outputs(cached) == _outputs(clean)
     assert build(cached, cache=True) == []
     assert _outputs(cached) == _outputs(clean)
@@ -688,7 +692,7 @@ app.add_page(other, route="/other")
         evaluated = build(cached, cache=True)
         assert sorted(evaluated) == ["about", "index", "other"]
         clean = tmp_path / ("added" if enabled else "removed")
-        build(clean, cache=False)
+        build(clean, cache=True)
         assert _outputs(cached) == _outputs(clean)
         assert build(cached, cache=True) == []
         assert _outputs(cached) == _outputs(clean)
