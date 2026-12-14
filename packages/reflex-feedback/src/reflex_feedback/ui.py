@@ -1,8 +1,9 @@
 """The feedback UI an app gets by default, and its parts, for apps to build their own.
 
-``feedback_ui`` is what ``FeedbackPlugin`` shows unless its ``ui`` is set. Each
-part takes the props of its outermost element, which override the default ones,
-so an app can keep some parts, restyle others and replace the rest::
+``feedback_ui`` is what ``FeedbackPlugin`` shows unless its ``ui`` is set. A part
+that is one element takes its props, which override the default ones, and
+``comments`` takes what renders each comment. So an app can keep some parts,
+restyle others and replace the rest::
 
     def my_feedback_ui() -> rx.Component:
         return rx.fragment(

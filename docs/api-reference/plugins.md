@@ -297,7 +297,7 @@ FeedbackPlugin(
 )
 ```
 
-`reflex_feedback.ui` has the parts of the default UI. Each takes the props of its outermost element, so you can restyle some, replace others, and leave out the rest. Later parts are shown over earlier ones:
+`reflex_feedback.ui` has the parts of the default UI. `ui.launcher`, `ui.toolbar` and `ui.drawing_surface` take the props of their outermost element, and `ui.comments` takes a function that returns a comment's box, `ui.comment` by default. You can restyle some parts, replace others, and leave out the rest. Later parts are shown over earlier ones:
 
 ```python
 # my_app/feedback.py

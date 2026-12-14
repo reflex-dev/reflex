@@ -755,14 +755,22 @@ def test_ui_created_once_per_app(mocker: MockerFixture):
     assert create.call_count == 2
 
 
-def test_missing_ui(mocker: MockerFixture):
+@pytest.mark.parametrize(
+    ("path", "reason"),
+    [
+        (
+            f"{__name__}.no_such_ui",
+            f"module '{__name__}' has no attribute 'no_such_ui'",
+        ),
+        ("", "No module named ''"),
+    ],
+)
+def test_missing_ui(mocker: MockerFixture, path: str, reason: str):
     """A UI that cannot be imported fails the compile, naming it."""
-    path = f"{__name__}.no_such_ui"
     with pytest.raises(ConfigError) as error:
         _compile_pages(mocker, FeedbackPlugin(ui=path))
     assert str(error.value) == (
-        f"FeedbackPlugin could not import the feedback UI {path!r}: "
-        f"module '{__name__}' has no attribute 'no_such_ui'"
+        f"FeedbackPlugin could not import the feedback UI {path!r}: {reason}"
     )
 
 

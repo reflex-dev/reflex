@@ -186,7 +186,7 @@ class FeedbackPlugin(Plugin):
         # Reflex may still be importing when it loads the plugin.
         from reflex.compiler.compiler import into_component
 
-        ui: Any = self.ui or feedback_ui
+        ui: Any = feedback_ui if self.ui is None else self.ui
         if isinstance(ui, str):
             try:
                 ui = _import_path(ui)

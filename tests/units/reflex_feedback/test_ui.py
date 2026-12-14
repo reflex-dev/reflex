@@ -76,6 +76,20 @@ def test_clock():
     )
 
 
+def test_toolbar_hidden_without_recording():
+    """Without a recording, the toolbar is only there to tell of a problem.
+
+    That includes a browser that cannot record, where it has nothing to tell.
+    """
+    assert ui.toolbar().render()["children"][0]["cond_state"] == (
+        "isTrue((() => { switch (JSON.stringify(feedback_status)) {"
+        'case JSON.stringify("unavailable"): case JSON.stringify("idle"): '
+        'case JSON.stringify("starting"):  '
+        'return (!((feedback_problem?.valueOf?.() === ""?.valueOf?.())));  break;'
+        "default:  return (true);  break;};})())"
+    )
+
+
 def test_comments_rendered_by_the_app():
     """An app may render each comment its own way."""
 

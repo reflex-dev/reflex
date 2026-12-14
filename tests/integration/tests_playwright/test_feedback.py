@@ -164,9 +164,7 @@ def feedback_app(tmp_path_factory) -> Generator[AppHarness, None, None]:
 
 
 @pytest.fixture
-def capture_page(
-    playwright: Playwright, feedback_app: AppHarness
-) -> Generator[Page, None, None]:
+def capture_page(playwright: Playwright) -> Generator[Page, None, None]:
     """A page in a Chromium that may record its own tab, on another site than the backend.
 
     The page is served from localhost and the backend from 127.0.0.1, so the
@@ -174,7 +172,6 @@ def capture_page(
 
     Args:
         playwright: The Playwright instance.
-        feedback_app: The running app.
 
     Yields:
         The page.
@@ -823,17 +820,16 @@ def custom_feedback_app(tmp_path_factory) -> Generator[AppHarness, None, None]:
         yield harness
 
 
-def test_custom_ui(custom_feedback_app: AppHarness, playwright: Playwright):
+def test_custom_ui(custom_feedback_app: AppHarness, capture_page: Page):
     """An app's own UI replaces the default one, with the app's state and theme.
 
     Args:
         custom_feedback_app: The running app.
-        playwright: The Playwright instance.
+        capture_page: A page that may record its tab.
     """
     assert custom_feedback_app.app_module is not None
     received = custom_feedback_app.app_module.received
-    browser = playwright.chromium.launch(args=CAPTURE_ARGS)
-    page = browser.new_context(viewport={"width": 1200, "height": 800}).new_page()
+    page = capture_page
     _open_app(custom_feedback_app, page)
 
     launcher = page.get_by_role("button", name="Report a problem")
@@ -881,4 +877,3 @@ def test_custom_ui(custom_feedback_app: AppHarness, playwright: Playwright):
     page.get_by_role("button", name="Submit").click()
     expect(page.locator("#done")).to_have_text("All done", timeout=20_000)
     assert received == [["Too plain"]]
-    browser.close()
