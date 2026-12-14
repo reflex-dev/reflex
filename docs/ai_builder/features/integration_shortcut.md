@@ -30,7 +30,7 @@ Enter secrets only in the integration's secret fields. Do not paste API keys, to
 
 ## Custom integration
 
-Use **Custom Integration** when the service or internal tool you need is not represented by a built-in integration.
+Use **Custom integration** when the service or internal tool you need is not represented by a built-in integration.
 
 In **Explore**, choose **Custom integration**. The form asks for:
 

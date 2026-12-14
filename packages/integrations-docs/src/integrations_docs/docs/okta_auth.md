@@ -67,7 +67,7 @@ Example: `https://{yourOktaDomain}.okta.com/oauth2/default`
 
 ## Step 3: Configure the Integration
 
-1. Open **Data & integrations → Your integrations** and select your existing **Okta Auth** connection.
+1. Open **Data & integrations → Your integrations** and select your existing **Okta Auth** connection. If its fields are read-only, select **Modify**.
 2. Fill in the credential fields:
    - **Okta client ID**: your Client ID
    - **Okta client secret**: your Client Secret

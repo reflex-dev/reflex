@@ -8,7 +8,7 @@ Publishing makes a saved version of your app available at a hosted URL. Test you
 2. Open the app in **Apps**, then open **Production** and choose **Publish**. You can also publish from the confirmation after a successful save when that action is available.
 3. Review the hostname, hosting provider, region, machine size, and any database migration or approval prompt the deployment presents. Make sure the target has the [environment variables](/docs/hosting/secrets-environment-vars/) the app needs.
 4. Confirm and follow the build status. Publishing continues if you leave the page. If the build fails, open its logs, fix the cause in a thread, save, and publish again.
-5. Open **Visit** on the app page to test the published app. To send the URL or invite a collaborator, see [Share App](/docs/ai/app-lifecycle/share-app/).
+5. Select **Open app** on the app page to test the published app. To send the URL or invite a collaborator, see [Share App](/docs/ai/app-lifecycle/share-app/).
 
 ## Release an update
 

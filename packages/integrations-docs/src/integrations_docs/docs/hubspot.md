@@ -25,6 +25,8 @@ The **HubSpot Integration** allows your app to use [HubSpot](https://www.hubspot
 2. Paste your access token into **Access token**.
 3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
+If the card offers a **Connect account** tab, you can sign in with HubSpot there instead. To paste a key, choose **Paste an API key** first.
+
 Once connected, your app can sync and manage HubSpot data directly from workflows and UI actions.
 
 ## Step 3: Notes

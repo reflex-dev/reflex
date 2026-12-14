@@ -28,6 +28,8 @@ With Lucid, your app can:
 2. Paste your API key into **API key**.
 3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
+If the card offers a **Connect account** tab, you can sign in with Lucid there instead. To paste a key, choose **Paste an API key** first.
+
 Once connected, your app can read and create the Lucid documents the key allows.
 
 ## Step 3: Notes

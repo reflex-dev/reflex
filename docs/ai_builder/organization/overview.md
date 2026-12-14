@@ -44,7 +44,7 @@ Settings live at either the organization or the project level.
 | AI and Cloud usage, billing, and credits | Project overview and usage summary |
 | Verified domains and auto-join | Deployment and project-access approvals |
 | Single sign-on (SSO) | Secrets and integrations |
-| Connected cloud providers | Project activity (audit log) |
+| Connected cloud providers and integrations shared across projects | Project activity (audit log) |
 | Organization-wide activity (audit log) | Apps and deployments |
 
 ## Creating an organization

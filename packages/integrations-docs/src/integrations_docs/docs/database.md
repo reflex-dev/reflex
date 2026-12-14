@@ -20,7 +20,7 @@ The Database Integration connects Reflex Build apps to an existing SQL database.
 3. Search for and select **Database**.
 4. Configure the connection using **Connection Details** or **Database URI**.
 5. Optionally enter a **Name** to distinguish this connection from others in the project.
-6. Select **Connect**. When you edit an existing connection later, the button reads **Save Changes**.
+6. Select **Connect**. To edit a saved connection later, choose **Modify** first; the button then reads **Save Changes**.
 
 The integration is saved at the project level. Open an app's **Integrations** panel to enable it for that app when needed.
 
@@ -77,7 +77,7 @@ For PostgreSQL and MSSQL, turn on **Use TLS certificates** when the server needs
 
 ## Managed Postgres
 
-If you don't have a database, select **Provision database** on the Database card to have Reflex Build create a managed Postgres database for the app. While an app uses a managed database, the Database card shows a notice instead of the connection form; manage the database, or delete it to connect your own, from the **Database** tab. Deleting it permanently erases its data and disconnects running deployments, so back up or move your data first.
+If you don't have a database, open **Data & integrations → Your integrations**, filter by **Databases**, pick the app under **Browse by app**, and select **Provision database** to have Reflex Build create a managed Postgres database for the app. While an app uses a managed database, the Database card shows a notice instead of the connection form; manage the database, or delete it to connect your own, from its page in **Data & integrations → Your integrations**. Deleting it permanently erases its data and disconnects running deployments, so back up or move your data first.
 
 For branch selection, sharing, and table operations, see [Managed Database](/docs/ai/features/managed-database/).
 

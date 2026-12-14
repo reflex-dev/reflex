@@ -25,7 +25,7 @@ Some people have access without being added:
 
 Select **Add user** to open the member picker. It lists organization members who do not already have a direct role. Members with team-inherited access can still appear so you can give them access that remains if they leave the team.
 
-Choose one or more people, assign each a [project role](/docs/ai/organization/roles-and-permissions/), and select **Add to project**.
+Choose one or more people, assign each a [project role](/docs/ai/organization/roles-and-permissions/), and select **Add members**.
 
 ```python eval
 rx.image(

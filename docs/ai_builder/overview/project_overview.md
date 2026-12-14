@@ -11,7 +11,7 @@ Select your organization and project before creating an app. The project determi
 
 Open **Build** to describe a new app. Recent threads appear below the prompt. Reopen a thread to continue its conversation and preview, including work you have yet to save to the app's main version.
 
-Open **Apps** to find an app with changes saved to main. Open the app itself to see its threads, start a **New thread**, or manage publishing. If your new app is missing here, return to its thread on **Build** and review its changes. See [Apps and Threads](/docs/ai/features/apps-and-threads/).
+Open **Apps** to find an app with changes saved to main. Open the app itself to see its threads, select **Start a change** to start a new one, or manage publishing. If your new app is missing here, return to its thread on **Build** and review its changes. See [Apps and Threads](/docs/ai/features/apps-and-threads/).
 
 Use **Search** to look up threads, apps, or a settings page by name. Open the matching result to go directly to it.
 

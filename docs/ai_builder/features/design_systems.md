@@ -5,7 +5,7 @@ Design Systems give Reflex Build reusable visual guidelines for every app in a p
 ## Create a design system
 
 1. Open **Design systems** in the project sidebar and select **Create new**.
-2. Import a public website URL, choose **Upload a brand file** for a brand guide or reference image, or **Start from scratch**. To use a preset, select one under **Start from a preset** on the design systems page.
+2. Import a public website URL, choose **Upload a brand file** for a brand guide or reference image, or **Start from scratch**. To use a preset, select a card marked **Preset** on the design systems page.
 3. In **Brand**, review the name, icon, and optional logo. In **Appearance**, check the light and dark palettes, main font, and corners. Inspect the preview and adjust colors that give text too little contrast.
 4. In **Review**, edit the written guidelines and choose whether new apps should use this design system by default. Select **Create design system** to save it.
 

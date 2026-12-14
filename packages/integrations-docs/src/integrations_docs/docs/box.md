@@ -32,6 +32,8 @@ With Box, your app can:
 
 Once connected, your app can read and write the Box content its service account can reach.
 
+If the card offers a **Connect account** tab, you can sign in with Box there instead of creating a Platform App. The fields above are then on the **Paste an API key** tab.
+
 ## Step 3: Notes
 
 * **Keep your client secret secure:** Never expose it in client-side code.

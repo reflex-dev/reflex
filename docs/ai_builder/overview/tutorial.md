@@ -126,6 +126,6 @@ rx.image(
 
 ## 8. Share or Deploy
 
-Use **Save** to review the changes and save the dashboard to main. Open **Publishing**, select **Publish**, and test the employee workflow at the published URL. To open the live app and get its address, select **Visit** in **Publishing** or on the app's page under **Apps**. See [Deploy App](/docs/ai/app-lifecycle/deploy-app/) and [Share App](/docs/ai/app-lifecycle/share-app/).
+Use **Save** to review the changes and save the dashboard to main. Open **Publishing**, select **Publish**, and test the employee workflow at the published URL. To open the live app and get its address, select **Open app** in **Publishing** or on the app's page under **Apps**. See [Deploy App](/docs/ai/app-lifecycle/deploy-app/) and [Share App](/docs/ai/app-lifecycle/share-app/).
 
 You now have a useful first version and a repeatable workflow: create, preview, refine, test, and ship.

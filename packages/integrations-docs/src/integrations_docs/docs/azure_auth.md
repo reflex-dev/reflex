@@ -36,7 +36,7 @@ Before connecting, you need to register your app in the Microsoft Entra admin ce
 
 ## Step 2: Configure the Integration
 
-1. Open **Data & integrations → Your integrations** and select your existing **Azure Auth** connection.
+1. Open **Data & integrations → Your integrations**, select your existing **Azure Auth** connection, open **Configuration**, and choose **Modify**.
 2. Fill in the credential fields:
    - **Azure client ID**: your Application (client) ID
    - **Azure client secret**: your client secret value

@@ -5,13 +5,13 @@ description: Provision a managed PostgreSQL database, browse and edit its tables
 
 # Managed Database
 
-When managed databases are available on your deployment, ask the agent to build an app that stores data, or open **Database** in the workspace and select **Provision database**. After a build defines models and applies its migrations, the tables appear in the database view.
+When managed databases are available on your deployment, ask the agent to build an app that stores data. To provision one yourself, open **Data & integrations → Your integrations**, filter by **Databases**, pick the app under **Browse by app**, and select **Provision database**. After a build defines models and applies its migrations, the tables appear in the database view.
 
 If the app already has a database integration or a database URL in its secrets, manage that connection in **Data & integrations** or **Secrets**. To inspect an external data source, see [Data Explorer](/docs/ai/features/data-explorer/).
 
 ## Inspect a table
 
-Open **Database**, check the selected **Environment** if the app has a development branch, and choose **Tables**. Open a table to see its rows. **Search this page** filters the rows on the current page. Use the page controls to inspect more records. **Export CSV** downloads one table, up to 2,000 rows. A larger table downloads as `<table>.partial.csv` with a warning. **Import CSV** loads up to 5,000 rows where your role permits. Adding, editing, or deleting a row writes directly to the selected database.
+Open the app's database from **Data & integrations → Your integrations**, check the selected **Environment** if the app has a development branch, and choose **Tables**. Open a table to see its rows. **Search this page** filters the rows on the current page. Use the page controls to inspect more records. **Export CSV** downloads one table, up to 2,000 rows. A larger table downloads as `<table>.partial.csv` with a warning. **Import CSV** loads up to 5,000 rows where your role permits. Adding, editing, or deleting a row writes directly to the selected database.
 
 Where a development branch exists, **Development** is the database the preview builds against. **Production** holds the app's live data. These are database branches. Adding a publishing stage does not create another managed database. Published environments use the app's managed database connection and pick up a changed connection secret on their next deployment. The connection string grants access to its database branch. Store it as a secret if you use it outside the builder.
 

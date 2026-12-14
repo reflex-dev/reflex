@@ -11,7 +11,7 @@ An app has a main version. A thread gives you a conversation and a working copy 
 
 - For a new app, open **Build**, describe it, and send the prompt.
 - To continue work in progress, reopen the conversation from the recent threads on **Build**.
-- To start from an existing app's main version, open it under **Apps** and select **New thread**. Use the app's thread list to find previous work by name or creator.
+- To start from an existing app's main version, open it under **Apps** and select **Start a change**. Use the app's thread list to find previous work by name or creator.
 
 Use **+** (**Open a view**) in the workspace to open **Preview**, **Files**, **Terminal**, **Tests**, or another available view. In a thread working on several apps, choose the app first. A workflow has its own preview, runs, and triggers. A stopped app offers **Ask agent to reopen**.
 
