@@ -13,6 +13,9 @@ from collections.abc import AsyncIterator, Callable, Coroutine
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, cast
 
+from reflex_base.registry import RegistrationContext
+from reflex_base.utils.exceptions import ReflexRuntimeError
+
 from reflex.istate.manager.redis import enable_keyspace_notifications
 from reflex.state import StateUpdate
 from reflex.utils import prerequisites
@@ -183,7 +186,10 @@ class TokenManager(ABC):
             token: The client token.
             sid: The Socket.IO session ID.
         """
-        if (event := self._token_disconnect_events.pop(token, None)) is not None:
+        if (
+            self._local_sid(token) is None
+            and (event := self._token_disconnect_events.pop(token, None)) is not None
+        ):
             event.set()
         if (event := self._sid_disconnect_events.pop(sid, None)) is not None:
             event.set()
@@ -217,36 +223,6 @@ class TokenManager(ABC):
         if token is not None and self._local_sid(token) == sid:
             return token
         return None
-
-    async def session_is_connected(self, sid: str) -> AsyncIterator[str]:
-        """Yield the client token on every pass while the session is connected.
-
-        Each pass checks the session again, so a loop over it ends at the first
-        pass after the session disconnects. An unknown session yields nothing.
-
-        Args:
-            sid: The Socket.IO session ID.
-
-        Yields:
-            The client token associated with the session.
-        """
-        while (token := self._local_token(sid)) is not None:
-            yield token
-
-    async def token_is_connected(self, client_token: str) -> AsyncIterator[str]:
-        """Yield the session ID on every pass while the token is connected.
-
-        Each pass checks the token again, so a loop over it ends at the first
-        pass after the token disconnects. An unknown token yields nothing.
-
-        Args:
-            client_token: The client token.
-
-        Yields:
-            The session ID currently associated with the token.
-        """
-        while (sid := self._local_sid(client_token)) is not None:
-            yield sid
 
     def when_session_disconnects(self, sid: str) -> asyncio.Event:
         """Return an asyncio.Event that is set when the session disconnects.
@@ -328,8 +304,10 @@ class LocalTokenManager(TokenManager):
             token: The client token.
             sid: The Socket.IO session ID.
         """
-        # Clean up both mappings, then wake watchers that see them gone.
-        self.token_to_socket.pop(token, None)
+        if (
+            record := self.token_to_socket.get(token)
+        ) is not None and record.sid == sid:
+            del self.token_to_socket[token]
         self.sid_to_token.pop(sid, None)
         self._notify_disconnect(token, sid)
 
@@ -800,12 +778,10 @@ def get_token_manager() -> TokenManager:
         The active TokenManager instance.
 
     Raises:
-        RuntimeError: If the app or event namespace is not initialized.
+        ReflexRuntimeError: If the app or event namespace is not initialized.
     """
-    app_mod = prerequisites.get_and_validate_app()
-    app = app_mod.app
-    event_namespace = app.event_namespace
+    event_namespace = RegistrationContext.get().app.event_namespace
     if event_namespace is None:
         msg = "Event namespace is not initialized. Is the app running?"
-        raise RuntimeError(msg)
+        raise ReflexRuntimeError(msg)
     return event_namespace._token_manager

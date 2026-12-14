@@ -149,11 +149,13 @@ safely identified after concurrent state changes, so using those values as
 async context managers raises `RuntimeError`. Enter `async with self` and
 retrieve the current list item again while holding the state lock instead.
 
-## Terminating Background Tasks on Page Close or Navigation
+## Stopping background tasks on disconnect
 
-A background task keeps running after the user closes the tab or navigates away, unless it stops itself. `rx.get_token_manager()` returns the token manager of the running app, which tracks the connected clients.
-
-`session_is_connected(sid)` yields the client token on every pass of an `async for` loop while the websocket session is connected, and ends the loop at the first pass after the session disconnects. `token_is_connected(client_token)` does the same for a client token and yields its current session ID. Neither waits between passes, so the loop body must `await` something, such as `asyncio.sleep`. A session or token that is not connected yields nothing.
+A background task can outlive the WebSocket that started it. Use
+`rx.get_token_manager().when_token_disconnects(client_token)` to stop work
+when the token disconnects. To watch a single socket instead, use
+`when_session_disconnects(sid)`. Both methods return an `asyncio.Event` that
+is already set if the client is offline.
 
 ```python
 import asyncio
@@ -163,14 +165,15 @@ import reflex as rx
 class State(rx.State):
     @rx.event(background=True)
     async def loop_function(self):
-        async for _ in rx.get_token_manager().session_is_connected(
-            self.router.session.session_id
-        ):
-            print("Running background task...")
-            await asyncio.sleep(2)
-        print(
-            "WebSocket connection closed or user navigated away. Stopped background task."
+        disconnected = rx.get_token_manager().when_token_disconnects(
+            self.router.session.client_token
         )
+        while not disconnected.is_set():
+            print("Running background task...")
+            try:
+                await asyncio.wait_for(disconnected.wait(), timeout=2)
+            except TimeoutError:
+                continue
 
 
 @rx.page()
@@ -178,7 +181,7 @@ def index():
     return rx.button("Start background task", on_click=State.loop_function)
 ```
 
-To wait for the disconnect without polling, `when_session_disconnects(sid)` and `when_token_disconnects(client_token)` return an `asyncio.Event` that is set when the client disconnects. The event is already set if the client is not connected.
+If your task only needs to release a resource, wait on the event directly.
 
 ```python
 class SetupState(rx.State):

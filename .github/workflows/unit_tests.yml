@@ -65,6 +65,16 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+        # Each configuration the suite runs under is a job of its own, so they
+        # run side by side rather than one after another in a single job.
+        suite: [no-db, default, redis, redis-oplock, workflow-postgres]
+        exclude:
+          - os: windows-latest
+            suite: redis
+          - os: windows-latest
+            suite: redis-oplock
+          - os: windows-latest
+            suite: workflow-postgres
         # Coverage is only measured, and its threshold only enforced, on this
         # leg: it runs the most code (redis, postgres), and from 3.14 coverage
         # measures branches with sys.monitoring. Older interpreters fall back to
@@ -77,6 +87,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       PYTHONUNBUFFERED: 1
+      # One pytest-xdist worker per logical CPU. Its "auto" counts only physical
+      # cores where psutil is installed, as it is in the dev dependencies.
+      PYTEST_ADDOPTS: --numprocesses logical
       COV: ${{ matrix.coverage && '--cov --no-cov-on-fail --cov-report=' || '' }}
       REFLEX_BENCH_UNCHANGED: ${{ needs.changes.outputs.bench != 'true' && '1' || '' }}
 
@@ -84,7 +97,7 @@ jobs:
     services:
       # Label used to access the service container
       redis:
-        image: ${{ matrix.os == 'ubuntu-latest' && 'redis' || '' }}
+        image: ${{ (matrix.suite == 'redis' || matrix.suite == 'redis-oplock') && 'redis' || '' }}
         # Set health checks to wait until redis has started
         options: >-
           --health-cmd "redis-cli ping"
@@ -99,7 +112,7 @@ jobs:
       # collected. Sixteen because that is the oldest the engine is reviewed
       # against, so a newer server's leniency cannot hide anything.
       postgres:
-        image: ${{ matrix.os == 'ubuntu-latest' && 'postgres:16' || '' }}
+        image: ${{ matrix.suite == 'workflow-postgres' && 'postgres:16' || '' }}
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: reflex_workflow
@@ -122,36 +135,63 @@ jobs:
           run-uv-sync: true
 
       - name: Run unit tests without db dependencies
+        if: ${{ matrix.suite == 'no-db' }}
         run: |
           uv pip uninstall pydantic alembic sqlalchemy sqlmodel
           uv run --no-sync pytest tests/units $COV ${COV:+--cov-fail-under=0}
-          uv sync
       - name: Run unit tests
+        if: ${{ matrix.suite == 'default' }}
         run: uv run pytest tests/units $COV
       - name: Run unit tests w/ redis
-        if: ${{ matrix.os == 'ubuntu-latest' }}
+        if: ${{ matrix.suite == 'redis' }}
         run: |
           export REFLEX_REDIS_URL=redis://localhost:6379
           uv run pytest tests/units $COV
       - name: Run unit tests w/ redis and OPLOCK_ENABLED
-        if: ${{ matrix.os == 'ubuntu-latest' }}
+        if: ${{ matrix.suite == 'redis-oplock' }}
         run: |
           export REFLEX_REDIS_URL=redis://localhost:6379
           export REFLEX_OPLOCK_ENABLED=true
           uv run pytest tests/units $COV
       - name: Run workflow unit tests w/ postgres
-        if: ${{ matrix.os == 'ubuntu-latest' }}
+        if: ${{ matrix.suite == 'workflow-postgres' }}
         run: |
           export REFLEX_TEST_POSTGRES=postgresql://postgres:postgres@localhost:5432/reflex_workflow
-          # Appended: this runs one package, and every step above replaces the
-          # coverage data rather than adding to it, so the report that follows
-          # would otherwise be of this package alone.
-          uv run pytest tests/units/reflex_workflow $COV ${COV:+--cov-append}
+          # One package's suite: its coverage of the whole source is reported
+          # combined with the other suites', not held to the threshold alone.
+          uv run pytest tests/units/reflex_workflow $COV ${COV:+--cov-fail-under=0}
+      - name: Upload coverage data
+        if: ${{ matrix.coverage }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: coverage-data-${{ matrix.suite }}
+          path: .coverage
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  # Combines the coverage the suites measured on the coverage leg into one report.
+  coverage-report:
+    needs: unit-tests
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup_build_env
+        with:
+          python-version: "3.14"
+          run-uv-sync: true
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: coverage-data-*
+          path: coverage-data
       - name: Generate coverage report
-        if: ${{ matrix.coverage }}
-        run: uv run coverage html
+        run: |
+          uv run coverage combine coverage-data/*/.coverage
+          uv run coverage html
       - name: Upload coverage report
-        if: ${{ matrix.coverage }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: coverage-html
@@ -201,6 +241,7 @@ jobs:
     runs-on: macos-latest
     env:
       PYTHONUNBUFFERED: 1
+      PYTEST_ADDOPTS: --numprocesses logical
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -224,7 +265,7 @@ jobs:
   # jobs above directly does not survive: check names follow the matrix and the
   # display names, and a job that a filter skips must not block the merge.
   unit-tests-gate:
-    needs: [changes, unit-tests, js-unit-tests, unit-tests-macos]
+    needs: [changes, unit-tests, coverage-report, js-unit-tests, unit-tests-macos]
     if: always()
     runs-on: ubuntu-latest
     steps:

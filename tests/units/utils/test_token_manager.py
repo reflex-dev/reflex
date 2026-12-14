@@ -5,7 +5,7 @@ import functools
 import pickle
 import time
 import uuid
-from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from functools import partial
 from typing import Any, cast
@@ -15,7 +15,9 @@ import pytest
 from pytest_mock import MockerFixture
 from redis.asyncio.client import PubSub
 from reflex_base.event.context import EventContext
+from reflex_base.registry import RegistrationContext
 from reflex_base.session import SessionTokenManager
+from reflex_base.utils.exceptions import ReflexRuntimeError
 
 import reflex as rx
 from reflex import config
@@ -291,7 +293,7 @@ async def test_when_token_disconnects_connected(local_manager):
     await local_manager.link_token_to_sid("tok1", "sid1")
     evt = local_manager.when_token_disconnects("tok1")
     assert not evt.is_set()
-    local_manager._notify_disconnect("tok1", "sid1")
+    await local_manager.disconnect_token("tok1", "sid1")
     assert evt.is_set()
 
 
@@ -314,7 +316,7 @@ async def test_when_session_disconnects_connected(local_manager):
     await local_manager.link_token_to_sid("tok2", "sid2")
     evt = local_manager.when_session_disconnects("sid2")
     assert not evt.is_set()
-    local_manager._notify_disconnect("tok2", "sid2")
+    await local_manager.disconnect_token("tok2", "sid2")
     assert evt.is_set()
 
 
@@ -326,45 +328,6 @@ def test_when_session_disconnects_already_disconnected(local_manager):
     """
     evt = local_manager.when_session_disconnects("nonexistent")
     assert evt.is_set()
-
-
-@pytest.mark.parametrize(
-    ("method", "key", "expected"),
-    [("session_is_connected", "sid4", "tok4"), ("token_is_connected", "tok4", "sid4")],
-)
-async def test_is_connected_yields_every_pass_until_disconnect(
-    local_manager, method, key, expected
-):
-    """The iterator yields on every pass and stops after the client disconnects.
-
-    Args:
-        local_manager: LocalTokenManager fixture instance.
-        method: The iterator method under test.
-        key: The sid or client token passed to the iterator.
-        expected: The value the iterator yields on each pass.
-    """
-    await local_manager.link_token_to_sid("tok4", "sid4")
-    passes = []
-
-    async def consume():
-        async for value in getattr(local_manager, method)(key):
-            passes.append(value)
-            if len(passes) == 7:
-                await local_manager.disconnect_token("tok4", "sid4")
-
-    await asyncio.wait_for(consume(), timeout=1)
-    assert passes == [expected] * 7
-
-
-@pytest.mark.parametrize("method", ["session_is_connected", "token_is_connected"])
-async def test_is_connected_yields_nothing_for_unknown(local_manager, method):
-    """The iterator yields nothing for a sid or token that is not connected.
-
-    Args:
-        local_manager: LocalTokenManager fixture instance.
-        method: The iterator method under test.
-    """
-    assert [value async for value in getattr(local_manager, method)("unknown")] == []
 
 
 @pytest.mark.parametrize(
@@ -418,23 +381,6 @@ async def test_when_disconnects_after_removal_without_notify(
     assert getattr(local_manager, method)(key).is_set()
 
 
-async def _first_three(values: AsyncIterator[str]) -> list[str]:
-    """Collect at most three values, so an iterator that never ends still fails.
-
-    Args:
-        values: The iterator to read.
-
-    Returns:
-        The values read.
-    """
-    collected = []
-    async for value in values:
-        collected.append(value)
-        if len(collected) == 3:
-            break
-    return collected
-
-
 async def test_lifecycle_ignores_records_of_other_instances():
     """A record cached from another instance reads as disconnected, before and after it goes.
 
@@ -449,8 +395,6 @@ async def test_lifecycle_ignores_records_of_other_instances():
         assert await manager.is_token_connected("tok")
         assert manager.sid_to_token == {"sid": "tok"}
         for _ in range(2):
-            assert await _first_three(manager.session_is_connected("sid")) == []
-            assert await _first_three(manager.token_is_connected("tok")) == []
             assert manager.when_session_disconnects("sid").is_set()
             assert manager.when_token_disconnects("tok").is_set()
             assert manager._sid_disconnect_events == {}
@@ -487,8 +431,6 @@ async def test_lifecycle_wakes_watchers_when_another_instance_claims_token():
         assert manager.token_to_socket == {
             "tok": SocketRecord(instance_id="other", sid="s2")
         }
-        assert await _first_three(manager.session_is_connected("sid")) == []
-        assert await _first_three(manager.token_is_connected("tok")) == []
         assert session_event.is_set()
         assert token_event.is_set()
         assert manager._sid_disconnect_events == {}
@@ -498,7 +440,7 @@ async def test_lifecycle_wakes_watchers_when_another_instance_claims_token():
 
 
 async def test_notify_disconnect_only_matching(local_manager):
-    """_notify_disconnect only fires for matching token.
+    """Disconnect wakes only the matching token watcher.
 
     Args:
         local_manager: LocalTokenManager fixture instance.
@@ -507,7 +449,7 @@ async def test_notify_disconnect_only_matching(local_manager):
     await local_manager.link_token_to_sid("tok_d", "sid_d")
     evt_c = local_manager.when_token_disconnects("tok_c")
     evt_d = local_manager.when_token_disconnects("tok_d")
-    local_manager._notify_disconnect("tok_c", "sid_c")
+    await local_manager.disconnect_token("tok_c", "sid_c")
     assert evt_c.is_set()
     assert not evt_d.is_set()
 
@@ -521,7 +463,7 @@ async def test_cleanup_after_disconnect_notify(local_manager):
     await local_manager.link_token_to_sid("tok8", "sid8")
     local_manager.when_token_disconnects("tok8")
     assert "tok8" in local_manager._token_disconnect_events
-    local_manager._notify_disconnect("tok8", "sid8")
+    await local_manager.disconnect_token("tok8", "sid8")
     assert "tok8" not in local_manager._token_disconnect_events
 
 
@@ -565,25 +507,15 @@ def test_get_token_manager_returns_namespace_manager(event_namespace_factory):
         event_namespace_factory: EventNamespace factory fixture.
     """
     namespace = event_namespace_factory()
-    app_info = Mock()
-    app_info.app.event_namespace = namespace
-    with patch(
-        "reflex.utils.token_manager.prerequisites.get_and_validate_app",
-        return_value=app_info,
-    ):
+    with RegistrationContext(_app=Mock(event_namespace=namespace)):
         assert get_token_manager() is namespace._token_manager
 
 
 def test_get_token_manager_without_namespace():
-    """get_token_manager raises when the event namespace is not initialized."""
-    app_info = Mock()
-    app_info.app.event_namespace = None
+    """An app without an event namespace cannot serve lifecycle events."""
     with (
-        patch(
-            "reflex.utils.token_manager.prerequisites.get_and_validate_app",
-            return_value=app_info,
-        ),
-        pytest.raises(RuntimeError) as err,
+        RegistrationContext(_app=Mock(event_namespace=None)),
+        pytest.raises(ReflexRuntimeError) as err,
     ):
         get_token_manager()
     assert str(err.value) == "Event namespace is not initialized. Is the app running?"
@@ -1310,18 +1242,26 @@ async def test_redis_token_manager_restore_does_not_clobber_new_owner(
 
 @pytest.mark.usefixtures("redis_url")
 @pytest.mark.asyncio
+@pytest.mark.parametrize("missed_deletion", [False, True])
 async def test_redis_token_manager_lost_and_found(
     event_namespace_factory: Callable[[], EventNamespace],
+    missed_deletion: bool,
 ):
     """Updates emitted for lost and found tokens should be routed correctly via redis.
 
     Args:
         event_namespace_factory: Factory fixture for EventNamespace instances.
+        missed_deletion: Whether the second instance misses the deletion of the
+            first one's socket record and keeps routing the token to it, as when
+            its keyspace subscriber, which no connect waits for, subscribes only
+            after the deletion.
     """
     event_namespace1 = event_namespace_factory()
     emit1_mock: Mock = event_namespace1.emit  # pyright: ignore[reportAssignmentType]
     event_namespace2 = event_namespace_factory()
     emit2_mock: Mock = event_namespace2.emit  # pyright: ignore[reportAssignmentType]
+    manager2 = event_namespace2._token_manager
+    assert isinstance(manager2, RedisTokenManager)
 
     await event_namespace1.on_connect(
         sid="sid1", environ=session_environ(), auth={"token": "token1"}
@@ -1342,6 +1282,9 @@ async def test_redis_token_manager_lost_and_found(
     emit2_mock.assert_called_once()
     emit2_mock.reset_mock()
 
+    if missed_deletion:
+        assert manager2._socket_record_task is not None
+        manager2._socket_record_task.cancel()
     if task := event_namespace1.on_disconnect(sid="sid1"):
         await task
     await event_namespace2.emit_update(StateUpdate(), token="token1")
@@ -1349,9 +1292,16 @@ async def test_redis_token_manager_lost_and_found(
     await asyncio.sleep(2)
     emit1_mock.assert_not_called()
     emit2_mock.assert_not_called()
+    if missed_deletion:
+        assert manager2.token_to_socket["token1"] == SocketRecord(
+            instance_id=event_namespace1._token_manager.instance_id, sid="sid1"
+        )
 
+    # A new connection gets a new sid. Under the sid of the first instance's
+    # socket, which the second instance may still cache, the connect would be
+    # taken for a reconnect of that socket and the token left unlinked.
     await event_namespace2.on_connect(
-        sid="sid1", environ=session_environ(), auth={"token": "token1"}
+        sid="sid3", environ=session_environ(), auth={"token": "token1"}
     )
     await event_namespace2.emit_update(StateUpdate(), token="token1")
     await _wait_for_call_count_positive(emit2_mock)
@@ -1359,10 +1309,10 @@ async def test_redis_token_manager_lost_and_found(
     emit2_mock.assert_called_once()
     emit2_mock.reset_mock()
 
-    if task := event_namespace2.on_disconnect(sid="sid1"):
+    if task := event_namespace2.on_disconnect(sid="sid3"):
         await task
     await event_namespace1.on_connect(
-        sid="sid1", environ=session_environ(), auth={"token": "token1"}
+        sid="sid4", environ=session_environ(), auth={"token": "token1"}
     )
     await event_namespace2.emit_update(StateUpdate(), token="token1")
     await _wait_for_call_count_positive(emit1_mock)
@@ -1554,3 +1504,14 @@ async def test_redis_token_manager_lost_and_found_router_data(
     assert isinstance(emit1_mock.call_args[0][1].delta["state"]["router"], RouterData)
     assert emit1_mock.call_args[0][1].delta["state"]["router"] == router
     emit1_mock.reset_mock()
+
+
+async def test_late_disconnect_preserves_token_watcher():
+    """A stale session cannot end the current session's token watch."""
+    manager = LocalTokenManager()
+    await manager.link_token_to_sid("token", "current")
+    disconnected = manager.when_token_disconnects("token")
+    await manager.disconnect_token("token", "old")
+    assert not disconnected.is_set()
+    await manager.disconnect_token("token", "current")
+    assert disconnected.is_set()
