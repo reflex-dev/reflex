@@ -10,7 +10,6 @@ from collections.abc import Coroutine, Iterator, Mapping
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
-from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.event.context import EventContext
 from reflex_base.vars.base import AsyncComputedVar
 
@@ -325,12 +324,13 @@ def build_delta(state: StateNode) -> Delta:
         else ""
     )
     full_name = state.get_full_name()
+    var_keys = type(state)._var_keys
     # Read stored fields straight from the instance dict; computed vars and
     # defaults not stored yet go through `get_value`.
     values = state.__dict__
     subdelta: dict[str, Any] = {}
     for prop in delta_vars:
-        key = prop + FIELD_MARKER
+        key = var_keys[prop]
         if pending is not None and prop in always_dirty_computed_vars:
             # Uncached computed vars are recomputed for every delta; only
             # send them when the recomputed value actually changed. Nothing
@@ -372,7 +372,12 @@ def build_delta(state: StateNode) -> Delta:
         delta[full_name] = subdelta
 
     substates = state.substates
-    for substate in state.dirty_substates.union(state._always_dirty_substates):
+    dirty_substates = state.dirty_substates
+    if always_dirty_substates := state._always_dirty_substates:
+        dirty_substates = dirty_substates.union(
+            substate_cls.get_name() for substate_cls in always_dirty_substates
+        )
+    for substate in dirty_substates:
         delta.update(substates[substate].get_delta())
     return delta
 
