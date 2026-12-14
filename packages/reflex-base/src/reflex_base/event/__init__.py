@@ -1473,6 +1473,7 @@ class JavascriptMouseEvent:
     ctrlKey: bool = False  # noqa: N815
     metaKey: bool = False  # noqa: N815
     shiftKey: bool = False  # noqa: N815
+    detail: int = 0
 
 
 class JavascriptPointerEvent(JavascriptMouseEvent):
@@ -1493,6 +1494,8 @@ class MouseEventInfo(TypedDict):
     ctrl_key: bool
     meta_key: bool
     shift_key: bool
+    # The click count: 2 for the second click of a double click.
+    detail: int
 
 
 class PointerEventInfo(MouseEventInfo):
@@ -1521,6 +1524,7 @@ def pointer_event_spec(
                 "ctrl_key": e.ctrlKey,
                 "meta_key": e.metaKey,
                 "shift_key": e.shiftKey,
+                "detail": e.detail,
             },
         ).to(PointerEventInfo),
     )

@@ -38,5 +38,31 @@ class FeedbackState(rx.State):
     ): ...
 ```
 
+The button, the toolbar and the notes are Reflex components. Pass the plugin
+your own with `ui`, built from the parts in `reflex_feedback.ui` and the state
+and actions in `reflex_feedback.recorder`:
+
+```python
+# my_app/feedback.py
+import reflex as rx
+from reflex_feedback import ui
+
+
+def feedback_ui() -> rx.Component:
+    return rx.fragment(
+        ui.comments(),
+        ui.drawing_surface(),
+        ui.toolbar(top="16px", bottom="auto"),
+        ui.launcher("Report a problem", background="crimson"),
+    )
+```
+
+```python
+FeedbackPlugin(
+    on_feedback_received="my_app.state.FeedbackState.receive",
+    ui="my_app.feedback.feedback_ui",
+)
+```
+
 See [FeedbackPlugin](https://reflex.dev/docs/api-reference/plugins/#feedbackplugin)
-for the metadata, the artifacts and the options.
+for the metadata, the artifacts, the options and customizing the UI.
