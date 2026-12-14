@@ -1,3 +1,10 @@
+## v1.1.3 (2026-12-09)
+
+### Bug Fixes
+
+- Ship a `py.typed` marker so type checkers such as mypy read the package's bundled `.pyi` stubs instead of treating it as untyped, and mark the names the package root imports as re-exported. ([#7710](https://github.com/reflex-dev/reflex/issues/7710))
+
+
 ## v1.1.2 (2026-11-11)
 
 ### Bug Fixes

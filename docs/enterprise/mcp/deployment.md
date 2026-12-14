@@ -119,8 +119,8 @@ they expire. Clients then request a new token or re-run the authorization flow.
 
 Replacing the key also invalidates every token and grant. To rotate it without
 that, follow [Changing the key](/docs/api-routes/sessions/#changing-the-key),
-and remove the old key only once the longest of these has passed since you
-added the new one:
+and remove the old key only once the longest of these has passed since every
+backend started signing with the new one (step 2):
 
 - `session_token_max_age`, for browser sessions.
 - `refresh_token_ttl` (30 days by default), for MCP grants. A refresh re-signs

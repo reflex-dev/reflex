@@ -824,9 +824,13 @@ def test_session_exchange_failure(
     if failure == "untrusted-origin":
         page.wait_for_timeout(3000)
         assert len(attempts) == 1
-        origin = page.evaluate("window.location.origin")
+        # Only a development page names the backend settings to check.
         assert (
-            "Session request failed: 403. The backend does not trust the origin "
-            f"{origin}; add it to deploy_url or cors_allowed_origins to persist "
-            "the browser session."
+            "Session request failed: 403."
+            if isinstance(backend_path_app, AppHarnessProd)
+            else (
+                "Session request failed: 403. The backend does not trust the "
+                f"origin {page.evaluate('window.location.origin')}; add it to "
+                "deploy_url or cors_allowed_origins to persist the browser session."
+            )
         ) in errors

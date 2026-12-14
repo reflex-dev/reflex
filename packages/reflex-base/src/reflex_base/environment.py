@@ -782,10 +782,10 @@ class EnvironmentVariables:
     # The timeout for acquiring a connection from the pool.
     SQLALCHEMY_POOL_TIMEOUT: EnvVar[timedelta] = env_var(timedelta(seconds=30))
 
-    # Cap on connections in each redis client's pool; unset means unbounded. At the cap, callers wait for a free connection instead of opening a new one. Pub/sub listeners hold a connection each, so leave headroom.
-    REFLEX_REDIS_MAX_CONNECTIONS: EnvVar[int | None] = env_var(None)
+    # Cap on connections in each redis client's pool. At the cap, callers wait for a free connection instead of opening a new one. Pub/sub listeners hold a connection each, so leave headroom.
+    REFLEX_REDIS_MAX_CONNECTIONS: EnvVar[int] = env_var(50)
 
-    # How long to wait for a free redis connection once REFLEX_REDIS_MAX_CONNECTIONS is reached.
+    # How long to wait for a free redis connection once REFLEX_REDIS_MAX_CONNECTIONS is reached. Left unset, it is at most half of redis_lock_expiration.
     REFLEX_REDIS_POOL_TIMEOUT: EnvVar[timedelta] = env_var(timedelta(seconds=2))
 
     # Whether to ignore the redis config error. Some redis servers only allow out-of-band configuration.
@@ -802,7 +802,7 @@ class EnvironmentVariables:
     # one when unset; set it for any other launch, so all workers share keys.
     REFLEX_SECRET_KEY: EnvVar[str | None] = env_var(None)
 
-    # The key that `reflex run` generated because REFLEX_SECRET_KEY is not set.
+    # The key Reflex generated because REFLEX_SECRET_KEY is not set.
     # Workers inherit it; an environment file cannot replace it.
     REFLEX_GENERATED_SECRET_KEY: EnvVar[str | None] = env_var(None, internal=True)
 
@@ -870,9 +870,6 @@ class EnvironmentVariables:
     REFLEX_BACKEND_COLD_START_TIMEOUT: EnvVar[timedelta] = env_var(
         timedelta(seconds=10)
     )
-
-    # Used by flexgen to enumerate the pages.
-    REFLEX_ADD_ALL_ROUTES_ENDPOINT: EnvVar[bool] = env_var(False)
 
     # The address to bind the HTTP client to. You can set this to "::" to enable IPv6.
     REFLEX_HTTP_CLIENT_BIND_ADDRESS: EnvVar[str | None] = env_var(None)

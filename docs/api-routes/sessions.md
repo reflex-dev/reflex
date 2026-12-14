@@ -58,9 +58,23 @@ Before you deploy the upgrade:
 - Set `REFLEX_SECRET_KEY` on every backend (see [Signing keys](#signing-keys)).
   Without it, every restart resets the state of all tabs, and replicas reject
   each other's sessions.
-- Route `/_reflex/session` to the backend in your reverse proxy, as you route
-  `/_event` and `/_upload`. Without it, the browser never stores the session
-  cookie, so each reload starts with fresh state.
+- Route every path under `/_reflex/` to the backend in your reverse proxy, as
+  you route `/_event` and `/_upload`. Without `/_reflex/session`, the browser
+  never stores the session cookie, so the tab starts with fresh state on every
+  reload and every time its connection to the backend reconnects. The
+  prefix also covers the routes reflex-enterprise serves there, such as
+  `/_reflex/cookies/sync` and `/_reflex/mcp`, and the backend routes that later
+  releases add under it.
+- In development behind a forwarder that serves each port on its own hostname,
+  such as Gitpod, VS Code dev tunnels, Coder, or one ngrok tunnel per port, set
+  `deploy_url` to the frontend's forwarded URL, the one in the browser's
+  address bar. The development backend trusts a page on any port of its own
+  host, but not on another hostname. Without `deploy_url`, the session exchange
+  returns 403, so the tab loses its state on every reload and reconnect, and
+  uploads return 403. Such a forwarder also needs `api_url` set to the
+  backend's forwarded URL, and the forwarded frontend hostname in
+  `vite_allowed_hosts`, or the development server answers
+  `403 Blocked request. This host is not allowed.`
 
 After the upgrade:
 
@@ -79,6 +93,9 @@ Test the upgrade under `enforce` and fix your code before you deploy. If a
 deployment breaks on code that you cannot fix at once, `warn` keeps it running
 and logs each call site that needs a fix. Return to `enforce` as soon as you
 can.
+
+[Upgrading to Reflex 0.12](/docs/changelog/upgrading/upgrading-to-0-12/) covers
+the 0.12 changes most likely to need a fix, these steps among them.
 
 ## Signing keys
 
@@ -111,20 +128,54 @@ in each worker, and the workers reject each other's sessions.
 If you replace the old key with the new key, every session resets at once.
 ```
 
-1. Put the new key first and the old key after it, separated by a comma:
-   `REFLEX_SECRET_KEY=<new key>,<old key>`. Restart every backend.
-2. Wait at least `session_token_max_age`. Active sessions move to the new key
-   as their cookies renew.
-3. Remove the old key: `REFLEX_SECRET_KEY=<new key>`, and restart every
-   backend.
+A backend signs cookies with the first key in `REFLEX_SECRET_KEY` and accepts
+cookies signed with any of its keys. While backends restart one at a time,
+every backend must accept the key that the others sign with. So change the key
+in three steps, and finish each step on every backend before you start the
+next:
+
+1. Add the new key after the old key, separated by a comma:
+   `REFLEX_SECRET_KEY=<old key>,<new key>`. Restart every backend. They still
+   sign with the old key, and now accept the new one.
+2. Put the new key first: `REFLEX_SECRET_KEY=<new key>,<old key>`. Restart
+   every backend. Active sessions move to the new key as their cookies renew.
+3. Wait at least `session_token_max_age` after step 2. Then remove the old
+   key: `REFLEX_SECRET_KEY=<new key>`, and restart every backend. If you use
+   the reflex-enterprise Event Handler API or MCP, wait for the longer
+   lifetimes that [Signing key](/docs/enterprise/mcp/deployment/#signing-key)
+   lists.
+
+If all your backends restart at the same time, as a single server does, you
+can skip step 1.
 
 If the old key leaked, set only the new key at once. Every session resets, and
-cookies signed with the leaked key stop working.
+cookies signed with the leaked key stop working. Backends reject each other's
+sessions until all of them run the new key, so restart them all at once
+instead of one at a time.
 
 ## Origins, cookies, and embedding
 
-- Set `api_url` to the public backend URL, including when TLS terminates at a
-  reverse proxy.
+- A single-port deployment behind a TLS-terminating proxy that keeps the
+  `Host` header needs no `api_url`: the backend trusts an `https` page on the
+  host that a request names, also when the proxy forwards the request over
+  plain HTTP. A proxy that rewrites `Host` and sends the original host as
+  `X-Forwarded-Host`, such as Azure Front Door or nginx with
+  `proxy_set_header X-Forwarded-Host $host;`, works when `trusted_proxy_hops`
+  is set, as for the event WebSocket. Since a page can set that header on a
+  fetch, the session endpoint reads it only from requests that the browser
+  marks `Sec-Fetch-Site: same-origin`. Browsers send that header only over
+  HTTPS and to `localhost`, so behind such a proxy a page served over plain
+  HTTP needs `deploy_url` set to its origin. When the frontend is served from
+  another origin, set `api_url` to the public backend URL and `deploy_url` to
+  the frontend's URL.
+- When `api_url` is an `https://` URL, redirect plain HTTP to HTTPS in your
+  proxy. A page loaded over `http://` sends its session requests and uploads
+  to that `https://` backend, which is another origin. Unless `deploy_url` or
+  `cors_allowed_origins` names the `http://` origin, both fail in the CORS
+  preflight, the backend logs nothing, and the page loses its state on every
+  reload and reconnect. To serve the app over both, list
+  both origins in `cors_allowed_origins`, such as
+  `["http://app.example.com", "https://app.example.com"]`.
 - Apps on the same host must have different `app_name` values, because
   cookies are not scoped by port.
 - The frontend gets its session cookie only from an origin that the backend
@@ -141,9 +192,12 @@ cookies signed with the leaked key stop working.
   the `Secure` one is missing, and only on requests with an `http://`
   `Origin` header, such as the event WebSocket, uploads, and cross-origin or
   non-`GET` fetches, so a cookie set over plain HTTP never takes over the
-  session of an HTTPS page. The first time a page on a host other than a
-  loopback address, such as a LAN address, sends only the plain cookie, each
-  backend worker logs a warning. Serve production apps over HTTPS.
+  session of an HTTPS page. A request that arrives over HTTPS, as the server
+  running the backend or a proxy trusted through `trusted_proxy_hops` reports
+  it, gets and reads only the `Secure` cookie, whatever its `Origin` says. The
+  first time a page on a host other than a loopback address, such as a LAN
+  address, sends only the plain cookie, each backend worker logs a warning.
+  Serve production apps over HTTPS.
 - Cross-site iframes served over HTTPS keep their session in browsers that
   support partitioned cookies. The session belongs to the top-level site.
   Browsers do not send the plain HTTP cookie to cross-site iframes.
@@ -159,8 +213,13 @@ with a non-secret `id`, `issued_at`, `expires_at`, and
 
 `app.modify_state`, event enqueueing, and chained events use the session of
 the current event or request. Under `enforce`, a handler cannot change the
-state of another session, or link an `rx.SharedState` to a client token that
-another session owns.
+state of another session.
+
+Shared states are stored apart from client states: `_link_to` never reaches the
+state of a client, and in every mode a client token that starts with
+`reflex-shared/` is replaced on connect and rejected elsewhere. To change a
+shared state from server code, pass `SharedState.shared_state_token(token)`
+and `SessionToken.SYSTEM` to `app.modify_state`.
 
 Code outside any request or event has no session, so under `enforce` it raises
 `SessionAuthorizationError` for a client token. That is code in a plain
@@ -171,10 +230,12 @@ server, such as a worker script. `asyncio.create_task`, `asyncio.to_thread`,
 and a thread that runs in `contextvars.copy_context()` keep the session of the
 code that started them.
 
-On a free-threaded Python build, a new thread starts with a copy of the context
-that starts it, and an executor's worker thread keeps the context of the call
-that created the worker, which can belong to another request. Hand work to a
-thread with `asyncio.to_thread`, or pass `session_token` explicitly.
+This holds on a free-threaded Python build too, and with
+`PYTHON_THREAD_INHERIT_CONTEXT=1`, where a new thread starts with a copy of the
+context of the code that starts it. Reflex leaves the session out of that copy,
+so a thread, or an executor's worker thread, that starts during a request or a
+lifespan task has no session either. A thread started with
+`context=contextvars.copy_context()` keeps it.
 
 Lifespan tasks run with `SessionToken.SYSTEM`, and so do the tasks they start
 with `asyncio.create_task` or `asyncio.to_thread`. For other trusted
@@ -219,19 +280,37 @@ await sio.connect(
 
 ## Troubleshooting
 
-**Every reload starts with fresh state.** The browser has no session cookie.
-When the cookie exchange fails, the browser console logs the reason, such as
-`Session request failed: 405`, followed by `The browser has no session cookie
-until the exchange succeeds`.
-Check that your proxy forwards `/_reflex/session` and that the frontend origin
-is trusted (see
-[Origins, cookies, and embedding](#origins,-cookies,-and-embedding)).
+**Every reload or reconnect starts with fresh state.** The browser has no
+session cookie. When the cookie exchange fails, the
+browser console logs the failure, such as `Session request failed: 405`. In
+development, it also says what to check. In production, the backend log names
+the setup problems that the next items describe. A 404 or 405 means that the
+request did not reach the session route: check that your proxy forwards every
+path under `/_reflex/` (under `backend_path`, if you set one), including `POST`
+requests for `/_reflex/session`, to the backend. For a page on `http://`
+whose `api_url` is `https://`, see
+[Origins, cookies, and embedding](#origins,-cookies,-and-embedding).
 
 **All tabs lose their state after a restart or deploy.** `REFLEX_SECRET_KEY`
 is not set, or the backends do not share it.
 
-**The browser console says the backend does not trust the origin.** Add that
-origin to `deploy_url` or `cors_allowed_origins`.
+**The backend logs `Unrecognized session signing key`.** A backend could not
+verify a session that another backend signed, so reloads lose their state.
+Set the same key on every backend, and change it as
+[Changing the key](#changing-the-key) describes.
+
+**The backend logs that it rejected a session credential, and that backend
+clocks may be out of sync.** The clocks of your backends differ by about a
+minute or more, so a backend rejects the sessions that a backend with another
+clock issued, and reloads and uploads fail. Synchronize the clocks of every backend host, for example with
+NTP.
+
+**The backend logs that it refused a browser session to a page whose origin it
+does not trust.** Add that origin to `deploy_url` or `cors_allowed_origins`.
+If the origin is the public host of a reverse proxy that rewrites `Host` and
+sends the original host as `X-Forwarded-Host`, set `trusted_proxy_hops` instead
+(see
+[Origins, cookies, and embedding](#origins,-cookies,-and-embedding)).
 
 **Uploads return 403.** The session expired or the browser has no session
 cookie. Reload the page; if that does not help, see the first item.

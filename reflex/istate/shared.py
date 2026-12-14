@@ -2,16 +2,18 @@
 
 import asyncio
 import contextlib
+import hashlib
 import logging
 from collections.abc import AsyncIterator
 from dataclasses import MISSING
 from typing import TYPE_CHECKING, Self, TypeVar
+from urllib.parse import quote
 
 from reflex_base.constants import ROUTER_DATA, ROUTER_VARS
 from reflex_base.event import Event, get_hydrate_event
 from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
-from reflex_base.session import SessionToken, authorize, is_client_token
+from reflex_base.session import SHARED_TOKEN_PREFIX, SessionToken
 from reflex_base.state.delta import _suppress_delta_recording
 from reflex_base.state.proxy import _forget_tree_lock
 from reflex_base.state.token import BaseStateToken
@@ -24,6 +26,30 @@ logger = logging.getLogger(__name__)
 
 UPDATE_OTHER_CLIENT_TASKS: set[asyncio.Task] = set()
 LINKED_STATE = TypeVar("LINKED_STATE", bound="SharedStateBaseInternal")
+# A longer link token keeps this many characters, then the hash of the whole.
+_MAX_LINK_TOKEN_LENGTH = 256
+
+
+def _shared_ident(token: str) -> str:
+    """Get the state ident of the shared states linked to a token.
+
+    The prefix, which no client token may have, keeps shared states apart from
+    client states. Percent-encoding, of underscores too, keeps the ident free
+    of the underscore that delimits legacy string tokens. A token longer than
+    256 characters keeps its first 256, followed by the sha256 of the token.
+
+    Args:
+        token: The link token.
+
+    Returns:
+        The state ident.
+    """
+    suffix = ""
+    if len(token) > _MAX_LINK_TOKEN_LENGTH:
+        suffix = hashlib.sha256(token.encode(errors="surrogatepass")).hexdigest()
+        token = token[:_MAX_LINK_TOKEN_LENGTH]
+    encoded = quote(token, safe="", errors="surrogatepass").replace("_", "%5F")
+    return f"{SHARED_TOKEN_PREFIX}{encoded}{suffix}"
 
 
 def _log_update_client_errors(task: asyncio.Task):
@@ -237,7 +263,8 @@ class SharedStateBaseInternal(State):
         clients linked to that token.
 
         Args:
-            token: The token to link to (Cannot contain underscore characters).
+            token: The token to link to. Any non-empty string names its own
+                shared state, apart from the state of every client.
 
         Returns:
             The newly linked state.
@@ -253,17 +280,9 @@ class SharedStateBaseInternal(State):
             raise ReflexRuntimeError(msg)
         if self._linked_to == token:
             return self  # already linked to this token
-        if is_client_token(token):
-            # A link to a client token reaches that client's own state. Check
-            # before the earlier link changes, so a rejected link keeps it.
-            authorize(EventContext.get().session_token, token)
         if self._linked_to and self._linked_to != token:
             # Disassociate from previous linked token since unlink will not be called.
             self._linked_from.discard(self.rx_router_session.client_token)
-        # TODO: Change StateManager to accept token + class instead of combining them in a string.
-        if "_" in token:
-            msg = f"Invalid token {token} for linking state {self.get_full_name()}, cannot use underscore (_) in the token name."
-            raise ReflexRuntimeError(msg)
 
         # Associate substate with the given link token.
         state_name = self.get_full_name()
@@ -341,37 +360,38 @@ class SharedStateBaseInternal(State):
             raise ReflexRuntimeError(msg)
 
         ctx = EventContext.get()
+        ident = _shared_ident(token)
         # Get the newly linked state and update pointers/delta for subsequent events.
-        if token not in holder._held_locks:
+        if ident not in holder._held_locks:
             async with holder._held_locks_lock:
-                if token not in holder._held_locks:
+                if ident not in holder._held_locks:
                     locked_root: BaseState = (
                         await holder._exit_stack.enter_async_context(
                             ctx.modify_state(
-                                BaseStateToken(ident=token, cls=type(self)),
+                                BaseStateToken(ident=ident, cls=type(self)),
                                 with_links=False,
                             )
                         )
                     )
-                    holder._held_locks.setdefault(token, {})
+                    holder._held_locks.setdefault(ident, {})
                     # Set client_token on the linked root so that subsequent get_state
                     # calls when directly modifying a linked token will load the
                     # associated instance.
-                    if (session := locked_root.rx_router_session).client_token != token:
+                    if (session := locked_root.rx_router_session).client_token != ident:
                         import dataclasses as dc
 
                         locked_root.rx_router_session = dc.replace(
-                            session, client_token=token
+                            session, client_token=ident
                         )
         # Locked in this event, now or earlier.
-        linked_root_state: BaseState = ctx.state_locks.held[token][0]
+        linked_root_state: BaseState = ctx.state_locks.held[ident][0]
         linked_state = await linked_root_state.get_state(type(self))
         if not isinstance(linked_state, SharedState):
             msg = f"Linked state for token {token} is not a SharedState."
             raise ReflexRuntimeError(msg)
         # Avoid unnecessary dirtiness of shared state when there are no changes.
-        if type(self) not in holder._held_locks[token]:
-            holder._held_locks[token][type(self)] = linked_state
+        if type(self) not in holder._held_locks[ident]:
+            holder._held_locks[ident][type(self)] = linked_state
         if self.rx_router_session.client_token not in linked_state._linked_from:
             linked_state._linked_from.add(self.rx_router_session.client_token)
         if linked_state._linked_to != token:
@@ -541,6 +561,45 @@ class SharedState(SharedStateBaseInternal, mixin=True):
 
     _linked_from: set[str] = set()
     _linked_to: str = ""
+
+    @classmethod
+    def shared_state_token(cls, token: str) -> BaseStateToken:
+        """Get the state token of this shared state for a link token.
+
+        Pass it to ``app.modify_state`` to change the shared state of a token
+        from server code, with ``SessionToken.SYSTEM`` as its session.
+
+        Args:
+            token: The token that clients link to with ``_link_to``.
+
+        Returns:
+            The state token of the shared state.
+
+        Raises:
+            ReflexRuntimeError: If the token is empty, which no client can link to.
+        """
+        if not token:
+            msg = "A shared state token cannot be empty."
+            raise ReflexRuntimeError(msg)
+        return BaseStateToken(ident=_shared_ident(token), cls=cls)
+
+    @_override_base_method
+    def _stands_for(self, live: Self) -> bool:
+        """Whether this instance can take the place of its state's instance in a locked tree.
+
+        A private copy cannot take the place of the linked state that its
+        client linked to since, or of a substate of it: it would take the
+        shared values, and keep them as the client's own.
+
+        Args:
+            live: The instance of this state in the locked tree.
+
+        Returns:
+            Whether live is linked to no token, or to the one this instance
+            is. A substate reads `_linked_to` of the shared state it inherits
+            it from.
+        """
+        return not live._linked_to or live._linked_to == self._linked_to
 
     @_override_base_method
     def _init_bookkeeping(self, parent_state: BaseState | None = None) -> None:

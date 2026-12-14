@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import dataclasses
 import functools
 import logging
 import os
+import sys
+import threading
 import weakref
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
@@ -33,6 +36,12 @@ if TYPE_CHECKING:
 
 
 logger = logging.getLogger(__name__)
+
+# The task taking or releasing a state lock through `modify_state`. A task it
+# starts meanwhile, like one resolving a computed var of the delta, inherits it.
+_locking_task: contextvars.ContextVar[asyncio.Task | None] = contextvars.ContextVar(
+    "_locking_task", default=None
+)
 
 
 @functools.lru_cache
@@ -172,6 +181,21 @@ class StateLocks:
     # context. A state the framework gets meanwhile is not one a handler
     # fetched, even before the lock is recorded as held and after its release.
     locking: dict[asyncio.Task | None, int] = dataclasses.field(default_factory=dict)
+
+    def taking_part(self) -> bool:
+        """Whether the running task takes, holds or releases a lock through this context.
+
+        A task started by one while it takes or releases the lock, like one
+        resolving a computed var of the delta, takes part in it too. A task
+        started while the lock is held does not.
+
+        Returns:
+            True if the running task or the task that started it is locking.
+        """
+        locking = self.locking
+        return bool(locking) and (
+            asyncio.current_task() in locking or _locking_task.get() in locking
+        )
 
     def holds(self, root: Any) -> bool:
         """Whether a state tree is locked.
@@ -353,6 +377,8 @@ class EventContext(BaseContext):
         locks = self.state_locks
         task = asyncio.current_task()
         locks.locking[task] = locks.locking.get(task, 0) + 1
+        previous_locking_task = _locking_task.get()
+        _locking_task.set(task)
         try:
             async with modify(token, **context) as root:
                 # The states of the tree are writable in this context while
@@ -363,9 +389,13 @@ class EventContext(BaseContext):
                 previous_owner = tree_lock.owner
                 tree_lock.owner = self
                 previous = locks.hold(token.ident, root, task)
+                # Only while the lock is taken and released: a task started
+                # by the body does not take part in it.
+                _locking_task.set(previous_locking_task)
                 try:
                     yield root
                 finally:
+                    _locking_task.set(task)
                     try:
                         if self.inline_tasks and token.ident == self.token:
                             await self._finish_inline_tasks()
@@ -373,6 +403,9 @@ class EventContext(BaseContext):
                         locks.release(token.ident, previous)
                         tree_lock.owner = previous_owner
         finally:
+            # Not reset with a token: a lock taken by a task resolving the
+            # delta is released by the task that started it, in its context.
+            _locking_task.set(previous_locking_task)
             if locks.locking[task] == 1:
                 del locks.locking[task]
             else:
@@ -534,3 +567,45 @@ class EventContext(BaseContext):
             One future per event, each resolving to its handler's return value.
         """
         return await self.enqueue_impl(self.token, *event)
+
+
+_start_thread = threading.Thread.start
+
+
+def _start_thread_without_event_context(self: threading.Thread) -> None:
+    """Start a thread that inherits every contextvar of its starter but the EventContext.
+
+    Where a new thread starts with a copy of the contextvars of the code that
+    starts it (``sys.flags.thread_inherit_context``, the default on
+    free-threaded builds), a thread or an executor's worker started during a
+    request or a lifespan task would keep that session for its whole life, and
+    authorize it for all the work it runs later. Without the EventContext, the
+    code in such a thread has no session, as on every other build. A thread
+    given a context runs in that context.
+
+    Args:
+        self: The thread to start.
+    """
+    if EventContext._context_var.get(None) is None:
+        _start_thread(self)
+    else:
+        contextvars.Context().run(_start_thread_in, self, contextvars.copy_context())
+
+
+def _start_thread_in(thread: threading.Thread, inherited: contextvars.Context) -> None:
+    """Set the inherited contextvars but the EventContext here, then start a thread.
+
+    Args:
+        thread: The thread to start.
+        inherited: The context of the code that starts the thread.
+    """
+    event_context = EventContext._context_var
+    for var, value in inherited.items():
+        if var is not event_context:
+            var.set(value)
+    _start_thread(thread)
+
+
+# The flag exists from Python 3.14; before it, threads start with an empty context.
+if getattr(sys.flags, "thread_inherit_context", False):
+    threading.Thread.start = _start_thread_without_event_context
