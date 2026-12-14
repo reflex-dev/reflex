@@ -3255,7 +3255,10 @@ class ComputedVar(Var[RETURN_TYPE]):
 
         d = {}
         if self._static_deps:
-            d.update(self._static_deps)
+            # The tracker adds inferred dependencies to these sets in place.
+            d.update(
+                (state, names.copy()) for state, names in self._static_deps.items()
+            )
             # None is a placeholder for the current state class.
             if None in d:
                 d[objclass.get_full_name()] = d.pop(None)

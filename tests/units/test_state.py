@@ -8984,3 +8984,22 @@ def test_dynamic_route_arg_static_dep_is_tracked_on_the_arg_owner(auto_deps: boo
     assert StaticRoot._var_dependencies["item_id"] == {
         (StaticReader.get_full_name(), "label")
     }
+
+
+@pytest.mark.usefixtures("forked_registration_context")
+def test_inferred_dependencies_do_not_become_rebindable():
+    """Repeated analysis must keep inferred fields separate from declared deps."""
+
+    class Reader(BaseState):
+        value: str = ""
+
+        @rx.var(deps=["item_id"])
+        def label(self) -> str:
+            return self.value
+
+    label = Reader.computed_vars["label"]
+    deps, rebindable = label._dep_analysis(objclass=Reader)
+
+    assert deps == {Reader.get_full_name(): {"item_id", "value"}}
+    assert rebindable == frozenset({"item_id"})
+    assert label._static_deps == {None: {"item_id"}}
