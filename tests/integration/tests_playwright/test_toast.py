@@ -28,7 +28,11 @@ def ToastApp():
         tag = "ToastTestIcon"
 
         def add_custom_code(self) -> list[str]:
-            """Provide the JSX tag used by the toast icon."""
+            """Provide the JSX tag used by the toast icon.
+
+            Returns:
+                The custom JavaScript definition to include in the page.
+            """
             return ["function ToastTestIcon({children}) { return children; }"]
 
     class ToastActionState(rx.State):

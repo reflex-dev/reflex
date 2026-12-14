@@ -335,7 +335,11 @@ def test_toast_collects_component_icon_custom_code() -> None:
         tag = "ToastTestIcon"
 
         def add_custom_code(self) -> list[str]:
-            """Provide the implementation of the icon tag."""
+            """Provide the implementation of the icon tag.
+
+            Returns:
+                The custom JavaScript definition to include in the page.
+            """
             return [definition]
 
     trigger = rx.el.button(
