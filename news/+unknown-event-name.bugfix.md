@@ -1,0 +1,1 @@
+An event that names no registered handler, as a page left on an older version of the app sends, is now dropped with a warning about each name at its 1st, 10th, 100th... event and details at debug level, instead of an error with a traceback for every one. The connection stays open, and a frontend request awaiting the event still fails with the error.

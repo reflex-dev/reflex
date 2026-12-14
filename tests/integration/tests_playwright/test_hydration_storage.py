@@ -304,24 +304,38 @@ def HydrationStorageApp():
     app.add_page(synced, route="/synced")
 
 
-@pytest.fixture(scope="module", params=[AppHarness, AppHarnessProd])
+@pytest.fixture(
+    scope="module",
+    params=[
+        (AppHarness, "websocket"),
+        (AppHarnessProd, "websocket"),
+        # The Socket.IO client hydrates in its CONNECT packet, which state.js
+        # measures against the server's limit through socket.io-client internals.
+        (AppHarness, "socketio"),
+    ],
+    ids=["dev", "prod", "dev-socketio"],
+)
 def hydration_storage_app(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
 ) -> Generator[AppHarness, None, None]:
-    """Run the same storage app in development and production.
+    """Run the same storage app in development and production, and on Socket.IO.
 
     Args:
-        request: The harness parameter.
+        request: The fixture request, whose param names the harness and the
+            event transport.
         tmp_path_factory: The temporary directory factory.
 
     Yields:
         The running app harness.
     """
-    with request.param.create(
-        root=tmp_path_factory.mktemp("hydration_storage"),
-        app_source=HydrationStorageApp,
-    ) as harness:
-        yield harness
+    harness_type, transport = request.param
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("REFLEX_TRANSPORT", transport)
+        with harness_type.create(
+            root=tmp_path_factory.mktemp("hydration_storage"),
+            app_source=HydrationStorageApp,
+        ) as harness:
+            yield harness
 
 
 @pytest.mark.parametrize("route", ["", "loaded"])
@@ -915,7 +929,11 @@ def test_refused_hydration_retries_with_backoff(
 def test_hydration_over_server_limit_is_reported_once(
     hydration_storage_app: AppHarness, page: Page
 ):
-    """A hydrate over the server's announced limit is reported and not sent.
+    """A hydrate over the server's limit is reported once and not retried.
+
+    Socket.IO checks it against the limit its handshake announced, before
+    sending it. The plain WebSocket sends it with its connect frame, which
+    saves the handshake round trip, and reports the server refusing it.
 
     Args:
         hydration_storage_app: The running app.
@@ -932,7 +950,14 @@ def test_hydration_over_server_limit_is_reported_once(
     page.evaluate("localStorage.setItem('hydrate-local', 'x'.repeat(1_100_000))")
     opens.clear()
     page.reload()
-    expect(page.get_by_text("Reduce browser storage data and reload")).to_be_visible()
+    # Each transport names the limit: the plain WebSocket from the close reason.
+    expect(
+        page.get_by_text(
+            re.compile(
+                r"server limit \(1000000 \w+\)\. Reduce browser storage data and reload"
+            )
+        )
+    ).to_be_visible()
     page.wait_for_timeout(2000)
     assert len(opens) == 1, opens
     expect(page.locator("#hydrated")).to_have_text("false")
@@ -947,7 +972,8 @@ def test_client_token_stays_out_of_socket_url(
 ):
     """The event socket URL carries no client token, yet a reload keeps the token.
 
-    The token rides in the CONNECT auth payload; a backend that did not read it
+    The token rides in the connect's auth payload (the plain WebSocket's connect
+    frame, or the Socket.IO CONNECT packet); a backend that did not read it
     there would give the reloaded tab a new token and fresh state.
 
     Args:
@@ -971,6 +997,8 @@ def test_client_token_stays_out_of_socket_url(
     assert page.evaluate(CLIENT_TOKEN_JS) == token
     frontend_host = urlsplit(hydration_storage_app.frontend_url).hostname
     api_port = urlsplit(get_config().api_url).port
-    expected = f"ws://{frontend_host}:{api_port}/_event/?EIO=4&transport=websocket"
+    expected = f"ws://{frontend_host}:{api_port}/_event/"
+    if get_config().transport != "websocket":
+        expected += "?EIO=4&transport=websocket"
     assert len(urls) >= 2
     assert urls == [expected] * len(urls)

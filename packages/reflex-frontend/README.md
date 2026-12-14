@@ -56,6 +56,12 @@ without it appearing in its arguments. What there is, and where it is pinned:
   A test that needs a clean copy reloads the module (`vi.resetModules()`, as
   `tests/state_connection.test.js` does). Code that awaits must not assume the
   queue or the socket is as it left them.
+- **Module-level state in `utils/helpers/websocket.js`**: the channel handles
+  by name (`channels`), the transport they currently ride (`activeTransport`),
+  and why channels cannot run (`channelsUnsupportedReason`, set by
+  `disableChannels` under Socket.IO). A handle outlives every socket the event
+  loop recreates on remount and hot reload, so its consumer keeps its handlers,
+  and `getChannel` returns the same handle to every caller of a name.
 - **Work done on import**: `utils/state.js` creates the cookie reader, always;
   publishes the client state store on `refs`, when there is a `document`; and
   starts a socket transport, when there is a `window`. A production build

@@ -1,0 +1,1 @@
+Frontend version and state schema mismatches are now logged once per distinct value, at its 1st, 10th, 100th... connect with the count so far, instead of on every connect; each connect is still detailed at debug level.

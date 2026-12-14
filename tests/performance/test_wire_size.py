@@ -68,8 +68,8 @@ def test_wire_size_report(performance_output: Path, performance_scale: str):
     for name, interaction in INTERACTIONS.items():
         state = initialized_state(STATE_SIZE)
         interaction(state)
-        # Match the compact separators python-socketio uses when it encodes the
-        # event packet (Packet.encode calls dumps(..., separators=(",", ":"))),
+        # Match the compact separators both transports encode the update with
+        # (the plain WebSocket's frames, and python-socketio's Packet.encode),
         # so wire_bytes equals the real payload size rather than json's spaced
         # default, which overstates it by roughly a fifth.
         wire = json_dumps(

@@ -1,4 +1,4 @@
-"""Production Socket.IO concurrency, throughput, and tail-latency benchmarks."""
+"""Production event socket concurrency, throughput, and tail-latency benchmarks."""
 
 from __future__ import annotations
 
@@ -71,7 +71,7 @@ def _increment_payload() -> dict[str, Any]:
     """Build the increment event payload for the running load app.
 
     Returns:
-        Socket.IO event payload targeting the app's increment handler.
+        Event payload targeting the app's increment handler.
     """
     handler_name = next(
         name
@@ -86,7 +86,7 @@ def _increment_payload() -> dict[str, Any]:
 
 
 def _backend_url() -> str:
-    """Return the running backend's Socket.IO URL.
+    """Return the running backend's URL.
 
     Returns:
         Backend URL without a trailing slash.
@@ -100,7 +100,7 @@ def test_event_load_report(
     performance_output: Path,
     performance_scale: str,
 ):
-    """Measure production Socket.IO latency and throughput across client counts.
+    """Measure production event latency and throughput across client counts.
 
     Reports the full latency-throughput curve and the saturation knee: the
     first load level whose p99 exceeds the single-client baseline by both
@@ -203,11 +203,12 @@ def test_framework_overhead_report(
     performance_output: Path,
     performance_scale: str,
 ):
-    """Compare Reflex round-trips against the bare Starlette+Socket.IO substrate.
+    """Compare Reflex round-trips against the bare granian + Starlette substrate.
 
     Runs the same client, event payload, and response size against a bare
-    ``uvicorn`` + Starlette + python-socketio echo server, isolating how much
-    of the round-trip is Reflex's event pipeline versus the substrate.
+    granian + Starlette websocket echo server speaking the plain protocol of
+    the default transport, isolating how much of the round-trip is Reflex's
+    event pipeline versus the substrate.
 
     Args:
         performance_load_app: Running production app.

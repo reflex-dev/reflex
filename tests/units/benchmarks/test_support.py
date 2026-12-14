@@ -2,16 +2,22 @@
 
 import asyncio
 import json
+import socket
+import time
 import traceback
 import urllib.request
 from email.message import Message
 from types import SimpleNamespace
+from typing import Literal
 from unittest.mock import MagicMock, Mock
 
 import pytest
+from reflex_bench.drivers.events import CODECS, HANDSHAKE
 
-from tests.benchmarks.support import socket_client
+from reflex.testing import _EmbeddedServer
+from tests.benchmarks.support import idle_clients, socket_client
 from tests.benchmarks.support.apps import lifecycle_app_source
+from tests.benchmarks.support.baseline_server import BaselineSocketServer
 from tests.benchmarks.support.diagnostics import capture_async_diagnostics
 from tests.benchmarks.support.pipeline_trace import PipelineTrace, StageEvent
 from tests.benchmarks.support.report import (
@@ -49,16 +55,33 @@ def test_socket_session_bootstrap_keeps_credentials_out_of_measurements(monkeypa
     assert "signed-secret" not in repr(session)
 
 
-def test_socket_client_reconnects_with_the_bound_token_and_cookie():
-    """Reconnections preserve server state by reusing both session credentials."""
-    client = Mock()
+@pytest.mark.parametrize("protocol", ["websocket", "socketio"])
+def test_socket_client_reconnects_with_the_bound_token_and_cookie(
+    monkeypatch: pytest.MonkeyPatch, protocol: Literal["websocket", "socketio"]
+):
+    """Reconnections preserve server state by reusing both session credentials.
+
+    Args:
+        monkeypatch: Pytest patch fixture.
+        protocol: The backend's wire protocol.
+    """
+    codec = CODECS[protocol]
+    ws = Mock()
+    ws.recv.return_value = (
+        codec.join if protocol == "socketio" else codec.emit(HANDSHAKE)
+    )
+    connect = Mock(return_value=ws)
+    monkeypatch.setattr(socket_client, "connect", connect)
     session = socket_client.ClientSession(token="bound-client", cookie="session=signed")
 
-    socket_client._connect(client, "http://localhost:8000", session, "/_event", 10)
+    socket_client._connect("http://localhost:8000", session, codec, 10)
 
-    assert client.connect.call_args.args[0] == "http://localhost:8000"
-    assert client.connect.call_args.kwargs["auth"] == {"token": "bound-client"}
-    assert client.connect.call_args.kwargs["headers"]["Cookie"] == "session=signed"
+    assert connect.call_args.args[0] == codec.url("http://localhost:8000")
+    assert connect.call_args.kwargs["additional_headers"] == {
+        "Origin": "http://localhost:8000",
+        "Cookie": "session=signed",
+    }
+    ws.send.assert_called_once_with(codec.join_frame({"token": "bound-client"}))
 
 
 def test_percentile_interpolates_and_validates():
@@ -195,6 +218,18 @@ async def test_run_clients_leaves_default_executor_usable():
 
     assert results == [0, 1]
     assert await asyncio.to_thread(lambda: "still-usable") == "still-usable"
+
+
+@pytest.mark.asyncio
+async def test_reconnect_client_detects_the_protocol_within_its_timeout():
+    """Detecting a hung backend's protocol is bounded by the client's timeout."""
+    # The listener never answers the upgrade.
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        url = f"http://127.0.0.1:{listener.getsockname()[1]}"
+        started = time.monotonic()
+        result = await socket_client.run_reconnect_client(url, "token", {}, timeout=0.1)
+    assert result.errors == ("response_timeout",)
+    assert time.monotonic() - started < 5
 
 
 class _FakeRedis:
@@ -344,11 +379,7 @@ def test_lifecycle_app_source_uses_public_api_transformer():
 
 
 def test_socket_client_round_trips_against_the_baseline_server():
-    """The bare substrate accepts the client's CONNECT auth payload and answers."""
-    pytest.importorskip("socketio")
-    pytest.importorskip("uvicorn")
-    from tests.benchmarks.support.baseline_server import BaselineSocketServer
-
+    """The bare substrate acknowledges the plain protocol's connect and answers."""
     with BaselineSocketServer({"delta": {"state": {"count": 1}}}) as baseline:
         result = asyncio.run(
             socket_client.run_socket_client(
@@ -360,17 +391,16 @@ def test_socket_client_round_trips_against_the_baseline_server():
     assert len(result.latencies_ms) == 2
 
 
-def test_baseline_server_startup_failure_surfaces_thread_exception(monkeypatch):
+def test_baseline_server_startup_failure_surfaces_thread_exception(
+    monkeypatch: pytest.MonkeyPatch,
+):
     """A server thread crash is reported instead of a bare startup timeout."""
-    pytest.importorskip("socketio")
-    uvicorn = pytest.importorskip("uvicorn")
-    from tests.benchmarks.support.baseline_server import BaselineSocketServer
 
-    def crash(self) -> None:
+    async def crash(self: _EmbeddedServer) -> None:  # noqa: RUF029
         """Simulate an immediate server crash.
 
         Args:
-            self: The uvicorn server.
+            self: The embedded server.
 
         Raises:
             RuntimeError: Always.
@@ -378,9 +408,31 @@ def test_baseline_server_startup_failure_surfaces_thread_exception(monkeypatch):
         msg = "boom during startup"
         raise RuntimeError(msg)
 
-    monkeypatch.setattr(uvicorn.Server, "run", crash)
+    monkeypatch.setattr(_EmbeddedServer, "_serve", crash)
     with (
-        pytest.raises(TimeoutError, match="boom during startup"),
+        pytest.raises(TimeoutError) as raised,
         BaselineSocketServer(response={}),
     ):
         pass
+    assert str(raised.value) == (
+        "Baseline socket server crashed during startup: "
+        "RuntimeError('boom during startup')"
+    )
+
+
+@pytest.mark.parametrize(("timeout", "interval"), [(None, 1.0), ("100ms", 0.05)])
+def test_idle_clients_answer_pings_within_the_ping_timeout(
+    monkeypatch: pytest.MonkeyPatch, timeout: str | None, interval: float
+):
+    """Held sessions poll for pings fast enough to beat the server's deadline.
+
+    A pong goes out at the first poll after its ping, so the gap between
+    client frames is the ping interval plus the poll period; it has to stay
+    under the interval plus the ping timeout.
+    """
+    if timeout is None:
+        monkeypatch.delenv("REFLEX_SOCKET_TIMEOUT", raising=False)
+    else:
+        monkeypatch.setenv("REFLEX_SOCKET_TIMEOUT", timeout)
+
+    assert idle_clients._keepalive_interval() == pytest.approx(interval)

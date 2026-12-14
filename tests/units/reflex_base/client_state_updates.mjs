@@ -29,11 +29,13 @@ const element = (tag) => ({
 async function createConnection(
   t,
   dispatch = {},
-  { isDevMode = false, lastReload, denyStorage = false } = {},
+  { isDevMode = false, lastReload, socketio = false, denyStorage = false } = {},
 ) {
   const warn = t.mock.method(console, "warn", () => {});
   const handlers = new Map();
   const sent = [];
+  // The kind of each transport the runtime created.
+  const created = [];
   const saved = new Map();
   const reloads = [];
   const session = new Map([["token", "test-token"]]);
@@ -130,8 +132,26 @@ async function createConnection(
         localStorage,
         sessionStorage,
       },
-      "socket.io-client": { default: () => socket },
-      "$/env.json": { default: { EVENT: "http://backend/_event" } },
+      "$/utils/helpers/websocket": {
+        HYDRATION_PAYLOAD_TOO_LARGE: "hydration_payload_too_large",
+        // Called with `new`: a constructor returning an object yields that object.
+        ReflexWebSocket: function () {
+          created.push("websocket");
+          return socket;
+        },
+        disableChannels() {},
+        getChannel() {},
+        hydrationTooLargeError() {},
+      },
+      "socket.io-client": {
+        default: () => {
+          created.push("socketio");
+          return socket;
+        },
+      },
+      "$/env.json": {
+        default: { EVENT: "http://backend/_event", SOCKETIO: socketio },
+      },
       "$/utils/context-registry": { app, eventLoop: {} },
     },
   });
@@ -147,6 +167,7 @@ async function createConnection(
     navigate,
     params,
   );
+  assert.deepEqual(created, [socketio ? "socketio" : "websocket"]);
   // The real addEvents, sending on this connection: its first ref is the socket.
   const firstRef = refs.length;
   const [addEvents] = runtime.useEventLoop(dispatch);
@@ -182,168 +203,207 @@ async function createConnection(
   };
 }
 
-test("an unknown substate does not block known state or events", async (t) => {
-  const applied = [];
-  const c = await createConnection(t, {
-    known: (value) => applied.push(value),
-  });
-  const callback = { name: "test.callback", payload: {} };
-  c.receive({
-    delta: Object.freeze({ unknown: { value: "u" }, known: { value: "k" } }),
-    events: [callback],
-  });
-  assert.deepEqual(applied, [{ value: "k" }]);
-  assert.deepEqual([...c.saved], [["known.value", "k"]]);
-  assert.ok(c.sent.some((event) => event.value === callback));
-  assert.deepEqual(
-    c.reports().map((event) => event.value.substate),
-    ["unknown"],
-  );
-});
+/**
+ * Register a test once per transport.
+ * @param name The test name.
+ * @param fn The test body, given a `connect` that opens a connection over the
+ *   transport, and the test context.
+ */
+const transportTest = (name, fn) => {
+  for (const socketio of [false, true]) {
+    test(`${name} (${socketio ? "socket.io" : "websocket"})`, (t) =>
+      fn(
+        (dispatch, options) =>
+          createConnection(t, dispatch, { ...options, socketio }),
+        t,
+      ));
+  }
+};
 
-test("an unknown substate is reported once per connection", async (t) => {
-  const c = await createConnection(t);
-  const update = { delta: { unknown: {} } };
-  c.receive(update);
-  c.receive(update);
-  assert.equal(c.reports().length, 1);
-  await c.reconnect();
-  c.receive(update);
-  assert.equal(c.reports().length, 2);
-});
-
-test("the state schema rides in the CONNECT auth on connect and reconnect", async (t) => {
-  const c = await createConnection(t);
-  c.readAuth();
-  assert.equal(c.authPayload().state_schema, FRONTEND_SCHEMA);
-  assert.equal(c.authPayload().event.name, "test.hydrate");
-  assert.deepEqual(c.authPayload().event.payload.hashes, []);
-
-  c.reconnectSocket();
-  assert.equal(c.socket.connected, true);
-  assert.equal(c.authPayload().state_schema, FRONTEND_SCHEMA);
-  assert.equal(c.authPayload().event.payload.hashes, undefined);
-});
-
-test("a mismatch in prod reloads once per cooldown, then shows a banner", async (t) => {
-  const c = await createConnection(t);
-  c.mismatch();
-  assert.equal(c.reloads.length, 1);
-  assert.ok(Date.now() - Number(c.session.get(LAST_RELOADED_KEY)) < 1000);
-  assert.equal(c.banner(), undefined);
-
-  // The reload landed on the same skew (a cached bundle, or several backend
-  // versions behind one load balancer): no loop, a banner instead.
-  c.mismatch();
-  c.mismatch();
-  assert.equal(c.reloads.length, 1);
-  const banner = c.banner();
-  assert.ok(banner);
-  assert.equal(banner.attributes.role, "alert");
-  assert.match(banner.children[0], /new version/i);
-  // Every mismatch warns once, the one that reloaded included.
-  assert.equal(c.warn.mock.callCount(), 3);
-  const button = banner.children.find((node) => node.tag === "button");
-  assert.equal(button.textContent, "Reload");
-
-  // The button reloads and restarts the cooldown.
-  c.session.set(LAST_RELOADED_KEY, "1");
-  button.onclick();
-  assert.equal(c.reloads.length, 2);
-  assert.ok(Date.now() - Number(c.session.get(LAST_RELOADED_KEY)) < 1000);
-
-  // Detection alone does not stop events: the page keeps working as it can.
-  await c.enqueue([{ name: "test.event", payload: { id: 1 } }]);
-  assert.deepEqual(c.sent.at(-1).value.payload, { id: 1 });
-});
-
-test("a reload inside the cooldown window is skipped, outside it is taken", async (t) => {
-  const recent = await createConnection(
-    t,
-    {},
-    {
-      lastReload: Date.now() - 1000,
-    },
-  );
-  recent.mismatch(10000);
-  assert.equal(recent.reloads.length, 0);
-  assert.ok(recent.banner());
-
-  const stale = await createConnection(
-    t,
-    {},
-    {
-      lastReload: Date.now() - 20000,
-    },
-  );
-  stale.mismatch(10000);
-  assert.equal(stale.reloads.length, 1);
-  assert.equal(stale.banner(), undefined);
-});
-
-test("a mismatch where the browser denies sessionStorage shows the banner instead of reloading", async (t) => {
-  // The page cannot remember a reload, so the cooldown cannot stop a loop.
-  const c = await createConnection(t, {}, { denyStorage: true });
-  c.mismatch();
-  c.mismatch();
-  assert.equal(c.reloads.length, 0);
-  assert.ok(c.banner());
-
-  // The person can still reload.
-  c.banner()
-    .children.find((node) => node.tag === "button")
-    .onclick();
-  assert.equal(c.reloads.length, 1);
-});
-
-test("a mismatch in prod dispatches a cancelable window event first", async (t) => {
-  const c = await createConnection(t);
-  const seen = [];
-  c.windowEvents.addEventListener(MISMATCH_EVENT, (event) =>
-    seen.push({
-      cancelable: event.cancelable,
-      detail: event.detail,
-      reloads: c.reloads.length,
-    }),
-  );
-  c.mismatch();
-  assert.deepEqual(seen, [
-    {
-      cancelable: true,
-      detail: { frontend: FRONTEND_SCHEMA, backend: "backend-schema" },
-      reloads: 0,
-    },
-  ]);
-  // A listener that does not cancel it leaves the default action in place.
-  assert.equal(c.reloads.length, 1);
-});
-
-test("canceling the window event skips the reload and the banner", async (t) => {
-  // Without a recent reload the default would reload, with one show the banner.
-  for (const lastReload of [undefined, Date.now() - 1000]) {
-    const c = await createConnection(t, {}, { lastReload });
-    c.windowEvents.addEventListener(MISMATCH_EVENT, (event) =>
-      event.preventDefault(),
+transportTest(
+  "an unknown substate does not block known state or events",
+  async (connect) => {
+    const applied = [];
+    const c = await connect({
+      known: (value) => applied.push(value),
+    });
+    const callback = { name: "test.callback", payload: {} };
+    c.receive({
+      delta: Object.freeze({ unknown: { value: "u" }, known: { value: "k" } }),
+      events: [callback],
+    });
+    assert.deepEqual(applied, [{ value: "k" }]);
+    assert.deepEqual([...c.saved], [["known.value", "k"]]);
+    assert.ok(c.sent.some((event) => event.value === callback));
+    assert.deepEqual(
+      c.reports().map((event) => event.value.substate),
+      ["unknown"],
     );
+  },
+);
+
+transportTest(
+  "an unknown substate is reported once per connection",
+  async (connect) => {
+    const c = await connect();
+    const update = { delta: { unknown: {} } };
+    c.receive(update);
+    c.receive(update);
+    assert.equal(c.reports().length, 1);
+    await c.reconnect();
+    c.receive(update);
+    assert.equal(c.reports().length, 2);
+  },
+);
+
+transportTest(
+  "the state schema rides in the connect auth on connect and reconnect",
+  async (connect) => {
+    const c = await connect();
+    c.readAuth();
+    assert.equal(c.authPayload().state_schema, FRONTEND_SCHEMA);
+    assert.equal(c.authPayload().event.name, "test.hydrate");
+    assert.deepEqual(c.authPayload().event.payload.hashes, []);
+
+    c.reconnectSocket();
+    assert.equal(c.socket.connected, true);
+    assert.equal(c.authPayload().state_schema, FRONTEND_SCHEMA);
+    assert.equal(c.authPayload().event.payload.hashes, undefined);
+  },
+);
+
+transportTest(
+  "a mismatch in prod reloads once per cooldown, then shows a banner",
+  async (connect) => {
+    const c = await connect();
+    c.mismatch();
+    assert.equal(c.reloads.length, 1);
+    assert.ok(Date.now() - Number(c.session.get(LAST_RELOADED_KEY)) < 1000);
+    assert.equal(c.banner(), undefined);
+
+    // The reload landed on the same skew (a cached bundle, or several backend
+    // versions behind one load balancer): no loop, a banner instead.
+    c.mismatch();
+    c.mismatch();
+    assert.equal(c.reloads.length, 1);
+    const banner = c.banner();
+    assert.ok(banner);
+    assert.equal(banner.attributes.role, "alert");
+    assert.match(banner.children[0], /new version/i);
+    // Every mismatch warns once, the one that reloaded included.
+    assert.equal(c.warn.mock.callCount(), 3);
+    const button = banner.children.find((node) => node.tag === "button");
+    assert.equal(button.textContent, "Reload");
+
+    // The button reloads and restarts the cooldown.
+    c.session.set(LAST_RELOADED_KEY, "1");
+    button.onclick();
+    assert.equal(c.reloads.length, 2);
+    assert.ok(Date.now() - Number(c.session.get(LAST_RELOADED_KEY)) < 1000);
+
+    // Detection alone does not stop events: the page keeps working as it can.
+    await c.enqueue([{ name: "test.event", payload: { id: 1 } }]);
+    assert.deepEqual(c.sent.at(-1).value.payload, { id: 1 });
+  },
+);
+
+transportTest(
+  "a reload inside the cooldown window is skipped, outside it is taken",
+  async (connect) => {
+    const recent = await connect(
+      {},
+      {
+        lastReload: Date.now() - 1000,
+      },
+    );
+    recent.mismatch(10000);
+    assert.equal(recent.reloads.length, 0);
+    assert.ok(recent.banner());
+
+    const stale = await connect(
+      {},
+      {
+        lastReload: Date.now() - 20000,
+      },
+    );
+    stale.mismatch(10000);
+    assert.equal(stale.reloads.length, 1);
+    assert.equal(stale.banner(), undefined);
+  },
+);
+
+transportTest(
+  "a mismatch where the browser denies sessionStorage shows the banner instead of reloading",
+  async (connect) => {
+    // The page cannot remember a reload, so the cooldown cannot stop a loop.
+    const c = await connect({}, { denyStorage: true });
     c.mismatch();
     c.mismatch();
     assert.equal(c.reloads.length, 0);
-    assert.equal(c.banner(), undefined);
-    assert.equal(c.session.get(LAST_RELOADED_KEY), lastReload?.toString());
-    // The console still names both hashes when the app handles the mismatch.
-    assert.equal(c.warn.mock.callCount(), 2);
-    assert.match(
-      c.warn.mock.calls[0].arguments[0],
-      /frontend-schema.*backend-schema/,
+    assert.ok(c.banner());
+
+    // The person can still reload.
+    c.banner()
+      .children.find((node) => node.tag === "button")
+      .onclick();
+    assert.equal(c.reloads.length, 1);
+  },
+);
+
+transportTest(
+  "a mismatch in prod dispatches a cancelable window event first",
+  async (connect) => {
+    const c = await connect();
+    const seen = [];
+    c.windowEvents.addEventListener(MISMATCH_EVENT, (event) =>
+      seen.push({
+        cancelable: event.cancelable,
+        detail: event.detail,
+        reloads: c.reloads.length,
+      }),
     );
+    c.mismatch();
+    assert.deepEqual(seen, [
+      {
+        cancelable: true,
+        detail: { frontend: FRONTEND_SCHEMA, backend: "backend-schema" },
+        reloads: 0,
+      },
+    ]);
+    // A listener that does not cancel it leaves the default action in place.
+    assert.equal(c.reloads.length, 1);
+  },
+);
 
-    await c.enqueue([{ name: "test.event", payload: { id: 1 } }]);
-    assert.deepEqual(c.sent.at(-1).value.payload, { id: 1 });
-  }
-});
+transportTest(
+  "canceling the window event skips the reload and the banner",
+  async (connect) => {
+    // Without a recent reload the default would reload, with one show the banner.
+    for (const lastReload of [undefined, Date.now() - 1000]) {
+      const c = await connect({}, { lastReload });
+      c.windowEvents.addEventListener(MISMATCH_EVENT, (event) =>
+        event.preventDefault(),
+      );
+      c.mismatch();
+      c.mismatch();
+      assert.equal(c.reloads.length, 0);
+      assert.equal(c.banner(), undefined);
+      assert.equal(c.session.get(LAST_RELOADED_KEY), lastReload?.toString());
+      // The console still names both hashes when the app handles the mismatch.
+      assert.equal(c.warn.mock.callCount(), 2);
+      assert.match(
+        c.warn.mock.calls[0].arguments[0],
+        /frontend-schema.*backend-schema/,
+      );
 
-test("a mismatch in dev only warns", async (t) => {
-  const c = await createConnection(t, {}, { isDevMode: true });
+      await c.enqueue([{ name: "test.event", payload: { id: 1 } }]);
+      assert.deepEqual(c.sent.at(-1).value.payload, { id: 1 });
+    }
+  },
+);
+
+transportTest("a mismatch in dev only warns", async (connect, t) => {
+  const c = await connect({}, { isDevMode: true });
   const listener = t.mock.fn();
   c.windowEvents.addEventListener(MISMATCH_EVENT, listener);
   c.mismatch();
@@ -453,5 +513,44 @@ test("a send that throws fails the event's stream instead of leaving it open", a
   assert.deepEqual(
     logged.mock.calls.map((call) => call.arguments[1].message),
     ["encode failed"],
+  );
+});
+
+test("a report the transport refuses neither drops the update nor throws", async (t) => {
+  const applied = [];
+  const connection = await createConnection(t, {
+    known: (value) => applied.push(value),
+    broken: () => {
+      throw new Error("broken");
+    },
+  });
+  const logged = t.mock.method(console, "error", () => {});
+  // What ReflexWebSocket.emit throws for a frame over the backend's limit.
+  const refused = new Error('Message "client_error" is too large');
+  const emit = connection.socket.emit;
+  connection.socket.emit = (name, value) => {
+    if (name === "client_error") {
+      throw refused;
+    }
+    emit(name, value);
+  };
+  const before = connection.sent.length;
+  const callback = { name: "test.callback", payload: {} };
+  connection.receive({
+    delta: { unknown: {}, known: { value: "k" } },
+    events: [callback],
+  });
+  connection.receive({ delta: { broken: {} } });
+  assert.deepEqual(applied, [{ value: "k" }]);
+  assert.deepEqual(connection.sent.slice(before), [
+    { name: "event", value: callback },
+  ]);
+  assert.deepEqual(
+    logged.mock.calls.map((call) => call.arguments),
+    [
+      [refused],
+      ["Error processing state update:", new Error("broken")],
+      [refused],
+    ],
   );
 });
