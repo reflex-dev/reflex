@@ -225,7 +225,7 @@ for (const [name, devMode, status, reason, description, page] of [
     413,
     "Request body too large",
     "The server rejected the upload.",
-    { framed: true },
+    { framed: true, ancestorOrigins: ["http://host.other.test"] },
   ],
   [
     "development shows the status and the server's reason",
@@ -233,7 +233,7 @@ for (const [name, devMode, status, reason, description, page] of [
     403,
     SESSION_REASON,
     `The server rejected the upload (403): ${SESSION_REASON}`,
-    { framed: true },
+    { framed: true, ancestorOrigins: ["http://host.other.test"] },
   ],
 ]) {
   test(`a rejected upload shows an error: ${name}`, async (t) => {

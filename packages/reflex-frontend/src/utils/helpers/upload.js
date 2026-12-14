@@ -5,6 +5,7 @@ import { parseJson } from "$/utils/helpers/json";
  * Compare ordinary hosts conservatively without a public suffix list.
  * Different suffixes prove different sites. Equal suffixes are inconclusive.
  * @param {string} hostname
+ * @returns {string} The IP address or the last two hostname labels.
  */
 const siteSuffix = (hostname) =>
   /^(?:\d+\.\d+\.\d+\.\d+|\[.+\])$/.test(hostname)
