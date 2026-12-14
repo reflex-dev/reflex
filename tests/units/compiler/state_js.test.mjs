@@ -1050,18 +1050,14 @@ test("a synced value too large to send is not taken for the echo of a send", asy
   socket.io.engine._maxPayload = 10;
   app.window.alert = () => {};
   const { applyEvent, ReflexEvent } = app.module.namespace;
-  await assert.rejects(
-    applyEvent(
-      ReflexEvent("_sync_local_storage", {
-        key: "shared",
-        state_keys: ["child.value"],
-      }),
-      socket,
-      () => {},
-      {},
-    ),
-    // Thrown in the module's own realm.
-    { name: "RangeError" },
+  await applyEvent(
+    ReflexEvent("_sync_local_storage", {
+      key: "shared",
+      state_keys: ["child.value"],
+    }),
+    socket,
+    () => {},
+    {},
   );
   assert.deepEqual(frames, []);
   socket.io.engine._maxPayload = 1_000_000;

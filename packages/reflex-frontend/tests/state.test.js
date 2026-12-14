@@ -837,12 +837,13 @@ describe("events too large for the backend", () => {
     const { socket, received } = await realSocket(transport, maxPayload);
     try {
       await applyEvent(event(value), socket, null, null);
+      if (onerror.mock.calls.length) {
+        expect(received).toEqual([]);
+        return { error: onerror.mock.lastCall[4] };
+      }
       const frames = typeof value === "string" ? 1 : 2;
       await vi.waitFor(() => expect(received.length).toBe(frames));
       return { received: [...received] };
-    } catch (error) {
-      expect(received).toEqual([]);
-      return { error };
     } finally {
       socket.disconnect();
     }
@@ -892,9 +893,9 @@ describe("events too large for the backend", () => {
   const sendTooLarge = async (sent = event("too long")) => {
     const { socket, received } = await realSocket("websocket", 10);
     try {
-      const error = await applyEvent(sent, socket, null, null).catch((e) => e);
+      await applyEvent(sent, socket, null, null);
       expect(received).toEqual([]);
-      return error;
+      return onerror.mock.lastCall?.[4];
     } finally {
       socket.disconnect();
     }
@@ -951,12 +952,11 @@ describe("events too large for the backend", () => {
   test("a frontend exception report too large to send is not reported again", async () => {
     app.exception_state_name = "state.exception";
     try {
-      const error = await sendTooLarge({
+      await sendTooLarge({
         name: "state.exception.handle_frontend_exception",
         payload: { info: "too long" },
         router_data: { pathname: "/" },
       });
-      expect(error).toBeInstanceOf(RangeError);
     } finally {
       delete app.exception_state_name;
     }

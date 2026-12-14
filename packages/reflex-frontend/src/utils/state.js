@@ -1395,7 +1395,8 @@ export const applyEvent = async (event, socket, navigate, params) => {
       delete sent_event[EVENT_TOO_LARGE];
       const error = reportEventTooLarge(sent_event, tooLarge);
       window.__reflex_otel?.onEventRejected?.(routed_event, error);
-      throw error;
+      stream?.fail(error);
+      return;
     }
     // Only values that left are echoed back.
     recordSentStorageValues(routed_event);
