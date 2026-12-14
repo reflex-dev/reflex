@@ -1,77 +1,163 @@
 /**
- * Unit tests for reflex-feedback's `utils/feedback.js`, the launcher its plugin
- * wraps the app in. The module lives in that package and runs against this
- * one's runtime, as it does in an app's `.web`. Recording itself needs a real
- * browser's capture APIs, which the Playwright test exercises.
+ * Unit tests for reflex-feedback's `utils/feedback.js`, the recorder the UI its
+ * plugin renders is written over. The module lives in that package and runs
+ * against this one's runtime, as it does in an app's `.web`. Recording itself
+ * needs a real browser's capture APIs, which the Playwright test exercises.
  */
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { FeedbackLauncher } from "$/utils/feedback";
+import {
+  dismissFeedback,
+  FeedbackDrawingSurface,
+  FeedbackRoot,
+  startFeedback,
+  toggleFeedbackDrawing,
+  useFeedback,
+} from "$/utils/feedback";
 
 // React 19 wants this set when driving roots manually.
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-const app = createElement("main", null, "the app");
+/** A UI that shows what the recorder tells it. */
+const Probe = () => {
+  const shown = [
+    useFeedback("status"),
+    useFeedback("problem"),
+    useFeedback("error"),
+    useFeedback("comments").length,
+  ];
+  return createElement("output", null, shown.join("|"));
+};
 
-/** Render the launcher around the app, returning the container. */
+const ui = createElement(
+  FeedbackRoot,
+  null,
+  createElement(Probe),
+  createElement(FeedbackDrawingSurface, { className: "surface" }),
+);
+
+/** Render the UI, returning its container. */
 const mount = () => {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
-  act(() => root.render(createElement(FeedbackLauncher, null, app)));
-  return { container, unmount: () => act(() => root.unmount()) };
+  act(() => root.render(ui));
+  return {
+    container,
+    shown: () => container.querySelector("output").textContent,
+    unmount: () => act(() => root.unmount()),
+  };
+};
+
+/** Let the browser record a tab, returning how to fail each request for one. */
+const allowCapture = () => {
+  /** @type {{options: any, fail: (error: unknown) => void}[]} */
+  const requests = [];
+  vi.stubGlobal("MediaRecorder", class {});
+  vi.stubGlobal("navigator", {
+    ...navigator,
+    mediaDevices: {
+      getDisplayMedia: (/** @type {any} */ options) =>
+        new Promise((_, fail) => requests.push({ options, fail })),
+    },
+  });
+  return requests;
 };
 
 afterEach(() => {
+  act(() => dismissFeedback());
   vi.unstubAllGlobals();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   document.body.replaceChildren();
 });
 
-describe("FeedbackLauncher", () => {
-  test("renders the app and the styles on the server, but no button", () => {
+describe("FeedbackRoot", () => {
+  test("holds the UI, where recording is not available yet, on the server", () => {
     const rendered = document.createElement("template");
-    rendered.innerHTML = renderToString(
-      createElement(FeedbackLauncher, null, app),
-    );
-    const [style, main, ...rest] = rendered.content.children;
+    rendered.innerHTML = renderToString(ui);
+    const [root, ...rest] = rendered.content.children;
     expect(rest).toEqual([]);
-    expect(style.getAttribute("data-href")).toBe("reflex-feedback");
-    expect(main.outerHTML).toBe("<main>the app</main>");
+    expect(root.getAttribute("popover")).toBe("manual");
+    expect(root.hasAttribute("data-feedback-capture")).toBe(true);
+    expect(root.innerHTML).toBe("<output>unavailable|||0</output>");
   });
 
-  test("renders only the app where a tab cannot be recorded", () => {
+  test("is shown in the browser's top layer once mounted", () => {
+    const showPopover = vi.fn();
+    const matches = vi.fn(() => false);
+    const proto = HTMLElement.prototype;
+    Object.assign(proto, { showPopover });
+    vi.spyOn(proto, "matches").mockImplementation(matches);
     const { container, unmount } = mount();
-    expect(container.innerHTML).toBe("<main>the app</main>");
+    expect(showPopover.mock.contexts).toEqual([container.firstElementChild]);
+    unmount();
+    // @ts-expect-error jsdom has no popovers.
+    delete proto.showPopover;
+  });
+});
+
+describe("the recorder", () => {
+  test("is unavailable, and does nothing, where a tab cannot be recorded", async () => {
+    const { shown, unmount } = mount();
+    await act(() => startFeedback());
+    act(() => toggleFeedbackDrawing());
+    expect(shown()).toBe("unavailable|||0");
+    expect(document.querySelector(".surface")).toBe(null);
     unmount();
   });
 
-  test("adds the button where a tab can be recorded", async () => {
-    /** @type {(error: Error) => void} */
-    let dismiss = () => {};
-    vi.stubGlobal("MediaRecorder", class {});
-    vi.stubGlobal("navigator", {
-      ...navigator,
-      mediaDevices: {
-        getDisplayMedia: () =>
-          new Promise((_, reject) => {
-            dismiss = reject;
-          }),
-      },
+  test("goes back to idle when the user dismisses the prompt", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const requests = allowCapture();
+    const { shown, unmount } = mount();
+    expect(shown()).toBe("idle|||0");
+    act(() => {
+      void startFeedback();
+      // The browser is asked once, however often the button is clicked.
+      void startFeedback();
     });
-    const { container, unmount } = mount();
-    const button = container.querySelector("button");
-    expect(container.innerHTML).toBe(`<main>the app</main>${button.outerHTML}`);
-    expect(button.className).toBe("rxfb-launcher");
-    expect(button.textContent).toBe("Feedback");
-    // The button hides while the browser asks which tab to record.
-    act(() => button.click());
-    expect(container.innerHTML).toBe("<main>the app</main>");
-    // And comes back when the user dismisses the prompt.
-    await act(async () => dismiss(new DOMException("", "NotAllowedError")));
-    expect(container.innerHTML).toBe(`<main>the app</main>${button.outerHTML}`);
+    expect(shown()).toBe("starting|||0");
+    expect(requests.length).toBe(1);
+    await act(async () =>
+      requests[0].fail(new DOMException("", "NotAllowedError")),
+    );
+    expect(shown()).toBe("idle|||0");
+    unmount();
+  });
+
+  test("tells why a tab was not recorded, and leaves out sound it cannot record", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const requests = allowCapture();
+    const { shown, unmount } = mount();
+
+    act(() => void startFeedback());
+    await act(async () =>
+      requests[0].fail(new DOMException("No sound", "NotReadableError")),
+    );
+    expect(shown()).toBe("idle|no_sound|NotReadableError|0");
+
+    // Trying again takes the problem back, and asks for the video only.
+    act(() => void startFeedback());
+    expect(shown()).toBe("starting|||0");
+    expect(requests.map(({ options }) => options.audio)).toEqual([true, false]);
+    await act(async () =>
+      requests[1].fail(new DOMException("None", "NotFoundError")),
+    );
+    expect(shown()).toBe("idle|no_source|NotFoundError: None|0");
+
+    act(() => void startFeedback());
+    await act(async () => requests[2].fail(new Error("Broken")));
+    expect(shown()).toBe("idle|failed|Error: Broken|0");
+    act(() => void vi.advanceTimersByTime(14_999));
+    expect(shown()).toBe("idle|failed|Error: Broken|0");
+    act(() => void vi.advanceTimersByTime(1));
+    expect(shown()).toBe("idle|||0");
     unmount();
   });
 });
