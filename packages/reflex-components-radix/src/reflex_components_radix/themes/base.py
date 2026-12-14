@@ -176,11 +176,13 @@ const submitFormBeforeClose = (onClick) => (event) => {
     const onSubmit = () => {
         submitted = true;
     };
-    submitter.form.addEventListener("submit", onSubmit);
+    // A named form control can shadow any of these methods.
+    const form = submitter.form;
+    EventTarget.prototype.addEventListener.call(form, "submit", onSubmit);
     try {
-        submitter.form.requestSubmit(submitter);
+        HTMLFormElement.prototype.requestSubmit.call(form, submitter);
     } finally {
-        submitter.form.removeEventListener("submit", onSubmit);
+        EventTarget.prototype.removeEventListener.call(form, "submit", onSubmit);
     }
     if (submitted) {
         // Cancel only the browser's own submission, which would find the form

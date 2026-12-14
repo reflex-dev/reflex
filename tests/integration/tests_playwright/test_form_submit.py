@@ -58,6 +58,12 @@ def FormSubmitName(
                 namespace.title("Dialog Form"),
                 eval(form_component)(
                     rx.input(name="dialog_input", required=True),
+                    # Named controls shadow the form methods used by the close control.
+                    rx.el.input(type="hidden", name="requestSubmit", disabled=True),
+                    rx.el.input(type="hidden", name="addEventListener", disabled=True),
+                    rx.el.input(
+                        type="hidden", name="removeEventListener", disabled=True
+                    ),
                     getattr(namespace, close_component)(
                         rx.button(f"Submit {close_component}", type="submit"),
                     ),
