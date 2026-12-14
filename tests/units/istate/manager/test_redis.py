@@ -741,11 +741,14 @@ async def test_oplock_cached_modifications_let_other_tasks_run(
     lease_task = state_manager_redis._local_leases[token.lock_key]
 
     bystander_steps = 0
+    lock = state_manager_redis._cached_states_locks[token.lock_key].lock
+    locked = []
 
     async def bystander() -> None:
         nonlocal bystander_steps
         while True:
             bystander_steps += 1
+            locked.append(lock.locked())
             await asyncio.sleep(0)
 
     bystander_task = asyncio.create_task(bystander())
@@ -763,6 +766,7 @@ async def test_oplock_cached_modifications_let_other_tasks_run(
         later > earlier for earlier, later in itertools.pairwise(steps_seen)
     ]
     assert ran_in_between == [True] * 9
+    assert not any(locked)
 
 
 async def test_oplock_lease_ends_during_back_to_back_modifications(
