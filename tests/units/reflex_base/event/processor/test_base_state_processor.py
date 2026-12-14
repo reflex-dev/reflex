@@ -37,6 +37,7 @@ from reflex_base.event.processor.base_state_processor import (
     _transform_event_payload,
 )
 from reflex_base.registry import RegistrationContext
+from reflex_base.state.node import StateNode
 from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.exceptions import BrowserDisconnectedError, EventHandlerTypeError
 from reflex_base.utils.form import FORM_DATA_ENTRIES_KEY, FormData
@@ -5753,6 +5754,270 @@ async def test_gathered_inline_handler_in_place_change_is_kept(
     assert sent_counts[-1] == 2, f"the frontend was left with counts {sent_counts}"
 
 
+async def test_tasks_of_a_regular_handler_share_its_lock(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list,
+    token: str,
+):
+    """Tasks a regular handler starts enter the state under the handler's lock.
+
+    The handler holds the lock for the whole event, so a task entering the
+    state shares it rather than waiting for the handler, which may be waiting
+    for the task. The lock is released only once the last task sharing it
+    exits the state, even one the handler did not wait for and one that task
+    started after the handler returned. A task sharing it can enter the state
+    again, and each sends its changes as it exits.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: Deltas emitted to the frontend, in order.
+        token: The client token.
+    """
+    entered, release = asyncio.Event(), asyncio.Event()
+    detached: list[asyncio.Task] = []
+
+    class SharingState(State):
+        a: int = 0
+        b: int = 0
+        c: int = 0
+
+        async def _set(self, name: str, value: int):
+            async with self, self:
+                setattr(self, name, value)
+
+        async def _set_b_later(self):
+            async with self:
+                entered.set()
+                await release.wait()
+                self.b = 2
+                await asyncio.create_task(self._set("c", 3))
+
+        @event
+        async def run(self):
+            detached.append(asyncio.create_task(self._set_b_later()))
+            await asyncio.create_task(self._set("a", 1))
+
+    async with real_base_state_processor as processor:
+        future = await processor.enqueue(
+            token, Event.from_event_type(SharingState.run())[0]
+        )
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        release.set()
+        await asyncio.wait_for(future.wait_all(), timeout=5)
+        await detached[0]
+    name = SharingState.get_full_name()
+    assert [delta[name] for _, delta in emitted_deltas if delta.get(name)] == [
+        {"a" + FIELD_MARKER: 0, "b" + FIELD_MARKER: 0, "c" + FIELD_MARKER: 0},
+        {"a" + FIELD_MARKER: 1},
+        {"b" + FIELD_MARKER: 2, "c" + FIELD_MARKER: 3},
+    ]
+    state = await real_base_state_processor._root_context.state_manager.get_state(  # pyright: ignore[reportOptionalMemberAccess]
+        BaseStateToken(ident=token, cls=SharingState)
+    )
+    state = await state.get_state(SharingState)
+    assert (state.b, state.c) == (2, 3)
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+async def test_lock_of_a_regular_handler_is_shared_by_its_own_tasks_only(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+    cancel: bool,
+):
+    """Only the tasks of a regular handler's event share its lock, until the last one exits.
+
+    Code outside the event entering one of its states waits for the lock. So
+    does the next event, which also waits for a handler run the last task
+    sharing the lock left behind. Cancelling the event cancels both, so a task
+    that would never exit cannot hold the lock forever, and the lock is still
+    released only once they are done with the tree.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        token: The client token.
+        cancel: Whether the event is cancelled while its task shares the lock.
+    """
+    entered, release = asyncio.Event(), asyncio.Event()
+    order: list[str] = []
+    detached: list[asyncio.Task] = []
+    saved: list[State] = []
+
+    class OwnTasksState(State):
+        n: int = 0
+
+        async def _hold(self):
+            try:
+                async with self:
+                    entered.set()
+                    await release.wait()
+            finally:
+                # Entering again is part of the cleanup: it is not cancelled too.
+                async with self:
+                    asyncio.ensure_future(OwnTasksState.child())  # noqa: RUF006
+                    await asyncio.sleep(0.01)
+                    order.append("task")
+                    self.n += 1
+
+        @event
+        async def child(self):
+            await asyncio.sleep(0.05)
+            order.append("child")
+
+        @event
+        async def run(self):
+            saved.append(self)
+            detached.append(asyncio.create_task(self._hold()))
+            # The task enters the state, sharing the lock, before this returns.
+            await entered.wait()
+
+        @event
+        async def next(self):
+            order.append("next")
+
+    async def outside():
+        async with saved[0]:
+            order.append("outside")
+
+    async with real_base_state_processor as processor:
+        future = await processor.enqueue(
+            token, Event.from_event_type(OwnTasksState.run())[0]
+        )
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        for _ in range(10):
+            await asyncio.sleep(0)
+        if cancel:
+            # The handler returned: its task waits for the one sharing the lock.
+            processor._tasks[future.txid].cancel()
+        following = await processor.enqueue(
+            token, Event.from_event_type(OwnTasksState.next())[0]
+        )
+        detached.append(asyncio.create_task(outside()))
+        for _ in range(10):
+            await asyncio.sleep(0)
+        if not cancel:
+            release.set()
+        try:
+            await asyncio.wait_for(following.wait_all(), timeout=5)
+        finally:
+            release.set()
+        await asyncio.wait_for(
+            asyncio.gather(*detached, return_exceptions=True), timeout=5
+        )
+    held = ["task"] if cancel else ["task", "child"]
+    assert order[: len(held)] == held
+    assert sorted(order[len(held) :]) == ["next", "outside"]
+
+
+async def test_task_of_a_background_handler_waits_for_its_final_flush(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list,
+    token: str,
+):
+    """A task entering the state while a background handler's final flush holds the lock waits for it.
+
+    That lock is taken for the flush alone: sharing it, the task's changes
+    would be cleaned by the flush without being sent.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: Deltas emitted to the frontend, in order.
+        token: The client token.
+    """
+    returned, flushing = asyncio.Event(), asyncio.Event()
+    detached: list[asyncio.Task] = []
+
+    class FlushState(State):
+        a: int = 0
+
+        @rx.var(cache=False)
+        async def slow(self) -> int:
+            if returned.is_set():
+                flushing.set()
+                for _ in range(10):
+                    await asyncio.sleep(0)
+            return 0
+
+        async def _set_a(self):
+            await flushing.wait()
+            async with self:
+                self.a = 1
+
+        @event(background=True)
+        async def run(self):
+            detached.append(asyncio.create_task(self._set_a()))
+            returned.set()
+
+    async with real_base_state_processor as processor:
+        future = await processor.enqueue(
+            token, Event.from_event_type(FlushState.run())[0]
+        )
+        await asyncio.wait_for(future.wait_all(), timeout=5)
+        await asyncio.wait_for(detached[0], timeout=5)
+    name = FlushState.get_full_name()
+    assert [
+        delta[name]["a" + FIELD_MARKER]
+        for _, delta in emitted_deltas
+        if "a" + FIELD_MARKER in delta.get(name, {})
+    ] == [0, 1]
+
+
+async def test_tasks_of_a_background_handler_enter_the_state_one_at_a_time(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Tasks of a background handler each take the lock entering the state.
+
+    A lock taken by entering the state belongs to the task that took it, so
+    a sibling entering meanwhile waits for it instead of sharing it. That
+    holds from the moment the lock is taken: entering suspends after taking
+    it, like while it rehydrates an expired tree.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        token: The client token.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    twins_in = StateNode._twins_in
+
+    async def suspending_twins_in(self, live_root, ctx):
+        await asyncio.sleep(0)
+        return await twins_in(self, live_root, ctx)
+
+    monkeypatch.setattr(StateNode, "_twins_in", suspending_twins_in)
+
+    class BgSiblingState(State):
+        n: int = 0
+
+        async def _increment(self):
+            async with self:
+                n = self.n
+                await asyncio.sleep(0)
+                self.n = n + 1
+
+        @event(background=True)
+        async def run(self):
+            await asyncio.gather(*(self._increment() for _ in range(3)))
+
+    async with real_base_state_processor as processor:
+        future = await processor.enqueue(
+            token, Event.from_event_type(BgSiblingState.run())[0]
+        )
+        await asyncio.wait_for(future.wait_all(), timeout=5)
+    state = await real_base_state_processor._root_context.state_manager.get_state(  # pyright: ignore[reportOptionalMemberAccess]
+        BaseStateToken(ident=token, cls=BgSiblingState)
+    )
+    assert (await state.get_state(BgSiblingState)).n == 3
+
+
 async def test_detached_inline_task_holds_the_lock_until_it_finishes(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
@@ -6359,25 +6624,35 @@ async def test_request_completes_after_an_inline_run_it_scheduled_and_did_not_st
     ]
 
 
+@pytest.mark.parametrize("sharing", [False, True])
 async def test_request_completes_after_the_inline_runs_it_started(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
     wire_log: list[tuple[str, Any]],
     token: str,
+    sharing: bool,
 ):
     """A request whose handler started an inline run completes once that run is done.
+
+    So does one whose handler started a task that shares its lock.
 
     Args:
         wired_app: The App wired to the processor's state manager.
         real_base_state_processor: The unmocked BaseStateEventProcessor.
         wire_log: The ordered log of what reaches the frontend.
         token: The client token.
+        sharing: Whether the handler starts a task sharing its lock instead.
     """
     release = asyncio.Event()
 
     class InlineDoneState(State):
         n: int = 0
         m: int = 0
+
+        async def _share(self):
+            async with self:
+                await release.wait()
+                self.m = 1
 
         @event
         async def child(self):
@@ -6386,7 +6661,9 @@ async def test_request_completes_after_the_inline_runs_it_started(
 
         @event
         async def parent(self):
-            asyncio.ensure_future(InlineDoneState.child())  # noqa: RUF006
+            asyncio.ensure_future(  # noqa: RUF006
+                self._share() if sharing else InlineDoneState.child()
+            )
             # Let the child start under the lock before returning.
             await asyncio.sleep(0)
             self.n = 1
