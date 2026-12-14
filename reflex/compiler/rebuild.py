@@ -69,11 +69,17 @@ def _log_fallback(reason: str) -> None:
     logger.info(f"Compile cache: falling back to a full compile — {reason}")
 
 
-def _fall_back_after_evaluation(reason: str) -> None:
+def _fall_back_after_evaluation(
+    reason: str, ctx: CompileContext | None = None
+) -> CompileContext | bool:
     """Fall back after pages were evaluated, or fail a prediction.
 
     Args:
         reason: Why the rebuild falls back.
+        ctx: Evaluated pages that a full compile can adopt.
+
+    Returns:
+        The reusable pages, or False when the full compile must start over.
 
     Raises:
         state_cache.DynamicStatePredictionError: While predicting dynamic state names,
@@ -82,6 +88,7 @@ def _fall_back_after_evaluation(reason: str) -> None:
     if state_cache.predict_dynamic_names:
         raise state_cache.DynamicStatePredictionError(reason)
     _log_fallback(reason)
+    return ctx if ctx is not None else False
 
 
 def _expand_miss_pages(
@@ -612,29 +619,26 @@ def try_incremental_rebuild(
     if miss_pages and not build.evaluate(miss_pages, use_rich):
         return False
     if reason := build.fallback_reason():
-        _fall_back_after_evaluation(reason)
-        return build.ctx if build.ctx is not None else False
+        return _fall_back_after_evaluation(reason, build.ctx)
 
     if not memos.finish(build.routes):
-        _fall_back_after_evaluation("memo file ownership changed")
-        return build.ctx if build.ctx is not None else False
+        return _fall_back_after_evaluation("memo file ownership changed", build.ctx)
     emitted = build.stage_memos(memos.dirty, changed_files)
     # A named default can be declared on several pages. Keep the union until
     # the next full build, which can tell a replacement from a conflict.
     if miss_pages or memos.dirty:
         for name, digest in state_cache.client_state_defaults().items():
             if client_state.setdefault(name, digest) != digest:
-                _fall_back_after_evaluation(
-                    f"client state {name!r} changed its default"
+                return _fall_back_after_evaluation(
+                    f"client state {name!r} changed its default", build.ctx
                 )
-                return build.ctx if build.ctx is not None else False
     build.register_pages()
     recorded_states = build.stage_contexts(module_states)
     if new_libraries := _new_bundled_libraries(manifest):
-        _fall_back_after_evaluation(
-            f"new bundled libraries: {invalidation.format_path_list(new_libraries)}"
+        return _fall_back_after_evaluation(
+            f"new bundled libraries: {invalidation.format_path_list(new_libraries)}",
+            build.ctx,
         )
-        return build.ctx if build.ctx is not None else False
 
     if manifest["uses_upload"]:
         Upload.is_used = True

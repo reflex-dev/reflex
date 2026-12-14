@@ -4258,16 +4258,14 @@ def seeded_unique_variable_names(seed: str) -> Iterator[None]:
     Yields:
         None.
     """
-    rng_state = _UNIQUE_NAME_RNG.getstate()
-    used_before = set(USED_VARIABLES)
+    previous = unique_variable_name_state()
     seed_unique_variable_names(seed)
     try:
         yield
     finally:
         drawn = set(USED_VARIABLES)
-        _UNIQUE_NAME_RNG.setstate(rng_state)
-        USED_VARIABLES.clear()
-        USED_VARIABLES.update(used_before | drawn)
+        restore_unique_variable_name_state(previous)
+        USED_VARIABLES.update(drawn)
 
 
 def unique_variable_name_state() -> tuple[Any, frozenset[str]]:

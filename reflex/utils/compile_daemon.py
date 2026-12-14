@@ -33,16 +33,12 @@ from reflex.utils import path_ops
 
 logger = logging.getLogger(__name__)
 
-#: Fallback polling only (no ``watchfiles``): seconds between poll passes.
-_POLL_INTERVAL = 0.5
 #: Milliseconds a burst of saves (e.g. format-on-save touching many files) is
 #: allowed to settle before it is reported as one change set.
 _DEBOUNCE_MS = 50
 #: How long the OS watcher blocks before yielding control back, so the daemon
 #: can notice its parent died even while no file changes.
 _WATCH_TIMEOUT_MS = 1000
-#: Fallback polling only: how often to re-walk the tree for added files.
-_RESCAN_INTERVAL = 1.0
 #: Watchdog: kill a compile child that runs longer than this (a hung/deadlocked
 #: child must never wedge the daemon). Generous enough for a real full compile.
 _COMPILE_TIMEOUT = 300.0
@@ -337,7 +333,7 @@ class _WatchState:
         )
 
     def watch_paths(self) -> set[Path]:
-        """Collect inputs for polling and watch-subscription catch-up snapshots.
+        """Collect inputs for watch-subscription catch-up snapshots.
 
         Returns:
             The set of paths to stat.
@@ -385,51 +381,12 @@ def _snapshot(
     return snapshot
 
 
-def _poll_changes(state: _WatchState, alive: Callable[[], bool]) -> set[Path] | None:
-    """Fallback change source when ``watchfiles`` is unavailable.
-
-    Re-stats the known file set every ``_POLL_INTERVAL`` and re-walks the tree
-    every ``_RESCAN_INTERVAL`` to discover added files.
-
-    Args:
-        state: The live watch state.
-        alive: Returns False when the watcher should stop.
-
-    Returns:
-        The first non-empty set of changed paths, or None once ``alive`` is
-        False.
-    """
-    paths = state.watch_paths()
-    snapshot = _snapshot(paths, state.directories)
-    if state.checkpoint is not None and (
-        changed := _missed_changes(state.checkpoint, snapshot)
-    ):
-        state.checkpoint = snapshot
-        return changed
-    state.checkpoint = snapshot
-    last_rescan = time.monotonic()
-    while alive():
-        time.sleep(_POLL_INTERVAL)
-        if time.monotonic() - last_rescan >= _RESCAN_INTERVAL:
-            paths = state.watch_paths()
-            last_rescan = time.monotonic()
-        current = _snapshot(paths, state.directories)
-        changed = _missed_changes(snapshot, current)
-        state.checkpoint = current
-        if changed:
-            time.sleep(_DEBOUNCE_MS / 1000)  # absorb the rest of a burst
-            return changed
-        snapshot = current
-    return None
-
-
 def _next_changes(state: _WatchState, alive: Callable[[], bool]) -> set[Path] | None:
     """Block until compile inputs change; return the changed paths.
 
     Subscribes to filesystem notifications (``watchfiles``: inotify, FSEvents,
     ReadDirectoryChangesW) over ``state.targets()``, filtered by
-    ``state.accepts``. Polling is only a fallback when ``watchfiles`` is not
-    importable.
+    ``state.accepts``.
 
     The watcher is torn down before returning: it runs a native thread, and
     the compile that follows forks the (otherwise single-threaded) daemon.
@@ -443,13 +400,7 @@ def _next_changes(state: _WatchState, alive: Callable[[], bool]) -> set[Path] | 
     Returns:
         A non-empty set of changed paths, or None once ``alive`` is False.
     """
-    try:
-        import watchfiles
-    except ImportError:
-        logger.warning(
-            "watchfiles is not installed; the compile daemon falls back to polling."
-        )
-        return _poll_changes(state, alive)
+    import watchfiles
 
     def watch_filter(_change: object, raw_path: str) -> bool:
         return state.accepts(Path(raw_path))

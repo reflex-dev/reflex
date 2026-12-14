@@ -1736,8 +1736,7 @@ def test_declared_glob_watches_new_files(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("kind", ["dir", "list"])
-@pytest.mark.parametrize("poll", [True, False])
-def test_listing_watches_deleted_and_renamed_entries(tmp_path, monkeypatch, kind, poll):
+def test_listing_watches_deleted_and_renamed_entries(tmp_path, monkeypatch, kind):
     """Membership changes can arrive after a child vanished from the filesystem."""
     app = tmp_path / "app"
     app.mkdir()
@@ -1764,12 +1763,9 @@ def test_listing_watches_deleted_and_renamed_entries(tmp_path, monkeypatch, kind
     assert not watch.accepts(directory / "nested" / "ignored.csv")
     assert not watch.accepts(tmp_path / "external1" / "unrelated.csv")
     assert directory in watch.targets()
-    if poll:
-        assert compile_daemon._poll_changes(watch, lambda: False) == {directory}
-    else:
-        assert compile_daemon._missed_changes(
-            watch.checkpoint, compile_daemon._dependency_snapshot(watch)
-        ) == {directory}
+    assert compile_daemon._missed_changes(
+        watch.checkpoint, compile_daemon._dependency_snapshot(watch)
+    ) == {directory}
 
 
 def test_listing_watches_creation_of_a_missing_directory(tmp_path, monkeypatch):
