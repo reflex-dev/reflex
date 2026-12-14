@@ -61,7 +61,7 @@ has_hydration_payload_error = Var(
 has_storage_blocked_error = Var(
     _js_expr=(
         "((connectErrors.length > 0) && "
-        f"(connectErrors[connectErrors.length - 1].code === '{constants.ClientErrorType.STORAGE_BLOCKED}'))"
+        f"(connectErrors[connectErrors.length - 1].code === '{getattr(constants.ClientErrorType, 'STORAGE_BLOCKED', 'storage_blocked')}'))"
     ),
     _var_data=connect_error_var_data,
 ).to(BooleanVar)
