@@ -35,6 +35,7 @@ from reflex_base.event.processor.event_processor import (
     EventProcessor,
     EventQueueEntry,
     _done_record,
+    _registered_handler,
     _value_record,
 )
 from reflex_base.event.processor.future import EventFuture
@@ -1006,19 +1007,28 @@ class BaseStateEventProcessor(EventProcessor):
             # Inline rehydration bypasses enqueue's page-load registration. Track
             # only its children so the ordinary event remains independent.
             load_event = Event(name=format_event_handler(handler))
+            registered = _registered_handler(load_event.name)
             for index in range(first_child, len(parent.children)):
                 child = parent.children[index]
                 if pending.cancelled():
                     child.cancel()
                 else:
                     self._supersede_previous(
-                        token=ctx.token, event=load_event, tracked=child
+                        token=ctx.token,
+                        event=load_event,
+                        tracked=child,
+                        registered=registered,
                     )
         finally:
             self._forget_hydrate(ctx.token, pending)
 
     def _supersede_previous(
-        self, *, token: str, event: Event, tracked: EventFuture
+        self,
+        *,
+        token: str,
+        event: Event,
+        tracked: EventFuture,
+        registered: RegisteredEventHandler | None,
     ) -> bool:
         """Apply supersession, with a (re)connect obsoleting the pending page load.
 
@@ -1032,6 +1042,7 @@ class BaseStateEventProcessor(EventProcessor):
             token: The client token associated with the event.
             event: The event being enqueued.
             tracked: The future of the event being enqueued.
+            registered: Registration for the enqueued event, if available.
 
         Returns:
             True if the event should be queued, False if it was dropped.
@@ -1041,7 +1052,9 @@ class BaseStateEventProcessor(EventProcessor):
             self._cancel_older_chains((on_load_name, token), tracked.root_gen)
             self._pending_hydrates.setdefault(token, {})[tracked.txid] = tracked
             tracked.add_done_callback(functools.partial(self._forget_hydrate, token))
-        return super()._supersede_previous(token=token, event=event, tracked=tracked)
+        return super()._supersede_previous(
+            token=token, event=event, tracked=tracked, registered=registered
+        )
 
     def _forget_hydrate(self, token: str, future: EventFuture) -> None:
         """Stop tracking a completed hydration invocation.
