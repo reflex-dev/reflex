@@ -1783,6 +1783,12 @@ class Component(BaseComponent, ABC):
         for component in self._get_components_in_props():
             code |= component._get_all_custom_code()
 
+        # Event arguments can carry component literals as Vars.
+        for _, event_vars in self._get_vars_from_event_triggers(self.event_triggers):
+            for event_var in event_vars:
+                for component in _components_from(event_var):
+                    code |= component._get_all_custom_code()
+
         # Add the custom code from add_custom_code method.
         for clz in self._iter_parent_classes_with_method("add_custom_code"):
             for item in clz.add_custom_code(self):

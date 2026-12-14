@@ -1,6 +1,9 @@
 """Tests for reflex_base.vars.sequence."""
 
+import json
 import operator
+import shutil
+import subprocess
 from collections.abc import Callable
 from datetime import date, datetime
 from typing import Any
@@ -89,10 +92,7 @@ _STRING_OPERATIONS: list[tuple[Callable[[StringVar], Var], str]] = [
     (lambda string: string.lower(), "{}.toLowerCase()"),
     (lambda string: string.upper(), "{}.toUpperCase()"),
     (lambda string: string.title(), "pyTitle({})"),
-    (
-        lambda string: string.capitalize(),
-        "(((s) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase())({}))",
-    ),
+    (lambda string: string.capitalize(), "pyCapitalize({})"),
     (lambda string: string.strip(), "pyStrip({}, null)"),
     (lambda string: string.lstrip("-"), 'pyLstrip({}, "-")'),
     (lambda string: string.rstrip(_SEP), "pyRstrip({}, state.sep)"),
@@ -101,7 +101,10 @@ _STRING_OPERATIONS: list[tuple[Callable[[StringVar], Var], str]] = [
     (lambda string: string.split(_SEP), "pyStrSplit({}, state.sep)"),
     (lambda string: string.startswith("x"), '{}.startsWith("x")'),
     (lambda string: string.endswith("x"), '{}.endsWith("x")'),
-    (lambda string: string.replace("x", "y"), '{}.replaceAll("x", "y")'),
+    (
+        lambda string: string.replace("x", "y"),
+        '{}.replaceAll("x", ((value) => () => value)("y"))',
+    ),
     (lambda string: string * 2, "{}.repeat(Math.max(0, 2))"),
     (lambda string: 2 * string, "{}.repeat(Math.max(0, 2))"),
 ]
@@ -146,6 +149,55 @@ def test_optional_string_operation_results():
     assert str(maybe.reversed()) == 'pyStrChars(state.maybe).slice().reverse().join("")'
     # The var itself still reads as None.
     assert str(maybe.is_none()) == "!(isNotNullOrUndefined(state.maybe))"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+@pytest.mark.parametrize("as_var", [False, True])
+@pytest.mark.parametrize("new_value", ["y", "$", "$$5", "[$&]", "$`", "$'", "$1", ""])
+def test_string_replace_matches_python(new_value: str, as_var: bool):
+    """The new value is inserted literally, like Python's ``str.replace``.
+
+    Args:
+        new_value: The replacement text.
+        as_var: Whether to pass the replacement as a Var instead of a str.
+    """
+    text = "a {p} b {p} c"
+    replaced = _string(str, "text").replace(
+        "{p}", _string(str, "newValue") if as_var else new_value
+    )
+    script = (
+        f"const text = {json.dumps(text)};\n"
+        f"const newValue = {json.dumps(new_value)};\n"
+        f"process.stdout.write({replaced!s});\n"
+    )
+    result = subprocess.run(
+        ["node", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert result.stdout == text.replace("{p}", new_value)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+def test_string_replace_evaluates_new_value_once():
+    """The new value is evaluated once, however many matches there are."""
+    replaced = _string(str, "text").replace("{p}", _string(str, '(calls++, "y")'))
+    script = (
+        "let calls = 0;\n"
+        'const text = "a {p} b {p} c {p}";\n'
+        f"const result = {replaced!s};\n"
+        "process.stdout.write(JSON.stringify([result, calls]));\n"
+    )
+    result = subprocess.run(
+        ["node", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert json.loads(result.stdout) == ["a y b y c y", 1]
 
 
 _COMPARE_ARRAYS = ImportVar(tag="compareArrays", is_default=True, install=False)
@@ -210,6 +262,18 @@ def test_date_array_ordering_passes_compare_datetime(items: list, expected: str)
     assert dict(var_data.imports) == {
         "$/utils/helpers/array.js": (_COMPARE_ARRAYS,),
         "$/utils/helpers/datetime.js": (_COMPARE_DATETIME,),
+    }
+
+
+def test_capitalize_imports_py_capitalize():
+    """StringVar.capitalize compiles to pyCapitalize, imported from the state module."""
+    capitalized = LiteralStringVar.create("hello WORLD").capitalize()
+    var_data = capitalized._get_all_var_data()
+
+    assert str(capitalized) == 'pyCapitalize("hello WORLD")'
+    assert var_data is not None
+    assert dict(var_data.imports) == {
+        f"$/{Dirs.STATE_PATH}": (ImportVar(tag="pyCapitalize"),)
     }
 
 

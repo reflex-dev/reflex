@@ -1,3 +1,10 @@
+## v0.10.1 (2026-12-09)
+
+### Bug Fixes
+
+- Render a `dataclasses.MISSING` parameter default as `MISSING` in generated signatures instead of its memory-address repr, so the API reference output is stable across builds. ([#8091](https://github.com/reflex-dev/reflex/issues/8091))
+
+
 ## v0.10.0 (2026-10-08)
 
 ### Breaking Changes

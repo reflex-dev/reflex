@@ -134,7 +134,7 @@ class Plotly(NoSSRComponent):
 
     is_default = True
 
-    data: Var[Figure] = field(
+    data: Var[Figure | None] = field(
         doc="The figure to display. This can be a plotly figure or a plotly data json."
     )
 
@@ -631,7 +631,7 @@ class PlotlyMapbox(PlotlyMap):
             console.deprecate(
                 feature_name="rx.plotly.mapbox",
                 reason="Use rx.plotly.map with MapLibre traces and layout.map instead",
-                deprecation_version="0.11.1",
+                deprecation_version="0.12.0",
                 removal_version="1.0",
             )
             return super().create(*children, **props)

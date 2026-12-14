@@ -8,6 +8,10 @@ const stateful = (id) => ({
   name: "reflex___state.test.event",
   payload: { id },
 });
+const speculative = (value, state = "test_state") => ({
+  name: "_dispatch_value",
+  payload: { state, delta: { value } },
+});
 const call = (fn, callback) => ({
   name: "_call_function",
   payload: { function: fn, callback },
@@ -25,6 +29,7 @@ async function createQueue(connected = true) {
   const output = [];
   const runtime = await createQueueRuntime(source, {
     uploadFiles: () => output.push("upload"),
+    dispatch: { test_state: (delta) => output.push(delta.value) },
   });
   const socket = {
     connected,
@@ -52,6 +57,7 @@ async function createAddEvents() {
       actionKeys.push(key);
       return true;
     },
+    dispatch: { test_state: (delta) => output.push(delta.value) },
   });
   const [addEvents] = runtime.useEventLoop({});
   return {
@@ -88,6 +94,79 @@ test("offline stateful events hold the whole queue until reconnect", async () =>
   q.socket.connected = true;
   await q.drain();
   assert.deepEqual(q.output, [1, 2, 3]);
+  assert.equal(q.runtime.event_queue.length, 0);
+});
+
+for (const frontendFirst of [false, true]) {
+  test(
+    "nested speculative updates preserve offline ordering, frontend first=" +
+      frontendFirst,
+    async () => {
+      const q = await createQueue(false);
+      await q.enqueue([stateful("backend")]);
+      await q.enqueue([
+        [],
+        [
+          null,
+          frontendFirst ? q.local("frontend") : undefined,
+          [speculative("speculative")],
+        ],
+      ]);
+      assert.deepEqual(q.output, frontendFirst ? [] : ["speculative"]);
+      q.socket.connected = true;
+      await q.drain();
+      assert.deepEqual(
+        q.output,
+        frontendFirst
+          ? ["backend", "frontend", "speculative"]
+          : ["speculative", "backend"],
+      );
+      assert.equal(q.runtime.event_queue.length, 0);
+    },
+  );
+}
+
+test("an offline speculative update waits for frontend events added before it", async () => {
+  const q = await createQueue(false);
+  // As compiled event triggers do: one call per event.
+  await q.enqueue([stateful("backend")]);
+  await q.enqueue([q.local("frontend")]);
+  await q.enqueue([speculative("speculative")]);
+  assert.deepEqual(q.output, []);
+  q.socket.connected = true;
+  await q.drain();
+  assert.deepEqual(q.output, ["backend", "frontend", "speculative"]);
+});
+
+test("a speculative update for a state that is not mounted warns and moves on", async () => {
+  const q = await createQueue();
+  const warnings = [];
+  const warn = console.warn;
+  console.warn = (message) => warnings.push(message);
+  try {
+    await q.enqueue([
+      speculative("lost", "missing_state"),
+      speculative("shown"),
+      stateful(1),
+    ]);
+  } finally {
+    console.warn = warn;
+  }
+  assert.deepEqual(warnings, [
+    "No state missing_state is mounted to dispatch a value to.",
+  ]);
+  assert.deepEqual(q.output, ["shown", 1]);
+});
+
+test("a prepended batch runs ahead of the queue in order", async () => {
+  const q = await createQueue(false);
+  await q.enqueue([stateful("backend")]);
+  await q.enqueue([speculative("speculative"), q.local("frontend")], true);
+  // Like the rest of the queue, it waits while a stateful event is offline.
+  assert.deepEqual(q.output, []);
+  q.socket.connected = true;
+  await q.drain();
+  assert.deepEqual(q.output, ["speculative", "frontend", "backend"]);
   assert.equal(q.runtime.event_queue.length, 0);
 });
 
@@ -284,6 +363,23 @@ test("addEvents flattens nested event lists before applying actions", async () =
     "_call_function+++_call_function+++_call_function",
   ]);
   assert.deepEqual(q.output, [1, 2, 3]);
+});
+
+test("a speculative update applied at once completes its stream", async () => {
+  const q = await createAddEvents();
+  let timer;
+  let settled;
+  try {
+    settled = await Promise.race([
+      Promise.resolve(q.addEvents([speculative("shown")])).then(() => "closed"),
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, 1000, "open");
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+  assert.deepEqual([settled, q.output], ["closed", ["shown"]]);
 });
 
 test("a malformed event does not strand later queued events", async () => {

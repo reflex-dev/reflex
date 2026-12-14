@@ -57,6 +57,7 @@ def test_upgrade_guide_leads_the_changelog_section():
     upgrading = changelog_items[0]
     assert upgrading.names == "Upgrading"
     assert [(child.names, child.link) for child in upgrading.children] == [
+        ("Upgrading to 0.12", "/changelog/upgrading/upgrading-to-0-12/"),
         ("Upgrading to 0.11", "/changelog/upgrading/upgrading-to-0-11/"),
         ("Upgrading to 0.10", "/changelog/upgrading/upgrading-to-0-10/"),
     ]
@@ -78,13 +79,19 @@ def test_single_page_group_is_a_direct_link(active):
         names="Webhooks",
         children=[SideBarItem(names="Webhooks", link="/ai/webhooks/")],
     )
-    rendered = str(
-        sidebar_item_comp(
-            0,
-            group,
-            rx.Var.create([0, 0]),
-            rx.Var.create("/ai/webhooks/" if active else "/ai/files/"),
-        )
+    component = sidebar_item_comp(
+        0,
+        group,
+        rx.Var.create([0, 0]),
+        rx.Var.create("/ai/webhooks/" if active else "/ai/files/"),
+    )
+    rendered = str(component)
+    link = component.children[0]
+    assert link.class_name == (
+        "flex min-h-8 w-auto ml-[1.5rem] items-center rounded-lg py-1 pl-4 "
+        "text-foreground hover:!text-foreground transition-colors "
+        "[&[aria-current=page]]:bg-accent focus-visible:outline-2 "
+        "focus-visible:outline-offset-2 focus-visible:outline-ring"
     )
     assert 'jsx("details"' not in rendered
     assert 'jsx("summary"' not in rendered
@@ -299,15 +306,17 @@ def test_integrations_are_grouped_with_legacy_cards_last():
             "okta",
         ],
         "Data Infrastructure": [
+            "atlan",
             "aws",
+            "box",
             "database",
             "databricks",
             "hubspot",
             "notion",
             "supabase",
         ],
-        "Communication": ["circleback", "resend", "twilio"],
-        "Developer Tools": ["github", "linear"],
+        "Communication": ["circleback", "resend", "twilio", "zoom"],
+        "Developer Tools": ["github", "jira", "linear", "lucid"],
         "Payments": ["stripe"],
         "Python Libraries": ["python-libraries"],
         "APIs": ["apis"],
@@ -440,3 +449,84 @@ def test_group_labels_outweigh_page_links(stylesheet, selector):
     assert _css_rule(
         css, f"{selector} summary p,\n{selector} .docs-sidebar-group-label"
     ) == ("font-weight: 500;")
+
+
+@pytest.mark.parametrize(
+    ("items_name", "title", "landing", "aria_current"),
+    [
+        (
+            "frontend",
+            "User Interface",
+            "/ui/overview/",
+            '((url?.valueOf?.() === "/ui/overview/"?.valueOf?.()) ? "page" : "false")',
+        ),
+        (
+            "backend",
+            "State",
+            "/state/overview/",
+            '((url?.valueOf?.() === "/state/overview/"?.valueOf?.()) ? "page" : "false")',
+        ),
+        (
+            "workflows",
+            "Workflows",
+            "/workflows/overview/",
+            '((url?.valueOf?.() === "/workflows/overview/"?.valueOf?.()) ? "page" : "false")',
+        ),
+        (
+            "learn",
+            "Onboarding",
+            "/getting-started/introduction/",
+            '(false ? "page" : "false")',
+        ),
+    ],
+)
+def test_section_heading_is_current_only_on_a_landing_page_without_a_leaf(
+    items_name, title, landing, aria_current
+):
+    """A section whose landing page has no leaf marks its heading as the current page.
+
+    A landing page that also has a leaf keeps the leaf as the only current link.
+    """
+    import reflex as rx
+
+    from reflex_docs.templates.docpage.sidebar.sidebar import create_sidebar_section
+    from reflex_docs.templates.docpage.sidebar.sidebar_items import learn
+
+    section = create_sidebar_section(
+        title,
+        landing,
+        getattr(learn, items_name),
+        rx.Var.create([0]),
+        rx.Var("url", _var_type=str),
+    )
+    heading = section.children[0]
+    assert str(heading.custom_attrs["aria-current"]) == aria_current
+    assert heading.class_name == (
+        "relative mb-2 flex h-8 w-full items-center justify-start rounded-lg "
+        "pl-[2.5rem] focus-visible:outline-2 focus-visible:outline-offset-2 "
+        "focus-visible:outline-ring [&[aria-current=page]]:bg-accent "
+        "[&[aria-current=page]]:pl-[3.5rem] [&[aria-current=page]]:before:absolute "
+        "[&[aria-current=page]]:before:-bottom-1 [&[aria-current=page]]:before:-top-1 "
+        "[&[aria-current=page]]:before:left-[2.5rem] [&[aria-current=page]]:before:w-px "
+        "[&[aria-current=page]]:before:bg-primary-hover "
+        "[&[aria-current=page]_h2]:text-foreground"
+    )
+    assert str(heading.children[0].children[0].children[0].contents) == f'"{title}"'
+
+
+def test_section_rows_leave_out_the_landing_page_entry():
+    """The landing page entry feeds the prev/next chain, not the section's rows."""
+    import reflex as rx
+
+    from reflex_docs.templates.docpage.sidebar.sidebar import create_sidebar_section
+    from reflex_docs.templates.docpage.sidebar.sidebar_items.learn import backend
+
+    section = create_sidebar_section(
+        "State",
+        "/state/overview/",
+        backend,
+        rx.Var.create([0]),
+        rx.Var("url", _var_type=str),
+    )
+    assert backend[0].names == "State Overview"
+    assert len(section.children[1].children) == len(backend) - 1

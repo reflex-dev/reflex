@@ -494,6 +494,11 @@ The files are automatically served at:
 
 These paths are an implementation detail — avoid hardcoding `/upload/` or `/_upload/` in your app. Go through `rx.get_upload_url(filename)` so URLs remain correct when the frontend and backend are served from different hosts or ports.
 
+```md alert warning
+# A custom upload component needs `UploadPlugin` in `plugins`.
+By default, the backend serves `/_upload` only if the app creates an `rx.upload` or calls `rx.get_upload_dir` or `rx.get_upload_url` when it is built. If your app sends `rx.upload_files` from a component of its own and does none of these, add `rx.plugins.UploadPlugin()` to `plugins`. Otherwise each upload fails: in development with the message `The server rejected the upload (404): Not Found`, and in production with `The server rejected the upload.` The [`UploadPlugin`](/docs/api-reference/plugins/#uploadplugin) reference also shows how to turn the endpoint off.
+```
+
 ### Chunked Uploads for Large Files
 
 Use `rx.upload_files_chunk(...)` when files may be large or when you want the backend to write data incrementally. Standard uploads spool files to disk before the handler starts, but calling `await file.read()` in the handler loads the entire file into memory at once, which can cause high memory consumption for large files.

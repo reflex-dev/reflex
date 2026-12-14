@@ -1000,8 +1000,13 @@ class StringVar(Var[STRING_TYPE], python_types=str):
     def split(self, separator: StringVar | str = "") -> ArrayVar[list[str]]:
         """Split the string.
 
+        With no separator, or an empty one, this splits into individual
+        characters. That differs from Python's ``str.split()``, which splits
+        on whitespace. Pass a separator such as ``" "`` to split into words.
+
         Args:
-            separator: The separator.
+            separator: The separator. Defaults to ``""``, which splits into
+                individual characters.
 
         Returns:
             The string split operation.
@@ -1237,7 +1242,7 @@ def string_title_operation(string: StringVar[Any]):
 
 @var_operation
 def string_capitalize_operation(string: StringVar[Any]):
-    """Capitalize a string.
+    """Capitalize a string, as Python's str.capitalize does.
 
     Args:
         string: The string to capitalize.
@@ -1246,8 +1251,9 @@ def string_capitalize_operation(string: StringVar[Any]):
         The capitalized string.
     """
     return var_operation_return(
-        js_expression=f"(((s) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase())({string!s}))",
+        js_expression=f"pyCapitalize({string!s})",
         var_type=str,
+        var_data=VarData(imports=_PY_CAPITALIZE_IMPORT),
     )
 
 
@@ -1265,6 +1271,9 @@ _PY_RSTRIP_IMPORT: ImportDict = {
 
 _PY_TITLE_IMPORT: ImportDict = {
     f"$/{Dirs.STATE_PATH}": [ImportVar(tag="pyTitle")],
+}
+_PY_CAPITALIZE_IMPORT: ImportDict = {
+    f"$/{Dirs.STATE_PATH}": [ImportVar(tag="pyCapitalize")],
 }
 
 _PY_STR_CHARS_IMPORT: ImportDict = {
@@ -1543,8 +1552,11 @@ def string_replace_operation(
     Returns:
         The string replace operation.
     """
+    # Given a string, replaceAll expands patterns such as `$&` and `$$` in it. The
+    # result of a replacer function is inserted as is; the new value is evaluated
+    # once and the replacer returns it for every match.
     return var_operation_return(
-        js_expression=f"{string!s}.replaceAll({search_value!s}, {new_value!s})",
+        js_expression=f"{string!s}.replaceAll({search_value!s}, ((value) => () => value)({new_value!s}))",
         var_type=str,
     )
 

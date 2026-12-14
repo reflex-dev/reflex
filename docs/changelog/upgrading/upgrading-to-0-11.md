@@ -241,7 +241,7 @@ def serialize_point(point: Point) -> dict:
 
 ## Printing a backend var on a state class
 
-A backend var read on the state class, such as `State._secret`, is a `Field` since 0.10. In 0.11, `print()`, logging and `str()` of it raise `BackendVarFormatError`, as f-strings already did ([#7651](https://github.com/reflex-dev/reflex/pull/7651)). The same error replaces the `TypeError` or `ValueError` raised when the var is passed where a frontend value is needed, such as a component child or prop, an event handler argument, `rx.toast(State._secret)`, or the `title`, `description`, `image` or `on_load` of `app.add_page(...)`. Comparing it with a value, as in `rx.cond(State._secret == "x", ...)`, or truth-testing it also raises, where it used to give a plain `False` or `True`.
+A backend var read on the state class, such as `State._secret`, is a `Field` since 0.10. In 0.11, `print()`, logging and `str()` of it raise `BackendVarFormatError`, as f-strings already did ([#7651](https://github.com/reflex-dev/reflex/pull/7651)). The same error replaces the `TypeError` or `ValueError` raised when the var is passed where a frontend value is needed, such as a component prop, `rx.toast(State._secret)`, or the `title`, `description` or `image` of `app.add_page(...)`.
 
 ```python
 class State(rx.State):
@@ -332,7 +332,7 @@ Apps passed to `api_transformer` now receive ASGI lifespan events, so the `lifes
 
 - If you worked around the missing lifespan by also registering the transformer's lifespan with `app.register_lifespan_task`, remove that registration: it now runs the lifespan twice.
 - The `starlette_app` argument of a lifespan task is now the `Starlette` app that serves Reflex's own routes. Code that searched its routes for the transformer no longer finds it.
-- Raw ASGI middleware returned by a callable transformer now sees the `lifespan` scope, which has no `path`. Read `scope.get("path")` or check `scope["type"]` first. Middleware that raises on it keeps the lifespans inside it from running, and Reflex logs that the app appears not to support lifespan events.
+- Raw ASGI middleware returned by a callable transformer now sees the `lifespan` scope, which has no `path`. Check `scope["type"]` before reading HTTP-specific keys and forward lifespan scopes to the wrapped app. If middleware raises before startup is acknowledged, Reflex logs a warning with the traceback, identifies any known wrapped transformer with a custom lifespan, and continues startup. When FastAPI manages the lifespan internally, the warning names the wrapped app so you can check its app and router hooks.
 
 See [Lifespan](/docs/api-routes/overview/#lifespan).
 
