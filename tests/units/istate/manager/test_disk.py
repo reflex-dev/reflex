@@ -328,6 +328,13 @@ async def test_close_flushes_updates_queued_during_final_write(
     write = manager.set_state_for_substate
 
     async def write_and_update(self, current, state):
+        """Queue a newer state while close flushes the first write.
+
+        Args:
+            self: Disk manager receiving the queued update.
+            current: Token identifying the state being written.
+            state: Value to persist.
+        """
         await write(current, state)
         if state == 1:
             await self.set_state(current, 2)
