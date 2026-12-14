@@ -3,6 +3,7 @@
 import asyncio
 import dis
 import inspect
+import logging
 import subprocess
 import sys
 from contextlib import nullcontext
@@ -442,6 +443,37 @@ def test_flushes_finished_spans(mocker, otel_exporter: InMemorySpanExporter):
     otel.flush()
     force_flush.assert_called_once_with(timeout_millis=5000)
     assert len(otel_exporter.get_finished_spans()) == 1
+
+
+@pytest.mark.usefixtures("otel_exporter")
+def test_flush_flushes_the_reflex_logger_handlers(mocker):
+    """A log bridge on the reflex logger is flushed with the spans."""
+    handler = logging.Handler()
+    flush = mocker.patch.object(handler, "flush")
+    reflex_logger = logging.getLogger("reflex")
+    reflex_logger.addHandler(handler)
+    try:
+        otel.flush()
+    finally:
+        reflex_logger.removeHandler(handler)
+    flush.assert_called_once_with()
+
+
+@pytest.mark.usefixtures("otel_exporter")
+def test_flush_passes_its_timeout_to_handlers_that_take_one(mocker):
+    """A handler with ``force_flush`` waits as long as the caller allows."""
+    handler = logging.Handler()
+    force_flush = mocker.Mock()
+    handler.force_flush = force_flush  # pyright: ignore[reportAttributeAccessIssue]
+    flush = mocker.patch.object(handler, "flush")
+    reflex_logger = logging.getLogger("reflex")
+    reflex_logger.addHandler(handler)
+    try:
+        otel.flush(timeout_millis=250)
+    finally:
+        reflex_logger.removeHandler(handler)
+    force_flush.assert_called_once_with(timeout_millis=250)
+    flush.assert_not_called()
 
 
 def test_flush_resolves_provider_configured_after_enable(

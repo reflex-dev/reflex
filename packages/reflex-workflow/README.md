@@ -437,13 +437,174 @@ class State(rx.State):
         await Expense(amount=amount).start(Expense.submit)
 ```
 
-## Tracing
+## Telemetry
 
 With [`reflex-otel`](../reflex-otel) instrumented, every step attempt is an OpenTelemetry
-span named `<table>.<step>`, linked to the span that scheduled it: the handler or request
-that called `start`, `run` or `deliver`, or the step that returned it. Nothing to configure
+span named `<table>.<step>`, linked to the span that scheduled it: the `start`, `run` or
+`deliver` call that scheduled it, or the step that returned it. Nothing to configure
 here; `ReflexInstrumentor().instrument()` turns it on, and without it the engine imports
 nothing from `opentelemetry`.
+
+Each span carries `reflex.workflow.table`, `.step`, `.attempt`, `.lane` and `.outcome`
+(`ok`, `retry`, `failed` or `fenced`). Once an attempt's commit has landed, the span also
+says what the run was left to do next:
+
+| Attribute | Value |
+| --- | --- |
+| `reflex.workflow.next.kind` | `step` (runs now), `wake` (runs after a delay), `wait` (for an event), `repeat` (on a schedule), `fan_out` (waits for children), `retry` or `stop`; a wait whose event is already held is `step`, since the run is due at once and runs the event's step |
+| `reflex.workflow.next.step` | The step that runs next: the one returned, the event's step for a wait that already has its event, the timeout step of a wait, the step that joins a fan-out, or the step being retried |
+| `reflex.workflow.next.delay` | Seconds until it runs: the delay, the wait's timeout, the schedule's interval, or the retry's backoff |
+| `reflex.workflow.next.at` | When a cron or custom schedule runs next, in ISO 8601 and in UTC; a custom schedule's naive time is given as returned, and a value that is not a time as its string |
+| `reflex.workflow.wait.step` | The step a delivered event runs, for an attempt that returned a wait, including one whose event was already held |
+| `reflex.workflow.schedule.kind` | `interval`, `cron` or `custom`, for a repeat |
+| `reflex.workflow.schedule.expression` | The cron expression, for a cron schedule |
+| `reflex.workflow.children` | How many children a fan-out started |
+
+A `fenced` attempt has none of these, since what it asked for did not stand. These
+attributes hold only what the code declares: step names, counts, durations and
+schedules, never arguments or row columns. A failed attempt's span also records its
+exception, whose message can quote the values that caused it. Recording these never
+changes what the engine does: an error while recording is logged and the attempt's
+result stands.
+
+Row columns stay out of spans unless you opt in. With identifiers on, each span also
+names its run, so the attempts of one run can be put together and two runs of the same
+step told apart:
+
+| Attribute | Value |
+| --- | --- |
+| `reflex.workflow.run` | The run's primary key as a JSON array in column order, even for one column: the text of `AttemptLog.run`, so `run = '<attribute>'::jsonb` joins a span to its attempts |
+| `reflex.workflow.parent.table`, `reflex.workflow.parent.run` | The run that fanned this one out, in the same form |
+| `reflex.workflow.event.key` | The key of the event the attempt runs, when it was delivered with one, on every attempt of it |
+
+A key the engine cannot write as JSON (a NaN or infinite float, a type it has no stored
+form for) leaves `reflex.workflow.run` off the span; that attempt's commit fails on the
+same key. `reflex_workflow.otel.enable(identifiers=True)` turns them on without the
+instrumentor; `enable()` without the argument keeps the current setting, and `disable()`
+turns them off with the trace points.
+
+The worker running the step needs identifiers on to record any of them. For an event key
+there is one more condition. An event held until its run arms the wait is named by the claim
+that takes it, from what the engine already stores for the event, so only the worker's setting
+counts. An event applied to a run that is already waiting goes straight into the step's
+stored arguments, and its key goes with them only when the process that called `deliver` has
+identifiers on too: with them off, nothing beyond what the engine keeps for deduplication is
+written, so an app that never opts in stores no extra copy of its event keys. Turn identifiers on
+in every process that delivers events, not only in the workers, when spans should name every
+event.
+
+Turn them on when your keys are surrogate ids, with
+`ReflexInstrumentor().instrument(workflow_identifiers=True)` or
+`OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS=true`.
+
+Attempt spans are trace roots, so there is no sampled parent for a ratio sampler
+(`traceidratio`, `parentbased_traceidratio`) to follow, and it drops a share of attempts
+outright. Workers whose spans feed anything that reconstructs runs from them should run
+with `OTEL_TRACES_SAMPLER=always_on`.
+
+Each attempt whose result landed (`ok`, `retry` or `failed`; a fenced attempt left nothing)
+is also one `INFO` record on the `reflex_workflow.attempts` logger, with or without
+tracing, for consumers that read an event stream rather than spans:
+
+```text
+expense.submit attempt 2: retry
+```
+
+The record's extras are the attributes the attempt's span ends with, built once for both:
+`reflex.workflow.table`, `.step`, `.attempt`, `.lane`, `.outcome`, `error.type` on a
+failure, the `reflex.workflow.next.*` attributes above, the claim's delay and a takeover
+when the span has them, and with identifiers on, the run, parent and event key. `otel.event.name` is `reflex.workflow.attempt`. A handler that exports a record's
+extras as attributes, such as the `reflex-otel` log bridge or the OpenTelemetry SDK's own
+`LoggingHandler`, exports the same attributes either way; only the bridge also makes
+`reflex.workflow.attempt` the OTLP record's event name. The bridge exports `INFO` whatever
+the CLI log level, while the reflex CLI's terminal (and its `--json` lines, where the
+attributes and the event name are keys of the line) shows this logger's records only at
+`--loglevel debug`: a plain `reflex run` prints no line per attempt.
+
+Outside the reflex CLI it is an ordinary `INFO` record for the application's logging, so
+`logging.basicConfig(level=logging.INFO)` prints a line per attempt. To keep it off a
+handler without stopping its export, add a filter to that handler, such as
+`handler.addFilter(lambda record: record.name != "reflex_workflow.attempts")`. To stop the
+record altogether, set `logging.getLogger("reflex_workflow.attempts").setLevel(logging.WARNING)`;
+that stops the export too.
+
+With tracing on it is written inside the attempt's span, so a bridged record also carries
+the span's trace and span ids. Identifiers follow the same opt-in as the spans: off, the
+record names no run, only the table, step and attempt.
+
+Each `start`, `run`, `deliver` and `cancel` is a span of its own, inside the caller's
+span, named after the OpenTelemetry messaging conventions as `<operation> <table>`, such
+as `start invoice`. A step is the message: `start`, `run` and `deliver` schedule one and
+are `PRODUCER` spans with `messaging.operation.type` `send`; `cancel` schedules nothing
+and is a `CLIENT` span without one. Each carries `messaging.system` (`reflex_workflow`),
+`messaging.destination.name` and `reflex.workflow.table` (the table),
+`messaging.operation.name` (`start`, `run`, `deliver` or `cancel`), `reflex.workflow.step`
+for the step it schedules, and what the call returned: `reflex.workflow.started` for a
+start (false when the run already existed), and `reflex.workflow.rows` for the runs a
+`run` or `cancel` matched or that accepted a delivery. A delivery also carries its
+`restart` argument as `reflex.workflow.restart`. A call that raises ends its span as an
+error carrying `error.type` and the exception. With identifiers on in the calling process,
+a `start` that created its run also carries `reflex.workflow.run`, and a `deliver` given a
+`key` carries it as `reflex.workflow.event.key`, so the call joins the attempts it caused.
+
+The `reflex.workflow.operations` counter counts every call by `messaging.operation.name`,
+`reflex.workflow.table`, `reflex.workflow.step` (where there is one) and
+`reflex.workflow.result`: `started` or `exists`, `matched` or `none`, `accepted` or
+`refused`, or `error` for a call that raised, which also carries `error.type`. Divide the
+`error` count by the total for an error rate.
+
+The same switch turns on metrics, on the `reflex_workflow` meter:
+
+| Metric | Type | Unit | Attributes |
+| --- | --- | --- | --- |
+| `reflex.workflow.step.duration` | histogram, buckets up to 3600 s | `s` | `reflex.workflow.table`, `reflex.workflow.step`, `reflex.workflow.lane`, `reflex.workflow.outcome`, `error.type` |
+| `reflex.workflow.step.active` | up-down counter | `{step}` | `reflex.workflow.table`, `reflex.workflow.lane` |
+| `reflex.workflow.next_due` | gauge | `s` | none |
+| `reflex.workflow.run.count` | gauge | `{run}` | `reflex.workflow.table`, `reflex.workflow.run.state` |
+
+`step.duration` has one point per attempt, from the step starting to its commit, under the
+outcome it ended with (`ok`, `retry`, `failed` or `fenced`, or `cancelled` for one stopped
+by the worker shutting down). `step.active` counts the step attempts this process is
+running. `next_due` is how long until the soonest run a worker in this process could take
+comes due, as of the last time each worker asked the database; a worker with nothing
+scheduled, or whose database could not say, leaves it to the others, and it is absent when
+none has an answer. A run a worker is itself running is not one it could take.
+
+`run.count` counts each table's unfinished runs by state, each run in the first that fits:
+`running` (leased), `due` (claimable now), `waiting` (on an event, possibly until a
+deadline), `scheduled` (waking later) and `parked` (no wake time: waiting for its
+children). The states partition the unfinished runs, so summing over `run.state` gives
+them all; finished runs are not counted. Every worker that runs a table reports the whole
+table, so combine instances with `max` (or take any one), never `sum`, which counts the
+table once per worker.
+
+The count reads every unfinished run, so its cost grows with them, not with the finished
+ones. Where most runs are finished Postgres finds the unfinished ones through the
+`next_step` and `waiting_for` indexes (about 0.3 ms for 1,000 unfinished among 300,000
+finished); where many are unfinished it scans the table (about 40 ms with 300,000 of
+each). That is paid per table, per worker, per count, and the count is rare: once per
+`max_idle_interval`, or ten seconds after the last count when a step started or finished
+since (ten seconds clamped to at least `poll_interval` and at most `max_idle_interval`), and only in a pass that claims anyway. That second case wakes a worker: one that
+goes idle after running steps, with no count since, sleeps at most until that delay after
+the last count, then makes one more pass (a claim and a count) before it sleeps until
+something is due or `max_idle_interval`. A database that suspends when idle stays awake
+that much longer after each burst of work, and only while telemetry is enabled; a worker
+that has stayed idle is never woken for a count. It runs beside the worker loop rather than in it, and stops after five
+seconds, or a third of the `lease` if that is shorter, waiting for a connection included,
+starting from a different table each time; the database stops a count that runs too long
+itself, so the connection goes back to the pool rather than being dropped. It shares the
+worker's connection pool, so on a pool with no connection to spare a slow count holds up a
+claim or a lease renewal by at most that long, which still renews a lease before it
+lapses; a table it did not reach, or could not count, drops out of the gauge until it is
+counted again. Reading the gauge returns the last count. A stopped worker reports no
+counts for the tables no other worker in the same process still runs.
+
+A worker exporting through the batch span processor keeps at most
+`OTEL_BSP_MAX_QUEUE_SIZE` spans (2048 by default) between exports, every
+`OTEL_BSP_SCHEDULE_DELAY` milliseconds (5000 by default), and drops what does not fit. A
+busy worker can run past that between two exports: raise the queue size, or lower the
+delay. On the way out the worker exports whatever it has before `run_workflows` returns,
+waiting at most five seconds for the exporters.
 
 ## Running
 

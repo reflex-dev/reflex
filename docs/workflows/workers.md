@@ -1,10 +1,10 @@
 ---
-meta_description: Run reflex-workflow workers inside a Reflex app, scale them across processes, tune leases and concurrency, use connection poolers, and deploy to databases and hosts that suspend when idle.
+meta_description: Run reflex-workflow workers inside a Reflex app, scale them across processes, tune leases and concurrency, use connection poolers, keep database transactions short, and deploy to databases and hosts that suspend when idle.
 ---
 
 # Running Workers
 
-A worker is a process that runs workflow steps. Every process that enters `run_workflows` is a worker, and workers coordinate through the database, so you scale by running more processes. This page covers starting workers, tuning them, and deploying them on poolers and on databases and hosts that suspend when idle.
+A worker is a process that runs workflow steps. Every process that enters `run_workflows` is a worker, and workers coordinate through the database, so you scale by running more processes. This page covers starting workers, tuning them, keeping the database healthy under them, and deploying them on poolers and on databases and hosts that suspend when idle.
 
 ## Start workers with your app
 
@@ -102,6 +102,63 @@ async with run_workflows(
 
 If the database suspends itself when idle, don't do this. See the next section.
 
+## Run on your own database driver
+
+The engine runs on a SQLAlchemy session factory by default. An application whose connections SQLAlchemy can't drive, or that wants the engine on the pool it already has, passes a `Database` instead. A `Database` is any object with a `transaction()` method that yields a connection with one method, `execute(sql, params)`:
+
+```python
+import contextlib
+
+import psycopg_pool
+
+from reflex_workflow import run_workflows
+
+
+class PoolDatabase:
+    def __init__(self, pool: psycopg_pool.AsyncConnectionPool):
+        self.pool = pool
+
+    @contextlib.asynccontextmanager
+    async def transaction(self):
+        async with self.pool.connection() as conn, conn.transaction():
+            yield PoolConnection(conn)
+
+
+class PoolConnection:
+    def __init__(self, conn):
+        self.conn = conn
+
+    async def execute(self, sql, params):
+        cursor = await self.conn.execute(sql, params)
+        return await cursor.fetchall() if cursor.description else []
+
+
+async with run_workflows(PoolDatabase(pool)):
+    yield
+```
+
+The engine still builds every statement with SQLAlchemy against your mapped tables, then compiles it for the connection:
+
+- `sql` is PostgreSQL text with psycopg's `%(name)s` placeholders. A bind the server cannot type from where it stands carries a cast, so a driver that sends strings untyped still lets the server type them.
+- `params` holds Python values the way psycopg adapts them. JSON, JSONB, and hstore values arrive as their text. Range columns are the exception: they arrive as psycopg's `Range`, so a model with one needs psycopg installed.
+- `execute` returns every row as a sequence of column values, in the order the statement names them, or nothing when the statement returns no rows. Return values the way psycopg does: decoded JSON, `uuid.UUID`, and `datetime`. Hstore may come back as its text or as a `dict`.
+- `transaction()` commits when the block ends and rolls back if it raises. Errors pass through unchanged. A unique violation is recognized by the error's `sqlstate` attribute of `"23505"`, which is how `start(first, key=...)` tells a duplicate run apart from a clash.
+
+Workers hear about new work through `LISTEN` only if the `Database` also has a `listen(channel)` method: an async context manager that is listening once entered and yields each notification's payload. Without one, workers poll, waiting up to `max_idle_interval` for work another process writes.
+
+To start a run in the same transaction as your own writes, build its statement with `insertion` and run it on the connection you hold, then announce it so listening workers pick it up at commit; workers without `listen(channel)` find it on their next poll:
+
+```python
+from reflex_workflow import announce, as_call, execute, insertion
+
+async with database.transaction() as conn:
+    ...  # your own statements on conn
+    if (await execute(conn, insertion(order, as_call(Order.fulfill)))).first():
+        await announce(conn, Order.__tablename__)
+```
+
+`execute` and `announce` take a SQLAlchemy `AsyncSession` or `AsyncConnection` too.
+
 ## Databases that suspend when idle
 
 Serverless Postgres services such as Neon suspend the database when nothing is connected, and charge for the time it is running. A held `LISTEN` connection counts as activity, so a listening worker keeps the database running for nothing.
@@ -159,6 +216,39 @@ app = rx.App(api_transformer=api)
 Holding the request open matters on hosts that only give an app CPU time while it answers a request. `wake` returns `True` once the worker has nothing left that it can take, every step it started has finished, and it has reported its next due time to `on_idle`, so the platform can safely suspend the app. It returns `False` if the timeout passes first, so the platform knows to call again.
 
 You can call `wake` as often as you like. At most eight callers wait at once; any more wake the worker and return `False` immediately.
+
+## Keep transactions short
+
+A workflow table is a queue: every step updates its run's row, and Postgres keeps the old version of the row until no open transaction could still read it. A transaction left open on the same database can stop that cleanup, even one that never touches a workflow table: one that has written anything does, and so does any that still holds a snapshot, such as a running query or a `REPEATABLE READ` transaction. Old row versions then pile up, and every worker has to step over them each time it claims work.
+
+The cost grows with the work finished since the transaction opened, so the longer it stays open on a busy queue, the slower every claim gets. Workers slow down gradually and by the same amount, with nothing in their logs to say why. Claims recover shortly after the transaction ends, once Postgres has cleaned up the old versions.
+
+The usual causes are:
+
+- **A session held open across slow work.** A step, event handler, or script that reads a row and then awaits an API call before closing its session keeps a transaction open for the length of the call. Close the session first, or do the slow work between two sessions. The engine itself holds no transaction while a step runs.
+- **A client that stopped mid-transaction.** A debugger paused inside a session, a crashed script whose connection never closed, or a database console left at an open `BEGIN`.
+- **Long reports and exports.** One query that runs for an hour holds its snapshot for the hour.
+
+Have Postgres end sessions that sit idle inside a transaction. Set it on the role your app connects as, so it also covers scripts and consoles using that role:
+
+```sql
+ALTER ROLE app SET idle_in_transaction_session_timeout = '60s';
+```
+
+A role's setting applies to connections opened after it is made, so restart the app or recycle its connection pool. It doesn't end a query that is still running. Run long reports against a replica, or give the role that runs them a `statement_timeout`.
+
+To see what is holding cleanup back now, list the sessions holding the oldest transaction IDs or snapshots. An open transaction that holds neither doesn't hold cleanup back, and isn't listed:
+
+```sql
+SELECT pid, state, now() - xact_start AS open_for, left(query, 80) AS query
+FROM pg_stat_activity
+WHERE (backend_xid IS NOT NULL OR backend_xmin IS NOT NULL)
+  AND pid <> pg_backend_pid()
+ORDER BY greatest(age(backend_xid), age(backend_xmin)) DESC
+LIMIT 5;
+```
+
+A session listed as `idle in transaction` for more than a few seconds is one to fix.
 
 ## Shut down and deploy
 

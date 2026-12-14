@@ -368,12 +368,14 @@ async def _shared_state_app(
             mock.patch.object(processor, "_rehydrate", new=mock.AsyncMock()),
             mock.patch.object(namespace, "emit", new=emit_impl),
         ):
-            processor._root_context = EventContext(
-                token="",
-                state_manager=state_manager,
-                enqueue_impl=processor.enqueue_many,
-                emit_delta_impl=emit_delta_impl,
-                emit_event_impl=emit_event_impl,
+            processor._set_root_context(
+                EventContext(
+                    token="",
+                    state_manager=state_manager,
+                    enqueue_impl=processor.enqueue_many,
+                    emit_delta_impl=emit_delta_impl,
+                    emit_event_impl=emit_event_impl,
+                )
             )
             # ``app.modify_state`` pushes the processor's root context when it
             # is called outside of one, as a background task or API route is.
