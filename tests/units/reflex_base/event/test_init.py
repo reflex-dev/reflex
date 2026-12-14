@@ -441,25 +441,31 @@ def _varargs(*args: Any, b: int):
     [
         (
             lambda self, a, b=1: None,
-            (frozenset({"a", "b"}), frozenset({"self"}), frozenset({"a"})),
+            {"accepted": {"a", "b"}, "refused": {"self"}, "required": {"a"}},
         ),
         (
             _keyword_only,
-            (frozenset({"a", "b"}), frozenset({"self"}), frozenset({"a"})),
+            {"accepted": {"a", "b"}, "refused": {"self"}, "required": {"a"}},
         ),
         (
             _positional_only,
-            (frozenset({"a", "b", "c"}), frozenset(), frozenset({"b"})),
+            {"accepted": {"a", "b", "c"}, "refused": set(), "required": {"b"}},
         ),
-        (_with_kwargs, (None, frozenset({"self"}), frozenset({"a"}))),
-        (_state_by_position_only, (None, frozenset(), frozenset())),
-        (_varargs, (frozenset({"b"}), frozenset(), frozenset({"b"}))),
-        (_handler_given_its_db, (None, frozenset({"self"}), frozenset())),
+        (_with_kwargs, {"accepted": None, "refused": {"self"}, "required": {"a"}}),
+        (
+            _state_by_position_only,
+            {"accepted": None, "refused": set(), "required": set()},
+        ),
+        (_varargs, {"accepted": {"b"}, "refused": set(), "required": {"b"}}),
+        (
+            _handler_given_its_db,
+            {"accepted": None, "refused": {"self"}, "required": set()},
+        ),
     ],
 )
 def test_payload_keys_follow_the_signature_the_handler_is_called_with(
     fn: Callable[..., Any],
-    expected: tuple[frozenset[str] | None, frozenset[str], frozenset[str]],
+    expected: dict[str, set[str] | None],
 ):
     """A payload may and must have the keys the function itself binds by keyword.
 
@@ -474,4 +480,4 @@ def test_payload_keys_follow_the_signature_the_handler_is_called_with(
         expected: The keys its payload may have (None for any), may not have
             and must have.
     """
-    assert EventHandler(fn=fn)._payload_keys == expected
+    assert EventHandler(fn=fn)._payload_keys._asdict() == expected

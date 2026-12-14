@@ -17,6 +17,7 @@ from typing import (
     ClassVar,
     Generic,
     Literal,
+    NamedTuple,
     NoReturn,
     Protocol,
     Self,
@@ -600,6 +601,20 @@ def _base_state_type() -> type:
     return BaseState
 
 
+class _PayloadKeys(NamedTuple):
+    """The keys an event's payload may, may not and must have to call its handler with.
+
+    Attributes:
+        accepted: The keys it may have, or None when the handler takes any keyword.
+        refused: The keys it may not have, even when the handler takes any keyword.
+        required: The keys it must have.
+    """
+
+    accepted: frozenset[str] | None
+    refused: frozenset[str]
+    required: frozenset[str]
+
+
 @dataclasses.dataclass(
     init=True,
     frozen=True,
@@ -722,9 +737,7 @@ class EventHandler(EventActionsMixin):
         return inspect.iscoroutinefunction(self.fn)
 
     @cached_property
-    def _payload_keys(
-        self,
-    ) -> tuple[frozenset[str] | None, frozenset[str], frozenset[str]]:
+    def _payload_keys(self) -> _PayloadKeys:
         """The keys a payload may, may not and must have to call the handler with.
 
         Read from the signature of the function itself, not of one it wraps: a
@@ -735,9 +748,7 @@ class EventHandler(EventActionsMixin):
         the payload may name it and need not.
 
         Returns:
-            The keys the payload may have, or None when the function takes any
-            keyword; the keys it may not have even then; and the keys it must
-            have.
+            The keys.
         """
         parameters = list(
             inspect.signature(self.fn, follow_wrapped=False).parameters.values()
@@ -760,10 +771,10 @@ class EventHandler(EventActionsMixin):
                 accepted.add(parameter.name)
                 if parameter.default is parameter.empty:
                     required.add(parameter.name)
-        return (
-            (None if takes_any else frozenset(accepted)),
-            refused,
-            frozenset(required),
+        return _PayloadKeys(
+            accepted=None if takes_any else frozenset(accepted),
+            refused=refused,
+            required=frozenset(required),
         )
 
     @cached_property
