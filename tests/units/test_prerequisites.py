@@ -856,6 +856,10 @@ def test_initialize_web_directory_refreshes_changed_web_template(
         frontend_skeleton.initialize_web_directory()
         project_hash = json.loads(reflex_json.read_text())["project_hash"]
         assert not prerequisites.needs_reinit()
+        asset = web_dir / constants.Dirs.PUBLIC / "custom" / "components" / "DragDrop"
+        asset.mkdir(parents=True)
+        (asset / "styles.module.css").write_text(".dropzone { color: red; }")
+        (asset / "DragDrop.js").write_text("export default function DragDrop() {}")
 
         (web_template / "utils" / "helpers" / "range.js").write_text(
             "export const range = 2;\n"
@@ -874,6 +878,10 @@ def test_initialize_web_directory_refreshes_changed_web_template(
     assert (web_dir / "utils" / "helpers" / "observer.js").read_text() == (
         "export const observe = 1;\n"
     )
+    assert (asset / "styles.module.css").read_text() == ".dropzone { color: red; }"
+    assert (
+        asset / "DragDrop.js"
+    ).read_text() == "export default function DragDrop() {}"
     assert json.loads(reflex_json.read_text()) == {
         "version": constants.Reflex.VERSION,
         "web_template_hash": template_hash,

@@ -105,8 +105,18 @@ def copy_tree(
     src = Path(src)
     dest = Path(dest)
     if dest.exists():
+        ignored = (
+            set(
+                shutil.ignore_patterns(*ignore)(
+                    str(src), [item.name for item in dest.iterdir()]
+                )
+            )
+            if ignore is not None
+            else set()
+        )
         for item in dest.iterdir():
-            rm(item)
+            if item.name not in ignored:
+                rm(item)
     shutil.copytree(
         src,
         dest,

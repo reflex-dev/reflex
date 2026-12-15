@@ -361,7 +361,7 @@ def test_web_directory_cleanup_waits_for_staged_json_update(
         file.truncate()
         original_dump(value, file, ensure_ascii=ensure_ascii)
 
-    def destructive_copy(_source, _destination):
+    def destructive_copy(_source, _destination, **_kwargs):
         cleanup_reached.set()
         assert allow_cleanup.wait(timeout=5)
         shutil.rmtree(web_dir)
@@ -983,3 +983,21 @@ def test_update_directory_tree_calls_a_falsy_on_copy(tmp_path: Path) -> None:
     update_directory_tree(source, destination, on_copy=recorder)
 
     assert recorder == [destination / "asset.txt"]
+
+
+def test_copy_tree_preserves_ignored_existing_entries(tmp_path: Path) -> None:
+    """Ignored entries already in the destination survive a tree refresh."""
+    source = tmp_path / "source"
+    destination = tmp_path / "destination"
+    source.mkdir()
+    destination.mkdir()
+    (source / "template.txt").write_text("template")
+    (destination / "public").mkdir()
+    (destination / "public" / "asset.css").write_text("asset")
+    (destination / "old.txt").write_text("old")
+
+    path_ops.copy_tree(source, destination, ignore=("public",))
+
+    assert (destination / "public" / "asset.css").read_text() == "asset"
+    assert not (destination / "old.txt").exists()
+    assert (destination / "template.txt").read_text() == "template"

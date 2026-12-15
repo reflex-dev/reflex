@@ -479,7 +479,11 @@ def initialize_web_directory():
         project_hash = get_project_hash()
 
         logger.debug(f"Copying {constants.Templates.Dirs.WEB_TEMPLATE} to {web_dir}")
-        path_ops.copy_tree(constants.Templates.Dirs.WEB_TEMPLATE, str(web_dir))
+        path_ops.copy_tree(
+            constants.Templates.Dirs.WEB_TEMPLATE,
+            str(web_dir),
+            ignore=(constants.Dirs.PUBLIC,),
+        )
 
     logger.debug("Restoring lockfiles.")
     sync_root_lockfiles_to_web()
