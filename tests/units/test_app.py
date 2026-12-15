@@ -5760,7 +5760,12 @@ def test_call_marks_later_dev_backend_worker_as_hot_reload(
         pytest.param(None, False, [], [], id="asgi-server"),
         pytest.param("false", False, [], [], id="flag-off"),
         pytest.param(None, True, [], ["nocompile"], id="asgi-server-stale-marker"),
-        pytest.param("true", True, [], [], id="first-dev-worker"),
+        pytest.param(
+            "true", True, [], [".reflex_dev_backend_started"], id="first-dev-worker"
+        ),
+        pytest.param(
+            "harness", False, ["[404]._index.jsx", "_index.jsx"], [], id="app-harness"
+        ),
         pytest.param(
             "true", False, ["[404]._index.jsx", "_index.jsx"], [], id="hot-reload"
         ),
@@ -5785,7 +5790,11 @@ def test_call_compiles_frontend_only_when_asked(
         leftover: Expected remaining markers.
     """
     monkeypatch.delenv(environment.REFLEX_SKIP_COMPILE.name, raising=False)
-    flag = "__REFLEX_BACKEND_COMPILES_FRONTEND"
+    flag = environment.REFLEX_DEV_BACKEND_RELOAD_ACTIVE.name
+    monkeypatch.delenv(constants.APP_HARNESS_FLAG, raising=False)
+    if compiles_frontend == "harness":
+        monkeypatch.setenv(constants.APP_HARNESS_FLAG, "true")
+        compiles_frontend = None
     if compiles_frontend is None:
         monkeypatch.delenv(flag, raising=False)
     else:
@@ -5804,7 +5813,7 @@ def test_call_compiles_frontend_only_when_asked(
     marker = web_dir / constants.Dirs.BACKEND / constants.Dirs.STATEFUL_PAGES
     assert json.loads(marker.read_text()) == []
     if not route_files:
-        # Outside the backend's own directory, only the fixture's files remain.
+        # Only the expected markers and fixture files remain outside the backend.
         assert sorted(
             path.relative_to(web_dir).as_posix()
             for path in web_dir.rglob("*")

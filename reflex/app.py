@@ -137,6 +137,7 @@ from reflex.utils import (
 from reflex.utils.exec import (
     get_backend_compile_trigger,
     get_compile_context,
+    is_in_app_harness,
     is_prod_mode,
     is_testing_env,
     should_prerender_routes,
@@ -1281,7 +1282,10 @@ class App(MiddlewareMixin, LifespanMixin):
         self._compile(
             prerender_routes=should_prerender_routes(),
             trigger=trigger,
-            backend_only=not environment.REFLEX_BACKEND_COMPILES_FRONTEND.get(),
+            backend_only=not (
+                environment.REFLEX_DEV_BACKEND_RELOAD_ACTIVE.get()
+                or is_in_app_harness()
+            ),
         )
 
         # In preview mode the frontend is served as a mounted static bundle rather
