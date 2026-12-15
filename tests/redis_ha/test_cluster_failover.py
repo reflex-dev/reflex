@@ -15,19 +15,14 @@ import contextlib
 import dataclasses
 import itertools
 import os
-import subprocess
 import time
 import uuid
 from collections import Counter
-from collections.abc import Awaitable, Callable
 from typing import Any
 
 import pytest
 from redis import Redis as SyncRedis
-from redis.backoff import NoBackoff
 from redis.crc import key_slot
-from redis.exceptions import RedisError
-from redis.retry import Retry as SyncRetry
 
 from reflex.istate.manager.redis import StateManagerRedis
 from reflex.istate.manager.token import BaseStateToken
@@ -38,14 +33,22 @@ from reflex.utils.redis_cluster import (
     hash_tag,
 )
 from tests.redis_ha.harness import (
+    DATA_PASSWORD,
     LOCK_WAKE_LIMIT,
+    REPLICATED_KEY,
     RETRY_WINDOW,
     SCENARIO_TIMEOUT,
     FailoverState,
     Load,
+    _client,
+    _is_valkey,
     _lock_wake_latency,
     _print_task_stacks,
     _report,
+    _role,
+    _stop_node,
+    _wait_for_replicas,
+    _wait_until_healthy,
 )
 
 PROJECT = os.environ.get("REFLEX_TEST_REDIS_CLUSTER_PROJECT")
@@ -55,8 +58,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 PORTS = (7400, 7401, 7402, 7403, 7404, 7405)
-PASSWORD = "datapass"
-URL = f"redis+cluster://:{PASSWORD}@" + ",".join(
+URL = f"redis+cluster://:{DATA_PASSWORD}@" + ",".join(
     f"127.0.0.1:{port}" for port in PORTS[:3]
 )
 
@@ -64,9 +66,6 @@ URL = f"redis+cluster://:{PASSWORD}@" + ",".join(
 # so that the load runs into slots in the middle of their migration.
 MIGRATE_BATCH = 1
 MIGRATE_PAUSE = 0.01
-
-# Written on a primary to wait until its replica has everything before it.
-REPLICATED_KEY = "reflex-test:replicated"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -88,33 +87,6 @@ def _container(port: int) -> str:
         The container name.
     """
     return f"{PROJECT}-cluster-{PORTS.index(port)}-1"
-
-
-def _docker(*args: str) -> None:
-    """Run a docker command.
-
-    Args:
-        args: The command's arguments.
-    """
-    subprocess.run(["docker", *args], check=True, capture_output=True)
-
-
-def _client(port: int) -> SyncRedis:
-    """Create a client of one node.
-
-    Args:
-        port: The node's port.
-
-    Returns:
-        The client.
-    """
-    return SyncRedis(
-        port=port,
-        password=PASSWORD,
-        socket_timeout=1,
-        socket_connect_timeout=1,
-        retry=SyncRetry(NoBackoff(), 0),
-    )
 
 
 def _command(client: SyncRedis, *args: Any) -> Any:
@@ -192,55 +164,6 @@ def _healthy_shards() -> list[Shard] | None:
     return sorted(shards, key=lambda shard: shard.primary)
 
 
-def _wait_until_healthy(timeout: float = 60) -> list[Shard]:
-    """Wait until the cluster is whole and settled.
-
-    Args:
-        timeout: How long to wait.
-
-    Returns:
-        The shards.
-
-    Raises:
-        TimeoutError: If it does not settle in time.
-    """
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        with contextlib.suppress(RedisError, OSError, KeyError):
-            if (shards := _healthy_shards()) is not None:
-                return shards
-        time.sleep(0.2)
-    msg = "The cluster did not settle."
-    raise TimeoutError(msg)
-
-
-def _role(port: int) -> str | None:
-    """Get the role a node reports.
-
-    Args:
-        port: The node's port.
-
-    Returns:
-        master or slave, or None if it does not answer.
-    """
-    with contextlib.suppress(RedisError, OSError), _client(port) as client:
-        return client.info("replication")["role"]
-    return None
-
-
-def _is_valkey(port: int) -> bool:
-    """Whether a node runs Valkey.
-
-    Args:
-        port: The node's port.
-
-    Returns:
-        True for Valkey, False for Redis.
-    """
-    with _client(port) as client:
-        return "valkey_version" in client.info("server")
-
-
 def _tokens_in(slots: frozenset[int], count: int) -> list[BaseStateToken]:
     """Create tokens whose keys hash to some of the given slots.
 
@@ -282,13 +205,7 @@ def _wait_for_replica(shard: Shard) -> None:
         for key in (f"{REPLICATED_KEY}:{i}" for i in itertools.count())
         if key_slot(key.encode()) in shard.slots
     )
-    deadline = time.monotonic() + 10
-    with _client(shard.primary) as client:
-        # WAIT counts the replicas that have this client's last write, which
-        # the replication stream carries after every earlier write.
-        client.set(key, 1)
-        while client.wait(1, 500) != 1:
-            assert time.monotonic() < deadline, "The replica did not catch up."
+    _wait_for_replicas(shard.primary, 1, key)
 
 
 def _move_slots(slots: list[int], source: int, target: int) -> None:
@@ -316,7 +233,7 @@ def _move_slots(slots: list[int], source: int, target: int) -> None:
                     0,
                     5000,
                     "AUTH",
-                    PASSWORD,
+                    DATA_PASSWORD,
                     "KEYS",
                     *keys,
                 )
@@ -379,30 +296,6 @@ def _longest_gap_start(load: Load, since: float) -> float:
     return max(gaps)[1]
 
 
-async def _stop_primary(primary: int, scenario: str) -> Callable[[], Awaitable[None]]:
-    """Kill the primary's container outright, or freeze it.
-
-    A frozen primary keeps its connections open without answering, like a
-    server that hangs or a node that drops off the network.
-
-    Args:
-        primary: The primary's port.
-        scenario: kill-primary or pause-primary.
-
-    Returns:
-        A function that starts it again.
-    """
-    stop, start = (
-        ("kill", "start") if scenario == "kill-primary" else ("pause", "unpause")
-    )
-    await asyncio.to_thread(_docker, stop, _container(primary))
-
-    async def restart() -> None:
-        await asyncio.to_thread(_docker, start, _container(primary))
-
-    return restart
-
-
 @pytest.fixture
 async def shards() -> list[Shard]:
     """Wait for a settled cluster.
@@ -410,7 +303,7 @@ async def shards() -> list[Shard]:
     Returns:
         The shards.
     """
-    return await asyncio.to_thread(_wait_until_healthy)
+    return await asyncio.to_thread(_wait_until_healthy, _healthy_shards)
 
 
 @pytest.mark.parametrize(
@@ -497,7 +390,9 @@ async def _change_under_load(
                                 client.execute_command, "CLUSTER FAILOVER"
                             )
                     else:
-                        restart = await _stop_primary(shard.primary, scenario)
+                        restart = await _stop_node(
+                            _container(shard.primary), kill=scenario == "kill-primary"
+                        )
                     timeline.stopped = timeline.now()
                     await asyncio.wait_for(
                         timeline.observe_promotion(shard.replica), timeout=60

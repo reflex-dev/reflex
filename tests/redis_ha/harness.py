@@ -6,16 +6,20 @@ import dataclasses
 import itertools
 import json
 import os
+import subprocess
 import sys
 import time
 import uuid
 from collections import Counter
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
+from redis import Redis as SyncRedis
 from redis.asyncio.retry import Retry
-from redis.backoff import ExponentialBackoff
+from redis.backoff import ExponentialBackoff, NoBackoff
+from redis.exceptions import RedisError
+from redis.retry import Retry as SyncRetry
 
 from reflex.istate.manager.redis import StateManagerRedis
 from reflex.istate.manager.token import BaseStateToken
@@ -32,6 +36,123 @@ SCENARIO_TIMEOUT = 150
 # Within this a waiter for a lock must be woken by the release notification,
 # well before it would look at the lock again on its own (after a second).
 LOCK_WAKE_LIMIT = 0.5
+
+
+DATA_PASSWORD = "datapass"
+REPLICATED_KEY = "reflex-test:replicated"
+_T = TypeVar("_T")
+
+
+def _docker(*args: str) -> None:
+    """Run a docker command.
+
+    Args:
+        args: The command's arguments.
+    """
+    subprocess.run(["docker", *args], check=True, capture_output=True)
+
+
+def _client(port: int, password: str = DATA_PASSWORD) -> SyncRedis:
+    """Create a client of one node.
+
+    Args:
+        port: The node's port.
+        password: The node's password.
+
+    Returns:
+        The client.
+    """
+    return SyncRedis(
+        port=port,
+        password=password,
+        socket_timeout=1,
+        socket_connect_timeout=1,
+        retry=SyncRetry(NoBackoff(), 0),
+    )
+
+
+def _role(port: int) -> str | None:
+    """Get the role a node reports.
+
+    Args:
+        port: The node's port.
+
+    Returns:
+        master or slave, or None if it does not answer.
+    """
+    with contextlib.suppress(RedisError, OSError), _client(port) as client:
+        return client.info("replication")["role"]
+    return None
+
+
+def _is_valkey(port: int) -> bool:
+    """Whether a node runs Valkey.
+
+    Args:
+        port: The node's port.
+
+    Returns:
+        True for Valkey, False for Redis.
+    """
+    with _client(port) as client:
+        return "valkey_version" in client.info("server")
+
+
+def _wait_until_healthy(check: Callable[[], _T | None], timeout: float = 60) -> _T:
+    """Poll a deployment until every node agrees on its topology.
+
+    Args:
+        check: Return the topology once the deployment is healthy.
+        timeout: How long to wait in seconds.
+
+    Returns:
+        The settled topology.
+
+    Raises:
+        TimeoutError: If the deployment does not settle in time.
+    """
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        with contextlib.suppress(RedisError, OSError, KeyError):
+            if (topology := check()) is not None:
+                return topology
+        time.sleep(0.2)
+    msg = f"{check.__name__} did not report a healthy deployment."
+    raise TimeoutError(msg)
+
+
+def _wait_for_replicas(port: int, count: int, key: str = REPLICATED_KEY) -> None:
+    """Wait for replicas to acknowledge a write following all previous writes.
+
+    Args:
+        port: The primary's port.
+        count: Number of replicas to wait for.
+        key: A key served by this primary.
+    """
+    deadline = time.monotonic() + 10
+    with _client(port) as client:
+        client.set(key, 1)
+        while (replicas := client.wait(count, 500)) != count:
+            assert time.monotonic() < deadline, f"Only {replicas} replicas caught up."
+
+
+async def _stop_node(container: str, *, kill: bool) -> Callable[[], Awaitable[None]]:
+    """Stop the node or freeze it with its connections still open.
+
+    Args:
+        container: Name of the test container.
+        kill: Kill the container if true, otherwise pause it.
+
+    Returns:
+        A function that restores the node.
+    """
+    stop, start = ("kill", "start") if kill else ("pause", "unpause")
+    await asyncio.to_thread(_docker, stop, container)
+
+    async def restart() -> None:
+        await asyncio.to_thread(_docker, start, container)
+
+    return restart
 
 
 class FailoverState(BaseState):

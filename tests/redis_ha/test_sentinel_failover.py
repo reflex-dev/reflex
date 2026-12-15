@@ -14,17 +14,12 @@ import asyncio
 import contextlib
 import dataclasses
 import os
-import subprocess
 import time
 import uuid
 from collections import Counter
-from collections.abc import Awaitable, Callable
 
 import pytest
-from redis import Redis as SyncRedis
-from redis.backoff import NoBackoff
 from redis.exceptions import RedisError
-from redis.retry import Retry as SyncRetry
 from redis.sentinel import SentinelConnectionPool
 
 from reflex.istate.manager.redis import StateManagerRedis
@@ -36,14 +31,21 @@ from reflex.utils.redis_client import (
     create_sentinel_client_sync,
 )
 from tests.redis_ha.harness import (
+    DATA_PASSWORD,
     LOCK_WAKE_LIMIT,
     RETRY_WINDOW,
     SCENARIO_TIMEOUT,
     FailoverState,
     Load,
+    _client,
+    _is_valkey,
     _lock_wake_latency,
     _print_task_stacks,
     _report,
+    _role,
+    _stop_node,
+    _wait_for_replicas,
+    _wait_until_healthy,
 )
 
 PROJECT = os.environ.get("REFLEX_TEST_REDIS_HA_PROJECT")
@@ -55,7 +57,6 @@ pytestmark = pytest.mark.skipif(
 SERVICE = "mymaster"
 SENTINEL_PORTS = (26400, 26401, 26402)
 DATA_PORTS = (6400, 6401, 6402)
-DATA_PASSWORD = "datapass"
 SENTINEL_PASSWORD = "sentinelpass"
 URL = (
     f"redis+sentinel://:{DATA_PASSWORD}@"
@@ -66,18 +67,6 @@ URL = (
 # compose.yaml's failover-timeout: a Sentinel starts no failover of a master
 # within twice that of the last one.
 FAILOVER_TIMEOUT = 4.0
-
-# Written on the master to wait until the replicas have everything before it.
-REPLICATED_KEY = "reflex-test:replicated"
-
-
-def _docker(*args: str) -> None:
-    """Run a docker command.
-
-    Args:
-        args: The command's arguments.
-    """
-    subprocess.run(["docker", *args], check=True, capture_output=True)
 
 
 def _container(port: int) -> str:
@@ -90,25 +79,6 @@ def _container(port: int) -> str:
         The container name.
     """
     return f"{PROJECT}-data-{DATA_PORTS.index(port)}-1"
-
-
-def _client(port: int, password: str = DATA_PASSWORD) -> SyncRedis:
-    """Create a client of one node.
-
-    Args:
-        port: The node's port.
-        password: The node's password.
-
-    Returns:
-        The client.
-    """
-    return SyncRedis(
-        port=port,
-        password=password,
-        socket_timeout=1,
-        socket_connect_timeout=1,
-        retry=SyncRetry(NoBackoff(), 0),
-    )
 
 
 def _healthy_master() -> int | None:
@@ -146,28 +116,6 @@ def _healthy_master() -> int | None:
     return master
 
 
-def _wait_until_healthy(timeout: float = 60) -> int:
-    """Wait until the deployment is whole and settled.
-
-    Args:
-        timeout: How long to wait.
-
-    Returns:
-        The master's port.
-
-    Raises:
-        TimeoutError: If it does not settle in time.
-    """
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        with contextlib.suppress(RedisError, OSError, KeyError):
-            if (master := _healthy_master()) is not None:
-                return master
-        time.sleep(0.2)
-    msg = "The Sentinel deployment did not settle."
-    raise TimeoutError(msg)
-
-
 def _discovered_master() -> int | None:
     """Get the master that the Sentinel clients discover.
 
@@ -181,20 +129,6 @@ def _discovered_master() -> int | None:
             return pool.get_master_address()[1]
         except RedisError:
             return None
-
-
-def _role(port: int) -> str | None:
-    """Get the role a node reports.
-
-    Args:
-        port: The node's port.
-
-    Returns:
-        master or slave, or None if it does not answer.
-    """
-    with contextlib.suppress(RedisError, OSError), _client(port) as client:
-        return client.info("replication")["role"]
-    return None
 
 
 @dataclasses.dataclass
@@ -244,58 +178,6 @@ class FailoverTimeline:
             await asyncio.sleep(0.02)
 
 
-def _wait_for_replicas(master: int) -> None:
-    """Wait until both replicas have every write the master took so far.
-
-    Args:
-        master: The master's port.
-    """
-    deadline = time.monotonic() + 10
-    with _client(master) as client:
-        # WAIT counts the replicas that have this client's last write, which
-        # the replication stream carries after every earlier write.
-        client.set(REPLICATED_KEY, 1)
-        while (replicas := client.wait(2, 500)) != 2:
-            assert time.monotonic() < deadline, f"Only {replicas} replicas caught up."
-
-
-def _is_valkey(port: int) -> bool:
-    """Whether a node runs Valkey.
-
-    Args:
-        port: The node's port.
-
-    Returns:
-        True for Valkey, False for Redis.
-    """
-    with _client(port) as client:
-        return "valkey_version" in client.info("server")
-
-
-async def _stop_master(master: int, scenario: str) -> Callable[[], Awaitable[None]]:
-    """Kill the master's container outright, or freeze it.
-
-    A frozen master keeps its connections open without answering, like a
-    server that hangs or a node that drops off the network.
-
-    Args:
-        master: The master's port.
-        scenario: kill-master or pause-master.
-
-    Returns:
-        A function that starts it again.
-    """
-    stop, start = (
-        ("kill", "start") if scenario == "kill-master" else ("pause", "unpause")
-    )
-    await asyncio.to_thread(_docker, stop, _container(master))
-
-    async def restart() -> None:
-        await asyncio.to_thread(_docker, start, _container(master))
-
-    return restart
-
-
 async def _sentinel_failover(*args: str) -> None:
     """Ask a Sentinel to fail the master over.
 
@@ -320,7 +202,7 @@ async def master() -> int:
     Returns:
         The master's port.
     """
-    master = await asyncio.to_thread(_wait_until_healthy)
+    master = await asyncio.to_thread(_wait_until_healthy, _healthy_master)
     await asyncio.sleep(
         max(0, _last_failover + 2 * FAILOVER_TIMEOUT - time.monotonic())
     )
@@ -398,12 +280,14 @@ async def _failover_under_load(
                 await asyncio.sleep(2)
                 before = Counter(load.increments)
                 replicated = time.monotonic()
-                await asyncio.to_thread(_wait_for_replicas, master)
+                await asyncio.to_thread(_wait_for_replicas, master, 2)
                 triggered = time.monotonic()
                 _last_failover = triggered
                 timeline = FailoverTimeline(master, triggered)
                 if scenario in ("kill-master", "pause-master"):
-                    restart = await _stop_master(master, scenario)
+                    restart = await _stop_node(
+                        _container(master), kill=scenario == "kill-master"
+                    )
                 else:
                     await _sentinel_failover(
                         *(["COORDINATED"] if scenario == "coordinated" else [])
