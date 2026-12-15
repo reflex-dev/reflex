@@ -49,7 +49,7 @@ def _docker(*args: str) -> None:
     Args:
         args: The command's arguments.
     """
-    subprocess.run(["docker", *args], check=True, capture_output=True)
+    subprocess.run(["docker", *args], check=True)
 
 
 def _client(port: int, password: str = DATA_PASSWORD) -> SyncRedis:

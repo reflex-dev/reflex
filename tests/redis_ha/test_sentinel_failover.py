@@ -19,17 +19,13 @@ import uuid
 from collections import Counter
 
 import pytest
+from redis.asyncio.sentinel import SentinelConnectionPool
 from redis.exceptions import RedisError
-from redis.sentinel import SentinelConnectionPool
 
 from reflex.istate.manager.redis import StateManagerRedis
 from reflex.istate.manager.token import BaseStateToken
 from reflex.utils import prerequisites
-from reflex.utils.redis_client import (
-    MASTER_CHECK_INTERVAL,
-    create_sentinel_client,
-    create_sentinel_client_sync,
-)
+from reflex.utils.redis_client import MASTER_CHECK_INTERVAL, create_sentinel_client
 from tests.redis_ha.harness import (
     DATA_PASSWORD,
     LOCK_WAKE_LIMIT,
@@ -116,21 +112,6 @@ def _healthy_master() -> int | None:
     return master
 
 
-def _discovered_master() -> int | None:
-    """Get the master that the Sentinel clients discover.
-
-    Returns:
-        The master's port, or None if no Sentinel names one.
-    """
-    with create_sentinel_client_sync(URL, {}) as client:
-        pool = client.connection_pool
-        assert isinstance(pool, SentinelConnectionPool)
-        try:
-            return pool.get_master_address()[1]
-        except RedisError:
-            return None
-
-
 @dataclasses.dataclass
 class FailoverTimeline:
     """When the steps of a failover happened, in seconds after it started."""
@@ -164,12 +145,22 @@ class FailoverTimeline:
             await asyncio.sleep(0.02)
 
     async def _observe_discovery(self) -> None:
-        while self.discovered is None:
-            discovered = await asyncio.to_thread(_discovered_master)
-            if discovered not in (None, self.old_master):
-                self.discovered = self._now()
-                self.new_master = discovered
-            await asyncio.sleep(0.02)
+        # Observe the same early promotion signal as the application clients.
+        async with create_sentinel_client(
+            URL,
+            prerequisites._redis_client_kwargs(),
+            prerequisites._redis_pool_limits(),
+        ) as client:
+            pool = client.connection_pool
+            assert isinstance(pool, SentinelConnectionPool)
+            while self.discovered is None:
+                with contextlib.suppress(RedisError):
+                    _, port = await pool.get_master_address()
+                    if port != self.old_master:
+                        self.discovered = self._now()
+                        self.new_master = port
+                        return
+                await asyncio.sleep(0.02)
 
     async def _observe_demotion(self) -> None:
         while self.demoted is None:
