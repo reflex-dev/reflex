@@ -280,10 +280,128 @@ Only the backend's endpoint calls the feedback handler. A tab could otherwise se
 | `max_duration` | `600` | Seconds of video after which the recording stops and is sent. The toolbar counts down. |
 | `microphone` | `True` | Whether to ask for the microphone. |
 | `max_upload_size` | 512 MiB | The largest submission the backend accepts. |
+| `ui` | `ui.feedback_ui` | A function that returns the UI, or its import path. See [Customizing the UI](#customizing-the-feedback-ui). |
 
 To turn the plugin on for a deployment without editing `rxconfig.py`, set `REFLEX_EXTRA_PLUGINS=reflex_feedback.FeedbackPlugin` and `REFLEX_FEEDBACK_HANDLER` to the handler's import path.
 
 Recording uses `getDisplayMedia` and `MediaRecorder`. The button does not appear in browsers without them, such as mobile browsers. Chromium browsers offer the current tab first. Firefox and Safari ask the user to pick a window or screen.
+
+#### Customizing the feedback UI
+
+The button, the toolbar and the comments are Reflex components. To change them, pass the plugin a function that returns your own, or its import path:
+
+```python
+FeedbackPlugin(
+    on_feedback_received="my_app.state.FeedbackState.receive",
+    ui="my_app.feedback.feedback_ui",
+)
+```
+
+`reflex_feedback.ui` has the parts of the default UI. `ui.launcher`, `ui.toolbar` and `ui.drawing_surface` take the props of their outermost element, and `ui.comments` takes a function that returns a comment's box, `ui.comment` by default. You can restyle some parts, replace others, and leave out the rest. Later parts are shown over earlier ones:
+
+```python
+# my_app/feedback.py
+import reflex as rx
+from reflex_feedback import ui
+
+
+def feedback_ui() -> rx.Component:
+    return rx.fragment(
+        ui.comments(),
+        ui.drawing_surface(),
+        ui.toolbar(top="16px", bottom="auto"),
+        ui.launcher("Report a problem", background="crimson"),
+    )
+```
+
+For a custom toolbar or comment, you can reuse these smaller parts of the default UI.
+
+| Helper | What it does |
+| --- | --- |
+| `ui.button(*children, **props)` | Renders a toolbar button. Set `danger=True` to highlight an action such as discarding a recording. |
+| `ui.clock(**props)` | Shows the remaining recording time in minutes and seconds. |
+| `ui.microphone_button(**props)` | Lets the user mute or retry the microphone. It stays hidden when the plugin disables microphone recording. |
+| `ui.message()` | Returns the toolbar message as a string Var. Its value is empty when there is no message. |
+| `ui.note_input(draft, **props)` | Renders a text area bound to a draft from `recorder.comments`. The field is read-only outside recording. |
+
+`reflex_feedback.recorder` has what the parts are built from: the recorder's state as Vars, and its actions as values for event triggers. They work with any component, in the app's theme and with the app's state:
+
+```python
+import reflex as rx
+from reflex_feedback import recorder, ui
+
+
+def note(comment: rx.vars.ObjectVar[recorder.DraftComment]) -> rx.Component:
+    return recorder.comment_box(
+        comment,
+        rx.card(
+            rx.text_area(
+                default_value=comment.text,
+                on_change=recorder.edit(comment),
+                read_only=recorder.status != "recording",
+            ),
+            rx.button("Remove", on_click=recorder.remove(comment)),
+            position="absolute",
+            top="100%",
+            width="260px",
+        ),
+        border="2px solid var(--accent-9)",
+    )
+
+
+def feedback_ui() -> rx.Component:
+    return rx.fragment(
+        ui.comments(note),
+        ui.drawing_surface(),
+        rx.match(
+            recorder.status,
+            ("idle", "unavailable", rx.fragment()),
+            (
+                "recording",
+                rx.hstack(
+                    rx.text(f"{recorder.time_left} seconds left"),
+                    rx.button("Comment", on_click=recorder.toggle_drawing),
+                    rx.button("Cancel", on_click=recorder.discard),
+                    rx.button("Send", on_click=recorder.send),
+                    position="fixed",
+                    top="1em",
+                    right="1em",
+                ),
+            ),
+            ui.toolbar(),
+        ),
+        ui.launcher(),
+    )
+```
+
+| Var | |
+| --- | --- |
+| `status` | `"unavailable"` (the browser cannot record), `"idle"`, `"starting"` (the browser is asking which tab to record), `"recording"`, `"paused"` (by a reload), `"resuming"`, `"unsent"` (a reload came after the user stopped), `"finishing"`, `"uploading"`, `"failed"` (the upload), `"empty"` (nothing was recorded) or `"sent"`. |
+| `problem`, `error` | Why the tab could not be recorded: `"no_sound"` (starting again records without it), `"no_source"` or `"failed"`, and the browser's description. |
+| `time_left` | The seconds left until the recording is sent on its own. |
+| `microphone`, `microphone_problem` | `"disabled"` (by the plugin), `"off"`, `"muted"` or `"on"`, and why it is off: `"blocked"`, `"unavailable"` or `"ended"`. |
+| `drawing` | Whether the user is drawing a comment's box. |
+| `comments` | The comments so far, each with an `id` and its `text`. |
+| `can_resume`, `can_send`, `incomplete` | For a recording kept across a reload: whether it can continue, whether it has anything to send, and whether the browser lost some of it. |
+
+| Action | |
+| --- | --- |
+| `start` | Start a recording, or continue a paused one. |
+| `send` | Stop and send the recording, or try again after a failure. |
+| `discard` | Throw the recording away. |
+| `save_videos` | Download the videos, after the upload failed. |
+| `dismiss` | Clear `problem` and `error`. |
+| `toggle_microphone` | Mute or unmute the microphone, or ask for it again. |
+| `toggle_drawing` | Let the user draw a comment's box, or stop. |
+| `edit(comment)`, `remove(comment)` | Change a comment's note, as the `on_change` of a text field, or remove it. |
+
+An action that the current `status` does not allow does nothing. Actions run in the browser during the click, because browsers only let a click start a recording, so an event handler cannot return one. To also run an event handler, use a list: `on_click=[recorder.start, State.count_click]`.
+
+The Vars and actions also work in the app's pages. Without the plugin enabled, using one raises a `ConfigError`. To start a recording from your own menu, leave `ui.launcher()` out of the UI and use `rx.button("Feedback", on_click=recorder.start)` in a page.
+
+`recorder.comment_box` and `recorder.drawing_surface` only work in the plugin's UI. `comment_box` keeps its children over the part of the page the user drew on. It lets clicks through to the page, except on its children, and has the attribute `data-placement="above"` when there are less than `note_height` pixels (120 by default) below the box. The first text field in a new comment's box takes the focus. When the focus leaves the box, the comment's frame is taken. The children of `drawing_surface` fill the box as it is drawn.
+
+A UI that starts recordings needs a way to send or discard them in each `status`, as `ui.toolbar` has. Avoid animations in it: they are in the recorded tab, so every frame of them is encoded.
 
 ## Plugin Management
 
