@@ -2,44 +2,6 @@ import env from "$/env.json";
 import { parseJson } from "$/utils/helpers/json";
 
 /**
- * Compare ordinary hosts conservatively without a public suffix list.
- * Different suffixes prove different sites. Equal suffixes are inconclusive.
- * @param {string} hostname
- * @returns {string} The IP address or the last two hostname labels.
- */
-const siteSuffix = (hostname) =>
-  /^(?:\d+\.\d+\.\d+\.\d+|\[.+\])$/.test(hostname)
-    ? hostname
-    : hostname.replace(/\.$/, "").split(".").slice(-2).join(".");
-
-/**
- * Check whether a framed page posts over plain HTTP to a backend that is cross-site to it or to a frame above it.
- * Browsers then drop the plain session cookie. A loopback backend counts too: Safari drops the Secure cookie even there.
- * @param {URL} url The upload URL.
- * @returns {boolean} Whether a known origin proves the backend cross-site.
- */
-const isCrossSiteHttpFrame = (url) => {
-  const { origin, ancestorOrigins } = window.location;
-  if (url.protocol !== "http:" || window.top === window.self) {
-    return false;
-  }
-  const suffix = siteSuffix(url.hostname);
-  /** @param {string} frameOrigin */
-  const isCrossSite = (frameOrigin) => {
-    if (frameOrigin === "null") {
-      return false;
-    }
-    const frame = new URL(frameOrigin);
-    return (
-      frame.protocol !== url.protocol || siteSuffix(frame.hostname) !== suffix
-    );
-  };
-  return (
-    isCrossSite(origin) || Array.from(ancestorOrigins ?? []).some(isCrossSite)
-  );
-};
-
-/**
  * Upload files to the server.
  *
  * @param state The state to apply the delta to.
@@ -191,9 +153,10 @@ export const uploadFiles = async (
           if (devMode) {
             error.rejection = `The server rejected the upload (${xhr.status}): ${xhr.responseText.slice(0, 200)}`;
           } else if (xhr.status === 403) {
-            error.rejection = isCrossSiteHttpFrame(url)
-              ? "Plain HTTP can prevent this app from keeping a session in a cross-site frame. Open it directly or serve it over HTTPS."
-              : "Your session has expired. Reload the page and try again.";
+            error.rejection =
+              url.protocol === "http:" && window.top !== window.self
+                ? "Your session may have expired. Reload the page and try again. If this frame cannot keep a session over HTTP, open the app directly or use HTTPS."
+                : "Your session has expired. Reload the page and try again.";
           } else {
             error.rejection = "The server rejected the upload.";
           }

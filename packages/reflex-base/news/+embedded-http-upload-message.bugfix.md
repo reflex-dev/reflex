@@ -1,1 +1,1 @@
-When an embedded production app receives a 403 response to a plain HTTP upload and the browser confirms a cross-site frame or backend, the error message suggests opening the app directly or serving it over HTTPS. Development still shows the server’s reason.
+When an upload returns 403 in an embedded app over HTTP, the error now suggests opening the app directly or using HTTPS if reloading fails.
