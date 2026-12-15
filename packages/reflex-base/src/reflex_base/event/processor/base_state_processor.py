@@ -9,7 +9,6 @@ import inspect
 import json
 import logging
 import sys
-import warnings
 from collections.abc import Mapping, Sequence
 from enum import Enum
 from importlib.util import find_spec
@@ -269,13 +268,11 @@ def _check_valid_yield(events: Any, handler_name: str = "unknown") -> Any:
     if not is_non_string_sequence(events):
         events = [events]
 
-    coroutines = [e for e in events if inspect.iscoroutine(e)]
-
-    for coroutine in coroutines:
-        coroutine_name = coroutine.__qualname__
-        warnings.filterwarnings(
-            "ignore", message=f"coroutine '{coroutine_name}' was never awaited"
-        )
+    for e in events:
+        if inspect.iscoroutine(e):
+            # Nothing awaits it after the TypeError below, which already names
+            # the mistake: closed, it does not also warn that it was never awaited.
+            e.close()
 
     msg = (
         f"Your handler {handler_name} must only return/yield: None, Events or other EventHandlers referenced by their class (i.e. using `type(self)` or other class references),"
