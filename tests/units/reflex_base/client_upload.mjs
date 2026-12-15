@@ -52,6 +52,7 @@ globalThis.XMLHttpRequest = StreamedRequest;
 const dependencies = {
   "$/env.json": { default: { UPLOAD: "http://backend/_upload" } },
   "$/utils/helpers/json": { parseJson: JSON.parse },
+  "$/utils/helpers/show_error": { default() {} },
 };
 const module = new SourceTextModule(source);
 await module.link(
@@ -67,7 +68,7 @@ const { uploadFiles } = module.namespace;
 
 /** Start an upload with `handler` as the socket's event listener. */
 function startUpload(handler) {
-  const socket = { _callbacks: { $event: [handler] } };
+  const socket = { connected: true, _callbacks: { $event: [handler] } };
   const uploaded = uploadFiles(
     "state.handle_upload",
     [],

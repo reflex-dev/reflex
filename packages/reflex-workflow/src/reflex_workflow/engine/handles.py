@@ -3,22 +3,31 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
+import logging
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
 from sqlalchemy import (
+    Column,
     PrimaryKeyConstraint,
     Table,
     UniqueConstraint,
     and_,
+    case,
     func,
+    null,
     or_,
     select,
     update,
 )
 from sqlalchemy import true as sqlalchemy_true
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.sql import operators
+from sqlalchemy.sql.elements import BinaryExpression, BooleanClauseList, UnaryExpression
 
+from reflex_workflow import otel
 from reflex_workflow.engine import execute, notify, rows
 from reflex_workflow.engine.runtime import current
 from reflex_workflow.model import (
@@ -36,12 +45,152 @@ from reflex_workflow.model import (
 )
 
 if TYPE_CHECKING:
-    from sqlalchemy import Column, ColumnElement
+    from sqlalchemy import ColumnElement
     from sqlalchemy.orm import QueryableAttribute
 
 W = TypeVar("W", bound=Workflow)
 
+logger = logging.getLogger(__name__)
+
 _UNIQUE_VIOLATION = "23505"
+
+# The comparisons that address particular runs, which is what a handle is for
+# and what an index on the column answers without reading the table.
+_ADDRESSING = frozenset((operators.eq, operators.in_op))
+# The comparisons an index on the column narrows a lookup by. Not whether the
+# column is null: an index can answer that too, but it is asked of a column
+# most rows agree on, as in "the run still going for this user", and it is the
+# other column there that wants the index.
+_INDEXABLE = _ADDRESSING | {
+    operators.lt,
+    operators.le,
+    operators.gt,
+    operators.ge,
+    operators.between_op,
+}
+# How an index may say to order a column, which changes nothing about what it
+# finds.
+_ORDERING = frozenset((
+    operators.asc_op,
+    operators.desc_op,
+    operators.nulls_first_op,
+    operators.nulls_last_op,
+))
+
+# The lookups already warned about, by class and the columns they named, so a
+# worker says each once however many times it is made.
+_advised: set[tuple[type[Workflow], frozenset[str]]] = set()
+
+
+@functools.cache
+def leading_columns(cls: type[Workflow]) -> frozenset[str]:
+    """Name the columns a lookup can be answered by, from the indexes a model declares.
+
+    An index answers for its first column only: one on ``(team, seat)`` finds
+    a team without reading the table, and not a seat.
+
+    Read once per class, so an index added to the table after its first
+    lookup in a process is not seen: declare indexes with the model.
+
+    Args:
+        cls: The workflow class.
+
+    Returns:
+        The name of the first column of each index, unique constraint and
+        primary key the table declares.
+    """
+    table = rows.mapper(cls).local_table
+    if not isinstance(table, Table):
+        return frozenset()
+    leading = {
+        next(iter(constraint.columns)).name
+        for constraint in table.constraints
+        if isinstance(constraint, PrimaryKeyConstraint | UniqueConstraint)
+        and len(constraint.columns)
+    }
+    for index in table.indexes:
+        # An index on an expression leads with no column, and answers for none.
+        first = next(iter(index.expressions), None)
+        while isinstance(first, UnaryExpression) and first.modifier in _ORDERING:
+            first = first.element
+        if isinstance(first, Column):
+            leading.add(first.name)
+    return frozenset(leading)
+
+
+def unindexed(cls: type[Workflow], where: Sequence[Any]) -> tuple[str, ...]:
+    """Name the columns a handle looks runs up by, when no index answers for any.
+
+    Judged from the model alone, so it costs no query, and only where the
+    answer is plain: every condition compares one column of the table with a
+    value, and all of them have to hold. Given anything else -- an OR, a
+    function of a column, a condition on another table -- this names nothing
+    rather than guess.
+
+    Args:
+        cls: The workflow class.
+        where: The handle's conditions.
+
+    Returns:
+        The columns compared for equality, in the order given, when none of
+        the handle's conditions can use an index; otherwise nothing.
+    """
+    table = rows.mapper(cls).local_table
+    leading = leading_columns(cls)
+    named: list[str] = []
+    pending = list(where)
+    while pending:
+        condition = pending.pop()
+        if (
+            isinstance(condition, BooleanClauseList)
+            and condition.operator is operators.and_
+        ):
+            pending.extend(condition.clauses)
+            continue
+        if not isinstance(condition, BinaryExpression):
+            return ()
+        column, value = condition.left, condition.right
+        if getattr(column, "table", None) is not table or hasattr(value, "table"):
+            return ()
+        if condition.operator in _INDEXABLE and column.name in leading:
+            return ()
+        if condition.operator in _ADDRESSING:
+            named.append(column.name)
+    # Popped from the end, so back to the order the caller wrote them in.
+    return tuple(reversed(named))
+
+
+def advise_index(cls: type[Workflow], where: Sequence[Any]) -> None:
+    """Warn, once per process, about a handle that reads the whole table each call.
+
+    ``Order.by(Order.reference == ref)`` on a column with no index is a scan
+    of every run the table has ever held, made again by each statement of each
+    call: ``deliver`` makes two. Nothing fails, so nothing says so, and it
+    costs more every day the table grows.
+
+    Args:
+        cls: The workflow class.
+        where: The handle's conditions.
+    """
+    columns = unindexed(cls, where)
+    # Whatever order the conditions were written in.
+    lookup = (cls, frozenset(columns))
+    if not columns or lookup in _advised:
+        return
+    _advised.add(lookup)
+    # Named as the model names them: a column can be mapped under another name,
+    # and one the model does not map keeps its own.
+    keys = {prop.columns[0].name: prop.key for prop in rows.mapper(cls).column_attrs}
+    names = [keys.get(column, column) for column in columns]
+    logger.warning(
+        "%s.by(...) looks up runs by %s, which no index on %s leads with, so "
+        "every call reads the whole table. Give %s index=True (or "
+        "unique=True) and migrate.",
+        cls.__qualname__,
+        " and ".join(names),
+        cls.__tablename__,
+        " or ".join(names),
+    )
 
 
 def key_column(cls: type[Workflow], key: QueryableAttribute[Any]) -> Column[Any]:
@@ -92,39 +241,82 @@ def key_column(cls: type[Workflow], key: QueryableAttribute[Any]) -> Column[Any]
     raise ValueError(msg)
 
 
-def _unique_violation(error: IntegrityError) -> tuple[bool, str | None]:
+def _unended_lease(cls: type[Workflow]) -> ColumnElement[Any]:
+    """The lease a row keeps when ``run``, ``deliver`` or ``cancel`` moves it on.
+
+    A live lease stays, so the step it covers is not run beside. An ended one
+    goes: the step it covered was replaced rather than left to repeat, so the
+    next claim does not read it as taken over.
+
+    Judged by ``clock_timestamp()`` rather than ``now()``, which is when the
+    transaction began: an update that waited on the row while a drain ended
+    its lease reads that lease after the drain committed, so a later one than
+    its own ``now()``.
+
+    Args:
+        cls: The workflow class.
+
+    Returns:
+        The value to write to ``claimed_until``.
+    """
+    return case(
+        (cls.claimed_until <= func.clock_timestamp(), null()),
+        else_=cls.claimed_until,
+    )
+
+
+def _unique_violation(error: Exception) -> tuple[bool, str | None]:
     """Tell whether a failed insert broke a unique constraint, and which.
 
     Args:
-        error: What the insert raised.
+        error: What the insert raised: SQLAlchemy's wrapper of the driver's
+            error, or the driver's own, from a ``Database``.
 
     Returns:
         Whether it was a unique violation, and the constraint's name when the
         driver reported one.
     """
-    orig = error.orig
+    orig = error.orig if isinstance(error, DBAPIError) else error
     if orig is None or getattr(orig, "sqlstate", None) != _UNIQUE_VIOLATION:
         return False, None
-    # psycopg names it on diag; SQLAlchemy's asyncpg adapter chains asyncpg's error.
+    # psycopg names it on diag, asyncpg on the error itself, and SQLAlchemy's
+    # asyncpg adapter chains asyncpg's error.
     return True, (
         getattr(getattr(orig, "diag", None), "constraint_name", None)
+        or getattr(orig, "constraint_name", None)
         or getattr(orig.__cause__, "constraint_name", None)
     )
 
 
 def insertion(
-    row: Workflow,
-    first: Call[Any],
-    parent: dict[str, Any] | None = None,
-    *,
-    key: QueryableAttribute[Any] | None = None,
+    row: Workflow, first: Call[Any], *, key: QueryableAttribute[Any] | None = None
 ):
     """Build the statement that starts one run.
 
     Args:
         row: A transient instance of a workflow class.
         first: The first step call.
-        parent: The run fanning this one out, when it has one.
+        key: The unique column whose clash alone means the run already exists.
+
+    Returns:
+        An insert that does nothing if the row is already there, returning its key.
+    """
+    return child_insertion(row, first, None, key=key)
+
+
+def child_insertion(
+    row: Workflow,
+    first: Call[Any],
+    parent: dict[str, Any] | None,
+    *,
+    key: QueryableAttribute[Any] | None = None,
+):
+    """Build the statement that starts one run, fanned out by another.
+
+    Args:
+        row: A transient instance of a workflow class.
+        first: The first step call.
+        parent: The run fanning this one out, or None for a run of its own.
         key: The unique column whose clash alone means the run already exists.
 
     Returns:
@@ -180,6 +372,30 @@ async def start(
     Raises:
         RunConflict: With ``key``, if the row clashes on another unique column.
     """
+    with otel.operation("start", type(row).__tablename__, first.step.name) as op:
+        started = await _start(row, first, key=key)
+        op.record("started" if started else "exists", otel.ATTR_STARTED, started)
+        if started:
+            op.identify(row=row)
+    return started
+
+
+async def _start(
+    row: W, first: Call[W], *, key: QueryableAttribute[Any] | None
+) -> bool:
+    """Insert a row and schedule its first step, inside :func:`start`'s span.
+
+    Args:
+        row: A transient instance of a workflow class.
+        first: The first step call.
+        key: The unique column whose clash alone means the run already exists.
+
+    Returns:
+        Whether a new run was started.
+
+    Raises:
+        RunConflict: With ``key``, if the row clashes on another unique column.
+    """
     runtime = current()
     stmt = insertion(row, first, key=key)
     # Postgres checks only the key's index before inserting, so a copy of this
@@ -188,12 +404,12 @@ async def start(
     inserted = None
     for last in (False, True):
         try:
-            async with runtime.session_factory() as session, session.begin():
-                inserted = (await session.execute(stmt)).first()
+            async with runtime.store.writing() as tx:
+                inserted = (await tx.execute(stmt)).first()
                 if inserted is not None:
-                    await notify.announce(session, type(row).__tablename__)
+                    await notify.announce(tx, type(row).__tablename__)
             break
-        except IntegrityError as error:
+        except Exception as error:
             unique, constraint = _unique_violation(error)
             if key is None or not unique:
                 raise
@@ -220,12 +436,10 @@ class RunHandle(Generic[W]):
         Returns:
             The row, or None when nothing matches.
         """
-        async with current().session_factory() as session:
-            return (
-                (await session.execute(select(self.cls).where(*self.where)))
-                .scalars()
-                .first()
-            )
+        advise_index(self.cls, self.where)
+        async with current().store.reading() as tx:
+            found = await tx.load(self.cls, self.where, limit=1)
+        return found[0] if found else None
 
     async def all(self) -> list[W]:
         """Load every matching row.
@@ -233,12 +447,9 @@ class RunHandle(Generic[W]):
         Returns:
             The rows, in no particular order.
         """
-        async with current().session_factory() as session:
-            return list(
-                (await session.execute(select(self.cls).where(*self.where)))
-                .scalars()
-                .all()
-            )
+        advise_index(self.cls, self.where)
+        async with current().store.reading() as tx:
+            return await tx.load(self.cls, self.where)
 
     async def run(self, call: StepRef[W]) -> int:
         """Run a step now on every matching row.
@@ -260,6 +471,22 @@ class RunHandle(Generic[W]):
         Returns:
             How many runs were scheduled.
         """
+        call = as_call(call)
+        with otel.operation("run", self.cls.__tablename__, call.step.name) as op:
+            updated = await self._run(call)
+            op.record("matched" if updated else "none", otel.ATTR_ROWS, updated)
+        return updated
+
+    async def _run(self, call: Call[W]) -> int:
+        """Run a step now on every matching row, inside :meth:`run`'s span.
+
+        Args:
+            call: The step call.
+
+        Returns:
+            How many runs were scheduled.
+        """
+        advise_index(self.cls, self.where)
         runtime = current()
         cls = self.cls
         call = as_call(call)
@@ -276,15 +503,16 @@ class RunHandle(Generic[W]):
                 children_left=None,
                 attempts=0,
                 last_error=None,
+                claimed_until=_unended_lease(cls),
                 wf_version=cls.wf_version + 1,
             )
             .returning(cls.wf_version)
             .execution_options(synchronize_session=False)
         )
-        async with runtime.session_factory() as session, session.begin():
-            updated = len((await session.execute(stmt)).all())
+        async with runtime.store.writing() as tx:
+            updated = len((await tx.execute(stmt)).all())
             if updated:
-                await notify.announce(session, cls.__tablename__)
+                await notify.announce(tx, cls.__tablename__)
         if updated:
             runtime.wake.set()
         return updated
@@ -318,6 +546,26 @@ class RunHandle(Generic[W]):
         Returns:
             How many runs accepted the event.
         """
+        with otel.operation(
+            "deliver", self.cls.__tablename__, call.step.name, restart=restart
+        ) as op:
+            accepted = await self._deliver(call, key=key, restart=restart)
+            op.record("accepted" if accepted else "refused", otel.ATTR_ROWS, accepted)
+            op.identify(event_key=key)
+        return accepted
+
+    async def _deliver(self, call: Call[W], *, key: str | None, restart: bool) -> int:
+        """Deliver an event to matching runs, inside :meth:`deliver`'s span.
+
+        Args:
+            call: The step call the event carries.
+            key: The event's idempotency key, if any.
+            restart: Whether to restart finished runs.
+
+        Returns:
+            How many runs accepted the event.
+        """
+        advise_index(self.cls, self.where)
         runtime = current()
         cls = self.cls
         check_call(cls, call)
@@ -347,6 +595,10 @@ class RunHandle(Generic[W]):
         # held for a wait the run never arms is discarded, and remembering its
         # key here would refuse the resend that is the caller's only way back.
         buffering = {"step": call.step.name, "args": call.encode()}
+        # Applied straight to a run, the event's key travels with the step for
+        # its span when this process records identifiers. A held one is named
+        # by the claim that takes it, whatever this process records.
+        delivered = otel.stamp_event(call.encode(), key)
         if key is not None:
             buffering["key"] = key
         # Buffering must not bump the version: the step that is about to arm the
@@ -397,7 +649,7 @@ class RunHandle(Generic[W]):
             )
             .values(
                 next_step=call.step.name,
-                next_args=call.encode(),
+                next_args=delivered,
                 wake_at=func.now(),
                 waiting_for=None,
                 pending_event=None,
@@ -407,15 +659,16 @@ class RunHandle(Generic[W]):
                 # version fences its commit, and its lease stays, so the event's
                 # step does not run beside it. It gives the lease back as soon
                 # as it is done.
+                claimed_until=_unended_lease(cls),
                 wf_version=cls.wf_version + 1,
                 **remembered,
             )
             .returning(cls.wf_version)
             .execution_options(synchronize_session=False)
         )
-        async with runtime.session_factory() as session, session.begin():
-            accepted = len((await session.execute(buffered)).all())
-            accepted += len((await session.execute(applied)).all())
+        async with runtime.store.writing() as tx:
+            accepted = len((await tx.execute(buffered)).all())
+            accepted += len((await tx.execute(applied)).all())
             if restart:
                 # A finished run matches neither of the above: nothing is
                 # scheduled and it waits for nothing.
@@ -429,25 +682,26 @@ class RunHandle(Generic[W]):
                     )
                     .values(
                         next_step=call.step.name,
-                        next_args=call.encode(),
+                        next_args=delivered,
                         wake_at=func.now(),
                         pending_event=None,
                         children_left=None,
                         attempts=0,
                         last_error=None,
-                        # The lease is left alone, as ``run`` leaves it: a run
-                        # finished here has none, and one whose step was
-                        # cancelled mid-flight still holds the lease that keeps
-                        # the step started here from running beside it.
+                        # The lease is kept while it lasts, as ``run`` keeps
+                        # it: a run whose step was cancelled mid-flight still
+                        # holds the lease that keeps the step started here
+                        # from running beside it.
+                        claimed_until=_unended_lease(cls),
                         wf_version=cls.wf_version + 1,
                         **remembered,
                     )
                     .returning(cls.wf_version)
                     .execution_options(synchronize_session=False)
                 )
-                accepted += len((await session.execute(restarted)).all())
+                accepted += len((await tx.execute(restarted)).all())
             if accepted:
-                await notify.announce(session, cls.__tablename__)
+                await notify.announce(tx, cls.__tablename__)
         if accepted:
             runtime.wake.set()
         return accepted
@@ -471,6 +725,18 @@ class RunHandle(Generic[W]):
         Returns:
             How many runs were cancelled.
         """
+        with otel.operation("cancel", self.cls.__tablename__, None) as op:
+            stopped = await self._cancel()
+            op.record("matched" if stopped else "none", otel.ATTR_ROWS, stopped)
+        return stopped
+
+    async def _cancel(self) -> int:
+        """Stop every matching run where it stands, inside :meth:`cancel`'s span.
+
+        Returns:
+            How many runs were cancelled.
+        """
+        advise_index(self.cls, self.where)
         runtime = current()
         cls = self.cls
         pk_cols = rows.mapper(cls).primary_key
@@ -497,9 +763,9 @@ class RunHandle(Generic[W]):
             .cte("stopping")
             .prefix_with("MATERIALIZED")
         )
-        async with runtime.session_factory() as session, session.begin():
+        async with runtime.store.writing() as tx:
             stopped = (
-                await session.execute(
+                await tx.execute(
                     update(cls)
                     .where(
                         *(
@@ -520,6 +786,7 @@ class RunHandle(Generic[W]):
                         # The parent stops being named, so a child cancelled
                         # here cannot also be counted when its step lands.
                         parent=execute.unjoin(cls),
+                        claimed_until=_unended_lease(cls),
                         wf_version=cls.wf_version + 1,
                     )
                     # The pointer as it was before this cleared it, which is who
@@ -532,10 +799,10 @@ class RunHandle(Generic[W]):
             for (parent,) in stopped:
                 if parent is None or parent.get(PARENT_FAN_OUT) is None:
                     continue
-                await execute.finish_child(session, parent)
+                await execute.finish_child(tx, parent)
                 woken.add(parent[PARENT_TABLE])
             for table in sorted(woken):
-                await notify.announce(session, table)
+                await notify.announce(tx, table)
         if stopped:
             runtime.wake.set()
         return len(stopped)

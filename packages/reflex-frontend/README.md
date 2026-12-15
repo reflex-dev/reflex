@@ -46,8 +46,13 @@ Several of the bugs found in this code came from state a function reads or write
 without it appearing in its arguments. What there is, and where it is pinned:
 
 - **Module-level state in `utils/state.js`**: the event queue, the session
-  token, the socket warmed up before React mounts, the record of sent
-  localStorage values. Every mounted event loop and every drain shares them.
+  token, the id of the page load (sent on every connect, so the backend tells
+  a reconnect from a reload), the socket warmed up before React mounts, the
+  record of sent localStorage values, the in-memory stand-ins used when the
+  browser denies the page localStorage or sessionStorage, and the flag that
+  limits the dev warning about a cross-site session cookie to one per page
+  load. Every mounted event
+  loop and every drain shares them.
   A test that needs a clean copy reloads the module (`vi.resetModules()`, as
   `tests/state_connection.test.js` does). Code that awaits must not assume the
   queue or the socket is as it left them.
@@ -74,6 +79,9 @@ without it appearing in its arguments. What there is, and where it is pinned:
   importing it keeps working. TypeScript takes that assignment as declaring a
   global, so the type check accepts a bare `refs` in any module here. The
   linter is what rejects one that was not imported (`noUndeclaredVariables`).
+- **Component refs**: `useRegisteredRef` creates a ref per instance.
+  `getRegisteredRef` caches a read-only handle per id for the life of the module.
+  Its `current` getter reads the existing registry each time.
 - **Exported names**: compiled pages and separately published component
   packages import them by name. `tests/public_api.test.js` lists them, so a
   rename or removal is a visible edit.
