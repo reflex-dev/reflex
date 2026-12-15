@@ -6,7 +6,11 @@ import vm from "node:vm";
 const code = readFileSync(new URL("../assets/cookie-consent.js", import.meta.url), "utf8");
 const key = "reflex:cookie-consent:v1";
 
-function visit({ country = "DE", saved, signal = {}, blocked = false, full = false, bus, document = { cookie: "" } } = {}) {
+function visit({
+  country = "DE", saved, signal = {}, blocked = false, full = false, bus,
+  document = { cookie: "" },
+  history = { state: {}, replaceState(state) { this.state = state; } },
+} = {}) {
   const values = new Map([[key, saved]]);
   const window = new EventTarget();
   if (bus) {
@@ -23,7 +27,7 @@ function visit({ country = "DE", saved, signal = {}, blocked = false, full = fal
   let starts = 0, reloads = 0, lookups = 0;
   vm.runInNewContext(code, {
     window, Event, AbortController, setTimeout, clearTimeout,
-    navigator: signal, history: { state: {}, replaceState(state) { this.state = state; } },
+    navigator: signal, history,
     document, location: { reload() { reloads++; } },
     localStorage: {
       getItem(name) { if (blocked) throw Error(); return values.get(name); },
@@ -145,4 +149,29 @@ test("a delayed withdrawal cannot replace a newer saved acceptance", async () =>
   channel.onmessage({ data: "essential" });
   assert.equal(page.consent.mode, "all");
   assert.deepEqual(page.counts(), [1, 0, 1]);
+});
+
+test("a receiving tab keeps withdrawal through reload with full storage and blocked cookies", async () => {
+  const options = {
+    country: "US", full: true, bus: new Set(),
+    document: { get cookie() { return ""; }, set cookie(_) {} },
+  };
+  // Only the receiving tab's own history survives its reload.
+  const history = { state: { route: "article" }, replaceState(state) { this.state = state; } };
+  const sender = visit(options);
+  const receiver = visit({ ...options, history });
+  await settle();
+  assert.deepEqual(receiver.counts(), [1, 0, 1]);
+  sender.consent.choose("essential");
+  await settle();
+  assert.deepEqual(receiver.counts(), [1, 1, 1]);
+  assert.equal(history.state.route, "article");
+  assert.equal(history.state[key], "essential");
+  assert.equal(receiver.values.get(key), undefined);
+  receiver.window.dispatchEvent(new Event("pagehide"));
+
+  const reloaded = visit({ ...options, history });
+  await settle();
+  assert.equal(reloaded.consent.mode, "essential");
+  assert.deepEqual(reloaded.counts(), [0, 0, 0]);
 });
