@@ -23,7 +23,7 @@ from reflex.compiler import utils
 from reflex.compiler.utils import compile_state, create_document_root
 from reflex.compiler.utils import write_file as compiler_write_file
 from reflex.constants.state import FIELD_MARKER
-from reflex.state import State, state_snapshot_hashes
+from reflex.state import BaseState, State, state_snapshot_hashes
 from reflex.utils.exceptions import VarTypeError
 from reflex.utils.path_ops import write_file
 from reflex.vars.base import computed_var
@@ -840,6 +840,85 @@ def test_compile_client_storage_skips_plain_factories(
     }
     assert compiled[constants.COOKIES] == compiled[constants.SESSION_STORAGE] == {}
     assert calls == [1]
+
+
+def test_compile_client_storage_orders_substates_by_name(
+    forked_registration_context: RegistrationContext,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Substates are compiled in the order of their names, not of their set.
+
+    ``get_substates`` returns a set of classes, which hash by id, so the set's
+    order changes between processes and so did the compiled ``context.js``.
+
+    Args:
+        forked_registration_context: Keeps the test's states out of other tests.
+        monkeypatch: Makes ``get_substates`` return the substates in reverse.
+    """
+
+    class StorageRoot(State):
+        root: str = rx.LocalStorage(name="root")
+
+    class StorageA(StorageRoot):
+        a: str = rx.LocalStorage(name="a")
+        a_cookie: str = rx.Cookie(name="a_cookie")
+
+    class StorageAChild(StorageA):
+        a_child: str = rx.LocalStorage(name="a_child")
+
+    class StorageB(StorageRoot):
+        b: str = rx.LocalStorage(name="b")
+        b_cookie: str = rx.Cookie(name="b_cookie")
+
+    def substates_in_reverse(cls: type[BaseState]) -> list[type[BaseState]]:
+        """Return the substates of a state in reverse name order.
+
+        Args:
+            cls: The state whose substates to return.
+
+        Returns:
+            The substates sorted by full name, last name first.
+        """
+        return sorted(
+            forked_registration_context.get_substates(cls),
+            key=lambda substate: substate.get_full_name(),
+            reverse=True,
+        )
+
+    monkeypatch.setattr(State, "get_substates", classmethod(substates_in_reverse))
+
+    compiled = utils.compile_client_storage(StorageRoot)
+    assert {kind: list(entries.items()) for kind, entries in compiled.items()} == {
+        constants.COOKIES: [
+            (
+                f"{StorageA.get_full_name()}.a_cookie{FIELD_MARKER}",
+                {"name": "a_cookie", "path": "/", "sameSite": "lax"},
+            ),
+            (
+                f"{StorageB.get_full_name()}.b_cookie{FIELD_MARKER}",
+                {"name": "b_cookie", "path": "/", "sameSite": "lax"},
+            ),
+        ],
+        constants.LOCAL_STORAGE: [
+            (
+                f"{StorageRoot.get_full_name()}.root{FIELD_MARKER}",
+                {"name": "root", "sync": False},
+            ),
+            (
+                f"{StorageA.get_full_name()}.a{FIELD_MARKER}",
+                {"name": "a", "sync": False},
+            ),
+            (
+                f"{StorageAChild.get_full_name()}.a_child{FIELD_MARKER}",
+                {"name": "a_child", "sync": False},
+            ),
+            (
+                f"{StorageB.get_full_name()}.b{FIELD_MARKER}",
+                {"name": "b", "sync": False},
+            ),
+        ],
+        constants.SESSION_STORAGE: [],
+    }
 
 
 def test_document_root_allows_static_id_on_head_script():

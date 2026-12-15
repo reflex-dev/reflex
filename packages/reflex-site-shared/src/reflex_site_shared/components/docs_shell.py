@@ -232,7 +232,7 @@ def docs_sidebar_leaf(
                 ),
                 class_name=rx.cond(
                     active,
-                    f"relative {guide_margin_class} flex h-8 max-w-[14rem] items-center",
+                    "relative flex h-8 w-full items-center",
                     "relative flex h-8 items-center pl-4",
                 ),
             ),
@@ -241,7 +241,7 @@ def docs_sidebar_leaf(
             aria_current=rx.cond(active, "page", "false"),
             class_name=rx.cond(
                 active,
-                "relative block w-full rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                f"relative block w-auto max-w-[14rem] {guide_margin_class} rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                 f"block w-full {guide_margin_class} rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
             ),
         ),
@@ -773,12 +773,14 @@ def _docs_page_footer_content(
     edit_href: str | rx.vars.StringVar[str],
     *,
     external_docs_links: bool,
+    preferences: rx.Component | None = None,
 ) -> rx.Component:
     """Render the complete official documentation footer content.
 
     Args:
         issue_href: Repository issue URL for the current page.
         edit_href: Repository edit URL for the current Markdown source.
+        preferences: Optional site-specific preferences control.
         external_docs_links: Whether Reflex links leave the current docs app.
 
     Returns:
@@ -854,6 +856,7 @@ def _docs_page_footer_content(
     )
     controls = rx.box(
         rx.box(dark_mode_toggle(), class_name="[&>div]:!ml-0"),
+        *([preferences] if preferences is not None else []),
         _docs_social_menu(),
         class_name="flex w-full flex-row flex-wrap items-end justify-between gap-6",
     )
@@ -877,10 +880,13 @@ def _docs_page_footer_content(
 def docs_page_footer(
     issue_href: str | rx.vars.StringVar[str],
     edit_href: str | rx.vars.StringVar[str],
+    *,
+    preferences: rx.Component | None = None,
 ) -> rx.Component:
     """Render the official footer inside the Reflex documentation router.
 
     Args:
+        preferences: Optional site-specific preferences control.
         issue_href: Repository issue URL for the current page.
         edit_href: Repository edit URL for the current Markdown source.
 
@@ -891,6 +897,7 @@ def docs_page_footer(
         issue_href,
         edit_href,
         external_docs_links=False,
+        preferences=preferences,
     )
 
 

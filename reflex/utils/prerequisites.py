@@ -43,6 +43,8 @@ WEB_TEMPLATE_HASH_KEY = "web_template_hash"
 if typing.TYPE_CHECKING:
     from redis import Redis as RedisSync
     from redis.asyncio import Redis
+    from redis.asyncio.retry import Retry
+    from redis.retry import Retry as RetrySync
     from reflex_base.telemetry_context import CompileTrigger
 
     from reflex.app import App
@@ -450,26 +452,29 @@ def compile_or_validate_app(
         return True
 
 
-def _redis_pool_limits() -> tuple[int, float] | None:
-    """Read the optional redis pool cap and its wait time.
+def _redis_pool_limits() -> tuple[int, float]:
+    """Read the redis pool cap and its wait time.
 
     Returns:
-        The max connections and the pool timeout in seconds, or None if uncapped.
+        The max connections and the pool timeout in seconds.
 
     Raises:
         EnvironmentVarValueError: If the cap or the pool timeout is out of range.
     """
-    if (max_connections := environment.REFLEX_REDIS_MAX_CONNECTIONS.get()) is None:
-        return None
+    max_connections = environment.REFLEX_REDIS_MAX_CONNECTIONS.get()
     # The token manager keeps two pub/sub listeners on this separate client;
     # leave at least one connection for ordinary commands.
     if max_connections < 3:
-        msg = "REFLEX_REDIS_MAX_CONNECTIONS must be at least 3 when set."
+        msg = "REFLEX_REDIS_MAX_CONNECTIONS must be at least 3."
         raise EnvironmentVarValueError(msg)
+    lock_seconds = get_config().redis_lock_expiration / 1000
     timeout = environment.REFLEX_REDIS_POOL_TIMEOUT.get().total_seconds()
+    if not environment.REFLEX_REDIS_POOL_TIMEOUT.is_set():
+        # Fit the default wait under a state lock configured shorter than it.
+        timeout = min(timeout, lock_seconds / 2)
     # A state lock defaults to ten seconds. Do not wait longer for a pool
     # connection while holding that lock; reserve time for the state write.
-    if not 0 < timeout < get_config().redis_lock_expiration / 1000:
+    if not 0 < timeout < lock_seconds:
         msg = (
             "REFLEX_REDIS_POOL_TIMEOUT must be greater than 0 and shorter than "
             "the configured redis_lock_expiration."
@@ -478,40 +483,53 @@ def _redis_pool_limits() -> tuple[int, float] | None:
     return max_connections, timeout
 
 
-def _redis_client_kwargs() -> dict[str, Any]:
+def _redis_client_kwargs(retry_class: type[Retry | RetrySync]) -> dict[str, Any]:
     """Keyword arguments every redis client Reflex builds is created with.
+
+    Args:
+        retry_class: The client's Retry class, redis.asyncio.retry.Retry or redis.retry.Retry.
 
     Returns:
         The retry policy and no socket timeout.
     """
-    from redis.exceptions import RedisError
+    from redis.backoff import EqualJitterBackoff
+    from redis.exceptions import ConnectionError, ReadOnlyError, TimeoutError
 
+    # A Sentinel failover or a restarting server refuses connections, answers
+    # LOADING (a ConnectionError) or READONLY for a few seconds. Retrying for
+    # 3-6 seconds rides that out while staying below the default lock
+    # expiration; any other error is deterministic and raised at once.
+    retry = retry_class(
+        EqualJitterBackoff(cap=1.0, base=0.1),
+        retries=8,
+        supported_errors=(ConnectionError, TimeoutError, ReadOnlyError),
+    )
     # A socket timeout makes redis-py send every command through
     # asyncio.wait_for. On Python 3.11 wait_for drops a cancellation that lands
     # as the send completes, so a cancelled task can run on forever (#7026).
-    return {"retry_on_error": [RedisError], "socket_timeout": None}
+    return {"retry": retry, "socket_timeout": None}
 
 
 def get_redis() -> Redis | None:
     """Get the asynchronous redis client.
 
-    When REFLEX_REDIS_MAX_CONNECTIONS is set, the client uses a blocking pool of
-    that size, so callers wait for a free connection instead of opening more.
+    The client uses a blocking pool of REFLEX_REDIS_MAX_CONNECTIONS connections,
+    so callers wait for a free connection instead of opening more. redis-py's
+    own default pool raises once it holds 100 connections (redis-py 8).
 
     Returns:
         The asynchronous redis client.
     """
     try:
         from redis.asyncio import BlockingConnectionPool, Redis
+        from redis.asyncio.retry import Retry
     except ImportError:
         logger.debug("Redis package not installed.")
         return None
     if (redis_url := parse_redis_url()) is None:
         return None
-    kwargs = _redis_client_kwargs()
-    if (limits := _redis_pool_limits()) is None:
-        return Redis.from_url(redis_url, **kwargs)
-    max_connections, timeout = limits
+    kwargs = _redis_client_kwargs(Retry)
+    max_connections, timeout = _redis_pool_limits()
     pool = BlockingConnectionPool.from_url(
         redis_url, max_connections=max_connections, timeout=timeout, **kwargs
     )
@@ -526,11 +544,12 @@ def get_redis_sync() -> RedisSync | None:
     """
     try:
         from redis import Redis as RedisSync
+        from redis.retry import Retry as RetrySync
     except ImportError:
         logger.debug("Redis package not installed.")
         return None
     if (redis_url := parse_redis_url()) is not None:
-        return RedisSync.from_url(redis_url, **_redis_client_kwargs())
+        return RedisSync.from_url(redis_url, **_redis_client_kwargs(RetrySync))
     return None
 
 
@@ -566,8 +585,12 @@ def _get_health_redis() -> Redis | None:
         The asynchronous redis client, or None if redis is not configured.
     """
     global _health_redis
-    if _health_redis is None:
-        _health_redis = get_redis()
+    if _health_redis is None and (client := get_redis()) is not None:
+        from redis.asyncio.retry import Retry
+        from redis.backoff import NoBackoff
+
+        client.set_retry(Retry(NoBackoff(), 0))
+        _health_redis = client
     return _health_redis
 
 

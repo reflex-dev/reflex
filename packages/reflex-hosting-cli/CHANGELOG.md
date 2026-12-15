@@ -1,3 +1,14 @@
+## v0.2.8 (2026-12-15)
+
+### Features
+
+- `reflex login` prints a code beside the link it opens, which the approval page asks for. ([#8297](https://github.com/reflex-dev/reflex/issues/8297))
+
+### Bug Fixes
+
+- `reflex cloud scan` no longer uploads hidden files and directories, such as `.env`, with the app source, matching the archives built by `reflex export` and `reflex deploy`. ([#8229](https://github.com/reflex-dev/reflex/issues/8229))
+
+
 ## v0.2.7 (2026-12-08)
 
 ### Miscellaneous

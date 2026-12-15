@@ -8,16 +8,24 @@ const source = fs.readFileSync(
   path.join(path.dirname(process.argv[2]), "helpers/upload.js"),
   "utf8",
 );
+// Dependency-free, so evaluated for real: the tests read the toast it shows.
+const showErrorSource = fs.readFileSync(
+  path.join(path.dirname(process.argv[2]), "helpers/show_error.js"),
+  "utf8",
+);
 
 /** Run the actual upload helper with a held cookie exchange and fake XHR. */
-async function pendingUpload() {
+async function pendingUpload({ framed = false, protocol = "http:" } = {}) {
   const requests = [];
+  const window = { location: { origin: `${protocol}//app.example.test` } };
+  window.self = window;
+  window.top = framed ? {} : window;
   const context = createContext({
     AbortController,
     FormData,
     URL,
     console,
-    window: {},
+    window,
     XMLHttpRequest: class {
       upload = {};
       open() {}
@@ -32,6 +40,9 @@ async function pendingUpload() {
   });
   const module = new SourceTextModule(source, { context });
   await module.link((specifier) => {
+    if (specifier === "$/utils/helpers/show_error") {
+      return new SourceTextModule(showErrorSource, { context });
+    }
     const exports =
       specifier === "$/env.json"
         ? { default: { UPLOAD: "http://backend/_upload" } }
@@ -62,7 +73,7 @@ async function pendingUpload() {
       {},
       socket,
       refs,
-      (value) => value,
+      (value) => new URL(value, `${protocol}//app.example.test`),
       () => "token",
       () => readiness,
       devMode,
@@ -119,14 +130,31 @@ test("a ready upload starts once and cleans up its controller", async () => {
 });
 
 const SESSION_REASON = "The session does not authorize this client token.";
-
-for (const [name, devMode, status, reason, description] of [
+const SESSION_EXPIRED =
+  "Your session has expired. Reload the page and try again.";
+for (const [name, devMode, status, reason, description, page] of [
   [
-    "production tells the user that the session expired",
+    "production tells the user that the session expired on a direct visit",
     false,
     403,
     SESSION_REASON,
-    "Your session has expired. Reload the page and try again.",
+    SESSION_EXPIRED,
+  ],
+  [
+    "production tells the user that the session expired in an HTTPS frame",
+    false,
+    403,
+    SESSION_REASON,
+    SESSION_EXPIRED,
+    { protocol: "https:", framed: true },
+  ],
+  [
+    "production gives conditional guidance for an HTTP frame without ancestor information",
+    false,
+    403,
+    SESSION_REASON,
+    "Your session may have expired. Reload the page and try again. If this frame cannot keep a session over HTTP, open the app directly or use HTTPS.",
+    { framed: true },
   ],
   [
     "production gives no server detail for another rejection",
@@ -134,6 +162,7 @@ for (const [name, devMode, status, reason, description] of [
     413,
     "Request body too large",
     "The server rejected the upload.",
+    { framed: true },
   ],
   [
     "development shows the status and the server's reason",
@@ -141,11 +170,12 @@ for (const [name, devMode, status, reason, description] of [
     403,
     SESSION_REASON,
     `The server rejected the upload (403): ${SESSION_REASON}`,
+    { framed: true },
   ],
 ]) {
   test(`a rejected upload shows an error: ${name}`, async (t) => {
     t.mock.method(console, "log", () => {});
-    const upload = await pendingUpload();
+    const upload = await pendingUpload(page);
     const shown = [];
     upload.refs.__toast = { error: (...args) => shown.push(args) };
     const pending = upload.start(devMode);
