@@ -1306,6 +1306,10 @@ def _get_config(project_root: Path | None = None) -> Config:
                             load.module_validators.get(mod_name, ())
                         )
             config = rxconfig.config
+            ran_modules = set(load.module_validators)
+            for validators in load.module_validators.values():
+                for validator in validators:
+                    validator(config)
             pending = [constants.Config.MODULE]
             visited: set[str] = set()
             while pending:
@@ -1313,8 +1317,9 @@ def _get_config(project_root: Path | None = None) -> Config:
                 if mod_name in visited:
                     continue
                 visited.add(mod_name)
-                for validator in _config_module_validators.get(mod_name, ()):
-                    validator(config)
+                if mod_name not in ran_modules:
+                    for validator in _config_module_validators.get(mod_name, ()):
+                        validator(config)
                 pending.extend(_config_module_direct_imports.get(mod_name, ()))
             return config
         finally:

@@ -409,3 +409,63 @@ def test_cached_ui_module_still_validates_on_retry_and_reload(
             reload_config()
         assert str(reload_error.value) == expected_msg
         assert get_config() is with_plugin
+
+
+def test_importlib_and_cached_helper_call_validate_after_config_load(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """Validators run for importlib.import_module() and cached helper calls on reload."""
+    mocker.stopall()
+    (tmp_path / "dynamic_ui.py").write_text(
+        "import reflex as rx\n"
+        "from reflex_feedback.recorder import start\n"
+        "BUTTON = rx.el.button(on_click=start)\n"
+    )
+    (tmp_path / "cached_helper.py").write_text(
+        "import reflex as rx\n"
+        "def make_button():\n"
+        "    from reflex_feedback.recorder import start\n"
+        "    return rx.el.button(on_click=start)\n"
+    )
+    rxconfig_path = tmp_path / "rxconfig.py"
+    rxconfig_path.write_text(
+        "import importlib\n"
+        "import reflex as rx\n"
+        "importlib.import_module('dynamic_ui')\n"
+        "config = rx.Config(app_name='app', plugins=[])\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delitem(sys.modules, "dynamic_ui", raising=False)
+    monkeypatch.delitem(sys.modules, "cached_helper", raising=False)
+    monkeypatch.delitem(sys.modules, "rxconfig", raising=False)
+
+    expected_msg = (
+        "reflex_feedback.recorder.start needs the FeedbackPlugin, which is not "
+        "enabled. Add reflex_feedback.FeedbackPlugin() to the plugins in "
+        "rxconfig.py, or remove the use of start."
+    )
+
+    with RegistrationContext():
+        with pytest.raises(ConfigError) as dynamic_error:
+            get_config()
+        assert str(dynamic_error.value) == expected_msg
+
+        # Pre-cache cached_helper without calling make_button(), then call it on reload.
+        rxconfig_path.write_text(
+            "import cached_helper\n"
+            "import reflex as rx\n"
+            "config = rx.Config(app_name='app', plugins=[])\n"
+        )
+        initial = get_config()
+        assert "cached_helper" in sys.modules
+
+        rxconfig_path.write_text(
+            "import cached_helper\n"
+            "import reflex as rx\n"
+            "cached_helper.make_button()\n"
+            "config = rx.Config(app_name='app', plugins=[])\n"
+        )
+        with pytest.raises(ConfigError) as helper_error:
+            reload_config()
+        assert str(helper_error.value) == expected_msg
+        assert get_config() is initial
