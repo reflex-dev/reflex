@@ -839,19 +839,12 @@ class StateManagerRedis(StateManager):
             The cached state for the token, or None if not cached/uncachable.
         """
         lock_key = token.lock_key
-        cache_key = token.cache_key
-        lease_to_break: asyncio.Task | None = None
+        # Opportunistically reuse existing lock.
         if lock_key in self._local_leases:
-            # Cached edits do no I/O. Give lease cleanup a turn before taking
-            # the mutex, then check whether the lease survived.
-            await asyncio.sleep(0)
-            if (lock := self._cached_states_locks.get(lock_key)) is None:
-                yield None
-                return
-            async with lock:
-                if (lease_task := await self._get_local_lease(lock_key)) is not None:
+            async with self._cached_states_locks[lock_key]:
+                if (lease := await self._get_local_lease(lock_key)) is not None:
                     entry = self._cached_states.get(lock_key)
-                    if entry is not None and entry[0] == cache_key:
+                    if entry is not None and entry[0] == token.cache_key:
                         cached_state = entry[1]
                         if isinstance(token, BaseStateToken):
                             # Make sure we have the substate cached (or fetch it from redis).
@@ -871,20 +864,17 @@ class StateManagerRedis(StateManager):
                                 )
                         yield cast(TOKEN_TYPE, cached_state)
                         return
-                    # Active lease holds a different cache_key under the same lock_key;
-                    # break and flush it now so the caller does not spin on OplockFound.
-                    lease_task.cancel()
-                    lease_to_break = lease_task
+                    # A different state shares this lock. Stop reusing its lease
+                    # even if the Redis contention notification is lost.
+                    lease.cancel()
                     if self._debug_enabled:
                         logger.debug(
-                            f"{SMR} [{time.monotonic() - start:.3f}] {lock_key} lease task found, lock held, but no cached state for {cache_key}"
+                            f"{SMR} [{time.monotonic() - start:.3f}] {lock_key} lease task found, lock held, but no matching cached state"
                         )
                 elif self._debug_enabled:
                     logger.debug(
                         f"{SMR} [{time.monotonic() - start:.3f}] {lock_key} no active lease task found"
                     )
-        if lease_to_break is not None:
-            await asyncio.wait({lease_to_break})
         yield None
 
     def _notify_next_waiter(self, key: bytes):
