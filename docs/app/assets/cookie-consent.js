@@ -1,12 +1,15 @@
 // Runs before optional scripts. Only an explicit choice is shared across apps.
 (() => {
   if (window.__reflexCookieConsent) return;
+  const traceUrl = "/cdn-cgi/trace";
   const key = "reflex:cookie-consent:v1";
+  const choiceEvent = "reflex:cookie-choice";
   const fallback = "reflex_marketing_opt_out";
   const signal = () => navigator.globalPrivacyControl === true || navigator.doNotTrack === "1";
   const regionsRequiringConsent = new Set("AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE IS LI NO GB".split(" "));
   let mode = "pending";
   let revision = 0;
+  let regionalAcceptance = false;
   let start;
   const accepted = new Promise(resolve => { start = resolve; });
 
@@ -22,6 +25,10 @@
     }
   }
 
+  function rememberInHistory(choice) {
+    try { history.replaceState({ ...history.state, [key]: choice }, ""); } catch {}
+  }
+
   function save(choice) {
     try {
       localStorage.setItem(key, choice);
@@ -33,12 +40,11 @@
       document.cookie = fallback + "=; Path=/; Secure; Max-Age=0";
     } catch {
       if (choice === "essential") {
-        // Preserve withdrawal through the reload even with a full store.
-        try { localStorage.removeItem(key); } catch {}
+        // Keep the rejection for one year when local storage is full.
         try { document.cookie = fallback + "=1; Secure; Path=/; SameSite=Lax; Max-Age=31536000"; } catch {}
-        if (read() !== "essential") {
-          try { history.replaceState({ ...history.state, [key]: choice }, ""); } catch {}
-        }
+        if (read() !== "essential") rememberInHistory(choice);
+        try { localStorage.removeItem(key); } catch {}
+        try { channel?.postMessage(choice); } catch { /* Always finish local withdrawal. */ }
       }
     }
   }
@@ -60,20 +66,21 @@
     } catch {}
   }
 
-  function apply(next) {
+  function apply(next, regional = false) {
+    regionalAcceptance = regional && next === "all";
     const unload = mode === "all" && next !== "all";
     mode = next;
     if (mode === "all") start();
     if (mode === "essential") clearIdentifiers();
-    window.dispatchEvent(new Event("reflex:cookie-choice"));
+    window.dispatchEvent(new Event(choiceEvent));
     if (unload) location.reload();
   }
 
   async function region() {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2500);
+    const timeout = setTimeout(() => controller.abort(), 2500); // 2.5 seconds.
     try {
-      const response = await fetch("/cdn-cgi/trace", {
+      const response = await fetch(traceUrl, {
         credentials: "omit", referrerPolicy: "no-referrer", redirect: "error",
         cache: "no-store", signal: controller.signal,
       });
@@ -93,20 +100,24 @@
     const request = ++revision;
     const saved = read();
     if (signal()) {
+      // Do not revive an earlier opt-in after the browser signal is turned off.
       if (saved === "all") save("essential");
       apply("essential");
     } else if (saved) {
       apply(saved);
     } else if (mode === "all") {
-      // Discard running SDKs when a saved decision disappears.
-      apply("pending");
+      // A regional default has no stored key to lose on a cache restore.
+      if (!regionalAcceptance) apply("pending");
     } else {
       const result = await region();
-      if (request === revision) apply(signal() ? "essential" : read() ?? result);
+      if (request !== revision) return;
+      const current = signal() ? "essential" : read();
+      apply(current ?? result, current === null);
     }
   }
 
   window.__reflexCookieConsent = {
+    choiceEvent,
     get mode() { return mode; },
     get privacySignal() { return signal(); },
     whenAccepted(callback) {
@@ -124,6 +135,32 @@
   window.addEventListener("storage", event => {
     if (event.key === key || event.key === null) sync();
   });
-  window.addEventListener("pageshow", event => { if (event.persisted) sync(); });
+  // A fallback cookie does not emit a storage event. Notify active tabs even
+  // if the consent key never existed. Only withdrawal can travel this way.
+  let channel;
+  function listenForWithdrawal() {
+    try {
+      channel = new window.BroadcastChannel(key);
+      channel.onmessage = ({ data }) => {
+        if (data !== "essential") return;
+        // If cookies are blocked too, preserve the rejection for this tab's reload.
+        if (read() !== "essential") rememberInHistory("essential");
+        sync();
+      };
+    } catch { /* Storage events and focus checks still work without a channel. */ }
+  }
+  listenForWithdrawal();
+  window.addEventListener("pagehide", () => {
+    channel?.close();
+    channel = null;
+  });
+  window.addEventListener("pageshow", event => {
+    if (!event.persisted) return;
+    if (!channel) listenForWithdrawal();
+    sync();
+  });
+  window.addEventListener("focus", () => {
+    if (mode === "all" && read() === "essential") sync();
+  });
   sync();
 })();

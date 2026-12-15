@@ -31,7 +31,7 @@ def consent_head(*trackers: rx.Component) -> list[rx.Component]:
     """Gate inline code and external downloads, including wrapped scripts.
 
     Args:
-        trackers: Optional tracker components in execution order.
+        trackers: Optional trackers in registration order. External downloads run asynchronously.
 
     Returns:
         The first-party bootstrap followed by deferred modules.

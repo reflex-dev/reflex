@@ -6,17 +6,31 @@ import vm from "node:vm";
 const code = readFileSync(new URL("../assets/cookie-consent.js", import.meta.url), "utf8");
 const key = "reflex:cookie-consent:v1";
 
-function visit({ country = "DE", saved, signal = {}, blocked = false } = {}) {
+function visit({ country = "DE", saved, signal = {}, blocked = false, full = false, bus, document = { cookie: "" } } = {}) {
   const values = new Map([[key, saved]]);
   const window = new EventTarget();
+  if (bus) {
+    window.BroadcastChannel = class {
+      constructor(name) { this.name = name; bus.add(this); }
+      close() { bus.delete(this); }
+      postMessage(data) {
+        for (const peer of bus) {
+          if (peer !== this && peer.name === this.name) queueMicrotask(() => peer.onmessage({ data }));
+        }
+      }
+    };
+  }
   let starts = 0, reloads = 0, lookups = 0;
   vm.runInNewContext(code, {
     window, Event, AbortController, setTimeout, clearTimeout,
     navigator: signal, history: { state: {} },
-    document: { cookie: "" }, location: { reload() { reloads++; } },
+    document, location: { reload() { reloads++; } },
     localStorage: {
       getItem(name) { if (blocked) throw Error(); return values.get(name); },
-      setItem(name, value) { values.set(name, value); },
+      setItem(name, value) {
+        if (full) throw Error("Quota exceeded");
+        values.set(name, value);
+      },
       removeItem(name) { values.delete(name); },
     },
     fetch: async (url, options) => {
@@ -55,6 +69,8 @@ test("saved choices, storage failure and browser signals precede regional defaul
     if (options.signal) page.consent.choose("all");
     await settle();
     assert.deepEqual(page.counts(), [0, 0, 0]);
+    assert.equal(page.consent.mode, "essential");
+    if (options.signal) assert.equal(page.values.get(key), "essential");
   }
 });
 
@@ -78,4 +94,30 @@ test("another tab can withdraw saved acceptance", async () => {
   page.values.set(key, "essential");
   page.window.dispatchEvent(Object.assign(new Event("storage"), { key }));
   assert.deepEqual(page.counts(), [1, 1, 0]);
+});
+
+test("fallback withdrawal stops another active tab without a saved key", async () => {
+  const options = { country: "US", full: true, bus: new Set(), document: { cookie: "" } };
+  const first = visit(options);
+  const second = visit(options);
+  await settle();
+  assert.deepEqual(second.counts(), [1, 0, 1]);
+  first.consent.choose("essential");
+  await settle();
+  assert.equal(second.consent.mode, "essential");
+  assert.deepEqual(second.counts(), [1, 1, 1]);
+  assert.deepEqual(first.counts(), [1, 1, 1]);
+});
+
+test("restoring a regional default keeps the page, removing a saved choice unloads trackers", async () => {
+  const page = visit({ country: "US" });
+  await settle();
+  const restore = () => page.window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+  restore();
+  await settle();
+  assert.deepEqual(page.counts(), [1, 0, 1]);
+  page.consent.choose("all");
+  page.values.delete(key);
+  restore();
+  assert.deepEqual(page.counts(), [1, 1, 1]);
 });

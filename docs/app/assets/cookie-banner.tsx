@@ -6,6 +6,7 @@ type Mode = Choice | "pending" | "prompt";
 declare global {
   interface Window {
     __reflexCookieConsent?: {
+      readonly choiceEvent: string;
       readonly mode: Mode;
       readonly privacySignal: boolean;
       choose(choice: Choice): void;
@@ -33,10 +34,10 @@ export function CookieBanner() {
       }
     };
     sync();
-    window.addEventListener("reflex:cookie-choice", sync);
+    window.addEventListener(consent.choiceEvent, sync);
     document.addEventListener("click", show);
     return () => {
-      window.removeEventListener("reflex:cookie-choice", sync);
+      window.removeEventListener(consent.choiceEvent, sync);
       document.removeEventListener("click", show);
     };
   }, []);
