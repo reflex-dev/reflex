@@ -40,8 +40,7 @@ import reflex.utils.prerequisites
 import reflex.utils.processes
 from reflex.istate.shared import SharedState as SharedState  # To register it.
 from reflex.state import reload_state_module
-from reflex.utils import js_runtimes
-from reflex.utils.exec import _with_development_condition
+from reflex.utils.exec import _frontend_dev_command, _with_development_condition
 from reflex.utils.export import export
 from reflex.utils.token_manager import TokenManager
 
@@ -397,9 +396,8 @@ class AppHarness:
         with chdir(self.app_path):
             config = get_config()
             print("Polling for servers...")  # for pytest diagnosis #noqa: T201
-            config.api_url = "http://{}:{}".format(
-                *self._poll_for_servers(timeout=30).getsockname(),
-            )
+            # Match the dev frontend's hostname so browser cookies are same-site.
+            config.api_url = f"http://localhost:{self._poll_for_servers(timeout=30).getsockname()[1]}"
             print("Building frontend...")  # for pytest diagnosis #noqa: T201
             reflex.utils.build.setup_frontend(self.app_path)
 
@@ -407,11 +405,7 @@ class AppHarness:
 
         # Start the frontend.
         self.frontend_process = reflex.utils.processes.new_process(
-            [
-                *js_runtimes.get_js_package_executor(raise_on_none=True)[0],
-                "run",
-                "dev",
-            ],
+            _frontend_dev_command(),
             cwd=self.app_path / reflex.utils.prerequisites.get_web_dir(),
             # The development condition lets react-router's dev CLI skip the
             # relaunch it otherwise needs to enable that condition.
@@ -461,13 +455,28 @@ class AppHarness:
     def start(self) -> Self:
         """Start the backend in a new thread and dev frontend as a separate process.
 
+        If a step fails, whatever the earlier steps started is stopped: a failure
+        in ``__enter__`` never reaches ``__exit__``.
+
         Returns:
             self
         """
-        self._initialize_app()
-        self._start_backend()
-        self._start_frontend()
-        self._wait_frontend()
+        # A URL left by a previous run would pass for the new frontend being up.
+        self.frontend_url = None
+        try:
+            self._initialize_app()
+            self._start_backend()
+            self._start_frontend()
+            self._wait_frontend()
+        except BaseException as start_error:
+            try:
+                self.stop()
+            except Exception as stop_error:
+                # The startup failure is the one to report.
+                start_error.add_note(
+                    f"Stopping the harness after it failed to start also failed: {stop_error!r}"
+                )
+            raise
         return self
 
     @staticmethod
@@ -496,7 +505,11 @@ class AppHarness:
         return self.start()
 
     def stop(self) -> None:
-        """Stop the frontend and backend servers."""
+        """Stop the frontend and backend servers.
+
+        Safe to call more than once, and after a ``start()`` that failed part
+        way: only what is still running is stopped.
+        """
         try:
             import psutil
         except ImportError as exc:
@@ -509,23 +522,35 @@ class AppHarness:
         # Quit browsers first to avoid any lingering events being sent during shutdown.
         for driver in self._frontends:
             driver.quit()
+        self._frontends.clear()
 
-        self._reload_state_module()
+        # Only a harness that registered an app of its own has states to forget;
+        # otherwise they would be the caller's.
         if self._registry_token is not None:
+            self._reload_state_module()
             RegistrationContext.reset(self._registry_token)
+            self._registry_token = None
 
         if self.backend is not None:
             self.backend.should_exit = True
-        if self.frontend_process is not None:
+        # A reaped process has a returncode: it was stopped already.
+        if (
+            self.frontend_process is not None
+            and self.frontend_process.returncode is None
+        ):
             # https://stackoverflow.com/a/70565806
-            frontend_children = psutil.Process(self.frontend_process.pid).children(
-                recursive=True,
-            )
+            try:
+                frontend_children = psutil.Process(self.frontend_process.pid).children(
+                    recursive=True
+                )
+            except psutil.NoSuchProcess:
+                # It exited on its own, e.g. the frontend failed to start.
+                frontend_children = []
             if sys.platform == "win32":
                 self.frontend_process.terminate()
             else:
-                pgrp = os.getpgid(self.frontend_process.pid)
-                os.killpg(pgrp, signal.SIGTERM)
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(os.getpgid(self.frontend_process.pid), signal.SIGTERM)
             # kill any remaining child processes
             for child in frontend_children:
                 # It's okay if the process is already gone.
@@ -923,7 +948,12 @@ class AppHarnessProd(AppHarness):
         ) + config.prepend_frontend_path("/")
         config.deploy_url = self.frontend_url
 
-    def _start_backend(self):
+    def _start_backend(self, port: int = 0):
+        """Start a production backend with its worker settings on the requested port.
+
+        Args:
+            port: Backend port, or zero to choose an available port.
+        """
         if self.app_asgi is None:
             msg = "App was not initialized."
             raise RuntimeError(msg)
@@ -933,7 +963,7 @@ class AppHarnessProd(AppHarness):
             uvicorn.Config(
                 app=self.app_asgi,
                 host="127.0.0.1",
-                port=0,
+                port=port,
                 workers=reflex.utils.processes.get_num_workers(),
             ),
         )

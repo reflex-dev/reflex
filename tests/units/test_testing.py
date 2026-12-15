@@ -1,6 +1,9 @@
 """Unit tests for the included testing tools."""
 
+import subprocess
 import sys
+import threading
+import time
 from types import ModuleType, SimpleNamespace
 from unittest import mock
 
@@ -15,13 +18,39 @@ import reflex.constants
 import reflex.reflex as reflex_cli
 import reflex.testing as reflex_testing
 import reflex.utils.prerequisites
-from reflex.testing import AppHarness
+from reflex.testing import AppHarness, AppHarnessProd
 from reflex.utils.exec import should_prerender_routes
 
 
 def test_testing_module_does_not_import_uvicorn_at_module_load():
     """Importing reflex.testing does not require the AppHarness backend runtime."""
     assert "uvicorn" not in reflex_testing.__dict__
+
+
+def test_prod_backend_restart_preserves_settings(tmp_path, monkeypatch, mocker):
+    """Rebinding a production backend preserves workers and compile suppression.
+
+    Args:
+        tmp_path: Temporary directory for the harness.
+        monkeypatch: Pytest fixture for temporary environment changes.
+        mocker: Fixture for mocking backend startup and worker settings.
+    """
+    monkeypatch.setenv(environment.REFLEX_SKIP_COMPILE.name, "false")
+    assert not environment.REFLEX_SKIP_COMPILE.get()
+    harness = AppHarnessProd.create(root=tmp_path)
+    harness.app_asgi = mock.AsyncMock()
+    uvicorn = mocker.patch("reflex.testing._get_uvicorn").return_value
+    thread = mocker.patch("reflex.testing.threading.Thread").return_value
+    mocker.patch("reflex.utils.processes.get_num_workers", return_value=3)
+    harness._start_backend(port=8123)
+    uvicorn.Config.assert_called_once_with(
+        app=harness.app_asgi,
+        host="127.0.0.1",
+        port=8123,
+        workers=3,
+    )
+    assert environment.REFLEX_SKIP_COMPILE.get()
+    thread.start.assert_called_once()
 
 
 @pytest.mark.skip("Slow test that makes network requests.")
@@ -205,9 +234,7 @@ def test_app_harness_frontend_env_has_development_condition(
         app_module_path=tmp_path / "testapp.py",
     )
     monkeypatch.setattr(
-        reflex_testing.js_runtimes,
-        "get_js_package_executor",
-        lambda raise_on_none: [["bun"]],
+        reflex_testing, "_frontend_dev_command", lambda: ["bun", "run", "dev"]
     )
     fake_socket = mock.Mock(getsockname=lambda: ("127.0.0.1", 8000))
     monkeypatch.setattr(
@@ -219,14 +246,208 @@ def test_app_harness_frontend_env_has_development_condition(
     captured: dict = {}
 
     def fake_new_process(args, **kwargs):
-        captured.update(kwargs)
+        captured.update(kwargs, args=args)
         return mock.Mock()
 
     monkeypatch.setattr(
         reflex_testing.reflex.utils.processes, "new_process", fake_new_process
     )
     harness._start_frontend()
+    assert captured["args"] == ["bun", "run", "dev"]
     assert "--conditions=development" in captured["env"]["NODE_OPTIONS"]
+    assert harness_mocks.config.api_url == "http://localhost:8000"
+
+
+def _wait_for_exit(backend: mock.Mock) -> threading.Thread:
+    """Start a stand-in backend thread that runs until the backend is told to exit.
+
+    Args:
+        backend: The stand-in uvicorn server.
+
+    Returns:
+        The started thread.
+    """
+
+    def run():
+        while not backend.should_exit:
+            time.sleep(0.01)
+
+    backend.should_exit = False
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    return thread
+
+
+def _frontend_process() -> subprocess.Popen:
+    """Start a stand-in frontend process, in its own session like the real one.
+
+    Returns:
+        The running process.
+    """
+    return subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        stdout=subprocess.PIPE,
+        **reflex_testing.FRONTEND_POPEN_ARGS,
+    )
+
+
+def test_app_harness_stop_twice_is_a_noop(tmp_path):
+    """A second ``stop()`` finds nothing left to stop instead of raising.
+
+    A test that stops the harness itself still leaves the ``with`` block, which
+    stops it again.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+    """
+    outer = RegistrationContext.ensure_context()
+    harness = AppHarness.create(root=tmp_path, app_name="stoptwiceapp")
+    harness._registry_token = RegistrationContext.set(RegistrationContext())
+    backend = harness.backend = mock.Mock()
+    harness.backend_thread = _wait_for_exit(backend)
+    frontend_process = harness.frontend_process = _frontend_process()
+
+    harness.stop()
+    harness.stop()
+
+    assert RegistrationContext.get() is outer
+    assert frontend_process.returncode is not None
+    assert not harness.backend_thread.is_alive()
+    # Code reading the harness after the `with` block still finds what it ran.
+    assert harness.backend is backend
+    assert harness.frontend_process is frontend_process
+
+
+def test_app_harness_failed_start_stops_what_it_started(tmp_path, monkeypatch):
+    """A ``start()`` that fails part way stops what it already started.
+
+    ``__enter__`` is ``start()``, so a failure there never reaches ``__exit__``;
+    without this the backend thread and the registration context would leak.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+        monkeypatch: pytest monkeypatch fixture
+    """
+    outer = RegistrationContext.ensure_context()
+    harness = AppHarness.create(root=tmp_path, app_name="failedstartapp")
+    backend = mock.Mock()
+
+    def initialize_app():
+        harness._registry_token = RegistrationContext.set(RegistrationContext())
+
+    def start_backend():
+        harness.backend = backend
+        harness.backend_thread = _wait_for_exit(backend)
+
+    def wait_frontend():
+        msg = "Frontend did not start"
+        raise RuntimeError(msg)
+
+    def start_frontend():
+        harness.frontend_process = _frontend_process()
+
+    monkeypatch.setattr(harness, "_initialize_app", initialize_app)
+    monkeypatch.setattr(harness, "_start_backend", start_backend)
+    monkeypatch.setattr(harness, "_start_frontend", start_frontend)
+    monkeypatch.setattr(harness, "_wait_frontend", wait_frontend)
+
+    with pytest.raises(RuntimeError) as exc_info, harness:
+        pytest.fail("A harness that failed to start must not run the block.")
+
+    assert str(exc_info.value) == "Frontend did not start"
+    assert harness.frontend_process is not None
+    assert harness.frontend_process.returncode is not None
+    assert backend.should_exit
+    assert harness.backend_thread is not None
+    assert not harness.backend_thread.is_alive()
+    assert RegistrationContext.get() is outer
+
+
+def test_app_harness_failed_start_keeps_its_error_when_cleanup_fails(
+    tmp_path, monkeypatch
+):
+    """The startup failure is what a failed ``start()`` raises, even if cleanup fails.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+        monkeypatch: pytest monkeypatch fixture
+    """
+    harness = AppHarness.create(root=tmp_path, app_name="cleanupfailsapp")
+
+    def start_backend():
+        msg = "uvicorn is not installed"
+        raise ImportError(msg)
+
+    def stop():
+        msg = "psutil is not installed"
+        raise ImportError(msg)
+
+    monkeypatch.setattr(harness, "_initialize_app", lambda: None)
+    monkeypatch.setattr(harness, "_start_backend", start_backend)
+    monkeypatch.setattr(harness, "stop", stop)
+
+    with pytest.raises(ImportError) as exc_info:
+        harness.start()
+
+    assert str(exc_info.value) == "uvicorn is not installed"
+    assert exc_info.value.__notes__ == [
+        (
+            "Stopping the harness after it failed to start also failed: "
+            "ImportError('psutil is not installed')"
+        )
+    ]
+
+
+def test_app_harness_failed_start_leaves_the_callers_states(tmp_path, monkeypatch):
+    """A start that fails before the harness has its own app forgets no states.
+
+    Forgetting them would drop the states of an app the caller already
+    imported, in the caller's own registration context.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+        monkeypatch: pytest monkeypatch fixture
+    """
+    harness = AppHarness.create(root=tmp_path, app_name="earlyfailapp")
+    reload_state_module = mock.Mock()
+
+    def initialize_app():
+        msg = "frontend dependencies failed to install"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(harness, "_initialize_app", initialize_app)
+    monkeypatch.setattr(harness, "_reload_state_module", reload_state_module)
+
+    with pytest.raises(RuntimeError) as exc_info:
+        harness.start()
+
+    assert str(exc_info.value) == "frontend dependencies failed to install"
+    reload_state_module.assert_not_called()
+
+
+def test_app_harness_restart_waits_for_the_new_frontend(tmp_path, monkeypatch):
+    """A restarted harness waits for its new frontend instead of keeping the old URL.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+        monkeypatch: pytest monkeypatch fixture
+    """
+    harness = AppHarness.create(root=tmp_path, app_name="restartapp")
+    harness.frontend_url = "http://127.0.0.1:3000/"
+    seen_at_wait: list[str | None] = []
+
+    def wait_frontend():
+        seen_at_wait.append(harness.frontend_url)
+        harness.frontend_url = "http://127.0.0.1:3001/"
+
+    for step in ("_initialize_app", "_start_backend", "_start_frontend"):
+        monkeypatch.setattr(harness, step, lambda: None)
+    monkeypatch.setattr(harness, "_wait_frontend", wait_frontend)
+
+    harness.start()
+
+    assert seen_at_wait == [None]
+    assert harness.frontend_url == "http://127.0.0.1:3001/"
 
 
 def test_app_harness_reload_forgets_states_of_every_app_module(tmp_path, monkeypatch):

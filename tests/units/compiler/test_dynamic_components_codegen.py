@@ -9,19 +9,18 @@ from reflex_base.components.dynamic import (
     _reset_bundled_libraries_for_compile,
     bundle_library,
 )
+from reflex_base.constants import Templates
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils import serializers
 from reflex_base.utils.imports import ImportVar, ParsedImportDict
 from reflex_base.vars.base import Var
+from reflex_components_core.base.bare import Bare
 
 import reflex as rx
 from reflex.compiler import compiler
 from reflex.state import State
 
-STATE_JS_TEMPLATE = (
-    Path(__file__).parents[3]
-    / "packages/reflex-base/src/reflex_base/.templates/web/utils/state.js"
-)
+STATE_JS_TEMPLATE = Templates.Dirs.WEB_TEMPLATE / "utils" / "state.js"
 
 
 def test_dynamic_component_codegen_rewrites_bundled_library_subpath() -> None:
@@ -47,6 +46,32 @@ def test_dynamic_component_codegen_rewrites_bundled_library_subpath() -> None:
         "import * as lucide_react_dist_esm_icons_apple_mjs "
         'from "lucide-react/dist/esm/icons/apple.mjs";'
     ) in app_root_code
+
+
+def test_lazy_dynamic_component_lists_only_its_optional_libraries(mocker) -> None:
+    """List the optional libraries a dynamic component reads on its first line."""
+    mocker.patch(
+        "reflex_base.config._get_config",
+        return_value=rx.Config(
+            app_name="lazy_dynamic_component",
+            frontend_lazy_bundled_libraries=True,
+        ),
+    )
+    with RegistrationContext():
+        bundle_library("unused-library")
+        bundle_library("lucide-react")
+        icon_code = serializers.serialize(rx.icon("apple"))
+        default_only_code = serializers.serialize(rx.el.div("default libraries"))
+        _, app_root_code = compiler.compile_app_root(rx.el.div())
+    assert isinstance(icon_code, str)
+    assert isinstance(default_only_code, str)
+    # Default libraries are always in window.__reflex, so they are not listed.
+    assert icon_code.split("\n", 1)[0] == (
+        '//__reflex_evaluate:["lucide-react/dist/esm/icons/apple.mjs"]'
+    )
+    assert default_only_code.split("\n", 1)[0] == "//__reflex_evaluate:[]"
+    # The app can load the unused library, but the icon does not request it.
+    assert '"unused-library": () => import("unused-library")' in app_root_code
 
 
 @pytest.mark.parametrize("reactive", [False, True])
@@ -521,3 +546,39 @@ def test_dynamic_component_codegen_wires_state_var_counter_events() -> None:
     assert '({ ["count"] : -1 }), ({  })' in code
     assert '({ ["count"] : 1 }), ({  })' in code
     assert 'jsx(RadixThemesText, ({as:"p",size:"9"}), 0)' in code
+
+
+def test_dynamic_component_codegen_sorts_dynamic_imports(mocker) -> None:
+    """A serialized component emits its dynamic imports sorted.
+
+    ``_get_all_dynamic_imports`` returns a set of strings, which iterates in an
+    order that varies with PYTHONHASHSEED, and a component in a state's initial
+    value is serialized into the compiled ``context.js``.
+
+    Args:
+        mocker: Makes the component's dynamic imports come in reverse order.
+    """
+    chart = 'const Chart = ClientSide(lazy(() => import("chart")));'
+    player = 'const Player = ClientSide(lazy(() => import("player")));'
+    mocker.patch.object(Bare, "_get_all_dynamic_imports", return_value=[player, chart])
+
+    with RegistrationContext():
+        code = serializers.serialize(rx.el.div())
+
+    assert code == "\n".join([
+        "//__reflex_evaluate:[]",
+        "const React = window.__reflex.react;",
+        "",
+        "const {jsx} = window.__reflex['@emotion/react']",
+        "const {Fragment,useEffect} = window.__reflex['react']",
+        "const {pyOr} = window.__reflex['$/utils/state']",
+        chart,
+        player,
+        "",
+        "export default function MySSRComponent () {",
+        "  ",
+        "  return (",
+        '    (jsx("div", ({})))',
+        "  )",
+        "}",
+    ])

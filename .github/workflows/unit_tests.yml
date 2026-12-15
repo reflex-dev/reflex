@@ -31,6 +31,7 @@ jobs:
       pull-requests: read
     outputs:
       run: ${{ steps.filter.outputs.changed }}
+      bench: ${{ steps.bench.outputs.changed }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -40,6 +41,20 @@ jobs:
         with:
           paths-ignore: |
             **/*.md
+      # reflex-bench's tests (a minute and a half of subprocesses, browsers and
+      # real timeouts) only run in full when it, the example apps it uses as
+      # fixtures, the example hashing it checks, or its dependencies change.
+      # Otherwise only its reflex contract test runs (see its conftest.py).
+      - uses: ./.github/actions/changed_paths
+        id: bench
+        with:
+          paths: |
+            packages/reflex-bench/**
+            tests/units/reflex_bench/**
+            examples/**
+            scripts/hash_examples.py
+            uv.lock
+            .github/workflows/unit_tests.yml
 
   unit-tests:
     needs: changes
@@ -50,13 +65,39 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+        # Each configuration the suite runs under is a job of its own, so they
+        # run side by side rather than one after another in a single job.
+        suite: [no-db, default, redis, redis-oplock, workflow-postgres]
+        exclude:
+          - os: windows-latest
+            suite: redis
+          - os: windows-latest
+            suite: redis-oplock
+          - os: windows-latest
+            suite: workflow-postgres
+        # Coverage is only measured, and its threshold only enforced, on this
+        # leg: it runs the most code (redis, postgres), and from 3.14 coverage
+        # measures branches with sys.monitoring. Older interpreters fall back to
+        # a trace function that made the 3.12 suite about 50% slower, pushing
+        # those legs into the timeout.
+        include:
+          - os: ubuntu-latest
+            python-version: "3.14"
+            coverage: true
     runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUNBUFFERED: 1
+      # One pytest-xdist worker per logical CPU. Its "auto" counts only physical
+      # cores where psutil is installed, as it is in the dev dependencies.
+      PYTEST_ADDOPTS: --numprocesses logical
+      COV: ${{ matrix.coverage && '--cov --no-cov-on-fail --cov-report=' || '' }}
+      REFLEX_BENCH_UNCHANGED: ${{ needs.changes.outputs.bench != 'true' && '1' || '' }}
 
     # Service containers to run with `runner-job`
     services:
       # Label used to access the service container
       redis:
-        image: ${{ matrix.os == 'ubuntu-latest' && 'redis' || '' }}
+        image: ${{ (matrix.suite == 'redis' || matrix.suite == 'redis-oplock') && 'redis' || '' }}
         # Set health checks to wait until redis has started
         options: >-
           --health-cmd "redis-cli ping"
@@ -71,7 +112,7 @@ jobs:
       # collected. Sixteen because that is the oldest the engine is reviewed
       # against, so a newer server's leniency cannot hide anything.
       postgres:
-        image: ${{ matrix.os == 'ubuntu-latest' && 'postgres:16' || '' }}
+        image: ${{ matrix.suite == 'workflow-postgres' && 'postgres:16' || '' }}
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: reflex_workflow
@@ -94,39 +135,101 @@ jobs:
           run-uv-sync: true
 
       - name: Run unit tests without db dependencies
+        if: ${{ matrix.suite == 'no-db' }}
         run: |
-          export PYTHONUNBUFFERED=1
           uv pip uninstall pydantic alembic sqlalchemy sqlmodel
-          uv run --no-sync pytest tests/units --cov --no-cov-on-fail --cov-report= --cov-fail-under=0
-          uv sync
+          uv run --no-sync pytest tests/units $COV ${COV:+--cov-fail-under=0}
       - name: Run unit tests
-        run: |
-          export PYTHONUNBUFFERED=1
-          uv run pytest tests/units --cov --no-cov-on-fail --cov-report=
+        if: ${{ matrix.suite == 'default' }}
+        run: uv run pytest tests/units $COV
       - name: Run unit tests w/ redis
-        if: ${{ matrix.os == 'ubuntu-latest' }}
+        if: ${{ matrix.suite == 'redis' }}
         run: |
-          export PYTHONUNBUFFERED=1
           export REFLEX_REDIS_URL=redis://localhost:6379
-          uv run pytest tests/units --cov --no-cov-on-fail --cov-report=
+          uv run pytest tests/units $COV
       - name: Run unit tests w/ redis and OPLOCK_ENABLED
-        if: ${{ matrix.os == 'ubuntu-latest' }}
+        if: ${{ matrix.suite == 'redis-oplock' }}
         run: |
-          export PYTHONUNBUFFERED=1
           export REFLEX_REDIS_URL=redis://localhost:6379
           export REFLEX_OPLOCK_ENABLED=true
-          uv run pytest tests/units --cov --no-cov-on-fail --cov-report=
+          uv run pytest tests/units $COV
       - name: Run workflow unit tests w/ postgres
-        if: ${{ matrix.os == 'ubuntu-latest' }}
+        if: ${{ matrix.suite == 'workflow-postgres' }}
         run: |
-          export PYTHONUNBUFFERED=1
           export REFLEX_TEST_POSTGRES=postgresql://postgres:postgres@localhost:5432/reflex_workflow
-          # Appended: this runs one package, and every step above replaces the
-          # coverage data rather than adding to it, so the report that follows
-          # would otherwise be of this package alone.
-          uv run pytest tests/units/reflex_workflow --cov --cov-append --no-cov-on-fail --cov-report=
+          # One package's suite: its coverage of the whole source is reported
+          # combined with the other suites', not held to the threshold alone.
+          uv run pytest tests/units/reflex_workflow $COV ${COV:+--cov-fail-under=0}
+      - name: Upload coverage data
+        if: ${{ matrix.coverage }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: coverage-data-${{ matrix.suite }}
+          path: .coverage
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  # Combines the coverage the suites measured on the coverage leg into one report.
+  coverage-report:
+    needs: unit-tests
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup_build_env
+        with:
+          python-version: "3.14"
+          run-uv-sync: true
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: coverage-data-*
+          path: coverage-data
       - name: Generate coverage report
-        run: uv run coverage html
+        run: |
+          uv run coverage combine coverage-data/*/.coverage
+          uv run coverage html
+      - name: Upload coverage report
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: coverage-html
+          path: coverage_html_report/
+
+  js-unit-tests:
+    # Tests and packs the frontend package: the javascript reflex-base embeds as
+    # its web template, which the python suites can only reach through compiled
+    # output.
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/reflex-frontend
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: packages/reflex-frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      # Nothing publishes the tarball yet. Packing it on every change keeps the
+      # manifest publishable, and the artifact shows what a release would carry.
+      - run: npm run build
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: reflex-frontend
+          path: packages/reflex-frontend/*.tgz
+          if-no-files-found: error
+          retention-days: 7
 
   unit-tests-macos:
     timeout-minutes: 30
@@ -136,6 +239,9 @@ jobs:
       matrix:
         python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
     runs-on: macos-latest
+    env:
+      PYTHONUNBUFFERED: 1
+      PYTEST_ADDOPTS: --numprocesses logical
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -149,20 +255,17 @@ jobs:
 
       - name: Run unit tests without db dependencies
         run: |
-          export PYTHONUNBUFFERED=1
           uv pip uninstall pydantic alembic sqlalchemy sqlmodel
-          uv run --no-sync pytest tests/units --cov --no-cov-on-fail --cov-report= --cov-fail-under=0
+          uv run --no-sync pytest tests/units
           uv sync
       - name: Run unit tests
-        run: |
-          export PYTHONUNBUFFERED=1
-          uv run pytest tests/units --cov --no-cov-on-fail --cov-report=
+        run: uv run pytest tests/units
 
   # The one status check the branch rules require from this workflow. Naming the
   # jobs above directly does not survive: check names follow the matrix and the
   # display names, and a job that a filter skips must not block the merge.
   unit-tests-gate:
-    needs: [changes, unit-tests, unit-tests-macos]
+    needs: [changes, unit-tests, coverage-report, js-unit-tests, unit-tests-macos]
     if: always()
     runs-on: ubuntu-latest
     steps:

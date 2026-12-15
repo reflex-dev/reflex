@@ -16,6 +16,10 @@ The API transformer provides a way to:
 
 This is useful for creating a backend API that can be used for purposes beyond your Reflex app, or for integrating Reflex with existing backend services.
 
+Routes accessing Reflex state inherit the requesting browser's session. See
+[browser sessions](/docs/api-routes/sessions/) for ownership checks, trusted
+server-side access, and deployment configuration.
+
 ## Using API Transformer
 
 You can set the `api_transformer` parameter when initializing your Reflex app:
@@ -79,6 +83,8 @@ async def login(username: str, password: str):
 # Create a Reflex app with the FastAPI app as the API transformer
 app = rx.App(api_transformer=fastapi_app)
 ```
+
+Mounting a third-party admin UI such as starlette-admin works the same way; see the [admin dashboard guide](/docs/database/admin-dashboard/).
 
 ### Using a Callable Transformer
 

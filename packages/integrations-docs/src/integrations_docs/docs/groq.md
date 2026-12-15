@@ -4,21 +4,21 @@ description: Connect your apps to Groq’s ultra-fast inference API for lightnin
 ---
 # Groq Integration
 
-The **Groq Integration** allows your app to use [Groq’s API](https://groq.com/) for ultra-fast AI inference. Once connected, your app can leverage Groq’s hosted models (including open models like Llama 4 and Qwen) to power real-time workflows, chat experiences, and other AI-driven features.
+The **Groq Integration** allows your app to use [Groq’s API](https://groq.com/) for ultra-fast AI inference. Once connected, your app can leverage Groq’s hosted models (including open models like Llama, OpenAI’s gpt-oss, and Qwen) to power real-time workflows, chat experiences, and other AI-driven features.
 
 ## Step 1: Obtain a Groq API Key
 
 1. Go to the [Groq Console](https://console.groq.com/).  
-2. Navigate to **API Keys** in your account settings.  
+2. Open the [API Keys](https://console.groq.com/keys) page.  
 3. Click **Create API Key** and give it a descriptive name (e.g., “AI Builder”).  
 4. Copy the generated key.
    * **Example:** `gsk_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
 
-## Step 2: Configure the Integration in Your App
+## Step 2: Connect the integration to your project
 
-1. Go to **Integrations → Add Groq** in your app settings.  
-2. Paste your **Groq API Key** in the input field.  
-3. Click **Connect** to validate and save your integration.
+1. In your project, open **Data & integrations → Explore** and select the **Groq** card.
+2. Paste your API key into **API key**.
+3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 Once connected, your app can use Groq to deliver ultra-low latency AI responses across workflows and components.
 

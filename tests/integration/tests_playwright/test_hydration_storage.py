@@ -5,11 +5,14 @@ import re
 import time
 from collections.abc import Callable, Generator
 from itertools import pairwise
+from urllib.parse import urlsplit
 
 import pytest
 from playwright.sync_api import Page, WebSocketRoute, expect
+from reflex_base.config import get_config
 
 from reflex.testing import AppHarness, AppHarnessProd
+from tests.integration.utils import CLIENT_TOKEN_JS, SESSION_REFRESH_KEY_JS
 
 
 def HydrationStorageApp():
@@ -206,6 +209,15 @@ def HydrationStorageApp():
                 subdelta["first" + FIELD_MARKER] = "x-replaced"
             return delta
 
+    class ClearState(rx.State):
+        first: str = rx.LocalStorage("first default", name="hydrate-clear", sync=True)
+        second: str = rx.LocalStorage("second default", name="hydrate-clear", sync=True)
+
+        @rx.event
+        def store(self):
+            """Store a value under the storage name both vars share."""
+            self.first = "stored"
+
     def synced():
         """Display a browser storage var synced across tabs.
 
@@ -239,6 +251,9 @@ def HydrationStorageApp():
                 on_click=SharedNameState.set_plain("old"),
                 id="set-plain-old",
             ),
+            rx.text(ClearState.first, "|", ClearState.second, id="clear-values"),
+            rx.button("Store", on_click=ClearState.store, id="store-clear"),
+            rx.button("Clear", on_click=rx.clear_local_storage(), id="clear-storage"),
             rx.text(rx.cond(rx.State.is_hydrated, "true", "false"), id="hydrated"),
         )
 
@@ -637,6 +652,38 @@ def test_synced_storage_event_sends_stored_value(
     assert page.evaluate("localStorage.getItem('hydrate-sync')") == "stored"
 
 
+def test_cleared_storage_resets_synced_vars_in_other_tabs(
+    hydration_storage_app: AppHarness, page: Page
+):
+    """Clearing localStorage resets the synced vars of every tab to their defaults.
+
+    The vars share one storage name but keep their own defaults, and no tab
+    writes a default back to the cleared storage.
+
+    Args:
+        hydration_storage_app: The running app.
+        page: A fresh browser page.
+    """
+    url = open_synced(hydration_storage_app, page)
+    other = page.context.new_page()
+    other.goto(url)
+    expect(other.locator("#hydrated")).to_have_text("true")
+    page.locator("#store-clear").click()
+    expect(other.locator("#clear-values")).to_have_text("stored|stored")
+
+    page.locator("#clear-storage").click()
+    for tab in (page, other):
+        expect(tab.locator("#clear-values")).to_have_text(
+            "first default|second default"
+        )
+    other.wait_for_timeout(500)
+    for tab in (page, other):
+        assert tab.locator("#clear-values").inner_text() == (
+            "first default|second default"
+        )
+    assert page.evaluate("localStorage.getItem('hydrate-clear')") is None
+
+
 @pytest.mark.parametrize("notified", [True, False])
 def test_synced_storage_echo_crossed_by_another_tab_is_not_written(
     hydration_storage_app: AppHarness, page: Page, notified: bool
@@ -893,3 +940,37 @@ def test_hydration_over_server_limit_is_reported_once(
     page.evaluate("localStorage.removeItem('hydrate-local')")
     page.reload()
     expect(page.locator("#hydrated")).to_have_text("true")
+
+
+def test_client_token_stays_out_of_socket_url(
+    hydration_storage_app: AppHarness, page: Page
+):
+    """The event socket URL carries no client token, yet a reload keeps the token.
+
+    The token rides in the CONNECT auth payload; a backend that did not read it
+    there would give the reloaded tab a new token and fresh state.
+
+    Args:
+        hydration_storage_app: The running app.
+        page: A fresh browser page.
+    """
+    assert hydration_storage_app.frontend_url is not None
+    urls: list[str] = []
+    page.on(
+        "websocket", lambda ws: urls.append(ws.url) if "/_event" in ws.url else None
+    )
+    page.goto(hydration_storage_app.frontend_url)
+    expect(page.locator("#hydrated")).to_have_text("true")
+    # The cookie exchange settles the tab's token before the reload.
+    page.wait_for_function(f"() => {SESSION_REFRESH_KEY_JS} !== undefined")
+    token = page.evaluate(CLIENT_TOKEN_JS)
+
+    page.reload()
+    expect(page.locator("#hydrated")).to_have_text("true")
+
+    assert page.evaluate(CLIENT_TOKEN_JS) == token
+    frontend_host = urlsplit(hydration_storage_app.frontend_url).hostname
+    api_port = urlsplit(get_config().api_url).port
+    expected = f"ws://{frontend_host}:{api_port}/_event/?EIO=4&transport=websocket"
+    assert len(urls) >= 2
+    assert urls == [expected] * len(urls)
