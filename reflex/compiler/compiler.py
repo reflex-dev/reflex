@@ -6,8 +6,8 @@ import collections
 import dataclasses
 import json
 import logging
-from collections.abc import Callable, Iterable, Sequence
-from inspect import getmodule
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from inspect import getattr_static, getmodule
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -34,7 +34,7 @@ from reflex_base.environment import environment
 from reflex_base.plugins import CompileContext, CompilerHooks, PageContext, Plugin
 from reflex_base.registry import RegistrationContext, _default_bundled_libraries
 from reflex_base.utils import log, memo_paths
-from reflex_base.utils.exceptions import ReflexError
+from reflex_base.utils.exceptions import ReflexError, ReflexRuntimeError
 from reflex_base.utils.format import to_title_case
 from reflex_base.utils.imports import (
     ABSOLUTE_IMPORT_PREFIXES,
@@ -48,10 +48,11 @@ from reflex_components_core.base.fragment import Fragment
 from reflex_components_radix.plugin import RadixThemesPlugin
 from rich.progress import Progress
 
+from reflex.assets import AssetPathStr, _unlinked_shared_assets
 from reflex.compiler import templates, utils
 from reflex.compiler.plugins import default_page_plugins
-from reflex.compiler.plugins.memoize import MemoizeStatefulPlugin
-from reflex.state import BaseState, code_uses_state_contexts, state_snapshot_hashes
+from reflex.compiler.plugins.memoize import MemoizeStatefulPlugin, scope_memo_body_hooks
+from reflex.state import BaseState, state_snapshot_hashes
 from reflex.utils import console, frontend_skeleton, path_ops, prerequisites
 from reflex.utils.exec import get_compile_context, is_prod_mode
 from reflex.utils.prerequisites import get_web_dir
@@ -199,7 +200,7 @@ def _compile_app(
         window_libraries=window_libraries,
         lazy_window_libraries=lazy_window_libraries,
         render=app_root.render(),
-        dynamic_imports=app_root._get_all_dynamic_imports(),
+        dynamic_imports=sorted(app_root._get_all_dynamic_imports()),
         hydrate_fallback_export=hydrate_fallback_export,
     )
 
@@ -403,13 +404,30 @@ def _compile_root_stylesheet(
     failed_to_import_sass = False
     assets_app_path = Path.cwd() / constants.Dirs.APP_ASSETS
 
-    stylesheets_files: list[Path] = []
+    # The path of each stylesheet below the assets directory, and its file.
+    stylesheets_files: list[tuple[Path, Path]] = []
     stylesheets_urls = []
 
     for stylesheet in stylesheets:
         if not utils.is_valid_url(stylesheet):
-            # check if stylesheet provided exists.
-            stylesheet_full_path = assets_app_path / stylesheet.strip("/")
+            # check if stylesheet provided exists. An rx.asset url carries the
+            # frontend_path prefix, which is not part of the file's path, and a
+            # version query, which is dropped: the bundler versions the
+            # compiled stylesheet.
+            url = (
+                stylesheet._raw_path
+                if isinstance(stylesheet, AssetPathStr)
+                else stylesheet
+            )
+            asset_path = url.partition("?")[0].strip("/")
+            stylesheet_full_path = assets_app_path / asset_path
+
+            # A shared asset that could not be symlinked into the assets
+            # directory is read from its source.
+            if (source := _unlinked_shared_assets.get(asset_path)) is not None:
+                _validate_stylesheet(stylesheet_full_path, assets_app_path)
+                stylesheets_files.append((Path(asset_path), Path(source)))
+                continue
 
             if not stylesheet_full_path.exists():
                 msg = f"The stylesheet file {stylesheet_full_path} does not exist."
@@ -426,19 +444,19 @@ def _compile_root_stylesheet(
                         continue
                     # Validate the stylesheet.
                     _validate_stylesheet(file, assets_app_path)
-                    stylesheets_files.append(file)
+                    stylesheets_files.append((file.relative_to(assets_app_path), file))
 
             else:
                 # Validate the stylesheet.
                 _validate_stylesheet(stylesheet_full_path, assets_app_path)
-                stylesheets_files.append(stylesheet_full_path)
+                stylesheets_files.append((Path(asset_path), stylesheet_full_path))
         else:
             stylesheets_urls.append(stylesheet)
 
     sheets.extend(dict.fromkeys(stylesheets_urls))
 
-    for stylesheet in stylesheets_files:
-        target_path = stylesheet.relative_to(assets_app_path).with_suffix(".css")
+    for asset_path, stylesheet in stylesheets_files:
+        target_path = asset_path.with_suffix(".css")
         target = get_web_dir() / constants.Dirs.STYLES / target_path
 
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -527,7 +545,11 @@ _MEMO_BASE_IMPORTS: dict[str, list[ImportVar]] = {
 
 def _compile_memo_components(
     memos: Iterable[MemoDefinition] = (),
-) -> tuple[list[tuple[str, str]], dict[str, list[ImportVar]]]:
+) -> tuple[
+    list[tuple[str, str]],
+    dict[str, list[ImportVar]],
+    dict[tuple[str, str | None], ParsedImportDict],
+]:
     """Compile memos grouped by their source module's mirrored output path.
 
     Memos that captured a source module land in a single combined file at
@@ -540,11 +562,13 @@ def _compile_memo_components(
         memos: The memos to compile.
 
     Returns:
-        A list of ``(path, code)`` pairs to write and the aggregated imports
-        across all memo modules.
+        A list of ``(path, code)`` pairs to write, the aggregated imports
+        across all memo modules, and the imports of each memo body keyed by
+        the ``(library, symbol)`` other modules import the memo by.
     """
     output_files: list[tuple[str, str]] = []
     aggregate_imports: dict[str, list[ImportVar]] = {}
+    body_imports: dict[tuple[str, str | None], ParsedImportDict] = {}
     unmirrored_files: list[tuple[str, str]] = []
     unmirrored_base_dir = utils.get_memo_components_dir()
     groups: collections.defaultdict[tuple[str, ...], _MemoGroup] = (
@@ -582,6 +606,14 @@ def _compile_memo_components(
                 )
             else:
                 groups[segments].add_function(memo_render, memo_imports)
+        else:
+            continue
+        library = (
+            memo_paths.unmirrored_library_specifier(memo_render["name"])
+            if segments is None
+            else memo_paths.mirrored_library_specifier(segments)
+        )
+        body_imports[library, memo_render["name"]] = memo_imports
 
     if groups:
         _extend_imports_in_place(aggregate_imports, _MEMO_BASE_IMPORTS)
@@ -621,7 +653,7 @@ def _compile_memo_components(
         output_files.append((module_path, code))
         _extend_imports_in_place(aggregate_imports, group.imports)
 
-    return [*unmirrored_files, *output_files], aggregate_imports
+    return [*unmirrored_files, *output_files], aggregate_imports, body_imports
 
 
 def _compile_single_memo_component(
@@ -688,6 +720,7 @@ def compile_document_root(
     html_lang: str | None = None,
     html_custom_attrs: dict[str, Var | Any] | None = None,
     default_color_mode: str = "system",
+    scroll_restoration: bool = True,
 ) -> tuple[str, str]:
     """Compile the document root.
 
@@ -697,6 +730,7 @@ def compile_document_root(
         html_custom_attrs: custom attributes added to the html root element.
         default_color_mode: The color mode applied before hydration when no theme
             is saved in the browser.
+        scroll_restoration: Whether to render React Router's ScrollRestoration.
 
     Returns:
         The path and code of the compiled document root.
@@ -712,6 +746,7 @@ def compile_document_root(
         html_lang=html_lang,
         html_custom_attrs=html_custom_attrs,
         default_color_mode=default_color_mode,
+        scroll_restoration=scroll_restoration,
     )
 
     # Compile the document root.
@@ -845,7 +880,8 @@ def compile_memo_components(
         A list of ``(path, code)`` pairs (one per memo module) alongside the
         aggregated imports across all memo modules.
     """
-    return _compile_memo_components(memos)
+    files, imports, _ = _compile_memo_components(memos)
+    return files, imports
 
 
 def purge_web_pages_dir():
@@ -1194,6 +1230,61 @@ def _resolve_radix_themes_plugin(
     return plugin_chain, radix_plugin
 
 
+def _bundle_plugin_frontend_dependencies(plugins: Sequence[Plugin]) -> None:
+    """Register the frontend libraries required by compiler plugins.
+
+    Args:
+        plugins: The compiler plugins active for this app.
+    """
+    from reflex_base.components.dynamic import _bundle_library
+
+    for plugin in plugins:
+        for dependency in plugin.get_frontend_dependencies():
+            _bundle_library(dependency)
+
+
+def _walk_page_with_plugins(
+    compile_context: CompileContext,
+    page: UnevaluatedPage,
+    component: Component,
+) -> None:
+    """Run a page compile's plugin hooks over an evaluated page without rendering it.
+
+    The hooks register the libraries a frontend compile bundles for the page,
+    such as Radix Themes once implicit detection meets a Radix component. The
+    tree is only traversed while a plugin has component hooks that can still
+    bundle a library.
+
+    Args:
+        compile_context: The context holding the compiler plugin hooks.
+        page: The page definition.
+        component: The evaluated page component.
+    """
+    plugins = tuple(
+        plugin
+        for plugin in compile_context.hooks.plugins
+        # An enabled Radix plugin's ``enter_component`` bundles nothing more;
+        # a subclass keeps its own hooks.
+        if not (type(plugin) is RadixThemesPlugin and plugin.enabled)
+    )
+    if len(plugins) != len(compile_context.hooks.plugins):
+        compile_context.hooks = CompilerHooks(plugins=plugins)
+    hooks = compile_context.hooks
+    page_context = PageContext(
+        name=page.route, route=page.route, root_component=component
+    )
+    with compile_context, page_context:
+        if any(
+            getattr_static(type(plugin), hook) is not getattr_static(Plugin, hook)
+            for plugin in plugins
+            for hook in ("enter_component", "leave_component")
+        ):
+            page_context.root_component = hooks.compile_component(
+                component, page_context=page_context, compile_context=compile_context
+            )
+        hooks.compile_page(page_context, page=page, compile_context=compile_context)
+
+
 def _register_plugin_routes(app: App, plugins: Sequence[Plugin]) -> None:
     """Run plugin ``register_route`` hooks at their point in the compile lifecycle.
 
@@ -1205,6 +1296,19 @@ def _register_plugin_routes(app: App, plugins: Sequence[Plugin]) -> None:
         plugins: The active plugins, in configuration order.
     """
     app._register_plugin_pages(plugins)
+
+
+def _run_post_frontend_compile(app: App) -> None:
+    """Run the plugins' ``post_frontend_compile`` hooks.
+
+    Call once a compile has built and written the whole frontend (every page,
+    the app root with its wraps, and the initial state), and never on a dry run.
+
+    Args:
+        app: The app that was compiled.
+    """
+    for plugin in app._lifecycle_plugins():
+        plugin.post_frontend_compile(app=app)
 
 
 def _read_stateful_pages_marker() -> list[str] | None:
@@ -1230,43 +1334,103 @@ def _read_stateful_pages_marker() -> list[str] | None:
         raise
 
 
+# Every state read compiles to a ``useStateContext`` hook imported from here.
+_CONTEXT_REGISTRY = f"$/{constants.Dirs.UTILS}/context-registry"
+
+
+def _check_no_state_reads(
+    app: App,
+    roots: Iterable[ParsedImportDict],
+    memo_imports: Mapping[tuple[str, str | None], ParsedImportDict],
+) -> None:
+    """Raise if the app has no state but a module it renders reads state.
+
+    Starting from ``roots``, follow imports into the memo bodies they use.
+    Every memo registered in the process is compiled, so a memo nothing
+    imports is not checked.
+
+    Args:
+        app: The app being compiled.
+        roots: The imports of the modules the app renders directly.
+        memo_imports: The imports of each memo body, keyed by the
+            ``(library, symbol)`` other modules import the memo by.
+
+    Raises:
+        ReflexRuntimeError: If a reached module reads state.
+    """
+    if app._state is not None:
+        return
+    pending = list(roots)
+    reached: set[tuple[str, str | None]] = set()
+    while pending:
+        imports = pending.pop()
+        if any(
+            var.tag == "useStateContext" for var in imports.get(_CONTEXT_REGISTRY, ())
+        ):
+            msg = (
+                "To access rx.State in frontend components, at least one "
+                "subclass of rx.State must be defined in the app."
+            )
+            raise ReflexRuntimeError(msg)
+        for library, fields in imports.items():
+            for var in fields:
+                key = (library, var.tag)
+                if key not in reached and (body := memo_imports.get(key)) is not None:
+                    reached.add(key)
+                    pending.append(body)
+
+
 def compile_app(
     app: App,
     *,
     prerender_routes: bool = False,
     dry_run: bool = False,
     use_rich: bool = True,
+    compile_initial_state: bool = True,
 ) -> bool:
     """Compile an app using the compiler plugin pipeline.
+
+    Args:
+        app: The app to compile.
+        prerender_routes: Whether to prerender the routes.
+        dry_run: Whether to compile the app without saving it.
+        use_rich: Whether to use rich progress bars.
+        compile_initial_state: Whether a skipped compile still serializes the
+            initial state. The ``reflex db`` commands only need the pages evaluated.
 
     Returns:
         ``True`` when a real frontend compile ran, ``False`` when the call
         short-circuited (backend-only paths that only re-evaluate pages).
     """
-    from reflex_base.components.dynamic import (
-        _bundle_library,
-        _reset_bundled_libraries_for_compile,
-    )
-    from reflex_base.utils.exceptions import ReflexRuntimeError
+    from reflex_base.components.dynamic import _reset_bundled_libraries_for_compile
 
     app._apply_decorated_pages()
+    app._check_routes_conflict()
     config = get_config()
     _register_plugin_routes(app, config.plugins)
     app._pages = {}
 
     should_compile = app._should_compile()
-    if not dry_run and not should_compile:
+    # Without the registry a compile saves, the libraries the frontend bundles
+    # are derived from the compiler plugins' page hooks, which need every page.
+    derive_libraries = (
+        not should_compile
+        and compile_initial_state
+        and app._state is not None
+        and not utils._restore_bundled_libraries()
+    )
+    if not dry_run and not should_compile and not derive_libraries:
         stateful_pages = _read_stateful_pages_marker()
     else:
         stateful_pages = None
-    if stateful_pages is not None:
+    if stateful_pages is not None and all(
+        route in app._unevaluated_pages for route in stateful_pages
+    ):
         for route in stateful_pages:
             logger.debug(f"BE Evaluating stateful page: {route}")
             app._compile_page(route, save_page=False)
-        if app._state is not None:
-            utils._restore_bundled_libraries()
+        if compile_initial_state and app._state is not None:
             utils._compile_initial_state(app._state)
-        app._add_optional_endpoints()
         return False
 
     if constants.Page404.SLUG not in app._unevaluated_pages:
@@ -1274,24 +1438,40 @@ def compile_app(
 
     app.style = evaluate_style_namespaces(app.style)
 
-    if not should_compile and not dry_run:
+    # With compilation skipped, every page is evaluated but none is rendered. A
+    # dry run writes no marker either, so a later backend start evaluates afresh.
+    if not should_compile:
+        compiler_plugins = (
+            _resolve_radix_themes_plugin(app, config.plugins)[0]
+            if derive_libraries
+            else ()
+        )
+        compile_ctx = CompileContext(
+            app=app,
+            pages=tuple(app._unevaluated_pages.values()),
+            hooks=CompilerHooks(plugins=compiler_plugins),
+        )
         with (
             log.timing(logger, "Evaluate Pages (Backend)"),
             otel.span("reflex.compile.evaluate_pages"),
         ):
-            for route in app._unevaluated_pages:
+            for route, page in app._unevaluated_pages.items():
                 logger.debug(f"Evaluating page: {route}")
-                app._compile_page(route, save_page=False)
+                component = app._compile_page(route, save_page=False)
+                if derive_libraries and component is not None:
+                    _walk_page_with_plugins(compile_ctx, page, component)
+        _bundle_plugin_frontend_dependencies(compiler_plugins)
 
-        app._write_stateful_pages_marker()
-        if app._state is not None:
-            utils._restore_bundled_libraries()
+        if not dry_run:
+            app._write_stateful_pages_marker()
+        if compile_initial_state and app._state is not None:
             utils._compile_initial_state(app._state)
-        app._add_optional_endpoints()
+            if derive_libraries and not dry_run:
+                utils._save_bundled_libraries()
         return False
 
     progress = console.progress() if use_rich else console.PoorProgress()
-    fixed_steps = 7
+    fixed_steps = 8
     compiler_plugins, radix_themes_plugin = _resolve_radix_themes_plugin(
         app,
         config.plugins,
@@ -1304,9 +1484,7 @@ def compile_app(
     # Page evaluation rebuilds every chain that is not interned by handler, so
     # entries from an earlier compile can only retain dead chains.
     RegistrationContext.ensure_context()._reset_compile_caches()
-    for plugin in compiler_plugins:
-        for dependency in plugin.get_frontend_dependencies():
-            _bundle_library(dependency)
+    _bundle_plugin_frontend_dependencies(compiler_plugins)
     base_total = (len(app._unevaluated_pages) * 2) + fixed_steps + len(config.plugins)
     progress.start()
     task = progress.add_task("Compiling:", total=base_total)
@@ -1314,7 +1492,11 @@ def compile_app(
         app=app,
         pages=list(app._unevaluated_pages.values()),
         hooks=CompilerHooks(
-            plugins=default_page_plugins(style=app.style, plugins=compiler_plugins)
+            plugins=default_page_plugins(
+                style=app.style,
+                plugins=compiler_plugins,
+                auto_memoize=config.auto_memoize,
+            )
         ),
     )
 
@@ -1329,7 +1511,6 @@ def compile_app(
         )
 
     for route, page_ctx in compile_ctx.compiled_pages.items():
-        app._check_routes_conflict(route)
         if not isinstance(page_ctx.root_component, Component):
             msg = (
                 f"Compiled page {route!r} root must be a Component before it can "
@@ -1342,7 +1523,6 @@ def compile_app(
     app._stateful_pages.update(compile_ctx.stateful_routes)
     if not dry_run:
         app._write_stateful_pages_marker()
-    app._add_optional_endpoints()
     app._validate_var_dependencies()
 
     if config.show_built_with_reflex is None:
@@ -1372,21 +1552,14 @@ def compile_app(
     ))
 
     all_imports = compile_ctx.all_imports
-
-    if app._state is None and any(
-        code_uses_state_contexts(page_ctx.output_code or "")
-        for page_ctx in compile_ctx.compiled_pages.values()
-    ):
-        msg = (
-            "To access rx.State in frontend components, at least one "
-            "subclass of rx.State must be defined in the app."
-        )
-        raise ReflexRuntimeError(msg)
     progress.advance(task)
 
     app_wrappers = _resolve_app_wrap_components(app, compile_ctx.app_wrap_components)
     app_root = _memoize_stateful_app_wraps(app._app_root(app_wrappers), compile_ctx)
     all_imports = utils.merge_imports(all_imports, app_root._get_all_imports())
+    # Fail on a read in a page or the app root before the memos compile.
+    _check_no_state_reads(app, (all_imports,), {})
+    state_roots = [all_imports]
 
     hydrate_fallback = app._resolve_hydrate_fallback()
     hydrate_fallback_export = None
@@ -1401,13 +1574,27 @@ def compile_app(
             hydrate_fallback_definition.export_name, None
         ] = hydrate_fallback_definition
         hydrate_fallback_export = hydrate_fallback_definition.export_name
+        # root.jsx re-exports the fallback, so nothing else imports it.
+        state_roots.append({
+            memo_paths.unmirrored_library_specifier(hydrate_fallback_export): [
+                ImportVar(tag=hydrate_fallback_export)
+            ]
+        })
 
-    memo_component_files, memo_components_imports = compile_memo_components(
-        (
-            *MEMOS.values(),
+    # A snapshot: evaluating a memo body may register another memo.
+    memos = [
+        scope_memo_body_hooks(memo, compile_ctx)
+        if isinstance(memo, MemoComponentDefinition)
+        else memo
+        for memo in tuple(MEMOS.values())
+    ]
+    memo_component_files, memo_components_imports, memo_body_imports = (
+        _compile_memo_components((
+            *memos,
             *compile_ctx.auto_memo_components.values(),
-        ),
+        ))
     )
+    _check_no_state_reads(app, state_roots, memo_body_imports)
     compile_results.extend(memo_component_files)
     all_imports = utils.merge_imports(all_imports, memo_components_imports)
     progress.advance(task)
@@ -1424,17 +1611,14 @@ def compile_app(
             default_color_mode=_resolve_default_color_mode(
                 radix_themes_plugin.get_theme()
             ),
+            scroll_restoration=app.scroll_restoration,
         )
     )
     progress.advance(task)
 
-    assets_src = Path.cwd() / constants.Dirs.APP_ASSETS
-    if assets_src.is_dir() and not dry_run:
+    if not dry_run:
         with log.timing(logger, "Copy assets"), otel.span("reflex.compile.copy_assets"):
-            path_ops.update_directory_tree(
-                src=assets_src,
-                dest=Path.cwd() / prerequisites.get_web_dir() / constants.Dirs.PUBLIC,
-            )
+            utils._sync_app_assets()
 
     save_tasks: list[
         tuple[
@@ -1581,4 +1765,5 @@ def compile_app(
         for output_path, code in output_mapping.items():
             utils.write_file(output_path, code)
 
+    _run_post_frontend_compile(app)
     return True

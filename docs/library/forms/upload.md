@@ -461,7 +461,9 @@ The dropzone treats any click inside `rx.upload` / `rx.upload.root` as a request
 
 ### Uploading from a Form
 
-A form's `on_submit` event never includes uploaded file data. When an upload component lives inside a form, trigger the upload from a separate button with `type="button"` (or from the dropzone's `on_drop` trigger) using `rx.upload_files()`, and handle the remaining form fields in `on_submit` as usual.
+A form's `on_submit` event never includes the files of an upload component. When an upload component lives inside a form, trigger the upload from a separate button with `type="button"` (or from the dropzone's `on_drop` trigger) using `rx.upload_files()`, and handle the remaining form fields in `on_submit` as usual.
+
+A plain file input with a `name`, such as `rx.el.input(type="file", name="doc")`, does submit its file's contents to `on_submit`, as `bytes` without the file name. The other fields travel in one websocket message and each file in a message of its own, and the backend limits each message to `REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE` bytes (1 MB by default); with the `polling` transport the limit applies to them together, with each file base64-encoded. The browser does not send a submission over the limit: it shows an error and reports it to the backend as a frontend exception, which the default handler logs. Use `rx.upload` for files of any size.
 
 ### Saving the File
 
@@ -493,6 +495,11 @@ The files are automatically served at:
 - `/_upload/video.mp4` ← `rx.get_upload_url("video.mp4")`
 
 These paths are an implementation detail — avoid hardcoding `/upload/` or `/_upload/` in your app. Go through `rx.get_upload_url(filename)` so URLs remain correct when the frontend and backend are served from different hosts or ports.
+
+```md alert warning
+# A custom upload component needs `UploadPlugin` in `plugins`.
+By default, the backend serves `/_upload` only if the app creates an `rx.upload` or calls `rx.get_upload_dir` or `rx.get_upload_url` when it is built. If your app sends `rx.upload_files` from a component of its own and does none of these, add `rx.plugins.UploadPlugin()` to `plugins`. Otherwise each upload fails: in development with the message `The server rejected the upload (404): Not Found`, and in production with `The server rejected the upload.` The [`UploadPlugin`](/docs/api-reference/plugins/#uploadplugin) reference also shows how to turn the endpoint off.
+```
 
 ### Chunked Uploads for Large Files
 

@@ -6,12 +6,13 @@ import time
 import uuid
 from collections.abc import Callable, Generator
 
-import httpx
+import httpx2
 import pytest
 from playwright.sync_api import Browser, Page, expect
 from reflex_base.config import get_config
 
 from reflex.testing import AppHarness
+from tests.integration.utils import CLIENT_TOKEN_JS
 
 
 def LinkedStateApp():
@@ -229,10 +230,13 @@ def LinkedStateApp():
 
     @api.get("/api/set-counter/{shared_token}/{value}")
     async def set_counter_api(shared_token: str, value: int):
-        from reflex.istate.manager.token import BaseStateToken
+        from reflex_base.session import SessionToken
 
+        # A shared token belongs to no browser session, so this trusted route
+        # names its authority.
         async with app.modify_state(
-            BaseStateToken(ident=shared_token, cls=SharedState)
+            SharedState.shared_state_token(shared_token),
+            session_token=SessionToken.SYSTEM,
         ) as state:
             shared = await state.get_state(SharedState)
             shared.counter = value
@@ -308,7 +312,7 @@ def _linked_page(
     page = tab_factory()
     assert harness.frontend_url is not None
     page.goto(f"{harness.frontend_url}{url}")
-    page.wait_for_function("Boolean(sessionStorage.getItem('token'))")
+    page.wait_for_function(f"Boolean({CLIENT_TOKEN_JS})")
     return page
 
 
@@ -334,7 +338,7 @@ def test_linked_state(linked_state: AppHarness, tab_factory: Callable[[], Page])
     """
     tab1, tab2 = tab_factory(), tab_factory()
     for page in (tab1, tab2):
-        page.wait_for_function("Boolean(sessionStorage.getItem('token'))")
+        page.wait_for_function(f"Boolean({CLIENT_TOKEN_JS})")
         expect(page.locator("#n-changes")).to_have_text("0")
         expect(page.locator("#greeting")).to_have_text("Hello, world!")
 
@@ -459,7 +463,7 @@ def test_modify_shared_state_by_shared_token(
     shared_token = f"api-test-{uuid.uuid4()}"
     page1 = _open_linked_page(linked_state, tab_factory, shared_token)
     page2 = _open_linked_page(linked_state, tab_factory, shared_token)
-    response = httpx.get(f"{get_config().api_url}/api/set-counter/{shared_token}/42")
+    response = httpx2.get(f"{get_config().api_url}/api/set-counter/{shared_token}/42")
     assert response.status_code == 200
     for page in (page1, page2):
         expect(page.locator("#counter-button")).to_have_text("42")
@@ -499,7 +503,7 @@ def test_unrelated_reset_does_not_break_shared_event_link_context(
         tab_factory: factory that creates pages sharing local storage.
     """
     page = tab_factory()
-    page.wait_for_function("Boolean(sessionStorage.getItem('token'))")
+    page.wait_for_function(f"Boolean({CLIENT_TOKEN_JS})")
     shared_token = f"reset-repro-{uuid.uuid4()}"
     _submit(page, "#token-input", shared_token)
     expect(page.locator("#linked-to")).to_have_text(shared_token)
@@ -529,7 +533,7 @@ def test_concurrent_async_vars_do_not_deadlock_linked_token(
         pytest.skip("Only applicable with Redis state manager")
     max_acceptable_s = manager.lock_expiration / 2000
     page = tab_factory()
-    page.wait_for_function("Boolean(sessionStorage.getItem('token'))")
+    page.wait_for_function(f"Boolean({CLIENT_TOKEN_JS})")
     shared_token = f"race-repro-{uuid.uuid4()}"
     _submit(page, "#token-input", shared_token)
     expect(page.locator("#linked-to")).to_have_text(shared_token)
@@ -547,3 +551,40 @@ def test_concurrent_async_vars_do_not_deadlock_linked_token(
         f"Async vars took {elapsed:.2f}s; expected under {max_acceptable_s:.2f}s "
         f"(lock_expiration={manager.lock_expiration / 1000:.2f}s)."
     )
+
+
+def test_over_length_tokens_link_their_own_rooms(
+    linked_state: AppHarness, tab_factory: Callable[[], Page]
+):
+    """Tokens past 256 characters that share their first 256 link separate rooms.
+
+    Such a token is stored under its first 256 characters and a hash of the
+    whole token, so a link, an API update and the fan-out all reach the room of
+    the exact token the pages opened.
+
+    Args:
+        linked_state: harness for the shared-state app.
+        tab_factory: factory that creates pages sharing local storage.
+    """
+    prefix = f"long_{uuid.uuid4()}-".ljust(256, "x")
+    token_a, token_b = f"{prefix}a", f"{prefix}b"
+    page_a1 = _open_linked_page(linked_state, tab_factory, token_a)
+    page_a2 = _open_linked_page(linked_state, tab_factory, token_a)
+    page_b = _open_linked_page(linked_state, tab_factory, token_b)
+
+    response = httpx2.get(f"{get_config().api_url}/api/set-counter/{token_a}/42")
+    assert response.status_code == 200
+    for page in (page_a1, page_a2):
+        expect(page.locator("#counter-button")).to_have_text("42")
+        expect(page.locator("#shared-note")).to_have_text("counter set to 42")
+    page_a1.locator("#counter-button").click()
+    for page in (page_a1, page_a2):
+        expect(page.locator("#counter-button")).to_have_text("43")
+
+    response = httpx2.get(f"{get_config().api_url}/api/set-counter/{token_b}/7")
+    assert response.status_code == 200
+    expect(page_b.locator("#counter-button")).to_have_text("7")
+    expect(page_b.locator("#shared-note")).to_have_text("counter set to 7")
+    for page in (page_a1, page_a2):
+        expect(page.locator("#counter-button")).to_have_text("43")
+        expect(page.locator("#shared-note")).to_have_text("counter set to 42")
