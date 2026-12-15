@@ -3,30 +3,36 @@
 from __future__ import annotations
 
 import asyncio
-import copy
+import contextlib
 import dataclasses
-import functools
+import ipaddress
 import itertools
 import logging
 import random
+import weakref
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote, urlsplit
 
-from redis.asyncio import ConnectionPool, Redis
-from redis.asyncio.cluster import ClusterNode, RedisCluster
+from redis.asyncio import Connection, ConnectionPool, Redis
+from redis.asyncio.cluster import (
+    ClusterNode,
+    ClusterPipeline,
+    NodesManager,
+    RedisCluster,
+)
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 from redis.cluster import ClusterNode as SyncClusterNode
 from redis.cluster import RedisCluster as SyncRedisCluster
 from redis.connection import parse_url
 from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import RedisError
+from redis.exceptions import RedisClusterException, RedisError
 from redis.utils import str_if_bytes
 
 from reflex.utils.redis_client import _parse_host, _split_host_list
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Iterable
+    from collections.abc import Callable, Generator, Iterable
 
 logger = logging.getLogger(__name__)
 
@@ -40,20 +46,24 @@ DEFAULT_CLUSTER_PORT = 6379
 TOPOLOGY_QUERY_TIMEOUT = 1.0
 
 # How often a client in use checks that the nodes its commands wait on are
-# still primaries.
+# still primaries. A topology query through a host name that is still
+# unanswered at the next check is given up.
 PRIMARY_CHECK_INTERVAL = 1.0
 
 # How long a node may take to accept a connection, unless the URL sets
 # socket_connect_timeout. Without a limit, connecting to an address that
 # vanished, such as that of a replaced pod, waits until the operating system
 # gives up, minutes later, while the client's discovery of the cluster waits
-# with it.
-DEFAULT_CLUSTER_CONNECT_TIMEOUT = 5.0
+# with it. Each retry of a command that waits on such an address waits as long.
+DEFAULT_CLUSTER_CONNECT_TIMEOUT = 2.0
 
 # redis-py's asynchronous cluster client fails a command beyond 100 connections
 # to a node by default (redis-py 7 and later). Unlike the blocking pools of the
 # other clients Reflex builds, it cannot wait for a free connection.
 _UNBOUNDED_CONNECTIONS = 2**31
+
+# redis-py 8.2 and later ask the nodes they know when no startup node answers.
+_REDIS_ASKS_KNOWN_NODES = hasattr(NodesManager, "_current_topology_nodes")
 
 _CLUSTER_URL_EXAMPLE = "redis+cluster://node-0:6379,node-1:6379,node-2:6379"
 
@@ -165,35 +175,91 @@ class _RedisCluster(RedisCluster):
     """A cluster client that frees its commands from nodes that stopped answering.
 
     redis-py's cluster client learns of a failover from the errors of its
-    commands. Without a socket timeout, a command on a primary that hangs, or
+    commands. Without a socket timeout, a command on a node that hangs, or
     that went away without closing its connections, waits forever, and so do
-    the ones after it. While commands are in flight, this client asks the
-    cluster for its primaries once per PRIMARY_CHECK_INTERVAL, in the
-    background. When a node with commands in flight is no longer one of them
-    and does not answer, it closes the node's connections, so that the
-    commands fail and are retried on the new primary.
+    the ones after it. While commands or pipelines are in flight, this client
+    checks the nodes they wait on once per PRIMARY_CHECK_INTERVAL, in the
+    background. It closes the connections of a node that is no longer a
+    primary and does not answer, and those of a topology query through a host
+    name that got no answer, so that redis-py retries what waited on them.
     """
 
+    _in_flight: int = 0
+    _seed_fallbacks: int = 0
+    _primary_watch: asyncio.Task[None] | None = None
+    _primary_checked_at: float = float("-inf")
+
     def __init__(self, *args: Any, **kwargs: Any) -> None:
-        """Reserve the configured retry policy for complete cluster operations.
+        """Create the client.
 
         Args:
             *args: Positional arguments for RedisCluster.
             **kwargs: Keyword arguments for RedisCluster.
         """
         super().__init__(*args, **kwargs)
-        self._operation_retry = self.retry
-        self.set_retry(Retry(NoBackoff(), 0))
+        # Host names stay the startup nodes. Before redis-py 8.2 a refresh that
+        # none of them answers fails, though the nodes the client knows may.
+        self._seeds: dict[str, ClusterNode] | None = (
+            None
+            if _REDIS_ASKS_KNOWN_NODES or kwargs.get("dynamic_startup_nodes", True)
+            else dict(self.nodes_manager.startup_nodes)
+        )
+        # The nodes of the last check, by identity. redis-py 8.2 drops a node
+        # that left the cluster from its caches, but a command that holds one
+        # of the node's connections keeps waiting on it.
+        self._watched_nodes: dict[int, ClusterNode] = {}
+        self._reported_nodes: set[int] = set()
+        self._busy_seed_connections: weakref.WeakSet[Connection] = weakref.WeakSet()
 
-    _in_flight: int = 0
-    _primary_watch: asyncio.Task[None] | None = None
-    _primary_checked_at: float = float("-inf")
+    async def initialize(self, *args: Any, **kwargs: Any) -> RedisCluster:
+        """Discover the cluster, watching the nodes it asks in the background.
+
+        A multi-key command whose keys span several slots discovers the
+        cluster outside its command and pipeline, too. When no startup node
+        answers, the nodes of the last topology are asked, as redis-py 8.2 does.
+
+        Args:
+            args: The arguments of the cluster client's initialize.
+            kwargs: The options of the cluster client's initialize.
+
+        Returns:
+            The client.
+        """
+        with self._watching():
+            try:
+                return await super().initialize(*args, **kwargs)
+            except RedisClusterException:
+                if not (known := self._known_nodes()):
+                    raise
+            manager = self.nodes_manager
+            self._seed_fallbacks += 1
+            manager.startup_nodes = known
+            try:
+                return await super().initialize(*args, **kwargs)
+            finally:
+                self._seed_fallbacks -= 1
+                if not self._seed_fallbacks and self._seeds is not None:
+                    manager.startup_nodes = self._seeds
+
+    def _known_nodes(self) -> dict[str, ClusterNode]:
+        """Get the nodes of the last topology to ask when the seeds fail.
+
+        Returns:
+            The nodes that are not seeds, in random order, or none if redis-py
+            asks them itself or the seeds are the discovered nodes.
+        """
+        if self._seeds is None:
+            return {}
+        nodes = [
+            node
+            for name, node in self.nodes_manager.nodes_cache.items()
+            if name not in self._seeds
+        ]
+        random.shuffle(nodes)
+        return {node.name: node for node in nodes}
 
     async def execute_command(self, *args: Any, **kwargs: Any) -> Any:
-        """Run a command, watching the primaries in the background.
-
-        A single retry budget covers the operation. redis-py's internal
-        command and pipeline retries are disabled to avoid multiplying it.
+        """Run a command, watching the nodes it waits on in the background.
 
         Args:
             args: The command and its arguments.
@@ -202,53 +268,47 @@ class _RedisCluster(RedisCluster):
         Returns:
             The command's reply.
         """
-        return await self.run_with_retry(
-            functools.partial(super().execute_command, *args, **kwargs)
-        )
+        with self._watching():
+            return await super().execute_command(*args, **kwargs)
 
-    async def run_with_retry(self, attempt: Callable[[], Awaitable[Any]]) -> Any:
-        """Apply one retry budget to a command or a replayable batch.
+    def pipeline(
+        self, transaction: Any | None = None, shard_hint: Any | None = None
+    ) -> ClusterPipeline:
+        """Create a pipeline whose execution is watched like a command.
+
+        redis-py runs a command whose keys span several slots as such a
+        pipeline too.
 
         Args:
-            attempt: One complete attempt, including pipeline setup.
+            transaction: Whether the pipeline runs as a transaction.
+            shard_hint: Not supported in cluster mode.
 
         Returns:
-            The successful attempt's result.
+            The pipeline.
         """
-        retry = copy.copy(self._operation_retry)
-        # SlotNotCoveredError, which redis-py retries too, is no RedisError.
-        retry.update_supported_errors(self.ERRORS_ALLOW_RETRY)  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
+        if shard_hint:
+            # redis-py rejects it.
+            return super().pipeline(transaction, shard_hint)
+        # redis-py's typing declares CommandsProtocol._event_dispatcher, which
+        # ClusterPipeline never sets.
+        return _WatchedPipeline(self, transaction)  # pyright: ignore[reportAbstractUsage]
 
-        async def watched() -> Any:
-            """Watch for failover while one attempt holds connections.
+    @contextlib.contextmanager
+    def _watching(self) -> Generator[None, None, None]:
+        """Count a command or pipeline as in flight while it runs.
 
-            Returns:
-                The result of this attempt.
-            """
-            # A retry may outlive the previous watch while it backs off.
-            self._ensure_primary_watch()
-            self._in_flight += 1
-            try:
-                return await attempt()
-            finally:
-                self._in_flight -= 1
-
-        return await retry.call_with_retry(watched, self._after_failure)
-
-    async def _after_failure(self, error: Exception) -> None:
-        """Raise an error that redis-py's cluster client does not retry.
-
-        Args:
-            error: The error of a command.
-
-        Raises:
-            Exception: The error, unless redis-py's cluster client retries it.
+        Yields:
+            Nothing.
         """
-        if type(error) not in self.ERRORS_ALLOW_RETRY:
-            raise error
+        self._ensure_primary_watch()
+        self._in_flight += 1
+        try:
+            yield
+        finally:
+            self._in_flight -= 1
 
     def _ensure_primary_watch(self) -> None:
-        """Start watching the primaries unless that is under way."""
+        """Start watching the nodes unless that is under way."""
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -258,10 +318,13 @@ class _RedisCluster(RedisCluster):
             or self._primary_watch.done()
             or self._primary_watch.get_loop() is not loop
         ):
+            # Before the command picks its node, so that the first check knows
+            # the node even if a refresh drops it in between.
+            self._remember_nodes()
             self._primary_watch = loop.create_task(self._watch_primaries())
 
     async def _watch_primaries(self) -> None:
-        """Check the primaries once per PRIMARY_CHECK_INTERVAL while commands are in flight.
+        """Check the nodes once per PRIMARY_CHECK_INTERVAL while commands are in flight.
 
         A command that hangs starts no further checks itself. A watch started
         within an interval of the previous one's last check waits out the rest.
@@ -276,27 +339,61 @@ class _RedisCluster(RedisCluster):
             if not self._in_flight:
                 return
 
-    def _primary_candidates(self) -> dict[Address, list[ClusterNode]]:
-        """Get known primaries and discovery nodes that could hold a pending command.
+    def _remember_nodes(self) -> list[ClusterNode]:
+        """Remember the nodes the client knows of and the dropped ones commands still hold.
 
         Returns:
-            The nodes by address. The startup nodes are objects of their own,
-            which the client asks for the slots while it rediscovers them.
+            The nodes.
         """
-        waited_on: dict[Address, list[ClusterNode]] = {}
-        nodes = itertools.chain(
-            self.nodes_manager.nodes_cache.values(),
-            self.nodes_manager.startup_nodes.values(),
-        )
-        for node in {id(node): node for node in nodes}.values():
-            if node.server_type != "replica":
-                waited_on.setdefault((node.host, int(node.port)), []).append(node)
-        return waited_on
+        manager = self.nodes_manager
+        nodes = {
+            id(node): node
+            for node in itertools.chain(
+                manager.nodes_cache.values(), manager.startup_nodes.values()
+            )
+        }
+        for key, node in self._watched_nodes.items():
+            if key not in nodes and _busy_connections(node):
+                nodes[key] = node
+        self._watched_nodes = nodes
+        self._reported_nodes.intersection_update(nodes)
+        return list(nodes.values())
 
     async def _check_primaries(self) -> None:
-        """Close the connections of the nodes waited on that are no longer primaries and do not answer."""
-        waited_on = self._primary_candidates()
-        if not self._in_flight:
+        """Close the connections that wait on a node that stopped answering.
+
+        A node at an address is left alone while the cluster names it a
+        primary or it answers a PING. A host name resolves to any of the
+        nodes, so a PING through it says nothing about the one a connection
+        reached: a topology query through it, which takes a moment, is given up
+        when it is still unanswered at the next check.
+        """
+        waited_on: dict[Address, list[ClusterNode]] = {}
+        busy_seed_connections: weakref.WeakSet[Connection] = weakref.WeakSet()
+        stalled: list[tuple[ClusterNode, Connection]] = []
+        for node in self._remember_nodes():
+            busy = _busy_connections(node)
+            if not busy:
+                continue
+            if _is_ip_address(node.host):
+                waited_on.setdefault((node.host, int(node.port)), []).append(node)
+                continue
+            for connection in busy:
+                if connection in self._busy_seed_connections:
+                    stalled.append((node, connection))
+                else:
+                    busy_seed_connections.add(connection)
+        self._busy_seed_connections = busy_seed_connections
+        for name in {node.name for node, _ in stalled}:
+            logger.warning(
+                f"Redis cluster node {name} did not answer a query for the "
+                "cluster's topology; the client asks again."
+            )
+        await asyncio.gather(
+            *(connection.disconnect() for _, connection in stalled),
+            return_exceptions=True,
+        )
+        if not waited_on or not self._in_flight:
             return
         try:
             topology = await discover_topology(self)
@@ -304,25 +401,85 @@ class _RedisCluster(RedisCluster):
             # Without an answer the connections stay; their own errors still count.
             return
         for address, nodes in waited_on.items():
+            keys = {id(node) for node in nodes}
             if address in topology.primaries or await _answers(self, address):
+                self._reported_nodes.difference_update(keys)
                 continue
-            logger.warning(
-                f"Redis cluster node {address[0]}:{address[1]} is no longer a primary "
-                "and does not answer; its commands are retried on the new primary."
-            )
+            if not keys <= self._reported_nodes:
+                self._reported_nodes.update(keys)
+                logger.warning(
+                    f"Redis cluster node {address[0]}:{address[1]} is no longer a primary "
+                    "and does not answer; its commands are retried on the new primary."
+                )
             await asyncio.gather(
                 *(node.disconnect() for node in nodes),
                 return_exceptions=True,
             )
 
     async def aclose(self) -> None:
-        """Close the client and stop watching the primaries."""
+        """Close the client and stop watching the nodes."""
         if (
             watch := self._primary_watch
         ) is not None and watch is not asyncio.current_task():
             watch.cancel()
             self._primary_watch = None
         await super().aclose()
+
+
+class _WatchedPipeline(ClusterPipeline):
+    """A pipeline whose execution its _RedisCluster watches like a command."""
+
+    async def execute(
+        self, raise_on_error: bool = True, allow_redirections: bool = True
+    ) -> list[Any]:
+        """Run the queued commands, watching the nodes they wait on.
+
+        Args:
+            raise_on_error: Raise the first error of a command.
+            allow_redirections: Follow MOVED and ASK replies.
+
+        Returns:
+            The replies in command order.
+        """
+        client = self.cluster_client
+        assert isinstance(client, _RedisCluster)
+        with client._watching():
+            return await super().execute(raise_on_error, allow_redirections)
+
+
+def _busy_connections(node: ClusterNode) -> list[Connection]:
+    """Get the open connections of a node that a command holds.
+
+    Args:
+        node: The node.
+
+    Returns:
+        The connections.
+    """
+    # Every redis-py version Reflex supports keeps a node's connections in
+    # _connections and the idle ones among them in _free.
+    free = {id(connection) for connection in node._free}
+    return [
+        connection
+        for connection in node._connections
+        if connection.is_connected and id(connection) not in free
+    ]
+
+
+def _is_ip_address(host: str) -> bool:
+    """Whether a host is an IP address rather than a name.
+
+    Args:
+        host: The host.
+
+    Returns:
+        True for an IPv4 or IPv6 address.
+    """
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
 
 
 async def _answers(cluster: RedisCluster, address: Address) -> bool:
@@ -352,7 +509,10 @@ async def execute_pipeline(
     *,
     transaction: bool | None = False,
 ) -> list[Any]:
-    """Rebuild a replayable pipeline on each cluster retry.
+    """Queue a batch on a fresh pipeline and execute it.
+
+    redis-py retries a cluster pipeline as a whole after a connection error,
+    so the batch may run again after a lost reply.
 
     Args:
         client: The state or token manager's client.
@@ -362,24 +522,35 @@ async def execute_pipeline(
     Returns:
         Replies in the order the commands were queued.
     """
+    pipe = (
+        client.pipeline()
+        if transaction is None
+        else client.pipeline(transaction=transaction)
+    )
+    enqueue(pipe)
+    return await pipe.execute()
 
-    async def attempt() -> list[Any]:
-        """Queue the batch on a fresh pipeline and execute it.
 
-        Returns:
-            The replies in command order.
-        """
-        pipe = (
-            client.pipeline()
-            if transaction is None
-            else client.pipeline(transaction=transaction)
-        )
-        enqueue(pipe)
-        return await pipe.execute()
+def _cluster_options(parsed: ClusterUrl, kwargs: dict[str, Any]) -> dict[str, Any]:
+    """Get the options of a cluster client, which kwargs and then the URL override.
 
-    if isinstance(client, _RedisCluster):
-        return await client.run_with_retry(attempt)
-    return await attempt()
+    Args:
+        parsed: The cluster URL.
+        kwargs: Connection options.
+
+    Returns:
+        The options.
+    """
+    return {
+        "socket_connect_timeout": DEFAULT_CLUSTER_CONNECT_TIMEOUT,
+        # redis-py replaces the startup nodes with the nodes it discovers. A
+        # host name, such as a headless Service's, still names the cluster
+        # once every node it resolved to is replaced, so it stays. Addresses
+        # are replaced: the discovered nodes outlast them.
+        "dynamic_startup_nodes": all(_is_ip_address(host) for host, _ in parsed.nodes),
+        **kwargs,
+        **parsed.connection_kwargs,
+    }
 
 
 def create_cluster_client(url: str, kwargs: dict[str, Any]) -> RedisCluster:
@@ -393,15 +564,10 @@ def create_cluster_client(url: str, kwargs: dict[str, Any]) -> RedisCluster:
         The client.
     """
     parsed = parse_cluster_url(url)
-    options: dict[str, Any] = {
-        "socket_connect_timeout": DEFAULT_CLUSTER_CONNECT_TIMEOUT,
-        **kwargs,
-        **parsed.connection_kwargs,
-    }
     return _RedisCluster(
         startup_nodes=[ClusterNode(host, port) for host, port in parsed.nodes],
         max_connections=_UNBOUNDED_CONNECTIONS,
-        **options,
+        **_cluster_options(parsed, kwargs),
     )
 
 
@@ -418,14 +584,9 @@ def create_cluster_client_sync(url: str, kwargs: dict[str, Any]) -> SyncRedisClu
         The client.
     """
     parsed = parse_cluster_url(url)
-    options: dict[str, Any] = {
-        "socket_connect_timeout": DEFAULT_CLUSTER_CONNECT_TIMEOUT,
-        **kwargs,
-        **parsed.connection_kwargs,
-    }
     return SyncRedisCluster(
         startup_nodes=[SyncClusterNode(host, port) for host, port in parsed.nodes],
-        **options,
+        **_cluster_options(parsed, kwargs),
     )
 
 

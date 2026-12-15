@@ -3482,6 +3482,20 @@ def test_get_redis_cluster(monkeypatch: pytest.MonkeyPatch):
     kwargs = client.get_connection_kwargs()
     assert kwargs["socket_timeout"] is None
     assert kwargs["password"] == "pw"
+    assert client.retry.get_retries() == 8
+
+
+def test_health_redis_cluster_does_not_retry(monkeypatch: pytest.MonkeyPatch):
+    """A cluster's health probe fails at once instead of riding out a failover."""
+    from redis.asyncio import RedisCluster
+
+    monkeypatch.setattr(prerequisites, "parse_redis_url", lambda: "redis+cluster://n1")
+    monkeypatch.setattr(prerequisites, "_health_redis", None)
+
+    client = prerequisites._get_health_redis()
+
+    assert isinstance(client, RedisCluster)
+    assert client.retry.get_retries() == 0
 
 
 def test_get_redis_sync_cluster(monkeypatch: pytest.MonkeyPatch):

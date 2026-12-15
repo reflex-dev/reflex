@@ -1,20 +1,21 @@
 """Tests for the Redis Cluster clients, their URL format and the key layout of a token."""
 
 import asyncio
+import logging
 import time
+from collections.abc import Callable, Iterator
 from typing import Any
 from unittest import mock
 
 import pytest
-import redis.asyncio.retry
 from redis.asyncio import Redis, RedisCluster
-from redis.asyncio.cluster import ClusterNode
+from redis.asyncio.cluster import ClusterNode, ClusterPipeline
 from redis.asyncio.connection import SSLConnection
 from redis.asyncio.retry import Retry
 from redis.backoff import ConstantBackoff
 from redis.crc import key_slot
 from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import RedisError, ResponseError
+from redis.exceptions import RedisClusterException
 from reflex_base.state.token import BaseStateToken, StateToken
 
 from reflex.istate.manager.redis import StateManagerRedis
@@ -297,6 +298,7 @@ def test_create_cluster_client_sync(monkeypatch: pytest.MonkeyPatch):
         "password": "pw",
         "ssl": True,
         "socket_connect_timeout": DEFAULT_CLUSTER_CONNECT_TIMEOUT,
+        "dynamic_startup_nodes": False,
     }
 
 
@@ -456,9 +458,49 @@ async def test_discover_topology_raises_without_an_answer(
     )
 
 
+DEMOTED = ("10.0.0.1", 1)
+PRIMARY = ("10.0.0.2", 2)
+
+
+def _node(client: RedisCluster, address: tuple[str, int]) -> ClusterNode:
+    """Get the startup node at an address.
+
+    Args:
+        client: The cluster client.
+        address: The node's host and port.
+
+    Returns:
+        The node.
+    """
+    return client.nodes_manager.startup_nodes[f"{address[0]}:{address[1]}"]
+
+
+Hold = Callable[[ClusterNode], mock.Mock]
+
+
+@pytest.fixture
+def hold() -> Iterator[Hold]:
+    """Give nodes open connections that commands hold, closed after the test.
+
+    Yields:
+        The function that gives a node such a connection and returns it.
+    """
+    connections: list[mock.Mock] = []
+
+    def hold_connection(node: ClusterNode) -> mock.Mock:
+        connection = mock.Mock(is_connected=True, disconnect=mock.AsyncMock())
+        node._connections.append(connection)
+        connections.append(connection)
+        return connection
+
+    yield hold_connection
+    for connection in connections:
+        connection.is_connected = False
+
+
 @pytest.fixture
 def watched(monkeypatch: pytest.MonkeyPatch) -> tuple[_RedisCluster, mock.Mock]:
-    """A cluster client whose topology and node probes the test sets.
+    """A cluster client whose topology names PRIMARY a primary and DEMOTED not.
 
     Args:
         monkeypatch: Pytest monkeypatch fixture.
@@ -466,15 +508,15 @@ def watched(monkeypatch: pytest.MonkeyPatch) -> tuple[_RedisCluster, mock.Mock]:
     Returns:
         The client, and the mock of whether a node answers.
     """
-    client = create_cluster_client("redis+cluster://a:1,b:2", {})
+    client = create_cluster_client("redis+cluster://10.0.0.1:1,10.0.0.2:2", {})
     assert isinstance(client, _RedisCluster)
     monkeypatch.setattr(
         redis_cluster,
         "discover_topology",
         mock.AsyncMock(
             return_value=ClusterTopology(
-                primaries=frozenset({("b", 2)}),
-                nodes=frozenset({("a", 1), ("b", 2)}),
+                primaries=frozenset({PRIMARY}),
+                nodes=frozenset({DEMOTED, PRIMARY}),
             )
         ),
     )
@@ -486,27 +528,31 @@ def watched(monkeypatch: pytest.MonkeyPatch) -> tuple[_RedisCluster, mock.Mock]:
 async def test_cluster_client_frees_commands_from_a_demoted_node_that_hangs(
     watched: tuple[_RedisCluster, mock.Mock],
     monkeypatch: pytest.MonkeyPatch,
+    hold: Hold,
 ):
     """Commands waiting on a node that is no primary and does not answer fail."""
     client, answers = watched
     client._in_flight = 1
+    hold(_node(client, DEMOTED))
     disconnect = mock.AsyncMock()
     monkeypatch.setattr(ClusterNode, "disconnect", disconnect)
 
     await client._check_primaries()
 
-    answers.assert_awaited_once_with(client, ("a", 1))
+    answers.assert_awaited_once_with(client, DEMOTED)
     disconnect.assert_awaited_once_with()
 
 
 async def test_cluster_client_keeps_commands_on_a_node_that_answers(
     watched: tuple[_RedisCluster, mock.Mock],
     monkeypatch: pytest.MonkeyPatch,
+    hold: Hold,
 ):
     """A demoted node that answers redirects its commands itself."""
     client, answers = watched
     answers.return_value = True
     client._in_flight = 1
+    hold(_node(client, DEMOTED))
     disconnect = mock.AsyncMock()
     monkeypatch.setattr(ClusterNode, "disconnect", disconnect)
 
@@ -518,11 +564,12 @@ async def test_cluster_client_keeps_commands_on_a_node_that_answers(
 async def test_cluster_client_keeps_commands_on_a_primary(
     watched: tuple[_RedisCluster, mock.Mock],
     monkeypatch: pytest.MonkeyPatch,
+    hold: Hold,
 ):
     """Commands on a primary wait for it, as the cluster has not given up on it."""
     client, answers = watched
     client._in_flight = 1
-    del client.nodes_manager.startup_nodes["a:1"]
+    hold(_node(client, PRIMARY))
     disconnect = mock.AsyncMock()
     monkeypatch.setattr(ClusterNode, "disconnect", disconnect)
 
@@ -533,7 +580,9 @@ async def test_cluster_client_keeps_commands_on_a_primary(
 
 
 async def test_cluster_client_keeps_commands_without_a_topology(
-    watched: tuple[_RedisCluster, mock.Mock], monkeypatch: pytest.MonkeyPatch
+    watched: tuple[_RedisCluster, mock.Mock],
+    monkeypatch: pytest.MonkeyPatch,
+    hold: Hold,
 ):
     """Without an answer from the cluster, the connections stay."""
     client, answers = watched
@@ -543,6 +592,7 @@ async def test_cluster_client_keeps_commands_without_a_topology(
         mock.AsyncMock(side_effect=RedisConnectionError("no node")),
     )
     client._in_flight = 1
+    hold(_node(client, DEMOTED))
     disconnect = mock.AsyncMock()
     monkeypatch.setattr(ClusterNode, "disconnect", disconnect)
 
@@ -550,6 +600,142 @@ async def test_cluster_client_keeps_commands_without_a_topology(
 
     answers.assert_not_awaited()
     disconnect.assert_not_awaited()
+
+
+async def test_cluster_client_leaves_idle_nodes_alone(
+    watched: tuple[_RedisCluster, mock.Mock],
+    hold: Hold,
+):
+    """Without a connection that a command holds, no node is checked."""
+    client, answers = watched
+    client._in_flight = 1
+    idle = hold(_node(client, DEMOTED))
+    _node(client, DEMOTED)._free.append(idle)
+
+    await client._check_primaries()
+
+    assert isinstance(redis_cluster.discover_topology, mock.AsyncMock)
+    redis_cluster.discover_topology.assert_not_awaited()
+    answers.assert_not_awaited()
+
+
+async def test_cluster_client_frees_commands_from_a_node_a_refresh_dropped(
+    watched: tuple[_RedisCluster, mock.Mock],
+    monkeypatch: pytest.MonkeyPatch,
+    hold: Hold,
+):
+    """A node the client no longer knows of is checked while a command holds its connections."""
+    client, answers = watched
+    client._in_flight = 1
+    node = _node(client, DEMOTED)
+    hold(node)
+    client._remember_nodes()
+    del client.nodes_manager.startup_nodes[node.name]
+    disconnect = mock.AsyncMock()
+    monkeypatch.setattr(ClusterNode, "disconnect", disconnect)
+
+    await client._check_primaries()
+
+    answers.assert_awaited_once_with(client, DEMOTED)
+    disconnect.assert_awaited_once_with()
+
+
+def test_cluster_client_forgets_a_dropped_node_once_idle(
+    watched: tuple[_RedisCluster, mock.Mock],
+    hold: Hold,
+):
+    """A dropped node is forgotten once no command holds its connections."""
+    client, _ = watched
+    node = _node(client, DEMOTED)
+    connection = hold(node)
+    client._remember_nodes()
+    del client.nodes_manager.startup_nodes[node.name]
+    assert any(known is node for known in client._remember_nodes())
+
+    connection.is_connected = False
+
+    assert all(known is not node for known in client._remember_nodes())
+
+
+async def test_cluster_client_warns_once_per_node(
+    watched: tuple[_RedisCluster, mock.Mock],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    hold: Hold,
+):
+    """A node that keeps hanging is reported once, and freed at every check."""
+    client, _ = watched
+    client._in_flight = 1
+    hold(_node(client, DEMOTED))
+    disconnect = mock.AsyncMock()
+    monkeypatch.setattr(ClusterNode, "disconnect", disconnect)
+
+    with caplog.at_level(logging.WARNING, logger=redis_cluster.logger.name):
+        await client._check_primaries()
+        await client._check_primaries()
+
+    assert [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == redis_cluster.logger.name
+    ] == [
+        (
+            "Redis cluster node 10.0.0.1:1 is no longer a primary and does not "
+            "answer; its commands are retried on the new primary."
+        )
+    ]
+    assert disconnect.await_count == 2
+
+
+async def test_cluster_client_gives_up_a_topology_query_through_a_host_name_that_hangs(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    hold: Hold,
+):
+    """A host name's connection still held at the next check is closed, without a PING through the name."""
+    client = create_cluster_client("redis+cluster://valkey", {})
+    assert isinstance(client, _RedisCluster)
+    answers = mock.AsyncMock()
+    monkeypatch.setattr(redis_cluster, "_answers", answers)
+    client._in_flight = 1
+    connection = hold(client.nodes_manager.startup_nodes["valkey:6379"])
+
+    await client._check_primaries()
+    connection.disconnect.assert_not_awaited()
+    with caplog.at_level(logging.WARNING, logger=redis_cluster.logger.name):
+        await client._check_primaries()
+
+    connection.disconnect.assert_awaited_once_with()
+    answers.assert_not_awaited()
+    assert [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == redis_cluster.logger.name
+    ] == [
+        (
+            "Redis cluster node valkey:6379 did not answer a query for the "
+            "cluster's topology; the client asks again."
+        )
+    ]
+
+
+async def test_cluster_client_keeps_a_new_topology_query_through_a_host_name(
+    hold: Hold,
+):
+    """A host name's connection that was idle at the last check is left alone."""
+    client = create_cluster_client("redis+cluster://valkey", {})
+    assert isinstance(client, _RedisCluster)
+    client._in_flight = 1
+    seed = client.nodes_manager.startup_nodes["valkey:6379"]
+    first = hold(seed)
+    await client._check_primaries()
+    seed._free.append(first)
+    second = hold(seed)
+
+    await client._check_primaries()
+
+    first.disconnect.assert_not_awaited()
+    second.disconnect.assert_not_awaited()
 
 
 async def test_cluster_client_watches_while_commands_are_in_flight(
@@ -612,6 +798,66 @@ async def test_cluster_client_watches_a_command_right_after_a_watch_ended(
     await asyncio.wait_for(watch, timeout=1)
 
 
+async def test_cluster_client_watches_pipelines(monkeypatch: pytest.MonkeyPatch):
+    """A pipeline counts as in flight while it runs, a transaction too."""
+    client = create_cluster_client("redis+cluster://10.0.0.1:1", {})
+    assert isinstance(client, _RedisCluster)
+    monkeypatch.setattr(client, "_check_primaries", mock.AsyncMock())
+    in_flight = []
+
+    async def execute(_pipe: ClusterPipeline, *_args: Any, **_kwargs: Any) -> list:  # noqa: RUF029
+        in_flight.append(client._in_flight)
+        return ["OK"]
+
+    monkeypatch.setattr(ClusterPipeline, "execute", execute)
+
+    assert await client.pipeline().execute() == ["OK"]
+    assert await client.pipeline(transaction=True).execute() == ["OK"]
+
+    assert in_flight == [1, 1]
+    assert client._in_flight == 0
+    assert client._primary_watch is not None
+
+
+async def test_cluster_client_watches_commands_split_across_slots(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A command whose keys span slots is watched, the discovery redis-py runs before it too."""
+    client = create_cluster_client("redis+cluster://10.0.0.1:1", {})
+    assert isinstance(client, _RedisCluster)
+    monkeypatch.setattr(client, "_check_primaries", mock.AsyncMock())
+    node = _node(client, ("10.0.0.1", 1))
+    client.nodes_manager.nodes_cache = {node.name: node}
+    client.nodes_manager.slots_cache = {slot: [node] for slot in range(16384)}
+    in_flight = []
+
+    async def initialize(  # noqa: RUF029
+        cluster: RedisCluster, *_args: Any, **_kwargs: Any
+    ) -> RedisCluster:
+        in_flight.append(("initialize", client._in_flight))
+        cluster._initialize = False
+        return cluster
+
+    async def execute(_pipe: ClusterPipeline, *_args: Any, **_kwargs: Any) -> list:  # noqa: RUF029
+        in_flight.append(("pipeline", client._in_flight))
+        return [1, 0]
+
+    monkeypatch.setattr(RedisCluster, "initialize", initialize)
+    monkeypatch.setattr(ClusterPipeline, "execute", execute)
+
+    assert key_slot(b"{a}x") != key_slot(b"{b}y")
+    assert await client.exists("{a}x", "{b}y") == 1
+    assert in_flight == [("initialize", 1), ("pipeline", 1)]
+
+
+def test_cluster_client_rejects_a_shard_hint():
+    """A shard hint is refused as redis-py refuses it."""
+    client = create_cluster_client("redis+cluster://10.0.0.1:1", {})
+
+    with pytest.raises(RedisClusterException):
+        client.pipeline(shard_hint="node")
+
+
 async def test_cluster_client_close_stops_the_watch(
     watched: tuple[_RedisCluster, mock.Mock], monkeypatch: pytest.MonkeyPatch
 ):
@@ -657,87 +903,119 @@ async def test_answers(monkeypatch: pytest.MonkeyPatch):
         client.aclose.assert_awaited_once_with()
 
 
-async def test_cluster_client_retries_with_backoff(monkeypatch: pytest.MonkeyPatch):
-    """Connection errors are retried with the backoff of the client's policy."""
-    sleeps = []
+def _failing_seeds(
+    monkeypatch: pytest.MonkeyPatch, client: RedisCluster, known: list[str]
+) -> list[list[str]]:
+    """Make the seeds of a client fail a refresh that the nodes it knows answer.
 
-    async def sleep(seconds: float) -> None:  # noqa: RUF029
-        sleeps.append(seconds)
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+        client: The client.
+        known: The nodes of its last topology, as host:port.
 
-    monkeypatch.setattr(redis.asyncio.retry, "sleep", sleep)
-    command = mock.AsyncMock(
-        side_effect=[RedisConnectionError("down"), RedisConnectionError("down"), "OK"]
-    )
-    monkeypatch.setattr(RedisCluster, "execute_command", command)
-    client = create_cluster_client(
-        "redis+cluster://a:1", {"retry": Retry(ConstantBackoff(0.5), 3)}
-    )
+    Returns:
+        The startup nodes of each refresh, recorded as it runs.
+    """
+    seeds = set(client.nodes_manager.startup_nodes)
+    client.nodes_manager.nodes_cache = {
+        name: ClusterNode(*name.split(":")) for name in known
+    }
+    asked: list[list[str]] = []
 
-    assert await client.execute_command("GET", "key") == "OK"
-    assert command.await_count == 3
-    assert sleeps == [0.5, 0.5]
-    assert client.retry.get_retries() == 0
+    async def initialize(  # noqa: RUF029
+        self: RedisCluster, *_args: Any, **_kwargs: Any
+    ) -> RedisCluster:
+        startup = sorted(self.nodes_manager.startup_nodes)
+        asked.append(startup)
+        if seeds & set(startup):
+            msg = "Redis Cluster cannot be connected."
+            raise RedisClusterException(msg)
+        return self
 
-
-async def test_cluster_client_watches_a_retry_after_the_watch_ended(
-    watched: tuple[_RedisCluster, mock.Mock], monkeypatch: pytest.MonkeyPatch
-):
-    """A retry gets a watch of its own when the last one ended during the backoff."""
-    client, _ = watched
-    monkeypatch.setattr(redis_cluster, "PRIMARY_CHECK_INTERVAL", 0.01)
-    monkeypatch.setattr(client, "_check_primaries", mock.AsyncMock())
-    watches: list[asyncio.Task[None] | None] = []
-
-    async def command(*_args: Any, **_kwargs: Any) -> str:  # noqa: RUF029
-        watches.append(client._primary_watch)
-        if len(watches) == 1:
-            msg = "down"
-            raise RedisConnectionError(msg)
-        return "OK"
-
-    async def sleep(_seconds: float) -> None:
-        # No command holds a connection during the backoff, so the watch ends.
-        assert watches[0] is not None
-        await asyncio.wait_for(watches[0], timeout=1)
-
-    monkeypatch.setattr(RedisCluster, "execute_command", command)
-    monkeypatch.setattr(redis.asyncio.retry, "sleep", sleep)
-
-    assert await client.execute_command("GET", "key") == "OK"
-    retried = watches[1]
-    assert retried is not None
-    assert retried is not watches[0]
-    assert not retried.done()
-    await asyncio.wait_for(retried, timeout=1)
+    monkeypatch.setattr(RedisCluster, "initialize", initialize)
+    return asked
 
 
-async def test_cluster_client_raises_other_errors_at_once(
+async def test_cluster_client_asks_known_nodes_when_the_seeds_fail(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Errors that redis-py's cluster client does not retry are raised at once."""
-    command = mock.AsyncMock(side_effect=ResponseError("WRONGTYPE"))
-    monkeypatch.setattr(RedisCluster, "execute_command", command)
-    client = create_cluster_client(
-        "redis+cluster://a:1",
-        {"retry": Retry(ConstantBackoff(0), 3), "retry_on_error": [RedisError]},
+    """Before redis-py 8.2, a refresh that the host name fails asks the known nodes."""
+    monkeypatch.setattr(redis_cluster, "_REDIS_ASKS_KNOWN_NODES", False)
+    client = create_cluster_client("redis+cluster://valkey:6379", {})
+    asked = _failing_seeds(monkeypatch, client, ["10.0.0.1:6379", "valkey:6379"])
+
+    try:
+        assert await client.initialize() is client
+    finally:
+        await client.aclose()
+
+    assert asked == [["valkey:6379"], ["10.0.0.1:6379"]]
+    assert list(client.nodes_manager.startup_nodes) == ["valkey:6379"]
+
+
+@pytest.mark.parametrize(
+    ("url", "known", "redis_asks"),
+    [
+        pytest.param(
+            "redis+cluster://valkey", ["10.0.0.1:6379"], True, id="redis_asks"
+        ),
+        pytest.param("redis+cluster://valkey", [], False, id="no_known_nodes"),
+        pytest.param(
+            "redis+cluster://10.0.0.2", ["10.0.0.1:6379"], False, id="addresses"
+        ),
+    ],
+)
+async def test_cluster_client_raises_when_the_seeds_fail(
+    monkeypatch: pytest.MonkeyPatch, url: str, known: list[str], redis_asks: bool
+):
+    """No known node is asked where redis-py does it or the seeds are the known nodes."""
+    monkeypatch.setattr(redis_cluster, "_REDIS_ASKS_KNOWN_NODES", redis_asks)
+    client = create_cluster_client(url, {})
+    asked = _failing_seeds(monkeypatch, client, known)
+
+    try:
+        with pytest.raises(RedisClusterException):
+            await client.initialize()
+    finally:
+        await client.aclose()
+
+    assert len(asked) == 1
+
+
+def test_cluster_client_retry():
+    """Commands and pipelines retry as the passed retry policy says."""
+    passed = Retry(ConstantBackoff(0.5), 3)
+
+    assert (
+        create_cluster_client("redis+cluster://a:1", {"retry": passed}).retry is passed
     )
 
-    with pytest.raises(ResponseError):
-        await client.execute_command("GET", "key")
-    assert command.await_count == 1
+
+@pytest.mark.parametrize(
+    ("url", "dynamic"),
+    [
+        pytest.param("redis+cluster://valkey:6379", False, id="host_name"),
+        pytest.param("redis+cluster://valkey,10.0.0.2", False, id="mixed"),
+        pytest.param("redis+cluster://10.0.0.1,[::1]:7000", True, id="addresses"),
+    ],
+)
+def test_cluster_client_keeps_a_host_name_as_startup_node(url: str, dynamic: bool):
+    """A host name stays a startup node; addresses give way to the discovered nodes."""
+    client = create_cluster_client(url, {})
+
+    assert client.nodes_manager._dynamic_startup_nodes is dynamic
 
 
-async def test_cluster_pipeline_rebuilds_after_failure(monkeypatch: pytest.MonkeyPatch):
-    """One retry budget covers the whole pipeline, which redis-py resets on error."""
-    client = create_cluster_client(
-        "redis+cluster://a:1", {"retry": Retry(ConstantBackoff(0), 2)}
-    )
-    pipelines = [mock.Mock() for _ in range(3)]
-    for pipe in pipelines:
-        pipe.execute = mock.AsyncMock(side_effect=RedisConnectionError("down"))
-    monkeypatch.setattr(client, "pipeline", mock.Mock(side_effect=pipelines))
-    with pytest.raises(RedisConnectionError):
-        await redis_cluster.execute_pipeline(client, lambda pipe: pipe.get("key"))
-    for pipe in pipelines:
-        pipe.get.assert_called_once_with("key")
-        pipe.execute.assert_awaited_once_with()
+async def test_execute_pipeline():
+    """The batch is queued on a fresh pipeline in the transaction mode asked for."""
+    client = mock.Mock()
+    pipe = client.pipeline.return_value
+    pipe.execute = mock.AsyncMock(return_value=[b"value"])
+
+    assert await redis_cluster.execute_pipeline(client, lambda p: p.get("key")) == [
+        b"value"
+    ]
+    client.pipeline.assert_called_once_with(transaction=False)
+    pipe.get.assert_called_once_with("key")
+    await redis_cluster.execute_pipeline(client, lambda p: None, transaction=None)
+    client.pipeline.assert_called_with()
