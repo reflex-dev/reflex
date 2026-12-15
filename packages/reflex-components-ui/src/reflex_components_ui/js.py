@@ -23,9 +23,10 @@ import itertools
 import json
 import re
 import sys
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 from reflex_base.utils.format import format_library_name, to_camel_case
@@ -494,13 +495,14 @@ class _Body:
     Attributes:
         statements: The JavaScript of each statement.
         values: The values they are made of, for their imports.
-        names: The names it binds: its function's parameters and its
-            constants, as JavaScript spells them.
+        names: The names it declares, its function's parameters and its
+            constants, as `_binding` spells them, each with the name it binds:
+            the same, or one apart from a name an enclosing body binds.
     """
 
     statements: list[str] = dataclasses.field(default_factory=list)
     values: list[Var] = dataclasses.field(default_factory=list)
-    names: set[str] = dataclasses.field(default_factory=set)
+    names: dict[str, str] = dataclasses.field(default_factory=dict)
 
     def add(self, statement: str, *values: Var) -> None:
         """Add a statement.
@@ -513,27 +515,50 @@ class _Body:
         self.values.extend(values)
 
 
+# The names of a block, which declares no parameters.
+_NO_NAMES: Mapping[str, str] = MappingProxyType({})
+
 # The bodies being written, innermost last.
 _bodies: list[_Body] = []
 
 
 @contextmanager
-def _body(names: Iterable[str] = ()) -> Iterator[_Body]:
+def _body(names: Mapping[str, str] = _NO_NAMES) -> Iterator[_Body]:
     """Collect the statements of a function or a block while it is written.
 
     Args:
         names: The parameters of a function, which no constant of its body
-            may declare again.
+            may declare again, each with the name it binds.
 
     Yields:
         The body.
     """
-    body = _Body(names=set(names))
+    body = _Body(names=dict(names))
     _bodies.append(body)
     try:
         yield body
     finally:
         _bodies.pop()
+
+
+def _apart(binding: str) -> str:
+    """Get the name to bind a name to, apart from those the enclosing bodies bind.
+
+    A function or a block that binds a name an enclosing one binds hides it:
+    a value read from the enclosing one would read its own instead.
+
+    Args:
+        binding: The name, as `_binding` spells it.
+
+    Returns:
+        The name, or the first ``name$1``, ``name$2``... that no body binds.
+    """
+    taken = {name for body in _bodies for name in body.names.values()}
+    if binding not in taken:
+        return binding
+    return next(
+        name for n in itertools.count(1) if (name := f"{binding}${n}") not in taken
+    )
 
 
 def _current(what: str) -> _Body:
@@ -606,10 +631,13 @@ def function(fn: Callable[..., Any]) -> FunctionVar:
                 "in order."
             )
             raise JSError(msg)
-    names = [_binding(parameter.name) for parameter in parameters]
-    head = f"({', '.join(names)}) =>"
+    names = {
+        binding: _apart(binding)
+        for binding in (_binding(parameter.name) for parameter in parameters)
+    }
+    head = f"({', '.join(names.values())}) =>"
     with _body(names) as body:
-        returned = fn(*(Expr(_js_expr=name) for name in names))
+        returned = fn(*(Expr(_js_expr=name) for name in names.values()))
         if returned is not None and not body.statements:
             value = to_expr(returned)
             return _function(f"{head} ({value!s})", value)
@@ -666,10 +694,10 @@ def const(name: str, value: Any) -> Expr:
     if binding in body.names:
         msg = f"js.const({name!r}): the function declares {name} already."
         raise JSError(msg)
-    body.names.add(binding)
+    body.names[binding] = bound = _apart(binding)
     value = to_expr(value)
-    body.add(f"const {binding} = {value!s};", value)
-    return Expr(_js_expr=binding)
+    body.add(f"const {bound} = {value!s};", value)
+    return Expr(_js_expr=bound)
 
 
 def do(*expressions: Any) -> None:
