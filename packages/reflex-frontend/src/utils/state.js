@@ -8,7 +8,6 @@ import {
   UNSAFE_DataRouterContext,
   useLocation,
   useNavigate,
-  useSearchParams,
   useParams,
 } from "react-router";
 import { app, eventLoop } from "$/utils/context-registry";
@@ -2525,7 +2524,6 @@ export const useEventLoop = (
   const navigate = useNavigate();
   const paramsR = useParams();
   const prevLocationRef = useRef(location);
-  const [searchParams] = useSearchParams();
   const [connectErrors, setConnectErrors] = useState([]);
   // A splat route's segments are kept as a list, so the values are not all strings.
   const params = useRef(

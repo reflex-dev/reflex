@@ -215,7 +215,6 @@ async function setup({
       UNSAFE_DataRouterContext: {},
       useLocation: () => ({ pathname: "/", search: "", hash: "" }),
       useNavigate: () => () => {},
-      useSearchParams: () => [new URLSearchParams()],
       useParams: () => ({}),
     },
     "$/utils/context-registry": {

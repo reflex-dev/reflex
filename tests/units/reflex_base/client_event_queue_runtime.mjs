@@ -69,7 +69,6 @@ export async function createQueueRuntime(
       UNSAFE_DataRouterContext: {},
       useLocation: () => ({ pathname: "/", search: "", hash: "" }),
       useNavigate: () => unused,
-      useSearchParams: () => [new URLSearchParams()],
       useParams: () => ({}),
     },
     "$/utils/context": app,
