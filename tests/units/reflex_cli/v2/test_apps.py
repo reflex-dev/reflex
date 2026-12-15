@@ -971,6 +971,59 @@ def test_list_apps_with_project(mocker: MockFixture):
     )
 
 
+def test_list_apps_all_projects_bypasses_saved_project(mocker: MockFixture):
+    """List accessible apps across projects even when a project is selected."""
+    client = _authed(mocker)
+    selected_project = mocker.patch(
+        "reflex_cli.utils.hosting.get_selected_project", return_value=str(_PROJECT_ID)
+    )
+    apps = [
+        app_summary("App1"),
+        app_summary("App2", id=uuid.UUID(int=23), project_id=uuid.UUID(int=24)),
+    ]
+    client.api.apps.list.return_value = apps
+
+    result = runner.invoke(hosting_cli, ["apps", "list", "--all-projects", "--json"])
+
+    assert result.exit_code == 0, result.output
+    selected_project.assert_not_called()
+    client.api.projects.get.assert_not_called()
+    client.api.apps.list.assert_called_once_with(project_id=None)
+    assert json.loads(result.stdout) == [
+        {
+            "id": str(app.id),
+            "name": app.name,
+            "description": "",
+            "project_id": str(app.project_id),
+            "provider": "fly",
+            "disable_secrets": False,
+        }
+        for app in apps
+    ]
+
+
+@pytest.mark.parametrize("project_option", ["--project", "--project-name"])
+def test_list_apps_all_projects_rejects_project_filter(
+    mocker: MockFixture, project_option: str
+):
+    """Reject project filters with --all-projects before authenticating."""
+    authenticate = mocker.patch("reflex_cli.utils.hosting.get_authenticated_client")
+
+    result = runner.invoke(
+        hosting_cli,
+        ["apps", "list", "--all-projects", project_option, "project"],
+        prog_name="cloud",
+    )
+
+    assert result.exit_code == 2, result.output
+    assert result.stderr == (
+        "Usage: cloud apps list [OPTIONS]\n"
+        "Try 'cloud apps list --help' for help.\n\n"
+        "Error: --all-projects cannot be combined with --project or --project-name.\n"
+    )
+    authenticate.assert_not_called()
+
+
 def test_list_apps_json_output(mocker: MockFixture):
     """Test case for JSON output."""
     client = _authed(mocker)
