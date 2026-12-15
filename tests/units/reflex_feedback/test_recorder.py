@@ -1,13 +1,14 @@
 """Tests for the Vars and actions that stand for the browser's recorder."""
 
 import re
+import sys
 from pathlib import Path
 from typing import get_args
 
 import pytest
 from pytest_mock import MockerFixture
 from reflex_base.components.component import Component
-from reflex_base.config import Config, get_config
+from reflex_base.config import Config, _config_load, get_config, reload_config
 from reflex_base.event import EventChain
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils.exceptions import ConfigError
@@ -237,3 +238,104 @@ def test_comment_helpers_require_the_plugin(recorder_config: Config, name: str):
         "enabled. Add reflex_feedback.FeedbackPlugin() to the plugins in "
         f"rxconfig.py, or remove the use of {name}."
     )
+
+
+def test_ui_module_imported_by_rxconfig_requires_plugin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """Using recorder during rxconfig load fails once config loads without FeedbackPlugin."""
+    mocker.stopall()
+    (tmp_path / "missing_plugin_ui.py").write_text(
+        "import reflex as rx\n"
+        "from reflex_feedback.recorder import start\n"
+        "BUTTON = rx.el.button(on_click=start)\n"
+    )
+    (tmp_path / "rxconfig.py").write_text(
+        "import reflex as rx\n"
+        "import missing_plugin_ui\n"
+        "config = rx.Config(app_name='app', plugins=[])\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delitem(sys.modules, "missing_plugin_ui", raising=False)
+    monkeypatch.delitem(sys.modules, "rxconfig", raising=False)
+    with RegistrationContext() as ctx:
+        with pytest.raises(ConfigError) as error:
+            get_config()
+        assert ctx._config is None
+    assert _config_load.get() is None
+    assert str(error.value) == (
+        "reflex_feedback.recorder.start needs the FeedbackPlugin, which is not "
+        "enabled. Add reflex_feedback.FeedbackPlugin() to the plugins in "
+        "rxconfig.py, or remove the use of start."
+    )
+
+
+def test_reload_config_clears_deferred_recorder_validators(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """Failed rxconfig loads do not leak deferred recorder checks into later reloads."""
+    mocker.stopall()
+    (tmp_path / "reload_feedback_ui.py").write_text(
+        "import reflex as rx\n"
+        "from reflex_feedback.recorder import start\n"
+        "BUTTON = rx.el.button(on_click=start)\n"
+    )
+    rxconfig_path = tmp_path / "rxconfig.py"
+    rxconfig_path.write_text(
+        "import reflex as rx\n"
+        "from reflex_feedback import FeedbackPlugin\n"
+        "config = rx.Config(app_name='app', plugins=[FeedbackPlugin()])\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delitem(sys.modules, "reload_feedback_ui", raising=False)
+    monkeypatch.delitem(sys.modules, "rxconfig", raising=False)
+
+    with RegistrationContext():
+        initial = get_config()
+        assert any(isinstance(plugin, FeedbackPlugin) for plugin in initial.plugins)
+
+        # A failing load after importing recorder.start must not replace initial or leak.
+        rxconfig_path.write_text(
+            "import reflex as rx\n"
+            "import reload_feedback_ui\n"
+            "raise RuntimeError('boom')\n"
+        )
+        with pytest.raises(RuntimeError) as boom_error:
+            reload_config()
+        assert str(boom_error.value) == "boom"
+        assert _config_load.get() is None
+        assert get_config() is initial
+
+        # A subsequent valid config without FeedbackPlugin or recorder must succeed.
+        rxconfig_path.write_text(
+            "import reflex as rx\nconfig = rx.Config(app_name='app', plugins=[])\n"
+        )
+        reloaded = reload_config()
+        assert not any(
+            isinstance(plugin, FeedbackPlugin) for plugin in reloaded.plugins
+        )
+
+        # Importing recorder.start with plugins=[] fails, then succeeds once enabled.
+        monkeypatch.delitem(sys.modules, "reload_feedback_ui", raising=False)
+        rxconfig_path.write_text(
+            "import reflex as rx\n"
+            "import reload_feedback_ui\n"
+            "config = rx.Config(app_name='app', plugins=[])\n"
+        )
+        with pytest.raises(ConfigError) as error:
+            reload_config()
+        assert str(error.value) == (
+            "reflex_feedback.recorder.start needs the FeedbackPlugin, which is not "
+            "enabled. Add reflex_feedback.FeedbackPlugin() to the plugins in "
+            "rxconfig.py, or remove the use of start."
+        )
+        assert get_config() is reloaded
+
+        rxconfig_path.write_text(
+            "import reflex as rx\n"
+            "import reload_feedback_ui\n"
+            "from reflex_feedback import FeedbackPlugin\n"
+            "config = rx.Config(app_name='app', plugins=[FeedbackPlugin()])\n"
+        )
+        enabled = reload_config()
+        assert isinstance(enabled.plugins[0], FeedbackPlugin)

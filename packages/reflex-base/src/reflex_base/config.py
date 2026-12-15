@@ -8,7 +8,7 @@ import os
 import sys
 import threading
 import urllib.parse
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from importlib.machinery import PathFinder
@@ -1080,6 +1080,7 @@ class _ConfigLoad:
     """An in-progress rxconfig.py import, holding its Config once constructed."""
 
     config: Config | None = None
+    validators: list[Callable[[Config], None]] = dataclasses.field(default_factory=list)
 
 
 # Set for the duration of _get_config() so States defined inside rxconfig.py see
@@ -1186,7 +1187,8 @@ def _get_config(project_root: Path | None = None) -> Config:
         # which removal by value could confuse with caller-owned ones.
         cwd = str(project_root)
         sys.path.insert(0, cwd)
-        load_token = _config_load.set(_ConfigLoad())
+        load = _ConfigLoad()
+        load_token = _config_load.set(load)
         try:
             # Never cache rxconfig itself — each load goes to disk so different
             # RegistrationContexts hold independent Config instances.
@@ -1218,7 +1220,10 @@ def _get_config(project_root: Path | None = None) -> Config:
                     _config_module_deps.update(
                         _project_local_modules(recorder.names, project_root)
                     )
-            return rxconfig.config
+            config = rxconfig.config
+            for validator in load.validators:
+                validator(config)
+            return config
         finally:
             _config_load.reset(load_token)
             for i, entry in enumerate(sys.path):
