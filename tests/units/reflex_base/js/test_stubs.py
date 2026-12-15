@@ -518,8 +518,8 @@ def test_renderer_digest():
 def test_module_digest(tmp_path: Path):
     """The digest covers each file by its path and its bytes.
 
-    A file listed twice counts once, a missing file by its path alone, and the
-    renderer counts too.
+    A file listed twice counts once, a missing or unreadable file by its path
+    alone, and the renderer counts too.
 
     Args:
         tmp_path: pytest tmp_path fixture.
@@ -527,9 +527,14 @@ def test_module_digest(tmp_path: Path):
     module = tmp_path / "party.js"
     module.write_text("export function go() {}\n")
     gone = tmp_path / "gone.d.ts"
-    files = [str(module), str(gone), str(module)]
+    # Reading a directory raises an OSError other than FileNotFoundError.
+    unreadable = tmp_path / "locked.d.ts"
+    unreadable.mkdir()
+    files = [str(module), str(gone), str(unreadable), str(module)]
     expected = hashlib.sha256(_renderer_digest())
-    expected.update(f"{gone}\1{module}\0".encode() + module.read_bytes() + b"\0")
+    expected.update(
+        f"{gone}\1{unreadable}\1{module}\0".encode() + module.read_bytes() + b"\0"
+    )
     assert _module_digest(files) == expected.hexdigest()
 
 

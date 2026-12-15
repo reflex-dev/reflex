@@ -146,7 +146,9 @@ def _module_digest(files: Iterable[str]) -> str:
     code that makes stubs.
 
     Args:
-        files: Those files; a file that no longer exists changes the digest.
+        files: Those files; a file that no longer exists, or cannot be read,
+            changes the digest, so the next compile reads the types again and
+            warns if it cannot.
 
     Returns:
         The hex digest.
@@ -155,7 +157,7 @@ def _module_digest(files: Iterable[str]) -> str:
     for file in sorted(set(files)):
         try:
             content = Path(file).read_bytes()
-        except FileNotFoundError:
+        except OSError:
             digest.update(file.encode() + b"\1")
             continue
         digest.update(file.encode() + b"\0")
