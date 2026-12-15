@@ -14,6 +14,7 @@ from reflex_base.registry import RegistrationContext
 from reflex_base.utils import serializers
 from reflex_base.utils.imports import ImportVar, ParsedImportDict
 from reflex_base.vars.base import Var
+from reflex_components_core.base.bare import Bare
 
 import reflex as rx
 from reflex.compiler import compiler
@@ -678,3 +679,37 @@ def test_dynamic_component_reads_the_registry_of_refs_from_the_window(mocker) ->
     assert [
         line.strip() for line in app_root_code.splitlines() if "utils_refs" in line
     ] == ['import * as utils_refs from "$/utils/refs";', '"$/utils/refs": utils_refs,']
+
+
+def test_dynamic_component_codegen_sorts_dynamic_imports(mocker) -> None:
+    """A serialized component emits its dynamic imports sorted.
+
+    ``_get_all_dynamic_imports`` returns a set of strings, which iterates in an
+    order that varies with PYTHONHASHSEED, and a component in a state's initial
+    value is serialized into the compiled ``context.js``.
+
+    Args:
+        mocker: Makes the component's dynamic imports come in reverse order.
+    """
+    chart = 'const Chart = ClientSide(lazy(() => import("chart")));'
+    player = 'const Player = ClientSide(lazy(() => import("player")));'
+    mocker.patch.object(Bare, "_get_all_dynamic_imports", return_value=[player, chart])
+
+    with RegistrationContext():
+        code = serializers.serialize(rx.el.div())
+
+    assert code == "\n".join([
+        "//__reflex_evaluate:[]",
+        "const React = window.__reflex.react;",
+        "",
+        "const {Fragment,createElement: jsx,useEffect} = window.__reflex['react']",
+        chart,
+        player,
+        "",
+        "export default function MySSRComponent () {",
+        "  ",
+        "  return (",
+        '    (jsx("div", ({})))',
+        "  )",
+        "}",
+    ])

@@ -29,10 +29,18 @@ import {
 } from "$/utils/event_results";
 import { parseJson } from "$/utils/helpers/json";
 import {
+  EVENT_TOO_LARGE,
+  frameSize,
+  limitEventSize,
+  messageSize,
+} from "$/utils/helpers/message_size";
+import showError from "$/utils/helpers/show_error";
+import {
   localStore,
   sessionStorageDenied,
   sessionStore,
 } from "$/utils/helpers/storage";
+import { refs } from "$/utils/refs";
 import {
   ReflexEvent,
   applyEventActions,
@@ -257,8 +265,8 @@ const logSessionProblem = (failure, hint) => {
  * @param transports The configured transports.
  * @returns The disconnected socket.
  */
-const createSocket = (endpoint, transports) =>
-  io(endpoint.href, {
+const createSocket = (endpoint, transports) => {
+  const socket = io(endpoint.href, {
     path: endpoint.pathname,
     transports,
     protocols: [env.REFLEX_VERSION],
@@ -267,20 +275,8 @@ const createSocket = (endpoint, transports) =>
     withCredentials: true,
     reconnection: false,
   });
-
-/**
- * Measure encoded text the way the Engine.IO server limits a frame.
- * @param frame The encoded text.
- * @param transport The transport that carries it.
- * @returns The code points for a websocket text frame, or the UTF-8 bytes for a polling body.
- */
-const frameSize = (frame, transport) => {
-  if (transport !== "websocket") {
-    return new TextEncoder().encode(frame).byteLength;
-  }
-  let size = 0;
-  for (const _ of frame) size++;
-  return size;
+  limitEventSize(socket);
+  return socket;
 };
 
 // The most characters of an error's name, message or stack sent to the
@@ -414,6 +410,38 @@ const checkResultSize = (outcome, socket) => {
       `The script returned ${json.byteLength} bytes of JSON, more than the ${maxBytes} a message to the backend can carry; return less data, or raise REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE on the backend.`,
     );
   }
+};
+
+/**
+ * Report an event the socket did not send because it is too large.
+ *
+ * The server would drop the transport without a word to either side, and the
+ * event would be lost. It is logged, shown to the user and, unless it is such
+ * a report itself, reported to the backend instead.
+ * @param event The event as it was sent.
+ * @param size The size of its message, as messageSize measures it.
+ * @param max The limit the server announced.
+ * @returns The error to fail the send with.
+ */
+const reportEventTooLarge = (event, { size, max }) => {
+  const error = new RangeError(
+    `The event ${event.name} is too large to send (${size} of the ${max} bytes the backend accepts in one message). Send less data, upload files with rx.upload, or raise REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE on the backend.`,
+  );
+  console.error(error.message);
+  showError(
+    refs.__toast,
+    "The data is too large to send.",
+    app.isDevMode
+      ? error.message
+      : "Send less data at once, or contact the website administrator.",
+    "event_too_large",
+  );
+  // A report of this error that is itself too large would report itself
+  // again, forever.
+  if (event.name !== `${app.exception_state_name}.handle_frontend_exception`) {
+    window.onerror?.(error.message, null, null, null, error);
+  }
+  return error;
 };
 
 /**
@@ -595,14 +623,24 @@ const sendEvent = (event, socket, params) => {
       : event,
     params,
   );
-  recordSentStorageValues(routed_event);
   const stream = event[RESULT_STREAM];
   if (stream !== undefined) {
     routed_event.id = newRequestId();
   }
   // Instrumentation hook (installed by reflex-otel): may add a traceparent.
   window.__reflex_otel?.onEventSend?.(routed_event);
-  socket.emit("event", encodeFormDataArgs(routed_event));
+  const sent_event = encodeFormDataArgs(routed_event);
+  socket.emit("event", sent_event);
+  const tooLarge = sent_event[EVENT_TOO_LARGE];
+  if (tooLarge !== undefined) {
+    delete sent_event[EVENT_TOO_LARGE];
+    const error = reportEventTooLarge(sent_event, tooLarge);
+    window.__reflex_otel?.onEventRejected?.(routed_event, error);
+    stream?.fail(error);
+    return;
+  }
+  // Only values that left are echoed back.
+  recordSentStorageValues(routed_event);
   if (stream !== undefined) {
     // Sent: from here the backend's result records reach the stream by its
     // id. Registered only now (no record can arrive before), so a send that
@@ -767,6 +805,7 @@ export const connect = async (
   cancelWarmup();
   socket.current.wait_connect = false;
   let firstConnect = true;
+  let hasConnected = false;
   let finishBootstrap;
   let reconnectingSession = false;
   let sessionTimer;
@@ -846,8 +885,7 @@ export const connect = async (
     // socket.io-client is pinned; test_hydration_storage.py covers these internals.
     const { engine } = socket.current.io;
     const transport = engine.transport.name;
-    // The Engine.IO message type ("4") prefixes the encoded packet.
-    const size = 1 + frameSize(encoded[0], transport);
+    const size = messageSize(encoded, transport);
     if (size > engine._maxPayload) {
       const unit = transport === "websocket" ? "characters" : "bytes";
       /** @type {Error & { code?: string }} */
@@ -965,11 +1003,13 @@ export const connect = async (
 
   // Once the socket is open, hydrate the page.
   socket.current.on("connect", async () => {
+    hasConnected = true;
     if (reconnectingSession) {
       reconnectingSession = false;
       if (!sessionController) finishSessionExchange();
     }
     if (!sessionController) {
+      currentSocket.waitingForInitialSession = false;
       releaseBootstrap();
       // The backend can trust this origin after a restart with new settings.
       sessionRejected = false;
@@ -1142,6 +1182,12 @@ export const connect = async (
   socket.current.on(SESSION_REFRESH_EVENT, requestSessionRefresh);
   socket.current.on("session_token", async (sessionCredential) => {
     if (sessionController) return;
+    // Socket.IO delivers the buffered credential before "connect". Without
+    // the cold-start lock, another tab may set the cookie before our exchange.
+    // Hold queued events until we know which socket will keep their state.
+    if (!hasConnected && !finishBootstrap && sessionCredential) {
+      currentSocket.waitingForInitialSession = true;
+    }
     // The connection opened to adopt the cookie's session got a credential
     // for a new session, so its backend did not accept the cookie, for
     // example a replica with another key or a clock about a minute or more
@@ -1238,6 +1284,14 @@ export const connect = async (
       if (sessionController === controller) {
         sessionController = undefined;
         releaseBootstrap();
+        // A retry after a timeout can still move the session. Drain on the
+        // accepted socket, or when the exchange gives up holding uploads.
+        if (currentSocket.waitingForInitialSession && !resolveSession) {
+          currentSocket.waitingForInitialSession = false;
+          await processEvent(currentSocket, navigate, params).catch((error) =>
+            console.error("Error dispatching events:", error),
+          );
+        }
       }
     }
   });

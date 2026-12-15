@@ -2,7 +2,7 @@
 
 The **Security Scanner** checks a Reflex app for dependency risks, exposed secrets, risky configuration, and Reflex-specific security issues before deployment.
 
-Open **Security Scanner** in the project sidebar for the command and a summary of the checks. Run the scanner from the root of any Reflex app:
+Open **Developer tools** and select **Security scanner** for the command and a summary of the checks. Run the scanner from the root of any Reflex app:
 
 ```bash
 reflex cloud scan

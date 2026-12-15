@@ -260,7 +260,7 @@ def app_root_template(
     hooks: dict[str, VarData | None],
     window_libraries: list[tuple[str, str]],
     render: dict[str, Any],
-    dynamic_imports: set[str],
+    dynamic_imports: Iterable[str],
     hydrate_fallback_export: str | None = None,
     lazy_window_libraries: list[tuple[str, str]] | None = None,
 ):
@@ -272,7 +272,7 @@ def app_root_template(
         hooks: The dictionary of hooks.
         window_libraries: The list of window libraries.
         render: The dictionary of render functions.
-        dynamic_imports: The set of dynamic imports.
+        dynamic_imports: The dynamic import statements.
         hydrate_fallback_export: The exported name of the hydrate-fallback memo module to re-export as ``HydrateFallback``, or None for no fallback.
         lazy_window_libraries: Optional libraries loaded before evaluating a dynamic component, each from the module `dynamic_library_template` renders for it.
 
@@ -914,6 +914,7 @@ def vite_config_template(
     warmup_routes: bool = False,
     react_compiler: bool = False,
     vite_plugins: Sequence[VitePluginEntry] = (),
+    css_minifier: Literal["lightningcss", "esbuild"] = "lightningcss",
 ):
     """Template for vite.config.js.
 
@@ -933,10 +934,14 @@ def vite_config_template(
         vite_plugins: Vite plugins contributed by Reflex plugins, placed ahead
             of ``reactRouter()`` in the order given. An import statement that
             several entries share is written once.
+        css_minifier: The minifier for the build's CSS when minifying.
 
     Returns:
         Rendered vite.config.js content as string.
     """
+    css_minify = (
+        "false" if not minify else '"esbuild"' if css_minifier == "esbuild" else "true"
+    )
     if allowed_hosts is True:
         allowed_hosts_line = "\n    allowedHosts: true,"
     elif isinstance(allowed_hosts, list) and allowed_hosts:
@@ -1123,7 +1128,7 @@ export default defineConfig((config) => ({{
   ].concat({"[fullReload()]" if force_full_reload else "[]"}),
   build: {{
     minify: {"true" if minify else "false"},
-    cssMinify: {"true" if minify else "false"},
+    cssMinify: {css_minify},
     sourcemap: {"true" if sourcemap is True else "false" if sourcemap is False else repr(sourcemap)},
     rollupOptions: {{
       onwarn(warning, warn) {{

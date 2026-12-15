@@ -1,5 +1,5 @@
 // The refs of the elements that have an id, by name. Apart from
-// utils/state.js, which re-exports both names, so that a page whose only need
+// utils/state.js, which re-exports its names, so that a page whose only need
 // is to register a ref bundles none of the event runtime.
 import { useRef } from "react";
 
@@ -10,6 +10,21 @@ import { useRef } from "react";
 // working; a module that binds its own `refs` shadows the global.
 export const refs = {};
 globalThis.refs = refs;
+
+const registeredRefHandles = Object.create(null);
+
+/**
+ * Read a registered ref even if its component mounts later.
+ * @param {string} name The registry key, e.g. "ref_my_id".
+ * @returns {{ readonly current: any }} The ref object.
+ */
+export const getRegisteredRef = (name) => {
+  return (registeredRefHandles[name] ??= {
+    get current() {
+      return refs[name]?.current ?? null;
+    },
+  });
+};
 
 /**
  * Create a ref and register it in `refs` under the given name.

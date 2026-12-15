@@ -2963,6 +2963,28 @@ def test_no_ssr_dynamic_import_names_the_client_side_wrapper():
     assert Plotly.create()._get_dynamic_imports().endswith(', "Plot")')
 
 
+def test_compile_app_root_sorts_dynamic_imports(mocker: MockerFixture):
+    """The app root emits its dynamic imports sorted, as pages and memos do.
+
+    ``_get_all_dynamic_imports`` returns a set of strings, which iterates in an
+    order that varies with PYTHONHASHSEED.
+
+    Args:
+        mocker: Makes the root's dynamic imports come in reverse order.
+    """
+    chart = 'const Chart = ClientSide(lazy(() => import("chart")));'
+    player = 'const Player = ClientSide(lazy(() => import("player")));'
+    root = rx.el.div()
+    mocker.patch.object(
+        type(root), "_get_all_dynamic_imports", return_value=[player, chart]
+    )
+    template = mocker.spy(compiler.templates, "app_root_template")
+
+    compiler.compile_app_root(root)
+
+    assert template.call_args.kwargs["dynamic_imports"] == [chart, player]
+
+
 def test_compile_app_drops_event_caches_from_earlier_compiles(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
 ):
@@ -3800,6 +3822,19 @@ def test_refs_imported_from_state_and_refs_compile_as_one_import(
     ]
 
 
+def test_a_page_reading_a_ref_by_id_loads_no_state_js(compile_page):
+    """A ref read through ``rx.vars.ref`` imports its handle from utils/refs.js.
+
+    The helper imports ``getRegisteredRef`` from state.js, which re-exports it,
+    so a page whose only need is the handle bundles none of the event runtime.
+    """
+    page = compile_page(lambda: rx.el.span(rx.vars.ref("docs").current.to(str)))
+    assert _module_imports(page.compiled_pages["/"].output_code) == [
+        REACT_JSX,
+        'import {getRegisteredRef} from "$/utils/refs"',
+    ]
+
+
 class _StandIn(rx.Fragment):
     """An app wrap that stands in for the wrap at (7, "Fragment")."""
 
@@ -4022,3 +4057,39 @@ def test_compile_app_without_state_ignores_unused_stateful_memos(state_label: st
     app.add_page(lambda: static_card(), route="/")
 
     assert compiler.compile_app(app, dry_run=True, use_rich=False) is True
+
+
+def test_into_component_plain_mapping_indexed_with_var():
+    """Indexing a plain mapping with a Var explains the State/Var requirement."""
+    data = {"a": {"b": "hello"}}
+
+    def page() -> Component:
+        return rx.foreach(
+            rx.Var.create(["a"]),
+            lambda key: rx.text(data[key]["b"]),
+        )
+
+    with pytest.raises(TypeError) as err:
+        compiler.into_component(page)
+    assert str(err.value) == (
+        "Cannot index a plain Python mapping with a Var. The Var is only a placeholder at compile time and has no key to look up. Attach the data to a State field, wrap the mapping with rx.Var.create(), or pass the mapping as an rx.Var[...] argument to an @rx.memo function."
+    )
+
+
+def test_into_component_var_mapping_indexed_with_var():
+    """A mapping wrapped in a Var can still be indexed with a Var inside foreach."""
+    data = {"a": {"b": "hello"}}
+
+    def page() -> Component:
+        return rx.foreach(
+            rx.Var.create(["a"]),
+            lambda key: rx.text(rx.Var.create(data)[key]["b"]),
+        )
+
+    component = compiler.into_component(page)
+    rendered = re.sub(r"index_[0-9a-f]{32}", "index_<hash>", str(component))
+    assert rendered == (
+        'Array.prototype.map.call(["a"] ?? [],((key_rx_state_,index_<hash>)=>'
+        '(jsx(RadixThemesText,{as:"p",key:index_<hash>},'
+        '({ ["a"] : ({ ["b"] : "hello" }) })?.[key_rx_state_]?.["b"]))))'
+    )

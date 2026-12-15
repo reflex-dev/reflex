@@ -26,7 +26,7 @@ import debounce from "$/utils/helpers/debounce";
 import throttle from "$/utils/helpers/throttle";
 import { localStore, sessionStore } from "$/utils/helpers/storage";
 import { uploadFiles } from "$/utils/helpers/upload";
-import { refs, useRegisteredRef } from "$/utils/refs";
+import { getRegisteredRef, refs, useRegisteredRef } from "$/utils/refs";
 
 // What `ClientStateVar.global_value` and `global_set` compile to, exported so
 // the server-provided scripts runScript evaluates can call them too.
@@ -40,7 +40,7 @@ const SAME_DOMAIN_HOSTNAMES = ["localhost", "0.0.0.0", "[::]"];
 // The registry of refs lives in utils/refs.js, which a page registering a ref
 // imports alone; exported here too, for the pages and scripts that reach it
 // through this module.
-export { refs, useRegisteredRef };
+export { getRegisteredRef, refs, useRegisteredRef };
 
 /**
  * Find the ref an event names. A component with a literal id registers its ref
@@ -978,7 +978,10 @@ export const queueEvents = async (
  */
 export const processEvent = async (socket, navigate, params) => {
   // A connected socket can dispatch without inspecting the queued event types.
-  if (!socket?.connected && isStateful()) {
+  if (
+    socket?.waitingForInitialSession ||
+    (!socket?.connected && isStateful())
+  ) {
     return;
   }
 
@@ -1200,6 +1203,16 @@ export const pyMod = (a, b, float = false) => {
   return r < 0 !== b < 0 ? r + b : r;
 };
 
+// The characters Python's str.strip() removes when given no argument.
+// JavaScript's trim() differs in both directions: it keeps the file, group,
+// record and unit separators and NEL, and it removes the zero width no-break
+// space, which Python keeps.
+const PYTHON_WHITESPACE = new Set(
+  "\t\n\v\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680" +
+    "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a" +
+    "\u2028\u2029\u202f\u205f\u3000",
+);
+
 /***
  * Python-semantics str.lstrip: remove leading characters in the given set.
  * @param {string} s The string to strip.
@@ -1207,8 +1220,7 @@ export const pyMod = (a, b, float = false) => {
  * @returns {string} The stripped string.
  */
 export const pyLstrip = (s, chars) => {
-  if (chars == null) return s.trimStart();
-  const charSet = new Set(chars);
+  const charSet = chars == null ? PYTHON_WHITESPACE : new Set(chars);
   let start = 0;
   while (start < s.length) {
     const cp = String.fromCodePoint(s.codePointAt(start));
@@ -1225,8 +1237,7 @@ export const pyLstrip = (s, chars) => {
  * @returns {string} The stripped string.
  */
 export const pyRstrip = (s, chars) => {
-  if (chars == null) return s.trimEnd();
-  const charSet = new Set(chars);
+  const charSet = chars == null ? PYTHON_WHITESPACE : new Set(chars);
   let end = s.length;
   while (end > 0) {
     // step back over a full code point (surrogate pairs are 2 units wide)
@@ -1247,8 +1258,7 @@ export const pyRstrip = (s, chars) => {
  * @param {string?} chars Characters to remove; null/undefined strips whitespace.
  * @returns {string} The stripped string.
  */
-export const pyStrip = (s, chars) =>
-  chars == null ? s.trim() : pyRstrip(pyLstrip(s, chars), chars);
+export const pyStrip = (s, chars) => pyRstrip(pyLstrip(s, chars), chars);
 
 const CASED_RE = /\p{Cased}/u;
 const CASE_IGNORABLE_RE = /\p{Case_Ignorable}/u;
