@@ -449,8 +449,7 @@ async def test_custom_executor_used_for_sync_handler(
             # back to creating the lazy default.
             assert processor.default_executor is None
 
-        assert len(handler_thread_names) == 1
-        assert handler_thread_names[0].startswith("rx_custom_pool")
+        assert handler_thread_names == ["rx_custom_pool_0"]
     finally:
         custom_executor.shutdown(wait=False)
 
