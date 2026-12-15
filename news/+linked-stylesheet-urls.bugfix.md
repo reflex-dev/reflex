@@ -1,1 +1,1 @@
-Relative font and image URLs in linked stylesheets now resolve beside the source CSS file. In development, Reflex grants Vite access to the assets directory for linked CSS, including sibling folders such as `../fonts`. Links to external files do not grant access to their parent directories.
+Relative font and image URLs in linked stylesheets now resolve beside the source CSS file, including paths such as `../fonts`. In development, files linked from outside the app’s assets directory with `rx.asset(shared=True)` may still be unavailable.
