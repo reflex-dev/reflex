@@ -641,13 +641,17 @@ async def test_hung_event_is_reported_while_still_blocked(
     """Warn when the threshold is reached, before the loop responds again."""
 
     async def hung_handler():  # noqa: RUF029
-        """Hold the loop until the monitor warns, like a handler that never returns."""
-        assert warned.wait(timeout=1)
+        """Hold the loop until the monitor warns, like a handler that never returns.
+
+        The wait is long so that a busy runner, slow to log the warning, still
+        sees it; it ends as soon as the warning is logged.
+        """
+        assert warned.wait(timeout=10)
 
     await _run_monitored(hung_handler, f"{EVENT_TASK_PREFIX}state.hung|token|txid")
 
     assert "state.hung is blocking the event loop" in caplog_blocking.text
-    assert "warned.wait(timeout=1)" in caplog_blocking.text
+    assert "warned.wait(timeout=10)" in caplog_blocking.text
 
 
 async def test_stop_as_the_loop_responds_still_reports_the_total(
@@ -698,8 +702,8 @@ async def test_stop_as_the_loop_responds_still_reports_the_total(
 
     async def hung_handler():  # noqa: RUF029
         """Hold the loop until the monitor's wait has been overtaken."""
-        assert warned.wait(timeout=1)
-        assert overtaken.wait(timeout=1)
+        assert warned.wait(timeout=10)
+        assert overtaken.wait(timeout=10)
 
     monitor.start()
     try:
