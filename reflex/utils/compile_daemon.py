@@ -19,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -1356,10 +1357,7 @@ def _run_compile_child(
     # send once the child is gone: a forked child must not start the
     # telemetry thread, nor touch macOS's proxy lookup after a fork, and
     # ``os._exit`` would drop what it queued.
-    spool = (
-        prerequisites.get_backend_dir().resolve()
-        / f".telemetry.{os.getpid()}.{time.monotonic_ns()}"
-    )
+    spool = prerequisites.get_backend_dir().resolve() / f".telemetry.{uuid.uuid4().hex}"
     environment.REFLEX_TELEMETRY_SPOOL.set(spool)
     try:
         if sys.platform != "win32" and _can_fork():

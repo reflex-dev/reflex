@@ -436,6 +436,7 @@ def test_read_tracking_root_change_invalidates_module_cache(tmp_path, monkeypatc
 def test_read_hooks_are_scoped_to_recording_even_on_failure(tmp_path, mocker):
     """Nested recorders isolate their reads and restore the host's import and I/O hooks."""
     original = (builtins.__import__, builtins.open, io.open, os.scandir, os.listdir)
+    had_local_exists = "exists" in vars(Path)
     outer_path = tmp_path / "page.md"
     inner_path = tmp_path / "content.md"
     outer_path.write_text("page")
@@ -449,6 +450,7 @@ def test_read_hooks_are_scoped_to_recording_even_on_failure(tmp_path, mocker):
         assert outer_path.read_bytes() == b"page"
         raise RuntimeError
     assert outer == {str(outer_path)}
+    assert ("exists" in vars(Path)) == had_local_exists
     assert (
         builtins.__import__,
         builtins.open,

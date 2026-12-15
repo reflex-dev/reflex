@@ -1034,6 +1034,7 @@ def test_compile_child_telemetry_is_sent_by_the_daemon(tmp_path, monkeypatch):
 
     with monkeypatch.context() as patch:
         patch.setattr(Path, "unlink", Mock(side_effect=PermissionError))
+        patch.setattr(compile_daemon.time, "monotonic_ns", lambda: 42)
         for _ in range(2):
             assert (
                 compile_daemon._run_compile_child(

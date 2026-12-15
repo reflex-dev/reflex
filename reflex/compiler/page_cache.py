@@ -843,7 +843,11 @@ def record_reads():
             _hook_users -= 1
             if not _hook_users:
                 for obj, name, original, wrapper in reversed(_read_hooks):
-                    if _hook_value(obj, name) is wrapper:
+                    if _hook_value(obj, name) is not wrapper:
+                        continue
+                    if original is None:
+                        delattr(obj, name)
+                    else:
                         setattr(obj, name, original)
                 _read_hooks.clear()
 
