@@ -180,7 +180,11 @@ class TokenManager(ABC):
             await self.disconnect_token(token, sid)
 
     def _notify_disconnect(self, token: str, sid: str) -> None:
-        """Notify lifecycle watchers that a token/sid has disconnected.
+        """Wake the watchers of a socket that left this instance.
+
+        The session's event is always set. The token's event is set only when
+        the token has no socket left on this instance, so the disconnect of a
+        stale sid does not end the watch of the token's current socket.
 
         Args:
             token: The client token.
@@ -225,28 +229,31 @@ class TokenManager(ABC):
         return None
 
     def when_session_disconnects(self, sid: str) -> asyncio.Event:
-        """Return an asyncio.Event that is set when the session disconnects.
+        """Get the event that is set when a session disconnects from this instance.
 
         Args:
             sid: The Socket.IO session ID.
 
         Returns:
             The event shared by every watcher of the session, already set if
-            the session is not connected.
+            the session is not connected to this instance.
         """
         return _disconnect_event(
             self._sid_disconnect_events, sid, self._local_token(sid) is not None
         )
 
     def when_token_disconnects(self, client_token: str) -> asyncio.Event:
-        """Return an asyncio.Event that is set when the token disconnects.
+        """Get the event that is set when a token disconnects from this instance.
+
+        An event that is set stays set: when the client reconnects with the
+        same token, call this again to watch the new connection.
 
         Args:
             client_token: The client token.
 
         Returns:
             The event shared by every watcher of the token, already set if the
-            token is not connected.
+            token is not connected to this instance.
         """
         return _disconnect_event(
             self._token_disconnect_events,
@@ -772,13 +779,18 @@ class RedisTokenManager(LocalTokenManager):
 
 
 def get_token_manager() -> TokenManager:
-    """Get the token manager for the currently running app.
+    """Get the token manager of the running app.
+
+    Call it where the app's registration context is active, such as an event
+    handler or a background task.
 
     Returns:
-        The active TokenManager instance.
+        The token manager of the app's event namespace.
 
     Raises:
-        ReflexRuntimeError: If the app or event namespace is not initialized.
+        ReflexRuntimeError: If no app is registered, or its event namespace is
+            not initialized.
+        LookupError: If no registration context is active.
     """
     event_namespace = RegistrationContext.get().app.event_namespace
     if event_namespace is None:
