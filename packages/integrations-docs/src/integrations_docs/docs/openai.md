@@ -15,13 +15,15 @@ The **OpenAI Integration** allows your app to use OpenAI APIs for features such 
    - Example: `sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
 
 
-## Step 2: Configure the Integration in Your App
+## Step 2: Connect the integration to your project
 
-1. In Reflex Build, open the **Integrations** tab and select the **OpenAI** card.
-2. Click **Add connection** and paste your API key into **OPENAI_API_KEY**.
-3. Click **Connect** to save the connection.
+1. In your project, open **Data & integrations → Explore** and select the **OpenAI** card.
+2. Paste your API key into **API key**.
+3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
-Leave **OPENAI_BASE_URL** at its default (`https://api.openai.com/v1`) unless you send requests through a proxy or gateway.
+If the card offers a **Connect account** tab, you can sign in with OpenAI there instead. To paste a key, choose **Paste an API key** first.
+
+Leave **Base URL** at its default (`https://api.openai.com/v1`) unless you send requests through a proxy or gateway.
 
 ---
 

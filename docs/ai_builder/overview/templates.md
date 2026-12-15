@@ -17,8 +17,8 @@ rx.image(
 )
 ```
 
-1. Open **Builder** and select the **Templates** tab.
-2. Review the available templates and select **Use Template**.
+1. Open the [template gallery](https://build.reflex.dev/templates).
+2. Review the available templates and select **Use template**.
 3. Open the copied app and prompt the agent to replace the template's sample content and data.
 
 Choose a template whose structure is close to your intended app. It is usually faster to change content, styling, and one or two workflows than to reshape an unrelated template.
@@ -27,7 +27,7 @@ Open a template's details to explore related templates without returning to the 
 
 ## Save an App as a Template
 
-If your role allows it, open the app's **Settings** and use **Save as Template**. Give the template a clear name and description so teammates understand when to use it.
+If your role allows it, open **+** in the thread workspace, choose **App settings**, and use **Save as template**. Give the template a clear name and description so teammates understand when to use it.
 
 Before saving, remove credentials, personal data, and app-specific content. Keep representative sample data and instructions that make the starting point easy to understand.
 
@@ -53,8 +53,8 @@ rx.image(
 
 Templates can be shared at the project or organization level:
 
-- Use **Templates** in the project sidebar to manage templates available to that project.
-- Use **Templates** in organization settings to manage templates shared across the organization.
-- Start new apps from team templates in the Builder's **Templates** tab.
+- To manage templates available to a project, open **Search** and choose **Project templates**.
+- To manage templates shared across the organization, open **Search** and choose **Organization templates**.
+- Start new apps from team templates in **Templates**.
 
 Access to create or manage shared templates depends on your organization and project role.
