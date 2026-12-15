@@ -1869,3 +1869,30 @@ def test_generate_config_with_existing_file_returns_none(
     assert hosting.generate_config(interactive=False) is None
     assert (tmp_path / "cloud.yml").read_text() == "name: existing\n"
     get_client.assert_not_called()
+
+
+def test_a_browser_login_prints_the_code_the_approval_page_asks_for(
+    mocker: MockerFixture,
+):
+    """The code is what lets the person approving tell this login from another."""
+    from reflex_build_sdk import LoginDeniedError
+    from reflex_build_sdk.types import LoginRequest
+
+    client = mocker.MagicMock()
+    client.__enter__.return_value = client
+    client.auth.begin_login.return_value = LoginRequest(
+        request_id="0" * 32,
+        url="https://build.example.com/cli/login?request_id=" + "0" * 32,
+        code="NKDN-PR3Q",
+    )
+    mocker.patch("reflex_cli.utils.hosting.new_client", return_value=client)
+    mocker.patch("reflex_cli.utils.hosting.webbrowser.open", return_value=True)
+    mocker.patch("reflex_cli.utils.console.ask")
+    mocker.patch(
+        "reflex_cli.utils.hosting.fetch_token", side_effect=LoginDeniedError("denied")
+    )
+    printed = mocker.patch("reflex_cli.utils.console.print")
+
+    assert hosting._authenticate_on_browser() == ("", None)
+
+    assert any("NKDN-PR3Q" in str(call.args[0]) for call in printed.call_args_list)

@@ -857,6 +857,9 @@ class LoginRequest:
     request_id: str
     # The page the user approves the login on.
     url: str
+    # Show it beside ``url``: the approval page asks for it, so only someone
+    # who can see where the login started can approve it.
+    code: str = ""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
