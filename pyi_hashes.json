@@ -12,7 +12,7 @@
   "packages/reflex-components-core/src/reflex_components_core/base/meta.pyi": "c1e8eb29fef939f3745451534ff30f51",
   "packages/reflex-components-core/src/reflex_components_core/base/script.pyi": "70c87e707489b3994ced652328592e10",
   "packages/reflex-components-core/src/reflex_components_core/base/strict_mode.pyi": "135dd395a27f01be303b3879ece179c1",
-  "packages/reflex-components-core/src/reflex_components_core/core/__init__.pyi": "931b222daf3755f67281b6c4d7155f85",
+  "packages/reflex-components-core/src/reflex_components_core/core/__init__.pyi": "b35f98ea23fee46727705d08d947bfbc",
   "packages/reflex-components-core/src/reflex_components_core/core/auto_scroll.pyi": "b6b60af6ccad06e461e035feaab8a4e1",
   "packages/reflex-components-core/src/reflex_components_core/core/banner.pyi": "18c1495e4b0ea9ec6493e5e572f21b91",
   "packages/reflex-components-core/src/reflex_components_core/core/clipboard.pyi": "21d51b69ab11279e864f7aca9307462f",
