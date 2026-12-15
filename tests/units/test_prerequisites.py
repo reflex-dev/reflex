@@ -27,6 +27,7 @@ from reflex_base.utils.exceptions import EnvironmentVarValueError
 
 from reflex.app import App
 from reflex.compiler import compiler
+from reflex.compiler import utils as compiler_utils
 from reflex.reflex import cli
 from reflex.testing import chdir
 from reflex.utils import frontend_skeleton, js_runtimes, prerequisites
@@ -888,6 +889,38 @@ def test_initialize_web_directory_refreshes_changed_web_template(
         "project_hash": project_hash,
     }
     assert not prerequisites.needs_reinit()
+
+
+def test_initialize_web_directory_preserves_asset_manifest_for_cleanup(
+    web_template: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Refreshing the template keeps asset ownership available for cleanup."""
+    monkeypatch.setenv("REFLEX_DIR", str(tmp_path))
+    web_dir = tmp_path / constants.Dirs.WEB
+    assets = tmp_path / constants.Dirs.APP_ASSETS
+    assets.mkdir()
+    _patch_web_dir(monkeypatch, web_dir)
+    monkeypatch.setattr(prerequisites, "get_web_dir", lambda: web_dir)
+    monkeypatch.setattr(compiler_utils, "get_web_dir", lambda: web_dir)
+    for name in _SKELETON_INITIALIZERS:
+        monkeypatch.setattr(frontend_skeleton, name, lambda: None)
+
+    source = assets / "custom" / "components" / "DragDrop" / "styles.module.css"
+    source.parent.mkdir(parents=True)
+    source.write_text(".dropzone { color: red; }")
+
+    with chdir(tmp_path):
+        frontend_skeleton.initialize_web_directory()
+        compiler_utils._sync_app_assets()
+        assert (web_dir / constants.Dirs.PUBLIC / source.relative_to(assets)).exists()
+        manifest = web_dir / ".asset-manifest.json"
+        assert manifest.exists()
+        source.unlink()
+        frontend_skeleton.initialize_web_directory()
+        assert manifest.exists()
+        compiler_utils._sync_app_assets()
+
+    assert not (web_dir / constants.Dirs.PUBLIC / source.relative_to(assets)).exists()
 
 
 def test_sync_root_lockfile_to_web_prune_false_preserves_web_copy(

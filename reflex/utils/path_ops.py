@@ -105,18 +105,24 @@ def copy_tree(
     src = Path(src)
     dest = Path(dest)
     if dest.exists():
-        ignored = (
-            set(
-                shutil.ignore_patterns(*ignore)(
-                    str(src), [item.name for item in dest.iterdir()]
-                )
-            )
-            if ignore is not None
-            else set()
-        )
-        for item in dest.iterdir():
-            if item.name not in ignored:
-                rm(item)
+        ignore_fn = shutil.ignore_patterns(*ignore) if ignore is not None else None
+
+        def remove_unignored(destination: Path, source: Path) -> None:
+            """Remove destination entries not excluded by the source tree ignore."""
+            names = [item.name for item in destination.iterdir()]
+            ignored = set(ignore_fn(str(source), names)) if ignore_fn else set()
+            for item in destination.iterdir():
+                if item.name in ignored:
+                    continue
+                source_item = source / item.name
+                if item.is_dir() and (source_item.is_dir() or not source_item.exists()):
+                    remove_unignored(item, source_item)
+                    if not any(item.iterdir()):
+                        rm(item)
+                else:
+                    rm(item)
+
+        remove_unignored(dest, src)
     shutil.copytree(
         src,
         dest,

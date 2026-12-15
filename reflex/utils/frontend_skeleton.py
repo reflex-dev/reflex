@@ -482,7 +482,8 @@ def initialize_web_directory():
         path_ops.copy_tree(
             constants.Templates.Dirs.WEB_TEMPLATE,
             str(web_dir),
-            ignore=(constants.Dirs.PUBLIC,),
+            # Keep the public tree and the asset manifest owned by the compiler.
+            ignore=(constants.Dirs.PUBLIC, ".asset-manifest.json"),
         )
 
     logger.debug("Restoring lockfiles.")

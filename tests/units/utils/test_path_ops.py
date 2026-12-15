@@ -989,15 +989,27 @@ def test_copy_tree_preserves_ignored_existing_entries(tmp_path: Path) -> None:
     """Ignored entries already in the destination survive a tree refresh."""
     source = tmp_path / "source"
     destination = tmp_path / "destination"
-    source.mkdir()
-    destination.mkdir()
+    (source / "nested").mkdir(parents=True)
+    (destination / "nested").mkdir(parents=True)
     (source / "template.txt").write_text("template")
     (destination / "public").mkdir()
     (destination / "public" / "asset.css").write_text("asset")
+    (destination / "nested" / "ignored.css").write_text("ignored")
+    (destination / "nested" / "ignored-dir").mkdir()
+    (destination / "nested" / "ignored-dir" / "asset.txt").write_text("asset")
+    (destination / "absent").mkdir()
+    (destination / "absent" / "ignored.css").write_text("ignored")
     (destination / "old.txt").write_text("old")
 
-    path_ops.copy_tree(source, destination, ignore=("public",))
+    path_ops.copy_tree(
+        source,
+        destination,
+        ignore=("public", "ignored.css", "ignored-dir"),
+    )
 
     assert (destination / "public" / "asset.css").read_text() == "asset"
+    assert (destination / "nested" / "ignored.css").read_text() == "ignored"
+    assert (destination / "nested" / "ignored-dir" / "asset.txt").read_text() == "asset"
+    assert (destination / "absent" / "ignored.css").read_text() == "ignored"
     assert not (destination / "old.txt").exists()
     assert (destination / "template.txt").read_text() == "template"
