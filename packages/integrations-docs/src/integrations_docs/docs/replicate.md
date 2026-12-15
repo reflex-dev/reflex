@@ -17,18 +17,18 @@ With Replicate, your app can:
 
 ## Step 1: Obtain a Replicate API Token
 
-1. Go to the [Replicate Dashboard](https://replicate.com/account).  
+1. Go to [Replicate](https://replicate.com/).
 2. Log in or create an account.
-3. Navigate to the **API Tokens** section.  
-4. Copy your **API Token** from the account page.
+3. Open the [API tokens](https://replicate.com/account/api-tokens) page.
+4. Copy the default token created when you signed up, or create a new one.
 
    * **Example:** `r8_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
 
-## Step 2: Configure the Integration in Your App
+## Step 2: Connect the integration to your project
 
-1. Go to **Integrations → Add Replicate** in your app settings.  
-2. Paste your **Replicate API Token** in the input field.  
-3. Click **Connect** to validate and save your integration.
+1. In your project, open **Data & integrations → Explore** and select the **Replicate** card.
+2. Paste your API token into **API token**.
+3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 Once connected, your app can call Replicate models directly in workflows, UI actions, or automations.
 

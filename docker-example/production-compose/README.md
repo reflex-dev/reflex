@@ -41,8 +41,13 @@ frontend out of the `app` image, so compose always builds `app` first.
 ## Run Reflex Production Service
 
 ```bash
-DOMAIN=example.com docker compose up
+DOMAIN=example.com REFLEX_SECRET_KEY=<random value> docker compose up
 ```
+
+Generate `REFLEX_SECRET_KEY` once, for example with
+`python -c "import secrets; print(secrets.token_hex(32))"`, and keep it in a
+secret store. Use the same value on every run: without it, all browser sessions
+reset whenever the container restarts.
 
 The app should be available at the specified domain via HTTPS. Certificate
 provisioning will occur automatically and may take a few minutes.
@@ -68,9 +73,9 @@ Add `psycopg[binary]` to `requirements.txt` so the backend can connect to
 postgres; the binary wheel bundles libpq, so no extra system packages are
 needed in the image.
 
-With redis available, the backend runs `2 * cpu_count + 1` worker processes.
-Set `GRANIAN_WORKERS` in the `app` environment to cap this on memory
-constrained hosts.
+With redis available, the backend runs up to 8 workers by default (`2 * cpu_count + 1`,
+capped at 8). When using Granian, set `GRANIAN_WORKERS` in the `app` environment
+to override the default, including to use more workers.
 
 Postgres uses its own named docker volume for data persistence.
 

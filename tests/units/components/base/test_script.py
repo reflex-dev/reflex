@@ -39,3 +39,11 @@ def test_script_helmet_flushes_synchronously():
     render_dict = component.render()
     assert render_dict["name"] == "Helmet"
     assert "defer:false" in render_dict["props"]
+
+
+def test_script_fetch_priority():
+    """rx.script forwards fetch_priority to the script element."""
+    component = Script.create(src="/analytics.js", fetch_priority="low")
+    assert str(component) == (
+        'jsx(Helmet,{defer:false},jsx("script",{fetchPriority:"low",src:"/analytics.js"},))'
+    )

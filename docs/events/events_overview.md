@@ -13,7 +13,7 @@ Events are composed of two parts: Event Triggers and Event Handlers.
 
 ## Example
 
-Lets take a look at an example below. Try mousing over the heading to change the word.
+Let's take a look at an example below. Try mousing over the heading to change the word.
 
 ```python demo exec
 class WordCycleState(rx.State):
@@ -57,6 +57,23 @@ Use an `async def` handler when code must run on the event loop. To use a pool
 managed by your application, pass a `concurrent.futures.ThreadPoolExecutor` to
 `@rx.event(executor=pool)`; your application is responsible for shutting it down.
 The executor option has no effect on async handlers.
+
+## Explicit Event Handlers
+
+By default, every public method of a state (one whose name does not start with `_`) is treated as an event handler, whether or not it is decorated. To make `@rx.event` mandatory and keep undecorated public methods as plain Python helpers, enable `state_explicit_event_handlers` in `rxconfig.py`:
+
+```python
+config = rx.Config(
+    app_name="my_app",
+    state_explicit_event_handlers=True,
+)
+```
+
+This also applies to states from third-party packages, so they must decorate their event handlers for the option to be usable in your app.
+
+The option is applied when a state class is created. `reflex run` loads `rxconfig.py` before it imports your app. Other entry points that import your state modules first, such as a test suite or an ASGI server pointed at the app module, must set the `REFLEX_STATE_EXPLICIT_EVENT_HANDLERS` environment variable instead.
+
+A call such as `State.delete(item.id)` in page code also needs the decorator. Without it, `State.delete` is a plain function, so Python calls it while the page compiles.
 
 ## What's in this section?
 
