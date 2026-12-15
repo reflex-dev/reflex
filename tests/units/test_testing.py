@@ -352,6 +352,30 @@ def test_app_harness_stop_finishes_teardown_when_a_browser_fails_to_quit(tmp_pat
     assert not harness.backend_thread.is_alive()
 
 
+def test_app_harness_prod_stop_joins_the_frontend_when_a_browser_fails_to_quit(
+    tmp_path,
+):
+    """The production frontend server is joined even when a browser fails to quit.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+    """
+    harness = AppHarnessProd.create(root=tmp_path, app_name="prodquitfailsapp")
+    frontend_server = harness.frontend_server = mock.Mock()
+    harness.frontend_thread = _wait_for_exit(frontend_server)
+    quit_error = RuntimeError("browser crashed")
+    crashed = mock.Mock()
+    crashed.quit.side_effect = quit_error
+    harness._frontends.append(crashed)
+
+    with pytest.raises(ExceptionGroup) as exc_info:
+        harness.stop()
+
+    assert exc_info.value.exceptions == (quit_error,)
+    assert frontend_server.should_exit
+    assert not harness.frontend_thread.is_alive()
+
+
 def test_app_harness_failed_start_stops_what_it_started(tmp_path, monkeypatch):
     """A ``start()`` that fails part way stops what it already started.
 
