@@ -10,7 +10,13 @@ import pytest
 from click.testing import CliRunner
 from pytest_mock import MockerFixture, MockFixture
 from reflex_base.utils.log import SUCCESS
-from reflex_build_sdk.types import App, AppSummary, DeploymentRecord, LogRecord
+from reflex_build_sdk.types import (
+    App,
+    AppSummary,
+    DeploymentRecord,
+    LogRecord,
+    ProjectRef,
+)
 from reflex_cli.core.config import Config
 from reflex_cli.utils import console, hosting
 from reflex_cli.v2.apps import _resolve_app_id, apps_cli
@@ -971,6 +977,27 @@ def test_list_apps_with_project(mocker: MockFixture):
     )
 
 
+def test_list_apps_with_project_name(mocker: MockFixture):
+    """List apps for the matching project even when another project is selected."""
+    client = _authed(mocker)
+    client.api.projects.search.return_value = [ProjectRef(id=_PROJECT_ID, name="demo")]
+    client.api.apps.list.return_value = []
+    selected_project = mocker.patch(
+        "reflex_cli.utils.hosting.get_selected_project",
+        return_value=str(uuid.UUID(int=24)),
+    )
+
+    result = runner.invoke(
+        hosting_cli, ["apps", "list", "--project-name", "demo", "--json"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == []
+    client.api.projects.search.assert_called_once_with("demo")
+    selected_project.assert_not_called()
+    client.api.apps.list.assert_called_once_with(project_id=str(_PROJECT_ID))
+
+
 @pytest.mark.parametrize("project_name", ["missing-project", ""])
 def test_list_apps_rejects_unknown_project_name(mocker: MockFixture, project_name: str):
     """An explicit name must resolve before any apps are listed."""
@@ -988,6 +1015,10 @@ def test_list_apps_rejects_unknown_project_name(mocker: MockFixture, project_nam
     assert result.exit_code == 1, result.output
     assert result.stdout == ""
     assert result.stderr == f"Error: No project found with the name {project_name!r}.\n"
+    if project_name:
+        client.api.projects.search.assert_called_once_with(project_name)
+    else:
+        client.api.projects.search.assert_not_called()
     selected_project.assert_not_called()
     client.api.apps.list.assert_not_called()
 
