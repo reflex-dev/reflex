@@ -1011,7 +1011,7 @@ def into_component(component: Component | ComponentCallable) -> Component:
         key = e.args[0] if e.args else None
         if key is not None and isinstance(key, Var):
             raise TypeError(
-                "Cannot access a primitive map with a Var. Consider calling rx.Var.create() on the map."
+                "Cannot index a plain Python mapping with a Var. The Var is only a placeholder at compile time and has no key to look up. Attach the data to a State field, wrap the mapping with rx.Var.create(), or pass the mapping as an rx.Var[...] argument to an @rx.memo function."
             ).with_traceback(e.__traceback__) from None
         raise
     except TypeError as e:
