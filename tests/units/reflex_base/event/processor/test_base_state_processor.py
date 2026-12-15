@@ -6569,10 +6569,12 @@ async def test_cancelled_request_completes_after_the_handlers_final_changes(
         (False, [], ["ValueError('boom')"]),
     ],
 )
+@pytest.mark.parametrize("detached", [False, True])
 async def test_exception_of_handler_awaited_from_background_is_the_callers(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
     token: str,
+    detached: bool,
     catches: bool,
     expected_results: list[str],
     expected_reported: list[str],
@@ -6587,6 +6589,7 @@ async def test_exception_of_handler_awaited_from_background_is_the_callers(
         wired_app: The App wired to the processor's state manager.
         real_base_state_processor: The unmocked BaseStateEventProcessor.
         token: The client token.
+        detached: Whether the awaited child runs independently.
         catches: Whether the background task catches the exception.
         expected_results: The exceptions the background task caught.
         expected_reported: The exceptions the backend exception handler got.
@@ -6597,7 +6600,7 @@ async def test_exception_of_handler_awaited_from_background_is_the_callers(
     class BgBoomState(State):
         total: int = 0
 
-        @event
+        @event(detached=detached)
         def boom(self):
             self.total += 1000
             msg = "boom"

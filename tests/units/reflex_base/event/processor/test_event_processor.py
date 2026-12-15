@@ -2317,9 +2317,12 @@ async def test_bare_handler_returned_future_is_awaited(
         assert await event_future == 11
 
 
-@pytest.mark.parametrize("await_child", [False, True])
+@pytest.mark.parametrize(
+    ("await_child", "fail_child"), [(False, False), (True, False), (True, True)]
+)
 async def test_detached_event_survives_superseding_parent(
     await_child: bool,
+    fail_child: bool,
     processor: EventProcessor,
     token: str,
 ):
@@ -2327,6 +2330,7 @@ async def test_detached_event_survives_superseding_parent(
 
     Args:
         await_child: Whether the parent awaits the detached handler.
+        fail_child: Whether the job fails after its parent is gone.
         processor: The event processor fixture.
         token: The client token.
     """
@@ -2334,11 +2338,16 @@ async def test_detached_event_survives_superseding_parent(
     detached_started = asyncio.Event()
     release_detached = asyncio.Event()
     results: list[str] = []
+    reported: list[Exception] = []
+    processor.backend_exception_handler = reported.append
+    failure = ValueError("detached failure")
 
     async def detached_job() -> None:
         detached_started.set()
         await release_detached.wait()
         results.append("detached_done")
+        if fail_child:
+            raise failure
 
     async def on_load(page: str) -> None:
         if page == "a":
@@ -2378,6 +2387,7 @@ async def test_detached_event_survives_superseding_parent(
         await asyncio.wait_for(ep.join(), timeout=1)
 
     assert results == ["parent_a_cancelled", "detached_done"]
+    assert reported == ([failure] if fail_child else [])
 
 
 class _FakeEventNamespace:
