@@ -1,0 +1,1 @@
+With Redis, a connection's socket record is renewed while the connection stays open instead of lapsing after `redis_token_expiration`. A tab duplicated from one that has been open longer now gets its own token, as it does earlier, instead of taking over the original tab's token and state, and updates from other workers keep reaching long-lived connections.

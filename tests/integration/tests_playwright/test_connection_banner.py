@@ -1,7 +1,10 @@
 """Test case for displaying the connection banner when the websocket drops."""
 
+import asyncio
 import contextlib
+import json
 import pickle
+import threading
 from collections.abc import Generator, Iterator
 
 import pytest
@@ -174,10 +177,14 @@ def test_connection_banner(
     app_token_manager = connection_banner.token_manager()
     assert token in app_token_manager.token_to_sid
     sid_before = app_token_manager.token_to_sid[token]
+    # The page load the tab connects from, the same on every reconnect.
+    page_id = app_token_manager.token_to_socket[token].page
     if redis is not None:
         assert isinstance(app_token_manager, RedisTokenManager)
         assert redis.get(app_token_manager._get_redis_key(token)) == pickle.dumps(
-            SocketRecord(instance_id=app_token_manager.instance_id, sid=sid_before)
+            SocketRecord(
+                instance_id=app_token_manager.instance_id, sid=sid_before, page=page_id
+            )
         )
 
     delay_button = page.locator("#delay")
@@ -218,11 +225,137 @@ def test_connection_banner(
     if redis is not None:
         assert isinstance(app_token_manager, RedisTokenManager)
         assert redis.get(app_token_manager._get_redis_key(token)) == pickle.dumps(
-            SocketRecord(instance_id=app_token_manager.instance_id, sid=sid_after)
+            SocketRecord(
+                instance_id=app_token_manager.instance_id, sid=sid_after, page=page_id
+            )
         )
 
     # Count should have incremented after coming back up
     expect(counter_element).to_have_value("2")
+
+
+def test_a_tab_whose_token_another_worker_claimed_reconnects_with_a_new_token(
+    connection_banner: AppHarness, redis: Redis | None, page: Page
+):
+    """A tab whose token another worker claimed gets a token of its own on its next event.
+
+    The claim unlinks the tab's socket here. Its next event closes the
+    connection instead of being ignored, and the reconnect finds the token
+    held by the other worker.
+
+    Args:
+        connection_banner: AppHarness instance.
+        redis: Redis instance used by the app, or None if not using Redis.
+        page: Playwright page.
+    """
+    if redis is None:
+        pytest.skip("Only another worker, which takes redis, claims a connected token.")
+    assert connection_banner.frontend_url is not None
+    page.goto(connection_banner.frontend_url)
+    token = _assert_token(connection_banner, page)
+    increment_button = page.locator("#increment")
+    counter_element = page.locator("#counter")
+    increment_button.click()
+    expect(counter_element).to_have_value("1")
+    token_manager = connection_banner.token_manager()
+    assert isinstance(token_manager, RedisTokenManager)
+    sid = token_manager.token_to_sid[token]
+    page_id = token_manager.token_to_socket[token].page
+
+    key = token_manager._get_redis_key(token)
+    claim = pickle.dumps(SocketRecord(instance_id="another-worker", sid="its-sid"))
+    # Each write notifies anew, should the keyspace subscriber miss one.
+    assert connection_banner._poll_for(
+        lambda: redis.set(key, claim, ex=60) and sid not in token_manager.sid_to_token
+    )
+
+    # The event goes down with the connection, and the tab starts over.
+    increment_button.click()
+    page.wait_for_function(f"() => {CLIENT_TOKEN_JS} !== {json.dumps(token)}")
+    new_token = page.evaluate(f"() => {CLIENT_TOKEN_JS}")
+    expect(counter_element).to_have_value("0")
+    increment_button.click()
+    expect(counter_element).to_have_value("1")
+    expect(page.get_by_text("Cannot connect to server")).to_have_count(0)
+    assert redis.get(token_manager._get_redis_key(new_token)) == pickle.dumps(
+        SocketRecord(
+            instance_id=token_manager.instance_id,
+            sid=token_manager.token_to_sid[new_token],
+            page=page_id,
+        )
+    )
+    assert redis.get(key) == claim
+
+
+def test_a_tab_reconnecting_before_its_old_socket_is_dropped_keeps_its_token(
+    connection_banner: AppHarness,
+    redis: Redis | None,
+    page: Page,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A tab that reconnects before the server dropped its old socket keeps its token and state.
+
+    The old socket's token cleanup is held back, as on a server that has not
+    yet seen the socket die. The reconnect comes from the same page load, so
+    it takes the token over instead of being given a new one with a fresh
+    state, and the late cleanup leaves the token with it.
+
+    Args:
+        connection_banner: AppHarness instance.
+        redis: Redis instance used by the app, or None if not using Redis.
+        page: Playwright page.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    assert connection_banner.frontend_url is not None
+    # Offline emulation closes the socket only to an address; see test_connection_banner.
+    page.goto(connection_banner.frontend_url.replace("localhost", "127.0.0.1"))
+    token = _assert_token(connection_banner, page)
+    increment_button = page.locator("#increment")
+    counter_element = page.locator("#counter")
+    increment_button.click()
+    expect(counter_element).to_have_value("1")
+    token_manager = connection_banner.token_manager()
+    old_record = token_manager.token_to_socket[token]
+    disconnect_token = token_manager.disconnect_token
+    held_back: list[str] = []
+    cleaned_up: list[str] = []
+    release = threading.Event()
+
+    async def held_back_disconnect_token(token: str, sid: str) -> None:
+        held_back.append(sid)
+        await asyncio.to_thread(release.wait)
+        await disconnect_token(token, sid)
+        cleaned_up.append(sid)
+
+    monkeypatch.setattr(token_manager, "disconnect_token", held_back_disconnect_token)
+    try:
+        with browser_offline(page):
+            expect(page.get_by_text("Cannot connect to server")).to_be_visible()
+            assert connection_banner._poll_for(lambda: held_back == [old_record.sid])
+        expect(page.get_by_text("Cannot connect to server")).to_have_count(0)
+        assert connection_banner._poll_for(
+            lambda: token_manager.token_to_sid.get(token) != old_record.sid
+        )
+        new_sid = token_manager.token_to_sid[token]
+        increment_button.click()
+        expect(counter_element).to_have_value("2")
+    finally:
+        release.set()
+    assert connection_banner._poll_for(lambda: cleaned_up == [old_record.sid])
+
+    increment_button.click()
+    expect(counter_element).to_have_value("3")
+    assert page.evaluate(f"() => {CLIENT_TOKEN_JS}") == token
+    new_record = SocketRecord(
+        instance_id=token_manager.instance_id, sid=new_sid, page=old_record.page
+    )
+    assert token_manager.token_to_socket[token] == new_record
+    assert old_record.sid not in token_manager.sid_to_token
+    if redis is not None:
+        assert isinstance(token_manager, RedisTokenManager)
+        assert redis.get(token_manager._get_redis_key(token)) == pickle.dumps(
+            new_record
+        )
 
 
 def test_cloud_banner(
