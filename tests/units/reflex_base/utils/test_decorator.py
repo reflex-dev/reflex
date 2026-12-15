@@ -1,3 +1,4 @@
+import os
 import pickle
 import tempfile
 from pathlib import Path
@@ -141,3 +142,23 @@ def test_failed_cache_commit_keeps_previous_result(
     assert exc.value is error
     assert cache.read_bytes() == original
     assert list(tmp_path.iterdir()) == [cache]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX directory permissions")
+def test_cache_refresh_in_read_only_directory(tmp_path: Path):
+    """An existing writable cache remains usable without directory write access."""
+    cache = tmp_path / "procedure.cached"
+    cache.write_bytes(pickle.dumps(("old", 1)))
+
+    @cached_procedure(cache_file_path=lambda: cache, payload_fn=lambda: "new")
+    def procedure():
+        return 2
+
+    tmp_path.chmod(0o555)
+    try:
+        if os.access(tmp_path, os.W_OK):
+            pytest.skip("directory permissions are not enforced")
+        assert procedure() == 2
+        assert pickle.loads(cache.read_bytes()) == ("new", 2)
+    finally:
+        tmp_path.chmod(0o700)

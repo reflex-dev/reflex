@@ -1219,7 +1219,7 @@ def test_sync_web_lockfile_to_root_preserves_old_file_if_replace_fails(
     env.web_lock.write_text("new-lock")
     env.root_lock.write_text("old-lock")
     original_replace = Path.replace
-    error = OSError("simulated replace failure")
+    error = PermissionError("simulated replace failure")
 
     def fail_root_replace(path: Path, target: Path) -> Path:
         if target == env.root_lock:

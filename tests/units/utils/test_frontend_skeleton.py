@@ -1,6 +1,7 @@
 """Tests for frontend package manifest synchronization."""
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -243,3 +244,36 @@ def test_update_package_json_overrides_leaves_malformed_overrides(
         "['test-pkg']."
     )
     assert caplog.messages == [expected]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX directory permissions")
+def test_write_manifest_in_read_only_directory(tmp_path: Path):
+    """A writable manifest can still be updated when staging is forbidden."""
+    manifest = tmp_path / "package.json"
+    manifest.write_bytes(b"old")
+    tmp_path.chmod(0o555)
+    try:
+        if os.access(tmp_path, os.W_OK):
+            pytest.skip("directory permissions are not enforced")
+        frontend_skeleton._write_package_json(manifest, "{}\n")
+        assert manifest.read_bytes() == b"{}\n"
+        with pytest.raises(PermissionError):
+            frontend_skeleton._write_package_json(tmp_path / "missing", "{}\n")
+    finally:
+        tmp_path.chmod(0o700)
+
+
+def test_write_manifest_respects_read_only_file(tmp_path: Path):
+    """A writable parent must not override a read-only manifest."""
+    manifest = tmp_path / "package.json"
+    manifest.write_bytes(b"old")
+    manifest.chmod(0o444)
+    try:
+        if os.access(manifest, os.W_OK):
+            pytest.skip("file permissions are not enforced")
+        with pytest.raises(PermissionError):
+            frontend_skeleton._write_package_json(manifest, "{}\n")
+        assert manifest.read_bytes() == b"old"
+        assert list(tmp_path.iterdir()) == [manifest]
+    finally:
+        manifest.chmod(0o600)

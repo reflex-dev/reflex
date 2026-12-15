@@ -1,1 +1,1 @@
-Write procedure caches atomically and recompute truncated, corrupt, or malformed entries.
+Recompute corrupt procedure caches and replace cache entries atomically when directory permissions allow.

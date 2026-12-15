@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import ParamSpec, TypeVar, cast
 
-from reflex_base.utils.atomic import atomic_write
+from reflex_base.utils.atomic import write_bytes
 
 logger = logging.getLogger(__name__)
 
@@ -82,8 +82,7 @@ def _write_cached_procedure_file(payload: str, cache_file: Path, value: object):
     import pickle
 
     cache_file.parent.mkdir(parents=True, exist_ok=True)
-    with atomic_write(cache_file, "wb") as file:
-        pickle.dump((payload, value), file)
+    write_bytes(cache_file, pickle.dumps((payload, value)))
 
 
 def _read_cached_procedure_file(cache_file: Path) -> tuple[str | None, object]:

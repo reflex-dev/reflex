@@ -10,7 +10,7 @@ from reflex_base import constants
 from reflex_base.config import Config, get_config
 from reflex_base.environment import environment
 from reflex_base.plugins.embed import get_embed_plugin
-from reflex_base.utils.atomic import atomic_write
+from reflex_base.utils.atomic import write_bytes
 
 from reflex.compiler import templates
 from reflex.utils import net, path_ops
@@ -333,8 +333,7 @@ def _copy_if_exists(src: Path, dest: Path, prune: bool = True) -> bool:
     changed = dest.exists()
     path_ops.mkdir(dest.parent)
     logger.debug(f"Copying {src} to {dest}")
-    with atomic_write(dest, "wb") as dest_file:
-        dest_file.write(contents)
+    write_bytes(dest, contents)
     return changed
 
 
@@ -423,8 +422,7 @@ def _write_package_json(package_json_path: Path, content: str):
         package_json_path: The package.json file to write.
         content: The rendered package.json content.
     """
-    with atomic_write(package_json_path, "wb") as package_json_file:
-        package_json_file.write(content.encode("utf-8"))
+    write_bytes(package_json_path, content.encode("utf-8"))
 
 
 def _read_package_json_object(package_json_path: Path) -> dict:
