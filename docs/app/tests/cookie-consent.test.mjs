@@ -58,11 +58,22 @@ test("regional defaults never persist a choice", async () => {
     const page = visit({ country });
     assert.equal(page.consent.mode, "pending");
     await settle();
-    const allowed = ["US", "JP"].includes(country);
+    const allowed = ["US", "JP", "", "XX", "invalid"].includes(country);
     assert.deepEqual(page.counts(), [Number(allowed), 0, 1]);
     assert.equal(page.consent.mode, allowed ? "all" : "prompt");
     assert.equal(page.values.get(key), undefined);
   }
+});
+
+test("a failed lookup permits tracking without saving a choice and still allows withdrawal", async () => {
+  const page = visit({ country: "" });
+  await settle();
+  assert.equal(page.consent.mode, "all");
+  assert.equal(page.values.get(key), undefined);
+  assert.deepEqual(page.counts(), [1, 0, 1]);
+  page.consent.choose("essential");
+  assert.equal(page.values.get(key), "essential");
+  assert.deepEqual(page.counts(), [1, 1, 1]);
 });
 
 test("saved choices, storage failure and browser signals precede regional defaults", async () => {

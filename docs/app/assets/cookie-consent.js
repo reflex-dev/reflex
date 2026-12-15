@@ -91,14 +91,14 @@
       });
       if (response.ok && response.headers.get("content-type")?.startsWith("text/plain")) {
         const code = (await response.text()).match(/^loc=([A-Z]{2})$/m)?.[1];
-        if (code && !regionsRequiringConsent.has(code) && !["XX", "T1", "ZZ"].includes(code)) return "all";
+        if (regionsRequiringConsent.has(code)) return "prompt";
       }
     } catch {
-      // An unavailable country is never permission to start analytics.
+      // Failed or inconclusive lookups use the opt-out default.
     } finally {
       clearTimeout(timeout);
     }
-    return "prompt";
+    return "all";
   }
 
   async function sync() {
