@@ -1,0 +1,1 @@
+Relative font and image URLs in linked stylesheets now resolve beside the source CSS file, including paths such as `../fonts`. In development, files linked from outside the app’s assets directory with `rx.asset(shared=True)` may still be unavailable.
