@@ -6,16 +6,22 @@ import os
 import re
 import shutil
 import sys
+from collections.abc import Callable
 from pathlib import Path, PureWindowsPath
 
 import pytest
 from pytest_mock import MockerFixture
 from reflex_base import constants
 from reflex_base.components.component import BaseComponent, Component
+from reflex_base.components.component import field as component_field
 from reflex_base.components.dynamic import bundle_library, reset_bundled_libraries
 from reflex_base.components.memo import MEMOS
 from reflex_base.constants.base import LiteralColorMode
-from reflex_base.constants.compiler import PageNames
+from reflex_base.constants.compiler import (
+    MemoizationDisposition,
+    MemoizationMode,
+    PageNames,
+)
 from reflex_base.environment import environment
 from reflex_base.plugins import CompileContext, CompilerHooks, PageContext
 from reflex_base.plugins.sitemap import SitemapPlugin
@@ -24,10 +30,11 @@ from reflex_base.utils.console import PoorProgress
 from reflex_base.utils.exceptions import (
     DynamicRouteArgShadowsStateVarError,
     PageValueError,
+    ReflexRuntimeError,
     RouteValueError,
 )
 from reflex_base.utils.imports import ImportVar, ParsedImportDict
-from reflex_base.vars.base import Var
+from reflex_base.vars.base import LiteralVar, Var
 from reflex_base.vars.sequence import LiteralStringVar
 from reflex_components_core.base import Description, Image, document
 from reflex_components_core.base.document import Links, Scripts
@@ -1094,6 +1101,53 @@ def test_create_document_root():
     assert isinstance(root.children[0].children[5], Links)
 
 
+def test_document_root_without_scroll_restoration():
+    """An app can leave React Router's ScrollRestoration out of the document."""
+    with_restoration = compiler._compile_document_root(utils.create_document_root())
+    without_restoration = compiler._compile_document_root(
+        utils.create_document_root(scroll_restoration=False)
+    )
+
+    assert without_restoration == with_restoration.replace(
+        'import {Links,Meta,Scripts,ScrollRestoration} from "react-router"',
+        'import {Links,Meta,Scripts} from "react-router"',
+    ).replace("jsx(ScrollRestoration,{},),", "")
+    assert with_restoration.count("jsx(ScrollRestoration,{},),") == 1
+
+
+@pytest.mark.parametrize("scroll_restoration", [True, False])
+def test_compile_app_passes_scroll_restoration(
+    scroll_restoration: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+):
+    """compile_app renders the document with the app's scroll_restoration.
+
+    Args:
+        scroll_restoration: The app's option.
+        tmp_path: Directory for compiler output.
+        monkeypatch: Fixture for changing the app directory.
+        mocker: Pytest mocker object.
+    """
+    monkeypatch.chdir(tmp_path)
+    compile_document_root = mocker.patch(
+        "reflex.compiler.compiler.compile_document_root",
+        side_effect=compiler.compile_document_root,
+    )
+    with RegistrationContext():
+        config = rx.Config(app_name="scroll_test", plugins=[])
+        mocker.patch("reflex_base.config._get_config", return_value=config)
+        app = rx.App(scroll_restoration=scroll_restoration)
+        app.add_page(lambda: rx.el.div("page"), route="/")
+
+        compiler.compile_app(app, dry_run=True, use_rich=False)
+
+    assert compile_document_root.call_args.kwargs["scroll_restoration"] is (
+        scroll_restoration
+    )
+
+
 def test_add_meta_accepts_dynamic_description():
     """Dynamic page descriptions should be represented as component Vars."""
 
@@ -1850,8 +1904,13 @@ def test_register_plugin_routes_hook_failure_is_atomic():
     assert "first-plugin-page" in app._unevaluated_pages
 
 
-def test_register_plugin_routes_rejects_app_route_conflict_atomically():
-    """An app-owned route cannot be replaced by a plugin contribution."""
+@pytest.mark.parametrize("route", ["/shared", "/Shared"])
+def test_register_plugin_routes_rejects_app_route_conflict_atomically(route):
+    """An app-owned route cannot be replaced by a plugin contribution.
+
+    Args:
+        route: Route claimed by the conflicting plugin.
+    """
 
     class ConflictingPlugin(rx.plugins.Plugin):
         """Plugin claiming an app-owned route."""
@@ -1863,7 +1922,7 @@ def test_register_plugin_routes_rejects_app_route_conflict_atomically():
                 add_page: The staged page-adding capability.
                 _: Additional hook context.
             """
-            add_page(lambda: rx.el.div("plugin"), route="/shared")
+            add_page(lambda: rx.el.div("plugin"), route=route)
 
     app = rx.App()
     app.add_page(lambda: rx.el.div("app"), route="/shared")
@@ -1878,8 +1937,13 @@ def test_register_plugin_routes_rejects_app_route_conflict_atomically():
     assert len(app._unevaluated_pages) == 1
 
 
-def test_register_plugin_routes_rejects_plugin_conflict_atomically():
-    """Two plugins cannot silently claim the same route."""
+@pytest.mark.parametrize("route", ["/shared", "/Shared"])
+def test_register_plugin_routes_rejects_plugin_conflict_atomically(route):
+    """Two plugins cannot silently claim the same route.
+
+    Args:
+        route: Route claimed by the conflicting plugin.
+    """
 
     class FirstPlugin(rx.plugins.Plugin):
         """First owner of the shared route."""
@@ -1903,7 +1967,7 @@ def test_register_plugin_routes_rejects_plugin_conflict_atomically():
                 add_page: The staged page-adding capability.
                 _: Additional hook context.
             """
-            add_page(lambda: rx.el.div("second"), route="/shared")
+            add_page(lambda: rx.el.div("second"), route=route)
 
     app = rx.App()
 
@@ -1989,7 +2053,7 @@ def test_register_plugin_routes_rejects_structural_plugin_conflict_atomically():
 
 def test_register_plugin_routes_has_app_page_excludes_plugin_contributions():
     """The route probe sees app pages but not staged plugin pages."""
-    observed: list[tuple[bool, bool]] = []
+    observed: list[tuple[bool, bool, bool, bool]] = []
 
     class ContributingPlugin(rx.plugins.Plugin):
         """Plugin staging a route before the probing plugin runs."""
@@ -2014,11 +2078,17 @@ def test_register_plugin_routes_has_app_page_excludes_plugin_contributions():
                 _: Additional hook context.
             """
             observed.append((
-                has_app_page("/app-page/"),
-                has_app_page("/plugin-page"),
+                has_app_page("/App-Page/"),
+                has_app_page("/Plugin-Page"),
+                has_app_page("/Posts/[slug]/edit"),
+                has_app_page("/Posts/[slug]/view"),
             ))
 
-    app = rx.App()
+    class ProbeState(BaseState):
+        """Keep the dynamic argument local to this test."""
+
+    app = rx.App(_state=ProbeState)
+    app.add_page(lambda: rx.el.div(), route="/posts/[id]/edit")
     app.add_page(lambda: rx.el.div(), route="/app-page")
 
     compiler._register_plugin_routes(
@@ -2026,7 +2096,7 @@ def test_register_plugin_routes_has_app_page_excludes_plugin_contributions():
         [ContributingPlugin(), ProbingPlugin()],
     )
 
-    assert observed == [(True, False)]
+    assert observed == [(True, False, True, False)]
 
 
 def test_register_plugin_routes_invalidates_router_cache():
@@ -2559,6 +2629,28 @@ def test_no_ssr_dynamic_import_names_the_client_side_wrapper():
     assert Plotly.create()._get_dynamic_imports().endswith(', "Plot")')
 
 
+def test_compile_app_root_sorts_dynamic_imports(mocker: MockerFixture):
+    """The app root emits its dynamic imports sorted, as pages and memos do.
+
+    ``_get_all_dynamic_imports`` returns a set of strings, which iterates in an
+    order that varies with PYTHONHASHSEED.
+
+    Args:
+        mocker: Makes the root's dynamic imports come in reverse order.
+    """
+    chart = 'const Chart = ClientSide(lazy(() => import("chart")));'
+    player = 'const Player = ClientSide(lazy(() => import("player")));'
+    root = rx.el.div()
+    mocker.patch.object(
+        type(root), "_get_all_dynamic_imports", return_value=[player, chart]
+    )
+    template = mocker.spy(compiler.templates, "app_root_template")
+
+    compiler.compile_app_root(root)
+
+    assert template.call_args.kwargs["dynamic_imports"] == [chart, player]
+
+
 def test_compile_app_drops_event_caches_from_earlier_compiles(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
 ):
@@ -2712,3 +2804,183 @@ def test_custom_code_may_declare_refs(auto_memoize: bool):
     assert any("const refs = {};" in code for _, code in memo_files)
     for code in modules:
         assert not _IMPORTS_REFS.search(code), code
+
+
+class UnmemoizedLabel(Component):
+    """Component opted out of auto-memoization, so its state read stays in the page."""
+
+    tag = "UnmemoizedLabel"
+    library = "unmemoized-label-lib"
+    _memoization_mode = MemoizationMode(disposition=MemoizationDisposition.NEVER)
+
+    label: Var[str] = component_field(default=LiteralVar.create(""))
+
+
+def _read_in_memoized_page_component(app: rx.App, label: str) -> None:
+    """Read state in a page component that auto-memoization moves to a memo module."""
+    app.add_page(lambda: rx.text(label), route="/")
+
+
+def _read_in_unmemoized_page_component(app: rx.App, label: str) -> None:
+    """Read state in a page component that stays in the page module."""
+    app.add_page(lambda: UnmemoizedLabel.create(label=label), route="/")
+
+
+def _read_in_explicit_memo(app: rx.App, label: str) -> None:
+    """Read state in the body of an ``rx.memo`` component."""
+
+    @rx.memo
+    def label_card() -> Component:
+        return rx.text(label)
+
+    app.add_page(lambda: label_card(), route="/")
+
+
+def _read_in_nested_memo(app: rx.App, label: str) -> None:
+    """Read state in an ``rx.memo`` that only another memo renders."""
+
+    @rx.memo
+    def inner_label() -> Component:
+        return rx.text(label)
+
+    @rx.memo
+    def outer_card() -> Component:
+        return rx.box(inner_label())
+
+    app.add_page(lambda: outer_card(), route="/")
+
+
+def _read_in_app_wrap(app: rx.App, label: str) -> None:
+    """Read state in an app wrap."""
+    app.extra_app_wraps[50, "StatefulBanner"] = lambda _: rx.el.div(label)
+    app.add_page(lambda: rx.el.div("static"), route="/")
+
+
+def _read_in_unmemoized_app_wrap(app: rx.App, label: str) -> None:
+    """Read state in an app wrap that stays in the app root."""
+    app.extra_app_wraps[50, "UnmemoizedBanner"] = lambda _: UnmemoizedLabel.create(
+        label=label
+    )
+    app.add_page(lambda: rx.el.div("static"), route="/")
+
+
+def _read_in_hydrate_fallback(app: rx.App, label: str) -> None:
+    """Read state in the hydrate fallback."""
+    app.hydrate_fallback = rx.el.div(label)
+    app.add_page(lambda: rx.el.div("static"), route="/")
+
+
+state_read_locations = pytest.mark.parametrize(
+    "add_state_read",
+    [
+        pytest.param(_read_in_memoized_page_component, id="auto-memo"),
+        pytest.param(_read_in_unmemoized_page_component, id="page"),
+        pytest.param(_read_in_explicit_memo, id="explicit-memo"),
+        pytest.param(_read_in_nested_memo, id="nested-memo"),
+        pytest.param(_read_in_app_wrap, id="app-wrap-memo"),
+        pytest.param(_read_in_unmemoized_app_wrap, id="app-wrap-unmemoized"),
+        pytest.param(_read_in_hydrate_fallback, id="hydrate-fallback-memo"),
+    ],
+)
+
+
+@pytest.fixture
+def isolated_compile(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    clean_registration_context: RegistrationContext,
+    preserve_memo_registries: None,
+) -> None:
+    """Compile in a private directory, registry and memo table without plugins."""
+    # Every registered memo is compiled, so leave out those other modules define.
+    MEMOS.clear()
+    monkeypatch.chdir(tmp_path)
+    config = rx.Config(app_name="state_guard_test", plugins=[])
+    mocker.patch("reflex_base.config._get_config", return_value=config)
+
+
+@pytest.fixture
+def state_label(isolated_compile: None) -> str:
+    """Define a state in the isolated registry.
+
+    Returns:
+        The Var of the state's field, typed as the field's value.
+    """
+
+    class DynState(rx.State):
+        label: str = "dynamic"
+
+    return DynState.label
+
+
+@state_read_locations
+def test_compile_app_without_state_rejects_state_reads(
+    add_state_read: Callable[[rx.App, str], None], state_label: str
+):
+    """A state read fails the compile wherever it lands in the emitted modules.
+
+    Auto-memoization, explicit memos, app-wrap memos and the hydrate fallback
+    all move the read out of the page module, into modules compiled after it.
+    """
+    app = rx.App(enable_state=False)
+    add_state_read(app, state_label)
+
+    with pytest.raises(ReflexRuntimeError) as err:
+        compiler.compile_app(app, dry_run=True, use_rich=False)
+    assert str(err.value) == (
+        "To access rx.State in frontend components, at least one subclass of "
+        "rx.State must be defined in the app."
+    )
+
+
+@state_read_locations
+def test_compile_app_with_state_accepts_state_reads(
+    add_state_read: Callable[[rx.App, str], None], state_label: str
+):
+    """The same state reads compile when the app has state."""
+    app = rx.App()
+    add_state_read(app, state_label)
+
+    assert compiler.compile_app(app, dry_run=True, use_rich=False) is True
+
+
+@pytest.mark.parametrize("prod_mode", [False, True])
+def test_compile_app_without_state_accepts_stateless_memos(
+    isolated_compile: None, mocker: MockerFixture, prod_mode: bool
+):
+    """Memos that do not read state, such as event wrappers and the badge, compile."""
+    mocker.patch("reflex.compiler.compiler.is_prod_mode", return_value=prod_mode)
+    app = rx.App(enable_state=False)
+    app.hydrate_fallback = rx.el.div("Hydrating...")
+    app.add_page(
+        lambda: rx.fragment(
+            rx.button("ping", on_click=rx.console_log("ping")),
+            rx.text("useStateContext("),
+        ),
+        route="/",
+    )
+
+    assert compiler.compile_app(app, dry_run=True, use_rich=False) is True
+    assert ((0, "StickyBadge") in app.app_wraps) is prod_mode
+
+
+def test_compile_app_without_state_ignores_unused_stateful_memos(state_label: str):
+    """A registered memo that reads state but that no module renders compiles.
+
+    Every registered memo is compiled, as a library's are when the app imports
+    it. ``static_card`` lands in the same module as ``unused_label``.
+    """
+
+    @rx.memo
+    def unused_label() -> Component:
+        return rx.text(state_label)
+
+    @rx.memo
+    def static_card() -> Component:
+        return rx.box("static")
+
+    app = rx.App(enable_state=False)
+    app.add_page(lambda: static_card(), route="/")
+
+    assert compiler.compile_app(app, dry_run=True, use_rich=False) is True

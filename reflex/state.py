@@ -48,6 +48,7 @@ from reflex_base.registry import RegistrationContext
 from reflex_base.state.delta import (
     _DROP_FROM_DELTA,
     DeltaMapping,
+    _close_coroutines,
     _computed_value,
     _replay_client_storage,
     _resolve_delta,
@@ -499,6 +500,9 @@ class BaseState(StateNode, state_root=True):
     # Set of states which might need to be recomputed if vars in this state change.
     _potentially_dirty_states: ClassVar[set[str]] = set()
 
+    # Per computed var, the names a newly added var could change its dependencies by.
+    _rebindable_dep_names: ClassVar[builtins.dict[str, frozenset[str] | None]] = {}
+
     if TYPE_CHECKING:
         # The parent state.
         parent_state: BaseState | None = field(default=None, is_var=False)
@@ -604,7 +608,12 @@ class BaseState(StateNode, state_root=True):
         Returns:
             The string representation of the state.
         """
-        return f"{type(self).__name__}({self.dict()})"
+        snapshot = self.dict()
+        try:
+            return f"{type(self).__name__}({snapshot})"
+        finally:
+            # It shows the coroutines of async computed vars, which nothing awaits.
+            _close_coroutines(*snapshot.values())
 
     @classmethod
     def _validate_module_name(cls) -> None:
@@ -722,6 +731,7 @@ class BaseState(StateNode, state_root=True):
 
         # Initialize per-class var dependency tracking.
         cls._var_dependencies = {}
+        cls._rebindable_dep_names = {}
         cls._init_var_dependency_dicts()
 
         all_base_state_classes[cls.get_full_name()] = None
@@ -1009,7 +1019,7 @@ class BaseState(StateNode, state_root=True):
         return get_type_hints(cls, localns=localns)
 
     @classmethod
-    def _init_var_dependency_dicts(cls):
+    def _init_var_dependency_dicts(cls, added_vars: frozenset[str] | None = None):
         """Initialize the var dependency tracking dicts.
 
         Allows the state to know which vars each ComputedVar depends on and
@@ -1017,6 +1027,11 @@ class BaseState(StateNode, state_root=True):
 
         Additional updates tracking dicts for vars and substates that always
         need to be recomputed.
+
+        Args:
+            added_vars: Names of vars just added to the state tree. When given,
+                only the computed vars these names could add a dependency to
+                are analyzed again.
         """
         cls._frontend_var_names = frozenset(cls.base_vars).union(
             name for name, cvar in cls.computed_vars.items() if not cvar._backend
@@ -1030,7 +1045,14 @@ class BaseState(StateNode, state_root=True):
             if not cvar._cache:
                 # Do not perform dep calculation when cache=False (these are always dirty).
                 continue
-            for state_name, dvar_set in cvar._deps(objclass=cls).items():
+            if added_vars is not None:
+                rebindable = cls._rebindable_dep_names.get(cvar_name)
+                if rebindable is not None and rebindable.isdisjoint(added_vars):
+                    continue
+            deps, cls._rebindable_dep_names[cvar_name] = cvar._dep_analysis(
+                objclass=cls
+            )
+            for state_name, dvar_set in deps.items():
                 if constants.ROUTER in dvar_set:
                     # `router` names the switchboard, which has no field of its
                     # own: depend on the per-field router vars instead. The Var
@@ -1304,7 +1326,23 @@ class BaseState(StateNode, state_root=True):
     def _update_substate_vars(cls, vars_to_add: builtins.dict[str, Var]):
         """Update the inherited vars of substates recursively when new vars are added.
 
-        Also updates the var dependency tracking dicts after adding vars.
+        Then updates the var dependency tracking dicts of every state, once all
+        substates have the new vars, so no analysis sees a state without them.
+
+        Args:
+            vars_to_add: names to Var instances to add to substates
+        """
+        cls._inherit_substate_vars(vars_to_add)
+        added_vars = frozenset(vars_to_add)
+        pending = [cls.get_root_state()]
+        while pending:
+            state = pending.pop()
+            state._init_var_dependency_dicts(added_vars)
+            pending.extend(state.get_substates())
+
+    @classmethod
+    def _inherit_substate_vars(cls, vars_to_add: builtins.dict[str, Var]):
+        """Add new vars to the inherited vars of substates recursively.
 
         Args:
             vars_to_add: names to Var instances to add to substates
@@ -1312,9 +1350,7 @@ class BaseState(StateNode, state_root=True):
         for substate_class in cls.get_substates():
             for name, var in vars_to_add.items():
                 substate_class.vars.setdefault(name, var)
-            substate_class._update_substate_vars(vars_to_add)
-        # Reinitialize dependency tracking dicts.
-        cls._init_var_dependency_dicts()
+            substate_class._inherit_substate_vars(vars_to_add)
 
     @classmethod
     def _dynamic_route_arg_types(cls) -> builtins.dict[str, str]:
@@ -1772,42 +1808,37 @@ class BaseState(StateNode, state_root=True):
             else self.get_value(prop_name)
             for prop_name in self.base_vars
         }
-        if initial and include_computed:
-            # Include initial computed vars; hydration leaves out those that raise.
-            computed_vars = {
-                prop_name: value
-                for prop_name, cv in self.computed_vars.items()
-                if not cv._backend
-                and (
-                    value := cv._initial_value
-                    if is_computed_var(cv)
-                    and not isinstance(cv._initial_value, types.Unset)
-                    else _computed_value(self, prop_name)
-                )
-                is not _DROP_FROM_DELTA
-            }
-        elif include_computed:
-            # A hydration snapshot leaves out computed vars that raise.
-            computed_vars = {
-                prop_name: value
-                for prop_name, cv in self.computed_vars.items()
-                if not cv._backend
-                and (value := _computed_value(self, prop_name)) is not _DROP_FROM_DELTA
-            }
-        else:
-            computed_vars = {}
-        variables = {**base_vars, **computed_vars}
-        d = {
-            self.get_full_name(): {
+        computed_vars: builtins.dict[str, Any] = {}
+        d: builtins.dict[str, Any] = {}
+        try:
+            if include_computed:
+                for prop_name, cv in self.computed_vars.items():
+                    if cv._backend:
+                        continue
+                    # An initial dict takes the initial value a computed var
+                    # declares; a hydration snapshot leaves out those that raise.
+                    value = (
+                        cv._initial_value
+                        if initial
+                        and is_computed_var(cv)
+                        and not isinstance(cv._initial_value, types.Unset)
+                        else _computed_value(self, prop_name)
+                    )
+                    if value is not _DROP_FROM_DELTA:
+                        computed_vars[prop_name] = value
+            variables = {**base_vars, **computed_vars}
+            d[self.get_full_name()] = {
                 k + FIELD_MARKER: variables[k] for k in sorted(variables)
-            },
-        }
-        for substate_d in [
-            v.dict(include_computed=include_computed, initial=initial, **kwargs)
-            for v in self.substates.values()
-        ]:
-            d.update(substate_d)
-
+            }
+            for v in self.substates.values():
+                d.update(
+                    v.dict(include_computed=include_computed, initial=initial, **kwargs)
+                )
+        except BaseException:
+            # Nothing resolves a dict that failed to build: close the coroutines
+            # made for it so far, or each warns that it was never awaited.
+            _close_coroutines(computed_vars, *d.values())
+            raise
         return d
 
     @classmethod

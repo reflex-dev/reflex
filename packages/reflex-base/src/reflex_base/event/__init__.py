@@ -926,6 +926,11 @@ class EventHandler(EventActionsMixin):
                 upload_event_spec = arg.as_event_spec(handler=self)
                 continue
 
+            # An uncalled handler is a partial event when passed as data.
+            # Its remaining arguments are supplied when the callback runs.
+            if isinstance(arg, EventHandler):
+                arg = arg()
+
             # Otherwise, convert to JSON.
             try:
                 payload.append((Var(_js_expr=fn_arg), LiteralVar.create(arg)))
@@ -1105,10 +1110,14 @@ class EventSpec(EventActionsMixin):
         n_self_args = 1 if self.handler.state is not None else 0
 
         # Get the remaining unfilled function args.
-        fn_args = _named_parameters(self.handler._parameters, n_self_args)[
-            len(self.args) :
-        ]
-        fn_args = (Var(_js_expr=arg) for arg in fn_args)
+        parameter_names = _named_parameters(self.handler._parameters, n_self_args)
+        if self.handler.state is None:
+            # Client-side events can use payload keys outside their signature.
+            unbound_args = parameter_names[len(self.args) :]
+        else:
+            bound_args = {name._js_expr for name, _ in self.args}
+            unbound_args = [arg for arg in parameter_names if arg not in bound_args]
+        fn_args = (Var(_js_expr=arg) for arg in unbound_args)
 
         # Construct the payload.
         values = []
@@ -1464,6 +1473,7 @@ class JavascriptMouseEvent:
     ctrlKey: bool = False  # noqa: N815
     metaKey: bool = False  # noqa: N815
     shiftKey: bool = False  # noqa: N815
+    detail: int = 0
 
 
 class JavascriptPointerEvent(JavascriptMouseEvent):
@@ -1484,6 +1494,8 @@ class MouseEventInfo(TypedDict):
     ctrl_key: bool
     meta_key: bool
     shift_key: bool
+    # The click count: 2 for the second click of a double click.
+    detail: int
 
 
 class PointerEventInfo(MouseEventInfo):
@@ -1512,6 +1524,7 @@ def pointer_event_spec(
                 "ctrl_key": e.ctrlKey,
                 "meta_key": e.metaKey,
                 "shift_key": e.shiftKey,
+                "detail": e.detail,
             },
         ).to(PointerEventInfo),
     )

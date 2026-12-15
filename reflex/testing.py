@@ -7,6 +7,7 @@ import contextlib
 import contextvars
 import dataclasses
 import functools
+import gc
 import inspect
 import logging
 import os
@@ -141,6 +142,7 @@ class AppHarness:
     _frontends: list[WebDriver] = dataclasses.field(default_factory=list)
     _registry_token: contextvars.Token[RegistrationContext] | None = None
     _previous_harness_flag: str | None = dataclasses.field(default=None, init=False)
+    _froze_heap: bool = False
     _base_registration_context: ClassVar[RegistrationContext] | None = None
 
     @classmethod
@@ -460,7 +462,9 @@ class AppHarness:
         """Start the backend in a new thread and dev frontend as a separate process.
 
         If a step fails, whatever the earlier steps started is stopped: a failure
-        in ``__enter__`` never reaches ``__exit__``.
+        in ``__enter__`` never reaches ``__exit__``. Once the app is up, the heap
+        is frozen until ``stop()``, unless something else has frozen objects
+        already: the ``gc.unfreeze()`` in ``stop()`` would thaw those too.
 
         Returns:
             self
@@ -472,6 +476,15 @@ class AppHarness:
             self._start_backend()
             self._start_frontend()
             self._wait_frontend()
+            # The app lives until stop(): full collections skip it instead of walking
+            # it, which stalls the backend's event loop in a large app.
+            if not gc.get_freeze_count():
+                # Collect first, so the startup's garbage is freed rather than frozen.
+                gc.collect()
+                # Flag first: an interrupt in between leaves stop() unfreezing an
+                # empty freeze, not a freeze that nothing thaws.
+                self._froze_heap = True
+                gc.freeze()
         except BaseException as start_error:
             try:
                 self.stop()
@@ -512,8 +525,13 @@ class AppHarness:
         """Stop the frontend and backend servers.
 
         Safe to call more than once, and after a ``start()`` that failed part
-        way: only what is still running is stopped.
+        way: only what is still running is stopped, and the heap is unfrozen only
+        once after the ``start()`` that froze it.
         """
+        # First, so the collector can free this app even if a step below raises.
+        if self._froze_heap:
+            self._froze_heap = False
+            gc.unfreeze()
         try:
             import psutil
         except ImportError as exc:
