@@ -45,7 +45,7 @@ async function pendingUpload({ framed = false, protocol = "http:" } = {}) {
     }
     const exports =
       specifier === "$/env.json"
-        ? { default: { UPLOAD: "http://backend/_upload" } }
+        ? { default: { UPLOAD: "/upload" } }
         : { parseJson: JSON.parse };
     return new SyntheticModule(
       Object.keys(exports),
