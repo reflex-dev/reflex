@@ -14,7 +14,15 @@ With Box, your app can:
 - **Upload and download files** from your app.
 - **Create shared links** and read comments and metadata.
 
-## Step 1: Create a Box Platform App
+## Connect Box to your project
+
+In your project, open **Data & integrations → Explore** and select the **Box** card.
+
+### Sign in with Box
+
+If the card offers **Connect account**, select it and sign in with Box. Your app uses the signed-in account's access, limited to the permissions you grant. Enable the saved connection in the app that will use it.
+
+### Use a Box Platform App
 
 1. Open the [Box Developer Console](https://app.box.com/developers/console) and click **Create Platform App**.
 2. Choose **Custom App**, then **Server Authentication (Client Credentials Grant)**.
@@ -24,15 +32,9 @@ With Box, your app can:
 
 > 💡 The app acts as its own service account, which starts with an empty Box. Invite that account as a collaborator on each folder the app should see. Its email is on the app's **General Settings** tab.
 
-## Step 2: Configure the Integration in Your App
+Return to the **Box** card and select **Paste an API key** if the card has tabs. Paste the values you copied into **Client ID**, **Client secret**, and **Enterprise ID**. Select **Connect**, then enable the saved connection in the app that will use it.
 
-1. In Reflex Build, open the **Integrations** tab and select the **Box** card.
-2. Click **Add connection** and paste the values from Step 1 into **BOX_CLIENT_ID**, **BOX_CLIENT_SECRET**, and **BOX_ENTERPRISE_ID**.
-3. Click **Connect** to save the connection.
-
-Once connected, your app can read and write the Box content its service account can reach.
-
-## Step 3: Notes
+#### Notes for a Box Platform App
 
 * **Keep your client secret secure:** Never expose it in client-side code.
 * **An empty folder list is usually a sharing gap:** If the app sees no files, check that the service account was invited to the folder.

@@ -8,6 +8,8 @@
  * `tests/units`, which predate this package.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { act, createElement, useLayoutEffect } from "react";
+import { createRoot } from "react-dom/client";
 
 import {
   applyDelta,
@@ -17,6 +19,7 @@ import {
   generateUUID,
   getBackendURL,
   getFormData,
+  getRegisteredRef,
   getRefValue,
   getRefValues,
   getToken,
@@ -44,6 +47,7 @@ import {
   ReflexEvent,
   refs,
   spreadArraysOrObjects,
+  useRegisteredRef,
 } from "$/utils/state";
 
 const clearCookies = () => {
@@ -58,6 +62,44 @@ const clearCookies = () => {
 beforeEach(() => {
   localStorage.clear();
   clearCookies();
+});
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+test("a sibling can read a target ref in its first layout effect", async () => {
+  const name = "ref_target";
+  const handle = getRegisteredRef(name);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  let observed;
+  function Reader() {
+    useLayoutEffect(() => {
+      observed = handle.current;
+    }, []);
+    return null;
+  }
+  function Example() {
+    const ref = useRegisteredRef(name);
+    return createElement(
+      "div",
+      null,
+      createElement("input", { ref }),
+      createElement(Reader),
+    );
+  }
+  try {
+    expect(handle.current).toBeNull();
+    await act(() => root.render(createElement(Example)));
+    expect(observed).toBe(container.querySelector("input"));
+    expect(getRegisteredRef(name)).toBe(handle);
+    expect(() => {
+      handle.current = null;
+    }).toThrow(TypeError);
+  } finally {
+    await act(() => root.unmount());
+    delete refs[name];
+  }
+  expect(handle.current).toBeNull();
 });
 
 describe("python truthiness", () => {
@@ -129,6 +171,22 @@ describe("python string operations", () => {
     expect(pyStrip(" \t a b \n")).toBe("a b");
     expect(pyLstrip("  a  ")).toBe("a  ");
     expect(pyRstrip("  a  ")).toBe("  a");
+  });
+
+  test("strip uses Python's whitespace set, not JavaScript's", () => {
+    expect(pyStrip("\u001c\u001d\u001e\u001f\u0085a\u0085\u001f")).toBe("a");
+    expect(pyLstrip("\u0085a\u0085")).toBe("a\u0085");
+    expect(pyRstrip("\u0085a\u0085")).toBe("\u0085a");
+    expect(pyStrip("\ufeffa\ufeff")).toBe("\ufeffa\ufeff");
+    // Every character for which Python's str.isspace() is true.
+    const pythonWhitespace =
+      "\t\n\v\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680" +
+      "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a" +
+      "\u2028\u2029\u202f\u205f\u3000";
+    expect(pyStrip(`${pythonWhitespace}a${pythonWhitespace}`)).toBe("a");
+    // Neither Python nor trim strips the zero width space or the Mongolian
+    // vowel separator.
+    expect(pyStrip("\u200ba\u180e")).toBe("\u200ba\u180e");
   });
 
   test("strip removes any of the given characters, from the ends only", () => {

@@ -98,6 +98,21 @@ const cookies = new Cookies();
 export const refs = {};
 globalThis.refs = refs;
 
+const registeredRefHandles = Object.create(null);
+
+/**
+ * Read a registered ref even if its component mounts later.
+ * @param name The registry key, e.g. "ref_my_id".
+ * @returns The ref object.
+ */
+export const getRegisteredRef = (name) => {
+  return (registeredRefHandles[name] ??= {
+    get current() {
+      return refs[name]?.current ?? null;
+    },
+  });
+};
+
 /**
  * Create a ref and register it in `refs` under the given name.
  * @param name The registry key, e.g. "ref_my_id".
@@ -1569,7 +1584,10 @@ export const queueEvents = async (
  */
 export const processEvent = async (socket, navigate, params) => {
   // A connected socket can dispatch without inspecting the queued event types.
-  if (!socket?.connected && isStateful()) {
+  if (
+    socket?.waitingForInitialSession ||
+    (!socket?.connected && isStateful())
+  ) {
     return;
   }
 
@@ -1751,6 +1769,7 @@ export const connect = async (
   cancelWarmup();
   socket.current.wait_connect = false;
   let firstConnect = true;
+  let hasConnected = false;
   let finishBootstrap;
   let reconnectingSession = false;
   let sessionTimer;
@@ -1949,11 +1968,13 @@ export const connect = async (
 
   // Once the socket is open, hydrate the page.
   socket.current.on("connect", async () => {
+    hasConnected = true;
     if (reconnectingSession) {
       reconnectingSession = false;
       if (!sessionController) finishSessionExchange();
     }
     if (!sessionController) {
+      currentSocket.waitingForInitialSession = false;
       releaseBootstrap();
       // The backend can trust this origin after a restart with new settings.
       sessionRejected = false;
@@ -2126,6 +2147,12 @@ export const connect = async (
   socket.current.on(SESSION_REFRESH_EVENT, requestSessionRefresh);
   socket.current.on("session_token", async (sessionCredential) => {
     if (sessionController) return;
+    // Socket.IO delivers the buffered credential before "connect". Without
+    // the cold-start lock, another tab may set the cookie before our exchange.
+    // Hold queued events until we know which socket will keep their state.
+    if (!hasConnected && !finishBootstrap && sessionCredential) {
+      currentSocket.waitingForInitialSession = true;
+    }
     // The connection opened to adopt the cookie's session got a credential
     // for a new session, so its backend did not accept the cookie, for
     // example a replica with another key or a clock about a minute or more
@@ -2222,6 +2249,14 @@ export const connect = async (
       if (sessionController === controller) {
         sessionController = undefined;
         releaseBootstrap();
+        // A retry after a timeout can still move the session. Drain on the
+        // accepted socket, or when the exchange gives up holding uploads.
+        if (currentSocket.waitingForInitialSession && !resolveSession) {
+          currentSocket.waitingForInitialSession = false;
+          await processEvent(currentSocket, navigate, params).catch((error) =>
+            console.error("Error dispatching events:", error),
+          );
+        }
       }
     }
   });
@@ -2818,6 +2853,16 @@ export const pyMod = (a, b, float = false) => {
   return r < 0 !== b < 0 ? r + b : r;
 };
 
+// The characters Python's str.strip() removes when given no argument.
+// JavaScript's trim() differs in both directions: it keeps the file, group,
+// record and unit separators and NEL, and it removes the zero width no-break
+// space, which Python keeps.
+const PYTHON_WHITESPACE = new Set(
+  "\t\n\v\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680" +
+    "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a" +
+    "\u2028\u2029\u202f\u205f\u3000",
+);
+
 /***
  * Python-semantics str.lstrip: remove leading characters in the given set.
  * @param {string} s The string to strip.
@@ -2825,8 +2870,7 @@ export const pyMod = (a, b, float = false) => {
  * @returns {string} The stripped string.
  */
 export const pyLstrip = (s, chars) => {
-  if (chars == null) return s.trimStart();
-  const charSet = new Set(chars);
+  const charSet = chars == null ? PYTHON_WHITESPACE : new Set(chars);
   let start = 0;
   while (start < s.length) {
     const cp = String.fromCodePoint(s.codePointAt(start));
@@ -2843,8 +2887,7 @@ export const pyLstrip = (s, chars) => {
  * @returns {string} The stripped string.
  */
 export const pyRstrip = (s, chars) => {
-  if (chars == null) return s.trimEnd();
-  const charSet = new Set(chars);
+  const charSet = chars == null ? PYTHON_WHITESPACE : new Set(chars);
   let end = s.length;
   while (end > 0) {
     // step back over a full code point (surrogate pairs are 2 units wide)
@@ -2865,8 +2908,7 @@ export const pyRstrip = (s, chars) => {
  * @param {string?} chars Characters to remove; null/undefined strips whitespace.
  * @returns {string} The stripped string.
  */
-export const pyStrip = (s, chars) =>
-  chars == null ? s.trim() : pyRstrip(pyLstrip(s, chars), chars);
+export const pyStrip = (s, chars) => pyRstrip(pyLstrip(s, chars), chars);
 
 const CASED_RE = /\p{Cased}/u;
 const CASE_IGNORABLE_RE = /\p{Case_Ignorable}/u;
