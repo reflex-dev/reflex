@@ -8,6 +8,8 @@
  * `tests/units`, which predate this package.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { act, createElement, useLayoutEffect } from "react";
+import { createRoot } from "react-dom/client";
 
 import {
   applyDelta,
@@ -17,6 +19,7 @@ import {
   generateUUID,
   getBackendURL,
   getFormData,
+  getRegisteredRef,
   getRefValue,
   getRefValues,
   getToken,
@@ -44,6 +47,7 @@ import {
   ReflexEvent,
   refs,
   spreadArraysOrObjects,
+  useRegisteredRef,
 } from "$/utils/state";
 
 const clearCookies = () => {
@@ -58,6 +62,44 @@ const clearCookies = () => {
 beforeEach(() => {
   localStorage.clear();
   clearCookies();
+});
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+test("a sibling can read a target ref in its first layout effect", async () => {
+  const name = "ref_target";
+  const handle = getRegisteredRef(name);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  let observed;
+  function Reader() {
+    useLayoutEffect(() => {
+      observed = handle.current;
+    }, []);
+    return null;
+  }
+  function Example() {
+    const ref = useRegisteredRef(name);
+    return createElement(
+      "div",
+      null,
+      createElement("input", { ref }),
+      createElement(Reader),
+    );
+  }
+  try {
+    expect(handle.current).toBeNull();
+    await act(() => root.render(createElement(Example)));
+    expect(observed).toBe(container.querySelector("input"));
+    expect(getRegisteredRef(name)).toBe(handle);
+    expect(() => {
+      handle.current = null;
+    }).toThrow(TypeError);
+  } finally {
+    await act(() => root.unmount());
+    delete refs[name];
+  }
+  expect(handle.current).toBeNull();
 });
 
 describe("python truthiness", () => {

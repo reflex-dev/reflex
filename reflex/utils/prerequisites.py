@@ -43,6 +43,8 @@ WEB_TEMPLATE_HASH_KEY = "web_template_hash"
 if typing.TYPE_CHECKING:
     from redis import Redis as RedisSync
     from redis.asyncio import Redis
+    from redis.asyncio.retry import Retry
+    from redis.retry import Retry as RetrySync
     from reflex_base.telemetry_context import CompileTrigger
 
     from reflex.app import App
@@ -481,18 +483,31 @@ def _redis_pool_limits() -> tuple[int, float]:
     return max_connections, timeout
 
 
-def _redis_client_kwargs() -> dict[str, Any]:
+def _redis_client_kwargs(retry_class: type[Retry | RetrySync]) -> dict[str, Any]:
     """Keyword arguments every redis client Reflex builds is created with.
+
+    Args:
+        retry_class: The client's Retry class, redis.asyncio.retry.Retry or redis.retry.Retry.
 
     Returns:
         The retry policy and no socket timeout.
     """
-    from redis.exceptions import RedisError
+    from redis.backoff import EqualJitterBackoff
+    from redis.exceptions import ConnectionError, ReadOnlyError, TimeoutError
 
+    # A Sentinel failover or a restarting server refuses connections, answers
+    # LOADING (a ConnectionError) or READONLY for a few seconds. Retrying for
+    # 3-6 seconds rides that out while staying below the default lock
+    # expiration; any other error is deterministic and raised at once.
+    retry = retry_class(
+        EqualJitterBackoff(cap=1.0, base=0.1),
+        retries=8,
+        supported_errors=(ConnectionError, TimeoutError, ReadOnlyError),
+    )
     # A socket timeout makes redis-py send every command through
     # asyncio.wait_for. On Python 3.11 wait_for drops a cancellation that lands
     # as the send completes, so a cancelled task can run on forever (#7026).
-    return {"retry_on_error": [RedisError], "socket_timeout": None}
+    return {"retry": retry, "socket_timeout": None}
 
 
 def get_redis() -> Redis | None:
@@ -507,12 +522,13 @@ def get_redis() -> Redis | None:
     """
     try:
         from redis.asyncio import BlockingConnectionPool, Redis
+        from redis.asyncio.retry import Retry
     except ImportError:
         logger.debug("Redis package not installed.")
         return None
     if (redis_url := parse_redis_url()) is None:
         return None
-    kwargs = _redis_client_kwargs()
+    kwargs = _redis_client_kwargs(Retry)
     if redis_url.startswith(_redis_sentinel_schemes()):
         from reflex.utils.redis_client import create_sentinel_client
 
@@ -532,6 +548,7 @@ def get_redis_sync() -> RedisSync | None:
     """
     try:
         from redis import Redis as RedisSync
+        from redis.retry import Retry as RetrySync
     except ImportError:
         logger.debug("Redis package not installed.")
         return None
@@ -540,8 +557,8 @@ def get_redis_sync() -> RedisSync | None:
     if redis_url.startswith(_redis_sentinel_schemes()):
         from reflex.utils.redis_client import create_sentinel_client_sync
 
-        return create_sentinel_client_sync(redis_url, _redis_client_kwargs())
-    return RedisSync.from_url(redis_url, **_redis_client_kwargs())
+        return create_sentinel_client_sync(redis_url, _redis_client_kwargs(RetrySync))
+    return RedisSync.from_url(redis_url, **_redis_client_kwargs(RetrySync))
 
 
 def _redis_sentinel_schemes() -> tuple[str, ...]:
@@ -595,8 +612,12 @@ def _get_health_redis() -> Redis | None:
         The asynchronous redis client, or None if redis is not configured.
     """
     global _health_redis
-    if _health_redis is None:
-        _health_redis = get_redis()
+    if _health_redis is None and (client := get_redis()) is not None:
+        from redis.asyncio.retry import Retry
+        from redis.backoff import NoBackoff
+
+        client.set_retry(Retry(NoBackoff(), 0))
+        _health_redis = client
     return _health_redis
 
 
