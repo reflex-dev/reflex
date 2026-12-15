@@ -2234,9 +2234,13 @@ export const connect = async (
       if (sessionController === controller) {
         sessionController = undefined;
         releaseBootstrap();
-        // A moved connection drains on its replacement's "connect". On this
-        // socket, resume when the exchange settles or gives up holding uploads.
-        if (currentSocket.waitingForInitialSession && !resolveSession) {
+        // A moved connection drains on its replacement's "connect". Keep
+        // events through transient failures, but a timed-out exchange must
+        // not stall the live socket for the rest of the upload retries.
+        if (
+          currentSocket.waitingForInitialSession &&
+          (!resolveSession || controller.signal.aborted)
+        ) {
           currentSocket.waitingForInitialSession = false;
           await processEvent(currentSocket, navigate, params).catch((error) =>
             console.error("Error dispatching events:", error),

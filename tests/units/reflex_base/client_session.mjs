@@ -629,6 +629,34 @@ for (const hasWebLock of [false, true]) {
   });
 }
 
+test("a stalled cold exchange releases socket events at the first timeout while uploads wait", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const tab = await browserSession({
+    fetch: (_url, { signal }) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(new Error("aborted")));
+      }),
+  });
+  await tab.connect();
+  const mount = "reflex___state.test.mount";
+  tab.runtime.event_queue.push({ name: mount });
+  const { exchange } = await tab.accept("first-tab", "credential");
+  assert.deepEqual(tab.emitted, []);
+  const timer = [...tab.timeouts.keys()].find(
+    (id) => tab.delays.get(id) === 10000,
+  );
+  assert.ok(timer);
+  tab.timeouts.get(timer)();
+  await exchange;
+  assert.deepEqual(
+    tab.emitted.map(([event, data]) => [event, data.name]),
+    [["event", mount]],
+  );
+  const pending = tab.runtime.waitForSession();
+  tab.socket.current.disconnect();
+  await assert.rejects(pending, { message: "Session connection closed" });
+});
+
 test("failed initial exchange holds HTTP readiness until recovery or disconnect", async () => {
   const tab = await browserSession({
     fetch: async () => ({ ok: false, status: 503 }),
