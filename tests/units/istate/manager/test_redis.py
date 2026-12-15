@@ -2913,3 +2913,37 @@ async def test_lock_contention_does_not_block_cached_edits_or_break_a_new_lease(
         replacement.cancel()
         await asyncio.gather(original, replacement, return_exceptions=True)
         await manager.close()
+
+
+@pytest.mark.parametrize("remote", [True, False])
+async def test_contention_during_lease_creation(remote: bool):
+    """A waiter can arrive after the contender count but before lease registration.
+
+    Args:
+        remote: Whether the waiter belongs to another instance.
+    """
+    manager = StateManagerRedis(redis=mock_redis())
+    manager._oplock_enabled = True
+    lock = manager._cached_states_locks["token"] = _CachedStateLock(manager, "token")
+    await manager.redis.sadd(
+        b"token_lock_waiters", "other" if remote else manager._instance_id
+    )
+    lease = asyncio.create_task(asyncio.Event().wait())
+    try:
+        async with lock:
+            notice = asyncio.create_task(
+                manager._handle_lock_contention({
+                    "type": "pmessage",
+                    "pattern": b"__keyspace@0__:*_lock_waiters",
+                    "channel": b"__keyspace@0__:token_lock_waiters",
+                    "data": b"sadd",
+                })
+            )
+            await asyncio.sleep(0)
+            manager._local_leases["token"] = lease
+        await notice
+        assert bool(lease.cancelling()) is remote
+    finally:
+        lease.cancel()
+        await asyncio.gather(lease, return_exceptions=True)
+        await manager.close()

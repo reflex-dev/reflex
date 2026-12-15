@@ -1043,6 +1043,13 @@ class StateManagerRedis(StateManager):
         lock_key = message["channel"].split(b":", 1)[1].removesuffix(b"_waiters")
         token = lock_key.removesuffix(b"_lock").decode()
         lease_task = await self._get_local_lease(token)
+        if lease_task is None:
+            # A creator holds this lock between counting contenders and
+            # publishing its lease. A repeated SADD won't notify us again.
+            if (state_lock := self._cached_states_locks.get(token)) is None:
+                return
+            async with state_lock:
+                lease_task = await self._get_local_lease(token)
         # Keep cached edits running while Redis checks for other instances.
         if lease_task is None or not await self._n_lock_contenders(lock_key):
             return
