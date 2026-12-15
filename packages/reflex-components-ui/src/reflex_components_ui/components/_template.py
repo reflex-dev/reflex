@@ -8,8 +8,12 @@ or a Python function that makes the template from the arguments as Vars.
 
 from __future__ import annotations
 
+import functools
 import re
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextvars import ContextVar
+from string import Formatter
+from types import MappingProxyType
 from typing import Any, ClassVar
 
 from reflex_base.components.component import (
@@ -43,6 +47,64 @@ def argument(name: str) -> str:
     return f"rx_tpl_{name}"
 
 
+_NONE: Mapping[str, Any] = MappingProxyType({})
+
+# How many of the functions being made bind each argument. A function made
+# inside another names an argument they both bind apart, so that its own
+# does not hide the outer one from the template.
+_MAKING: ContextVar[Mapping[str, int]] = ContextVar("_MAKING")
+
+# The JavaScript name of each argument bound where a part is being rendered:
+# that of the innermost function that binds it.
+_RENDERING: ContextVar[Mapping[str, str]] = ContextVar("_RENDERING")
+
+
+class _InScope(dict):
+    """The names of the arguments bound where a part is rendered."""
+
+    def __missing__(self, name: str) -> str:
+        """Name an argument no function around the part binds.
+
+        Args:
+            name: What it is, such as ``cell``.
+
+        Returns:
+            Its name in a function rendered at the top of a page.
+        """
+        return argument(name)
+
+
+def in_scope(expression: str) -> str:
+    """Name the arguments in JavaScript a part reads where it is rendered.
+
+    Args:
+        expression: The JavaScript, with ``{cell}`` for the cell bound around it.
+
+    Returns:
+        The JavaScript, with the name the innermost function binds each by.
+    """
+    return expression.format_map(_InScope(_RENDERING.get(_NONE)))
+
+
+@functools.cache
+def _bound(signature: str) -> tuple[str, ...]:
+    """List the arguments a function binds.
+
+    Args:
+        signature: The function, with ``{name}`` for each argument it binds.
+
+    Returns:
+        The arguments, but the body.
+    """
+    return tuple(
+        dict.fromkeys(
+            field
+            for _, field, _, _ in Formatter().parse(signature)
+            if field and field != "body"
+        )
+    )
+
+
 def hook_reading(component: Component, names: Sequence[str]) -> str | None:
     """Find which of the arguments of a function a hook of what it rendered reads.
 
@@ -69,10 +131,12 @@ class TemplatePart(SDKPart):
 
     ``_signature`` is the JavaScript function, around ``{body}``: the
     template, rendered with the arguments ``_arguments`` names as Vars. Each
-    argument is named in JavaScript by ``argument``, which nothing else is.
+    argument is named in JavaScript by ``argument``, which nothing else is,
+    and a function made inside another that binds it adds the depth.
     """
 
-    # The function UI SDK calls, with ``{body}`` where the template goes.
+    # The function UI SDK calls, with ``{body}`` where the template goes and
+    # ``{name}`` for each argument it binds.
     _signature: ClassVar[str] = ""
 
     # The names in the function a Python function is called with, and their types.
@@ -101,9 +165,14 @@ class TemplatePart(SDKPart):
                 one child.
         """
         template: Component | None = None
+        making = _MAKING.get(_NONE)
+        names = {
+            name: argument(name) + (f"_{making[name]}" if making.get(name) else "")
+            for name in _bound(cls._signature)
+        }
         first = children[0] if len(children) == 1 else None
         if callable(first) and not isinstance(first, BaseComponent):
-            template = cls._call(first)
+            template = cls._call(first, names)
             children = ()
         elif cls._repeats:
             if len(children) > 1 or (children and not isinstance(first, Component)):
@@ -118,14 +187,16 @@ class TemplatePart(SDKPart):
             children = ()
         part = super().create(*children, **props)
         part._template = template  # pyright: ignore[reportAttributeAccessIssue]
+        part._names = names  # pyright: ignore[reportAttributeAccessIssue]
         return part
 
     @classmethod
-    def _call(cls, function: Callable[..., Any]) -> Component:
+    def _call(cls, function: Callable[..., Any], names: dict[str, str]) -> Component:
         """Make the template with a Python function.
 
         Args:
             function: What takes the arguments, as Vars, and returns the template.
+            names: The JavaScript name of each argument the function binds.
 
         Returns:
             The template.
@@ -134,16 +205,25 @@ class TemplatePart(SDKPart):
             StyleError: If the template runs a hook that reads an argument:
                 its hooks are the component's, where the argument is not.
         """
-        result = function(
-            *(
-                Var(argument(name), _var_type=var_type).guess_type()
-                for name, var_type in cls._arguments
+        making = _MAKING.get(_NONE)
+        token = _MAKING.set({
+            **making,
+            **{name: making.get(name, 0) + 1 for name in names},
+        })
+        try:
+            result = function(
+                *(
+                    Var(names[name], _var_type=var_type).guess_type()
+                    for name, var_type in cls._arguments
+                )
             )
-        )
+        finally:
+            _MAKING.reset(token)
         template = result if isinstance(result, Component) else Bare.create(result)
-        read = hook_reading(template, [argument(name) for name, _ in cls._arguments])
+        arguments = {names[name]: name for name, _ in cls._arguments}
+        read = hook_reading(template, list(arguments))
         if read is not None:
-            name = read.removeprefix(argument(""))
+            name = arguments[read]
             msg = (
                 f"{cls._display_name()}: the element it renders for each "  # pyright: ignore[reportAttributeAccessIssue]
                 f"{name} runs a hook that reads the {name}, such as an "
@@ -171,6 +251,9 @@ class TemplatePart(SDKPart):
             **kwargs: Kwargs to initialize the component.
         """
         self._template: Component | None = None
+        self._names: dict[str, str] = {
+            name: argument(name) for name in _bound(self._signature)
+        }
         super()._post_init(*args, **kwargs)
 
     def _get_components_in_props(self) -> Sequence[BaseComponent]:
@@ -225,11 +308,16 @@ class TemplatePart(SDKPart):
         """
         if self._template is None:
             return super().render()
-        body = LiteralComponentVar.create(self._template)
-        function = Var(
-            self._signature.format(body=body),
-            _var_data=body._get_all_var_data(),
-        )
+        # The template is rendered where this function binds its arguments.
+        token = _RENDERING.set({**_RENDERING.get(_NONE), **self._names})
+        try:
+            body = LiteralComponentVar.create(self._template)
+            function = Var(
+                self._signature.format(body=body, **self._names),
+                _var_data=body._get_all_var_data(),
+            )
+        finally:
+            _RENDERING.reset(token)
         rendered = self._render().render([Bare.create(function).render()])
         self._replace_prop_names(rendered)
         return rendered

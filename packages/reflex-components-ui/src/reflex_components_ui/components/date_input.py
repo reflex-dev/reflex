@@ -24,7 +24,7 @@ from reflex_components_core.core.breakpoints import Responsive
 
 from reflex_components_ui.components._group import literal
 from reflex_components_ui.components._sdk import SDKPart, entry
-from reflex_components_ui.components._template import TemplatePart
+from reflex_components_ui.components._template import TemplatePart, in_scope
 from reflex_components_ui.components.calendar import ISODate, holds_datetime
 from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
@@ -140,7 +140,7 @@ class SegmentedRoot(TemplatePart):
     styles: ClassVar[ComponentStyles] = DATE_INPUT
 
     _signature: ClassVar[str] = (
-        "((rx_tpl_state) => rx_tpl_state.segments.map((rx_tpl_segment) => ({body})))"
+        "(({state}) => {state}.segments.map(({segment}) => ({body})))"
     )
 
     _arguments: ClassVar[tuple[tuple[str, Any], ...]] = (("segment", SegmentState),)
@@ -273,9 +273,9 @@ class Segment(SDKPart):
         tag = super()._render(props)
         bound = {}
         if "segment" not in tag.props:
-            bound["segment"] = Var("rx_tpl_segment")
+            bound["segment"] = Var(in_scope("{segment}"))
         if "key" not in tag.props:
-            bound["key"] = Var("rx_tpl_segment.key")
+            bound["key"] = Var(in_scope("{segment}.key"))
         return tag.add_props(**bound) if bound else tag
 
 

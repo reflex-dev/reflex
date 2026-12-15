@@ -31,7 +31,7 @@ from reflex_components_core.el import elements
 from reflex_components_ui.base import Part
 from reflex_components_ui.components._group import literal
 from reflex_components_ui.components._sdk import SDKPart, entry
-from reflex_components_ui.components._template import TemplatePart
+from reflex_components_ui.components._template import TemplatePart, in_scope
 from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.calendar import (
@@ -224,7 +224,8 @@ class CalendarPart(SDKPart):
     """A part of a calendar, which names the props it is given where it is rendered.
 
     A day rendered for each cell of a grid takes its date from the cell
-    unless it is given one: ``_from_call`` holds the JavaScript of each such prop.
+    unless it is given one: ``_from_call`` holds the JavaScript of each such
+    prop, with ``{cell}`` for the argument of the function around it.
     """
 
     library = _LIBRARY
@@ -243,7 +244,7 @@ class CalendarPart(SDKPart):
         """
         tag = super()._render(props)
         bound = {
-            name: Var(expression)
+            name: Var(in_scope(expression))
             for name, expression in self._from_call.items()
             if name not in tag.props
         }
@@ -253,7 +254,7 @@ class CalendarPart(SDKPart):
 class CalendarStateful(TemplatePart, CalendarPart):
     """A part whose content can be a function of its state."""
 
-    _signature: ClassVar[str] = "((rx_tpl_state) => ({body}))"
+    _signature: ClassVar[str] = "(({state}) => ({body}))"
 
 
 class CalendarOptions(CalendarPart):
@@ -631,7 +632,7 @@ class CalendarWeekday(CalendarStateful):
         ("state", CalendarWeekdayState),
     )
 
-    _from_call: ClassVar[dict[str, str]] = {"index": "rx_tpl_index"}
+    _from_call: ClassVar[dict[str, str]] = {"index": "{index}"}
 
     index: Var[int] = field(
         doc="The column, from 0. Inside `rx.ui.calendar.weekdays` it is the column the weekday is rendered for."
@@ -643,7 +644,7 @@ class CalendarWeekdays(TemplatePart, CalendarPart):
 
     tag = "CalendarWeekdays"
 
-    _signature: ClassVar[str] = "((rx_tpl_index) => ({body}))"
+    _signature: ClassVar[str] = "(({index}) => ({body}))"
 
     _arguments: ClassVar[tuple[tuple[str, Any], ...]] = (("index", int),)
 
@@ -683,7 +684,7 @@ class CalendarDay(CalendarStateful):
 
     _arguments: ClassVar[tuple[tuple[str, Any], ...]] = (("state", CalendarDayState),)
 
-    _from_call: ClassVar[dict[str, str]] = {"value": "rx_tpl_cell.date"}
+    _from_call: ClassVar[dict[str, str]] = {"value": "{cell}.date"}
 
     value: Var[ISODate] = field(
         doc="Its ISO date. Inside `rx.ui.calendar.weeks` it is the date of the cell it is rendered for."
@@ -699,7 +700,7 @@ class CalendarWeeks(TemplatePart, CalendarPart):
 
     tag = "CalendarWeeks"
 
-    _signature: ClassVar[str] = "((rx_tpl_cell) => ({body}))"
+    _signature: ClassVar[str] = "(({cell}) => ({body}))"
 
     _arguments: ClassVar[tuple[tuple[str, Any], ...]] = (("cell", CalendarCell),)
 
