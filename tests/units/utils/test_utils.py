@@ -12,7 +12,7 @@ from packaging import version
 from pytest_mock import MockerFixture
 from reflex_base import constants
 from reflex_base.event import EventHandler
-from reflex_base.js.modules import _ScriptModule
+from reflex_base.js.modules import _SCRIPTS_ATTR, _ScriptModule
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils.exceptions import ReflexError, SystemPackageMissingError
 from reflex_base.vars.base import Var
@@ -1135,9 +1135,7 @@ def test_compile_vite_config_preserves_symlinks_for_script_modules(
 
     assert resolve_block() == _VITE_RESOLVE_ALIASES + "  },\n}));"
     package = ModuleType("app")
-    vars(package)["__reflex_scripts__"] = {
-        "app.party": _ScriptModule(tmp_path / "party.js")
-    }
+    vars(package)[_SCRIPTS_ATTR] = {"app.party": _ScriptModule(tmp_path / "party.js")}
     monkeypatch.setitem(sys.modules, "app", package)
     assert resolve_block() == (
         _VITE_RESOLVE_ALIASES + _VITE_PRESERVE_SYMLINKS + "  },\n}));"

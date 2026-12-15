@@ -15,6 +15,9 @@ from reflex_base.utils.exceptions import ReflexRuntimeError
 from reflex_base.utils.format import format_event_handler
 from reflex_base.vars.base import LiteralVar, Var
 
+# The attribute of the app package that holds its registered JavaScript modules,
+# so they outlive a compilation context.
+_SCRIPTS_ATTR = "__reflex_scripts__"
 # Specifiers, other than relative paths, that do not name an npm package:
 # absolute paths, the app's own modules (`$/`), subpath imports (`#`) and a
 # common path alias (`@/`). A specifier with a scheme, such as `virtual:` or
@@ -294,8 +297,7 @@ def module(path: str) -> _Module:
         msg = f"Expected a .js, .ts, .jsx or .tsx file inside {root}, got {path!r}."
         raise ReflexRuntimeError(msg)
     name = ".".join((package.__name__, *relative.with_suffix("").parts))
-    # Keep registrations with the app package across compilation contexts.
-    scripts = vars(package).setdefault("__reflex_scripts__", {})
+    scripts = vars(package).setdefault(_SCRIPTS_ATTR, {})
     if name in scripts:
         if scripts[name].path != file:
             msg = f"JavaScript module {name} already refers to {scripts[name].path}."
@@ -324,4 +326,4 @@ def _app_modules() -> dict[str, _ScriptModule]:
     package = sys.modules.get(get_config().module.partition(".")[0])
     if package is None:
         return {}
-    return dict(sorted(vars(package).get("__reflex_scripts__", {}).items()))
+    return dict(sorted(vars(package).get(_SCRIPTS_ATTR, {}).items()))
