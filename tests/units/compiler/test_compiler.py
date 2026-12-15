@@ -2924,6 +2924,28 @@ def test_serving_app_compiles_every_page(monkeypatch, mocker):
     reuse.assert_not_called()
 
 
+def test_compile_app_root_sorts_dynamic_imports(mocker: MockerFixture):
+    """The app root emits its dynamic imports sorted, as pages and memos do.
+
+    ``_get_all_dynamic_imports`` returns a set of strings, which iterates in an
+    order that varies with PYTHONHASHSEED.
+
+    Args:
+        mocker: Makes the root's dynamic imports come in reverse order.
+    """
+    chart = 'const Chart = ClientSide(lazy(() => import("chart")));'
+    player = 'const Player = ClientSide(lazy(() => import("player")));'
+    root = rx.el.div()
+    mocker.patch.object(
+        type(root), "_get_all_dynamic_imports", return_value=[player, chart]
+    )
+    template = mocker.spy(compiler.templates, "app_root_template")
+
+    compiler.compile_app_root(root)
+
+    assert template.call_args.kwargs["dynamic_imports"] == [chart, player]
+
+
 def test_compile_app_drops_event_caches_from_earlier_compiles(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
 ):

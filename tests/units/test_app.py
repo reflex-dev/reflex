@@ -6318,7 +6318,9 @@ async def event_namespace_with_processor_mock(
     # state manager, as it does when the event processor creates the context.
     app._state_manager = attached_mock_event_context.state_manager
     app._event_processor = Mock(
-        enqueue=AsyncMock(),
+        # Resolves to the event's future, whose methods `on_event` calls without
+        # awaiting: an AsyncMock's would return coroutines nothing awaits.
+        enqueue=AsyncMock(return_value=Mock(spec=asyncio.Future)),
         _root_context=EventContext(
             token="", state_manager=app.state_manager, enqueue_impl=AsyncMock()
         ),

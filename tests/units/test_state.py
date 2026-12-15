@@ -19,7 +19,7 @@ import subprocess
 import sys
 import threading
 from collections import namedtuple
-from collections.abc import AsyncGenerator, Callable, Mapping
+from collections.abc import AsyncGenerator, Callable, Coroutine, Mapping
 from hashlib import md5
 from pathlib import Path
 from textwrap import dedent
@@ -39,7 +39,12 @@ from reflex_base.event import Event, EventHandler, EventSpec
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor import BaseStateEventProcessor
 from reflex_base.registry import RegistrationContext
-from reflex_base.state.delta import Delta, _resolve_delta, _suppress_delta_recording
+from reflex_base.state.delta import (
+    Delta,
+    _resolve_delta,
+    _snapshot_errors,
+    _suppress_delta_recording,
+)
 from reflex_base.state.proxy import MutableProxy
 from reflex_base.state.token import BaseStateToken
 from reflex_base.utils import format, types
@@ -1535,17 +1540,29 @@ class AsyncInitialValueDependencyState(BaseState):
         return await self.async_no_initial + await self.async_source
 
 
-async def test_initial_dict_async_computed_vars_use_initial_value_of_dependencies() -> (
-    None
-):
+@pytest.mark.parametrize("collect_errors", [False, True])
+async def test_initial_dict_async_computed_vars_use_initial_value_of_dependencies(
+    collect_errors: bool,
+) -> None:
     """Async computed vars read initial values in the initial dict as sync ones do.
 
     Each getter without an initial value runs once per build, even though the
     dict and another getter both await it, and nothing it computes is cached.
+    Hydration builds the same dict while it collects the errors of raising
+    vars, which defers each async getter until the dict is resolved.
+
+    Args:
+        collect_errors: Whether errors of raising vars are collected, as in hydration.
     """
     AsyncInitialValueDependencyState.getter_calls.clear()
     s = AsyncInitialValueDependencyState()
-    d = await _resolve_delta(s.dict(initial=True))
+    errors: list[Exception] = []
+    token = _snapshot_errors.set(errors if collect_errors else None)
+    try:
+        d = await _resolve_delta(s.dict(initial=True))
+    finally:
+        _snapshot_errors.reset(token)
+    assert errors == []
     state_vars = d[AsyncInitialValueDependencyState.get_full_name()]
     for router_var in constants.ROUTER_VARS:
         state_vars.pop(router_var + FIELD_MARKER)
@@ -6751,6 +6768,65 @@ def test_dict_and_get_delta():
             "bar" + FIELD_MARKER: "foo",
         }
     }
+
+
+def test_dict_closes_its_coroutines_when_a_substate_raises(
+    async_var_coroutines: Callable[[type[BaseState]], list[Coroutine[Any, Any, Any]]],
+):
+    """A snapshot that fails to build closes the async var coroutines it already made.
+
+    Nothing resolves such a snapshot, so each would warn that it was never awaited.
+
+    Args:
+        async_var_coroutines: Records the coroutines of async computed vars.
+    """
+
+    class AsyncSnapshotState(BaseState):
+        count: int = 0
+
+        @rx.var
+        async def doubled(self) -> int:
+            return self.count * 2
+
+    class RaisingSnapshotSubstate(AsyncSnapshotState):
+        _data: dict[str, str] = {}
+
+        @rx.var
+        def user(self) -> str:
+            return self._data["user"]
+
+    made = async_var_coroutines(AsyncSnapshotState)
+
+    with pytest.raises(KeyError, match=r"^'user'$"):
+        AsyncSnapshotState().dict()
+
+    assert [inspect.getcoroutinestate(c) for c in made] == [inspect.CORO_CLOSED]
+
+
+def test_repr_closes_the_coroutines_of_async_computed_vars(
+    async_var_coroutines: Callable[[type[BaseState]], list[Coroutine[Any, Any, Any]]],
+):
+    """The repr of a state closes the coroutines it makes of its async computed vars.
+
+    Logging a state, or an error reporter capturing it as a local, would
+    otherwise leave one per async var to warn that it was never awaited.
+
+    Args:
+        async_var_coroutines: Records the coroutines of async computed vars.
+    """
+
+    class AsyncReprState(BaseState):
+        count: int = 1
+
+        @rx.var
+        async def doubled(self) -> int:
+            return self.count * 2
+
+    made = async_var_coroutines(AsyncReprState)
+
+    repr(AsyncReprState())
+
+    assert [inspect.getcoroutinestate(c) for c in made] == [inspect.CORO_CLOSED]
 
 
 def test_dict_reads_stored_fields_from_instance_dict(monkeypatch: pytest.MonkeyPatch):
