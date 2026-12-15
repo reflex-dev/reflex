@@ -31,6 +31,8 @@ from reflex.utils.misc import run_in_thread
 
 logger = logging.getLogger(__name__)
 
+_CLOSE_FLUSH_TIMEOUT = 5
+
 
 def _atomic_write_bytes(target: Path, data: bytes) -> None:
     """Atomically write bytes to ``target`` via a sibling temp file and ``os.replace``.
@@ -529,28 +531,27 @@ class StateManagerDisk(StateManager):
             await self.set_state(token, state, **context)
 
     async def close(self):
-        """Close the state manager, flushing any pending writes to disk.
+        """Allow up to five seconds for pending disk writes during shutdown.
 
         Raises:
             asyncio.CancelledError: If the caller was cancelled during shutdown.
         """
-        caller_cancelled = False
         async with self._state_manager_lock:
             if task := self._write_queue_task:
                 self._write_queue_stop.set()
-                # wait() only raises cancellation for its caller. The writer's
-                # own cancellation is reported separately by result().
-                while not task.done():
-                    try:
-                        await asyncio.wait({task})
-                    except asyncio.CancelledError:
-                        caller_cancelled = True
-                with contextlib.suppress(asyncio.CancelledError):
-                    task.result()
-                self._write_queue_task = None
+                try:
+                    # wait() propagates caller cancellation independently of the writer.
+                    done, _ = await asyncio.wait({task}, timeout=_CLOSE_FLUSH_TIMEOUT)
+                    if done and not task.cancelled():
+                        task.result()
+                finally:
+                    self._write_queue_task = None
+                    if task.cancel():
+                        logger.warning(
+                            "Disk state writer did not finish during shutdown. "
+                            "Unsaved states may be lost."
+                        )
             # Dump unlocked locks.
             for token, lock in tuple(self._states_locks.items()):
                 if not lock.locked():
                     self._states_locks.pop(token)
-        if caller_cancelled:
-            raise asyncio.CancelledError

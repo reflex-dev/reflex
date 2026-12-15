@@ -1,1 +1,1 @@
-Wait for in-flight disk state writes and flush pending updates before shutdown completes, so substates survive a restart.
+Give in-flight and queued disk state writes up to five seconds to finish during shutdown. Cancelling shutdown stops the wait immediately. Unfinished writes may be lost in either case.
