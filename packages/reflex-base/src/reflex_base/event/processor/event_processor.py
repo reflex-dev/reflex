@@ -33,7 +33,10 @@ from reflex_base.event.processor.timeout import DrainTimeoutManager
 from reflex_base.registry import RegisteredEventHandler, RegistrationContext
 from reflex_base.session import SessionToken
 from reflex_base.utils.compat import MISSING_TYPE
-from reflex_base.utils.exceptions import BrowserDisconnectedError
+from reflex_base.utils.exceptions import (
+    BrowserDisconnectedError,
+    EventPayloadMismatchError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -165,6 +168,10 @@ class EventQueueEntry:
 
     event: Event
     ctx: EventContext
+    # Whether the socket received the event from a client, whose payload is
+    # then checked against the handler's parameters: a mismatch is the
+    # client's, not a bug to report.
+    _from_client: bool = False
 
 
 @dataclasses.dataclass(kw_only=True, slots=True)
@@ -597,6 +604,7 @@ class EventProcessor:
         *,
         request_id: str | None = None,
         session_token: SessionToken | MISSING_TYPE | None = dataclasses.MISSING,
+        _from_client: bool = False,
     ) -> EventFuture:
         """Enqueue an event to be processed.
 
@@ -609,6 +617,10 @@ class EventProcessor:
                 request is completed exactly once. Applies to a context created
                 here, not to an ``ev_ctx`` passed in.
             session_token: The session authorizing the event, or omitted to inherit it.
+            _from_client: Internal, for the socket endpoint receiving events
+                from the browser: a payload the handler cannot be called with
+                fails the event without calling it, rather than reaching the
+                backend exception handler as a bug.
 
         Returns:
             An EventFuture that resolves to the result of the associated task.
@@ -684,7 +696,9 @@ class EventProcessor:
                 parent_future.add_child(tracked)
         if not self._supersede_previous(token=token, event=event, tracked=tracked):
             return tracked
-        await queue.put(EventQueueEntry(event=event, ctx=ev_ctx))
+        await queue.put(
+            EventQueueEntry(event=event, ctx=ev_ctx, _from_client=_from_client)
+        )
         return tracked
 
     def _on_disconnect(self, token: str) -> None:
@@ -1357,6 +1371,9 @@ class EventProcessor:
                     # The caller awaiting the event received the exception:
                     # reporting is its failure path's, if it does not catch it.
                     return False
+            if isinstance(ex, EventPayloadMismatchError):
+                # Reported when the event was refused; no handler ran.
+                return False
             telemetry.send_error(ex, context="backend")
             if (
                 not task.get_name().startswith("reflex_backend_exception_handler|")
