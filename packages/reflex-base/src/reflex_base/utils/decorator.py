@@ -6,6 +6,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import ParamSpec, TypeVar, cast
 
+from reflex_base.utils.atomic import atomic_write
+
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
@@ -80,23 +82,26 @@ def _write_cached_procedure_file(payload: str, cache_file: Path, value: object):
     import pickle
 
     cache_file.parent.mkdir(parents=True, exist_ok=True)
-    cache_file.write_bytes(pickle.dumps((payload, value)))
+    with atomic_write(cache_file, "wb") as file:
+        pickle.dump((payload, value), file)
 
 
 def _read_cached_procedure_file(cache_file: Path) -> tuple[str | None, object]:
     import pickle
 
-    if not cache_file.exists():
-        return None, None
-    with cache_file.open("rb") as f:
-        data = f.read()
     try:
-        payload, value = pickle.loads(data)
+        data = cache_file.read_bytes()
+    except FileNotFoundError:
+        return None, None
+    try:
+        entry = pickle.loads(data)
     except Exception as err:
         # A truncated or stale pickle is a cache miss.
         logger.debug(f"Ignoring invalid procedure cache {cache_file}: {err}")
         return None, None
-    return payload, value
+    if not isinstance(entry, tuple) or len(entry) != 2:
+        return None, None
+    return entry
 
 
 P = ParamSpec("P")

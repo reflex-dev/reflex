@@ -843,7 +843,9 @@ def install_frontend_packages(packages: set[str], config: Config):
                 )
             )
         for plugin in config.plugins:
-            development_dependencies.update(plugin.get_frontend_development_dependencies())
+            development_dependencies.update(
+                plugin.get_frontend_development_dependencies()
+            )
             packages.update(plugin.get_frontend_dependencies())
 
         _sync_root_lockfiles_for_frontend_install()

@@ -429,9 +429,9 @@ def _compile_app_worker(
 
     from reflex.utils import path_ops
 
-    path_ops.adopt_held_locks(held_locks)
     try:
-        return app_task(*args, **kwargs)
+        with path_ops.borrow_locks(held_locks):
+            return app_task(*args, **kwargs)
     finally:
         otel.flush()
 

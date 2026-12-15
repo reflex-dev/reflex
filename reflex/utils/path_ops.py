@@ -9,18 +9,17 @@ import json
 import logging
 import os
 import re
-import secrets
 import shutil
 import stat
 import sys
 import threading
 import unicodedata
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from pathlib import Path
-from typing import IO, Literal
 
 from reflex_base.config import get_config
 from reflex_base.environment import environment
+from reflex_base.utils.atomic import atomic_write
 
 if sys.platform == "win32":
     import msvcrt
@@ -350,55 +349,24 @@ def held_lock_paths() -> frozenset[Path]:
     return frozenset(getattr(_held_locks, "paths", ()))
 
 
-def adopt_held_locks(paths: frozenset[Path]) -> None:
-    """Reenter, in this thread, locks a parent holds while it waits on this process.
-
-    Args:
-        paths: Resolved lock paths from the parent's ``held_lock_paths``.
-    """
-    held: set[Path] | None = getattr(_held_locks, "paths", None)
-    if held is None:
-        _held_locks.paths = set(paths)
-    else:
-        held.update(paths)
-
-
 @contextlib.contextmanager
-def atomic_write(file_path: Path, mode: Literal["w", "wb"] = "w") -> Iterator[IO]:
-    """Atomically replace a file with the contents written in the body.
-
-    A symlinked destination keeps its link; the file it points to is replaced.
+def borrow_locks(paths: frozenset[Path]) -> Generator[None, None, None]:
+    """Reenter a waiting parent's locks for a single worker task.
 
     Args:
-        file_path: The destination file.
-        mode: ``"w"`` for UTF-8 text or ``"wb"`` for bytes.
+        paths: Resolved lock paths held by the parent until this task finishes.
 
     Yields:
-        The staging file. The target keeps its old contents until the body exits.
+        Control to the worker without acquiring the parent's locks again.
     """
-    file_path = file_path.resolve()
-    open_flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
-    temp_path = file_path.with_name(f".{file_path.name}.{secrets.token_hex(8)}.tmp")
-    # Preserve the old Path.touch behavior by letting umask set new-file mode.
-    temp_fd = os.open(temp_path, open_flags, 0o666)
-
+    previous = getattr(_held_locks, "paths", set())
+    borrowed = _held_locks.paths = previous | paths
     try:
-        if file_path.exists():
-            shutil.copymode(file_path, temp_path)
-        temp_file = os.fdopen(temp_fd, mode, encoding=None if "b" in mode else "utf-8")
-        temp_fd = -1
-        with temp_file:
-            yield temp_file
-            temp_file.flush()
-            os.fsync(temp_file.fileno())
-        temp_path.replace(file_path)
-    except BaseException:
-        if temp_fd != -1:
-            with contextlib.suppress(OSError):
-                os.close(temp_fd)
-        with contextlib.suppress(OSError):
-            temp_path.unlink(missing_ok=True)
-        raise
+        yield
+    finally:
+        # A forked child has already discarded both sets of locks.
+        if _held_locks.paths is borrowed:
+            _held_locks.paths = previous
 
 
 def _write_json_file(file_path: Path, value: object) -> None:

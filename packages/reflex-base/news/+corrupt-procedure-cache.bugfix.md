@@ -1,1 +1,1 @@
-Treat a truncated or corrupt procedure cache file as a cache miss instead of failing.
+Write procedure caches atomically and recompute truncated, corrupt, or malformed entries.

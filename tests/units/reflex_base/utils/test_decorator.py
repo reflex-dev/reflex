@@ -59,30 +59,19 @@ def test_cached_procedure():
     assert call_count == 2
 
 
-def test_cached_procedure_treats_corrupt_file_as_miss(tmp_path: Path) -> None:
-    """A cache truncated by a killed process is recomputed and repaired."""
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        b"not a pickle",
+        b"cno_such_module\nthing\n.",
+        pickle.dumps({"payload": 1, "wrong": 2}),
+    ],
+    ids=["corrupt", "missing-global", "wrong-shape"],
+)
+def test_cached_procedure_repairs_invalid_entry(tmp_path: Path, invalid: bytes) -> None:
+    """Recompute invalid entries once, then reuse the repaired cache."""
     cache_file = tmp_path / "procedure.cached"
-    cache_file.write_bytes(b"not a pickle")
-    call_count = 0
-
-    @cached_procedure(cache_file_path=lambda: cache_file, payload_fn=lambda: "payload")
-    def procedure() -> str:
-        nonlocal call_count
-        call_count += 1
-        return "recomputed"
-
-    assert procedure() == "recomputed"
-    assert procedure() == "recomputed"
-    assert call_count == 1
-    assert pickle.loads(cache_file.read_bytes()) == ("payload", "recomputed")
-
-
-def test_cached_procedure_treats_missing_pickle_global_as_miss(
-    tmp_path: Path,
-) -> None:
-    """A pickle referring to an unavailable class is recomputed and repaired."""
-    cache_file = tmp_path / "procedure.cached"
-    cache_file.write_bytes(b"cno_such_module\nthing\n.")
+    cache_file.write_bytes(invalid)
     call_count = 0
 
     @cached_procedure(cache_file_path=lambda: cache_file, payload_fn=lambda: "payload")
@@ -125,3 +114,30 @@ def test_cached_procedure_propagates_cache_io_errors(
 
     assert exc_info.value is error
     assert call_count == 0
+
+
+def test_failed_cache_commit_keeps_previous_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A failed replacement leaves the last successful cache entry intact."""
+    cache = tmp_path / "procedure.cached"
+    original = pickle.dumps(("old", 1))
+    cache.write_bytes(original)
+    error = OSError("cache replacement failed")
+
+    def fail_replace(source, target):
+        assert target == cache
+        assert pickle.loads(source.read_bytes()) == ("new", 2)
+        raise error
+
+    @cached_procedure(cache_file_path=lambda: cache, payload_fn=lambda: "new")
+    def procedure():
+        return 2
+
+    monkeypatch.setattr(Path, "replace", fail_replace)
+    with pytest.raises(OSError) as exc:
+        procedure()
+
+    assert exc.value is error
+    assert cache.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [cache]
