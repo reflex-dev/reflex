@@ -457,7 +457,10 @@ async def test_sentinel_connection_reconnects_to_the_current_master(
     connection = pool.make_connection()
     assert isinstance(connection, _SentinelManagedConnection)
     connection.host, connection.port = "old-master", 6379
-    writer = mock.Mock(drain=mock.AsyncMock())
+    writer = mock.Mock(
+        drain=mock.AsyncMock(),
+        transport=mock.Mock(is_closing=mock.Mock(return_value=False)),
+    )
 
     async def connect_check_health(**kwargs: Any) -> None:  # noqa: RUF029
         connection._reader, connection._writer = mock.Mock(), writer
@@ -492,7 +495,8 @@ async def test_sentinel_pool_release_closes_connections_to_an_old_master(
     await pool.release(old)
     await pool.release(current)
 
-    disconnects[old].assert_awaited_once_with()
+    # redis-py 8.2 and later close it on release as well.
+    disconnects[old].assert_awaited_with()
     disconnects[current].assert_not_awaited()
     assert pool._available_connections == [old, current]
 
