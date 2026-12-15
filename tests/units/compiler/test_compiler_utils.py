@@ -4,7 +4,6 @@ import asyncio
 import errno
 import functools
 import hashlib
-import importlib
 import io
 import json
 import os
@@ -20,7 +19,7 @@ import pytest
 from reflex_base import constants
 from reflex_base.components.memo import create_passthrough_component_memo
 from reflex_base.js import stubs
-from reflex_base.js.modules import _app_modules, _load_module, _ScriptModule
+from reflex_base.js.modules import _app_modules, _ScriptModule
 from reflex_base.js.stubs import _TYPESCRIPT_PACKAGE, Signatures, _module_digest
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils.exceptions import ReflexRuntimeError
@@ -937,7 +936,7 @@ def script_app(
 def _import_script_module(
     monkeypatch: pytest.MonkeyPatch, name: str, path: Path, names: set[str]
 ) -> None:
-    """Put a JavaScript module in sys.modules, as importing it does.
+    """Register a script with its app package.
 
     Args:
         monkeypatch: pytest monkeypatch fixture, which removes it afterwards.
@@ -945,11 +944,11 @@ def _import_script_module(
         path: Its file.
         names: The names Python uses from it.
     """
-    module = ModuleType(name)
-    _load_module(module, path)
-    for function in names:
-        getattr(module, function)
-    monkeypatch.setitem(sys.modules, name, module)
+    package_name = name.partition(".")[0]
+    if package_name not in sys.modules:
+        monkeypatch.setitem(sys.modules, package_name, ModuleType(package_name))
+    scripts = vars(sys.modules[package_name]).setdefault("__reflex_scripts__", {})
+    monkeypatch.setitem(scripts, name, _ScriptModule(path, names))
 
 
 def _script_exports(
@@ -1003,7 +1002,6 @@ def test_compile_script_modules(
     helpers = package / "scripts" / "helpers.js"
     css = package / "scripts" / "party.css"
     typed = package / "typed.ts"
-    # Only importlib can import a module whose name is not an identifier.
     widget = package / 'my-"widget".js'
     _import_script_module(monkeypatch, "app.typed", typed, {"typed", "fromStar"})
     _import_script_module(monkeypatch, "app.scripts.party", party, {"celebrate"})
@@ -1294,7 +1292,7 @@ def test_compile_script_modules_reads_a_module_imported_in_another_context(
     (package / "__init__.py").write_text("")
     party = package / "party.js"
     party.write_text("export function launch() {}\n")
-    importlib.import_module("app.party").celebrate
+    rx.js.module("party.js").celebrate
     report.update({
         "modules": {str(party): _script_exports([party], ["launch"])},
         "imports": {str(party): []},

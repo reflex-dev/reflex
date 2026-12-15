@@ -6,12 +6,20 @@ fixtures, as Reflex renders it; ``test_stubs.py`` fails when they drift.
 
 # pyright: reportUnnecessaryTypeIgnoreComment=true, reportMissingModuleSource=false
 
-from typing import assert_type
+from typing import TYPE_CHECKING, assert_type
 
 from reflex_base.event import EventHandler, EventSpec
 
-from tests.type_checking.jsdoc import __celebrate as Celebrate
-from tests.type_checking.jsdoc import anything, celebrate
+import reflex as rx
+
+if TYPE_CHECKING:
+    from tests.type_checking import jsdoc
+    from tests.type_checking.jsdoc import __celebrate as Celebrate
+else:
+    jsdoc = rx.js.module("jsdoc.js")
+
+celebrate = jsdoc.celebrate
+anything = jsdoc.anything
 
 # A typed call returns the event spec that the event trigger runs.
 assert_type(celebrate(3, "results"), EventSpec)

@@ -1,6 +1,5 @@
 """Tests for the functions of JavaScript modules imported from Python."""
 
-import importlib
 import json
 from pathlib import Path
 
@@ -236,7 +235,7 @@ def test_a_function_is_an_event_trigger(app_package: Path):
     Args:
         app_package: the app package, on sys.path.
     """
-    from js_app.party import celebrate  # pyright: ignore[reportMissingImports]
+    celebrate = rx.js.module("party.js").celebrate
 
     called = rx.button("go", on_click=celebrate(1, "out"))
     assert str(LiteralVar.create(called.event_triggers["on_click"])) == (
@@ -266,7 +265,7 @@ def test_an_uncalled_function_is_a_result_callback(app_package: Path):
     Args:
         app_package: the app package, on sys.path.
     """
-    from js_app.party import celebrate  # pyright: ignore[reportMissingImports]
+    celebrate = rx.js.module("party.js").celebrate
 
     uncalled = str(LiteralVar.create(rx.call_script("[7, 8]", callback=celebrate)))
     assert uncalled == str(
@@ -282,10 +281,10 @@ def test_an_uncalled_function_is_a_result_callback(app_package: Path):
     )
 
 
-def test_a_module_first_imported_while_an_event_runs_is_an_error(app_package: Path):
-    """A module first imported by an event handler was not imported when the app compiled.
+def test_a_module_first_registered_while_an_event_runs_is_an_error(app_package: Path):
+    """A module first registered by an event handler was not registered when the app compiled.
 
-    The frontend does not include it, so the import fails with the fix. The
+    The frontend does not include it, so registration fails with the fix. The
     event processor's own context, which belongs to no event, does not count.
 
     Args:
@@ -309,15 +308,13 @@ def test_a_module_first_imported_while_an_event_runs_is_an_error(app_package: Pa
         )
 
     with context("event"), pytest.raises(ReflexRuntimeError) as error:
-        importlib.import_module("js_app.party")
+        rx.js.module("party.js")
     assert str(error.value) == (
-        "The JavaScript module js_app.party is first imported while an event "
-        "handler runs, after the app compiled, so the frontend does not include "
-        "it. Import it at the top of a Python module that the app imports when "
-        "it loads, such as the module that defines the event handler."
+        "The JavaScript module js_app.party was first registered inside an event "
+        "handler. Call rx.js.module at module level so the frontend includes it."
     )
     with context(""):
-        assert importlib.import_module("js_app.party").celebrate == _JsFunction(
+        assert rx.js.module("party.js").celebrate == _JsFunction(
             "js_app.party", "celebrate"
         )
 
@@ -328,8 +325,8 @@ def test_names_become_functions_on_first_use(app_package: Path):
     Args:
         app_package: the app package, on sys.path.
     """
-    party = importlib.import_module("js_app.party")
-    from js_app.party import celebrate  # pyright: ignore[reportMissingImports]
+    party = rx.js.module("party.js")
+    celebrate = party.celebrate
 
     assert celebrate == _JsFunction("js_app.party", "celebrate")
     assert party.__dict__["celebrate"] is celebrate
@@ -348,7 +345,7 @@ def test_special_names_are_plain_attribute_errors(app_package: Path, name: str):
         app_package: the app package, on sys.path.
         name: the name looked up.
     """
-    party = importlib.import_module("js_app.party")
+    party = rx.js.module("party.js")
     assert getattr(party, name, None) is None
     with pytest.raises(AttributeError) as error:
         getattr(party, name)

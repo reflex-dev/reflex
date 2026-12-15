@@ -1,40 +1,19 @@
-"""JavaScript modules imported from Python, and calls to their exports.
-
-Importing a module does not read it: each name looked up on it is an event
-handler for the function of that name, and the compiler checks that the module
-exports a function of every name looked up. The event runs the function in the
-browser by name: the compiler links the app package into ``.web`` and
-``utils/scripts.js`` loads it by its Python module name, so only the module
-name, the function name and the JSON arguments are sent, and nothing is
-evaluated.
-
-The compiler finds the modules in ``sys.modules``, not in the registration
-context: Python runs a module once per process, so an app compiled again in a
-new context, as ``AppHarness`` does, imports none of them anew.
-
-Internal: what an app relies on is the import itself and the events the
-imported functions return, which ``docs/api-reference/browser_javascript.md``
-documents.
-"""
+"""Register app scripts and build events that call their exported functions."""
 
 from __future__ import annotations
 
 import dataclasses
-import functools
+import importlib
 import sys
 from pathlib import Path
-from types import ModuleType
 from typing import Any, Self
 
+from reflex_base.config import get_config
 from reflex_base.event import EventHandler, EventSpec
 from reflex_base.event.context import EventContext
-from reflex_base.js.finder import _app_package
 from reflex_base.utils.exceptions import ReflexRuntimeError
 from reflex_base.utils.format import format_event_handler
 from reflex_base.vars.base import LiteralVar, Var
-
-# The attribute of a JavaScript module that holds what the compiler reads of it.
-_SCRIPT_MODULE = "__reflex_script_module__"
 
 # Specifiers, other than relative paths, that do not name an npm package:
 # absolute paths, the app's own modules (`$/`), subpath imports (`#`) and a
@@ -173,7 +152,7 @@ def _js_argument(value: Any) -> Any:
 
 @dataclasses.dataclass(frozen=True)
 class _JsFunction(EventHandler):
-    """An exported function of a JavaScript module imported from Python.
+    """An exported function of a registered JavaScript module.
 
     An event handler whose event runs the function in the browser, so it works
     wherever an event handler does: an event trigger or a ``callback`` passes
@@ -247,7 +226,7 @@ class _JsFunction(EventHandler):
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class _ScriptModule:
-    """A JavaScript module imported from Python."""
+    """A JavaScript module registered by the app."""
 
     # The JavaScript file.
     path: Path
@@ -255,82 +234,94 @@ class _ScriptModule:
     names: set[str] = dataclasses.field(default_factory=set)
 
 
-def _get_function(module: ModuleType, names: set[str], name: str) -> _JsFunction:
-    """Get a function of a JavaScript module by the name Python looks up.
+class _Module:
+    """A handle whose attributes are named JavaScript exports."""
 
-    Installed as the module's ``__getattr__``. The module is not read when it is
-    imported, so the name is recorded for the compiler to check, and the
-    function is cached on the module. Any lookup records it, so
-    ``hasattr(module, "x")`` or ``getattr(module, "x", None)`` before the
-    compile succeeds, and then fails the compile if the module exports no
-    function ``x``.
+    def __init__(self, name: str, script: _ScriptModule):
+        """Bind the handle to a registered script.
+
+        Args:
+            name: The module name sent to the frontend.
+            script: The file and exports to check during compilation.
+        """
+        self.__name = name
+        self.__script = script
+
+    def __getattr__(self, name: str) -> _JsFunction:
+        """Record the export for the compiler when it is first accessed.
+
+        Args:
+            name: The exported function.
+
+        Returns:
+            The event handler that calls the export.
+
+        Raises:
+            AttributeError: For special names or invalid identifiers.
+        """
+        if name.startswith("__") or not name.isidentifier():
+            msg = f"module {self.__name!r} has no attribute {name!r}"
+            raise AttributeError(msg)
+        function = _JsFunction(self.__name, name)
+        self.__script.names.add(name)
+        setattr(self, name, function)
+        return function
+
+
+def module(path: str) -> _Module:
+    """Register a JavaScript module before the app compiles.
 
     Args:
-        module: The module.
-        names: The names looked up on it so far.
-        name: The name looked up.
+        path: A .js, .ts, .jsx or .tsx file relative to the app package.
 
     Returns:
-        The function.
+        A handle whose named exports work as event handlers.
 
     Raises:
-        AttributeError: For a name that is not an identifier, or a special name
-            such as ``__path__``, which Python and tools look up to inspect a
-            module.
+        ReflexRuntimeError: For an invalid file, conflicting name or late registration.
     """
-    if name.startswith("__") or not name.isidentifier():
-        msg = f"module {module.__name__!r} has no attribute {name!r}"
-        raise AttributeError(msg)
-    function = _JsFunction(module.__name__, name)
-    names.add(name)
-    setattr(module, name, function)
-    return function
-
-
-def _load_module(module: ModuleType, path: Path) -> None:
-    """Register a JavaScript module, and get its functions on first use.
-
-    Args:
-        module: The module being imported.
-        path: The JavaScript file.
-
-    Raises:
-        ReflexRuntimeError: If an event handler runs, which is after the app
-            compiled, so the frontend does not include the module.
-    """
+    package = importlib.import_module(get_config().module.partition(".")[0])
+    root = Path(package.__path__[0]).resolve()
+    relative = Path(path)
+    file = root / relative
+    if (
+        relative.is_absolute()
+        or relative.suffix not in {".js", ".ts", ".jsx", ".tsx"}
+        or "." in str(relative.with_suffix(""))
+        or not file.resolve().is_relative_to(root)
+        or not file.is_file()
+    ):
+        msg = f"Expected a .js, .ts, .jsx or .tsx file inside {root}, got {path!r}."
+        raise ReflexRuntimeError(msg)
+    name = ".".join((package.__name__, *relative.with_suffix("").parts))
+    # Keep registrations with the app package across compilation contexts.
+    scripts = vars(package).setdefault("__reflex_scripts__", {})
+    if name in scripts:
+        if scripts[name].path != file:
+            msg = f"JavaScript module {name} already refers to {scripts[name].path}."
+            raise ReflexRuntimeError(msg)
+        return _Module(name, scripts[name])
     try:
         in_event = bool(EventContext.get().txid)
     except LookupError:
         in_event = False
     if in_event:
         msg = (
-            f"The JavaScript module {module.__name__} is first imported while an "
-            "event handler runs, after the app compiled, so the frontend does not "
-            "include it. Import it at the top of a Python module that the app "
-            "imports when it loads, such as the module that defines the event "
-            "handler."
+            f"The JavaScript module {name} was first registered inside an event "
+            "handler. Call rx.js.module at module level so the frontend includes it."
         )
         raise ReflexRuntimeError(msg)
-    script = _ScriptModule(path)
-    setattr(module, _SCRIPT_MODULE, script)
-    setattr(  # noqa: B010
-        module, "__getattr__", functools.partial(_get_function, module, script.names)
-    )
+    scripts[name] = _ScriptModule(file)
+    return _Module(name, scripts[name])
 
 
 def _app_modules() -> dict[str, _ScriptModule]:
-    """Get the JavaScript modules of the app's package that are imported.
+    """Get registered JavaScript modules in deterministic order.
 
     Returns:
-        The modules, by name, in the order of their names.
+        The loaded app package's scripts, keyed by dotted name.
     """
-    prefix = _app_package() + "."
-    return dict(
-        sorted(
-            (name, script)
-            # A copy: another thread may import while this one reads.
-            for name, module in tuple(sys.modules.items())
-            if name.startswith(prefix)
-            and (script := getattr(module, _SCRIPT_MODULE, None)) is not None
-        )
-    )
+    package = sys.modules.get(get_config().module.partition(".")[0])
+    if package is None:
+        return {}
+    return dict(sorted(vars(package).get("__reflex_scripts__", {}).items()))
