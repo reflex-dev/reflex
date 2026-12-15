@@ -924,9 +924,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         """Convert the string to title case, as Python's str.title does.
 
         A word starts after any character that is not cased, such as a hyphen or
-        a digit. The character data comes from the browser's Unicode version, and
-        a character whose title case differs from its upper case, such as ß,
-        gets its upper case.
+        a digit. The character data comes from the browser's Unicode version.
 
         Returns:
             The string title operation.
@@ -1000,8 +998,13 @@ class StringVar(Var[STRING_TYPE], python_types=str):
     def split(self, separator: StringVar | str = "") -> ArrayVar[list[str]]:
         """Split the string.
 
+        With no separator, or an empty one, this splits into individual
+        characters. That differs from Python's ``str.split()``, which splits
+        on whitespace. Pass a separator such as ``" "`` to split into words.
+
         Args:
-            separator: The separator.
+            separator: The separator. Defaults to ``""``, which splits into
+                individual characters.
 
         Returns:
             The string split operation.

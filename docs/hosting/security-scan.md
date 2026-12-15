@@ -2,7 +2,7 @@
 
 The `reflex cloud scan` command runs a Reflex-aware security review over your app source. It uploads your project to Reflex Cloud, checks it for security and logic flaws, and reports findings by severity.
 
-The **Security Scanner** page in the project sidebar shows the command and the categories checked before deployment.
+Open **Developer tools** and select **Security scanner** to see the command and a summary of the checks.
 
 ```md alert info
 # CLI Command to scan an app

@@ -44,7 +44,7 @@ Settings live at either the organization or the project level.
 | AI and Cloud usage, billing, and credits | Project overview and usage summary |
 | Verified domains and auto-join | Deployment and project-access approvals |
 | Single sign-on (SSO) | Secrets and integrations |
-| Connected cloud providers | Project activity (audit log) |
+| Connected cloud providers and integrations shared across projects | Project activity (audit log) |
 | Organization-wide activity (audit log) | Apps and deployments |
 
 ## Creating an organization
@@ -123,3 +123,5 @@ Governing and organizing:
 - [Audit logs](/docs/ai/organization/audit-logs/) — review who did what.
 - [Moving projects & apps](/docs/ai/organization/moving-projects-and-apps/) — move work between projects and organizations.
 - [Connect a cloud provider](/docs/ai/organization/cloud-providers/) — run apps on your own infrastructure.
+
+Use [Policies and Limits](/docs/ai/organization/policies-and-limits/) to set defaults for new projects, restrict deployment regions, and review organization security settings. Use [organization context](/docs/ai/features/knowledge/#organization-context) to share terminology across projects.

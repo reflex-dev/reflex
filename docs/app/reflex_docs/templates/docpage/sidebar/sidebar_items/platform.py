@@ -47,6 +47,7 @@ def get_sidebar_items_platform_build():
             "Builder",
             children=[
                 ai_builder.features.editor_modes,
+                ai_builder.features.apps_and_threads,
                 ai_builder.features.planning,
                 ai_builder.features.generation_controls,
                 ai_builder.features.agent_tools,
@@ -74,6 +75,8 @@ def get_sidebar_items_platform_build():
                 ai_builder.features.user_authentication,
                 ai_builder.features.workflows,
                 ai_builder.features.integration_shortcut,
+                ai_builder.features.data_explorer,
+                ai_builder.features.managed_database,
             ],
         ),
         create_item(
@@ -111,6 +114,7 @@ def get_sidebar_items_platform_deploy():
         create_item(
             "Configure",
             children=[
+                ai_builder.app_lifecycle.deployment_environments,
                 hosting.machine_types,
                 hosting.regions,
                 hosting.secrets_environment_vars,
@@ -122,6 +126,7 @@ def get_sidebar_items_platform_deploy():
             children=[
                 hosting.app_management,
                 hosting.logs,
+                ai_builder.app_lifecycle.observability,
                 hosting.security_scan,
             ],
         ),
@@ -163,6 +168,7 @@ def get_sidebar_items_platform_organization():
                 ai_builder.organization.service_accounts,
                 hosting.tokens,
                 ai_builder.organization.cloud_providers,
+                ai_builder.organization.policies_and_limits,
                 ai_builder.organization.audit_logs,
                 ai_builder.organization.moving_projects_and_apps,
             ],
@@ -210,6 +216,7 @@ def get_sidebar_items_platform_integrations():
                 ai_builder.integrations.perplexity,
                 ai_builder.integrations.replicate,
                 ai_builder.integrations.roboflow,
+                ai_builder.integrations.together,
             ],
         ),
         create_item(
@@ -229,11 +236,20 @@ def get_sidebar_items_platform_integrations():
             children=[
                 ai_builder.integrations.atlan,
                 ai_builder.integrations.aws,
+                ai_builder.integrations.bigquery,
                 ai_builder.integrations.box,
+                ai_builder.integrations.clay,
                 ai_builder.integrations.database,
                 ai_builder.integrations.databricks,
+                ai_builder.integrations.google_docs,
+                ai_builder.integrations.google_drive,
+                ai_builder.integrations.google_sheets,
+                ai_builder.integrations.google_slides,
                 ai_builder.integrations.hubspot,
+                ai_builder.integrations.mongodb,
                 ai_builder.integrations.notion,
+                ai_builder.integrations.onedrive,
+                ai_builder.integrations.snowflake,
                 ai_builder.integrations.supabase,
             ],
         ),
@@ -241,6 +257,11 @@ def get_sidebar_items_platform_integrations():
             "Communication",
             children=[
                 ai_builder.integrations.circleback,
+                ai_builder.integrations.gmail,
+                ai_builder.integrations.google_calendar,
+                ai_builder.integrations.nooks,
+                ai_builder.integrations.outlook_calendar,
+                ai_builder.integrations.outlook_mail,
                 ai_builder.integrations.resend,
                 ai_builder.integrations.twilio,
                 ai_builder.integrations.zoom,
@@ -249,10 +270,14 @@ def get_sidebar_items_platform_integrations():
         create_item(
             "Developer Tools",
             children=[
+                ai_builder.integrations.aggrid,
+                ai_builder.integrations.agno,
                 ai_builder.integrations.github,
+                ai_builder.integrations.http_api,
                 ai_builder.integrations.jira,
                 ai_builder.integrations.linear,
                 ai_builder.integrations.lucid,
+                ai_builder.integrations.private_http_api,
             ],
         ),
         create_item("Payments", children=[ai_builder.integrations.stripe]),
