@@ -607,10 +607,10 @@ def test_initialise_vite_config(config, expected_output):
     assert expected_output in output
 
 
-def test_vite_config_allows_only_linked_stylesheet_directories(
+def test_vite_config_limits_linked_stylesheets_to_assets(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
 ):
-    """Allow only the source directories of linked CSS files.
+    """Allow sibling fonts without granting access to external directories.
 
     Args:
         tmp_path: The app root.
@@ -652,8 +652,16 @@ def test_vite_config_allows_only_linked_stylesheet_directories(
         (styles / "main.css").symlink_to(source)
     except OSError:
         pytest.skip("Symlinks unavailable")
+    external = tmp_path / "outside.css"
+    external.touch()
+    (styles / "extra.css").symlink_to(external)
     _compile_vite_config(Config(app_name="test"))
-    assert template.call_args.kwargs["fs_allow"] == [source.resolve().parent.as_posix()]
+    assert template.call_args.kwargs["fs_allow"] == [
+        (tmp_path / "assets").resolve().as_posix()
+    ]
+    (styles / "main.css").unlink()
+    _compile_vite_config(Config(app_name="test"))
+    assert template.call_args.kwargs["fs_allow"] == []
 
 
 def test_react_compiler_vite_config():
