@@ -314,6 +314,12 @@ def test_default_app(app: App):
     assert app.admin_dash is None
 
 
+def test_scroll_restoration_is_keyword_only():
+    """scroll_restoration keeps the positions of App's older positional fields."""
+    field = next(f for f in dataclasses.fields(App) if f.name == "scroll_restoration")
+    assert field.kw_only is True
+
+
 def test_multiple_states_error(
     monkeypatch: pytest.MonkeyPatch,
     test_state: BaseState,
@@ -500,6 +506,48 @@ def test_add_page_set_route_nested(app: App, index_page: ComponentCallable):
     assert app._unevaluated_pages == {}
     app.add_page(index_page, route=route)
     assert app._unevaluated_pages.keys() == {route}
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "reason"),
+    [
+        ("Foo", "foo", "routes are matched case-insensitively"),
+        ("Docs/start", "docs/Start", "routes are matched case-insensitively"),
+        ("users/[id]/Edit", "users/[id]/edit", "routes are matched case-insensitively"),
+        (
+            "Item/[id]",
+            "item/[slug]",
+            "dynamic segment names must match (`[id]` != `[slug]`)",
+        ),
+        (
+            "item/[id]",
+            "item/[[slug]]",
+            "dynamic segment names must match (`[id]` != `[[slug]]`)",
+        ),
+        (
+            "posts/__SINGLE_SEGMENT__",
+            "posts/[id]",
+            "dynamic segment names must match (`__SINGLE_SEGMENT__` != `[id]`)",
+        ),
+    ],
+)
+def test_compile_rejects_route_conflicts(index_page, about_page, first, second, reason):
+    """Reject conflicting routes before evaluating either page.
+
+    Args:
+        index_page: The first page.
+        about_page: The second page.
+        first: Initial route.
+        second: Conflicting route.
+        reason: Expected conflict explanation.
+    """
+    app = App(_state=EmptyState)
+    app.add_page(index_page, route=first)
+    app.add_page(about_page, route=second)
+    expected = f"Route `{second}` conflicts with route `{first}`; {reason}."
+    with pytest.raises(exceptions.RouteValueError, match=f"^{re.escape(expected)}$"):
+        app._compile(dry_run=True)
+    assert app._evaluated_pages == set()
 
 
 def test_add_page_on_load_tuple(app: App, index_page: ComponentCallable):
@@ -8303,8 +8351,12 @@ def test_write_stateful_pages_marker_concurrent_readers_see_valid_json(
             writers = [pool.submit(writer) for _ in range(4)]
             for future in writers:
                 future.result()
-        finally:
+        except BaseException:
+            # Frees the readers at once instead of after the barrier's timeout.
+            # Only on failure: once the last round is released, a reader can
+            # still be waking up in wait(), and an abort then breaks it.
             round_started.abort()
+            raise
         for future in readers:
             future.result()
     assert json.loads(marker.read_text()) == routes
