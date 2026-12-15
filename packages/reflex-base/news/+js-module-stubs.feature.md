@@ -1,0 +1,1 @@
+In development, Reflex writes a type stub beside each script registered with `rx.js.module`. Import the stub inside `if TYPE_CHECKING:` to check calls against TypeScript or JSDoc annotations. Production builds leave the source tree alone. See [Type Stubs](https://reflex.dev/docs/api-reference/browser-javascript/#type-stubs).
