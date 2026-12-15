@@ -16,8 +16,14 @@ from reflex_build_sdk import (
     APIConnectionError,
     APIResponseValidationError,
     APITimeoutError,
+    LoginDeniedError,
 )
-from reflex_build_sdk.types import DeploymentReport, GcpConnection, GcpStatus
+from reflex_build_sdk.types import (
+    DeploymentReport,
+    GcpConnection,
+    GcpStatus,
+    LoginRequest,
+)
 from reflex_cli import constants
 from reflex_cli.utils import hosting
 from reflex_cli.utils.exceptions import TokenAccessDeniedError, TokenValidationError
@@ -1874,10 +1880,11 @@ def test_generate_config_with_existing_file_returns_none(
 def test_a_browser_login_prints_the_code_the_approval_page_asks_for(
     mocker: MockerFixture,
 ):
-    """The code is what lets the person approving tell this login from another."""
-    from reflex_build_sdk import LoginDeniedError
-    from reflex_build_sdk.types import LoginRequest
+    """The code is what lets the person approving tell this login from another.
 
+    Args:
+        mocker: Pytest mocker fixture.
+    """
     client = mocker.MagicMock()
     client.__enter__.return_value = client
     client.auth.begin_login.return_value = LoginRequest(

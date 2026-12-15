@@ -379,6 +379,12 @@ def test_begin_login(
     ],
 )
 def test_login_code(request_id: str, code: str):
+    """The code is derived from the request id, the same way Reflex Build derives it.
+
+    Args:
+        request_id: The login request's id.
+        code: The code that request id has to give.
+    """
     assert login_code(request_id) == code
 
 
