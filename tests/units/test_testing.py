@@ -256,6 +256,39 @@ def test_app_harness_failed_start_neither_freezes_nor_thaws(
     assert fake_gc.frozen == frozen_before
 
 
+def test_app_harness_stops_when_interrupted_while_freezing(
+    tmp_path, monkeypatch, fake_gc
+):
+    """An interrupt during the collection before the freeze still stops the harness.
+
+    ``__exit__`` never runs when ``__enter__`` raises, so only ``start()`` can
+    stop what it started.
+
+    Args:
+        tmp_path: pytest tmp_path fixture
+        monkeypatch: pytest monkeypatch fixture
+        fake_gc: The recording stand-in for `gc`.
+    """
+    harness = AppHarness.create(root=tmp_path)
+    _stub_start_steps(monkeypatch, harness, fake_gc.calls)
+    # Quitting the browsers is the one step stop() always runs.
+    harness._frontends.append(
+        mock.Mock(quit=functools.partial(fake_gc.calls.append, "quit"))
+    )
+
+    def collect():
+        fake_gc.calls.append("collect")
+        raise KeyboardInterrupt
+
+    fake_gc.collect = collect
+
+    with pytest.raises(KeyboardInterrupt):
+        harness.start()
+
+    assert fake_gc.calls == [*_START_STEPS, "collect", "quit"]
+    assert fake_gc.frozen == 0
+
+
 def test_app_harness_unfreezes_when_a_stop_step_raises(tmp_path, monkeypatch, fake_gc):
     """A failing cleanup step does not leave the heap frozen.
 

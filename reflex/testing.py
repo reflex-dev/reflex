@@ -472,6 +472,15 @@ class AppHarness:
             self._start_backend()
             self._start_frontend()
             self._wait_frontend()
+            # The app lives until stop(): full collections skip it instead of walking
+            # it, which stalls the backend's event loop in a large app.
+            if not gc.get_freeze_count():
+                # Collect first, so the startup's garbage is freed rather than frozen.
+                gc.collect()
+                # Flag first: an interrupt in between leaves stop() unfreezing an
+                # empty freeze, not a freeze that nothing thaws.
+                self._froze_heap = True
+                gc.freeze()
         except BaseException as start_error:
             try:
                 self.stop()
@@ -481,13 +490,6 @@ class AppHarness:
                     f"Stopping the harness after it failed to start also failed: {stop_error!r}"
                 )
             raise
-        # The app lives until stop(): full collections skip it instead of walking
-        # it, which stalls the backend's event loop in a large app.
-        if not gc.get_freeze_count():
-            # Collect first, so the startup's garbage is freed rather than frozen.
-            gc.collect()
-            gc.freeze()
-            self._froze_heap = True
         return self
 
     @staticmethod
