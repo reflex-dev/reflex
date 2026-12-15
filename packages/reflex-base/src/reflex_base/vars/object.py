@@ -84,29 +84,28 @@ def _unserialized_property_error(var_type: GenericType, name: str) -> VarAttribu
     """
     if types.is_union(var_type):
         detail = f"union type '{var_type}' may not be included in serialized state."
+    elif (
+        isinstance(var_type, type)
+        and serializers.get_serializer(var_type)
+        is serializers.serialize_sqlalchemy_base
+    ):
+        detail = (
+            f"SQLAlchemy model '{var_type.__name__}' is not included in serialized "
+            "state. Register an `rx.serializer` for the model to include the "
+            "value, or access a mapped attribute instead."
+        )
+    elif isinstance(var_type, type) and dataclasses.is_dataclass(var_type):
+        detail = (
+            f"dataclass '{var_type.__name__}' is not included in serialized state. "
+            "Only declared dataclass fields are serialized; register an "
+            "`rx.serializer` for the dataclass to include it."
+        )
     else:
-        if (
-            isinstance(var_type, type)
-            and serializers.get_serializer(var_type)
-            is serializers.serialize_sqlalchemy_base
-        ):
-            detail = (
-                f"SQLAlchemy model '{var_type.__name__}' is not included in serialized "
-                "state. Register an `rx.serializer` for the model to include the "
-                "value, or access a mapped attribute instead."
-            )
-        elif isinstance(var_type, type) and dataclasses.is_dataclass(var_type):
-            detail = (
-                f"dataclass '{var_type.__name__}' is not included in serialized state. "
-                "Only declared dataclass fields are serialized; register an "
-                "`rx.serializer` for the dataclass to include it."
-            )
-        else:
-            detail = (
-                f"Pydantic model '{var_type.__name__}' is not included in serialized "
-                "state. Use `@pydantic.computed_field` to include the computed value in "
-                "model_dump()."
-            )
+        detail = (
+            f"Pydantic model '{var_type.__name__}' is not included in serialized "
+            "state. Use `@pydantic.computed_field` to include the computed value in "
+            "model_dump()."
+        )
     return VarAttributeError(f"The property '{name}' on {detail}")
 
 
