@@ -386,7 +386,7 @@ async def test_resolve_delta_failure_does_not_wait_forever(blocked_first: bool):
     try:
         await asyncio.wait({task}, timeout=2)
         assert task.done()
-        with pytest.raises(ValueError, match="getter failed"):
+        with pytest.raises(ValueError, match=r"^getter failed$"):
             task.result()
         assert stopped.is_set()
     finally:
