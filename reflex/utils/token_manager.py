@@ -325,7 +325,9 @@ class RedisTokenManager(LocalTokenManager):
             )
         stored = await pipeline.execute()
         # A token disconnected meanwhile may have had its record deleted
-        # before it was stored again here, which would bring it back.
+        # before it was stored again here, which would bring it back, even
+        # where the reply says it was not stored: the pipeline retries after
+        # a lost reply, and the retry finds the record its first attempt stored.
         delete_if_holds = cast(
             "Callable[..., Coroutine[None, None, bytes | None]]", self.redis.eval
         )
@@ -333,12 +335,12 @@ class RedisTokenManager(LocalTokenManager):
         for (token, socket_record), value, was_stored in zip(
             own_records, values, stored, strict=True
         ):
-            if not was_stored:
-                kept.append((token, value))
-            elif self.token_to_socket.get(token) is not socket_record:
+            if self.token_to_socket.get(token) is not socket_record:
                 await delete_if_holds(
                     _RELEASE_LOCK_SCRIPT, 1, self._get_redis_key(token), value
                 )
+            elif not was_stored:
+                kept.append((token, value))
         if kept:
             # Redis already holds a record: this one, which survived, or a
             # newer one (a claim by another instance or a relink here),

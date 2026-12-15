@@ -1340,10 +1340,23 @@ async def test_redis_token_manager_resync_socket_records():
     }
 
 
+@pytest.mark.parametrize(
+    "reply_lost",
+    [
+        pytest.param(False, id="stored"),
+        # The pipeline's retry finds the record its first attempt stored.
+        pytest.param(True, id="reply_lost"),
+    ],
+)
 async def test_redis_token_manager_resync_keeps_disconnected_tokens_gone(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, reply_lost: bool
 ):
-    """A token disconnected while its record is stored again does not come back."""
+    """A token disconnected while its record is stored again does not come back.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+        reply_lost: Whether the restore's reply says the record was already there.
+    """
     redis = mock_redis()
     manager = RedisTokenManager(redis)
     record = SocketRecord(instance_id=manager.instance_id, sid="sid-own")
@@ -1357,7 +1370,8 @@ async def test_redis_token_manager_resync_keeps_disconnected_tokens_gone(
 
         async def disconnect_then_execute() -> list[Any]:
             await manager.disconnect_token("own", "sid-own")
-            return await execute()
+            replies = await execute()
+            return [False] * len(replies) if reply_lost else replies
 
         monkeypatch.setattr(restore, "execute", disconnect_then_execute)
         return restore
