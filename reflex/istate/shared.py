@@ -338,6 +338,14 @@ class SharedStateBaseInternal(State):
         if not isinstance(self, SharedState):
             msg = "Can only link SharedState instances."
             raise ReflexRuntimeError(msg)
+        if (
+            linked_cls := self._get_root_state()._linked_class(type(self))
+        ) is not None and linked_cls is not type(self):
+            msg = (
+                f"Cannot link {type(self).__name__} because its ancestor "
+                f"{linked_cls.__name__} is already linked."
+            )
+            raise ReflexRuntimeError(msg)
         if self._linked_to == token:
             return self  # already linked to this token
         if self._linked_to and self._linked_to != token:
