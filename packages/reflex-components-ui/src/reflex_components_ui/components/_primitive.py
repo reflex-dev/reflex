@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, ClassVar
 
-from reflex_components_ui.components._template import TemplatePart, argument
+from reflex_components_ui.components._template import TemplatePart
 from reflex_components_ui.constants import UI_SDK_CORE, UI_SDK_REACT
 
 
@@ -17,7 +17,7 @@ class PrimitivePart(TemplatePart):
 
     lib_dependencies: list[str] = [UI_SDK_CORE, UI_SDK_REACT]
 
-    _signature: ClassVar[str] = f"(({argument('state')}) => ({{body}}))"
+    _signature: ClassVar[str] = "(({state}) => ({body}))"
 
     _arguments: ClassVar[tuple[tuple[str, Any], ...]] = (("state", dict[str, Any]),)
 

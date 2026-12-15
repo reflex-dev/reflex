@@ -329,6 +329,41 @@ def test_ui_sdk_primitive_with_a_render_function(
     )
 
 
+def test_a_part_function_inside_another_names_its_state_apart(
+    ui_plugin: UIPlugin, primitive_files: dict[str, Any]
+):
+    """A track's function inside a control's reads both states, each by a name of its own.
+
+    Once the control's function is made, a part's function at the top binds
+    the state by its own name again.
+    """
+    knob = rx.ui.primitives.slider.create_parts(
+        root="div", control="div", track="div", thumb="div", thumb_input="input"
+    )
+    control = knob.control(
+        lambda control: knob.track(lambda track: rx.el.span(control.value, track.value))
+    )
+    track = knob.track(lambda track: rx.el.span(track.value))
+    assert (control.render()["children"], track.render()["children"]) == (
+        [
+            {
+                "contents": (
+                    "((rx_tpl_state) => ((jsx(UISDKPrimitiveSliderTrack, ({}), "
+                    '((rx_tpl_state_1) => ((jsx("span", ({}), rx_tpl_state?.["value"], '
+                    'rx_tpl_state_1?.["value"]))))))))'
+                )
+            }
+        ],
+        [
+            {
+                "contents": (
+                    '((rx_tpl_state) => ((jsx("span", ({}), rx_tpl_state?.["value"]))))'
+                )
+            }
+        ],
+    )
+
+
 def test_mappings_and_a_root_without_an_element(
     ui_plugin: UIPlugin, primitive_files: dict[str, Any]
 ):

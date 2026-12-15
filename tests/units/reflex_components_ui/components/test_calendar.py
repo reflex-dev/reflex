@@ -545,3 +545,29 @@ def test_a_template_may_name_its_argument_in_a_string(ui_plugin: UIPlugin):
         "UISDKCalendarWeeks",
         "UISDKCalendarWeeks",
     ]
+
+
+def test_a_function_inside_another_names_its_arguments_apart(ui_plugin: UIPlugin):
+    """A day's function inside a grid's reads the grid's state, and its own, by names of their own.
+
+    Both are called with a state: were the two named the same in JavaScript,
+    the day's would hide the grid's, and the month would read the day's state.
+    The day of the cell keeps the name of the cell of the weeks it is in.
+    """
+    grid = rx.ui.calendar.grid(
+        lambda grid: rx.ui.calendar.weeks(
+            lambda cell: rx.ui.calendar.day(
+                lambda day: rx.el.span(grid.month, day.label, cell.date)
+            )
+        )
+    )
+    assert grid.render()["children"] == [
+        {
+            "contents": (
+                "((rx_tpl_state) => ((jsx(UISDKCalendarWeeks, ({}), ((rx_tpl_cell) => "
+                "((jsx(UISDKCalendarDay, ({className:sx_73550efafc_c,value:rx_tpl_cell.date}), "
+                '((rx_tpl_state_1) => ((jsx("span", ({}), rx_tpl_state?.["month"], '
+                'rx_tpl_state_1?.["label"], rx_tpl_cell?.["date"]))))))))))))'
+            )
+        }
+    ]
