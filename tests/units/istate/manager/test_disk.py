@@ -310,7 +310,7 @@ async def test_close_stops_waiting_for_stuck_disk_write(
     caplog: pytest.LogCaptureFixture,
     cancel_close: bool,
 ):
-    """A blocked worker thread must not hold shutdown past its deadline.
+    """Shutdown returns on time without letting a newer write overtake an older one.
 
     Args:
         tmp_path: Isolated state directory.
@@ -323,20 +323,24 @@ async def test_close_stops_waiting_for_stuck_disk_write(
     started = asyncio.Event()
     release = Event()
     loop = asyncio.get_running_loop()
+    atomic_write = disk._atomic_write_bytes
+    token = StateToken(ident="client", cls=int)
 
-    def stuck_write(_path: Path, _data: bytes) -> None:
-        """Keep the disk thread blocked until the test releases it.
+    def pause_first_write(path: Path, data: bytes) -> None:
+        """Pause the first save while allowing any later save to reach disk.
 
         Args:
-            _path: Destination path.
-            _data: Serialized state.
+            path: Destination path.
+            data: Serialized state.
         """
-        loop.call_soon_threadsafe(started.set)
-        assert release.wait(timeout=10)
+        if data == token.serialize(1):
+            loop.call_soon_threadsafe(started.set)
+            assert release.wait(timeout=10)
+        atomic_write(path, data)
 
-    monkeypatch.setattr(disk, "_atomic_write_bytes", stuck_write)
+    monkeypatch.setattr(disk, "_atomic_write_bytes", pause_first_write)
     manager = StateManagerDisk(_write_debounce_seconds=0.001)
-    await manager.set_state(StateToken(ident="client", cls=int), 1)
+    await manager.set_state(token, 1)
     writer = manager._write_queue_task
     assert writer is not None
     await asyncio.wait_for(started.wait(), timeout=5)
@@ -351,8 +355,8 @@ async def test_close_stops_waiting_for_stuck_disk_write(
         assert close.cancelled() is cancel_close
         if not cancel_close:
             close.result()
-        assert writer.cancelling()
-        assert manager._write_queue_task is None
+        await manager.set_state(token, 2)
+        assert manager._write_queue_task is writer
         assert (
             "Disk state writer did not finish during shutdown. Unsaved states may be lost."
             in caplog.messages
@@ -360,10 +364,20 @@ async def test_close_stops_waiting_for_stuck_disk_write(
     finally:
         release.set()
         await asyncio.gather(close, writer, return_exceptions=True)
+        await manager.close()
+    assert await StateManagerDisk().get_state(token) == 2
 
 
-async def test_close_propagates_writer_timeout():
-    """A disk timeout is a write failure distinct from the shutdown deadline."""
+async def test_close_propagates_writer_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A disk timeout is a write failure distinct from the shutdown deadline.
+
+    Args:
+        tmp_path: Isolated state directory.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
     manager = StateManagerDisk()
 
     fail_write = AsyncMock(side_effect=TimeoutError("disk failed"))
@@ -406,12 +420,17 @@ async def test_close_flushes_updates_queued_during_final_write(
 
 
 @pytest.mark.parametrize("cancel_close", [False, True])
-async def test_close_and_writer_cancelled_together(cancel_close: bool):
+async def test_close_and_writer_cancelled_together(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cancel_close: bool
+):
     """Only cancellation of the caller propagates through shutdown.
 
     Args:
+        tmp_path: Isolated state directory.
+        monkeypatch: The pytest monkeypatch fixture.
         cancel_close: Whether shutdown is cancelled along with the writer.
     """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
     manager = StateManagerDisk()
     writer = manager._write_queue_task = asyncio.create_task(asyncio.sleep(60))
     close = asyncio.create_task(manager.close())

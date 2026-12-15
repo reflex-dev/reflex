@@ -533,6 +533,9 @@ class StateManagerDisk(StateManager):
     async def close(self):
         """Allow up to five seconds for pending disk writes during shutdown.
 
+        If the wait ends early, the writer keeps draining the queue so later
+        saves cannot overtake an in-flight disk write.
+
         Raises:
             asyncio.CancelledError: If the caller was cancelled during shutdown.
         """
@@ -545,8 +548,9 @@ class StateManagerDisk(StateManager):
                     if done and not task.cancelled():
                         task.result()
                 finally:
-                    self._write_queue_task = None
-                    if task.cancel():
+                    if task.done():
+                        self._write_queue_task = None
+                    else:
                         logger.warning(
                             "Disk state writer did not finish during shutdown. "
                             "Unsaved states may be lost."
