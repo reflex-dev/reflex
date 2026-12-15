@@ -1013,3 +1013,43 @@ def test_copy_tree_preserves_ignored_existing_entries(tmp_path: Path) -> None:
     assert (destination / "absent" / "ignored.css").read_text() == "ignored"
     assert not (destination / "old.txt").exists()
     assert (destination / "template.txt").read_text() == "template"
+
+
+@pytest.mark.parametrize("source_directory_exists", [False, True])
+def test_copy_tree_removes_directory_symlink_without_following_it(
+    tmp_path: Path,
+    source_directory_exists: bool,
+) -> None:
+    """Removing a destination directory symlink must not touch its target."""
+    source = tmp_path / "source"
+    destination = tmp_path / "destination"
+    source.mkdir()
+    destination.mkdir()
+
+    external_directory = tmp_path / "external-package"
+    external_directory.mkdir()
+    external_file = external_directory / "package.json"
+    external_file.write_text('{"name": "local-package"}', encoding="utf-8")
+
+    if source_directory_exists:
+        source_package = source / "local-package"
+        source_package.mkdir()
+        (source_package / "template.txt").write_text("template", encoding="utf-8")
+
+    destination_link = destination / "local-package"
+    try:
+        destination_link.symlink_to(external_directory, target_is_directory=True)
+    except (OSError, NotImplementedError) as error:
+        pytest.skip(f"directory symlinks unavailable: {error}")
+
+    path_ops.copy_tree(source, destination)
+
+    assert not destination_link.is_symlink()
+    assert external_directory.is_dir()
+    assert external_file.read_text(encoding="utf-8") == '{"name": "local-package"}'
+    if source_directory_exists:
+        assert (destination_link / "template.txt").read_text(
+            encoding="utf-8"
+        ) == "template"
+    else:
+        assert not destination_link.exists()

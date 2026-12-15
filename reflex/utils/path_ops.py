@@ -115,7 +115,11 @@ def copy_tree(
                 if item.name in ignored:
                     continue
                 source_item = source / item.name
-                if item.is_dir() and (source_item.is_dir() or not source_item.exists()):
+                if item.is_symlink():
+                    item.unlink()
+                elif item.is_dir() and (
+                    source_item.is_dir() or not source_item.exists()
+                ):
                     remove_unignored(item, source_item)
                     if not any(item.iterdir()):
                         rm(item)
