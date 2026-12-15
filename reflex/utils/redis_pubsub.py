@@ -302,16 +302,8 @@ class TopologyPubSub:
                         continue
                 else:
                     if nodes.node is not None and nodes.node.address != address:
-                        await nodes.node.stop()
-                        nodes.node = None
-                        # Messages received during discovery precede the lapse.
-                        while not nodes.events.empty():
-                            event = nodes.events.get_nowait()
-                            if isinstance(event, dict):
-                                yield event
-                        if nodes.subscribed:
-                            nodes.subscribed = False
-                            yield _subscription_change(PUNSUBSCRIBE)
+                        async for message in nodes.leave():
+                            yield message
                         logger.info(
                             f"Redis pub/sub moves to the master {address[0]}:{address[1]}"
                         )
@@ -355,6 +347,24 @@ class _NodeSet:
         )
         task.add_done_callback(functools.partial(_put_ended, self.events))
         self.node = _NodeSubscription(address, task)
+
+    async def leave(self) -> AsyncGenerator[dict[str, Any]]:
+        """Stop the previous subscription before moving to a new master.
+
+        Yields:
+            Messages received during discovery, then any subscription lapse.
+        """
+        if self.node is None:
+            return
+        await self.node.stop()
+        self.node = None
+        while not self.events.empty():
+            event = self.events.get_nowait()
+            if isinstance(event, dict):
+                yield event
+        if self.subscribed:
+            self.subscribed = False
+            yield _subscription_change(PUNSUBSCRIBE)
 
     def failed(self, reason: str, error: BaseException | None) -> None:
         """Log the first failure of each outage.
