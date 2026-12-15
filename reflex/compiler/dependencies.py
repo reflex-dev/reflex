@@ -243,6 +243,9 @@ def watch_inputs(
             parent, leaf = os.path.split(name)
             if parent not in parents:
                 parents[parent] = os.path.realpath(parent)
+                if parents[parent] != parent:
+                    # Retargeting an ancestor can change presence without a child event.
+                    files.update(p for p in path.parents if p.is_symlink())
             if parents[parent] != parent:
                 files.add(Path(parents[parent], leaf))
             if follow and path.is_symlink():

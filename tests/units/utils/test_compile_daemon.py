@@ -1956,3 +1956,36 @@ def test_dangling_link_changes_during_watch_gap(tmp_path, monkeypatch):
     assert compile_daemon._missed_changes(after, compile_daemon._snapshot({link})) == {
         link
     }
+
+
+@pytest.mark.parametrize("kind", ["exists", "lexists"])
+def test_presence_parent_retarget(tmp_path, monkeypatch, kind):
+    """Retargeting a directory link can change a nested presence probe."""
+    app = tmp_path / "app"
+    app.mkdir()
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    for target in (first, second):
+        (target / "nested").mkdir(parents=True)
+    (second / "nested" / "flag").touch()
+    alias = app / "content"
+    try:
+        alias.symlink_to(first, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+
+    key = f"{kind}:{alias / 'nested' / 'flag'}"
+    observed = {key: page_cache.observation(key)}
+    manifest = {"pages": {"index": {"observed": observed}}}
+    monkeypatch.setattr(disk_cache, "load_manifest", lambda: manifest)
+    state = compile_daemon._WatchState.build([app], app)
+    before = compile_daemon._snapshot(state.watch_paths())
+    alias.unlink()
+    alias.symlink_to(second, target_is_directory=True)
+
+    assert page_cache.observation(key) != observed[key]
+    assert state.accepts(alias)
+    assert not state.accepts(app / "unrelated")
+    assert alias in compile_daemon._missed_changes(
+        before, compile_daemon._snapshot(state.watch_paths())
+    )
