@@ -9,8 +9,7 @@ in ``reflex-components-core`` (e.g. ``WindowEventListener``, ``upload``).
 Auto-memoized components compile using one of two render strategies:
 
 - Passthrough memo bodies render the root component with a ``{children}`` hole.
-  The page still renders the descendants, which keeps root-level introspection
-  such as ``Form._get_form_refs`` working against the authored child tree.
+  The page still renders the descendants.
 - Snapshot memo bodies render the captured subtree in the memo module. This is
   required for non-recursive memoization leaves and structural forms
   (``Foreach``) whose stateful render logic belongs inside the memo component
@@ -248,9 +247,10 @@ def _is_structural_memoization_child(component: Component) -> bool:
 def scope_var_names(component: Component, *, recursive: bool) -> dict[str, None]:
     """Get the scoped variables that a component reads from its surroundings.
 
-    A loop variable names itself in ``VarData.deps``, and every var built
-    from it carries that name. A generated function that the
-    component moves into must receive these names as props.
+    A loop variable, like an ``@rx.memo`` parameter, names itself in
+    ``VarData.deps``, and every var built from it carries that name. A
+    generated function that the component moves into must receive these
+    names as props.
 
     Args:
         component: The component to inspect.

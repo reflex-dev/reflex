@@ -15,7 +15,6 @@ import reflex as rx
 from reflex.compiler.compiler import compile_page
 from reflex.istate.manager.memory import StateManagerMemory
 from reflex.istate.manager.token import BaseStateToken
-from reflex.istate.proxy import StateProxy
 from reflex.istate.shared import SharedState, SharedStateBaseInternal
 from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
@@ -137,19 +136,22 @@ def test_report_panel_compiles_frontend_event_and_state_bindings(example):
 
 @asynccontextmanager
 async def session(example, owner="alice"):
-    """Use real Reflex state, StateProxy and state-manager lock semantics."""
+    """Use real Reflex state and state-manager lock semantics."""
     manager = StateManagerMemory()
     token = uuid4().hex
     try:
-        with EventContext(token=token, state_manager=manager, enqueue_impl=AsyncMock()):
+        with EventContext(
+            token=token, state_manager=manager, enqueue_impl=AsyncMock()
+        ) as ctx:
             cls = example.module.ReportState
-            root = await manager.get_state(BaseStateToken(ident=token, cls=cls))
-            state = root.get_substate(cls.get_full_name().split("."))
-            proxy = StateProxy(state)
-            async with proxy:
-                auth = await proxy.get_state(example.auth)
+            # Like a background task's state: loaded by an event that released
+            # the lock, so read-only until entered.
+            async with ctx.modify_state(BaseStateToken(ident=token, cls=cls)) as root:
+                state = await root.get_state(cls)
+            async with state:
+                auth = await state.get_state(example.auth)
                 auth._owner_id = owner
-            yield proxy
+            yield state
     finally:
         await manager.close()
 

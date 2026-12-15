@@ -36,6 +36,12 @@ Open **Plan** in the app workspace to review the current sections and tasks. You
 
 For a multi-page or integration-heavy request, wait until the agent produces the plan. Confirm that each section describes a concrete outcome, dependencies appear in the right order, and validation is included before implementation begins. Keep manual edits focused so the plan remains useful as a progress record.
 
+## Review a wireframe
+
+For a plan that includes app screens, open **Wireframe** in the Plan view. If the option is available and the plan has no draft, choose **Generate wireframe**. Review the proposed layout, select a component to edit its type or description, and check the preview again. The approval card shows whether a wireframe is attached.
+
+Choose **Request changes** to revise the plan, or **Approve plan** to start building. Use **Detach wireframe** if you want to approve the plan without that layout. Under account settings, **Auto-accept questions and plans** lets the builder proceed with its recommendation after a short countdown unless you intervene.
+
 ## Move Between Plan and Implementation
 
 You can keep the **Plan** view open while generation runs and move back to **Preview** without discarding the plan. When you revise a plan during generation, make the change explicit in chat as well so the agent can reconcile the latest instruction with work already in progress.

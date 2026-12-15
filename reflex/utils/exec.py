@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import gc
 import hashlib
 import importlib.util
 import json
@@ -218,9 +219,9 @@ def _with_development_condition(environ: Mapping[str, str]) -> dict[str, str]:
     react-router's dev CLI requires the condition and relaunches itself to
     enable it. Setting it up front skips that relaunch under node, which reads
     NODE_OPTIONS. Bun applies neither NODE_OPTIONS nor BUN_OPTIONS to the
-    process it spawns for a package script, so a node-less install relaunches
-    regardless and relies on the CLI passing the condition along as a flag.
-    The setting does not leak into the parent process.
+    process it spawns for a package script, so `_frontend_dev_command` passes
+    the condition to bun as a flag instead. The setting does not leak into the
+    parent process.
 
     Args:
         environ: The base environment.
@@ -233,6 +234,33 @@ def _with_development_condition(environ: Mapping[str, str]) -> dict[str, str]:
     if _DEV_CONDITION_FLAG not in existing.split():
         env["NODE_OPTIONS"] = f"{existing} {_DEV_CONDITION_FLAG}".strip()
     return env
+
+
+def _frontend_dev_command() -> list[str]:
+    """Build the command that starts the frontend dev server.
+
+    Node runs the package.json `dev` script and takes the `development`
+    condition from NODE_OPTIONS. Without a supported node, bun is the runtime
+    and ignores that variable, leaving react-router's dev CLI to relaunch
+    itself with the condition, which fails on Windows. When bun is the
+    runtime, bun runs the CLI directly with the condition as a flag, so the
+    CLI never relaunches.
+
+    Returns:
+        The command to run from the web directory.
+    """
+    from reflex.utils import js_runtimes
+
+    executor = js_runtimes.get_js_package_executor(raise_on_none=True)[0]
+    if js_runtimes.check_node_version() or executor[0] != str(path_ops.get_bun_path()):
+        return [*executor, "run", "dev"]
+    return [
+        executor[0],
+        _DEV_CONDITION_FLAG,
+        "run",
+        "--bun",
+        *constants.PackageJson.Commands.DEV.split(),
+    ]
 
 
 def frontend_env(environ: Mapping[str, str]) -> dict[str, str]:
@@ -255,9 +283,7 @@ def frontend_env(environ: Mapping[str, str]) -> dict[str, str]:
 # run_process_and_launch_url is assumed to be used
 # only to launch the frontend
 # If this is not the case, might have to change the logic
-def run_process_and_launch_url(
-    run_command: list[str | None], backend_present: bool = True
-):
+def run_process_and_launch_url(run_command: list[str], backend_present: bool = True):
     """Run the process and launch the URL.
 
     Args:
@@ -340,14 +366,7 @@ def run_frontend(root: Path, port: str, backend_present: bool = True):
     # Run the frontend in development mode.
     console.rule("[bold green]App Running")
     os.environ["PORT"] = str(get_config().frontend_port if port is None else port)
-    run_process_and_launch_url(
-        [
-            *js_runtimes.get_js_package_executor(raise_on_none=True)[0],
-            "run",
-            "dev",
-        ],
-        backend_present,
-    )
+    run_process_and_launch_url(_frontend_dev_command(), backend_present)
 
 
 def notify_app_running():
@@ -513,13 +532,20 @@ def _backend_app():
     """Load the config, then import the app and create its ASGI app.
 
     Backend workers import this factory instead of the app module, so the config
-    exists before the app defines its State classes.
+    exists before the app defines its State classes. A prod worker keeps the app
+    for its whole life, so it then freezes the heap: full collections skip what
+    the build left alive instead of walking it on every pass.
 
     Returns:
         The backend ASGI app.
     """
     app_module = importlib.import_module(get_app_module())
-    return getattr(app_module, constants.CompileVars.APP)()
+    asgi_app = getattr(app_module, constants.CompileVars.APP)()
+    if is_prod_mode():
+        # Collect first, so the build's garbage is freed rather than frozen.
+        gc.collect()
+        gc.freeze()
+    return asgi_app
 
 
 def get_app_instance():
@@ -674,8 +700,13 @@ def get_reload_paths() -> Sequence[Path]:
     include_dirs = tuple(
         map(Path.absolute, environment.REFLEX_HOT_RELOAD_INCLUDE_PATHS.get())
     )
+    # A path that does not exist excludes nothing, and samefile raises on it.
     exclude_dirs = tuple(
-        map(Path.absolute, environment.REFLEX_HOT_RELOAD_EXCLUDE_PATHS.get())
+        path
+        for path in map(
+            Path.absolute, environment.REFLEX_HOT_RELOAD_EXCLUDE_PATHS.get()
+        )
+        if path.exists()
     )
 
     def is_excluded_by_default(path: Path) -> bool:
@@ -958,6 +989,7 @@ def run_backend_prod(
     port: int,
     loglevel: constants.LogLevel = constants.LogLevel.ERROR,
     mount_frontend_compiled_app: bool = False,
+    on_shutdown: Callable[[], None] | None = None,
 ):
     """Run the backend.
 
@@ -966,11 +998,15 @@ def run_backend_prod(
         port: The app port
         loglevel: The log level.
         mount_frontend_compiled_app: Whether to mount the compiled frontend app with the backend.
+        on_shutdown: Called when granian, which runs in this process, begins
+            to shut down, before it waits for its workers. Not called for
+            gunicorn or uvicorn: that server is a subprocess, which a Ctrl-C
+            to the CLI kills shortly after, without waiting for its cleanup.
     """
     environment.REFLEX_MOUNT_FRONTEND_COMPILED_APP.set(mount_frontend_compiled_app)
 
     if should_use_granian():
-        run_granian_backend_prod(host, port, loglevel)
+        run_granian_backend_prod(host, port, loglevel, on_shutdown=on_shutdown)
     else:
         run_uvicorn_backend_prod(host, port, loglevel)
 
@@ -1092,8 +1128,6 @@ def _freeze_for_fork() -> bool:
     Returns:
         Whether forking is safe; False when a telemetry thread is still alive.
     """
-    import gc
-
     from reflex.utils import telemetry
 
     if not telemetry._shutdown_executor():
@@ -1126,7 +1160,11 @@ def _preload_for_fork(app_target: str | None) -> bool:
 
 
 def run_granian_backend_prod(
-    host: str, port: int, loglevel: LogLevel, app_target: str | None = None
+    host: str,
+    port: int,
+    loglevel: LogLevel,
+    app_target: str | None = None,
+    on_shutdown: Callable[[], None] | None = None,
 ):
     """Run the backend in production mode using Granian.
 
@@ -1135,6 +1173,8 @@ def run_granian_backend_prod(
         port: The app port
         loglevel: The log level.
         app_target: The ASGI app target to run. Defaults to the reflex app instance.
+        on_shutdown: Called when the server begins to shut down, before it
+            waits for its workers.
 
     Raises:
         EnvironmentVarValueError: If GRANIAN_RESPAWN_FAILED_WORKERS is not a boolean.
@@ -1143,7 +1183,7 @@ def run_granian_backend_prod(
 
     from granian.constants import Interfaces
     from granian.log import LogLevels
-    from granian.server import Server as Granian
+    from granian.server import Server
 
     logger.debug("Using Granian for backend")
 
@@ -1163,6 +1203,22 @@ def run_granian_backend_prod(
     except click.BadParameter as err:
         msg = f"{_GRANIAN_RESPAWN_ENV}: {err.message}"
         raise EnvironmentVarValueError(msg) from None
+
+    class Granian(Server):  # pyright: ignore[reportGeneralTypeIssues]
+        """Granian server that reports the start of its shutdown."""
+
+        def shutdown(self, exit_code: int = 0):
+            """Report the shutdown, then stop the workers.
+
+            Granian waits here for every worker to finish its lifespan
+            cleanup, with its own signal handlers still installed.
+
+            Args:
+                exit_code: The exit code to terminate with.
+            """
+            if on_shutdown is not None:
+                on_shutdown()
+            super().shutdown(exit_code)
 
     granian_app = Granian(
         target=app_target or get_app_instance_from_file(),

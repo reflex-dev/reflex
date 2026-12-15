@@ -1,3 +1,50 @@
+## v0.2.7 (2026-12-08)
+
+### Miscellaneous
+
+- Allow reflex-build-sdk 0.1.1 and every later 0.1.x release. ([#8184](https://github.com/reflex-dev/reflex/issues/8184))
+
+
+## v0.2.6 (2026-12-07)
+
+### Miscellaneous
+
+- Allow reflex-build-sdk 0.1.6. ([#8163](https://github.com/reflex-dev/reflex/issues/8163))
+
+
+## v0.2.5 (2026-12-04)
+
+### Miscellaneous
+
+- Allow `reflex-build-sdk` 0.1.5. ([#8128](https://github.com/reflex-dev/reflex/issues/8128))
+
+
+## v0.2.4 (2026-12-02)
+
+### Miscellaneous
+
+- Allow `reflex-build-sdk` 0.1.4. ([#8095](https://github.com/reflex-dev/reflex/issues/8095))
+
+
+## v0.2.3 (2026-12-02)
+
+### Bug Fixes
+
+- `reflex deploy --loglevel info` now shows the deployment progress and success messages after the export step, as `REFLEX_LOGLEVEL=info reflex deploy` does. The flag was ignored because INFO was already the current level. ([#7960](https://github.com/reflex-dev/reflex/issues/7960))
+
+### Miscellaneous
+
+- HTTPX2 now handles cloud requests and version checks using the operating system's certificate store. `SSL_CERT_FILE` and `SSL_CERT_DIR` remain supported. ([#7970](https://github.com/reflex-dev/reflex/issues/7970))
+- Allow `reflex-build-sdk` 0.1.3. ([#8092](https://github.com/reflex-dev/reflex/issues/8092))
+
+
+## v0.2.2.post1 (2026-11-23)
+
+### Miscellaneous
+
+- Allow `reflex-build-sdk` 0.1.2. ([#7973](https://github.com/reflex-dev/reflex/issues/7973))
+
+
 ## v0.2.2 (2026-11-11)
 
 ### Bug Fixes

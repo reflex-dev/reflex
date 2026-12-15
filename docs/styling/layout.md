@@ -21,6 +21,7 @@ rx.box(
     rx.box(
         "CSS color",
         background_color="red",
+        color="black",
         border_radius="2px",
         width="50%",
         margin="4px",
@@ -62,12 +63,14 @@ rx.flex(
         rx.box(
             "Example",
             bg="orange",
+            color="black",
             border_radius="3px",
             width="20%",
         ),
         rx.box(
             "Example",
             bg="lightblue",
+            color="black",
             border_radius="3px",
             width="30%",
         ),
@@ -78,12 +81,14 @@ rx.flex(
         rx.box(
             "Example",
             bg="orange",
+            color="black",
             border_radius="3px",
             width="20%",
         ),
         rx.box(
             "Example",
             bg="lightblue",
+            color="black",
             border_radius="3px",
             width="30%",
         ),

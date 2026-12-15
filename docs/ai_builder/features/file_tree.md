@@ -9,7 +9,7 @@ description: Browse, compare, lock, and edit generated app files in the Code wor
 import reflex as rx
 ```
 
-Open **Code** in an app to work directly with its generated source. Use it when you need more detail than Preview or the agent's summary provides.
+Open **Files** in an app to work directly with its generated source. Use it when you need more detail than Preview or the agent's summary provides.
 
 ## Find and inspect files
 

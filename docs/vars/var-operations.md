@@ -653,7 +653,7 @@ def test_set_operations(demo):
 
 ### Lower, Upper, Split
 
-The `lower` operator converts a string var to lowercase. The `upper` operator converts a string var to uppercase. The `split` operator splits a string var into a list.
+The `lower` operator converts a string var to lowercase. The `upper` operator converts a string var to uppercase. The `split` operator splits a string var into a list on the given separator. With no separator it splits into individual characters, unlike Python's `str.split()`, so pass `" "` to split into words.
 
 ```python demo exec
 class StringState(rx.State):
@@ -670,7 +670,7 @@ def var_string_example():
         rx.vstack(
             rx.heading(f"List 2: {StringState.string_2}", as_="h2", size="3"),
             rx.text(f"List 2 Upper Case: {StringState.string_2.upper()}"),
-            rx.text(f"Split String 2: {StringState.string_2.split()}"),
+            rx.text(f"Split String 2: {StringState.string_2.split(' ')}"),
         ),
     )
 ```
@@ -689,16 +689,13 @@ def test_lower_upper_split(demo):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="split() with no separator splits into characters"
-    " (r,e,a,c,t, ,i,s, ,h,a,r,d) instead of on whitespace",
-)
 def test_split(demo):
     expect(demo.get_by_text("Split String 2:")).to_have_text(
         "Split String 2: react,is,hard"
     )
 ```
+
+An optional string var (`str | None`) holding `None` acts as an empty string in the string methods (`lower`, `upper`, `title`, `capitalize`, `strip`, `lstrip`, `rstrip`, `split`, `contains`, `startswith`, `endswith`, `replace`, `reversed`, `length`, indexing, slicing and `*`): each gives what it gives for `""`. For example, `lower` gives an empty string, `contains("a")` is false, `length` is 0 and `split(" ")` gives `[""]`. Concatenation is not covered: `State.name + "!"` and `f"Hi {State.name}"` render `None` as the text `null`. Use `rx.cond` to choose a fallback. The comparison operators are not covered either.
 
 ## Get Item (Indexing)
 

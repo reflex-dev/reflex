@@ -14,11 +14,11 @@ This is useful for dynamically rendering a list of items defined in a state.
 ```python demo exec
 class ForeachState(rx.State):
     colors: list[str] = [
-        "#E5484D",
-        "#12A594",
+        "#CE2C31",
+        "#008573",
         "#3E63DD",
         "#AD5700",
-        "#F76B15",
+        "#CC4E00",
         "#8E4EC6",
     ]
 
@@ -51,10 +51,10 @@ def foreach_example():
 ```python test
 def test_foreach_renders_each_color(demo):
     labels = demo.locator(".rt-Text")
-    colors = ["#E5484D", "#12A594", "#3E63DD", "#AD5700", "#F76B15", "#8E4EC6"]
+    colors = ["#CE2C31", "#008573", "#3E63DD", "#AD5700", "#CC4E00", "#8E4EC6"]
     expect(labels).to_have_text(colors)
     expect(labels.first.locator("..")).to_have_css(
-        "background-color", "rgb(229, 72, 77)"
+        "background-color", "rgb(206, 44, 49)"
     )
     expect(labels.last.locator("..")).to_have_css(
         "background-color", "rgb(142, 78, 198)"
@@ -82,7 +82,7 @@ def test_foreach_with_index(demo):
     labels = demo.locator(".rt-Text")
     expect(labels).to_have_text(["0", "1", "2", "3", "4", "5"])
     expect(labels.first.locator("..")).to_have_css(
-        "background-color", "rgb(229, 72, 77)"
+        "background-color", "rgb(206, 44, 49)"
     )
 ```
 
@@ -229,7 +229,7 @@ Using the color example, we can slightly modify the code to use dicts as shown b
 
 ```python demo exec
 class SimpleDictForeachState(rx.State):
-    color_chart: dict[int, str] = {1: "#3E63DD", 2: "#E5484D", 3: "#12A594"}
+    color_chart: dict[int, str] = {1: "#3E63DD", 2: "#CE2C31", 3: "#008573"}
 
 
 def display_color(color: rx.Var[tuple[str, str]]):
@@ -249,8 +249,8 @@ def test_foreach_dict(demo):
     expect(labels).to_have_text(["1", "2", "3"])
     for i, rgb in enumerate([
         "rgb(62, 99, 221)",
-        "rgb(229, 72, 77)",
-        "rgb(18, 165, 148)",
+        "rgb(206, 44, 49)",
+        "rgb(0, 133, 115)",
     ]):
         expect(labels.nth(i).locator("..")).to_have_css("background-color", rgb)
 ```
@@ -261,9 +261,9 @@ This example groups related hex colors in a dictionary and renders both the keys
 ```python demo exec
 class ComplexDictForeachState(rx.State):
     color_chart: dict[str, list[str]] = {
-        "#8E4EC6": ["#E5484D", "#3E63DD"],
-        "#F76B15": ["#AD5700", "#E5484D"],
-        "#12A594": ["#3E63DD", "#AD5700"],
+        "#8E4EC6": ["#CE2C31", "#3E63DD"],
+        "#CC4E00": ["#AD5700", "#CE2C31"],
+        "#008573": ["#3E63DD", "#AD5700"],
     }
 
 
@@ -293,12 +293,12 @@ def foreach_complex_dict_example():
 def test_foreach_complex_dict(demo):
     expect(demo.locator(".rt-Text")).to_have_text([
         "#8E4EC6",
-        "#E5484D",
+        "#CE2C31",
         "#3E63DD",
-        "#F76B15",
+        "#CC4E00",
         "#AD5700",
-        "#E5484D",
-        "#12A594",
+        "#CE2C31",
+        "#008573",
         "#3E63DD",
         "#AD5700",
     ])

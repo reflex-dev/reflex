@@ -29,10 +29,10 @@ The **Google Auth Integration** allows your app to authenticate users using thei
 ![Google's dialog with the new client ID and secret](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/google_auth_3.webp)
 
 
-## Step 2: Configure the Integration in Your App
+## Step 2: Connect the integration to your project
 
-1. In Reflex Build, open the **Integrations** tab and select your existing **Google Auth** connection.
-2. Enter your Client ID in **GOOGLE_CLIENT_ID** and your Client Secret in **GOOGLE_CLIENT_SECRET**.
+1. Open **Data & integrations → Your integrations**, select your existing **Google Auth** connection, open **Configuration**, and choose **Modify**.
+2. Enter your Client ID in **Google client ID** and your Client Secret in **Google client secret**.
 3. Click **Save Changes**.
 
 ## Step 3: Notes

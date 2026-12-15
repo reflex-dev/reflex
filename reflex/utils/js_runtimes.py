@@ -251,14 +251,14 @@ def download_and_run(url: str, *args, show_status: bool = False, **env):
     Raises:
         SystemExit: If the script fails to download.
     """
-    import httpx
+    import httpx2
 
     # Download the script
     logger.debug(f"Downloading {url}")
     try:
         response = net.get(url)
         response.raise_for_status()
-    except httpx.HTTPError as e:
+    except httpx2.HTTPError as e:
         logger.error(
             f"Failed to download bun install script. You can install or update bun manually from https://bun.com \n{e}"
         )
@@ -833,6 +833,12 @@ def install_frontend_packages(packages: set[str], config: Config):
         development_dependencies.update(
             _pinned_args_from_constants(
                 constants.PackageJson.REACT_COMPILER_DEV_DEPENDENCIES
+            )
+        )
+    if config.frontend_css_minifier == "esbuild":
+        development_dependencies.update(
+            _pinned_args_from_constants(
+                constants.PackageJson.ESBUILD_CSS_MINIFIER_DEV_DEPENDENCIES
             )
         )
     for plugin in config.plugins:

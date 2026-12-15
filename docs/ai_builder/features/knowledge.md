@@ -28,7 +28,7 @@ You can manage project knowledge from **Knowledge** in the project sidebar or fo
 
 ## App Instructions
 
-Open the app's more menu and select **Knowledge**. Add instructions that should apply only to the current app, such as:
+In the workspace, open **+** and select **Knowledge** for the app. Add instructions that should apply only to the current app, such as:
 
 ```text
 Use "workspace" instead of "tenant" in user-facing copy.
@@ -41,3 +41,9 @@ App instructions save when you select another control. Keep them short, specific
 ## Design Systems
 
 Use a design system for reusable visual guidance such as color tokens, typography, spacing, and component patterns. Keep behavior and architecture rules in Knowledge so each source of context has a clear purpose.
+
+## Organization context
+
+In organization settings, open **Context** and select **Add context**. Give the record a title and type, add aliases when a team uses several names for the same thing, and enter the content. For example, define what “active customer” means and which system owns that field. Records here apply to every app built in every project in the organization. A project's own style guide or theme takes precedence over the organization's.
+
+For narrower guidance, add a project knowledge entry with its title, type, optional aliases and content. Choose its automatic enablement according to which apps should use it. Keep credentials in [Secrets](/docs/ai/features/secrets/).

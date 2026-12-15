@@ -9,9 +9,9 @@ description: Connect a project repository from GitHub, GitLab, Bitbucket, Azure 
 import reflex as rx
 ```
 
-Connect a Git repository at the project level so Reflex Build can clone the code before the agent starts working. The current Repos interface supports GitHub, GitLab, Bitbucket, Azure DevOps, self-hosted Git servers, and other HTTPS Git remotes.
+Connect a Git repository at the project level so Reflex Build can clone the code before the agent starts working. The Repositories page supports GitHub, GitLab, Bitbucket, Azure DevOps, self-hosted Git servers, and other HTTPS Git remotes.
 
-Use this workflow to start from an existing repository by providing its URL and a personal access token. To create and synchronize a GitHub repository for an individual Builder app through the `reflex-build` GitHub App, see [Connecting to GitHub](/docs/ai/features/connect-to-github/).
+Use this workflow to start from an existing repository by providing its URL and a personal access token. To connect an existing app’s main version to a remote branch or use the editor’s GitHub integration, see [Connecting to GitHub](/docs/ai/features/connect-to-github/).
 
 ## Before You Connect
 
@@ -24,7 +24,7 @@ rx.image(
 )
 ```
 
-Create a credential supported by your Git provider and grant it only the repository access required by this connection. The Repos page provides provider-specific instructions. For example, use a fine-grained GitHub token limited to the selected repository with **Contents: Read and write**.
+Create a credential supported by your Git provider and grant it only the repository access required by this connection. The Repositories page provides provider-specific instructions. For example, use a fine-grained GitHub token limited to the selected repository with **Contents: Read and write**.
 
 Use the repository's HTTPS clone URL:
 
@@ -34,13 +34,13 @@ https://gitlab.com/example/team-app.git
 
 ## Connect the Repository
 
-1. Open **Repos** in the project sidebar.
+1. Open **Developer tools** and select **Repositories**.
 2. Select the provider tab and follow its token instructions.
 3. Select **Connect Repository**.
 4. Enter the repository URL and personal access token.
 5. Confirm the connection.
 
-The repository is cloned before the agent starts, so the first prompt can work from the existing files rather than generating an unrelated app.
+On **Build**, open the prompt options and choose **Connect to Git**. Pick the configured repository and branch. The builder clones that branch before the agent starts, so the first prompt can work from the existing files.
 
 ## Security
 

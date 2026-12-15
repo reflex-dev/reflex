@@ -23,7 +23,7 @@ rx.image(
 ## Choose the scope
 
 - **Project secrets** are managed from **Secrets** in the project sidebar and are available to the project's apps.
-- **App secrets** are managed from **Secrets** in an app's more menu and apply only to that app.
+- **App secrets** are managed from **Secrets** in the app's workspace view menu (**+**) and apply only to that app.
 
 If an app secret and project secret use the same name, the app value overrides the project value for that app. Use project scope for shared development credentials and app scope for values that must differ between apps.
 

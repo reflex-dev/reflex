@@ -34,14 +34,13 @@ from typing import (  # noqa: UP035
     _SpecialGenericAlias,  # pyright: ignore [reportAttributeAccessIssue]
     cast,
     get_args,
-    is_typeddict,
 )
 from typing import Self as Self
 from typing import get_origin as get_origin_og
 from typing import get_type_hints as get_type_hints_og
 
 import typing_extensions
-from typing_extensions import TypeAliasType, TypeIs, TypeVarTuple
+from typing_extensions import TypeAliasType, TypeIs, TypeVarTuple, is_typeddict
 from typing_extensions import override as override
 
 from reflex_base import constants
@@ -1219,6 +1218,9 @@ def get_attribute_access_type(
         return unionize(
             *(get_attribute_access_type(arg, name) for arg in get_args(cls))
         )
+    if is_generic_alias(cls) and typing_extensions.is_typeddict(get_origin_og(cls)):
+        # A specialized generic TypedDict: its fields name the type parameters.
+        return get_typed_dict_field_types(cls).get(name)
     if isinstance(cls, type):
         # Bare class. Skip hint resolution entirely when the name is not
         # annotated anywhere in the MRO: attribute probes (e.g. inspect's
@@ -1270,6 +1272,27 @@ _NO_EXTRA_ITEMS_SENTINELS = tuple(
 )
 
 
+@lru_cache
+def _runtime_typed_dict_field_types(cls: GenericType) -> dict[str, Any]:
+    """Resolve the field types for repeated runtime TypedDict checks.
+
+    Args:
+        cls: The TypedDict class or specialization being checked.
+
+    Returns:
+        The field types used for runtime validation.
+    """
+    if sys.version_info[:2] == (3, 11) and typing.is_typeddict(cls):
+        if "__orig_bases__" not in vars(cls):
+            # Python 3.11 can discard specialized bases of stdlib TypedDicts.
+            # Keep checking the available field hints when they cannot be recovered.
+            return get_type_hints(cls)
+    return get_typed_dict_field_types(cls)
+
+
+_cached_required_typed_dict_keys = lru_cache(get_required_typed_dict_keys)
+
+
 def does_obj_satisfy_typed_dict(
     obj: Any,
     cls: GenericType,
@@ -1293,10 +1316,11 @@ def does_obj_satisfy_typed_dict(
     if not isinstance(obj, Mapping):
         return False
 
-    key_names_to_values = get_type_hints(cls)
-    required_keys: frozenset[str] = getattr(cls, "__required_keys__", frozenset())
-    is_closed = getattr(cls, "__closed__", False)
-    extra_items_type = getattr(cls, "__extra_items__", Any)
+    origin = get_origin_og(cls) or cls
+    key_names_to_values = _runtime_typed_dict_field_types(cls)
+    required_keys = _cached_required_typed_dict_keys(origin)
+    is_closed = getattr(origin, "__closed__", False)
+    extra_items_type = getattr(origin, "__extra_items__", Any)
     if any(extra_items_type is sentinel for sentinel in _NO_EXTRA_ITEMS_SENTINELS):
         # Extra keys of a non-closed TypedDict are unconstrained; a closed
         # one already rejected them above.
@@ -1351,6 +1375,34 @@ def _load_var_classes() -> None:
     _Var, _LiteralVar, _Field = Var, LiteralVar, Field
 
 
+def _all_isinstance(
+    items: Iterable[Any], cls: GenericType, nested: int, treat_var_as_type: bool
+) -> bool:
+    """Check that every item of a container is an instance of a class.
+
+    An item whose type is exactly ``cls`` passes without the full check, which
+    spares the common container of plain values a call per item. Var classes
+    are left out of that: ``_isinstance`` checks a Var by the value it holds.
+    Must be called from ``_isinstance``, after the Var classes are loaded.
+
+    Args:
+        items: The items to check.
+        cls: The class every item must be an instance of.
+        nested: How many levels deep to check each item.
+        treat_var_as_type: Whether to treat Var as the type it represents.
+
+    Returns:
+        Whether every item is an instance of the class.
+    """
+    exact = None if isinstance(cls, type) and issubclass(cls, _Var) else cls
+    for item in items:
+        if type(item) is not exact and not _isinstance(
+            item, cls, nested=nested, treat_var_as_type=treat_var_as_type
+        ):
+            return False
+    return True
+
+
 def _isinstance(
     obj: Any,
     cls: GenericType,
@@ -1379,11 +1431,19 @@ def _isinstance(
 
     if cls is _Var:
         return isinstance(obj, _Var)
-    if isinstance(obj, _LiteralVar):
-        return treat_var_as_type and _isinstance(
-            obj._var_value, cls, nested=nested, treat_var_as_type=True
-        )
     if isinstance(obj, _Var):
+        if type(cls) is _AnnotatedAlias:
+            return _isinstance(
+                obj,
+                cls.__origin__,
+                nested=nested,
+                treat_var_as_type=treat_var_as_type,
+                treat_mutable_obj_as_immutable=treat_mutable_obj_as_immutable,
+            )
+        if isinstance(obj, _LiteralVar):
+            return treat_var_as_type and _isinstance(
+                obj._var_value, cls, nested=nested, treat_var_as_type=True
+            )
         return treat_var_as_type and typehint_issubclass(
             obj._var_type,
             cls,
@@ -1399,13 +1459,17 @@ def _isinstance(
     # attribute; container checks call back in once per element, so read it once.
     origin_attr = getattr(cls, "__origin__", None)
 
+    # Loops rather than generator expressions throughout: a generator capturing
+    # the arguments makes them closure cells, allocated on every call.
     if origin_attr is Union or (
         origin_attr is None and isinstance(cls, types.UnionType)
     ):
-        return any(
-            _isinstance(obj, arg, nested=nested, treat_var_as_type=treat_var_as_type)
-            for arg in _get_args_cached(cls)
-        )
+        for arg in _get_args_cached(cls):
+            if _isinstance(
+                obj, arg, nested=nested, treat_var_as_type=treat_var_as_type
+            ):
+                return True
+        return False
 
     if origin_attr is Literal:
         return obj in _get_args_cached(cls)
@@ -1413,7 +1477,6 @@ def _isinstance(
     origin = origin_attr if origin_attr is not None else _get_origin_cached(cls)
 
     if origin is None:
-        # cls is a typed dict
         if is_typeddict(cls):
             if nested:
                 return does_obj_satisfy_typed_dict(
@@ -1453,24 +1516,33 @@ def _isinstance(
                     if cls.__bound__ is not None
                     else cls.__constraints__
                 )
-                return (
-                    not bounds
-                    or any(isinstance(bound, (str, ForwardRef)) for bound in bounds)
-                    or any(
-                        _isinstance(
-                            obj,
-                            bound,
-                            nested=nested,
-                            treat_var_as_type=treat_var_as_type,
-                            treat_mutable_obj_as_immutable=treat_mutable_obj_as_immutable,
-                        )
-                        for bound in bounds
-                    )
-                )
+                if not bounds or any(
+                    isinstance(bound, (str, ForwardRef)) for bound in bounds
+                ):
+                    return True
+                for bound in bounds:
+                    if _isinstance(
+                        obj,
+                        bound,
+                        nested=nested,
+                        treat_var_as_type=treat_var_as_type,
+                        treat_mutable_obj_as_immutable=treat_mutable_obj_as_immutable,
+                    ):
+                        return True
+                return False
             if typing_extensions.is_protocol(cls):
                 # A protocol without @runtime_checkable cannot be checked.
                 return True
             raise
+
+    if type(cls) is _AnnotatedAlias:
+        return _isinstance(
+            obj,
+            origin,
+            nested=nested,
+            treat_var_as_type=treat_var_as_type,
+            treat_mutable_obj_as_immutable=treat_mutable_obj_as_immutable,
+        )
 
     args = _get_args_cached(cls)
 
@@ -1493,70 +1565,56 @@ def _isinstance(
             treat_mutable_obj_as_immutable=treat_mutable_obj_as_immutable,
         )
 
+    if type(origin) is not type and is_typeddict(origin):
+        # A specialized generic TypedDict (``P[str]``) carries the generic's
+        # type arguments, not a Mapping's key and value types, and rejects
+        # isinstance checks.
+        if nested:
+            return does_obj_satisfy_typed_dict(
+                obj,
+                cls,
+                nested=nested - 1,
+                treat_var_as_type=treat_var_as_type,
+                treat_mutable_obj_as_immutable=treat_mutable_obj_as_immutable,
+            )
+        return isinstance(obj, dict)
+
     if nested > 0 and args:
         if origin is list:
             expected_class = Sequence if treat_mutable_obj_as_immutable else list
-            return isinstance(obj, expected_class) and all(
-                _isinstance(
-                    item,
-                    args[0],
-                    nested=nested - 1,
-                    treat_var_as_type=treat_var_as_type,
-                )
-                for item in obj
+            return isinstance(obj, expected_class) and _all_isinstance(
+                obj, args[0], nested - 1, treat_var_as_type
             )
         if origin is tuple:
             if args[-1] is Ellipsis:
-                return isinstance(obj, tuple) and all(
-                    _isinstance(
-                        item,
-                        args[0],
-                        nested=nested - 1,
-                        treat_var_as_type=treat_var_as_type,
-                    )
-                    for item in obj
+                return isinstance(obj, tuple) and _all_isinstance(
+                    obj, args[0], nested - 1, treat_var_as_type
                 )
-            return (
-                isinstance(obj, tuple)
-                and len(obj) == len(args)
-                and all(
-                    _isinstance(
-                        item,
-                        arg,
-                        nested=nested - 1,
-                        treat_var_as_type=treat_var_as_type,
-                    )
-                    for item, arg in zip(obj, args, strict=True)
-                )
-            )
+            if not isinstance(obj, tuple) or len(obj) != len(args):
+                return False
+            for item, arg in zip(obj, args, strict=True):
+                if not _isinstance(
+                    item, arg, nested=nested - 1, treat_var_as_type=treat_var_as_type
+                ):
+                    return False
+            return True
         if safe_issubclass(origin, Mapping):
             expected_class = (
                 dict
                 if origin is dict and not treat_mutable_obj_as_immutable
                 else Mapping
             )
-            return isinstance(obj, expected_class) and all(
-                _isinstance(
-                    key, args[0], nested=nested - 1, treat_var_as_type=treat_var_as_type
+            return (
+                isinstance(obj, expected_class)
+                and _all_isinstance(obj.keys(), args[0], nested - 1, treat_var_as_type)
+                and _all_isinstance(
+                    obj.values(), args[1], nested - 1, treat_var_as_type
                 )
-                and _isinstance(
-                    value,
-                    args[1],
-                    nested=nested - 1,
-                    treat_var_as_type=treat_var_as_type,
-                )
-                for key, value in obj.items()
             )
         if origin is set:
             expected_class = Sequence if treat_mutable_obj_as_immutable else set
-            return isinstance(obj, expected_class) and all(
-                _isinstance(
-                    item,
-                    args[0],
-                    nested=nested - 1,
-                    treat_var_as_type=treat_var_as_type,
-                )
-                for item in obj
+            return isinstance(obj, expected_class) and _all_isinstance(
+                obj, args[0], nested - 1, treat_var_as_type
             )
 
     if args and origin is _Field:

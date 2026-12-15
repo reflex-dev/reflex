@@ -14,6 +14,7 @@ from .base import (
     get_leaf_vars,
     get_unique_variable_name,
     get_uuid_string_var,
+    scoped_var_data,
     var_operation,
     var_operation_return,
 )
@@ -30,7 +31,7 @@ from .sequence import (
     StringVar,
 )
 from .set import LiteralSetVar, SetVar
-from .special import use_hook_var, use_id
+from .special import ref, use_hook_var, use_id
 
 __all__ = [
     "EMPTY_VAR_INT",
@@ -71,6 +72,8 @@ __all__ = [
     "get_uuid_string_var",
     "number",
     "object",
+    "ref",
+    "scoped_var_data",
     "sequence",
     "set",
     "use_hook_var",

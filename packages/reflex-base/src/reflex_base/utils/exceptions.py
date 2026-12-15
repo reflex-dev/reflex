@@ -28,6 +28,10 @@ class ReflexRuntimeError(ReflexError, RuntimeError):
     """Custom RuntimeError for Reflex."""
 
 
+class SessionAuthorizationError(ReflexError, PermissionError):
+    """Raised when a browser session does not own the requested client state."""
+
+
 class AdminDashRemovedError(ReflexRuntimeError):
     """Raised when an app uses the removed starlette-admin integration."""
 
@@ -63,7 +67,7 @@ class ChildrenTypeError(ComponentTypeError):
             child: The child that caused the error.
         """
         super().__init__(
-            f"Component {component} received child {child!r} of type {type(child)}. "
+            f"Component {component} received child of type {type(child).__name__}. "
             "Accepted types are other components, state vars, or primitive Python types (dict excluded)."
         )
 
@@ -222,8 +226,12 @@ class ComputedVarShadowsBaseVarsError(ReflexError, NameError):
     """Raised when a computed var shadows a base var."""
 
 
-class BaseVarShadowsInheritedVarError(ReflexError, NameError):
-    """Raised when a base var shadows a var inherited from a parent state."""
+class MixinVarNameConflictError(ReflexError, NameError):
+    """Raised when two mixins that do not inherit from one another declare the same var."""
+
+
+class _BaseVarShadowsInheritedVarError(ReflexError, NameError):
+    """Deprecated: nothing raises it, as a substate may redeclare an inherited var."""
 
 
 class EventHandlerShadowsBuiltInStateMethodError(ReflexError, NameError):
@@ -316,3 +324,72 @@ class HybridPropertyError(ReflexError):
 
 class ClientStateConflictError(ReflexError, ValueError):
     """Raised when one client state name is declared with two different defaults."""
+
+
+class BrowserScriptError(ReflexError):
+    """Raised when JavaScript the backend awaits throws in the browser.
+
+    The JavaScript error's name is not mapped to a Python exception type: a
+    JavaScript ``TypeError`` is not a Python ``TypeError``.
+    """
+
+    def __init__(self, name: str, message: str, stack: str = ""):
+        """Create the error from the JavaScript error the browser reported.
+
+        Args:
+            name: The JavaScript error's name, such as ``TypeError``; empty
+                when the backend, not the browser, found the error.
+            message: Its message.
+            stack: Its stack trace, if the browser had one.
+        """
+        # All three are the args, so the error survives pickling.
+        super().__init__(name, message, stack)
+        self.name = name
+        self.message = message
+        self.stack = stack
+
+    def __str__(self) -> str:
+        """Format the error like the browser console does.
+
+        Returns:
+            ``name: message``, or the message alone when there is no name.
+        """
+        return f"{self.name}: {self.message}" if self.name else self.message
+
+
+class BrowserResultSerializationError(BrowserScriptError):
+    """Raised when the result of an awaited browser call cannot reach the backend.
+
+    The value is not one JSON can carry, or the backend cannot read the JSON
+    the browser sent.
+    """
+
+
+class BrowserDisconnectedError(ReflexError, ConnectionError):
+    """Raised when the tab an awaited browser call runs in is not connected."""
+
+
+def __getattr__(name: str) -> Any:
+    """Resolve the deprecated exception names, warning on use.
+
+    Args:
+        name: The module attribute being requested.
+
+    Returns:
+        The deprecated exception.
+
+    Raises:
+        AttributeError: If the module does not define the requested attribute.
+    """
+    if name == "BaseVarShadowsInheritedVarError":
+        from reflex_base.utils import console
+
+        console.deprecate(
+            feature_name="BaseVarShadowsInheritedVarError",
+            reason="Nothing raises it: a substate may redeclare an inherited var.",
+            deprecation_version="0.12.0",
+            removal_version="1.0",
+        )
+        return _BaseVarShadowsInheritedVarError
+    msg = f"module {__name__!r} has no attribute {name!r}"
+    raise AttributeError(msg)
