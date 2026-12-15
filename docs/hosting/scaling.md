@@ -256,7 +256,7 @@ The URL has the form `redis+sentinel://[[username]:password@]host[:port][,host[:
 
 During a failover:
 
-- Commands fail until the Sentinels promote a replica: for a primary that crashed, their `down-after-milliseconds` plus a few seconds to elect a leader and promote. A failed command is retried once, so event handlers running in that window can fail, and the states they had locked stay locked until `REFLEX_REDIS_LOCK_EXPIRATION` runs out.
+- Commands fail until the Sentinels promote a replica: for a primary that crashed, their `down-after-milliseconds` plus a few seconds to elect a leader and promote. A command that fails with a connection error, a timeout or a read-only reply is retried up to 8 times, waiting a jittered backoff of at most a second between attempts, about 3 to 6 seconds in all. Event handlers still waiting when the retries run out fail, and the states they had locked stay locked until `REFLEX_REDIS_LOCK_EXPIRATION` runs out.
 - Reflex asks the Sentinels for the primary when it connects and about once per second per active client in each worker. Each subscription also checks once per second. Once they name a new primary, it closes its connections to the old one and retries their commands on the new one, including commands waiting for a primary that hangs or dropped off the network.
 - The subscriptions that wake waiting event handlers and pass events between backends move to the new primary. Reflex sets `notify-keyspace-events` on each primary it subscribes on, since a promoted replica may lack it. Where `CONFIG SET` is disabled, set `notify-keyspace-events` to include `K$sgxe` on every node and `REFLEX_IGNORE_REDIS_CONFIG_ERROR=true`.
 
