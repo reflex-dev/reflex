@@ -36,7 +36,7 @@ from reflex_base.components.memo import (
 )
 from reflex_base.constants.base import Javascript
 from reflex_base.constants.state import FIELD_MARKER
-from reflex_base.js.modules import _package_imports, _render_stub, _ScriptModule
+from reflex_base.js.modules import _package_imports, _ScriptModule
 from reflex_base.registry import RegistrationContext
 from reflex_base.state.delta import _resolve_delta
 from reflex_base.style import Style
@@ -516,9 +516,7 @@ def compile_script_modules(
     installed. ``utils/script_modules/<package>`` is linked to the app's
     package directory, so the bundler reads the modules and the files they
     import where they are, ``utils/scripts.js`` maps each module's Python name
-    to a function that loads it through that link, and a type stub is written
-    next to each module, for type checkers. An app that imports none runs
-    nothing.
+    to a function that loads it through that link.
 
     Args:
         modules: The modules, by name.
@@ -584,10 +582,6 @@ def compile_script_modules(
         shown = path.relative_to(package_dir.parent)
         _check_script_names(name, module.names, exports, shown)
         _link_directory(modules_dir / package_dir.name, package_dir)
-        outputs.append((
-            str(module.path.with_suffix(".pyi")),
-            _render_stub(module.path, exports["functions"]),
-        ))
         specifier = json.dumps(
             f"$/{constants.Dirs.SCRIPT_MODULES_PATH}/{shown.as_posix()}"
         )

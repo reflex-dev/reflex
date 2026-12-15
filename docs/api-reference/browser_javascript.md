@@ -300,7 +300,7 @@ for JavaScript that sends a value it computed back to Python.
 ## JavaScript Modules
 
 Write JavaScript in a `.js`, `.ts`, `.jsx` or `.tsx` file in your app's package
-and import its exported functions in Python, like a Python module. Each function
+and register it with `rx.js.module`. Each function
 returns an event: use it in an event trigger, or return or yield it from an
 event handler.
 
@@ -324,7 +324,7 @@ export function measure(id, handler) {
 # my_app/my_app.py
 import reflex as rx
 
-from my_app.scripts.party import celebrate, measure
+party = rx.js.module("scripts/party.js")
 
 
 class PartyState(rx.State):
@@ -333,7 +333,7 @@ class PartyState(rx.State):
 
     @rx.event
     def finish(self):
-        return celebrate(self.count, "results")
+        return party.celebrate(self.count, "results")
 
     @rx.event
     def set_width(self, width: float):
@@ -342,9 +342,9 @@ class PartyState(rx.State):
 
 def index():
     return rx.vstack(
-        rx.button("Celebrate", on_click=celebrate(PartyState.count, "results")),
+        rx.button("Celebrate", on_click=party.celebrate(PartyState.count, "results")),
         rx.button("Finish", on_click=PartyState.finish),
-        rx.button("Measure", on_click=measure("results", PartyState.set_width)),
+        rx.button("Measure", on_click=party.measure("results", PartyState.set_width)),
         rx.text(f"Width: {PartyState.width}", id="results"),
     )
 
@@ -359,20 +359,14 @@ Apps whose Content Security Policy forbids `unsafe-eval` can use them.
 
 ### Rules
 
-- Only modules in your app's package import this way: the package that
-  `app_name` in `rxconfig.py` names. A `.js` file in another package, such as
-  a library you installed, is never imported. Nor is a module imported while
-  `rxconfig.py` loads, directly or through another module: the app's package
-  is not known yet, so the import fails with `ModuleNotFoundError`.
-- A Python module or package of the same name wins over a JavaScript one. A
-  directory without `__init__.py`, such as a folder of images, does not.
-- Import each function by name, as in `from my_app.scripts.party import
-  celebrate`, or use it on the module (`party.celebrate`).
-  `from my_app.scripts.party import *` is not supported.
-- Import the module at the top of a Python module that the app imports when it
-  loads. The app bundles the modules imported when it compiles, so a module
-  first imported inside an event handler is not in the frontend: the import
-  raises an error that says so.
+- Pass the file path relative to your app package, including its extension.
+  Keep dots out of directory names and the file stem. Each script needs a unique
+  name. For example, choose either `party.js` or `party.ts` for `party`.
+- Register scripts at module level, before the app compiles. Registering a new
+  script inside an event handler raises an error because the browser bundle
+  already exists.
+- Python imports still load Python modules. Use the handle to call JavaScript
+  functions, as in `party.celebrate(200, "results")`.
 - When the app compiles, Reflex reads the module with the bundler's parser, so
   any JavaScript, TypeScript or JSX the bundler accepts works, and checks that
   each name you use from Python is an exported function. An export that may
@@ -380,8 +374,7 @@ Apps whose Content Security Policy forbids `unsafe-eval` can use them.
   re-exported from another file. Python cannot call a value: an exported
   class or enum, or a `const` set to a literal, an object, an array or a class
   expression. A default export and TypeScript types are left out.
-- Any lookup of a name on the module counts as using it, not only an import
-  or a call: Python does not read the JavaScript file, so `hasattr(party,
+- Looking up an attribute counts as using the export. Python does not read the JavaScript file, so `hasattr(party,
   "launch")` or `getattr(party, "launch", None)` always finds a function, and
   then the compile fails if the module exports no function named `launch`. Do
   not test for an export from Python; export every name you look up.
@@ -413,8 +406,6 @@ Apps whose Content Security Policy forbids `unsafe-eval` can use them.
 - For an app that imports a module, the bundler reads every symbolic link in
   `.web` where it is, not at its target, so such an app cannot use bun's
   isolated linker (`linker = "isolated"` in `bunfig.toml`).
-- Reflex writes a type stub (`party.pyi`) next to the module when it compiles
-  the app, so type checkers resolve the import.
 
 ### Errors
 

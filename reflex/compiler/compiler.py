@@ -1354,7 +1354,7 @@ def _install_frontend_packages(
         imports: The imports of the compiled components.
 
     Returns:
-        The outputs of the modules: ``utils/scripts.js`` and their type stubs.
+        The module index in ``utils/scripts.js``.
     """
     script_modules = _app_modules()
     vite = get_web_dir() / Javascript.NODE_MODULES / "vite"

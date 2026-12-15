@@ -49,7 +49,6 @@ def CallScript():
 
     external_scripts = inline_scripts.replace("inline", "external")
 
-    import importlib
     import json
 
     # A frontend package installed from a directory beside the app's package,
@@ -101,7 +100,7 @@ def CallScript():
     Path(__file__).with_name("page_script_theme.css").write_text(
         "#js_module_styled { color: rgb(1, 2, 3); }\n"
     )
-    page_script = importlib.import_module(__name__.rpartition(".")[0] + ".page_script")
+    page_script = rx.js.module("page_script.js")
 
     class CallScriptState(rx.State):
         results: rx.Field[list[str | dict | list | None]] = rx.field([])
