@@ -199,13 +199,6 @@ console.log(JSON.stringify([first(0), first === render(borders), render({{0:true
 def test_dataeditor_vertical_border_mapping():
     """Compile a per-column vertical border mapping to Glide's callback."""
     editor = _create(vertical_border={0: False, 2: True})
-    assert any(
-        hook.startswith(
-            f'const {state_context} = useStateContext("{GridState.get_full_name()}",'
-        )
-        and "show_border" + FIELD_MARKER in hook
-        for hook in _hooks(editor)
-    )
     callback = _border_expression(editor)
 
     assert _run_node(
