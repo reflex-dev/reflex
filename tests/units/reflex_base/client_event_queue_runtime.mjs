@@ -60,14 +60,15 @@ export async function createQueueRuntime(
     },
     react: {
       useCallback: (callback) => callback,
+      useContext: () => undefined,
       useEffect: () => {},
       useRef: (value) => ({ current: value }),
       useState: (value) => [value, () => {}],
     },
     "react-router": {
+      UNSAFE_DataRouterContext: {},
       useLocation: () => ({ pathname: "/", search: "", hash: "" }),
       useNavigate: () => unused,
-      useSearchParams: () => [new URLSearchParams()],
       useParams: () => ({}),
     },
     "$/utils/context": app,

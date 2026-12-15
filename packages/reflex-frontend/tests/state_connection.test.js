@@ -8,7 +8,12 @@
  */
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { MemoryRouter } from "react-router";
+import {
+  MemoryRouter,
+  Outlet,
+  RouterProvider,
+  createMemoryRouter,
+} from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const io = vi.hoisted(() => vi.fn());
@@ -514,5 +519,94 @@ test("every connect of a page load sends its page id, and a reload sends a new o
       token: "<token>",
       page: "<page>",
     }),
+  );
+});
+
+test("a connect while React renders a navigation hydrates the router's route, and loads it once", async () => {
+  const hydrate = { name: "reflex___state____state.hydrate_and_load" };
+  const onLoad = { name: "on_load_internal" };
+  registry.registerApp({
+    ...appConfig,
+    initialEvents: () => [{ ...hydrate }],
+    onLoadInternalEvent: () => [{ ...onLoad }],
+  });
+  // Navigation resets is_hydrated through this, before the page's on_load.
+  const dispatch = { reflex___state____state: vi.fn() };
+  const Layout = () => {
+    state.useEventLoop(dispatch);
+    return createElement(Outlet);
+  };
+  // Under a frontend_path, as reflex writes it into the router config.
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/",
+        Component: Layout,
+        children: [{ path: "post/:pid", Component: () => null }],
+      },
+    ],
+    { basename: "/app/", initialEntries: ["/app/post/1"] },
+  );
+  const root = createRoot(
+    document.body.appendChild(document.createElement("div")),
+  );
+  await act(async () => {
+    root.render(createElement(RouterProvider, { router }));
+  });
+  const socket = io.mock.results[0].value;
+  const sentEvents = () =>
+    socket.emit.mock.calls
+      .filter(([name]) => name === "event")
+      .map(([, event]) => ({ ...event, id: "<id>" }));
+
+  // The router commits a navigation at once and React renders it in a
+  // transition, which act holds back until its callback returns: the socket
+  // opens in between.
+  let auth;
+  await act(async () => {
+    await router.navigate("/post/2");
+    auth = await new Promise((resolve) => socket.auth(resolve));
+    socket.connected = true;
+    await socket.trigger("connect");
+  });
+
+  expect(auth.event).toEqual({
+    ...hydrate,
+    router_data: {
+      pathname: "/post/2",
+      asPath: "/post/2",
+      query: { pid: "2" },
+    },
+  });
+  // The hydrate ran /post/2's on_load: rendering the navigation sends no other.
+  expect(sentEvents()).toEqual([]);
+  expect(dispatch.reflex___state____state.mock.calls).toEqual([]);
+
+  // Leaving that history entry and coming back to it loads it again.
+  await act(() => router.navigate(-1));
+  await act(() => router.navigate(1));
+  const loaded = (pid) => ({
+    ...onLoad,
+    id: "<id>",
+    router_data: {
+      pathname: `/post/${pid}`,
+      asPath: `/post/${pid}`,
+      query: { pid },
+    },
+  });
+  expect(sentEvents()).toEqual([loaded("1"), loaded("2")]);
+  expect(dispatch.reflex___state____state.mock.calls).toEqual([
+    [{ is_hydrated_rx_state_: false }],
+    [{ is_hydrated_rx_state_: false }],
+  ]);
+  await act(async () => root.unmount());
+
+  // Navigating the old router cannot change a new connection's route.
+  const next = await connectSocket();
+  const readAuth = () => new Promise((resolve) => next.current.auth(resolve));
+  const before = await readAuth();
+  await router.navigate("/post/3");
+  expect((await readAuth()).event.router_data).toEqual(
+    before.event.router_data,
   );
 });

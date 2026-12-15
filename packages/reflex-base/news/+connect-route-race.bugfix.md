@@ -1,0 +1,1 @@
+A websocket that connects after a navigation, but before the new page renders, now hydrates the new page and runs its `on_load` once, instead of running the previous page's `on_load` handlers (and any redirect they return) with that page's route params.

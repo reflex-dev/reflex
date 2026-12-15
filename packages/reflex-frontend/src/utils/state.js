@@ -3,11 +3,11 @@ import io from "socket.io-client";
 import { mergician } from "mergician";
 import env from "$/env.json";
 import Cookies from "universal-cookie";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
+  UNSAFE_DataRouterContext,
   useLocation,
   useNavigate,
-  useSearchParams,
   useParams,
 } from "react-router";
 import { app, eventLoop } from "$/utils/context-registry";
@@ -175,6 +175,7 @@ const lastLocalStorageWrites = {};
 // pre-seeded in embed mode with the memory router's initial path (see
 // initialEntries in entry.client.embed.js) so events dispatched before the
 // first effect commit don't briefly fall back to the host page's URL.
+/** @type {{ current: { pathname: string, search: string, hash: string, key?: string } | null }} */
 const locationRef = {
   current: env.MOUNT_TARGET ? { pathname: "/", search: "", hash: "" } : null,
 };
@@ -1433,6 +1434,32 @@ export const applyEvent = async (event, socket, navigate, params) => {
 };
 
 /**
+ * Strip the basename (frontend_path) off a pathname, as React Router does for useLocation.
+ * @param {string} pathname The pathname of a data router location.
+ * @param {string} [basename] The router's basename.
+ * @returns {string} The pathname below the basename, or the given one when it is not below it.
+ */
+const stripBasename = (pathname, basename = "/") => {
+  if (
+    basename === "/" ||
+    !pathname.toLowerCase().startsWith(basename.toLowerCase())
+  ) {
+    return pathname;
+  }
+  const start = basename.endsWith("/") ? basename.length - 1 : basename.length;
+  const next = pathname.charAt(start);
+  return next && next !== "/" ? pathname : pathname.slice(start) || "/";
+};
+
+/**
+ * Route params as the backend takes them, with a splat route's segments as a list.
+ * @param {Record<string, string | undefined>} params The params of a route match.
+ * @returns {Record<string, string | string[] | undefined>} The params to send.
+ */
+const routeParams = ({ "*": splat, ...params }) =>
+  splat ? { ...params, splat: splat.split("/") } : params;
+
+/**
  * Fill in the event's router data from the current location, if missing.
  * @param event The event to send.
  * @param params The params object from useParams
@@ -1738,6 +1765,7 @@ export const connect = async (
   const bootAuth = (first) => (callback) => {
     const boot_event = withRouterData(app.initialEvents(first)[0], params);
     bootRoute = currentRouteKey();
+    currentSocket.hydratedLocationKey = locationRef.current?.key;
     recordSentStorageValues(boot_event);
     // Instrumentation hook (installed by reflex-otel): may add a traceparent.
     window.__reflex_otel?.onEventSend?.(boot_event);
@@ -2531,7 +2559,6 @@ export const useEventLoop = (
   const navigate = useNavigate();
   const paramsR = useParams();
   const prevLocationRef = useRef(location);
-  const [searchParams] = useSearchParams();
   const [connectErrors, setConnectErrors] = useState([]);
   // A splat route's segments are kept as a list, so the values are not all strings.
   const params = useRef(
@@ -2539,18 +2566,27 @@ export const useEventLoop = (
   );
   const mounted = useRef(false);
 
+  const router = useContext(UNSAFE_DataRouterContext)?.router;
   useEffect(() => {
-    const { "*": splat, ...remainingParams } = paramsR;
-    if (splat) {
-      params.current = { ...remainingParams, splat: splat.split("/") };
-    } else {
-      params.current = remainingParams;
+    if (!router) {
+      locationRef.current = location;
+      params.current = routeParams(paramsR);
     }
-  }, [paramsR]);
+  }, [router, location, paramsR]);
 
+  // The router takes a navigation before React commits it. Publish both
+  // fields together so a socket opening in between hydrates the new route.
   useEffect(() => {
-    locationRef.current = location;
-  }, [location]);
+    if (!router) return;
+    const syncRoute = ({ location, matches }) => {
+      const pathname = stripBasename(location.pathname, router.basename);
+      locationRef.current =
+        pathname === location.pathname ? location : { ...location, pathname };
+      params.current = routeParams(matches.at(-1)?.params ?? {});
+    };
+    syncRoute(router.state);
+    return router.subscribe(syncRoute);
+  }, [router]);
 
   const ensureSocketConnected = useCallback(async () => {
     if (!mounted.current) {
@@ -2757,10 +2793,20 @@ export const useEventLoop = (
   const handleNavigationEvents = useRef(false);
   // Route after the initial page hydration
   useEffect(() => {
+    const hydrated =
+      location.key !== undefined &&
+      location.key === socket.current?.hydratedLocationKey;
+    if (socket.current) socket.current.hydratedLocationKey = undefined;
     // The first time this effect runs is initial load, so don't handle
     // any navigation events.
     if (!handleNavigationEvents.current) {
       handleNavigationEvents.current = true;
+      return;
+    }
+    if (hydrated) {
+      // A connection's hydrate event, sent after the router took this
+      // navigation but before React rendered it, already loaded the route.
+      prevLocationRef.current = location;
       return;
     }
     if (location.state?.fromNotFound) {
