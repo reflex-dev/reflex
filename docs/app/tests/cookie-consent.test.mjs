@@ -23,7 +23,7 @@ function visit({ country = "DE", saved, signal = {}, blocked = false, full = fal
   let starts = 0, reloads = 0, lookups = 0;
   vm.runInNewContext(code, {
     window, Event, AbortController, setTimeout, clearTimeout,
-    navigator: signal, history: { state: {} },
+    navigator: signal, history: { state: {}, replaceState(state) { this.state = state; } },
     document, location: { reload() { reloads++; } },
     localStorage: {
       getItem(name) { if (blocked) throw Error(); return values.get(name); },
@@ -50,7 +50,7 @@ function visit({ country = "DE", saved, signal = {}, blocked = false, full = fal
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 test("regional defaults never persist a choice", async () => {
-  for (const country of ["DE", "GB", "NO", "", "XX", "invalid", "US", "JP"]) {
+  for (const country of ["DE", "GB", "NO", "AX", "GF", "GP", "MF", "MQ", "RE", "YT", "", "XX", "invalid", "US", "JP"]) {
     const page = visit({ country });
     assert.equal(page.consent.mode, "pending");
     await settle();
@@ -120,4 +120,29 @@ test("restoring a regional default keeps the page, removing a saved choice unloa
   page.values.delete(key);
   restore();
   assert.deepEqual(page.counts(), [1, 1, 1]);
+});
+
+test("focus honors a new privacy signal over saved or regional acceptance", async () => {
+  for (const saved of ["all", undefined]) {
+    const signal = {};
+    const page = visit({ country: "US", signal, saved });
+    await settle();
+    if (saved) signal.globalPrivacyControl = true;
+    else signal.doNotTrack = "1";
+    page.window.dispatchEvent(new Event("focus"));
+    assert.equal(page.consent.mode, "essential");
+    assert.deepEqual(page.counts(), [1, 1, saved ? 0 : 1]);
+    if (saved) assert.equal(page.values.get(key), "essential");
+  }
+});
+
+test("a delayed withdrawal cannot replace a newer saved acceptance", async () => {
+  const bus = new Set();
+  const page = visit({ country: "US", bus });
+  await settle();
+  page.consent.choose("all");
+  const [channel] = bus;
+  channel.onmessage({ data: "essential" });
+  assert.equal(page.consent.mode, "all");
+  assert.deepEqual(page.counts(), [1, 0, 1]);
 });

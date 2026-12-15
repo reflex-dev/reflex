@@ -6,7 +6,12 @@
   const choiceEvent = "reflex:cookie-choice";
   const fallback = "reflex_marketing_opt_out";
   const signal = () => navigator.globalPrivacyControl === true || navigator.doNotTrack === "1";
-  const regionsRequiringConsent = new Set("AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE IS LI NO GB".split(" "));
+  const regionsRequiringConsent = new Set([
+    "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR",
+    "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK",
+    "AX", "GF", "GP", "MF", "MQ", "RE", "YT", // EU territories reported separately by Cloudflare
+    "SI", "ES", "SE", "IS", "LI", "NO", "GB",
+  ]);
   let mode = "pending";
   let revision = 0;
   let regionalAcceptance = false;
@@ -143,8 +148,10 @@
       channel = new window.BroadcastChannel(key);
       channel.onmessage = ({ data }) => {
         if (data !== "essential") return;
-        // If cookies are blocked too, preserve the rejection for this tab's reload.
-        if (read() !== "essential") rememberInHistory("essential");
+        // The sender removes the old choice before broadcasting. An acceptance
+        // now in shared storage supersedes the queued withdrawal. Only use
+        // history when neither a cookie nor a saved decision is available.
+        if (read() === null) rememberInHistory("essential");
         sync();
       };
     } catch { /* Storage events and focus checks still work without a channel. */ }
@@ -160,7 +167,7 @@
     sync();
   });
   window.addEventListener("focus", () => {
-    if (mode === "all" && read() === "essential") sync();
+    if (mode === "all" && (signal() || read() === "essential")) sync();
   });
   sync();
 })();

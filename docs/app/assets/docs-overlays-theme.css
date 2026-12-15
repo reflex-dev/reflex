@@ -393,7 +393,7 @@ html .ReflexSearch-overlay :is(.ReflexSearch-escape, .ReflexSearch-hit, .ReflexS
   font: 525 12px/20px var(--font-heading);
 }
 
-/* The compact consent panel keeps a light surface over either page theme. */
+/* Cookie preferences follow the active docs theme. */
 .cookie-panel {
   position: fixed;
   inset: auto auto 1rem 1rem;
@@ -403,10 +403,10 @@ html .ReflexSearch-overlay :is(.ReflexSearch-escape, .ReflexSearch-hit, .ReflexS
   box-sizing: border-box;
   overflow: auto;
   padding: 1rem;
-  border: 1px solid #e5e5e5;
+  border: 1px solid var(--border);
   border-radius: 20px;
-  background: #fdfcfc;
-  color: #0a0a0a;
+  background: var(--background);
+  color: var(--foreground);
   box-shadow: var(--shadow-medium);
   font: 400 14px/20px Geist, sans-serif;
 }
@@ -423,9 +423,8 @@ html .ReflexSearch-overlay :is(.ReflexSearch-escape, .ReflexSearch-hit, .ReflexS
   border: 1px solid transparent;
   border-radius: 8px;
 }
-.cookie-panel p + div button { flex: 1 0 auto; border-color: #e5e5e5; background: white; }
-.cookie-panel button:hover { background: #f5f5f5; }
-.cookie-panel p + div button:last-child { background: #1f1f1f; color: white; }
-.cookie-panel p + div button:last-child:hover { background: #333; }
-.cookie-panel :focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-.cookie-panel p + div button:focus-visible { outline-color: #0a0a0a; }
+.cookie-panel p + div button { flex: 1 0 auto; border-color: var(--border); background: var(--card); color: var(--card-foreground); }
+.cookie-panel button:hover, .cookie-panel p + div button:hover { background: var(--accent); }
+.cookie-panel p + div button:last-child { background: var(--primary); color: var(--primary-foreground); }
+.cookie-panel p + div button:last-child:hover { background: var(--primary-hover); }
+.cookie-panel :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
