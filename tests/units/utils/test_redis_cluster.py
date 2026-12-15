@@ -9,7 +9,7 @@ from unittest import mock
 
 import pytest
 from redis.asyncio import Redis, RedisCluster
-from redis.asyncio.cluster import ClusterNode, ClusterPipeline
+from redis.asyncio.cluster import ClusterNode, ClusterPipeline, NodesManager
 from redis.asyncio.connection import SSLConnection
 from redis.asyncio.retry import Retry
 from redis.backoff import ConstantBackoff, ExponentialBackoff
@@ -1068,6 +1068,50 @@ async def test_cluster_client_waits_between_attempts(
         assert await client.execute_command("GET", "key") == b"value"
 
     assert [call.args[0] for call in sleep.await_args_list] == waits
+
+
+async def test_cluster_client_fetches_the_command_table_once(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A refresh points the commands parser at the new default node without asking it for the command table.
+
+    Before redis-py 8.2, a refresh that asked a primary that had gone down
+    failed its command at once.
+    """
+    client = create_cluster_client("redis+cluster://10.0.0.1:1", {})
+    assert isinstance(client, _RedisCluster)
+    monkeypatch.setattr(client, "_ensure_primary_watch", mock.Mock())
+    table = {
+        "get": {
+            "name": "get",
+            "arity": 2,
+            "flags": ["readonly"],
+            "first_key_pos": 1,
+            "last_key_pos": 1,
+            "step_count": 1,
+        }
+    }
+    first = mock.Mock(execute_command=mock.AsyncMock(return_value=table))
+    down = mock.Mock(
+        execute_command=mock.AsyncMock(side_effect=RedisConnectionError("refused"))
+    )
+    defaults = [first, down]
+
+    async def refresh(  # noqa: RUF029
+        self: NodesManager, *_args: Any, **_kwargs: Any
+    ) -> None:
+        self.default_node = defaults.pop(0)
+
+    monkeypatch.setattr(NodesManager, "initialize", refresh)
+
+    for _ in range(2):
+        client._initialize = True
+        await client.initialize()
+
+    assert client.commands_parser.node is down
+    assert client.commands_parser.commands == table
+    first.execute_command.assert_awaited_once_with("COMMAND")
+    down.execute_command.assert_not_awaited()
 
 
 def test_cluster_client_retry():

@@ -14,6 +14,7 @@ import weakref
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote, urlsplit
 
+from redis._parsers import AsyncCommandsParser
 from redis.asyncio import Connection, ConnectionPool, Redis
 from redis.asyncio.cluster import (
     ClusterNode,
@@ -69,6 +70,9 @@ _REDIS_ASKS_KNOWN_NODES = hasattr(NodesManager, "_current_topology_nodes")
 # redis-py 8.2 and later wait for the retry's backoff between the attempts of a
 # command. Earlier versions retry it at once after a connection error.
 _REDIS_WAITS_BETWEEN_ATTEMPTS = hasattr(RedisCluster, "_retry_backoff_delay")
+
+# redis-py 8.2 and later fetch the command table once instead of at every refresh.
+_REDIS_FETCHES_COMMANDS_ONCE = hasattr(RedisCluster, "_refresh_topology")
 
 _CLUSTER_URL_EXAMPLE = "redis+cluster://node-0:6379,node-1:6379,node-2:6379"
 
@@ -191,6 +195,27 @@ def ident_from_hash_tag(tag: str) -> str:
     return unquote(tag[1:-1])
 
 
+class _CommandsParser(AsyncCommandsParser):
+    """A commands parser that fetches the command table once, as redis-py 8.2 does.
+
+    Before redis-py 8.2, every refresh of the topology fetched it again from
+    the first primary, and a refresh that failed failed its command at once,
+    outside the command's retries. While that primary was down, every command
+    that refreshed failed, on every node.
+    """
+
+    async def initialize(self, node: ClusterNode | None = None) -> None:
+        """Point the parser at a node, fetching the command table from it unless it has one.
+
+        Args:
+            node: The node to ask about the keys of a command.
+        """
+        if not self.commands:
+            await super().initialize(node)
+        elif node is not None:
+            self.node = node
+
+
 class _RedisCluster(RedisCluster):
     """A cluster client that frees its commands from nodes that stopped answering.
 
@@ -205,7 +230,8 @@ class _RedisCluster(RedisCluster):
     waited on them.
 
     Before redis-py 8.2, it also waits for the retry's backoff between the
-    attempts of a command, as later versions do.
+    attempts of a command and fetches the command table only once, as later
+    versions do.
     """
 
     _in_flight: int = 0
@@ -221,6 +247,8 @@ class _RedisCluster(RedisCluster):
             **kwargs: Keyword arguments for RedisCluster.
         """
         super().__init__(*args, **kwargs)
+        if not _REDIS_FETCHES_COMMANDS_ONCE:
+            self.commands_parser = _CommandsParser()
         self._seed_names = frozenset(self.nodes_manager.startup_nodes)
         # Host names stay the startup nodes. Before redis-py 8.2 a refresh that
         # none of them answers fails, though the nodes the client knows may.
