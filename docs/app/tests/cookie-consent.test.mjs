@@ -8,10 +8,10 @@ const key = "reflex:cookie-consent:v1";
 
 function visit({
   country = "DE", saved, signal = {}, blocked = false, full = false, bus,
-  document = { cookie: "" },
+  document = { cookie: "" }, storage = {},
   history = { state: {}, replaceState(state) { this.state = state; } },
 } = {}) {
-  const values = new Map([[key, saved]]);
+  const values = new Map([...Object.entries(storage), [key, saved]]);
   const window = new EventTarget();
   if (bus) {
     window.BroadcastChannel = class {
@@ -30,12 +30,13 @@ function visit({
     navigator: signal, history,
     document, location: { reload() { reloads++; } },
     localStorage: {
+      ...Object.fromEntries(values),
       getItem(name) { if (blocked) throw Error(); return values.get(name); },
       setItem(name, value) {
         if (full) throw Error("Quota exceeded");
         values.set(name, value);
       },
-      removeItem(name) { values.delete(name); },
+      removeItem(name) { values.delete(name); delete this[name]; },
     },
     fetch: async (url, options) => {
       lookups++;
@@ -54,11 +55,11 @@ function visit({
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 test("regional defaults never persist a choice", async () => {
-  for (const country of ["DE", "GB", "NO", "AX", "GF", "GP", "MF", "MQ", "RE", "YT", "", "XX", "invalid", "US", "JP"]) {
+  for (const country of ["DE", "GB", "NO", "AX", "GF", "GP", "MF", "MQ", "RE", "YT", "", "XX", "T1", "ZZ", "invalid", "US", "JP"]) {
     const page = visit({ country });
     assert.equal(page.consent.mode, "pending");
     await settle();
-    const allowed = ["US", "JP", "", "XX", "invalid"].includes(country);
+    const allowed = ["US", "JP", "", "XX", "T1", "ZZ", "invalid"].includes(country);
     assert.deepEqual(page.counts(), [Number(allowed), 0, 1]);
     assert.equal(page.consent.mode, allowed ? "all" : "prompt");
     assert.equal(page.values.get(key), undefined);
@@ -185,4 +186,59 @@ test("a receiving tab keeps withdrawal through reload with full storage and bloc
   await settle();
   assert.equal(reloaded.consent.mode, "essential");
   assert.deepEqual(reloaded.counts(), [0, 0, 0]);
+});
+
+test("restoring an unanswered prompt never repeats the country lookup", async () => {
+  const page = visit({ country: "DE" });
+  await settle();
+  assert.equal(page.consent.mode, "prompt");
+  page.window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+  await settle();
+  assert.equal(page.consent.mode, "prompt");
+  assert.deepEqual(page.counts(), [0, 0, 1]);
+});
+
+test("focus dismisses the prompt after a cookie-only rejection in another tab", async () => {
+  const document = { cookie: "" };
+  const page = visit({ country: "GB", document });
+  await settle();
+  assert.equal(page.consent.mode, "prompt");
+  document.cookie = "reflex_marketing_opt_out=1";
+  page.window.dispatchEvent(new Event("focus"));
+  assert.equal(page.consent.mode, "essential");
+  assert.deepEqual(page.counts(), [0, 0, 1]);
+});
+
+test("only a confirmed new acceptance supersedes the history fallback", async () => {
+  const history = { state: { route: "docs", [key]: "essential" }, replaceState(state) { this.state = state; } };
+  const page = visit({ history });
+  const notify = () => page.window.dispatchEvent(Object.assign(new Event("storage"), { key, newValue: "all" }));
+  notify();
+  await settle();
+  assert.equal(page.consent.mode, "essential");
+  assert.equal(history.state[key], "essential");
+  page.values.set(key, "all");
+  notify();
+  await settle();
+  assert.equal(history.state[key], undefined);
+  assert.equal(history.state.route, "docs");
+  assert.equal(page.consent.mode, "all");
+  assert.deepEqual(page.counts(), [1, 0, 0]);
+});
+
+test("withdrawal removes analytics identifiers and preserves unrelated preferences", async () => {
+  const cookies = new Set(["_ga", "_gid", "ph_phc_demo_posthog", "theme"]);
+  const document = {
+    get cookie() { return [...cookies].map(name => name + "=1").join("; "); },
+    set cookie(value) {
+      if (value.includes("Max-Age=0")) cookies.delete(value.split("=")[0]);
+    },
+  };
+  const storage = { ph_phc_demo_posthog: "id", theme: "dark" };
+  const page = visit({ saved: "all", document, storage });
+  await settle();
+  page.consent.choose("essential");
+  assert.deepEqual([...cookies], ["theme"]);
+  assert.equal(page.values.has("ph_phc_demo_posthog"), false);
+  assert.equal(page.values.get("theme"), "dark");
 });

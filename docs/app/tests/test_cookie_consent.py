@@ -45,3 +45,24 @@ assert.deepEqual(Object.keys(window), ["__reflexCookieConsent"]);
         text=True,
         check=True,
     )
+
+
+@pytest.mark.parametrize(
+    "props",
+    [
+        {"integrity": "sha384-test"},
+        {"cross_origin": "anonymous"},
+        {"referrer_policy": "no-referrer"},
+        {"type": "module"},
+        {"defer": True},
+    ],
+)
+def test_deferred_tracker_cannot_drop_script_attributes(props: dict) -> None:
+    """Reject unsupported script attributes before generating a download."""
+    import reflex as rx
+
+    from reflex_docs.cookie_consent import consent_head
+
+    source = rx.el.script(src="https://example.com/script.js", **props)
+    with pytest.raises(ValueError, match=r"^Unsupported external tracker attributes$"):
+        consent_head(source)

@@ -47,6 +47,20 @@ def consent_head(*trackers: rx.Component) -> list[rx.Component]:
             source = source.children[0]
         src = getattr(getattr(source, "src", None), "_var_value", None)
         if source.tag == "script" and isinstance(src, str) and src:
+            # These native props are separate from custom_attrs. Never silently
+            # discard a security policy or change the execution mode.
+            if any(
+                getattr(source, prop, None) is not None
+                for prop in (
+                    "integrity",
+                    "cross_origin",
+                    "referrer_policy",
+                    "type",
+                    "defer",
+                )
+            ):
+                msg = "Unsupported external tracker attributes"
+                raise ValueError(msg)
             # Even an inert script with a src risks a speculative download.
             code = (
                 "const script = document.createElement('script');\n"

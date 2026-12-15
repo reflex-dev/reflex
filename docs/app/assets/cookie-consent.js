@@ -12,15 +12,18 @@
     "AX", "GF", "GP", "MF", "MQ", "RE", "YT", // EU territories reported separately by Cloudflare
     "SI", "ES", "SE", "IS", "LI", "NO", "GB",
   ]);
+  // Reuse the initial result for this document, including a back/forward
+  // cache restore. A failed retry must never replace a known opt-in region.
+  let regionalLookup;
   let mode = "pending";
   let revision = 0;
   let regionalAcceptance = false;
   let start;
   const accepted = new Promise(resolve => { start = resolve; });
 
-  function read() {
+  function read(ignoreHistory = false) {
     try {
-      if (history.state?.[key] === "essential" ||
+      if ((!ignoreHistory && history.state?.[key] === "essential") ||
           document.cookie.split(";").some(pair => pair.trim() === fallback + "=1")) return "essential";
       const choice = localStorage.getItem(key);
       if (choice === "all" || choice === "essential") return choice;
@@ -31,17 +34,18 @@
   }
 
   function rememberInHistory(choice) {
-    try { history.replaceState({ ...history.state, [key]: choice }, ""); } catch {}
+    try {
+      const state = { ...history.state };
+      if (choice) state[key] = choice;
+      else delete state[key];
+      history.replaceState(state, "");
+    } catch { /* Continue even if history is unavailable. */ }
   }
 
   function save(choice) {
     try {
       localStorage.setItem(key, choice);
-      if (history.state?.[key]) {
-        const state = { ...history.state };
-        delete state[key];
-        history.replaceState(state, "");
-      }
+      if (history.state?.[key]) rememberInHistory(null);
       document.cookie = fallback + "=; Path=/; Secure; Max-Age=0";
     } catch {
       if (choice === "essential") {
@@ -114,7 +118,7 @@
       // A regional default has no stored key to lose on a cache restore.
       if (!regionalAcceptance) apply("pending");
     } else {
-      const result = await region();
+      const result = await (regionalLookup ??= region());
       if (request !== revision) return;
       const current = signal() ? "essential" : read();
       apply(current ?? result, current === null);
@@ -138,7 +142,14 @@
     },
   };
   window.addEventListener("storage", event => {
-    if (event.key === key || event.key === null) sync();
+    if (event.key !== key && event.key !== null) return;
+    // A previous acceptance can survive a failed write. Only retire this
+    // tab's history fallback on a new acceptance still present in storage.
+    if (event.key === key && event.newValue === "all" &&
+        history.state?.[key] === "essential" && read(true) === "all") {
+      rememberInHistory(null);
+    }
+    sync();
   });
   // A fallback cookie does not emit a storage event. Notify active tabs even
   // if the consent key never existed. Only withdrawal can travel this way.
@@ -167,7 +178,8 @@
     sync();
   });
   window.addEventListener("focus", () => {
-    if (mode === "all" && (signal() || read() === "essential")) sync();
+    if (mode === "essential") return;
+    if (signal() || read() === "essential") sync();
   });
   sync();
 })();
