@@ -1,0 +1,1 @@
+`AppHarness` freezes the heap once the app has started, so a full garbage collection during an integration test no longer walks the whole compiled app and stalls the backend's event loop. It freezes only when nothing else is frozen (so never on Python 3.12, which starts with objects frozen), and `stop()` thaws only its own freeze.
