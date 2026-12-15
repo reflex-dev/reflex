@@ -1016,7 +1016,8 @@ class BaseStateEventProcessor(EventProcessor):
         """
         ctx = entry.ctx
         if (
-            not entry.from_client
+            not entry._from_client
+            or entry._waited_for_hydrate
             or ctx.emit_event_impl is None
             or ctx.token not in self._connected_clients
         ):
@@ -1045,7 +1046,7 @@ class BaseStateEventProcessor(EventProcessor):
         token_queue = self._token_queues.get(token)
         position = 1
         for entry, registered_handler in waiting:
-            resumed = dataclasses.replace(entry, from_client=False)
+            resumed = dataclasses.replace(entry, _waited_for_hydrate=True)
             if token_queue and not registered_handler.handler.is_background:
                 token_queue.insert(position, (resumed, registered_handler))
                 position += 1
@@ -1078,7 +1079,7 @@ class BaseStateEventProcessor(EventProcessor):
         *,
         request_id: str | None = None,
         session_token: SessionToken | MISSING_TYPE | None = dataclasses.MISSING,
-        from_client: bool = False,
+        _from_client: bool = False,
     ) -> EventFuture:
         """Enqueue an event to be processed.
 
@@ -1089,19 +1090,19 @@ class BaseStateEventProcessor(EventProcessor):
             request_id: The frontend's id for the event, so the values its
                 handler yields or returns are sent back to the caller.
             session_token: The session authorizing the event, or omitted to inherit it.
-            from_client: Whether the connected client of ``token`` sent the event.
+            _from_client: Whether the connected client of ``token`` sent the event.
 
         Returns:
             An EventFuture that resolves to the result of the associated task.
         """
-        if from_client and event.name == CompileVars.REHYDRATE:
+        if _from_client and event.name == CompileVars.REHYDRATE:
             # A frontend built before this request sends the frontend event it
             # does not know back, and no hydrate follows.
             self._resume_awaiting_hydrate(token)
             future = EventFuture(txid="")
             future.set_result(None)
             return future
-        if from_client and event.name in _hydrate_event_names():
+        if _from_client and event.name in _hydrate_event_names():
             self._connected_clients.add(token)
         return await super().enqueue(
             token,
@@ -1109,7 +1110,7 @@ class BaseStateEventProcessor(EventProcessor):
             ev_ctx,
             request_id=request_id,
             session_token=session_token,
-            from_client=from_client,
+            _from_client=_from_client,
         )
 
     async def _rehydrate(self, root_state: BaseState):

@@ -1460,10 +1460,19 @@ def _held_for_hydrate(
     held = asyncio.Event()
     await_client_hydrate = processor._await_client_hydrate
 
+    waiting_ids: set[str] = set()
+
     async def counting(
         entry: EventQueueEntry, registered_handler: RegisteredEventHandler
     ) -> bool:
+        if (
+            entry.ctx.token in processor._connected_clients
+            and entry.ctx.txid in waiting_ids
+        ):
+            assert entry._from_client
         waits = await await_client_hydrate(entry, registered_handler)
+        if waits:
+            waiting_ids.add(entry.ctx.txid)
         if sum(map(len, processor._awaiting_hydrate.values())) >= count:
             held.set()
         return waits
@@ -2090,7 +2099,7 @@ async def test_client_events_on_a_new_state_wait_for_the_clients_hydrate(
             await processor.enqueue(
                 token,
                 _client_event(WaitingStorageState.record(label), _view("/")),
-                from_client=True,
+                _from_client=True,
             )
             for label in ("first", "second")
         ]
@@ -2102,13 +2111,13 @@ async def test_client_events_on_a_new_state_wait_for_the_clients_hydrate(
                 State.hydrate_and_load(vars={stored_key: "browser"}),  # pyright: ignore[reportCallIssue]
                 _view("/"),
             ),
-            from_client=True,
+            _from_client=True,
         )
         futures.append(
             await processor.enqueue(
                 token,
                 _client_event(WaitingStorageState.record("third"), _view("/")),
-                from_client=True,
+                _from_client=True,
             )
         )
         await asyncio.wait_for(hydrate.wait_all(), timeout=5)
@@ -2184,18 +2193,18 @@ async def test_client_event_waits_behind_held_ones_after_a_backend_event_routed_
     held = _held_for_hydrate(monkeypatch, real_base_state_processor, 1)
 
     async with real_base_state_processor as processor:
-        await (await processor.enqueue(token, hydrate, from_client=True)).wait_all()
+        await (await processor.enqueue(token, hydrate, _from_client=True)).wait_all()
         background = await processor.enqueue(
             token,
             _client_event(OvertakeState.outlive(), _view("/")),
-            from_client=True,
+            _from_client=True,
         )
         await asyncio.wait_for(started.wait(), timeout=5)
         _expire_token(state_manager, token)
         first = await processor.enqueue(
             token,
             _client_event(OvertakeState.record("first"), _view("/")),
-            from_client=True,
+            _from_client=True,
         )
         await asyncio.wait_for(held.wait(), timeout=5)
         release.set()
@@ -2203,9 +2212,9 @@ async def test_client_event_waits_behind_held_ones_after_a_backend_event_routed_
         second = await processor.enqueue(
             token,
             _client_event(OvertakeState.record("second"), _view("/")),
-            from_client=True,
+            _from_client=True,
         )
-        await processor.enqueue(token, hydrate, from_client=True)
+        await processor.enqueue(token, hydrate, _from_client=True)
         await asyncio.wait_for(asyncio.gather(first, second), timeout=5)
 
     assert emitted_events == [(token, (Event(name=CompileVars.REHYDRATE),))]
@@ -2260,7 +2269,7 @@ async def test_event_without_a_client_to_ask_rehydrates_a_new_state_at_once(
         future = await processor.enqueue(
             token,
             _client_event(InlineStorageState.record(), _view("/")),
-            from_client=from_client,
+            _from_client=from_client,
         )
         await asyncio.wait_for(future.wait_all(), timeout=5)
 
@@ -2303,13 +2312,13 @@ async def test_client_event_waits_for_a_hydrate_only_once(
     held = _held_for_hydrate(monkeypatch, real_base_state_processor, 1)
     async with real_base_state_processor as processor:
         future = await processor.enqueue(
-            token, _client_event(WaitOnceState.bump(), _view("/")), from_client=True
+            token, _client_event(WaitOnceState.bump(), _view("/")), _from_client=True
         )
         await asyncio.wait_for(held.wait(), timeout=5)
         await processor.enqueue(
             token,
             Event.from_event_type(State.hydrate_and_load())[0],  # pyright: ignore[reportCallIssue]
-            from_client=True,
+            _from_client=True,
         )
         await asyncio.wait_for(future, timeout=5)
 
@@ -2349,11 +2358,11 @@ async def test_client_that_sends_the_rehydrate_request_back_gets_its_events_run(
         future = await processor.enqueue(
             token,
             _client_event(EchoedRequestState.bump(), _view("/")),
-            from_client=True,
+            _from_client=True,
         )
         await asyncio.wait_for(held.wait(), timeout=5)
         echoed = await processor.enqueue(
-            token, Event(name=CompileVars.REHYDRATE), from_client=True
+            token, Event(name=CompileVars.REHYDRATE), _from_client=True
         )
         assert echoed.result() is None
         await asyncio.wait_for(future, timeout=5)
@@ -2397,7 +2406,7 @@ async def test_disconnect_runs_the_events_waiting_for_the_clients_hydrate(
         future = await processor.enqueue(
             token,
             _client_event(DisconnectWaitState.bump(), _view("/")),
-            from_client=True,
+            _from_client=True,
         )
         await asyncio.wait_for(held.wait(), timeout=5)
         processor._on_disconnect(token)
@@ -2446,7 +2455,7 @@ async def test_client_event_running_after_its_client_disconnected_rehydrates_at_
         future = await processor.enqueue(
             token,
             _client_event(LateStorageState.record(), _view("/")),
-            from_client=True,
+            _from_client=True,
         )
         if not sent_after_disconnect:
             processor._on_disconnect(token)
@@ -2520,7 +2529,7 @@ async def test_disconnect_while_asking_for_the_hydrate_runs_the_event_once(
 
     async with processor:
         future = await processor.enqueue(
-            token, _client_event(handler(), _view("/")), from_client=True
+            token, _client_event(handler(), _view("/")), _from_client=True
         )
         await asyncio.wait_for(started.wait(), timeout=5)
         [holding] = holding_tasks
@@ -2570,14 +2579,14 @@ async def test_request_waiting_for_the_clients_hydrate_completes_once_its_event_
             token,
             _client_event(HeldRequestState.answer(), _view("/")),
             request_id="held",
-            from_client=True,
+            _from_client=True,
         )
         await asyncio.wait_for(held.wait(), timeout=5)
         assert _records(wire_log, "held") == []
         await processor.enqueue(
             token,
             _client_event(State.hydrate_and_load(), _view("/")),  # pyright: ignore[reportCallIssue]
-            from_client=True,
+            _from_client=True,
         )
         assert await asyncio.wait_for(future, timeout=5) == "answered"
         await processor.join(5)

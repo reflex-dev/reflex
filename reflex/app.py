@@ -3135,7 +3135,7 @@ class EventNamespace(AsyncNamespace):
                 event,
                 request_id=request_id,
                 session_token=session,
-                from_client=True,
+                _from_client=True,
             )
         else:
             with otel.remote_context(fields):
@@ -3144,7 +3144,7 @@ class EventNamespace(AsyncNamespace):
                     event,
                     request_id=request_id,
                     session_token=session,
-                    from_client=True,
+                    _from_client=True,
                 )
         # With a request id the value goes back to the frontend caller. An event
         # the frontend sends on its own, such as on_load, has none and drops it.

@@ -167,7 +167,8 @@ class EventQueueEntry:
     ctx: EventContext
     # Sent by the connected client of ctx.token, so the processor can ask that
     # client for something only it has before the event runs.
-    from_client: bool = False
+    _from_client: bool = False
+    _waited_for_hydrate: bool = False
 
 
 # Returned by _execute_event for an entry it set aside to queue again later:
@@ -605,7 +606,7 @@ class EventProcessor:
         *,
         request_id: str | None = None,
         session_token: SessionToken | MISSING_TYPE | None = dataclasses.MISSING,
-        from_client: bool = False,
+        _from_client: bool = False,
     ) -> EventFuture:
         """Enqueue an event to be processed.
 
@@ -618,7 +619,7 @@ class EventProcessor:
                 request is completed exactly once. Applies to a context created
                 here, not to an ``ev_ctx`` passed in.
             session_token: The session authorizing the event, or omitted to inherit it.
-            from_client: Whether the connected client of ``token`` sent the event.
+            _from_client: Whether the connected client of ``token`` sent the event.
 
         Returns:
             An EventFuture that resolves to the result of the associated task.
@@ -695,7 +696,7 @@ class EventProcessor:
         if not self._supersede_previous(token=token, event=event, tracked=tracked):
             return tracked
         await queue.put(
-            EventQueueEntry(event=event, ctx=ev_ctx, from_client=from_client)
+            EventQueueEntry(event=event, ctx=ev_ctx, _from_client=_from_client)
         )
         return tracked
 

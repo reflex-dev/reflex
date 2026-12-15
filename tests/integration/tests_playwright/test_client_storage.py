@@ -11,7 +11,13 @@ from playwright.sync_api import Page, expect
 from reflex_base.constants.state import FIELD_MARKER
 from socketio.packet import Packet
 
+from reflex.istate.manager.disk import StateManagerDisk
+from reflex.istate.manager.memory import StateManagerMemory
+from reflex.istate.manager.redis import StateManagerRedis
+from reflex.istate.manager.token import BaseStateToken
+from reflex.state import State
 from reflex.testing import AppHarness
+from reflex.utils.prerequisites import get_redis_sync
 from tests.integration.utils import CLIENT_TOKEN_KEY_JS, SESSION_REFRESH_KEY_JS
 
 
@@ -323,13 +329,6 @@ def _wait_for_state_expiry(harness: AppHarness, token: str) -> None:
         harness: The running app harness.
         token: The client token.
     """
-    from reflex.istate.manager.disk import StateManagerDisk
-    from reflex.istate.manager.memory import StateManagerMemory
-    from reflex.istate.manager.redis import StateManagerRedis
-    from reflex.istate.manager.token import BaseStateToken
-    from reflex.state import State
-    from reflex.utils.prerequisites import get_redis_sync
-
     assert harness.app_instance is not None
     manager = harness.app_instance.state_manager
     root_token = BaseStateToken(ident=token, cls=State)
