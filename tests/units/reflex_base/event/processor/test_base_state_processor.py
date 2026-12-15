@@ -2592,8 +2592,8 @@ def test_prepare_event_payload_falls_back_to_form_data_dict(caplog):
     }
     assert [record.getMessage() for record in caplog.records] == [
         (
-            f"Error transforming event payload for handler {handler.__qualname__} "
-            "(1 event so far): Error transforming event argument 'form_data' with "
+            f"Error transforming event payload for handler {handler.__qualname__}: "
+            "Error transforming event argument 'form_data' with "
             "value '{'__reflex_form_data__': [['tag', 'a'], ['name', 'x'], "
             f"['tag', 'b'], ['extra', 'y']]}}' and type hint '{_TagsRecord!r}'"
         )
@@ -2614,7 +2614,7 @@ def _event_for(state: type[BaseState], handler: str, payload: dict[str, Any]) ->
     return _boot_event(f"{state.get_full_name()}.{handler}", payload)
 
 
-async def test_untransformable_payload_warns_at_log_scale_counts(
+async def test_untransformable_payload_warns_once(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
     token: str,
@@ -2622,8 +2622,8 @@ async def test_untransformable_payload_warns_at_log_scale_counts(
 ):
     """A client repeating a payload that cannot be transformed adds no warning per event.
 
-    The handler still runs with the payload as sent. Its 1st and 10th such
-    event warn, with the count so far, and each is detailed at debug level.
+    The handler still runs with the payload as sent. The first failure warns
+    and each is detailed at debug level.
     The client's value is made safe for the log: its newline forges no line.
 
     Args:
@@ -2668,17 +2668,8 @@ async def test_untransformable_payload_warns_at_log_scale_counts(
         if record.name == _PROCESSOR_LOGGER
     ] == [
         debug,
-        (
-            logging.WARNING,
-            f"Error transforming event payload for handler {name} (1 event so far): {detail}",
-        ),
-        *[debug] * 9,
-        (
-            logging.WARNING,
-            f"Error transforming event payload for handler {name} (10 events so far): {detail}",
-        ),
-        debug,
-        debug,
+        (logging.WARNING, debug[1]),
+        *[debug] * 11,
     ]
 
 
@@ -2694,8 +2685,7 @@ async def test_frontend_payload_the_handler_cannot_take_is_refused(
 
     A page built before the handler's parameters changed sends one. The handler
     is not called, so neither is the backend exception handler, and the request
-    fails with the error. The 1st and 10th refusal for the handler warn, with
-    the count so far, and each is detailed at debug level.
+    fails with the error. The first refusal warns and each is detailed at debug level.
 
     Args:
         wired_app: The App wired to the processor's state manager.
@@ -2737,34 +2727,19 @@ async def test_frontend_payload_the_handler_cannot_take_is_refused(
     async with _read_back(real_base_state_processor, token) as root:
         assert (await root.get_state(RefusingState)).runs == 0
     assert handled == []
-    message = (
-        f"Did not call event handler {name}: the event's "
-        "payload does not match its parameters"
-    )
-    renamed = "unexpected 'amount'; missing 'count'"
-    assert _records(wire_log, "r0") == [
-        {"id": "r0", "error": f"EventPayloadMismatchError: {message} ({renamed})."}
-    ]
-    assert _records(wire_log, "missing") == [
-        {
-            "id": "missing",
-            "error": f"EventPayloadMismatchError: {message} (missing 'count').",
-        }
-    ]
-    detail = (logging.DEBUG, f"{message} ({renamed}).")
-    hint = "The frontend was likely built for another version of the app."
+    message = f"Invalid event payload for handler {name}: missing a required argument: 'count'"
+    for request in ("r0", "missing"):
+        assert _records(wire_log, request) == [
+            {"id": request, "error": f"EventPayloadMismatchError: {message}"}
+        ]
     assert [
         (record.levelno, record.getMessage())
         for record in caplog.records
         if record.name == _PROCESSOR_LOGGER
     ] == [
-        detail,
-        (logging.WARNING, f"{message} ({renamed}; 1 event so far). {hint}"),
-        *[detail] * 8,
-        detail,
-        (logging.WARNING, f"{message} ({renamed}; 10 events so far). {hint}"),
-        detail,
-        (logging.DEBUG, f"{message} (missing 'count')."),
+        (logging.DEBUG, message),
+        (logging.WARNING, message),
+        *[(logging.DEBUG, message)] * 11,
     ]
 
 
@@ -2833,8 +2808,8 @@ def test_payload_naming_the_state_parameter_is_refused_despite_kwargs():
     assert (type(refused), str(refused)) == (
         EventPayloadMismatchError,
         (
-            f"Did not call event handler {take_any.__qualname__}: the event's "
-            "payload does not match its parameters (unexpected 'self')."
+            f"Invalid event payload for handler {take_any.__qualname__}: "
+            "multiple values for argument 'self'"
         ),
     )
     assert _refuse_unbindable_payload(handler, {"a": 2}) is None

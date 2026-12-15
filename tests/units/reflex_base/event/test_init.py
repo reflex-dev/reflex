@@ -419,8 +419,8 @@ def _handler_given_its_db(self: Any, db: str, count: int):
     """Take a ``db`` that the decorator supplies."""
 
 
-def _positional_only(self: Any, a: int, /, b: int, c: int = 0):
-    """Take ``a`` only by position, which no payload can fill: a bug in the app."""
+def _positional_only(self: Any, a: int = 1, /, **kwargs: Any):
+    """Accept a keyword even if it shares a positional-only name."""
 
 
 def _keyword_only(self: Any, *, a: int, b: int = 0):
@@ -440,50 +440,29 @@ def _varargs(*args: Any, b: int):
 
 
 @pytest.mark.parametrize(
-    ("fn", "expected"),
+    ("fn", "payload"),
     [
-        (
-            lambda self, a, b=1: None,
-            {"accepted": {"a", "b"}, "refused": {"self"}, "required": {"a"}},
-        ),
-        (
-            _keyword_only,
-            {"accepted": {"a", "b"}, "refused": {"self"}, "required": {"a"}},
-        ),
-        (
-            _positional_only,
-            {"accepted": {"a", "b", "c"}, "refused": set(), "required": {"b"}},
-        ),
-        (_with_kwargs, {"accepted": None, "refused": {"self"}, "required": {"a"}}),
-        (
-            _state_by_position_only,
-            {"accepted": None, "refused": set(), "required": set()},
-        ),
-        (_varargs, {"accepted": {"b"}, "refused": set(), "required": {"b"}}),
-        (
-            _handler_given_its_db,
-            {"accepted": None, "refused": {"self"}, "required": set()},
-        ),
+        (lambda self, a, b=1: None, {"a": 1}),
+        (_keyword_only, {"a": 1}),
+        (_positional_only, {"a": 1}),
+        (_with_kwargs, {"a": 1, "extra": 2}),
+        (_state_by_position_only, {"self": 1}),
+        (_varargs, {"b": 1}),
+        (_handler_given_its_db, {"count": 1}),
     ],
 )
-def test_payload_keys_follow_the_signature_the_handler_is_called_with(
+def test_payload_signature_accepts_valid_calls(
     fn: Callable[..., Any],
-    expected: dict[str, set[str] | None],
+    payload: dict[str, int],
 ):
-    """A payload may and must have the keys the function itself binds by keyword.
-
-    The state takes the first positional parameter, so a payload may not name
-    it unless it is positional-only. A payload may name another positional-only
-    parameter, and need not: no payload can fill one, so the call reports that
-    bug in the app. A decorator's wrapper is read, not the function it wraps:
-    it may supply what that one declares.
+    """The processor binds valid calls to the wrapper that receives them.
 
     Args:
-        fn: The handler function.
-        expected: The keys its payload may have (None for any), may not have
-            and must have.
+        fn: The registered handler function.
+        payload: A valid payload for the function.
     """
-    assert EventHandler(fn=fn)._payload_keys._asdict() == expected
+    EventHandler(fn=fn)._payload_signature.bind(None, **payload)
+    fn(None, **payload)
 
 
 def test_pointer_event_spec_passes_the_click_count() -> None:

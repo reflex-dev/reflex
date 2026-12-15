@@ -310,7 +310,7 @@ class EventDeserializationError(ReflexError, ValueError):
     """Raised when an event cannot be deserialized."""
 
 
-class EventPayloadMismatchError(ReflexError, TypeError):
+class EventPayloadMismatchError(EventDeserializationError):
     """Raised for an event whose payload its handler cannot be called with, which is not called."""
 
 

@@ -17,7 +17,6 @@ from typing import (
     ClassVar,
     Generic,
     Literal,
-    NamedTuple,
     NoReturn,
     Protocol,
     Self,
@@ -601,20 +600,6 @@ def _base_state_type() -> type:
     return BaseState
 
 
-class _PayloadKeys(NamedTuple):
-    """The keys an event's payload may, may not and must have to call its handler with.
-
-    Attributes:
-        accepted: The keys it may have, or None when the handler takes any keyword.
-        refused: The keys it may not have, even when the handler takes any keyword.
-        required: The keys it must have.
-    """
-
-    accepted: frozenset[str] | None
-    refused: frozenset[str]
-    required: frozenset[str]
-
-
 @dataclasses.dataclass(
     init=True,
     frozen=True,
@@ -737,45 +722,23 @@ class EventHandler(EventActionsMixin):
         return inspect.iscoroutinefunction(self.fn)
 
     @cached_property
-    def _payload_keys(self) -> _PayloadKeys:
-        """The keys a payload may, may not and must have to call the handler with.
-
-        Read from the signature of the function itself, not of one it wraps: a
-        decorator may supply arguments the wrapped function declares. The state
-        is passed by position, to the first positional parameter, so a key
-        naming that parameter would pass it twice. No payload can fill another
-        positional-only parameter, a bug in the app that the call reports, so
-        the payload may name it and need not.
+    def _payload_signature(self) -> inspect.Signature:
+        """The signature the processor calls, including decorators that supply arguments.
 
         Returns:
-            The keys.
+            The signature used when invoking the handler at runtime.
         """
-        parameters = list(
-            inspect.signature(self.fn, follow_wrapped=False).parameters.values()
-        )
-        refused: frozenset[str] = frozenset()
-        if parameters and parameters[0].kind in _POSITIONAL_PARAMETER_KINDS:
-            state = parameters.pop(0)
-            if state.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD:
-                refused = frozenset((state.name,))
-        accepted: set[str] = set()
-        required: set[str] = set()
-        takes_any = False
-        for parameter in parameters:
-            if parameter.kind is inspect.Parameter.VAR_KEYWORD:
-                takes_any = True
-            elif parameter.kind is inspect.Parameter.POSITIONAL_ONLY:
-                # No payload can fill it: leave the call to report that bug.
-                accepted.add(parameter.name)
-            elif parameter.kind is not inspect.Parameter.VAR_POSITIONAL:
-                accepted.add(parameter.name)
-                if parameter.default is parameter.empty:
-                    required.add(parameter.name)
-        return _PayloadKeys(
-            accepted=None if takes_any else frozenset(accepted),
-            refused=refused,
-            required=frozenset(required),
-        )
+        signature = inspect.signature(self.fn, follow_wrapped=False)
+        # bind() on Python 3.11 rejects an optional positional-only name
+        # supplied via **kwargs. Only the state is passed by position.
+        parameters = [
+            p
+            for i, p in enumerate(signature.parameters.values())
+            if not i or p.kind is not inspect.Parameter.POSITIONAL_ONLY
+        ]
+        if len(parameters) != len(signature.parameters):
+            return signature.replace(parameters=parameters)
+        return signature
 
     @cached_property
     def supersedes(self) -> bool:
@@ -2885,10 +2848,6 @@ def args_specs_from_fields(
     }
 
 
-_POSITIONAL_PARAMETER_KINDS = (
-    inspect.Parameter.POSITIONAL_ONLY,
-    inspect.Parameter.POSITIONAL_OR_KEYWORD,
-)
 # The parameter kinds that take any number of arguments, none included.
 _VARIADIC_PARAMETER_KINDS = (
     inspect.Parameter.VAR_POSITIONAL,
