@@ -629,32 +629,56 @@ for (const hasWebLock of [false, true]) {
   });
 }
 
-test("a stalled cold exchange releases socket events at the first timeout while uploads wait", async (t) => {
+test("a timed-out exchange keeps mount events and uploads for the replacement session", async (t) => {
   t.mock.method(console, "error", () => {});
+  let retry = false;
   const tab = await browserSession({
     fetch: (_url, { signal }) =>
-      new Promise((_resolve, reject) => {
-        signal.addEventListener("abort", () => reject(new Error("aborted")));
-      }),
+      retry
+        ? Promise.resolve({
+            ok: true,
+            json: async () => ({
+              client_token: "cookie-tab",
+              expires_in: 3600,
+            }),
+          })
+        : new Promise((_resolve, reject) => {
+            signal.addEventListener("abort", () =>
+              reject(new Error("aborted")),
+            );
+          }),
   });
   await tab.connect();
   const mount = "reflex___state.test.mount";
   tab.runtime.event_queue.push({ name: mount });
   const { exchange } = await tab.accept("first-tab", "credential");
   assert.deepEqual(tab.emitted, []);
+  await tab.runtime.applyRestEvent(
+    { name: "upload", handler: "uploadFiles", payload: { files: [] } },
+    tab.socket.current,
+  );
   const timer = [...tab.timeouts.keys()].find(
     (id) => tab.delays.get(id) === 10000,
   );
   assert.ok(timer);
   tab.timeouts.get(timer)();
   await exchange;
+  await tick();
+  assert.deepEqual(tab.emitted, []);
+  assert.equal(tab.uploads.length, 0);
+  retry = true;
+  await tab.callbacks.get("session_token")("new-credential");
+  assert.equal(tab.socket.current.connected, false);
+  assert.deepEqual(tab.emitted, []);
+  assert.equal(tab.uploads.length, 0);
+  await tab.accept("cookie-tab");
+  await tick();
+  assert.equal(tab.runtime.getToken(), "cookie-tab");
+  assert.equal(tab.uploads.length, 1);
   assert.deepEqual(
     tab.emitted.map(([event, data]) => [event, data.name]),
     [["event", mount]],
   );
-  const pending = tab.runtime.waitForSession();
-  tab.socket.current.disconnect();
-  await assert.rejects(pending, { message: "Session connection closed" });
 });
 
 test("failed initial exchange holds HTTP readiness until recovery or disconnect", async () => {
@@ -871,7 +895,7 @@ test("a tab that becomes visible does not repeat an exchange the backend denied"
   assert.equal(tab.emitted.length, emitted);
 });
 
-test("an exchange that keeps failing stops holding HTTP calls after three attempts", async (t) => {
+test("an exchange that keeps failing releases HTTP calls and socket events after three attempts", async (t) => {
   const logged = t.mock.method(console, "error", () => {});
   // A proxy that does not forward /_reflex/session answers 404 without end.
   let stall = false;
@@ -887,6 +911,8 @@ test("an exchange that keeps failing stops holding HTTP calls after three attemp
         : Promise.resolve({ ok: false, status: 404 }),
   });
   await tab.connect();
+  const mount = "reflex___state.test.mount";
+  tab.runtime.event_queue.push({ name: mount });
   await (await tab.accept("first-tab", "credential")).exchange;
   let ready = false;
   const readiness = tab.runtime.waitForSession().then(() => {
@@ -895,11 +921,16 @@ test("an exchange that keeps failing stops holding HTTP calls after three attemp
   readiness.catch(() => {});
   for (const attempt of [2, 3]) {
     await tick();
+    assert.deepEqual(tab.emitted, []);
     assert.equal(ready, false, `still waiting before attempt ${attempt}`);
     await tab.callbacks.get("session_token")("credential");
   }
   await readiness;
   assert.equal(tab.requests.length, 3);
+  assert.deepEqual(
+    tab.emitted.map(([event, data]) => [event, data.name]),
+    [["event", mount]],
+  );
   // The retry continues. The streak is logged once, and the page shows no
   // connection error.
   assert.equal(tab.timeouts.size, 1);
