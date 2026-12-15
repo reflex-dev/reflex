@@ -21,7 +21,7 @@ If you don't see **Workflows** in the project sidebar, [contact Reflex](https://
 - A **workflow** is code in one of your apps. It has steps, and each step's result is saved, so a run picks up where it left off after a restart or a failure.
 - An **entry point** is the door into a workflow. It reads an incoming event and starts a run. A workflow needs at least one entry point before a trigger can start it.
 - A **trigger** belongs to the project, not to one app. One trigger can start several workflows, in different apps.
-- An **event** is one request a trigger receives, or one time a schedule fires. Each event is delivered to every workflow attached to the trigger.
+- An **event** is one request a trigger receives, or one time a schedule fires. Each event is evaluated against the enabled destinations and their filters.
 - A **link** is what attaching a workflow to a trigger creates. Each link has its own switch and its own filter.
 - A **run** is one execution of a workflow, started by one event.
 - A **run key** identifies one event at one entry point. The app stores it with the run, so the same event never starts a second run.
@@ -32,6 +32,8 @@ A step that is interrupted before its result is saved runs again from the beginn
 ```
 
 ## Create a workflow
+
+You need permission to start threads in the project and edit the app that runs the workflow. If you build the workflow in a new app, you also need permission to create apps. See [Roles and permissions](/docs/ai/organization/roles-and-permissions/).
 
 ### Ask the agent
 
@@ -47,9 +49,7 @@ The agent writes the workflow, its steps, and an entry point for the event. Afte
 
 ### Use the Create workflow button
 
-Open **Workflows** in the project sidebar and click **Create workflow**. Pick the app to add it to, or choose **In a new app**. The builder opens a new thread with the request started for you. Finish the sentence with what the workflow should do, and send it.
-
-You need permission to start threads in the project, and to edit the app you add the workflow to. To use **In a new app**, you also need permission to create apps. See [Roles and permissions](/docs/ai/organization/roles-and-permissions/).
+Open **Workflows** in the project sidebar and click **Create workflow**. It opens **Build**, where you describe the workflow to the agent as above.
 
 ## The Workflows page
 
@@ -58,7 +58,7 @@ You need permission to start threads in the project, and to edit the app you add
 | Status | Meaning |
 | --- | --- |
 | **Ready** | Nothing has gone wrong, and it hasn't run yet. |
-| **Healthy** | It has run, and no recent event failed. |
+| **Last run started** | It has run, and no recent event failed. |
 | **Failed** | One or more events were rejected or failed. Hover for the newest reason, and click to see the events. |
 | **Delayed** | One or more events are still waiting or retrying. |
 | **Paused** | Every trigger attached to it is paused, or its link to that trigger is turned off. |
@@ -75,6 +75,14 @@ Open a workflow to see its tabs:
 Renaming or deleting a workflow changes its code, so it opens the builder to make the change. Deleting a workflow stops its triggers from reaching it. Its past runs are kept.
 
 In the builder, a workflow also opens as its own tab next to the app preview, with the same canvas, **Runs**, and **Triggers**.
+
+## Add a step from the canvas
+
+In the builder, open the workflow's tab and select **Add block**. It appears only while you hold the thread's edit lock. Search for a trigger, an integration action, or a logic block. Selecting a block prepares a request in the chat composer. Describe where it belongs and send the request. After the agent finishes, select the block on the canvas to inspect its inputs, paths, and downstream steps. Run a test to check which path the workflow takes.
+
+## Schedule an agent thread
+
+To have the agent repeat a prompt, ask it to start a thread on a schedule. When the **Start a thread on a schedule** card appears, review the interval and prompt, then select **Create schedule**. Each occurrence starts a full agent run in a new thread on this app using your access. Pause or delete it from **Workflows**. For a deployed background function, use a schedule trigger instead.
 
 ## Triggers
 
@@ -127,7 +135,7 @@ A schedule trigger has no URL and no secret. Reflex Build fires it on a timetabl
 - Or enter a **Cron expression**. `0 9 * * 1-5` runs on weekdays at 9:00 AM.
 - Pick the **timezone** the time is read in. It defaults to **UTC**.
 
-By default a schedule fires at most once every 15 minutes, so **Every few minutes** needs an interval of 15 or more. Organization admins can lower this limit in the organization's **Policies**, under **Schedule triggers**. Each time a schedule fires it wakes the app and its database, which are billed while they run.
+By default a schedule fires at most once every 15 minutes, so **Every few minutes** needs an interval of 15 or more. Organization admins can lower this limit in the organization's **Policies & limits**, under **Schedule triggers**. Each time a schedule fires it wakes the app and its database, which are billed while they run.
 
 Use **Run now** to fire one occurrence right away. It doesn't change the next scheduled time.
 
@@ -158,6 +166,12 @@ An event the filter turns away is recorded as **Filtered** and never wakes the a
 
 After you change a filter, use **Rerun filtered** to check the last 24 hours of filtered events against the new filter.
 
+### Send an event to a URL or start a thread
+
+The trigger's **Workflows** tab has **Attach workflow**, **Send to URL**, and **Start a thread**. Where available, **Send to URL** sends an HTTP POST with the event to the receiver you configure. Only project admins can add one. Enter the destination, choose its authentication, and supply any required headers. If Reflex generates a signing secret, copy it into the receiver when shown. Inspect deliveries after sending a test event. Timeouts and server errors can result in another delivery, so the receiver should handle repeated events.
+
+**Start a thread** lets you choose an app and the prompt to run for each accepted event. The agent receives the event as data and works on its own app branch with your access. Use this for a task that needs the builder agent. Use **Attach workflow** to invoke deployed workflow code.
+
 ### Pause or delete a trigger
 
 In the trigger's **Settings**:
@@ -171,16 +185,20 @@ By default, only project admins can read an event's payload and headers. Everyon
 
 ## Test a workflow
 
-You can test a workflow in the builder before you deploy it. Open the workflow's tab and click **Test run**:
+You can test a workflow in the builder before you deploy it. Open the workflow's tab and click **Test run**.
+
+**Manual** is picked first. It starts the run at the step selected on the canvas, or at the first step, with generated sample data. Click **Run test**.
+
+To test the path from a trigger instead:
 
 1. Pick a trigger that is attached to the workflow.
 2. Pick an entry point, if the trigger is attached to more than one.
 3. Pick an event. **Sample event** is filled in from the fields the entry point's event declares. You can also pick an event the trigger already received, to send it again.
 4. Click **Send test event**.
 
-The event goes to the preview, and the canvas follows the run. Each block shows where its step stands: waiting, running, retrying, done, or failed. A card under the canvas says what the run is doing, and why it stopped if it did.
+The run goes to the preview, and the canvas follows it. Each block shows where its step stands: waiting, running, retrying, done, or failed. A card under the canvas says what the run is doing, and why it stopped if it did.
 
-A test run needs a trigger. If the workflow has none, attach one first. A schedule trigger is tested with **Run now** on the trigger instead. A paused trigger, or a link that is turned off, can't take a test event.
+A schedule trigger is tested with **Run now** on the trigger instead. A paused trigger, or a link that is turned off, can't take a test event.
 
 You can also send an event from the trigger's page. Use **Send test event** on a webhook trigger, or **Run now** on a schedule. To send a received event to the preview again, open its actions and pick **Try in preview**.
 
@@ -282,7 +300,7 @@ Open the event and read the reason. Common ones:
 - **the app answered INVALID: …** The app rejected the event. The reason names the fields that failed and how, for example `email: missing; age: int_parsing`. Field values are never shown. The payload doesn't match the event model the entry point expects. Compare the payload to the model, then fix the sender or ask the agent to change the model. Only people who can read payloads see the full reason.
 - **the app declares no entry point named '…'** The entry point was renamed or removed after the trigger was attached. Attach the trigger to the new entry point, or restore the old name.
 - **the production deployment no longer declares the entry point '…': attach one it declares, or deploy code that declares it** The deployed app dropped the entry point. Deploy a version that has it, or attach the trigger to an entry point the app declares. For a stage, the message names the stage instead of `production`.
-- **the app refused the signature: its REFLEX_TRIGGER_PUBLIC_KEY does not match (redeploy, or restart the preview)** The app's trigger key doesn't match. Redeploy the app, or restart the preview.
+- **the app refused the signature: its REFLEX_TRIGGER_PUBLIC_KEY or REFLEX_TRIGGER_MLDSA_PUBLIC_KEY does not match (redeploy, or restart the preview)** The app's trigger key doesn't match. Redeploy the app, or restart the preview.
 - **the app has no /_triggers route (or the preview does not route it to the backend)** The app doesn't receive trigger events. Ask the agent to add an entry point, which sets up what receives them, and redeploy.
 
 After you fix the cause, resend the event.
@@ -319,10 +337,10 @@ The link's **Which events start it** filter turned the event away. Check the eve
 ### A test run doesn't show steps
 
 - **Waiting for the preview to start…** The sandbox is starting. Wait a moment.
-- **No row in the workflow's table holds its run key** The run started, but the app stores its run key in another form, so the canvas can't find it. See [Events show Duplicate](#events-show-duplicate).
-- **The app keeps no step history, so only the steps this run was seen on are marked** Ask the agent: "Add an attempt history table to the app so each saved workflow step attempt is recorded." See [Keep an attempt history](/docs/workflows/inspecting-runs/#keep-an-attempt-history).
+- **no row in the workflow's table holds its run key** The run started, but the app stores its run key in another form, so the canvas can't find it. See [Events show Duplicate](#events-show-duplicate).
+- Only the step the run is on is marked. The app keeps no attempt history. Ask the agent: "Add an attempt history table to the app so each saved workflow step attempt is recorded." See [Keep an attempt history](/docs/workflows/inspecting-runs/#keep-an-attempt-history).
 - **The workflow changed while it ran** You or the agent edited the workflow during the run. Open **Runs** to see it, or start a new test run.
-- **Link a trigger to test this workflow: a test event reaches an entry point through a trigger.** Attach a trigger to the workflow first.
+- **No linked trigger is available to send this event.** Attach a trigger to the workflow, or test it with **Manual**.
 - **A schedule is tried with Run now on the trigger.** Open the schedule trigger and click **Run now**.
 - **The trigger is paused.** Resume the trigger in its **Settings**, or pick another one.
 - **This trigger's link to the entry point is off.** Turn the link's switch back on, on the workflow's **Triggers** tab.
