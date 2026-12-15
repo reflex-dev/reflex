@@ -51,8 +51,7 @@ without it appearing in its arguments. What there is, and where it is pinned:
   record of sent localStorage values, the in-memory stand-ins used when the
   browser denies the page localStorage or sessionStorage, the flag that
   limits the dev warning about a cross-site session cookie to one per page
-  load, the data router events take their route from (set by the mounted
-  event loop), and the router location the last hydrate event loaded. Every
+  load, and the current location mirrored by the mounted event loop. Every
   mounted event loop and every drain shares them.
   A test that needs a clean copy reloads the module (`vi.resetModules()`, as
   `tests/state_connection.test.js` does). Code that awaits must not assume the

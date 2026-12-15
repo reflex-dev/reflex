@@ -154,30 +154,17 @@ const MAX_SENT_STORAGE_VALUES = 256;
 let localStorageWrites = 0;
 const lastLocalStorageWrites = {};
 
-// Mirrors the router's location as React rendered it, for events sent before
-// useEventLoop has the data router or under a router without one. In embed
-// mode the host page's window.location is unrelated to the Reflex route, so
-// the backend's on_load and dynamic-route matching rely on this ref instead.
-// Updated by useEventLoop once mounted; pre-seeded in embed mode with the
-// memory router's initial path (see initialEntries in entry.client.embed.js)
-// so events dispatched before the first effect commit don't briefly fall back
-// to the host page's URL.
+// Mirrors the data router's location so applyEvent can populate router_data
+// with the in-widget URL. In embed mode the host page's window.location is
+// unrelated to the Reflex route, so the backend's on_load and dynamic-route
+// matching rely on this ref instead. Updated by useEventLoop once mounted;
+// pre-seeded in embed mode with the memory router's initial path (see
+// initialEntries in entry.client.embed.js) so events dispatched before the
+// first effect commit don't briefly fall back to the host page's URL.
+/** @type {{ current: { pathname: string, search: string, hash: string, key?: string } | null }} */
 const locationRef = {
   current: env.MOUNT_TARGET ? { pathname: "/", search: "", hash: "" } : null,
 };
-
-// The data router (HydratedRouter's, or the embed's memory router), set by
-// useEventLoop. Its state takes a navigation's location and params in the
-// same task that pushes the URL, while React renders the new route in a
-// transition and updates locationRef only after that commits: a socket that
-// opens in between must hydrate the route the router is on.
-/** @type {import("react-router").DataRouter | null} */
-let dataRouter = null;
-
-// The router location the last hydrate event loaded, until the navigation
-// effect next runs: rendering that navigation must not run its on_load again.
-/** @type {string | undefined} */
-let hydratedLocationKey;
 
 /**
  * Generate a UUID for component identifiers.
@@ -1433,19 +1420,6 @@ export const applyEvent = async (event, socket, navigate, params) => {
 };
 
 /**
- * The location the router is on, without its basename, as useLocation gives it.
- * @returns {{ pathname: string, search: string, hash: string, key?: string }} The data router's location, else the one React last rendered.
- */
-const routerLocation = () => {
-  if (!dataRouter) {
-    return locationRef.current ?? window.location;
-  }
-  const { location } = dataRouter.state;
-  const pathname = stripBasename(location.pathname, dataRouter.basename);
-  return pathname === location.pathname ? location : { ...location, pathname };
-};
-
-/**
  * Strip the basename (frontend_path) off a pathname, as React Router does for useLocation.
  * @param {string} pathname The pathname of a data router location.
  * @param {string} [basename] The router's basename.
@@ -1482,14 +1456,14 @@ const withRouterData = (event, params) => {
     event.router_data === undefined ||
     Object.keys(event.router_data).length === 0
   ) {
-    const loc = routerLocation();
-    // React Router's location does not observe direct window.history
-    // pushState/replaceState calls (e.g. via rx.call_script), so read the live
-    // query string and hash to keep router_data in sync. The pathname stays
-    // basename-relative (from React Router) so the backend's frontend_path
-    // prefix is not applied twice. In embed mode the host page's
+    const loc = locationRef.current ?? window.location;
+    // React Router's location (mirrored in locationRef) does not observe direct
+    // window.history.pushState/replaceState calls (e.g. via rx.call_script), so
+    // read the live query string and hash to keep router_data in sync. The
+    // pathname stays basename-relative (from React Router) so the backend's
+    // frontend_path prefix is not applied twice. In embed mode the host page's
     // window.location is unrelated to the in-widget memory router, so use the
-    // router's location there.
+    // mirrored location there.
     const liveLoc = env.MOUNT_TARGET ? loc : window.location;
     const search = liveLoc.search ?? "";
     const hash = liveLoc.hash ?? "";
@@ -1497,10 +1471,9 @@ const withRouterData = (event, params) => {
       pathname: loc.pathname,
       asPath: loc.pathname + search + hash,
     };
-    const match = dataRouter?.state.matches.at(-1);
     const query = {
       ...Object.fromEntries(new URLSearchParams(search)),
-      ...(match ? routeParams(match.params) : params.current),
+      ...params.current,
     };
     if (query && Object.keys(query).length > 0) {
       event.router_data.query = query;
@@ -1510,7 +1483,7 @@ const withRouterData = (event, params) => {
 };
 
 const currentRouteKey = () => {
-  const loc = routerLocation();
+  const loc = locationRef.current ?? window.location;
   const liveLoc = env.MOUNT_TARGET ? loc : window.location;
   return loc.pathname + (liveLoc.search ?? "");
 };
@@ -1775,7 +1748,7 @@ export const connect = async (
   const bootAuth = (first) => (callback) => {
     const boot_event = withRouterData(app.initialEvents(first)[0], params);
     bootRoute = currentRouteKey();
-    hydratedLocationKey = routerLocation().key;
+    currentSocket.hydratedLocationKey = locationRef.current?.key;
     recordSentStorageValues(boot_event);
     // Instrumentation hook (installed by reflex-otel): may add a traceparent.
     window.__reflex_otel?.onEventSend?.(boot_event);
@@ -2560,18 +2533,26 @@ export const useEventLoop = (
   );
   const mounted = useRef(false);
 
-  const router = useContext(UNSAFE_DataRouterContext)?.router ?? null;
-
+  const router = useContext(UNSAFE_DataRouterContext)?.router;
   useEffect(() => {
-    params.current = routeParams(paramsR);
-  }, [paramsR]);
+    if (!router) {
+      locationRef.current = location;
+      params.current = routeParams(paramsR);
+    }
+  }, [router, location, paramsR]);
 
+  // The router takes a navigation before React commits it. Publish both
+  // fields together so a socket opening in between hydrates the new route.
   useEffect(() => {
-    locationRef.current = location;
-  }, [location]);
-
-  useEffect(() => {
-    dataRouter = router;
+    if (!router) return;
+    const syncRoute = ({ location, matches }) => {
+      const pathname = stripBasename(location.pathname, router.basename);
+      locationRef.current =
+        pathname === location.pathname ? location : { ...location, pathname };
+      params.current = routeParams(matches.at(-1)?.params ?? {});
+    };
+    syncRoute(router.state);
+    return router.subscribe(syncRoute);
   }, [router]);
 
   const ensureSocketConnected = useCallback(async () => {
@@ -2779,8 +2760,10 @@ export const useEventLoop = (
   const handleNavigationEvents = useRef(false);
   // Route after the initial page hydration
   useEffect(() => {
-    const hydrated = location.key === hydratedLocationKey;
-    hydratedLocationKey = undefined;
+    const hydrated =
+      location.key !== undefined &&
+      location.key === socket.current?.hydratedLocationKey;
+    if (socket.current) socket.current.hydratedLocationKey = undefined;
     // The first time this effect runs is initial load, so don't handle
     // any navigation events.
     if (!handleNavigationEvents.current) {

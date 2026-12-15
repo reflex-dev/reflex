@@ -581,4 +581,13 @@ test("a connect while React renders a navigation hydrates the router's route, an
     [{ is_hydrated_rx_state_: false }],
   ]);
   await act(async () => root.unmount());
+
+  // Navigating the old router cannot change a new connection's route.
+  const next = await connectSocket();
+  const readAuth = () => new Promise((resolve) => next.current.auth(resolve));
+  const before = await readAuth();
+  await router.navigate("/post/3");
+  expect((await readAuth()).event.router_data).toEqual(
+    before.event.router_data,
+  );
 });
