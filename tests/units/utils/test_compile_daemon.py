@@ -238,7 +238,7 @@ def test_wait_for_compile_respects_lock(tmp_path, monkeypatch):
     from reflex.utils import path_ops
 
     monkeypatch.setattr("reflex.utils.prerequisites.get_backend_dir", lambda: tmp_path)
-    monkeypatch.setattr(compile_daemon, "daemon_active", lambda: True)
+    monkeypatch.setattr(compile_daemon, "_daemon_claimed", lambda: True)
     # A ready daemon with no compile in progress returns at once.
     compile_daemon._record_built_inputs({})
     start = time.monotonic()
@@ -259,7 +259,7 @@ def test_wait_for_compile_respects_lock(tmp_path, monkeypatch):
     compile_daemon.wait_for_compile(timeout=5)
     assert time.monotonic() - start < 0.5
     # A daemon that exits mid-wait releases the worker.
-    monkeypatch.setattr(compile_daemon, "daemon_active", lambda: False)
+    monkeypatch.setattr(compile_daemon, "_daemon_claimed", lambda: False)
     with compile_daemon._compile_lock():
         start = time.monotonic()
         assert not compile_daemon.wait_for_compile(timeout=5)
@@ -354,7 +354,7 @@ def test_wait_for_compile_waits_for_unbuilt_edits(tmp_path, monkeypatch):
     import time
 
     monkeypatch.setattr("reflex.utils.prerequisites.get_backend_dir", lambda: tmp_path)
-    monkeypatch.setattr(compile_daemon, "daemon_active", lambda: True)
+    monkeypatch.setattr(compile_daemon, "_daemon_claimed", lambda: True)
     page = tmp_path / "page.py"
     page.write_text("v1")
     built = compile_daemon._snapshot({page})
@@ -879,6 +879,63 @@ def test_lock_files_live_outside_the_web_dir(tmp_path, monkeypatch):
     assert compile_daemon._daemon_lock_path() != this_project
 
 
+@pytest.mark.parametrize("replacement", ["decline", "fail", "claim"])
+def test_reload_worker_defers_during_restart(tmp_path, monkeypatch, replacement):
+    """Workers cannot publish a build or read stale markers between children."""
+    import threading
+
+    monkeypatch.setattr("reflex.utils.prerequisites.get_backend_dir", lambda: tmp_path)
+    monkeypatch.delenv(
+        compile_daemon.environment.REFLEX_COMPILE_DAEMON.name, raising=False
+    )
+    monkeypatch.setenv(
+        compile_daemon.environment.REFLEX_DEV_BACKEND_RELOAD_ACTIVE.name, "1"
+    )
+    restart = threading.Event()
+    observed = threading.Event()
+    decisions = []
+    descriptor = compile_daemon._claim_daemon()
+    assert descriptor is not None
+    compile_daemon._record_built_inputs({})
+
+    def exit_for_restart():
+        restart.wait(timeout=5)
+        os.close(descriptor)
+
+    def spawn(*args, **kwargs):
+        if not restart.is_set():
+            return Mock(
+                returncode=compile_daemon._RESTART_EXIT_CODE,
+                wait=Mock(side_effect=exit_for_restart),
+            )
+        decisions.append(compile_daemon.owns_compilation())
+        decisions.append(compile_daemon.wait_for_compile(timeout=0.05))
+        observed.set()
+        if replacement == "fail":
+            msg = "restart failed"
+            raise OSError(msg)
+        if replacement == "claim":
+            child = compile_daemon._claim_daemon()
+            assert child is not None
+            try:
+                decisions.append(compile_daemon.owns_compilation())
+                compile_daemon._record_built_inputs({})
+                decisions.append(compile_daemon.wait_for_compile(timeout=1))
+            finally:
+                os.close(child)
+        return Mock(returncode=0)
+
+    monkeypatch.setattr(compile_daemon.subprocess, "Popen", spawn)
+    with compile_daemon.running():
+        restart.set()
+        assert observed.wait(timeout=5)
+        assert AppHarness._poll_for(compile_daemon.owns_compilation, timeout=5)
+        if replacement == "claim":
+            assert decisions == [False, False, False, True]
+        else:
+            assert decisions == [False, False]
+
+
 def test_running_restarts_the_daemon_on_its_restart_code(monkeypatch):
     """A daemon exiting for a global config change is started again.
 
@@ -916,7 +973,7 @@ def test_running_restarts_the_daemon_on_its_restart_code(monkeypatch):
 
     monkeypatch.setattr(compile_daemon.subprocess, "Popen", spawn_recording_env)
     # The fake daemon claims ownership only after the requested restart.
-    monkeypatch.setattr(compile_daemon, "daemon_active", lambda: len(spawned) == 2)
+    monkeypatch.setattr(compile_daemon, "_daemon_claimed", lambda: len(spawned) == 2)
     with compile_daemon.running(initial_compiled=True):
         assert len(spawned) == 2
         assert spawned[0].poll() == compile_daemon._RESTART_EXIT_CODE
@@ -1052,9 +1109,10 @@ def test_daemon_startup_timeout_stops_unclaimed_child(monkeypatch):
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     monkeypatch.setattr(compile_daemon.subprocess, "Popen", Mock(return_value=child))
     monkeypatch.setattr(compile_daemon, "_LOCK_WAIT_TIMEOUT", 0)
-    monkeypatch.setattr(compile_daemon, "daemon_active", lambda: False)
+    monkeypatch.setattr(compile_daemon, "_daemon_claimed", lambda: False)
     with compile_daemon.running():
         assert child.poll() is not None
+        assert not compile_daemon.daemon_active()
         assert compile_daemon.owns_compilation()
     assert child.poll() is not None
 
@@ -1070,6 +1128,7 @@ def test_failed_daemon_spawn_propagates(monkeypatch):
     monkeypatch.setattr(compile_daemon.subprocess, "Popen", fail)
     with pytest.raises(OSError, match="spawn failed"), compile_daemon.running():
         pass
+    assert not compile_daemon.daemon_active()
 
 
 @pytest.mark.parametrize("exit_with", [None, KeyboardInterrupt])

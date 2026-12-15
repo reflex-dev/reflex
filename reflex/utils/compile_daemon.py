@@ -60,6 +60,7 @@ _SKIP_DIRS = frozenset({
 #: to a global input (rxconfig, a lockfile, a Reflex upgrade) cannot be
 #: applied to the warm parent, which imported the old version.
 _RESTART_EXIT_CODE = 4
+_SUPERVISOR_LOCK_SUFFIX = ".supervisor"
 
 
 def _stop(proc: subprocess.Popen) -> None:
@@ -120,18 +121,26 @@ def running(
 
     lock = threading.Lock()
     stopping = False
-    proc = spawn()
 
     def supervise() -> None:
         nonlocal proc
-        while True:
-            current = proc
-            current.wait()
-            with lock:
-                if stopping or current.returncode != _RESTART_EXIT_CODE:
-                    return
-                logger.info("Compile daemon: restarting after a global config change.")
-                proc = spawn()
+        try:
+            while True:
+                current = proc
+                current.wait()
+                with lock:
+                    if stopping or current.returncode != _RESTART_EXIT_CODE:
+                        return
+                    logger.info(
+                        "Compile daemon: restarting after a global config change."
+                    )
+                    try:
+                        proc = spawn()
+                    except OSError:
+                        logger.exception("Could not restart the compile daemon.")
+                        return
+        finally:
+            os.close(guard)
 
     supervisor = threading.Thread(
         target=supervise, name="reflex-compile-daemon", daemon=True
@@ -146,13 +155,31 @@ def running(
         _stop(current)
         supervisor.join(timeout=3)
 
-    supervisor.start()
+    # A reload worker can arrive after the child exits but before the
+    # replacement even starts. Keep ownership visible across that interval.
+    try:
+        descriptor = _acquire_lock(
+            _daemon_lock_path().with_suffix(_SUPERVISOR_LOCK_SUFFIX)
+        )
+    except OSError:
+        logger.warning("Cannot lock the compile supervisor. Continuing without it.")
+        descriptor = None
+    if descriptor is None:
+        yield
+        return
+    guard = descriptor
+    with contextlib.ExitStack() as startup:
+        startup.callback(os.close, guard)
+        proc = spawn()
+        startup.callback(_stop, proc)
+        supervisor.start()
+        startup.pop_all()  # The supervisor now owns the guard and the child.
     try:
         # A skip-compile worker must observe ownership before it checks the
         # previous stateful-pages marker. A child that declines ownership
         # exits, leaving workers in charge. Follow restarts during startup.
         deadline = time.monotonic() + _LOCK_WAIT_TIMEOUT
-        while supervisor.is_alive() and not daemon_active():
+        while supervisor.is_alive() and not _daemon_claimed():
             if time.monotonic() >= deadline:
                 stop_supervisor()
                 logger.warning(
@@ -876,13 +903,25 @@ def _acquire_lock(path: Path) -> int | None:
     return descriptor
 
 
-def daemon_active() -> bool:
-    """Whether a live compile daemon owns frontend compilation.
+def _daemon_claimed() -> bool:
+    """Check the child itself before trusting a ready marker.
 
     Returns:
-        True while a daemon holds its lock.
+        True after the child has taken the daemon lock.
     """
     return path_ops.is_locked(_daemon_lock_path())
+
+
+def daemon_active() -> bool:
+    """Whether frontend compilation belongs to a daemon or its supervisor.
+
+    Returns:
+        True even between children during a supervised restart.
+    """
+    lock = _daemon_lock_path()
+    return path_ops.is_locked(lock) or path_ops.is_locked(
+        lock.with_suffix(_SUPERVISOR_LOCK_SUFFIX)
+    )
 
 
 def owns_compilation() -> bool:
@@ -1023,9 +1062,14 @@ def wait_for_compile(timeout: float = _LOCK_WAIT_TIMEOUT) -> bool:
     lock = _lock_path()
     deadline = time.monotonic() + timeout
     waited = False
-    while time.monotonic() < deadline and daemon_active():
-        if not path_ops.is_locked(lock) and _built_inputs_current():
-            return True
+    while time.monotonic() < deadline:
+        if _daemon_claimed():
+            if not path_ops.is_locked(lock) and _built_inputs_current():
+                return True
+        elif not path_ops.is_locked(
+            _daemon_lock_path().with_suffix(_SUPERVISOR_LOCK_SUFFIX)
+        ):
+            return False
         if not waited:
             logger.debug(
                 "Waiting for the compile daemon to finish the current compile."
