@@ -9,6 +9,7 @@ import gc
 import importlib.abc
 import importlib.util
 import inspect
+import json
 import logging
 import sys
 import time
@@ -32,6 +33,7 @@ from reflex_base.environment import environment
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor import BaseStateEventProcessor
 from reflex_base.event.processor.base_state_processor import (
+    _is_event_callback_hint,
     _prepare_event_payload,
     _transform_event_arg,
     _transform_event_payload,
@@ -41,7 +43,9 @@ from reflex_base.state.node import StateNode
 from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.exceptions import BrowserDisconnectedError, EventHandlerTypeError
 from reflex_base.utils.form import FORM_DATA_ENTRIES_KEY, FormData
+from reflex_base.utils.format import format_event_handler
 from reflex_base.utils.types import Receive, Scope, Send
+from reflex_base.vars import LiteralVar
 
 import reflex as rx
 from reflex import event
@@ -2560,6 +2564,156 @@ def test_prepare_event_payload_transforms_form_data():
     )
     assert payload["form_data"].getlist("tag") == ["a", "b"]
     assert payload["count"] == 3
+
+
+def test_prepare_event_payload_restores_only_registered_callback_arguments(caplog):
+    """Callback objects resolve through the event registry only on typed arguments."""
+
+    class CallbackState(BaseState):
+        @event
+        def save(self, prefix: str, result: str):
+            """Accept a prefix and the eventual callback result.
+
+            Args:
+                prefix: The bound prefix.
+                result: The response from the browser.
+            """
+
+    def relay(callback: rx.event.EventCallback[str], data: dict[str, Any]):
+        """Receive a callback and an ordinary payload argument.
+
+        Args:
+            callback: The callback to restore.
+            data: The payload to leave alone.
+        """
+
+    save = CallbackState.event_handlers["save"]
+    name = format_event_handler(save)
+    callback_data = {
+        "name": name,
+        "payload": {"prefix": "from browser"},
+        "event_actions": {"preventDefault": True},
+    }
+    relay_handler = EventHandler(fn=relay)
+    args = _prepare_event_payload(
+        relay_handler, {"callback": callback_data, "data": callback_data}
+    )
+    callback = args["callback"]
+    assert isinstance(callback, EventSpec)
+    assert callback.handler is save
+    assert callable(callback)
+    assert not _is_event_callback_hint(EventHandler)
+    assert callback("r")._to_event().payload == {
+        "prefix": "from browser",
+        "result": "r",
+    }
+    assert callback._to_event().payload == {"prefix": "from browser"}
+    assert callback.event_actions == {"preventDefault": True}
+    assert args["data"] is callback_data
+
+    unbound = _transform_event_arg({"name": name}, rx.event.EventCallback[str, str])
+    assert unbound("first")("second")._to_event().payload == {
+        "prefix": "first",
+        "result": "second",
+    }
+
+    bound_by_name = _transform_event_arg(
+        {"name": name, "payload": {"result": "already bound"}}, EventSpec
+    )
+    assert bound_by_name.add_args(
+        LiteralVar.create("new prefix")
+    )._to_event().payload == {
+        "result": "already bound",
+        "prefix": "new prefix",
+    }
+
+    for invalid, message in (
+        (
+            {"name": "missing"},
+            "An event callback argument must refer to a registered state event handler.",
+        ),
+        (
+            {"name": name, "handler": "frontend-only"},
+            "An event callback argument must refer to a registered state event handler.",
+        ),
+        (
+            {"name": name, "event_actions": {"debounce": "oops"}},
+            f"Invalid payload or event actions for callback {name!r}.",
+        ),
+        (
+            {"name": name, "payload": {"missing": "value"}},
+            f"Invalid bound arguments for event callback {name!r}.",
+        ),
+    ):
+        with pytest.raises(ValueError) as error:
+            _transform_event_arg(invalid, EventSpec)
+        assert error.value.args == (message,)
+
+        # Like any argument that fails its annotation, the payload arrives as sent.
+        caplog.clear()
+        payload = {"callback": invalid, "data": callback_data}
+        with caplog.at_level(logging.WARNING):
+            assert _prepare_event_payload(relay_handler, payload) == payload
+        assert [record.getMessage() for record in caplog.records] == [
+            (
+                f"Error transforming event payload for handler {relay.__qualname__}: "
+                f"Error transforming event argument 'callback' with value '{invalid}' "
+                f"and type hint '{rx.event.EventCallback[str]}'"
+            )
+        ]
+
+
+def test_event_callback_binds_browser_strings_as_data():
+    """A string bound by the browser stays data and is never parsed as Var markup."""
+
+    class MarkupState(BaseState):
+        @event
+        def save(self, prefix: str, result: str):
+            """Accept a prefix and the eventual callback result.
+
+            Args:
+                prefix: The bound prefix.
+                result: The response from the browser.
+            """
+
+    name = format_event_handler(MarkupState.event_handlers["save"])
+    markup = "<reflex.Var>hello</reflex.Var>"
+    callback = _transform_event_arg(
+        {"name": name, "payload": {"prefix": markup}}, EventSpec
+    )
+    assert callback._to_event().payload == {"prefix": markup}
+    script_args = dict(rx.call_script("1", callback=callback)._to_event().payload)
+    assert script_args["callback"] == (
+        f'(_result) => {{addEvents([ReflexEvent("{name}", '
+        '{prefix:"\\u003creflex.Var>hello\\u003c/reflex.Var>",result:_result})])}'
+    )
+
+
+def test_event_callback_preserves_nested_dictionary_keys():
+    """Forwarding a callback preserves JSON keys in both Python and JavaScript."""
+
+    class DataState(BaseState):
+        @event
+        def save(self, data: list[dict], result: str):
+            """Receive the bound data and script result.
+
+            Args:
+                data: Bound browser data.
+                result: The script result.
+            """
+
+    name = format_event_handler(DataState.event_handlers["save"])
+    data = [{"__proto__": {"value": 1}, "label": "<test>"}]
+    callback = _transform_event_arg(
+        {"name": name, "payload": {"data": data}}, EventSpec
+    )
+    assert callback._to_event().payload == {"data": data}
+    script = rx.call_script("1", callback=callback)._to_event().payload["callback"]
+    encoded = json.dumps(json.dumps(data)).replace("<", "\\u003c")
+    assert script == (
+        f'(_result) => {{addEvents([ReflexEvent("{name}", '
+        f"{{data:JSON.parse({encoded}),result:_result}})])}}"
+    )
 
 
 def test_prepare_event_payload_falls_back_to_form_data_dict(caplog):
