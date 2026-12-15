@@ -1,0 +1,1 @@
+A computed var that reads a dynamic route arg through another state, such as a helper method on a state fetched with `get_state`, now always updates when the arg changes. Before, the link could be missed depending on the order states were visited, most often for the last route arg an app registered.
