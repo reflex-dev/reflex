@@ -508,6 +508,48 @@ def test_add_page_set_route_nested(app: App, index_page: ComponentCallable):
     assert app._unevaluated_pages.keys() == {route}
 
 
+@pytest.mark.parametrize(
+    ("first", "second", "reason"),
+    [
+        ("Foo", "foo", "routes are matched case-insensitively"),
+        ("Docs/start", "docs/Start", "routes are matched case-insensitively"),
+        ("users/[id]/Edit", "users/[id]/edit", "routes are matched case-insensitively"),
+        (
+            "Item/[id]",
+            "item/[slug]",
+            "dynamic segment names must match (`[id]` != `[slug]`)",
+        ),
+        (
+            "item/[id]",
+            "item/[[slug]]",
+            "dynamic segment names must match (`[id]` != `[[slug]]`)",
+        ),
+        (
+            "posts/__SINGLE_SEGMENT__",
+            "posts/[id]",
+            "dynamic segment names must match (`__SINGLE_SEGMENT__` != `[id]`)",
+        ),
+    ],
+)
+def test_compile_rejects_route_conflicts(index_page, about_page, first, second, reason):
+    """Reject conflicting routes before evaluating either page.
+
+    Args:
+        index_page: The first page.
+        about_page: The second page.
+        first: Initial route.
+        second: Conflicting route.
+        reason: Expected conflict explanation.
+    """
+    app = App(_state=EmptyState)
+    app.add_page(index_page, route=first)
+    app.add_page(about_page, route=second)
+    expected = f"Route `{second}` conflicts with route `{first}`; {reason}."
+    with pytest.raises(exceptions.RouteValueError, match=f"^{re.escape(expected)}$"):
+        app._compile(dry_run=True)
+    assert app._evaluated_pages == set()
+
+
 def test_add_page_on_load_tuple(app: App, index_page: ComponentCallable):
     """A tuple of on_load events registers each event, like a list of them.
 
