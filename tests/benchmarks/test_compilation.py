@@ -4,12 +4,23 @@ from pytest_codspeed import BenchmarkFixture
 from reflex_base.components.component import Component
 from reflex_base.plugins import CompileContext, CompilerHooks, PageContext
 
+import reflex as rx
 from reflex.app import UnevaluatedPage
 from reflex.compiler import compiler
 from reflex.compiler.plugins import DefaultCollectorPlugin, default_page_plugins
 from reflex.compiler.plugins.memoize import MemoizeStatefulPlugin
 
-from .fixtures import ImportOnlyCollectorPlugin
+RADIX_CARD_COUNT = 50
+
+
+class RadixPageState(rx.State):
+    """State that makes the Radix page's components stateful."""
+
+    label: rx.Field[str] = rx.field("label")
+
+    @rx.event
+    def noop(self):
+        """Do nothing."""
 
 
 def import_templates():
@@ -40,31 +51,6 @@ def _compile_page_context(component: Component) -> PageContext:
         hooks.compile_page(page_ctx, compile_context=compile_ctx)
 
     return page_ctx
-
-
-def _collect_imports(component: Component) -> dict:
-    """Collect only imports via a single walk of the component tree.
-
-    Returns:
-        The collapsed import dict for the page.
-    """
-    page_ctx = PageContext(
-        name="benchmark",
-        route="/benchmark",
-        root_component=component,
-    )
-    hooks = CompilerHooks(plugins=(ImportOnlyCollectorPlugin(),))
-    compile_ctx = CompileContext(pages=[], hooks=hooks)
-
-    with compile_ctx, page_ctx:
-        hooks.compile_component(
-            component,
-            page_context=page_ctx,
-            compile_context=compile_ctx,
-        )
-        hooks.compile_page(page_ctx, compile_context=compile_ctx)
-
-    return page_ctx.frontend_imports
 
 
 def _compile_page(component: Component) -> str:
@@ -108,15 +94,34 @@ def test_compile_page_full_context(
     benchmark(lambda: _compile_page_full_context(unevaluated_page))
 
 
-def test_get_all_imports(evaluated_page: Component, benchmark: BenchmarkFixture):
-    benchmark(lambda: evaluated_page._get_all_imports())
+def _many_radix_components_page() -> Component:
+    """Build a stateful page made of many Radix Themes components.
+
+    Returns:
+        The page's root component.
+    """
+    return rx.box(*[
+        rx.card(
+            rx.flex(
+                rx.heading("Title"),
+                rx.text(RadixPageState.label),
+                rx.badge("badge"),
+                rx.button("Go", on_click=RadixPageState.noop),
+            )
+        )
+        for _ in range(RADIX_CARD_COUNT)
+    ])
 
 
-def test_collect_imports(
-    evaluated_page: Component,
-    benchmark: BenchmarkFixture,
-):
-    benchmark(lambda: _collect_imports(evaluated_page))
+def test_compile_many_radix_components(benchmark: BenchmarkFixture):
+    """Compile a page where every card repeats several Radix Themes components.
+
+    Args:
+        benchmark: The codspeed benchmark fixture.
+    """
+    import_templates()
+
+    benchmark(lambda: _compile_page_full_context(_many_radix_components_page))
 
 
 def test_compile_all_artifacts(

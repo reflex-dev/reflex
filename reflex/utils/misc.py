@@ -1,13 +1,34 @@
 """Miscellaneous functions for the experimental package."""
 
+from __future__ import annotations
+
 import asyncio
 import contextlib
+import contextvars
 import inspect
 import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from reflex_base.vars import Var
+
+
+def is_page_meta_set(value: str | Var | None) -> bool:
+    """Whether a page title, description or image was explicitly provided.
+
+    Empty strings mean "unset" and fall back to the default; Vars always
+    count as provided.
+
+    Args:
+        value: The metadata value to check.
+
+    Returns:
+        Whether the value should be used instead of the default.
+    """
+    return value is not None and (not isinstance(value, str) or bool(value))
 
 
 def get_module_path(module_name: str) -> Path | None:
@@ -52,7 +73,9 @@ def get_module_path(module_name: str) -> Path | None:
 async def run_in_thread(func: Callable) -> Any:
     """Run a function in a separate thread.
 
-    To not block the UI event queue, run_in_thread must be inside inside a rx.event(background=True) decorated method.
+    Use it in a background event to keep the event queue free.
+    The function runs in a copy of the caller's context, so it can write the
+    state that the calling event holds the lock on, as the event itself can.
 
     Args:
         func: The non-async function to run.
@@ -66,7 +89,9 @@ async def run_in_thread(func: Callable) -> Any:
     if inspect.iscoroutinefunction(func):
         msg = "func must be a non-async function"
         raise ValueError(msg)
-    return await asyncio.get_event_loop().run_in_executor(None, func)
+    return await asyncio.get_running_loop().run_in_executor(
+        None, contextvars.copy_context().run, func
+    )
 
 
 # Global lock for thread-safe sys.path manipulation

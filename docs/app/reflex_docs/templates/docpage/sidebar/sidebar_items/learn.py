@@ -4,7 +4,7 @@ from .item import create_item
 
 
 def get_sidebar_items_learn():
-    from reflex_docs.pages.docs import advanced_onboarding, getting_started
+    from reflex_docs.pages.docs import advanced_onboarding, getting_started, guides
 
     items = [
         create_item(
@@ -12,6 +12,7 @@ def get_sidebar_items_learn():
             children=[
                 getting_started.installation,
                 getting_started.introduction,
+                getting_started.what_you_can_build,
                 getting_started.basics,
                 getting_started.project_structure,
             ],
@@ -21,12 +22,24 @@ def get_sidebar_items_learn():
             children=[
                 getting_started.dashboard_tutorial,
                 getting_started.chatapp_tutorial,
+                getting_started.python_function_to_app,
+                getting_started.pandas_data_app,
+                getting_started.linked_charts_tutorial,
+            ],
+        ),
+        create_item(
+            "Application Guides",
+            children=[
+                guides.dashboards_and_internal_tools,
+                guides.ai_applications,
+                guides.model_and_media_interfaces,
             ],
         ),
         create_item(
             "Advanced Onboarding",
             children=[
                 advanced_onboarding.how_reflex_works,
+                advanced_onboarding.performance_and_execution,
                 advanced_onboarding.configuration,
                 advanced_onboarding.code_structure,
             ],
@@ -39,7 +52,6 @@ def get_sidebar_items_frontend():
     from reflex_docs.pages.docs import (
         assets,
         components,
-        custom_components,
         library_,
         pages,
         styling,
@@ -102,14 +114,6 @@ def get_sidebar_items_frontend():
                 wrapping_react.serializers,
                 wrapping_react.example,
                 wrapping_react.more_wrapping_examples,
-            ],
-        ),
-        create_item(
-            "Custom Components",
-            children=[
-                custom_components.overview,
-                custom_components.prerequisites_for_publishing,
-                custom_components.command_reference,
             ],
         ),
     ]
@@ -186,6 +190,7 @@ def get_sidebar_items_backend():
                 database.tables,
                 database.queries,
                 database.relationships,
+                database.admin_dashboard,
             ],
         ),
         SideBarItem(
@@ -205,6 +210,7 @@ def get_sidebar_items_backend():
             children=[
                 utility_methods.router_attributes,
                 utility_methods.lifespan_tasks,
+                utility_methods.exception_handlers,
                 utility_methods.other_methods,
             ],
         ),
@@ -212,10 +218,56 @@ def get_sidebar_items_backend():
     return items
 
 
+def get_sidebar_items_workflows():
+    from reflex_docs.pages.docs import workflows
+    from reflex_docs.templates.docpage.sidebar.state import SideBarSection
+
+    return [
+        SideBarSection(
+            names="Workflows Overview",
+            alt_name_for_next_prev="",
+            link=workflows.overview.path,
+        ),
+        create_item("Tutorial", children=[workflows.tutorial]),
+        create_item(
+            "Building Workflows",
+            children=[
+                workflows.defining_workflows,
+                workflows.steps,
+                workflows.runs,
+                workflows.events,
+                workflows.schedules,
+                workflows.fan_out,
+                workflows.concurrency,
+            ],
+        ),
+        create_item(
+            "Running Workflows",
+            children=[
+                workflows.workers,
+                workflows.inspecting_runs,
+            ],
+        ),
+        create_item("How It Works", children=[workflows.how_it_works]),
+        create_item("API Reference", children=[workflows.reference]),
+    ]
+
+
 def get_sidebar_items_hosting():
-    from reflex_docs.pages.docs import hosting
+    from reflex_docs.pages.docs import cloud, hosting
+    from reflex_docs.templates.docpage.sidebar.state import SideBarItem
 
     items = [
+        SideBarItem(
+            names="Overview",
+            children=[
+                SideBarItem(
+                    names="Overview",
+                    alt_name_for_next_prev="Cloud Overview",
+                    link=cloud.overview.path,
+                )
+            ],
+        ),
         create_item(
             "Deploy Quick Start",
             children=[
@@ -256,6 +308,7 @@ def get_sidebar_items_hosting():
             "Self Hosting",
             children=[
                 hosting.self_hosting,
+                hosting.scaling,
                 hosting.databricks,
                 hosting.cloud_providers,
                 hosting.bring_your_own_cloud,
@@ -276,5 +329,6 @@ def get_sidebar_items_hosting_cli_ref():
 learn = get_sidebar_items_learn()
 frontend = get_sidebar_items_frontend()
 backend = get_sidebar_items_backend()
+workflows = get_sidebar_items_workflows()
 hosting = get_sidebar_items_hosting()
 cli_ref = get_sidebar_items_hosting_cli_ref()

@@ -10,6 +10,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 from collections.abc import Callable, Generator, Sequence
 from concurrent import futures
 from contextlib import closing
@@ -26,6 +27,8 @@ from reflex.utils import console, path_ops, prerequisites
 from reflex.utils.registry import get_npm_registry
 
 logger = logging.getLogger(__name__)
+
+MAX_BACKEND_WORKERS = 8
 
 
 def kill(pid: int):
@@ -59,7 +62,7 @@ def get_num_workers() -> int:
     except RedisError as re:
         logger.error(f"Unable to connect to Redis: {re}")
         raise SystemExit(1) from None
-    return (os.cpu_count() or 1) * 2 + 1
+    return min((os.cpu_count() or 1) * 2 + 1, MAX_BACKEND_WORKERS)
 
 
 def _can_bind_at_port(
@@ -262,14 +265,41 @@ def new_process(
     return fn(non_empty_args, **kwargs)
 
 
+def _interrupt_main_thread():
+    """Deliver a SIGINT to the main thread to break it out of a blocking call.
+
+    A real signal is required on both platforms: `interrupt_main` only sets the
+    pending-signal flag, which the main thread checks once its blocking call
+    returns on its own. On POSIX the signal makes the call return with EINTR.
+    On Windows the C runtime runs the SIGINT handler in the calling thread,
+    which sets the SIGINT event the main thread's blocking waits (sleeps, and
+    lock waits from Python 3.14) monitor; it is raised only while Python's own
+    handler is installed, since the default one would end the process.
+    """
+    if sys.platform == "win32":
+        if callable(signal.getsignal(signal.SIGINT)):
+            signal.raise_signal(signal.SIGINT)
+    else:
+        main_ident = threading.main_thread().ident
+        if main_ident is not None:
+            signal.pthread_kill(main_ident, signal.SIGINT)
+
+
 @contextlib.contextmanager
 def run_concurrently_context(
     *fns: Callable[..., Any] | tuple[Callable[..., Any], ...],
+    interrupt_on_failure: bool = True,
 ) -> Generator[list[futures.Future], None, None]:
     """Run functions concurrently in a thread pool.
 
+    If a function fails while the with-body is still executing, the main
+    thread is interrupted so the failure propagates promptly instead of being
+    swallowed while the body blocks (e.g. a fatal frontend preflight error
+    raising SystemExit while the backend serves on the main thread).
+
     Args:
         *fns: The functions to run.
+        interrupt_on_failure: Whether to wake the main thread if a task fails.
 
     Yields:
         The futures for the functions.
@@ -282,20 +312,76 @@ def run_concurrently_context(
     # Convert the functions to tuples.
     fns = tuple(fn if isinstance(fn, tuple) else (fn,) for fn in fns)
 
+    in_body = True
+    interrupt_lock = threading.Lock()
+    interrupt_sent = False
+
+    def wake_main_thread(task: futures.Future):
+        """Interrupt the main thread once when a task fails during the body.
+
+        Args:
+            task: The completed future to inspect.
+        """
+        nonlocal interrupt_sent
+        if task.cancelled() or task.exception() is None:
+            return
+        if threading.current_thread() is threading.main_thread():
+            # Invoked inline on an already-failed task; the main thread is not
+            # blocked, so the pre-yield failure check below surfaces the error.
+            return
+        with interrupt_lock:
+            if in_body and not interrupt_sent:
+                interrupt_sent = True
+                _interrupt_main_thread()
+
+    def raise_first_failure(tasks: list[futures.Future]):
+        """Re-raise the first exception found among the completed tasks.
+
+        Args:
+            tasks: The futures to inspect.
+        """
+        for task in tasks:
+            if (
+                task.done()
+                and not task.cancelled()
+                and (exc := task.exception()) is not None
+            ):
+                raise exc from None
+
     # Run the functions concurrently.
     executor = None
     try:
         executor = futures.ThreadPoolExecutor(max_workers=len(fns))
         # Submit the tasks.
-        tasks = [executor.submit(*fn) for fn in fns]
+        tasks = [executor.submit(fn[0], *fn[1:]) for fn in fns]
+        if interrupt_on_failure:
+            for task in tasks:
+                task.add_done_callback(wake_main_thread)
 
-        # Yield control back to the main thread while tasks are running.
-        yield tasks
+        try:
+            try:
+                # Don't enter (and block in) the body if a task has already
+                # failed.
+                raise_first_failure(tasks)
 
-        # Get the results in the order completed to check any exceptions.
-        for task in futures.as_completed(tasks):
-            # if task throws something, we let it bubble up immediately
-            task.result()
+                # Yield control back to the main thread while tasks are running.
+                yield tasks
+            finally:
+                # Whether the pre-check or the body raised, stop interrupting
+                # the main thread: tasks outlive this context (shutdown below
+                # does not wait).
+                with interrupt_lock:
+                    in_body = False
+
+            # Get the results in the order completed to check any exceptions.
+            for task in futures.as_completed(tasks):
+                # if task throws something, we let it bubble up immediately
+                task.result()
+        except KeyboardInterrupt:
+            # Raised by wake_main_thread for a failed task, or a real Ctrl+C;
+            # surface the task's own error when there is one.
+            raise_first_failure(tasks)
+            raise
     finally:
         # Shutdown the executor
         if executor:
@@ -319,6 +405,7 @@ def stream_logs(
     suppress_errors: bool = False,
     analytics_enabled: bool = False,
     prior_logs: tuple[tuple[str, ...], ...] = (),
+    expected_exit: Callable[[], bool] | None = None,
 ):
     """Stream the logs for a process.
 
@@ -329,6 +416,8 @@ def stream_logs(
         suppress_errors: If True, do not exit if errors are encountered (for fallback).
         analytics_enabled: Whether analytics are enabled for this command.
         prior_logs: The logs of the prior processes that have been run.
+        expected_exit: Reports whether the process was asked to stop, in which
+            case its exit code is not a failure whatever its value.
 
     Yields:
         The lines of the process output.
@@ -362,13 +451,29 @@ def stream_logs(
                 raise
             # If the process exited, break out of the loop for post processing.
 
-    # Check if the process failed (not printing the logs for SIGINT).
-
-    # Windows uvicorn bug
-    # https://github.com/reflex-dev/reflex/issues/2335
-    # 130 is the exit code that react router returns when it is interrupted by a signal.
-    accepted_return_codes = [0, -2, 15, 130] if constants.IS_WINDOWS else [0, -2, 130]
-    if process.returncode not in accepted_return_codes and not suppress_errors:
+    # A child torn down by the user's own interrupt is not a failure.
+    if constants.IS_WINDOWS:
+        # Windows has no POSIX signal exit codes. os.kill(pid, SIGTERM) calls
+        # TerminateProcess with the signal number, so SIGTERM surfaces as a
+        # bare 15, and Node reports Ctrl+C as 130 by convention. -15 and 143
+        # are ordinary application exit codes here and must stay failures.
+        # https://github.com/reflex-dev/reflex/issues/2335
+        accepted_return_codes = {0, -2, 15, 130}
+    else:
+        # On POSIX each signal shows up two ways: negative when Popen saw it
+        # directly, 128+N when a shell wrapper such as react router reported
+        # it (130 for SIGINT, 143 for SIGTERM).
+        interrupt_signals = (int(signal.SIGINT), int(signal.SIGTERM))
+        accepted_return_codes = {
+            0,
+            *(-sig for sig in interrupt_signals),
+            *(128 + sig for sig in interrupt_signals),
+        }
+    if (
+        process.returncode not in accepted_return_codes
+        and not suppress_errors
+        and not (expected_exit is not None and expected_exit())
+    ):
         logger.error(f"{message} failed with exit code {process.returncode}")
         if "".join(logs).count("CERT_HAS_EXPIRED") > 0:
             bunfig = prerequisites.get_web_dir() / constants.Bun.CONFIG_PATH

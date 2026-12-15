@@ -1,0 +1,1 @@
+On Windows, `reflex run` now stops promptly when a frontend task fails (for example the Node.js version check) while the backend blocks the main thread, instead of waiting until the backend returns on its own.

@@ -41,3 +41,11 @@ Each project has its own **Audit Logs** page in the project sidebar, covering ac
 
 - [Roles & permissions](/docs/ai/organization/roles-and-permissions/) — who can see each audit log.
 - [Project approvals](/docs/ai/organization/deployment-approvals/) — checkpoints before deployments and protected membership changes run.
+
+## Retain, stream, and verify events
+
+Where your deployment supports audit settings, an authorized organization member can set **Retention** on the organization audit log. Choose a retention period that covers the history you need.
+
+Under **Streaming destinations**, choose **Add destination**, select the destination type, enter its name, endpoint and required credential, and use **Test** to check delivery. Streaming begins with new events. Removing a destination stops delivery to it, including pending deliveries.
+
+Use **Verify now** under **Tamper evidence** to check the integrity of the recorded audit chain.

@@ -42,9 +42,7 @@ Redirect the user to a new path within the application.
 
 ```python demo
 rx.vstack(
-    rx.button(
-        "open in tab", on_click=rx.redirect("/docs/api-reference/special-events")
-    ),
+    rx.button("open in tab", on_click=rx.redirect("/api-reference/special-events")),
     rx.button(
         "open in new tab",
         on_click=rx.redirect("https://github.com/reflex-dev/reflex/", is_external=True),
@@ -123,6 +121,18 @@ rx.hstack(
 ```
 
 With this event, you can modify the value of a particular HTML element, typically an input field or another form element.
+
+The id can be built from a Var, such as the item of an `rx.foreach`, so each row targets its own input. The same holds for `rx.set_focus` and `rx.event.blur_focus`. Give each element a unique id: when two elements share one, the event acts on the first.
+
+```python
+rx.foreach(
+    State.rows,
+    lambda row: rx.hstack(
+        rx.input(id=f"row-{row}"),
+        rx.button("Erase", on_click=rx.set_value(f"row-{row}", "")),
+    ),
+)
+```
 
 ## rx.window_alert
 

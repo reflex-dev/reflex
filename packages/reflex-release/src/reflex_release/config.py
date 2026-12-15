@@ -9,23 +9,36 @@ single-package repository needs no more than ``root-package``.
 from __future__ import annotations
 
 import dataclasses
+import posixpath
 import re
-import sys
+import tomllib
 from pathlib import Path
 
 from packaging.version import Version
 
 from .actions import fail
 
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib  # pyright: ignore[reportMissingImports]
-
 TOOL_TABLE = "reflex-release"
 
 #: The setting naming the workflow to dispatch after each published tag.
 POST_RELEASE_WORKFLOW_KEY = "post-release-workflow"
+
+#: The uv release the generated workflows install. It is written verbatim into
+#: every workflow, so bumping it here surfaces in each consumer repository as
+#: workflow drift the next ``sync --check`` reports — which is the point: the
+#: tool and the release path it generates move together. A repository that wants
+#: its own cadence sets ``uv-version``.
+DEFAULT_UV_VERSION = "0.13.6"
+
+#: The Python the generated workflows run uv with, pinned for the same reason. A
+#: repository whose packages cannot build on it sets ``python-version``.
+DEFAULT_PYTHON_VERSION = "3.14.10"
+
+#: What ``uv-version`` and ``python-version`` may contain. Both are interpolated
+#: into a double-quoted YAML scalar in the generated workflows, so the allowed
+#: characters are those of a version or a specifier and nothing that could end
+#: the scalar or open a ``${{ }}`` expression.
+_VERSION_PIN_RE = re.compile(r"[A-Za-z0-9<>=~!^][A-Za-z0-9._+*,<>=~!^-]*")
 
 #: The ``workflow_dispatch`` inputs that workflow is dispatched with, in the
 #: order they are passed. This is the contract a consumer repository writes its
@@ -42,9 +55,12 @@ _KNOWN_KEYS = frozenset({
     "root-package",
     "root-source-dirs",
     "packages-dir",
+    "python-version",
     "package-source-subdirs",
     "release-timezone",
+    "uv-version",
     "main-branch",
+    "never-publish-packages",
     "prerelease-branch-prefix",
     "hotfix-branch-prefix",
     "release-branch-prefix",
@@ -52,6 +68,7 @@ _KNOWN_KEYS = frozenset({
     "latest-release-package",
     "internal-packages",
     "changelog-exempt-packages",
+    "extra-source-dirs",
     POST_RELEASE_WORKFLOW_KEY,
     "lockstep",
 })
@@ -92,7 +109,7 @@ class CustomBuild:
 
     @property
     def job_id(self) -> str:
-        """Return the publish-workflow job id that calls this workflow.
+        """The publish-workflow job id that calls this workflow.
 
         Returns:
             The workflow filename reduced to the characters GitHub allows in a
@@ -104,15 +121,16 @@ class CustomBuild:
 
 @dataclasses.dataclass(frozen=True)
 class LockstepGroup:
-    """A set of packages that must always release together at the same version.
+    """Packages that release at one version.
 
     Attributes:
         members: The package names in the group (at least two).
-        publish_last: Members that publish only after every other member of the
-            group has been uploaded and tagged — used when they depend on their
-            siblings at an exact version.
-        pin_exact: Whether each ``publish_last`` member's requirement on its
-            siblings is rewritten to ``== <version>`` before building.
+        publish_last: Members that publish only after the other members are
+            uploaded and tagged at the same version — used when they depend on
+            those siblings at an exact version. Without it, every member
+            releases together; with it, the other members release on their own.
+        pin_exact: Whether each ``publish_last`` member's requirement on the
+            other members is rewritten to ``== <version>`` before building.
     """
 
     members: tuple[str, ...]
@@ -167,6 +185,16 @@ class Config:
             nothing.
         lockstep: The lockstep groups.
         custom_build: The repository-supplied build workflows.
+        uv_version: The uv release the generated workflows install, pinned
+            verbatim; empty installs whatever setup-uv defaults to.
+        python_version: The Python those workflows run uv with, pinned the same
+            way; empty leaves the choice to uv.
+        never_publish_packages: Packages this repository builds but never
+            releases. They are excluded from every release path rather than
+            merely exempt from the changelog.
+        extra_source_dirs: Repo-relative directories outside a package's own
+            source that it also ships, by package name. A change under one
+            counts as a change to that package.
     """
 
     root: Path
@@ -191,6 +219,17 @@ class Config:
     post_release_workflow: str | None = None
     lockstep: tuple[LockstepGroup, ...] = ()
     custom_build: tuple[CustomBuild, ...] = ()
+    # Appended rather than grouped with the settings they belong beside:
+    # these are positional parameters of a constructor other code calls, so
+    # a new field goes at the end.
+    uv_version: str = DEFAULT_UV_VERSION
+    python_version: str = DEFAULT_PYTHON_VERSION
+    never_publish_packages: tuple[str, ...] = ()
+    # A mapping, unlike every other field: left out of the hash so a
+    # configuration stays hashable.
+    extra_source_dirs: dict[str, tuple[str, ...]] = dataclasses.field(
+        default_factory=dict, hash=False
+    )
 
     def package_dir(self, package: str) -> str:
         """Return the repo-relative directory of a package.
@@ -345,6 +384,19 @@ class Config:
         """
         return package in self.internal_packages
 
+    def is_never_published(self, package: str) -> bool:
+        """Return whether a package is excluded from every release path.
+
+        Args:
+            package: The package name.
+
+        Returns:
+            True when the package is listed in ``never-publish-packages``: it
+            gets no release selection, is not detected from a changelog, and
+            publishing it is refused.
+        """
+        return package in self.never_publish_packages
+
     def requires_fragments(self, package: str) -> bool:
         """Return whether pull requests touching a package need a news fragment.
 
@@ -352,10 +404,13 @@ class Config:
             package: The package name.
 
         Returns:
-            False for internal and explicitly exempt packages.
+            False for internal, never-published and explicitly exempt packages.
+            A package that never ships has no release notes to carry a
+            fragment, so the requirement would have nowhere to land.
         """
         return (
             not self.is_internal(package)
+            and not self.is_never_published(package)
             and package not in self.changelog_exempt_packages
         )
 
@@ -373,16 +428,23 @@ class Config:
             configured ``root-source-dirs``; for a sub-package, its configured
             source subdirectories, falling back to the whole package directory
             (minus its fragment directory and changelog) when it has none.
+            Either is followed by the package's ``extra-source-dirs``.
         """
+        extra = [
+            f"{directory}/" for directory in self.extra_source_dirs.get(package, ())
+        ]
         if package == self.root_package:
-            return [f"{directory.rstrip('/')}/" for directory in self.root_source_dirs]
+            return [
+                *(f"{directory.rstrip('/')}/" for directory in self.root_source_dirs),
+                *extra,
+            ]
         directory = self.package_dir(package)
         present = [
             f"{directory}/{subdir}/"
             for subdir in self.package_source_subdirs
             if (self.package_path(package) / subdir).is_dir()
         ]
-        return present or [f"{directory}/"]
+        return [*(present or [f"{directory}/"]), *extra]
 
     def is_package_source(self, package: str, path: str) -> bool:
         """Return whether a changed repo-relative path is source of a package.
@@ -414,26 +476,30 @@ class Config:
             package: The package name.
 
         Returns:
-            The group, or None when the package releases independently.
+            The group, or None when the package does not belong to one.
         """
         return next(
             (group for group in self.lockstep if package in group.members), None
         )
 
     def lockstep_partners(self, package: str) -> tuple[str, ...]:
-        """Return the packages that must release alongside a package.
+        """Return the siblings a package needs released at its own version.
 
         Args:
             package: The package name.
 
         Returns:
-            The other members of the package's lockstep group, or an empty
-            tuple.
+            Every other member of a group without ``publish-last``; the early
+            members for a ``publish-last`` member; otherwise an empty tuple.
         """
         group = self.lockstep_group(package)
         if group is None:
             return ()
-        return tuple(member for member in group.members if member != package)
+        if not group.publish_last:
+            return tuple(member for member in group.members if member != package)
+        if package not in group.publish_last:
+            return ()
+        return tuple(m for m in group.members if m not in group.publish_last)
 
     def publishes_last(self, package: str) -> bool:
         """Return whether a package must publish after its lockstep siblings.
@@ -458,9 +524,9 @@ class Config:
             package's ``pyproject.toml``, or an empty tuple.
         """
         group = self.lockstep_group(package)
-        if group is None or not group.pin_exact or package not in group.publish_last:
+        if group is None or not group.pin_exact:
             return ()
-        return tuple(member for member in group.members if member != package)
+        return self.lockstep_partners(package)
 
     def custom_build_for(self, package: str) -> CustomBuild | None:
         """Return the repository-supplied workflow that builds a package.
@@ -582,6 +648,51 @@ def _string_list(
     return tuple(value)
 
 
+def _extra_source_dirs(table: dict) -> dict[str, tuple[str, ...]]:
+    """Read the ``extra-source-dirs`` table.
+
+    Args:
+        table: The ``[tool.reflex-release]`` table.
+
+    Returns:
+        The extra source directories of each package that names any.
+    """
+    value = table.get("extra-source-dirs", {})
+    if not isinstance(value, dict):
+        fail(
+            f"[tool.{TOOL_TABLE}] extra-source-dirs must be a table mapping a "
+            "package name to a list of directories"
+        )
+    label = f"[tool.{TOOL_TABLE}.extra-source-dirs]"
+    return {
+        package: tuple(
+            _repo_relative(directory, label)
+            for directory in _string_list(value, package, label)
+        )
+        for package in value
+    }
+
+
+def _repo_relative(directory: str, label: str) -> str:
+    """Spell a configured directory the way git reports paths under it.
+
+    Changed paths are matched by prefix, so ``./assets`` or ``a/../assets``
+    would name a real directory and still never match a path.
+
+    Args:
+        directory: The directory as written in the configuration.
+        label: How to name the table in an error.
+
+    Returns:
+        The directory relative to the repository root, without ``.`` or ``..``
+        segments or a trailing slash.
+    """
+    normalized = posixpath.normpath(directory)
+    if normalized in {".", ".."} or normalized.startswith(("/", "../")):
+        fail(f"{label} {directory!r} is not a directory inside the repository")
+    return normalized
+
+
 def _string(
     table: dict, key: str, default: str, label: str = f"[tool.{TOOL_TABLE}]"
 ) -> str:
@@ -600,6 +711,27 @@ def _string(
     value = table.get(key, default)
     if not isinstance(value, str):
         fail(f"{label} {key} must be a string")
+    return value
+
+
+def _version_pin(table: dict, key: str, default: str) -> str:
+    """Read a version pin destined for a quoted YAML scalar.
+
+    Args:
+        table: The table to read from.
+        key: The setting name.
+        default: The value to use when the key is absent.
+
+    Returns:
+        The configured pin, or ``""`` to leave that version unpinned.
+    """
+    value = _string(table, key, default).strip()
+    if value and not _VERSION_PIN_RE.fullmatch(value):
+        fail(
+            f"[tool.{TOOL_TABLE}] {key} must be a version or specifier such as "
+            f'"1.2.3", ">=1.2" or "latest" (got {value!r}); leave it empty to '
+            "install whatever the setup action defaults to"
+        )
     return value
 
 
@@ -820,6 +952,8 @@ def load_config(root: Path) -> Config:
         root=root,
         allow_self_review=_boolean(table, "allow-self-review", True),
         cli_command=_string(table, "cli-command", "uvx reflex-release"),
+        uv_version=_version_pin(table, "uv-version", DEFAULT_UV_VERSION),
+        python_version=_version_pin(table, "python-version", DEFAULT_PYTHON_VERSION),
         dispatch_package_inputs=_string(table, "dispatch-package-inputs", "auto"),
         news_directory=towncrier.get("directory") or "news",
         changelog_filename=towncrier.get("filename") or "CHANGELOG.md",
@@ -848,6 +982,8 @@ def load_config(root: Path) -> Config:
         latest_release_package=latest_release_package or None,
         internal_packages=_string_list(table, "internal-packages"),
         changelog_exempt_packages=_string_list(table, "changelog-exempt-packages"),
+        never_publish_packages=_string_list(table, "never-publish-packages"),
+        extra_source_dirs=_extra_source_dirs(table),
         # The documented opt-out is leaving the key out; an empty string is the
         # same thing rather than a workflow named "".
         post_release_workflow=_string(table, POST_RELEASE_WORKFLOW_KEY, "").strip()
@@ -899,15 +1035,68 @@ def load_config(root: Path) -> Config:
             f"[tool.{TOOL_TABLE}] describes no packages: set root-package and/or "
             "create a packages directory"
         )
-    for key in ("internal-packages", "changelog-exempt-packages"):
+    for key in (
+        "internal-packages",
+        "changelog-exempt-packages",
+        "never-publish-packages",
+    ):
         for name in _string_list(table, key):
             if name not in packages:
                 fail(f"[tool.{TOOL_TABLE}] {key} lists unknown package {name!r}")
+    # A misspelled package or directory would never match a changed path, and
+    # so would quietly stop requiring a fragment for it.
+    for name, directories in config.extra_source_dirs.items():
+        if name not in packages:
+            fail(
+                f"[tool.{TOOL_TABLE}] extra-source-dirs lists unknown package {name!r}"
+            )
+        for directory in directories:
+            if not (root / directory).is_dir():
+                fail(
+                    f"[tool.{TOOL_TABLE}] extra-source-dirs of {name} names "
+                    f"{directory!r}, which is not a directory of this repository"
+                )
     latest = config.latest_release_package
     if latest is not None and latest not in packages:
         fail(f"[tool.{TOOL_TABLE}] latest-release-package is unknown: {latest!r}")
 
+    # A package cannot both never publish and publish on every push, and one
+    # that never publishes cannot be the release GitHub marks "Latest".
+    if both := sorted(
+        set(config.never_publish_packages) & set(config.internal_packages)
+    ):
+        fail(
+            f"[tool.{TOOL_TABLE}] {', '.join(both)} is listed in both "
+            "never-publish-packages and internal-packages; internal packages "
+            "release on every push that touches them"
+        )
+    if latest is not None and config.is_never_published(latest):
+        fail(
+            f"[tool.{TOOL_TABLE}] latest-release-package is {latest!r}, which is "
+            "listed in never-publish-packages, so it has no release to mark; "
+            "name a package that publishes, or leave it empty to never mark one"
+        )
+
     # Custom builds are validated against the lockstep groups, so they load
     # onto a configuration that already carries them.
     config = dataclasses.replace(config, lockstep=_load_lockstep(table, packages))
-    return dataclasses.replace(config, custom_build=_load_custom_build(table, config))
+    config = dataclasses.replace(config, custom_build=_load_custom_build(table, config))
+
+    # Both features exist to get a package published, so naming one that never
+    # publishes is a contradiction rather than a harmless no-op.
+    for label, named in (
+        (
+            _LOCKSTEP_LABEL,
+            {name for group in config.lockstep for name in group.members},
+        ),
+        (
+            CUSTOM_BUILD_LABEL,
+            {name for entry in config.custom_build for name in entry.packages},
+        ),
+    ):
+        if unpublished := sorted(named & set(config.never_publish_packages)):
+            fail(
+                f"{label} names {', '.join(unpublished)}, which is listed in "
+                "never-publish-packages and so never reaches a release"
+            )
+    return config

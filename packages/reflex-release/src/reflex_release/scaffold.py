@@ -57,8 +57,10 @@ CORE_WORKFLOWS = (
     "publish.yml",
 )
 
-#: ``workflow_dispatch`` accepts at most ten inputs, one of which is the action.
-MAX_DISPATCH_CHECKBOXES = 9
+#: ``workflow_dispatch`` accepts at most twenty-five inputs, one of which is the
+#: action. The limit was raised from ten on 4 December 2025, so a repository on
+#: an older GitHub Enterprise Server may still be held to the smaller number.
+MAX_DISPATCH_CHECKBOXES = 24
 
 #: Workflow scaffolded only for repositories that declare internal packages.
 INTERNAL_WORKFLOW = "auto_release_internal.yml"
@@ -171,7 +173,8 @@ class DispatchInput:
         input_id: The ``workflow_dispatch`` input name.
         description: The label GitHub shows next to the checkbox.
         packages: The packages the checkbox selects — more than one for a
-            lockstep group, whose members can only be released together.
+            lockstep group without ``publish-last``, whose members only ever
+            release together.
     """
 
     input_id: str
@@ -194,9 +197,10 @@ def _input_id(package: str) -> str:
 def dispatch_inputs(config: Config) -> list[DispatchInput]:
     """List the package checkboxes the Dispatch release workflow offers.
 
-    Lockstep members share one checkbox: they can only be released together, so
+    Lockstep members that only ever release together share one checkbox;
     offering them separately would invite a selection the planner has to
-    silently widen anyway.
+    silently widen anyway. Members of a ``publish-last`` group release
+    separately, so each gets its own.
 
     Args:
         config: The repository configuration.
@@ -209,7 +213,12 @@ def dispatch_inputs(config: Config) -> list[DispatchInput]:
     for package in releasable_packages(config):
         if package in covered:
             continue
-        partners = config.lockstep_partners(package)
+        group = config.lockstep_group(package)
+        partners = (
+            ()
+            if group is not None and group.publish_last
+            else config.lockstep_partners(package)
+        )
         covered.add(package)
         covered.update(partners)
         inputs.append(
@@ -320,6 +329,35 @@ def _selects_package(packages: tuple[str, ...]) -> str:
     return f"contains(fromJson('{listing}'), inputs.package)"
 
 
+def _uv_setup_block(config: Config, *, checkout: bool = True) -> str:
+    """Render the ``with:`` block pinning the uv and Python the workflows use.
+
+    Every generated workflow installs uv the same way, so the pins live in one
+    rendered block rather than in each template. They are written verbatim, so a
+    repository that has not overridden them sees a bumped default as workflow
+    drift the next ``sync --check`` reports.
+
+    Args:
+        config: The repository configuration.
+        checkout: Whether the job installing uv checked the repository out. A
+            job that did not runs in an empty working directory, where setup-uv
+            has nothing to key a cache on and warns twice per run about it —
+            noise on a job that installs no dependencies anyway.
+
+    Returns:
+        The block, indented under a ``uses: astral-sh/setup-uv`` step, or an
+        empty string when there is nothing to pass.
+    """
+    settings = [
+        ("version", config.uv_version),
+        ("python-version", config.python_version),
+    ]
+    if not checkout:
+        settings += [("enable-cache", "false"), ("ignore-empty-workdir", "true")]
+    pins = [f'          {key}: "{value}"' for key, value in settings if value]
+    return "\n".join(["        with:", *pins]) if pins else ""
+
+
 def _custom_build_note(config: Config) -> str:
     """Render the header comment describing the custom build stage.
 
@@ -383,6 +421,7 @@ def _custom_dev_pin_step(config: Config) -> str:
         f"          {_selects_package(packages)}",
         "        env:",
         "          PACKAGE: ${{ inputs.package }}",
+        "        shell: bash",
         f'        run: {config.cli_command} check-dev-pins "$PACKAGE"',
     ])
 
@@ -440,6 +479,7 @@ POST_RELEASE_STEP = """
           PACKAGE: ${{ inputs.package }}
           VERSION: ${{ needs.prepare.outputs.version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
         run: @@CLI@@ post-release"""
 
 
@@ -464,7 +504,10 @@ def render(name: str, config: Config) -> str:
     internal_paths: list[str] = []
     for package in config.internal_packages:
         prefixes = config.package_source_prefixes(package)
-        if not prefixes:
+        # Only the root package can be without source of its own, and its
+        # extra-source-dirs do not make up for that: a trigger on those alone
+        # would never fire for a change to the package itself.
+        if package == config.root_package and not config.root_source_dirs:
             fail(
                 f"{package} is the repository-root package and is listed in "
                 "internal-packages, so its auto-release trigger needs to know "
@@ -474,6 +517,8 @@ def render(name: str, config: Config) -> str:
     substitutions = {
         "@@HEADER@@": header,
         "@@CLI@@": cli,
+        "@@UV_SETUP_WITH@@": _uv_setup_block(config),
+        "@@UV_SETUP_NO_CHECKOUT@@": _uv_setup_block(config, checkout=False),
         "@@MAIN_BRANCH@@": config.main_branch,
         "@@PRERELEASE_PREFIX@@": config.prerelease_branch_prefix,
         "@@HOTFIX_PREFIX@@": config.hotfix_branch_prefix,
@@ -870,6 +915,9 @@ def towncrier_config_toml(root: Path) -> str:
         'title_format = "## {version} ({project_date})"',
         f'issue_format = "[#{{issue}}](https://github.com/{slug}/issues/{{issue}})"',
         'start_string = "<!-- towncrier release notes start -->\\n"',
+        "# towncrier's template appends the issue links to the last line of an",
+        "# entry, inside a trailing code fence; this one puts them above the block.",
+        'template = "reflex_release:changelog.md"',
     ]
     for directory, display in TOWNCRIER_TYPES:
         lines += [
@@ -929,7 +977,7 @@ def init(root: Path, pin: str | None, force: bool) -> None:
 
     config = load_config(root)
     for package in config.all_packages():
-        if config.is_internal(package):
+        if config.is_internal(package) or config.is_never_published(package):
             continue
         news = config.news_dir(package)
         news.mkdir(parents=True, exist_ok=True)

@@ -41,7 +41,7 @@ class NumberFieldBaseComponent(BaseUIComponent):
 
     @property
     def import_var(self):
-        """Return the import variable for the number field component."""
+        """The import variable for the number field component."""
         return ImportVar(tag="NumberField", package_path="", install=False)
 
 
@@ -283,7 +283,7 @@ class HighLevelNumberField(NumberFieldRoot):
         size = props.pop("size", "md")
         if size not in NUMBER_FIELD_SIZE_VARIANTS:
             available_sizes = ", ".join(NUMBER_FIELD_SIZE_VARIANTS)
-            msg = f"Invalid size: {size}. Available sizes: {available_sizes}"
+            msg = f"Invalid size: {size!s}. Available sizes: {available_sizes}"
             raise ValueError(msg)
 
         if children:

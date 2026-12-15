@@ -29,14 +29,17 @@ import os
 import shutil
 import sys
 import time
+import zipimport
+from collections.abc import Generator
 from pathlib import Path
 from types import FrameType, ModuleType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from rich.console import Console
 from rich.errors import MarkupError
 from rich.text import Text
 
+from reflex_base import otel
 from reflex_base.constants import LogLevel
 from reflex_base.constants.base import Reflex
 from reflex_base.utils.decorator import once
@@ -61,7 +64,20 @@ PACKAGE_LOGGER_NAMES = (
     "reflex_components_lucide",
     "reflex_components_plotly",
     "reflex_components_react_player",
+    "reflex_otel",
+    "reflex_build_sdk",
+    "reflex_workflow",
 )
+
+# The extra that names a record's event: the OTLP event_name of the record the
+# reflex-otel log bridge exports. Like any other extra, it is also a key of the
+# --json line and an attribute of the exported record.
+EVENT_NAME_EXTRA = "otel.event.name"
+
+# Loggers whose records the terminal sinks show only at --loglevel debug,
+# whatever their level: each writes one record per unit of work, for a log
+# pipeline (which sees it at its own level) more than for a terminal.
+_TERMINAL_DEBUG_LOGGERS = frozenset({"reflex_workflow.attempts"})
 
 # The single logger the reflex sinks attach to; parent of every package logger.
 _REFLEX_LOGGER = logging.getLogger("reflex")
@@ -69,6 +85,22 @@ _REFLEX_LOGGER = logging.getLogger("reflex")
 # Marker inherited by worker subprocesses: handlers attach only when running
 # under the reflex CLI. Read with os.environ so bootstrap stays import-light.
 _MANAGED_ENV_VAR = "REFLEX_MANAGED_LOGGING"
+_RICH_KWARGS_FIELD = "rich_kwargs"
+
+# Fields every stdlib record carries, plus the ones a Formatter adds.
+_STDLIB_FIELDS = frozenset(
+    vars(logging.LogRecord("", logging.NOTSET, "", 0, "", (), None))
+) | {"message", "asctime"}
+# Rendering hints for the terminal sinks, meaningless anywhere else.
+_RENDERING_FIELDS = frozenset({
+    "rich",
+    _RICH_KWARGS_FIELD,
+    "progress",
+    "end",
+    "dedupe",
+    "dedupe_key",
+})
+_NOT_EXTRAS = _STDLIB_FIELDS | _RENDERING_FIELDS
 
 # Consoles for pretty printing (shared with reflex_base.utils.console).
 _console = Console(highlight=False)
@@ -76,6 +108,9 @@ _console_stderr = Console(stderr=True, highlight=False)
 
 # Console that renders nowhere, backing interactive rich features in JSON mode.
 _quiet_console = Console(quiet=True)
+
+# Whether stdout carries a machine-readable document rather than human output.
+_stdout_reserved = False
 
 # The current log level.
 _log_level = LogLevel.INFO
@@ -197,7 +232,9 @@ class RichConsoleHandler(logging.Handler):
         """
         try:
             style, prefix = _style_for(record)
-            console = _console_stderr if record.levelno >= logging.ERROR else _console
+            console = (
+                _console_stderr if record.levelno >= logging.ERROR else human_console()
+            )
             # Records may carry a rich Progress to print through, so the
             # message lands above an active progress bar.
             progress = getattr(record, "progress", None)
@@ -207,9 +244,13 @@ class RichConsoleHandler(logging.Handler):
             # Markup is opt-in per record (``extra={"rich": True}``); plain
             # messages keep their literal brackets.
             markup = bool(getattr(record, "rich", False))
-            console.print(
-                f"{prefix}{record.getMessage()}", style=style, end=end, markup=markup
-            )
+            print_kwargs = {
+                "style": style,
+                "end": end,
+                "markup": markup,
+                **getattr(record, _RICH_KWARGS_FIELD, {}),
+            }
+            console.print(f"{prefix}{record.getMessage()}", **print_kwargs)
             if record.exc_info and record.exc_info[0] is not None:
                 # Tracebacks may contain user data; never parse them as markup.
                 # Never word-wrap them either: wrapping breaks file paths.
@@ -237,24 +278,57 @@ class RichConsoleHandler(logging.Handler):
 def _write_json(payload: dict, *, stderr: bool):
     """Write one JSON record to the output stream.
 
+    A record written inside an OpenTelemetry span also carries the span's
+    ``trace_id``, ``span_id`` and ``trace_flags``.
+
     Args:
         payload: The record fields.
         stderr: Whether the record targets stderr.
     """
-    stream = sys.stderr if stderr else sys.stdout
+    if (ids := otel.trace_fields()) is not None:
+        payload.update(ids)
+    stream = sys.stderr if stderr or _stdout_reserved else sys.stdout
     stream.write(json.dumps(payload, default=str) + "\n")
     stream.flush()
 
 
-class JsonHandler(logging.Handler):
-    """Emit one JSON object per record for machine consumption."""
+def record_extras(record: logging.LogRecord) -> Iterator[tuple[str, Any]]:
+    """Iterate over the extras a record carries for whoever reads it.
 
-    extra_fields = (
-        "feature_name",
-        "deprecation_version",
-        "removal_version",
-        "kind",
-    )
+    Args:
+        record: The log record.
+
+    Yields:
+        Each extra that is set, as a (name, value) pair, leaving out the fields
+        every record has and the terminal sinks' rendering hints.
+    """
+    for key, value in vars(record).items():
+        if key not in _NOT_EXTRAS and value is not None:
+            yield key, value
+
+
+def is_reflex_logger(name: str) -> bool:
+    """Check whether a logger is one of Reflex's own.
+
+    Args:
+        name: The logger's name.
+
+    Returns:
+        Whether it is ``reflex`` or below it, or below one of the package roots
+        reparented under it (:data:`PACKAGE_LOGGER_NAMES`).
+    """
+    root = name.partition(".")[0]
+    return root == "reflex" or root in PACKAGE_LOGGER_NAMES
+
+
+class JsonHandler(logging.Handler):
+    """Emit one JSON object per record for machine consumption.
+
+    A record of one of Reflex's own loggers (:func:`is_reflex_logger`) also
+    carries its extras (:func:`record_extras`) after the canonical keys, which
+    win over an extra of the same name. Records of other loggers routed here,
+    such as Granian's, keep the canonical keys only.
+    """
 
     def emit(self, record: logging.LogRecord):
         """Write a record as a JSON line to stdout or stderr.
@@ -268,7 +342,7 @@ class JsonHandler(logging.Handler):
                 message = strip_markup(message)
             payload = {
                 "timestamp": datetime.datetime.fromtimestamp(
-                    record.created, tz=datetime.timezone.utc
+                    record.created, tz=datetime.UTC
                 ).isoformat(),
                 "level": logging.getLevelName(record.levelno).lower(),
                 "logger": record.name,
@@ -279,10 +353,9 @@ class JsonHandler(logging.Handler):
                 or f"{record.pathname}:{record.lineno}",
                 "pid": record.process,
             }
-            for field in self.extra_fields:
-                value = getattr(record, field, None)
-                if value is not None:
-                    payload[field] = value
+            if is_reflex_logger(record.name):
+                for key, value in record_extras(record):
+                    payload.setdefault(key, value)
             if record.exc_info and record.exc_info[0] is not None:
                 payload["exception"] = _EXC_FORMATTER.formatException(
                     record.exc_info  # pyright: ignore[reportArgumentType]
@@ -335,26 +408,111 @@ def _log_file_path() -> Path:
 def _file_handler() -> logging.FileHandler:
     """Create the full-logging file handler.
 
+    The file is truncated up front and the handler opened in append mode:
+    appended writes land atomically at the end of the file, and a closed
+    handler reopens on the next record — the stdlib refuses to reopen only
+    ``mode="w"`` handlers. Both matter in granian workers, whose post-fork
+    ``logging.config.dictConfig`` closes every fork-inherited handler.
+
     Returns:
         A file handler writing every record with markup stripped.
     """
-    handler = logging.FileHandler(_log_file_path(), mode="w", encoding="utf-8")
+    path = _log_file_path()
+    path.write_bytes(b"")
+    handler = logging.FileHandler(path, mode="a", encoding="utf-8")
     handler.setFormatter(
         _FileFormatter("[{asctime}] {levelname}: {message}", style="{")
     )
     return handler
 
 
-def log_file_stream() -> TextIO:
-    """Open (once) and return the stream of the full-logging file.
+@contextlib.contextmanager
+def log_file_stream() -> Generator[TextIO]:
+    """Return the live stream of the full-logging file, reopening if needed.
 
-    The legacy ``console`` file writer renders through this same stream, so a
-    single file holds every record no matter which API produced it.
+    An external ``logging.config.dictConfig`` (granian runs one in each
+    worker process) closes every existing handler; reopen the file in append
+    mode rather than handing writers a dead stream.
 
-    Returns:
+    Yields:
         The writable stream of the full-logging file.
     """
-    return _file_handler().stream
+    handler = _file_handler()
+    handler.acquire()
+    try:
+        stream = handler.stream
+        if stream is None:
+            # FileHandler._open is private stdlib API, but it is the only way
+            # to reopen the file with the handler's own mode/encoding, and
+            # FileHandler.emit itself reopens a closed handler the same way.
+            stream = handler.stream = handler._open()
+        yield cast("TextIO", stream)
+    finally:
+        handler.release()
+
+
+class _LogFileStreamProxy:
+    """Writable file-like object always targeting the live log-file stream.
+
+    Long-lived writers (the legacy console file writer) hold this proxy
+    instead of a raw stream, so they stay valid when an external logging
+    re-config closes the file handler and the pipeline reopens it.
+    """
+
+    __slots__ = ()
+
+    def write(self, text: str) -> int:
+        """Write to the current log-file stream.
+
+        Args:
+            text: The text to write.
+
+        Returns:
+            The number of characters written.
+        """
+        with log_file_stream() as stream:
+            return stream.write(text)
+
+    def flush(self):
+        """Flush the current log-file stream."""
+        with log_file_stream() as stream:
+            stream.flush()
+
+    def isatty(self) -> bool:
+        """Report that the log file is not a terminal.
+
+        Returns:
+            False.
+        """
+        return False
+
+
+_LOG_FILE_PROXY = _LogFileStreamProxy()
+
+
+def log_file_proxy() -> TextIO:
+    """Return a stable writable proxy for the full-logging file.
+
+    Returns:
+        A file-like object resolving the live stream on every write.
+    """
+    return cast("TextIO", _LOG_FILE_PROXY)
+
+
+def _shown_on_terminal(record: logging.LogRecord) -> bool:
+    """Check whether the terminal sinks show a record at the CLI log level.
+
+    Args:
+        record: The log record, which already passed the handler's level.
+
+    Returns:
+        False for a record of a logger in ``_TERMINAL_DEBUG_LOGGERS`` unless the
+        CLI log level is DEBUG or below; True for any other record.
+    """
+    return (
+        record.name not in _TERMINAL_DEBUG_LOGGERS
+        or _log_level.to_logging_level() <= logging.DEBUG
+    )
 
 
 @once
@@ -362,9 +520,11 @@ def _console_handler() -> RichConsoleHandler:
     """Create the rich console handler.
 
     Returns:
-        The handler, with the dedupe filter attached.
+        The handler, with the terminal and dedupe filters attached.
     """
     handler = RichConsoleHandler()
+    # Ahead of the dedupe filter, so a hidden record never marks its key seen.
+    handler.addFilter(_shown_on_terminal)
     handler.addFilter(_dedupe_filter())
     return handler
 
@@ -374,9 +534,10 @@ def _json_handler() -> JsonHandler:
     """Create the JSON-lines handler.
 
     Returns:
-        The handler, with the dedupe filter attached.
+        The handler, with the terminal and dedupe filters attached.
     """
     handler = JsonHandler()
+    handler.addFilter(_shown_on_terminal)
     handler.addFilter(_dedupe_filter())
     return handler
 
@@ -400,6 +561,38 @@ def is_json_mode() -> bool:
     from reflex_base.environment import environment
 
     return environment.REFLEX_LOG_JSON.get()
+
+
+def reserve_stdout(reserved: bool = True):
+    """Reserve stdout for a machine-readable document.
+
+    A command that writes structured output (``--json``) owns stdout for the
+    duration, so every human-readable message -- log records, tables, spinners
+    -- renders to stderr instead and cannot land in the middle of the document.
+
+    Args:
+        reserved: Whether stdout carries data rather than human output.
+    """
+    global _stdout_reserved
+    _stdout_reserved = reserved
+
+
+def is_stdout_reserved() -> bool:
+    """Check whether stdout is reserved for a machine-readable document.
+
+    Returns:
+        True if human-readable output has to go to stderr.
+    """
+    return _stdout_reserved
+
+
+def human_console() -> Console:
+    """Get the console human-readable output renders to.
+
+    Returns:
+        The stderr console while stdout is reserved, the stdout one otherwise.
+    """
+    return _console_stderr if _stdout_reserved else _console
 
 
 def set_json_mode(enabled: bool):
@@ -457,7 +650,7 @@ def emit_json_print(
         {
             # Extras first: the canonical fields below always win.
             **fields,
-            "timestamp": datetime.datetime.now(tz=datetime.timezone.utc).isoformat(),
+            "timestamp": datetime.datetime.now(tz=datetime.UTC).isoformat(),
             "level": level,
             "logger": "reflex.console",
             "message": strip_markup(msg),
@@ -468,6 +661,8 @@ def emit_json_print(
 
 
 _configured = False
+_configured_json_mode: bool | None = None
+_configured_full_logging: bool | None = None
 _active_file_handler: logging.FileHandler | None = None
 
 
@@ -520,8 +715,17 @@ def configure():
     Propagation to the root logger is cut while the sinks are attached, so an
     application-side ``basicConfig`` cannot double-emit reflex records or
     break the ``--json`` only-JSON output contract.
+
+    The terminal sink filters at the CLI log level itself, and the logger
+    passes the lowest level any of its handlers sets, so a handler attached
+    with a lower level of its own (the OpenTelemetry log bridge) receives
+    records the terminal does not print.
     """
-    global _active_file_handler, _configured
+    global \
+        _active_file_handler, \
+        _configured, \
+        _configured_full_logging, \
+        _configured_json_mode
     from reflex_base.environment import environment
 
     json_mode = environment.REFLEX_LOG_JSON.get()
@@ -530,7 +734,8 @@ def configure():
         if json_mode
         else (_console_handler(), _json_handler())
     )
-    sink.setLevel(_log_level.to_logging_level())
+    cli_level = _log_level.to_logging_level()
+    sink.setLevel(cli_level)
     full_logging = environment.REFLEX_ENABLE_FULL_LOGGING.get()
     file_handler = _active_file_handler
     if full_logging:
@@ -538,9 +743,6 @@ def configure():
     # addHandler/removeHandler are no-ops when the handler is already in the
     # desired state, so no membership checks are needed here.
     _REFLEX_LOGGER.propagate = False
-    _REFLEX_LOGGER.setLevel(
-        logging.DEBUG if full_logging else _log_level.to_logging_level()
-    )
     _REFLEX_LOGGER.removeHandler(other)
     _REFLEX_LOGGER.addHandler(sink)
     if file_handler is not None:
@@ -548,7 +750,15 @@ def configure():
             _REFLEX_LOGGER.addHandler(file_handler)
         else:
             _REFLEX_LOGGER.removeHandler(file_handler)
+    _REFLEX_LOGGER.setLevel(
+        min([
+            logging.DEBUG if full_logging else cli_level,
+            *(h.level for h in _REFLEX_LOGGER.handlers if h.level > logging.NOTSET),
+        ])
+    )
     _configured = True
+    _configured_full_logging = full_logging
+    _configured_json_mode = json_mode
 
 
 def ensure_configured():
@@ -557,19 +767,38 @@ def ensure_configured():
     Outside the CLI this is a no-op: no handler is attached and records
     propagate to the root logger for the application to handle.
     """
-    if not _configured and is_managed_mode():
+    if not is_managed_mode():
+        return
+    from reflex_base.environment import environment
+
+    json_mode = environment.REFLEX_LOG_JSON.get()
+    full_logging = environment.REFLEX_ENABLE_FULL_LOGGING.get()
+    expected_sink = _json_handler() if json_mode else _console_handler()
+    if (
+        not _configured
+        or _configured_json_mode != json_mode
+        or _configured_full_logging != full_logging
+        or expected_sink not in _REFLEX_LOGGER.handlers
+    ):
         configure()
 
 
 def _reset():
     """Detach the sinks and restore propagation (test teardown helper)."""
-    global _configured
+    global \
+        _configured, \
+        _configured_full_logging, \
+        _configured_json_mode, \
+        _stdout_reserved
+    _stdout_reserved = False
     for handler in (_console_handler(), _json_handler(), _active_file_handler):
         if handler is not None:
             _REFLEX_LOGGER.removeHandler(handler)
     _REFLEX_LOGGER.propagate = True
     _REFLEX_LOGGER.setLevel(logging.NOTSET)
     _configured = False
+    _configured_full_logging = None
+    _configured_json_mode = None
 
 
 def set_log_level(log_level: LogLevel | None):
@@ -635,6 +864,35 @@ def timing(logger: logging.Logger, msg: str) -> Iterator[None]:
         logger.debug("[timing] %s: %.2fs", msg, time.time() - start)
 
 
+def _component_package_names() -> list[str]:
+    """List the component packages split out of reflex, e.g. reflex_components_core, on sys.path.
+
+    Returns:
+        The package names, each once.
+    """
+    import pkgutil
+
+    prefix = "reflex_components_"
+    names: dict[str, None] = {}
+    for entry in sys.path:
+        importer = pkgutil.get_importer(entry)
+        if isinstance(importer, zipimport.zipimporter):
+            # From Python 3.13, importlib.invalidate_caches() drops the archive's
+            # cached directory, which pkgutil reads without refilling; a lookup
+            # through the importer refills it.
+            importer.find_spec(prefix)
+        try:
+            names.update(
+                (info.name, None)
+                for info in pkgutil.iter_modules([entry])
+                if info.name.startswith(prefix)
+            )
+        except KeyError:
+            # zipimport caches no directory for an archive it cannot read.
+            continue
+    return list(names)
+
+
 @once
 def _exclude_paths_from_frame_info() -> list[Path]:
     import importlib.util
@@ -663,7 +921,11 @@ def _exclude_paths_from_frame_info() -> list[Path]:
 
     modules_paths = [file for m in exclude_modules if m and (file := m.__file__)] + [
         spec.origin
-        for m in [*sys.builtin_module_names, *sys.stdlib_module_names]
+        for m in [
+            *sys.builtin_module_names,
+            *sys.stdlib_module_names,
+            *_component_package_names(),
+        ]
         if (spec := importlib.util.find_spec(m)) and spec.origin
     ]
     exclude_roots = [
@@ -691,6 +953,15 @@ def _is_framework_filename(filename: str) -> bool:
     Returns:
         Whether the file lives under one of the excluded framework roots.
     """
+    # Generated code carries a pseudo-name rather than a path: `<string>` for
+    # `exec` and a dataclass's generated `__init__`, `<frozen ...>` for the
+    # import machinery. Neither is a user call site, and treating one as a path
+    # would resolve it against the cwd, so whether it counted as framework code
+    # would depend on where the app was started from. Other bracketed names are
+    # left alone on purpose: `<stdin>` and an `<ipython-input-N-...>` cell are
+    # exactly where an interactive user would look for their own call.
+    if filename == "<string>" or filename.startswith("<frozen "):
+        return True
     frame_path = Path(filename).resolve()
     return any(
         frame_path.is_relative_to(root) for root in _exclude_paths_from_frame_info()
@@ -711,8 +982,8 @@ _deprecation_logger = logging.getLogger("reflex.deprecation")
 def deprecate(
     *,
     feature_name: str,
-    reason: str,
-    deprecation_version: str,
+    reason: str = "",
+    deprecation_version: str = "",
     removal_version: str,
     dedupe: bool = True,
     **kwargs,
@@ -721,13 +992,12 @@ def deprecate(
 
     Args:
         feature_name: The feature to deprecate.
-        reason: The reason for deprecation.
-        deprecation_version: The version the feature was deprecated
+        reason: The reason for deprecation, left out of the message when empty.
+        deprecation_version: The version the feature was deprecated, left out of the message when empty.
         removal_version: The version the deprecated feature will be removed
         dedupe: If True, suppress multiple warnings of the same deprecation.
-        kwargs: Ignored legacy print kwargs.
+        kwargs: Legacy Rich print kwargs for the console sink.
     """
-    del kwargs
     dedupe_key = feature_name
     loc = ""
     user_location = None
@@ -748,19 +1018,24 @@ def deprecate(
     if dedupe and not dedupe_once(f"deprecation:{dedupe_key}"):
         return
 
+    since = f" in version {deprecation_version}" if deprecation_version else ""
+    reason = reason.rstrip(".").lstrip(". ")
     msg = (
-        f"{feature_name} has been deprecated in version {deprecation_version}. {reason.rstrip('.').lstrip('. ')}. It will be completely "
-        f"removed in {removal_version}.{loc}"
+        f"{feature_name} has been deprecated{since}. "
+        f"{reason + '. ' if reason else ''}"
+        f"It will be completely removed in {removal_version}.{loc}"
     )
     _deprecation_logger.warning(
         msg,
         extra={
             "kind": "deprecation",
             "feature_name": feature_name,
-            "deprecation_version": deprecation_version,
+            "deprecation_version": deprecation_version or None,
             "removal_version": removal_version,
             # Machine consumers need the user call site, not this frame.
             "location": user_location,
+            "rich": kwargs.get("markup", True),
+            _RICH_KWARGS_FIELD: kwargs,
         },
     )
 

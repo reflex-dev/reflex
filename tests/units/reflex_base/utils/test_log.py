@@ -1,17 +1,26 @@
 """Tests for the standard logging pipeline in reflex_base.utils.log."""
 
+import importlib
+import inspect
 import json
 import logging
 import os
 import subprocess
 import sys
+import zipfile
+import zipimport
 from pathlib import Path
 from unittest import mock
 
 import pytest
+import reflex_components_lucide
+from reflex_base import otel
 from reflex_base.constants import LogLevel
 from reflex_base.utils import console, log
+from reflex_components_core.el.elements import forms
 from rich.console import Console
+
+from tests.units.conftest import active_tracer
 
 logger = logging.getLogger("reflex_base.tests.logs")
 
@@ -71,6 +80,18 @@ def test_markup_literal_by_default(capsys):
     assert out == "Info: AssertionErr: foo[bar] != 'baz'\n"
 
 
+def test_warning_with_markup_tags_stays_literal(capsys):
+    """User data resembling rich markup is neither styled nor escaped.
+
+    Messages must not be markup-escaped at the call site: the sink renders
+    them raw, so the escape backslashes would print literally, while markup
+    injection stays impossible because markup is off by default.
+    """
+    logger.warning("got [red]x[/red] of type dict[str, str]")
+    out, _ = capsys.readouterr()
+    assert out == "Warning: got [red]x[/red] of type dict[str, str]\n"
+
+
 def test_level_gating(capsys):
     """Records below the configured level are dropped."""
     log.set_log_level(LogLevel.WARNING)
@@ -78,6 +99,48 @@ def test_level_gating(capsys):
     logger.warning("shown")
     out, _ = capsys.readouterr()
     assert out == "Warning: shown\n"
+
+
+class _Collect(logging.Handler):
+    """Keep the messages of the records handed to it."""
+
+    def __init__(self, level: int):
+        """Create the handler with nothing collected.
+
+        Args:
+            level: The handler's level.
+        """
+        super().__init__(level)
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord):
+        """Collect a record's message.
+
+        Args:
+            record: The log record.
+        """
+        self.messages.append(record.getMessage())
+
+
+def test_a_handler_below_the_cli_level_gets_its_records(capsys):
+    """The reflex logger passes the lowest handler level; the terminal keeps the CLI level."""
+    reflex_logger = logging.getLogger("reflex")
+    collect = _Collect(logging.INFO)
+    reflex_logger.addHandler(collect)
+    try:
+        log.set_log_level(LogLevel.WARNING)
+        assert reflex_logger.level == logging.INFO
+        logger.debug("dropped")
+        logger.info("collected")
+        logger.warning("both")
+        assert collect.messages == ["collected", "both"]
+        assert capsys.readouterr().out == "Warning: both\n"
+
+        reflex_logger.removeHandler(collect)
+        log.configure()
+        assert reflex_logger.level == logging.WARNING
+    finally:
+        reflex_logger.removeHandler(collect)
 
 
 def test_default_level_gates_like_info(capsys):
@@ -97,6 +160,46 @@ def test_dedupe(capsys):
     logger.info("twice")
     out, _ = capsys.readouterr()
     assert out == "Info: once\nInfo: twice\nInfo: twice\n"
+
+
+@pytest.mark.parametrize("json_mode", [False, True])
+def test_attempt_records_reach_the_terminal_only_at_debug(
+    monkeypatch, capsys, json_mode: bool
+):
+    """The terminal sinks hide the workflow attempt logger's records above DEBUG.
+
+    Other handlers still get them at their own level, and the terminal prints
+    them at it.
+    """
+    if json_mode:
+        monkeypatch.setenv("REFLEX_LOG_JSON", "true")
+        log.configure()
+    attempts = logging.getLogger("reflex_workflow.attempts")
+    collect = _Collect(logging.INFO)
+    attempts.addHandler(collect)
+    try:
+        hint = {"dedupe_key": "attempt"}
+        attempts.info("attempt", extra=hint)
+        assert capsys.readouterr().out == ""
+        log.set_log_level(LogLevel.DEBUG)
+        line = sys._getframe().f_lineno + 1
+        attempts.info("attempt", extra=hint)
+    finally:
+        attempts.removeHandler(collect)
+    out = capsys.readouterr().out
+    if json_mode:
+        record = json.loads(out)
+        assert record == {
+            "timestamp": record["timestamp"],
+            "level": "info",
+            "logger": attempts.name,
+            "message": "attempt",
+            "location": f"{__file__}:{line}",
+            "pid": os.getpid(),
+        }
+    else:
+        assert out == "Info: attempt\n"
+    assert collect.messages == ["attempt", "attempt"]
 
 
 def test_dedupe_filter_stores_hashes_not_messages():
@@ -142,6 +245,122 @@ def test_json_mode_success_level(monkeypatch, capsys):
     logger.log(log.SUCCESS, "done")
     out, _ = capsys.readouterr()
     assert json.loads(out)["level"] == "success"
+
+
+def test_json_mode_writes_the_extras(monkeypatch, capsys):
+    """A record's extras follow the canonical keys; the canonical keys win, hints are left out."""
+    monkeypatch.setenv("REFLEX_LOG_JSON", "true")
+    log.configure()
+    line = sys._getframe().f_lineno + 1
+    logger.info(
+        "wf.step attempt 1: ok",
+        extra={
+            "reflex.workflow.attempt": 1,
+            "level": "shadowed",
+            "otel.event.name": "reflex.workflow.attempt",
+            "unset": None,
+            "rich": False,
+            "dedupe_key": "k",
+        },
+    )
+    out, _ = capsys.readouterr()
+    record = json.loads(out)
+    assert list(record.items()) == [
+        ("timestamp", record["timestamp"]),
+        ("level", "info"),
+        ("logger", logger.name),
+        ("message", "wf.step attempt 1: ok"),
+        ("location", f"{__file__}:{line}"),
+        ("pid", os.getpid()),
+        ("reflex.workflow.attempt", 1),
+        ("otel.event.name", "reflex.workflow.attempt"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "kept"),
+    [
+        ("reflex", True),
+        ("reflex.state", True),
+        ("reflex_workflow.attempts", True),
+        ("reflex_otel.instrumentor", True),
+        ("granian.access", False),
+        ("sqlalchemy.engine", False),
+        ("reflexive", False),
+        ("reflex_thirdparty", False),
+    ],
+)
+def test_json_handler_writes_extras_of_reflex_loggers_only(
+    capsys, name: str, kept: bool
+):
+    """A logger outside Reflex's own keeps the standard keys only."""
+    record = logging.makeLogRecord({
+        "name": name,
+        "levelno": logging.INFO,
+        "levelname": "INFO",
+        "msg": "hello",
+        "order.id": 7,
+    })
+    log.JsonHandler().emit(record)
+    out, _ = capsys.readouterr()
+    line = json.loads(out)
+    standard = ["timestamp", "level", "logger", "message", "location", "pid"]
+    assert list(line) == ([*standard, "order.id"] if kept else standard)
+    assert (line["logger"], line["message"]) == (name, "hello")
+    if kept:
+        assert line["order.id"] == 7
+
+
+def test_json_mode_adds_trace_ids(monkeypatch, capsys, otel_sdk):
+    """Records emitted inside a span carry the span's W3C trace and span ids."""
+    monkeypatch.setenv("REFLEX_LOG_JSON", "true")
+    log.configure()
+    with active_tracer().start_as_current_span("outer") as span:
+        logger.info("inside")
+        logger.error("failed inside")
+    span_context = span.get_span_context()
+    out, err = capsys.readouterr()
+    for record in (json.loads(out), json.loads(err)):
+        assert record["trace_id"] == f"{span_context.trace_id:032x}"
+        assert record["span_id"] == f"{span_context.span_id:016x}"
+        assert record["trace_flags"] == f"{span_context.trace_flags:02x}"
+        assert record["trace_flags"] in {"01", "03"}
+
+
+def test_console_print_json_mode_adds_trace_ids(monkeypatch, capsys, otel_sdk):
+    """Plain console output in JSON mode carries the current span's ids too."""
+    monkeypatch.setenv("REFLEX_LOG_JSON", "true")
+    log.configure()
+    with active_tracer().start_as_current_span("outer") as span:
+        console.print("printed inside")
+    span_context = span.get_span_context()
+    record = json.loads(capsys.readouterr().out)
+    assert record["message"] == "printed inside"
+    assert record["trace_id"] == f"{span_context.trace_id:032x}"
+    assert record["span_id"] == f"{span_context.span_id:016x}"
+
+
+def test_json_mode_omits_trace_ids_outside_span(monkeypatch, capsys, otel_sdk):
+    """With tracing on but no current span, records carry no trace ids."""
+    monkeypatch.setenv("REFLEX_LOG_JSON", "true")
+    log.configure()
+    logger.info("outside")
+    record = json.loads(capsys.readouterr().out)
+    assert "trace_id" not in record
+    assert "span_id" not in record
+    assert "trace_flags" not in record
+
+
+def test_json_mode_omits_trace_ids_when_tracing_disabled(monkeypatch, capsys):
+    """With tracing off, records carry no trace ids."""
+    monkeypatch.setenv("REFLEX_LOG_JSON", "true")
+    log.configure()
+    assert otel.enabled is False
+    logger.info("untraced")
+    record = json.loads(capsys.readouterr().out)
+    assert "trace_id" not in record
+    assert "span_id" not in record
+    assert "trace_flags" not in record
 
 
 def test_configure_idempotent():
@@ -192,6 +411,19 @@ def test_configure_removes_file_handler_when_full_logging_is_disabled(monkeypatc
         assert handler not in logging.getLogger("reflex").handlers
     finally:
         logging.getLogger("reflex").removeHandler(handler)
+
+
+def test_ensure_configured_tracks_full_logging_mode(monkeypatch):
+    """Changing full logging mode through the worker path updates sinks."""
+    handler = logging.NullHandler()
+    monkeypatch.setattr(log, "_file_handler", lambda: handler)
+    monkeypatch.setenv("REFLEX_ENABLE_FULL_LOGGING", "true")
+    log.ensure_configured()
+    assert handler in logging.getLogger("reflex").handlers
+
+    monkeypatch.setenv("REFLEX_ENABLE_FULL_LOGGING", "false")
+    log.ensure_configured()
+    assert handler not in logging.getLogger("reflex").handlers
 
 
 def test_set_log_level_env_propagation(monkeypatch):
@@ -267,22 +499,189 @@ def test_deprecate_dedupes_and_renders(capsys):
     assert "removed in 1.0" in out
 
 
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "<string>",
+        "<frozen importlib._bootstrap>",
+        "<frozen importlib._bootstrap_external>",
+    ],
+)
+def test_generated_code_is_never_a_user_call_site(filename: str):
+    """Code the interpreter generated has a pseudo-name, not a path.
+
+    Args:
+        filename: The pseudo-filename the generated code object carries.
+    """
+    assert log._is_framework_filename(filename)
+
+
+@pytest.mark.parametrize("filename", ["<stdin>", "<ipython-input-3-a1b2c3d4>"])
+def test_an_interactive_call_site_is_still_reported(filename: str):
+    """A REPL line and a notebook cell are the user's own code.
+
+    They are bracketed like generated code but are exactly the location a
+    deprecation should name, so the rule must not swallow them.
+
+    Args:
+        filename: The pseudo-filename an interactive session carries.
+    """
+    assert not log._is_framework_filename(filename)
+
+
+def test_an_ordinary_path_is_still_classified_by_location(tmp_path):
+    """The rule must not swallow a real file outside the framework.
+
+    Args:
+        tmp_path: pytest temporary directory fixture.
+    """
+    assert not log._is_framework_filename(str(tmp_path / "app.py"))
+
+
+def test_component_packages_are_framework_code():
+    """A file in a split-out ``reflex_components_*`` package is not a user call site."""
+    assert log._is_framework_filename(forms.__file__)
+    assert log._is_framework_filename(reflex_components_lucide.__file__)
+
+
+def _put_zip_on_sys_path(
+    monkeypatch: pytest.MonkeyPatch, path: Path, files: dict[str, str]
+) -> None:
+    """Write a zip archive of the files and put it on sys.path with its importer cached.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+        path: Where to write the archive.
+        files: The content of each archive member, by name.
+    """
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+    monkeypatch.syspath_prepend(str(path))
+    # The scan caches an importer for the archive; caching it here makes teardown drop it.
+    monkeypatch.setitem(
+        sys.path_importer_cache, str(path), zipimport.zipimporter(str(path))
+    )
+
+
+def test_framework_roots_survive_invalidated_zip_on_sys_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """Framework roots are listed past a zip archive on sys.path after cache invalidation.
+
+    A Windows console-script launcher is such an archive. From Python 3.13,
+    invalidating the import caches drops zipimport's cached directory of it,
+    which pkgutil reads without refilling.
+    """
+    _put_zip_on_sys_path(monkeypatch, tmp_path / "launcher.exe", {"__main__.py": ""})
+    compute_roots = inspect.unwrap(log._exclude_paths_from_frame_info)
+    roots = compute_roots()
+    importlib.invalidate_caches()
+
+    assert compute_roots() == roots
+
+
+def test_component_package_in_zip_on_sys_path_is_framework_code(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """A ``reflex_components_*`` package in a zip archive on sys.path is a framework root.
+
+    It stays one after cache invalidation, and an archive that can no longer be
+    read is skipped.
+    """
+    archive = tmp_path / "components.zip"
+    _put_zip_on_sys_path(
+        monkeypatch, archive, {"reflex_components_zipped/__init__.py": ""}
+    )
+    compute_roots = inspect.unwrap(log._exclude_paths_from_frame_info)
+    archive_root = archive.resolve()
+
+    def roots_in_archive() -> list[Path]:
+        return [root for root in compute_roots() if root.is_relative_to(archive_root)]
+
+    assert roots_in_archive() == [archive_root / "reflex_components_zipped"]
+    importlib.invalidate_caches()
+    assert roots_in_archive() == [archive_root / "reflex_components_zipped"]
+    archive.unlink()
+    importlib.invalidate_caches()
+    assert roots_in_archive() == []
+
+
+def test_deprecate_skips_frames_compiled_from_strings(capsys):
+    """A `<string>` code object is not a user call site, so the location skips it."""
+    namespace: dict[str, object] = {}
+    exec(
+        "def emit():\n"
+        "    log.deprecate(feature_name='StringFeature', reason='Use x.',"
+        " deprecation_version='0.1.0', removal_version='1.0')\n",
+        {"log": log},
+        namespace,
+    )
+    namespace["emit"]()  # pyright: ignore[reportCallIssue]
+    out, _ = capsys.readouterr()
+    assert "<string>" not in out
+    assert "test_log.py" in out
+
+
 def test_deprecate_json_extras(monkeypatch, capsys):
     """Deprecations carry structured metadata in JSON mode."""
     monkeypatch.setenv("REFLEX_LOG_JSON", "true")
     log.configure()
     log.deprecate(
         feature_name="JsonFeature",
-        reason="Use something else.",
+        reason="Use [bold]something else[/bold].",
         deprecation_version="0.1.0",
         removal_version="1.0",
     )
     out, _ = capsys.readouterr()
     record = json.loads(out)
     assert record["feature_name"] == "JsonFeature"
+    assert "[bold]" not in record["message"]
     assert record["deprecation_version"] == "0.1.0"
     assert record["removal_version"] == "1.0"
     assert record["kind"] == "deprecation"
+
+
+@pytest.mark.parametrize(
+    ("reason", "deprecation_version", "expected"),
+    [
+        (
+            "",
+            "0.1.0",
+            "Feature has been deprecated in version 0.1.0. It will be completely removed in 1.0.",
+        ),
+        (
+            "Use x.",
+            "",
+            "Feature has been deprecated. Use x. It will be completely removed in 1.0.",
+        ),
+        ("", "", "Feature has been deprecated. It will be completely removed in 1.0."),
+    ],
+)
+def test_deprecate_omits_empty_reason_and_version(
+    monkeypatch, capsys, reason: str, deprecation_version: str, expected: str
+):
+    """An empty reason or deprecation version is left out of the message and record.
+
+    Args:
+        monkeypatch: pytest monkeypatch fixture.
+        capsys: pytest stdout/stderr capture fixture.
+        reason: The reason passed to the deprecation.
+        deprecation_version: The deprecation version passed to the deprecation.
+        expected: The message without its call-site suffix.
+    """
+    monkeypatch.setenv("REFLEX_LOG_JSON", "true")
+    log.configure()
+    log.deprecate(
+        feature_name="Feature",
+        reason=reason,
+        deprecation_version=deprecation_version,
+        removal_version="1.0",
+    )
+    out, _ = capsys.readouterr()
+    record = json.loads(out)
+    assert record["message"] == f"{expected} ({record['location']})"
+    assert record.get("deprecation_version") == (deprecation_version or None)
 
 
 def test_timing_logs_at_debug(capsys):
@@ -352,14 +751,10 @@ def test_console_debug_progress_preserves_file_log(monkeypatch):
     )
 
 
-def test_console_deprecate_preserves_rich_print_kwargs(monkeypatch):
-    """The legacy deprecation helper retains its Rich print contract."""
-    rich_print = mock.Mock()
-    monkeypatch.setattr(console, "print", rich_print)
-    monkeypatch.setattr(console, "should_use_log_file_console", lambda: False)
-    monkeypatch.setattr(
-        console, "_get_first_non_framework_frame", lambda: None, raising=False
-    )
+def test_console_deprecate_delegates_to_log(monkeypatch):
+    """The public console deprecation helper uses the shared log pipeline."""
+    log_deprecate = mock.Mock()
+    monkeypatch.setattr(log, "deprecate", log_deprecate)
 
     console.deprecate(
         feature_name="OldFeature",
@@ -370,12 +765,35 @@ def test_console_deprecate_preserves_rich_print_kwargs(monkeypatch):
         markup=False,
     )
 
-    rich_print.assert_called_once_with(
-        "[yellow]DeprecationWarning: OldFeature has been deprecated in version "
-        "0.9.9. Use NewFeature. It will be completely removed in 1.0.[/yellow]",
-        level="warning",
+    log_deprecate.assert_called_once_with(
+        feature_name="OldFeature",
+        reason="Use NewFeature.",
+        deprecation_version="0.9.9",
+        removal_version="1.0",
+        dedupe=False,
         markup=False,
     )
+
+
+def test_deprecate_preserves_rich_print_kwargs(monkeypatch):
+    """Legacy Rich options are passed through the shared logging pipeline."""
+    rich_console = mock.Mock()
+    monkeypatch.setattr(log, "_console", rich_console)
+
+    console.deprecate(
+        feature_name="RichFeature",
+        reason="[bold]Use something else[/bold].",
+        deprecation_version="0.9.9",
+        removal_version="1.0",
+        dedupe=False,
+        markup=False,
+        soft_wrap=True,
+    )
+
+    print_kwargs = rich_console.print.call_args.kwargs
+    assert print_kwargs["markup"] is False
+    assert print_kwargs["soft_wrap"] is True
+    assert "[bold]Use something else[/bold]" in rich_console.print.call_args.args[0]
 
 
 def test_console_print_json_mode(monkeypatch, capsys):
@@ -505,6 +923,104 @@ def test_console_and_pipeline_share_one_log_file(monkeypatch, tmp_path):
         handler.close()
     assert "from the legacy console" in contents
     assert "from the logging pipeline" in contents
+
+
+def _fresh_file_handler(
+    monkeypatch, tmp_path: Path
+) -> tuple[logging.FileHandler, Path]:
+    """Create a real file handler on a temp path, bypassing the once cache.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+        tmp_path: The pytest tmp_path fixture.
+
+    Returns:
+        The handler and the log file path it writes to.
+    """
+    log_file = tmp_path / "full.log"
+    monkeypatch.setenv("REFLEX_LOG_FILE", str(log_file))
+    handler = log._file_handler.__wrapped__()  # pyright: ignore[reportFunctionMemberAccess]
+    monkeypatch.setattr(log, "_file_handler", lambda: handler)
+    return handler, log_file
+
+
+def test_file_handler_survives_external_dictconfig(monkeypatch, tmp_path):
+    """Records keep landing in the log file after dictConfig closes the handler.
+
+    granian's worker startup runs ``logging.config.dictConfig``, whose
+    ``_clearExistingHandlers`` closes every fork-inherited handler; the file
+    handler must reopen (appending, not truncating) instead of silently
+    dropping every worker-side record.
+    """
+    import logging.config
+
+    handler, log_file = _fresh_file_handler(monkeypatch, tmp_path)
+    monkeypatch.setenv("REFLEX_ENABLE_FULL_LOGGING", "true")
+    log.configure()
+    try:
+        logger.warning("before the worker dictConfig")
+        logging.config.dictConfig({"version": 1, "disable_existing_loggers": False})
+        logger.warning("after the worker dictConfig")
+    finally:
+        logging.getLogger("reflex").removeHandler(handler)
+        handler.close()
+    contents = log_file.read_text(encoding="utf-8")
+    assert "before the worker dictConfig" in contents
+    assert "after the worker dictConfig" in contents
+
+
+def test_log_file_console_targets_file_after_external_close(
+    monkeypatch, tmp_path, capsys
+):
+    """A file console created after the handler was closed writes to the file.
+
+    Before the fix, ``log_file_stream()`` returned the closed handler's
+    ``None`` stream and rich fell back to stdout, leaking plain text into the
+    ``--json`` output of granian workers.
+    """
+    handler, log_file = _fresh_file_handler(monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        console,
+        "log_file_console",
+        console.log_file_console.__wrapped__,  # pyright: ignore[reportFunctionMemberAccess]
+    )
+    try:
+        # What granian's post-fork dictConfig does to every existing handler.
+        handler.close()
+        console.print_to_log_file("worker record")
+    finally:
+        handler.close()
+    out, _ = capsys.readouterr()
+    assert out == ""
+    assert "worker record" in log_file.read_text(encoding="utf-8")
+
+
+def test_cached_log_file_console_survives_external_close(monkeypatch, tmp_path, capsys):
+    """A file console created before the close keeps writing to the file."""
+    handler, log_file = _fresh_file_handler(monkeypatch, tmp_path)
+    file_console = console.log_file_console.__wrapped__()  # pyright: ignore[reportFunctionMemberAccess]
+    monkeypatch.setattr(console, "log_file_console", lambda: file_console)
+    try:
+        console.print_to_log_file("record before close")
+        handler.close()
+        console.print_to_log_file("record after close")
+    finally:
+        handler.close()
+    out, _ = capsys.readouterr()
+    assert out == ""
+    contents = log_file.read_text(encoding="utf-8")
+    assert "record before close" in contents
+    assert "record after close" in contents
+
+
+def test_file_handler_truncates_previous_run(monkeypatch, tmp_path):
+    """A fresh handler still truncates a file left over from a previous run."""
+    log_file = tmp_path / "full.log"
+    log_file.write_text("records from a previous run\n", encoding="utf-8")
+    monkeypatch.setenv("REFLEX_LOG_FILE", str(log_file))
+    handler = log._file_handler.__wrapped__()  # pyright: ignore[reportFunctionMemberAccess]
+    handler.close()
+    assert log_file.read_text(encoding="utf-8") == ""
 
 
 def test_every_logging_package_root_is_registered():
@@ -644,3 +1160,52 @@ def test_deprecate_json_location_is_user_frame(monkeypatch, capsys):
     path, _, lineno = location.rpartition(":")
     assert Path(path).name == Path(__file__).name
     assert lineno.isdigit()
+
+
+def test_reserve_stdout_moves_log_records_to_stderr(capsys):
+    """While stdout is reserved, log records render to stderr instead."""
+    log.reserve_stdout()
+    logger.info("progress")
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert "progress" in err
+
+
+def test_reserve_stdout_moves_console_output_to_stderr(capsys):
+    """Console prints, tables and rules follow the log records."""
+    log.reserve_stdout()
+    console.print("a message")
+    console.print_table([["one"]], headers=["col"])
+    console.rule("a rule")
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert "a message" in err
+    assert "one" in err
+    assert "a rule" in err
+
+
+def test_reserve_stdout_moves_json_records_to_stderr(monkeypatch, capsys):
+    """JSON log records move too: they are still messages, not the document."""
+    monkeypatch.setenv("REFLEX_LOG_JSON", "true")
+    log.configure()
+    log.reserve_stdout()
+    logger.info("progress")
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert json.loads(err)["message"] == "progress"
+
+
+def test_releasing_the_reservation_restores_stdout(capsys):
+    """Human-readable output goes back to stdout once the document is done."""
+    log.reserve_stdout()
+    log.reserve_stdout(False)
+    logger.info("progress")
+    out, _ = capsys.readouterr()
+    assert "progress" in out
+
+
+def test_reset_releases_the_reservation():
+    """Teardown cannot leave a later command writing to the wrong stream."""
+    log.reserve_stdout()
+    log._reset()
+    assert log.is_stdout_reserved() is False
