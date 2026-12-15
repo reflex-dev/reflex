@@ -971,6 +971,27 @@ def test_list_apps_with_project(mocker: MockFixture):
     )
 
 
+@pytest.mark.parametrize("project_name", ["missing-project", ""])
+def test_list_apps_rejects_unknown_project_name(mocker: MockFixture, project_name: str):
+    """An explicit name must resolve before any apps are listed."""
+    client = _authed(mocker)
+    client.api.projects.search.return_value = []
+    client.api.apps.list.return_value = []
+    selected_project = mocker.patch(
+        "reflex_cli.utils.hosting.get_selected_project", return_value=str(_PROJECT_ID)
+    )
+
+    result = runner.invoke(
+        hosting_cli, ["apps", "list", "--project-name", project_name, "--json"]
+    )
+
+    assert result.exit_code == 1, result.output
+    assert result.stdout == ""
+    assert result.stderr == f"Error: No project found with the name {project_name!r}.\n"
+    selected_project.assert_not_called()
+    client.api.apps.list.assert_not_called()
+
+
 def test_list_apps_all_projects_bypasses_saved_project(mocker: MockFixture):
     """List accessible apps across projects even when a project is selected."""
     client = _authed(mocker)

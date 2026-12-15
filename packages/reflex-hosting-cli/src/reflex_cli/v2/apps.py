@@ -850,11 +850,19 @@ def list_apps(
             token=token, interactive=interactive
         )
 
-        if project_name and not project_id:
-            result = hosting.search_project(
-                project_name, client=authenticated_client, interactive=interactive
+        if project_name is not None and not project_id:
+            result = (
+                hosting.search_project(
+                    project_name, client=authenticated_client, interactive=interactive
+                )
+                if project_name
+                else None
             )
-            project_id = str(result.id) if result else None
+            if result is None:
+                raise click.ClickException(
+                    f"No project found with the name {project_name!r}."
+                )
+            project_id = str(result.id)
 
         if project_id is None and not all_projects:
             project_id = hosting.get_selected_project()
