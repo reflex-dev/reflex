@@ -1021,6 +1021,35 @@ def test_compile_document_root_bakes_default_color_mode(mocker: MockerFixture):
     assert "|| 'dark'" in code
 
 
+class _HeadPlugin(rx.plugins.Plugin):
+    def __init__(self, *components: Component):
+        """Add fixed components to the head.
+
+        Args:
+            *components: The components to add.
+        """
+        self.components = components
+
+    def get_head_components(self, **context) -> tuple[Component, ...]:
+        """The fixed components.
+
+        Args:
+            **context: The compile context.
+
+        Returns:
+            The components.
+        """
+        return self.components
+
+
+def test_head_components_of_plugins_follow_the_app_head():
+    app_head = rx.el.meta(name="description", content="app")
+    first = rx.el.script(src="/first.js")
+    second = rx.el.script(src="/second.js")
+    plugins = [_HeadPlugin(first), rx.plugins.Plugin(), _HeadPlugin(second)]
+    assert compiler._head_components([app_head], plugins) == [app_head, first, second]
+
+
 def test_compile_nonexistent_stylesheet(tmp_path, mocker: MockerFixture):
     """Test that an error is thrown for non-existent stylesheets.
 
