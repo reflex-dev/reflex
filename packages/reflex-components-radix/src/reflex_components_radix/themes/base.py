@@ -172,6 +172,11 @@ const submitFormBeforeClose = (onClick) => (event) => {
     if (event.nativeEvent.defaultPrevented || submitter?.type !== "submit" || !submitter.form) {
         return;
     }
+    if (submitter.getAttribute("type")?.toLowerCase() !== "submit") {
+        // An untyped button defaults to submit while the exit animation runs.
+        event.nativeEvent.preventDefault();
+        return;
+    }
     let submitted = false;
     const onSubmit = () => {
         submitted = true;
@@ -204,7 +209,7 @@ class RadixThemesCloseComponent(RadixThemesTriggerComponent):
 
     The control closes its overlay from its click handler, which unmounts the
     overlay content before the browser submits a form in it, unless an exit
-    animation delays the unmount. A submit button inside the control therefore
+    animation delays the unmount. An explicit submit button inside the control therefore
     submits its form from the click handler, before the close, and the overlay
     closes only when the form was submitted.
     """

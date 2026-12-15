@@ -67,6 +67,8 @@ def FormSubmitName(
                     getattr(namespace, close_component)(
                         rx.button(f"Submit {close_component}", type="submit"),
                     ),
+                    # A wrapper keeps Radix from adding type="button" to Cancel.
+                    getattr(namespace, close_component)(rx.box(rx.button("Cancel"))),
                     on_submit=FormState.dialog_submit,
                 ),
             ),
@@ -274,3 +276,28 @@ def test_cancel_control_does_not_submit(page: Page, form_submit: AppHarness):
         dialog.get_by_role("button", name="Submit cancel").click()
         expect(dialog).not_to_be_attached()
         expect(page.locator("#dialog-data")).to_have_text("{}")
+
+
+@pytest.mark.parametrize("motion", ["reduce", "no-preference"])
+def test_untyped_dialog_close(page: Page, form_submit: AppHarness, motion):
+    """An untyped close button skips submission even with exit animations.
+
+    Args:
+        page: Playwright page.
+        form_submit: Running form app.
+        motion: Browser motion preference.
+    """
+    assert form_submit.frontend_url is not None
+    page.emulate_media(reduced_motion=motion)
+    page.goto(form_submit.frontend_url)
+    expect(page.locator("#token")).not_to_have_value("", timeout=15_000)
+    page.evaluate(
+        "document.addEventListener('submit', () => window.submitted = true, true)"
+    )
+    for value in ("", "valid"):
+        page.get_by_role("button", name="Open close").click()
+        dialog = page.get_by_role("dialog")
+        dialog.locator('[name="dialog_input"]').fill(value)
+        dialog.get_by_role("button", name="Cancel").click()
+        expect(dialog).not_to_be_attached()
+        assert not page.evaluate("window.submitted")
