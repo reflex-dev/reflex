@@ -1,0 +1,1 @@
+A button without an explicit `type` inside `rx.dialog.close` or `rx.alert_dialog.action` no longer submits a form, even when the dialog animates. Add `type="submit"` to keep it submitting: `rx.dialog.close(rx.button("Save", type="submit"))`.
