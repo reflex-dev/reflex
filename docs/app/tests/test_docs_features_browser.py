@@ -538,3 +538,35 @@ def test_radar_allocation_matches_controls(page: Page, width: int, color_mode: s
         return bounds.left >= chart.left && bounds.right <= chart.right &&
                bounds.top >= chart.top && bounds.bottom <= chart.bottom;
     })""")
+
+
+def test_icon_gallery_search_and_copy(page: Page):
+    """Filtering preserves the Reflex name used by the clipboard and toast."""
+    page.add_init_script("""
+        Object.defineProperty(navigator, 'clipboard', {
+            value: {writeText: async text => { window.copiedIcon = text; }}
+        });
+    """)
+    page.goto(f"{PREVIEW_URL}/docs/library/data-display/icon/")
+    other = page.get_by_title("alarm_clock", exact=True)
+    tile = page.get_by_title("grid_2x_2_check", exact=True)
+    expect(other).to_be_visible()
+    search = page.get_by_placeholder("Search icons...")
+    search.fill("grid_2x")
+    expect(other).to_have_count(0)
+    expect(tile.locator("svg")).to_be_visible()
+    tile.click()
+    expect(
+        page.get_by_text("Copied grid_2x_2_check to clipboard", exact=True)
+    ).to_be_visible()
+    assert page.evaluate("window.copiedIcon") == "grid_2x_2_check"
+    search.clear()
+    expect(other).to_be_visible()
+
+
+def test_pyplot_scatter_loads_on_mount(page: Page):
+    """A direct visit replaces the one-pixel placeholder without user input."""
+    page.goto(f"{PREVIEW_URL}/docs/library/graphing/other-charts/pyplot/")
+    plot = page.get_by_alt_text("Scatter plot of the current randomized points")
+    plot.scroll_into_view_if_needed()
+    page.wait_for_function("img => img.naturalWidth > 1", arg=plot.element_handle())

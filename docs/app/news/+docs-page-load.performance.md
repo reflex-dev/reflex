@@ -1,1 +1,1 @@
-Load docs pages faster: the icon gallery fetches its icons in one request after the page renders instead of one request per icon, page text no longer jumps when web fonts load or while a long page is still loading, and the introduction and pyplot pages ship less JavaScript.
+Load docs pages faster by fetching the icon gallery in one request after hydration and shipping less JavaScript for the introduction and pyplot demos. Reduce layout shifts while fonts and long pages load.

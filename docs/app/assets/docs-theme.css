@@ -37,7 +37,7 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-/* Metric-matched local fallbacks so the swap to the web font does not shift layout. */
+/* Metric-matched local fallbacks to reduce layout shift during font swaps. */
 @font-face {
   font-family: 'Inter Fallback';
   src: local('Arial'), local('Liberation Sans'), local('Helvetica');
@@ -65,10 +65,30 @@
   line-gap-override: 0%;
 }
 
+/* Match Roboto on Android using average advances in the introduction and
+   the web fonts' hhea metrics divided by each size adjustment. */
+@font-face {
+  font-family: 'Inter Roboto Fallback';
+  src: local('Roboto'), local('Roboto-Regular');
+  size-adjust: 107.71%;
+  ascent-override: 89.94%;
+  descent-override: 22.4%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Geist Roboto Fallback';
+  src: local('Roboto'), local('Roboto-Regular');
+  size-adjust: 105.08%;
+  ascent-override: 95.64%;
+  descent-override: 28.07%;
+  line-gap-override: 0%;
+}
+
 :root {
-  --font-instrument-sans: Inter, 'Inter Fallback', Arial, sans-serif;
-  --font-sans: Inter, 'Inter Fallback', Arial, sans-serif;
-  --font-heading: Geist, 'Geist Fallback', Inter, 'Inter Fallback', Arial, sans-serif;
+  --font-instrument-sans: Inter, 'Inter Fallback', 'Inter Roboto Fallback', Arial, sans-serif;
+  --font-sans: Inter, 'Inter Fallback', 'Inter Roboto Fallback', Arial, sans-serif;
+  --font-heading: Geist, 'Geist Fallback', 'Geist Roboto Fallback', Inter, 'Inter Fallback', 'Inter Roboto Fallback', Arial, sans-serif;
   --font-jetbrains: 'JetBrains Mono Variable', 'JetBrains Mono Fallback', monospace;
   --font-weight-book: 400;
   --font-weight-normal: 400;
@@ -354,3 +374,22 @@
 .docs-reading-layout > .docs-sidebar { order: 1; }
 .docs-reading-layout > .docs-reading-column { order: 2; }
 .docs-reading-layout > :not(.docs-sidebar):not(.docs-reading-column) { order: 3; }
+
+/* Landing editorial roles exclude live demo internals. */
+.docs-landing .font-heading { font-weight: 400; }
+.docs-hero h1 { font-size: 56px; line-height: 60px; letter-spacing: -2px; }
+.docs-landing .docs-section-heading, .docs-cta h2 { font-size: 32px; line-height: 40px; letter-spacing: -.8px; }
+.docs-landing .docs-landing-copy { font-family: var(--font-heading); font-size: 16px; line-height: 25px; font-weight: 475; }
+.docs-landing .docs-action, .docs-landing .docs-action > div { border-radius: var(--docs-control-radius); }
+.docs-landing .docs-action > div { height: 42px; padding-inline: 16px; font: 525 15px/22px var(--font-heading); }
+@media (max-width: 760px) {
+  .docs-hero h1 { font-size: 40px; line-height: 44px; letter-spacing: -1.2px; }
+  .docs-landing .docs-section-heading, .docs-cta h2 { font-size: 28px; line-height: 34px; }
+}
+
+.docs-landing .docs-action-secondary > div { border: 0; background: var(--card); color: var(--foreground); box-shadow: var(--docs-control-shadow); }
+.docs-landing .docs-action-secondary > div:hover { background: var(--subtle); }
+:is(.dark, .dark-theme) .docs-landing .docs-action-secondary > div:hover { background: var(--accent); }
+
+/* Recharts colors legend labels with their series color; keep that on the icon only. */
+.recharts-legend-item-text { color: var(--foreground) !important; }

@@ -209,11 +209,13 @@ class PyplotState(rx.State):
     scale: list = []
 
     def _generate(self):
+        """Generate both scatter series and marker sizes for the current point count."""
         self.plot_data = tuple(np.random.rand(2, self.num_points) for _ in range(2))
         self.scale = [random.uniform(0, 100) for _ in range(self.num_points)]
 
     @rx.event
     def load(self):
+        """Generate data on the first mount and reuse it on later mounts."""
         # Not temporal: on_mount can fire before the websocket connects, and
         # temporal events sent while disconnected are dropped.
         if not self.plot_data:
