@@ -1515,3 +1515,20 @@ async def test_late_disconnect_preserves_token_watcher():
     assert not disconnected.is_set()
     await manager.disconnect_token("token", "current")
     assert disconnected.is_set()
+
+
+async def test_reconnect_starts_a_new_disconnect_watch():
+    """Reusing a token after disconnect leaves its previous watchers signalled."""
+    manager = LocalTokenManager()
+    await manager.link_token_to_sid("token", "old")
+    old_session = manager.when_session_disconnects("old")
+    old_token = manager.when_token_disconnects("token")
+    await manager.disconnect_token("token", "old")
+    await manager.link_token_to_sid("token", "new")
+
+    assert old_session.is_set()
+    assert old_token.is_set()
+    current = manager.when_token_disconnects("token")
+    assert not current.is_set()
+    await manager.disconnect_token("token", "new")
+    assert current.is_set()

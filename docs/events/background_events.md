@@ -157,6 +157,10 @@ when the token disconnects. To watch a single socket instead, use
 `when_session_disconnects(sid)`. Both methods return an `asyncio.Event` that
 is already set if the client is offline.
 
+A temporary network loss can disconnect the socket and stop the task.
+Reconnecting with the same token does not reset an existing event. In this
+example, click the button again to start a new task after reconnecting.
+
 ```python
 import asyncio
 import reflex as rx
