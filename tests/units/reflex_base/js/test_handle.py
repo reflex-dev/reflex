@@ -23,6 +23,9 @@ def test_module_does_not_claim_python_imports(app_package: Path):
     assert party.celebrate == _JsFunction("js_app.party", "celebrate")
     assert "js_app.party" not in sys.modules
     (app_package / "party.py").write_text("value = 42")
+    # The failed import cached the directory's listing, which a file written
+    # within the same mtime tick does not invalidate.
+    importlib.invalidate_caches()
     assert importlib.import_module("js_app.party").value == 42
     assert rx.js.module("party.js").go == _JsFunction("js_app.party", "go")
     assert _app_modules() == {
