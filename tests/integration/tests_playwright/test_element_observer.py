@@ -24,6 +24,7 @@ def ElementObserverApp():
     visible = rx.client_state(False, name="visible")
     expanded = rx.client_state(False, name="expanded")
     ended = rx.client_state("", name="ended")
+    mounted_item = rx.client_state("", name="mounted_item")
     item_widths = rx.client_state("", name="item_widths")
     shown = rx.client_state(False, name="shown")
     late_width = rx.client_state(0.0, name="late_width")
@@ -43,16 +44,24 @@ def ElementObserverApp():
                 readout("top", top.value),
                 readout("visible", rx.cond(visible.value, "visible", "hidden")),
                 readout("ended", ended.value),
+                readout("mounted_item", mounted_item.value),
                 readout("item_widths", item_widths.value),
                 readout("late_width", late_width.value),
                 readout("direction", rx.cond(narrow.value, "column", "row")),
                 readout("first_ratio", first_ratio.value),
                 readout("later_ratio", later_ratio.value),
+                # A click on an off-screen button scrolls it into view before
+                # firing, changing the position we are about to stop tracking.
+                rx.el.button(
+                    "Stop",
+                    id="stop",
+                    on_click=tracking.set(False),
+                    disabled=~tracking.value,
+                ),
                 rx.el.button("Watch", id="watch", on_click=watching.set(True)),
                 style={"position": "fixed", "right": "0", "top": "0"},
             ),
             rx.el.button("Widen", id="widen", on_click=wide.set(True)),
-            rx.el.button("Stop", id="stop", on_click=tracking.set(False)),
             rx.el.button("Expand", id="expand", on_click=expanded.set(True)),
             rx.el.button("Show", id="show", on_click=shown.set(True)),
             rx.el.button("Squeeze", id="squeeze", on_click=squeezed.set(True)),
@@ -114,8 +123,16 @@ def ElementObserverApp():
             # Stacks its items once narrower than 400px, which makes it taller.
             rx.element_observer(
                 rx.el.div(
-                    rx.el.div("One", style={"width": "150px"}),
-                    rx.el.div("Two", style={"width": "150px"}),
+                    # A generated observer id keeps this subtree in one memo.
+                    # Each mount hook must still run inside its own loop item.
+                    rx.foreach(
+                        rx.Var.create(["One", "Two"]),
+                        lambda item: rx.el.div(
+                            item,
+                            on_mount=mounted_item.set(item),
+                            style={"width": "150px"},
+                        ),
+                    ),
                     style={
                         "display": "flex",
                         "flexDirection": rx.cond(narrow.value, "column", "row"),
@@ -234,8 +251,10 @@ def test_on_move_follows_scrolling_until_disabled(observer_page: Page):
 
     stopped_at = _top_of_box(observer_page)
     observer_page.click("#stop")
+    expect(observer_page.locator("#stop")).to_be_disabled()
     observer_page.evaluate("window.scrollTo(0, 0)")
     observer_page.wait_for_function("window.scrollY === 0")
+    observer_page.evaluate("new Promise(requestAnimationFrame)")
     expect(observer_page.locator("#top")).to_have_text(stopped_at)
 
 
@@ -258,6 +277,11 @@ def test_items_of_a_loop_observe_their_own_child(observer_page: Page):
     expect(observer_page.locator("#item_widths")).to_have_text(
         re.compile(r"^(40;60;)+$")
     )
+
+
+def test_mount_inside_observer_can_read_loop_item(observer_page: Page):
+    """The nested hook runs with the item in scope even under a generated id."""
+    expect(observer_page.locator("#mounted_item")).to_have_text("Two")
 
 
 def test_target_shown_later_is_observed_once_shown(observer_page: Page):

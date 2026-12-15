@@ -117,7 +117,7 @@ def test_element_observer_observes_its_only_child(
         f"useElementObserver({observed_id}, "
         '({ ["onIntersect"] : ((_ev_0, _ev_1) => '
         "(((_ev_0) => (shownRxClientStateSet(_ev_0)))"
-        "(_ev_0, _ev_1))) }), ({  }));"
+        '(_ev_0, _ev_1))) }), ({ ["child"] : true }));'
     )
     assert observer.render() == {
         "name": "Fragment",
@@ -170,13 +170,13 @@ def test_element_observer_in_a_loop_observes_its_own_item(
             "Elementobserver_fragment = /*#__PURE__*/ (() => {",
             "const Elementobserver_fragment = memo(({children, index:index, "
             "itemRxState:item_rx_state_}) => {",
-            "    const [heightRxClientState, heightRxClientStateSet] = "
-            'useClientState(0.0, "height", true)',
+            "    const heightRxClientStateSet = "
+            'useClientStateSetter(0.0, "height", true)',
             "const on_resize = useCallback(((_ev_0, _ev_1) => (((_ev_0, _ev_1) => "
             "(heightRxClientStateSet(_ev_1)))(_ev_0, _ev_1))), "
-            "[heightRxClientState, heightRxClientStateSet])",
+            "[heightRxClientStateSet])",
             "const abc = useId_abc();",
-            'useElementObserver(abc, ({ ["onResize"] : on_resize }), ({  }));',
+            'useElementObserver(abc, ({ ["onResize"] : on_resize }), ({ ["child"] : true }));',
             "    return(",
             '        jsx(Fragment,{key:index},jsx("div",{id:abc},item_rx_state_))',
             "    )",

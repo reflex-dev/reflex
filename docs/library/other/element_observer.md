@@ -302,9 +302,10 @@ def index() -> rx.Component:
 
 ## Position
 
-`on_move` reports where the element is in the viewport whenever something
-scrolls or resizes. A move without a scroll or resize, such as content inserted
-above the element, is reported with the next one.
+`on_move` reports the initial position in viewport pixels. It checks again when
+the page or an ancestor scrolls, the window resizes, or the element itself
+resizes. It reports only changed coordinates. If an image loads above the
+element and pushes it down, the observer sees the shift on the next check.
 
 ```python demo exec
 def element_position_example():
@@ -367,7 +368,9 @@ def element_transition_example():
 
 With a child, the observer observes the child, which has to render an element
 of its own: a fragment, `rx.cond`, `rx.match` or `rx.foreach` raises an error,
-so wrap the element inside it instead. A child without an id gets one from
+so wrap the element inside it instead. A custom child must forward its `id`
+to a DOM element. Otherwise, set `target` to the id of an element inside it.
+A child without an id gets one from
 React's `useId`, which differs between the items of an `rx.foreach`, so an
 observer works inside a loop too. Without a child, it observes the element whose
 id is given as `target`, so it can sit anywhere in the page, and several

@@ -8,6 +8,7 @@ import { act, createElement, Fragment, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { app } from "$/utils/context-registry";
 import useElementObserver from "$/utils/helpers/element_observer";
 
 // React 19 wants this set when driving roots manually.
@@ -715,4 +716,31 @@ describe("following the id", () => {
     expect(widths).toEqual([]);
     expect(resizeObservers).toEqual([]);
   });
+});
+
+test("only a missing child id warns in development and observation continues", async () => {
+  const previous = app.isDevMode;
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const observeMissing = (child) =>
+    mount(() => ({
+      handlers: { onResize: () => {} },
+      options: { child },
+      id: "missing",
+    }));
+  try {
+    app.isDevMode = false;
+    observeMissing(true).unmount();
+    app.isDevMode = true;
+    observeMissing(false).unmount();
+    expect(warn).not.toHaveBeenCalled();
+    observeMissing(true);
+    expect(warn).toHaveBeenCalledWith(
+      'rx.element_observer could not find its child with id "missing". Make sure the child forwards its id to a DOM element or pass target explicitly.',
+    );
+    place("missing");
+    await pageChanged();
+    expect(resizeObservers).toHaveLength(1);
+  } finally {
+    app.isDevMode = previous;
+  }
 });

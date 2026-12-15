@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Sequence
+from typing import cast
 
 from reflex_base.components.component import Component, field
 from reflex_base.event import EventHandler, passthrough_event_spec
@@ -24,6 +25,8 @@ class ElementObserver(Fragment):
 
     Renders its child unchanged, so it adds nothing to the page.
     """
+
+    _observe_child: bool = field(default=False, is_javascript_property=False)
 
     target: Var[str] = field(
         doc="The id of the element to observe, which may come onto the page later or pass to another element. Defaults to the id of the only child, which gets a generated one if it has none."
@@ -50,7 +53,7 @@ class ElementObserver(Fragment):
     )
 
     on_move: EventHandler[passthrough_event_spec(float, float)] = field(
-        doc="Fired with the element's left and top edge in pixels from the viewport's when observing starts and whenever they change, after the page or a scroll container scrolled, the window resized or the element resized."
+        doc="Reports the element's left and top coordinates in viewport pixels at startup. A page or ancestor scroll, window resize or element resize reports a changed position. Layout shifts alone do not trigger a measurement."
     )
 
     on_intersect: EventHandler[passthrough_event_spec(bool, float)] = field(
@@ -77,7 +80,8 @@ class ElementObserver(Fragment):
                 that renders an element to observe.
         """
         generated_id = False
-        if props.get("target") is None:
+        observe_child = props.get("target") is None
+        if observe_child:
             if len(children) != 1 or not isinstance(children[0], Component):
                 msg = "rx.element_observer needs a `target` id or exactly one child component to observe."
                 raise ValueError(msg)
@@ -92,7 +96,8 @@ class ElementObserver(Fragment):
                 child.id = use_id()
                 generated_id = True
             props["target"] = child.id
-        observer = super().create(*children, **props)
+        observer = cast(ElementObserver, super().create(*children, **props))
+        observer._observe_child = observe_child
         if generated_id:
             # useId differs between the observers that one compiled component
             # renders, as in rx.foreach, but holds only within one compiled
@@ -100,7 +105,7 @@ class ElementObserver(Fragment):
             observer._memoization_mode = dataclasses.replace(
                 observer._memoization_mode, recursive=False
             )
-        return observer  # pyright: ignore[reportReturnType]
+        return observer
 
     def _exclude_props(self) -> list[str]:
         """Keep the observer's props off the rendered fragment.
@@ -140,6 +145,8 @@ class ElementObserver(Fragment):
             for prop in _OPTIONS
             if (value := getattr(self, prop)) is not None
         }
+        if self._observe_child:
+            options["child"] = LiteralVar.create(True)
         return [
             Var(
                 f"useElementObserver({self.target}, {LiteralVar.create(handlers)}, {LiteralVar.create(options)});"

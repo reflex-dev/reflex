@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 
+import { app } from "$/utils/context-registry";
+
 /**
  * @typedef {object} ElementObserverHandlers
  * @property {(width: number, height: number) => void} [onResize] Called with
@@ -17,6 +19,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 
 /**
  * @typedef {object} ElementObserverOptions
+ * @property {boolean} [child] The id belongs to the observer's own child.
  * @property {boolean} [layout] Observe from a layout effect, so the first
  *   size and position are reported in the commit that starts observing.
  * @property {boolean} [disabled] Do not observe.
@@ -142,6 +145,8 @@ const scrollTrackers = new Set();
 
 /** @param {Event} event A scroll of the page or of any scroll container. */
 const onScroll = (event) => {
+  // Scroll already runs before paint. Resize reports need a separate frame
+  // because their handlers can trigger another ResizeObserver delivery.
   const scrolled = event.target;
   if (!(scrolled instanceof Element)) {
     refresh(scrollTrackers);
@@ -321,7 +326,9 @@ let pageObserver;
 
 /**
  * Call `listener` after elements were added to or removed from the page, or an
- * element's id changed. One MutationObserver serves all listeners.
+ * element's id changed. One MutationObserver serves all listeners. Even a
+ * child with a generated id may replace its DOM node without remounting the
+ * observer. Looking up the id again also handles that replacement.
  * @param {() => void} listener The callback.
  * @returns {() => void} Stops calling it.
  */
@@ -477,7 +484,13 @@ export default function useElementObserver(id, handlers, options) {
   useLayoutEffect(() => {
     handlersRef.current = handlers;
   });
-  const { layout = false, disabled = false, threshold, rootMargin } = options;
+  const {
+    layout = false,
+    disabled = false,
+    threshold,
+    rootMargin,
+    child,
+  } = options;
   // Strings, so a new object or array with the same content observes nothing anew.
   const watched = Object.keys(handlers)
     .filter((name) => handlers[name])
@@ -492,11 +505,14 @@ export default function useElementObserver(id, handlers, options) {
         : undefined,
     [id, layout, disabled, watched, thresholds, rootMargin],
   );
-  useEffect(
-    () =>
-      !layout && !disabled
-        ? observe(id, handlersRef, watched, thresholds, rootMargin)
-        : undefined,
-    [id, layout, disabled, watched, thresholds, rootMargin],
-  );
+  useEffect(() => {
+    if (disabled) return;
+    if (app.isDevMode && child && !document.getElementById(id)) {
+      console.warn(
+        `rx.element_observer could not find its child with id "${id}". Make sure the child forwards its id to a DOM element or pass target explicitly.`,
+      );
+    }
+    if (!layout)
+      return observe(id, handlersRef, watched, thresholds, rootMargin);
+  }, [id, layout, disabled, watched, thresholds, rootMargin, child]);
 }
