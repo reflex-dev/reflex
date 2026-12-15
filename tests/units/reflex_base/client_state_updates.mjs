@@ -111,7 +111,6 @@ async function createConnection(
       react: {
         useCallback: (callback) => callback,
         useEffect: () => {},
-        useLayoutEffect: () => {},
         useRef: (value) => {
           const ref = { current: value };
           refs.push(ref);

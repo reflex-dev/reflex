@@ -159,7 +159,7 @@ A hook var is evaluated once per compiled component, so every element that reads
 
 ## Referencing a component ref
 
-When a wrapped component needs the React ref of another component with a static `id`, use `rx.vars.ref()`:
+When a wrapped component needs the React ref of another component with a unique, static `id`, use `rx.vars.ref()`:
 
 ```python
 import reflex as rx
@@ -168,4 +168,4 @@ import reflex as rx
 grid_ref = rx.vars.ref("my-grid")
 ```
 
-The returned `Var` exposes a read-only `.current` lookup for the registered ref and carries the required runtime import into the compiled module. Its key is derived from the same sanitized id used when Reflex registers component refs.
+The returned `Var` exposes a read-only `.current` lookup for the registered ref and carries the required runtime import into the compiled module. Its key is derived from the same sanitized id used when Reflex registers component refs. Read `.current` when you need it and handle `null` while the target mounts or is being replaced.

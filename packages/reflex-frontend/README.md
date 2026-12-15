@@ -81,9 +81,7 @@ without it appearing in its arguments. What there is, and where it is pinned:
   linter is what rejects one that was not imported (`noUndeclaredVariables`).
 - **Component refs**: `useRegisteredRef` creates a ref per instance.
   `getRegisteredRef` caches a read-only handle per id for the life of the module.
-  Its `current` getter follows the latest committed instance in `refs`.
-  `latestRegistration` links mounted instances in commit order per id.
-  Unmounting the latest instance restores its predecessor.
+  Its `current` getter reads the existing registry each time.
 - **Exported names**: compiled pages and separately published component
   packages import them by name. `tests/public_api.test.js` lists them, so a
   rename or removal is a visible edit.

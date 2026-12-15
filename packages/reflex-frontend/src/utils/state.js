@@ -3,13 +3,7 @@ import io from "socket.io-client";
 import { mergician } from "mergician";
 import env from "$/env.json";
 import Cookies from "universal-cookie";
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   useLocation,
   useNavigate,
@@ -105,7 +99,6 @@ export const refs = {};
 globalThis.refs = refs;
 
 const registeredRefHandles = Object.create(null);
-const latestRegistration = new Map();
 
 /**
  * Read a registered ref even if its component mounts later.
@@ -127,27 +120,7 @@ export const getRegisteredRef = (name) => {
  */
 export const useRegisteredRef = (name) => {
   const ref = useRef(null);
-  useLayoutEffect(() => {
-    // Link registrations in commit order so any instance can leave in O(1).
-    const previous = latestRegistration.get(name);
-    const entry = { ref, previous, next: null };
-    if (previous) previous.next = entry;
-    latestRegistration.set(name, entry);
-    refs[name] = ref;
-    return () => {
-      const { previous, next } = entry;
-      if (previous) previous.next = next;
-      if (next) {
-        next.previous = previous;
-        return;
-      }
-      if (previous) latestRegistration.set(name, previous);
-      else latestRegistration.delete(name);
-      if (refs[name] !== ref) return;
-      if (previous) refs[name] = previous.ref;
-      else delete refs[name];
-    };
-  }, [name]);
+  refs[name] = ref;
   return ref;
 };
 
