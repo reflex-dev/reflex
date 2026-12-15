@@ -14,7 +14,7 @@ from typing import Annotated, Literal, TypedDict
 import pytest
 from reflex_base import constants
 from reflex_base.components.memo import create_passthrough_component_memo
-from reflex_base.js.modules import _app_modules, _ScriptModule
+from reflex_base.js.modules import _SCRIPTS_ATTR, _app_modules, _ScriptModule
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils.exceptions import ReflexRuntimeError
 from reflex_components_core.base.fragment import Fragment
@@ -941,7 +941,7 @@ def _import_script_module(
     package_name = name.partition(".")[0]
     if package_name not in sys.modules:
         monkeypatch.setitem(sys.modules, package_name, ModuleType(package_name))
-    scripts = vars(sys.modules[package_name]).setdefault("__reflex_scripts__", {})
+    scripts = vars(sys.modules[package_name]).setdefault(_SCRIPTS_ATTR, {})
     monkeypatch.setitem(scripts, name, _ScriptModule(path, names))
 
 
