@@ -1,0 +1,129 @@
+// Runs before optional scripts. Only an explicit choice is shared across apps.
+(() => {
+  if (window.__reflexCookieConsent) return;
+  const key = "reflex:cookie-consent:v1";
+  const fallback = "reflex_marketing_opt_out";
+  const signal = () => navigator.globalPrivacyControl === true || navigator.doNotTrack === "1";
+  const regionsRequiringConsent = new Set("AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE IS LI NO GB".split(" "));
+  let mode = "pending";
+  let revision = 0;
+  let start;
+  const accepted = new Promise(resolve => { start = resolve; });
+
+  function read() {
+    try {
+      if (history.state?.[key] === "essential" ||
+          document.cookie.split(";").some(pair => pair.trim() === fallback + "=1")) return "essential";
+      const choice = localStorage.getItem(key);
+      if (choice === "all" || choice === "essential") return choice;
+      return choice == null ? null : "prompt";
+    } catch {
+      return "essential";
+    }
+  }
+
+  function save(choice) {
+    try {
+      localStorage.setItem(key, choice);
+      if (history.state?.[key]) {
+        const state = { ...history.state };
+        delete state[key];
+        history.replaceState(state, "");
+      }
+      document.cookie = fallback + "=; Path=/; Secure; Max-Age=0";
+    } catch {
+      if (choice === "essential") {
+        // Preserve withdrawal through the reload even with a full store.
+        try { localStorage.removeItem(key); } catch {}
+        try { document.cookie = fallback + "=1; Secure; Path=/; SameSite=Lax; Max-Age=31536000"; } catch {}
+        if (read() !== "essential") {
+          try { history.replaceState({ ...history.state, [key]: choice }, ""); } catch {}
+        }
+      }
+    }
+  }
+
+  function clearIdentifiers() {
+    try {
+      for (const name of Object.keys(localStorage)) {
+        if (/^ph_phc_[\w-]+_posthog$/.test(name)) localStorage.removeItem(name);
+      }
+    } catch {}
+    try {
+      for (const pair of document.cookie.split(";")) {
+        const name = pair.split("=")[0].trim();
+        if (!/^(_ga(_\w+)?|_gid|_gcl_au|_fb[cp]|ph_phc_[\w-]+_posthog)$/.test(name)) continue;
+        const expiry = name + "=; Path=/; Max-Age=0";
+        document.cookie = expiry;
+        if (location.hostname === "reflex.dev") document.cookie = expiry + "; Domain=reflex.dev";
+      }
+    } catch {}
+  }
+
+  function apply(next) {
+    const unload = mode === "all" && next !== "all";
+    mode = next;
+    if (mode === "all") start();
+    if (mode === "essential") clearIdentifiers();
+    window.dispatchEvent(new Event("reflex:cookie-choice"));
+    if (unload) location.reload();
+  }
+
+  async function region() {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 2500);
+    try {
+      const response = await fetch("/cdn-cgi/trace", {
+        credentials: "omit", referrerPolicy: "no-referrer", redirect: "error",
+        cache: "no-store", signal: controller.signal,
+      });
+      if (response.ok && response.headers.get("content-type")?.startsWith("text/plain")) {
+        const code = (await response.text()).match(/^loc=([A-Z]{2})$/m)?.[1];
+        if (code && !regionsRequiringConsent.has(code) && !["XX", "T1", "ZZ"].includes(code)) return "all";
+      }
+    } catch {
+      // An unavailable country is never permission to start analytics.
+    } finally {
+      clearTimeout(timeout);
+    }
+    return "prompt";
+  }
+
+  async function sync() {
+    const request = ++revision;
+    const saved = read();
+    if (signal()) {
+      if (saved === "all") save("essential");
+      apply("essential");
+    } else if (saved) {
+      apply(saved);
+    } else if (mode === "all") {
+      // Discard running SDKs when a saved decision disappears.
+      apply("pending");
+    } else {
+      const result = await region();
+      if (request === revision) apply(signal() ? "essential" : read() ?? result);
+    }
+  }
+
+  window.__reflexCookieConsent = {
+    get mode() { return mode; },
+    get privacySignal() { return signal(); },
+    whenAccepted(callback) {
+      accepted.then(() => {
+        if (mode === "all" && !signal()) callback();
+      });
+    },
+    choose(choice) {
+      if (choice !== "essential" && (choice !== "all" || signal())) return;
+      revision++;
+      save(choice);
+      apply(choice === "all" && read() !== "all" ? "essential" : choice);
+    },
+  };
+  window.addEventListener("storage", event => {
+    if (event.key === key || event.key === null) sync();
+  });
+  window.addEventListener("pageshow", event => { if (event.persisted) sync(); });
+  sync();
+})();
