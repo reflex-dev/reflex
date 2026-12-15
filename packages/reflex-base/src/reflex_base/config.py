@@ -1007,18 +1007,26 @@ class _ImportRecorder:
     def __init__(self) -> None:
         """Initialize the recorder as inactive."""
         self._thread: int | None = None
+        self._prev_import: Any = _orig_import
         self.names: set[str] = set()
         self.edges: dict[str, set[str]] = {}
 
-    def start(self) -> None:
-        """Start recording imports made on the current thread."""
+    def start(self, prev_import: Any = None) -> None:
+        """Start recording imports made on the current thread.
+
+        Args:
+            prev_import: The active ``builtins.__import__`` to chain to.
+        """
         self.names.clear()
         self.edges.clear()
+        if prev_import is not None and prev_import is not self:
+            self._prev_import = prev_import
         self._thread = threading.get_ident()
 
     def stop(self) -> None:
         """Stop recording; names stay readable."""
         self._thread = None
+        self._prev_import = _orig_import
 
     def find_spec(self, fullname: str, path: Any = None, target: Any = None) -> None:
         """Record the import attempt without resolving it.
@@ -1051,7 +1059,7 @@ class _ImportRecorder:
         Returns:
             The imported module.
         """
-        module = _orig_import(name, globals, locals, fromlist, level)
+        module = self._prev_import(name, globals, locals, fromlist, level)
         if self._thread is None or self._thread != threading.get_ident():
             return module
         importer = globals.get("__name__") if globals else None
@@ -1109,14 +1117,16 @@ def _record_imports() -> Iterator[_ImportRecorder]:
     # make a concurrent lookup skip a real finder, and rebinding the list drops
     # whatever another thread inserted meanwhile — reflex.components installs a
     # redirect finder on first import, and losing it is permanent.
+    prev_import = builtins.__import__
     if _import_recorder not in sys.meta_path:
         sys.meta_path.insert(0, _import_recorder)
-    if builtins.__import__ is not _import_recorder:
-        builtins.__import__ = _import_recorder
-    _import_recorder.start()
+    _import_recorder.start(prev_import)
+    builtins.__import__ = _import_recorder
     try:
         yield _import_recorder
     finally:
+        if builtins.__import__ is _import_recorder:
+            builtins.__import__ = prev_import
         _import_recorder.stop()
 
 
