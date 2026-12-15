@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import inspect
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from contextvars import Context, ContextVar, copy_context
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
@@ -154,24 +154,41 @@ async def _resolve_delta(delta: Delta) -> Delta:
                     value,
                     name=f"reflex_resolve_delta|{state_name}|{var_name}|{time.time()}",
                 )
-    try:
-        for (state_name, var_name), task in tasks.items():
-            resolved = await task
-            if resolved is _DROP_FROM_DELTA:
-                del delta[state_name][var_name]
-                if not delta[state_name]:
-                    del delta[state_name]
-            else:
-                delta[state_name][var_name] = resolved
-    except BaseException:
-        # Nothing delivers this delta: cancel the getters still running, so
-        # none outlives the event that locked its state, and wait for them all,
-        # which retrieves their errors before asyncio logs them as never retrieved.
-        for task in tasks.values():
-            task.cancel()
-        await asyncio.gather(*tasks.values(), return_exceptions=True)
-        raise
+    if len(tasks) > 1:
+        await _resolve_getters(tasks.values())
+    for (state_name, var_name), task in tasks.items():
+        resolved = await task
+        if resolved is _DROP_FROM_DELTA:
+            del delta[state_name][var_name]
+            if not delta[state_name]:
+                del delta[state_name]
+        else:
+            delta[state_name][var_name] = resolved
     return delta
+
+
+async def _resolve_getters(tasks: Collection[asyncio.Task[Any]]) -> None:
+    """Observe the first getter failure even when an earlier getter is blocked.
+
+    Args:
+        tasks: Concurrent getters for one delta.
+    """
+    group = asyncio.gather(*tasks)
+    try:
+        # Let the caller cancel without waiting for gather to finish cleanup.
+        await asyncio.shield(group)
+    except BaseException:
+        for task in tasks:
+            task.cancel()
+        # Also retrieve the group's error if the caller cancelled its shield.
+        drain = asyncio.gather(group, *tasks, return_exceptions=True)
+        await asyncio.wait({drain}, timeout=1)
+        if not drain.done():
+            # Interrupt a getter stuck awaiting cleanup in a finally block.
+            for task in tasks:
+                task.cancel()
+            await asyncio.sleep(0)
+        raise
 
 
 def _close_coroutines(*subdeltas: Mapping[str, Any]) -> None:

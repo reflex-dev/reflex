@@ -350,3 +350,45 @@ async def test_resolve_delta_cancels_the_other_values_when_one_raises():
 
     assert cancelled == ["wait_forever"]
     assert reported == []
+
+
+@pytest.mark.parametrize("blocked_first", [True, False])
+async def test_resolve_delta_failure_does_not_wait_forever(blocked_first: bool):
+    """A stuck getter or its cleanup cannot hide a sibling's error.
+
+    Args:
+        blocked_first: Whether the stuck getter comes before the failure.
+    """
+    started = asyncio.Event()
+    release = asyncio.Event()
+    stopped = asyncio.Event()
+
+    async def blocked():
+        try:
+            started.set()
+            await release.wait()
+        finally:
+            try:
+                if not blocked_first:
+                    await release.wait()
+            finally:
+                stopped.set()
+
+    async def fail():
+        await started.wait()
+        msg = "getter failed"
+        raise ValueError(msg)
+
+    values = {"a": blocked(), "b": fail()}
+    if not blocked_first:
+        values = dict(reversed(values.items()))
+    task = asyncio.create_task(_resolve_delta({"state": values}))
+    try:
+        await asyncio.wait({task}, timeout=2)
+        assert task.done()
+        with pytest.raises(ValueError, match="getter failed"):
+            task.result()
+        assert stopped.is_set()
+    finally:
+        release.set()
+        await asyncio.gather(task, return_exceptions=True)
