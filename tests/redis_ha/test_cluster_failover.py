@@ -22,6 +22,7 @@ from typing import Any
 
 import pytest
 from redis import Redis as SyncRedis
+from redis.asyncio.retry import Retry
 from redis.crc import key_slot
 
 from reflex.istate.manager.redis import StateManagerRedis
@@ -347,7 +348,7 @@ async def _change_under_load(
     """
     shard, other = shards[0], shards[1]
     valkey = await asyncio.to_thread(_is_valkey, shard.primary)
-    kwargs = prerequisites._redis_client_kwargs()
+    kwargs = prerequisites._redis_client_kwargs(Retry)
     if retry_window:
         kwargs["retry"] = RETRY_WINDOW
     # Every token is on the shard that changes, each in a slot of its own.
@@ -412,7 +413,7 @@ async def _change_under_load(
             )
 
         verifier = StateManagerRedis(
-            redis=create_cluster_client(URL, prerequisites._redis_client_kwargs())
+            redis=create_cluster_client(URL, prerequisites._redis_client_kwargs(Retry))
         )
         try:
             counts = {}

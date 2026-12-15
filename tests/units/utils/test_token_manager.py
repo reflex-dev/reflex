@@ -989,18 +989,26 @@ async def test_redis_token_manager_restore_does_not_clobber_new_owner(
 
 @pytest.mark.usefixtures("redis_url")
 @pytest.mark.asyncio
+@pytest.mark.parametrize("missed_deletion", [False, True])
 async def test_redis_token_manager_lost_and_found(
     event_namespace_factory: Callable[[], EventNamespace],
+    missed_deletion: bool,
 ):
     """Updates emitted for lost and found tokens should be routed correctly via redis.
 
     Args:
         event_namespace_factory: Factory fixture for EventNamespace instances.
+        missed_deletion: Whether the second instance misses the deletion of the
+            first one's socket record and keeps routing the token to it, as when
+            its keyspace subscriber, which no connect waits for, subscribes only
+            after the deletion.
     """
     event_namespace1 = event_namespace_factory()
     emit1_mock: Mock = event_namespace1.emit  # pyright: ignore[reportAssignmentType]
     event_namespace2 = event_namespace_factory()
     emit2_mock: Mock = event_namespace2.emit  # pyright: ignore[reportAssignmentType]
+    manager2 = event_namespace2._token_manager
+    assert isinstance(manager2, RedisTokenManager)
 
     await event_namespace1.on_connect(
         sid="sid1", environ=session_environ(), auth={"token": "token1"}
@@ -1021,6 +1029,9 @@ async def test_redis_token_manager_lost_and_found(
     emit2_mock.assert_called_once()
     emit2_mock.reset_mock()
 
+    if missed_deletion:
+        assert manager2._socket_record_task is not None
+        manager2._socket_record_task.cancel()
     if task := event_namespace1.on_disconnect(sid="sid1"):
         await task
     await event_namespace2.emit_update(StateUpdate(), token="token1")
@@ -1028,9 +1039,16 @@ async def test_redis_token_manager_lost_and_found(
     await asyncio.sleep(2)
     emit1_mock.assert_not_called()
     emit2_mock.assert_not_called()
+    if missed_deletion:
+        assert manager2.token_to_socket["token1"] == SocketRecord(
+            instance_id=event_namespace1._token_manager.instance_id, sid="sid1"
+        )
 
+    # A new connection gets a new sid. Under the sid of the first instance's
+    # socket, which the second instance may still cache, the connect would be
+    # taken for a reconnect of that socket and the token left unlinked.
     await event_namespace2.on_connect(
-        sid="sid1", environ=session_environ(), auth={"token": "token1"}
+        sid="sid3", environ=session_environ(), auth={"token": "token1"}
     )
     await event_namespace2.emit_update(StateUpdate(), token="token1")
     await _wait_for_call_count_positive(emit2_mock)
@@ -1038,10 +1056,10 @@ async def test_redis_token_manager_lost_and_found(
     emit2_mock.assert_called_once()
     emit2_mock.reset_mock()
 
-    if task := event_namespace2.on_disconnect(sid="sid1"):
+    if task := event_namespace2.on_disconnect(sid="sid3"):
         await task
     await event_namespace1.on_connect(
-        sid="sid1", environ=session_environ(), auth={"token": "token1"}
+        sid="sid4", environ=session_environ(), auth={"token": "token1"}
     )
     await event_namespace2.emit_update(StateUpdate(), token="token1")
     await _wait_for_call_count_positive(emit1_mock)

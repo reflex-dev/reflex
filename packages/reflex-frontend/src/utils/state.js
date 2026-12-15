@@ -98,6 +98,21 @@ const cookies = new Cookies();
 export const refs = {};
 globalThis.refs = refs;
 
+const registeredRefHandles = Object.create(null);
+
+/**
+ * Read a registered ref even if its component mounts later.
+ * @param name The registry key, e.g. "ref_my_id".
+ * @returns The ref object.
+ */
+export const getRegisteredRef = (name) => {
+  return (registeredRefHandles[name] ??= {
+    get current() {
+      return refs[name]?.current ?? null;
+    },
+  });
+};
+
 /**
  * Create a ref and register it in `refs` under the given name.
  * @param name The registry key, e.g. "ref_my_id".
