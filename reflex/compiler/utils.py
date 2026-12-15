@@ -129,7 +129,7 @@ def validate_imports(import_dict: ParsedImportDict):
 
 # Names state.js re-exports from refs.js, where they moved: code published
 # before the move imports them from state.js.
-_MOVED_TO_REFS = frozenset(("refs", "useRegisteredRef"))
+_MOVED_TO_REFS = frozenset(("getRegisteredRef", "refs", "useRegisteredRef"))
 _STATE_LIB = f"$/{constants.Dirs.STATE_PATH}"
 _REFS_LIB = f"$/{constants.Dirs.REFS_PATH}"
 
@@ -501,7 +501,10 @@ def _compile_client_storage_recursive(
             session_storage[state_key] = options
         else:
             continue
-    for substate in state.get_substates():
+    # Sorted: a set of classes iterates in an order that varies between processes.
+    for substate in sorted(
+        state.get_substates(), key=lambda substate: substate.get_full_name()
+    ):
         (
             substate_cookies,
             substate_local_storage,

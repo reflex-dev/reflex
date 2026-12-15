@@ -26,6 +26,7 @@ from reflex_site_shared.route import Route, get_path
 from reflex_site_shared.templates.docs import docs_layout_shell
 from reflex_site_shared.utils.docpage import right_sidebar_item_highlight
 
+from reflex_docs.cookie_consent import cookie_preferences
 from reflex_docs.sections import navbar_tab
 from reflex_docs.utils.acronyms import uppercase_acronyms
 
@@ -125,6 +126,7 @@ def docpage_footer(path: rx.Var[str], edit_href: rx.Var[str]) -> rx.Component:
         The footer component.
     """
     return docs_page_footer(
+        preferences=cookie_preferences(),
         issue_href=(
             f"{GITHUB_REPO_URL}/issues/new"
             "?template=documentation.md"

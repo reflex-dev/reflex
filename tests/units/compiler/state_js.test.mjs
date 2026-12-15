@@ -6,8 +6,9 @@ import vm from "node:vm";
 // The modules under test: an app with state loads the connection in
 // utils/socket.js, which reaches the event queue in utils/state.js, and that
 // the registry of refs in utils/refs.js. The result streams of
-// utils/event_results.js and the web storage of utils/helpers/storage.js are
-// dependency-free, so evaluated for real too.
+// utils/event_results.js, the web storage of utils/helpers/storage.js and the
+// message sizes and error display of utils/helpers are dependency-free, so
+// evaluated for real too.
 const sources = {};
 for (const name of [
   "state",
@@ -16,6 +17,8 @@ for (const name of [
   "refs",
   "event_results",
   "helpers/storage",
+  "helpers/message_size",
+  "helpers/show_error",
 ]) {
   sources[`$/utils/${name}`] = await readFile(
     new URL(
@@ -464,11 +467,12 @@ test("the size check encodes a CONNECT packet once and leaves other packets alon
   assert.equal(encoder.encodes, 1);
   assert.match(app.socket.current.frames[0], /"name":"root.hydrate_and_load"/);
 
-  // An event over the limit is not a hydrate; it is encoded as before.
+  // A script result over the limit is no hydrate, and no event either: it is
+  // encoded as before (sendScriptResult measures it itself).
   const event = {
     type: 2,
     nsp: "/_event",
-    data: ["event", "x".repeat(1_000_001)],
+    data: ["result", "x".repeat(1_000_001)],
   };
   assert.equal(encoder.encode(event).length, 1);
   assert.equal(encoder.encodes, 2);
@@ -1033,6 +1037,42 @@ for (const defaultValue of ["", "light"]) {
     assert.equal(app.localStorage.getItem("shared"), null);
   });
 }
+
+test("a synced value too large to send is not taken for the echo of a send", async () => {
+  const app = await connectSyncedStorage("light");
+  const socket = app.socket.current;
+  // Like Manager._packet: the encoder, which drops an event over the limit,
+  // runs inside emit.
+  const frames = [];
+  socket.emit = (name, payload) => {
+    frames.push(
+      ...socket.io.encoder.encode({
+        type: 2,
+        nsp: socket.nsp,
+        data: [name, payload],
+      }),
+    );
+  };
+  socket.io.engine._maxPayload = 10;
+  app.window.alert = () => {};
+  const { applyEvent, ReflexEvent } = app.module.namespace;
+  await applyEvent(
+    ReflexEvent("_sync_local_storage", {
+      key: "shared",
+      state_keys: ["child.value"],
+    }),
+    socket,
+    () => {},
+    {},
+  );
+  assert.deepEqual(frames, []);
+  socket.io.engine._maxPayload = 1_000_000;
+  // The value was never sent, so the backend's equal value is no echo.
+  app.socket.current.handlers.get("event")({
+    delta: { child: { value: "light" } },
+  });
+  assert.equal(app.localStorage.getItem("shared"), "light");
+});
 
 test("a backend value that differs from the sent default is still written", async () => {
   const app = await connectSyncedStorage("light");
