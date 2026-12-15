@@ -206,6 +206,10 @@ If your app has its own identity provider configured through an integration, the
 
 **The Auth tab offers nothing and says the app uses its own sign-in.** An identity provider is connected through an integration, and an app has one sign-in rather than two. Disconnect it from the **Integrations** tab if you would rather use Reflex accounts.
 
+## Request organization and team information
+
+For an app that needs the signed-in member’s organization role or teams, an organization administrator must allow apps to read that information. Each person still consents when the app asks. Use those claims in server-side access checks. See [Policies and Limits](/docs/ai/organization/policies-and-limits/#allow-apps-to-read-organization-membership).
+
 ## Related
 
 - [Secrets](/docs/ai/features/secrets/) — store credentials your app needs at runtime.
