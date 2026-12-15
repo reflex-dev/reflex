@@ -1038,26 +1038,24 @@ class StateManagerRedis(StateManager):
         Args:
             message: The redis message.
         """
-        # Opportunistic lock contention notification.
-        waiters_key = message["channel"].split(b":", 1)[1]
-        lock_key = waiters_key[: -len(b"_waiters")]
-        token = lock_key[: -len(b"_lock")].decode()
-        if (
-            message["data"] == b"sadd"
-            and (state_lock := self._cached_states_locks.get(token)) is not None
-        ):
-            # Cancel the lease break task to force a lock reacquisition.
-            async with state_lock:
-                # This instance's own waiters, which may register after the
-                # lease began, are served by the lease.
-                if (
-                    lease_task := await self._get_local_lease(token)
-                ) is not None and await self._n_lock_contenders(lock_key) > 0:
-                    lease_task.cancel()
-                    if self._debug_enabled:
-                        logger.debug(
-                            f"{SMR} [{time.monotonic() - start:.3f}] {token} OPLOCK CONTEND - lease break task cancelled {lease_task=}"
-                        )
+        if message["data"] != b"sadd":
+            return
+        lock_key = message["channel"].split(b":", 1)[1].removesuffix(b"_waiters")
+        token = lock_key.removesuffix(b"_lock").decode()
+        lease_task = await self._get_local_lease(token)
+        # Keep cached edits running while Redis checks for other instances.
+        if lease_task is None or not await self._n_lock_contenders(lock_key):
+            return
+        if (state_lock := self._cached_states_locks.get(token)) is None:
+            return
+        async with state_lock:
+            # The contention notice may predate the current lease.
+            if await self._get_local_lease(token) is lease_task:
+                lease_task.cancel()
+                if self._debug_enabled:
+                    logger.debug(
+                        f"{SMR} [{time.monotonic() - start:.3f}] {token} OPLOCK CONTEND - lease break task cancelled {lease_task=}"
+                    )
 
     async def _subscribe_lock_updates(self):
         """Subscribe to redis keyspace notifications for lock updates."""

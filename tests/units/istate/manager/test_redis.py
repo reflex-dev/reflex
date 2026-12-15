@@ -2874,3 +2874,42 @@ async def test_lock_contention_from_other_instances_breaks_the_lease(
         manager._local_leases.clear()
         lease.cancel()
         await manager.close()
+
+
+async def test_lock_contention_does_not_block_cached_edits_or_break_a_new_lease(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Redis can reply after another lease has taken over the same token.
+
+    Args:
+        monkeypatch: Simulates a lease change during the Redis round trip.
+    """
+    manager = StateManagerRedis(redis=mock_redis())
+    manager._oplock_enabled = True
+    original = asyncio.create_task(asyncio.Event().wait())
+    replacement = asyncio.create_task(asyncio.Event().wait())
+    manager._local_leases["token"] = original
+    lock = manager._cached_states_locks["token"] = _CachedStateLock(manager, "token")
+
+    async def count_contenders(lock_key: bytes) -> int:
+        assert lock_key == b"token_lock"
+        assert not lock.lock.locked()
+        async with lock:
+            manager._local_leases["token"] = replacement
+        return 1
+
+    monkeypatch.setattr(manager, "_n_lock_contenders", count_contenders)
+    try:
+        await manager._handle_lock_contention({
+            "type": "pmessage",
+            "pattern": b"__keyspace@0__:*_lock_waiters",
+            "channel": b"__keyspace@0__:token_lock_waiters",
+            "data": b"sadd",
+        })
+        assert manager._local_leases["token"] is replacement
+        assert not replacement.cancelling()
+    finally:
+        original.cancel()
+        replacement.cancel()
+        await asyncio.gather(original, replacement, return_exceptions=True)
+        await manager.close()
