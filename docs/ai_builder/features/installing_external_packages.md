@@ -1,6 +1,6 @@
 ---
 tags: AI Builder
-description: Install a supported Python dependency through the Reflex Build agent or by editing the app's requirements file.
+description: Install a supported Python dependency through the Reflex Build agent or by editing the app's pyproject.toml.
 ---
 
 # Install External Packages
@@ -14,7 +14,7 @@ Add a Python package when the app needs a library that is not already in its env
 You can install one in either of these ways:
 
 1. Ask the agent to add the package while implementing a feature.
-2. Add the package to `requirements.txt` in **Code**, then save the file.
+2. Add the package to `pyproject.toml` in **Files**, then save the file.
 
 ## Ask the agent
 
@@ -37,21 +37,9 @@ rx.el.div(
 )
 ```
 
-## Edit `requirements.txt`
+## Edit `pyproject.toml`
 
-Open `requirements.txt` in **Code**, add the package on its own line, and save. Reflex installs the dependency and recompiles the app.
-
-```python eval
-rx.el.div(
-    rx.image(
-        src="https://web.reflex-assets.dev/docs-preview/ai-builder/platform/requirements_package_added.webp",
-        alt="Installing external packages via requirements.txt",
-        class_name="rounded-md h-auto mb-4",
-        border=f"0.81px solid {rx.color('slate', 5)}",
-    ),
-    class_name="w-full flex flex-col rounded-md",
-)
-```
+Open `pyproject.toml` in **Files**, add the package to the `dependencies` list under `[project]`, and save. Reflex installs the dependency and recompiles the app. If the app also has `requirements.txt`, don't edit it: Reflex rewrites it from `pyproject.toml`, so a change there is lost.
 
 Pin or constrain dependencies used by a deployed app so future builds remain repeatable. Update those versions deliberately after reviewing compatibility. After installation, check **Preview** and the build output for import or compatibility errors.
 

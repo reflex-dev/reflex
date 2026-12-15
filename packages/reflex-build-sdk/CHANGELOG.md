@@ -2,6 +2,13 @@
 
 <!-- towncrier release notes start -->
 
+## v0.1.8 (2026-12-15)
+
+### Features
+
+- `auth.begin_login` returns a `code` to show beside the approval link: Reflex Build's approval page asks for it, so the person approving can check that it is the login they started. ([#8297](https://github.com/reflex-dev/reflex/issues/8297))
+
+
 ## v0.1.7 (2026-12-08)
 
 ### Features

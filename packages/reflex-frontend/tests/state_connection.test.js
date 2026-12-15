@@ -100,17 +100,21 @@ let registry;
 // Sockets connected without an event loop around them, which nothing unmounts.
 let looseSockets;
 
-beforeEach(async () => {
+const loadApp = async (config = appConfig) => {
   vi.resetModules();
-  io.mockReset().mockImplementation(fakeSocket);
-  looseSockets = [];
-  sessionStorage.clear();
   state = await import("$/utils/state");
   registry = await import("$/utils/context-registry");
   // Let the import's speculative transport warmup see an app without state,
   // then give it one: an app with a single substate never connects.
   await Promise.resolve();
-  registry.registerApp(appConfig);
+  registry.registerApp(config);
+};
+
+beforeEach(async () => {
+  io.mockReset().mockImplementation(fakeSocket);
+  looseSockets = [];
+  sessionStorage.clear();
+  await loadApp();
 });
 
 afterEach(() => {
@@ -120,6 +124,7 @@ afterEach(() => {
     socketRef.current?.stopWatchingVisibility();
     socketRef.current = null;
   }
+  vi.doUnmock("$/env.json");
   vi.restoreAllMocks();
   document.body.replaceChildren();
 });
@@ -313,7 +318,9 @@ test("a connection that cannot be attempted is a connection error, not a rejecti
   await loop.unmount();
 });
 
-test("a page the browser denies storage and the Web Locks API still connects and exchanges its session", async () => {
+test.each([
+  200, 403, 503,
+])("a page denied storage and Web Locks holds queued events until its initial session exchange finishes (%s)", async (status) => {
   // What Chromium does for a cross-site iframe with third-party cookies
   // blocked: reading either storage property throws, and a lock request
   // rejects before its callback runs.
@@ -334,17 +341,14 @@ test("a page the browser denies storage and the Web Locks API still connects and
     configurable: true,
     value: { request },
   });
-  const fetch = vi.spyOn(window, "fetch").mockImplementation(
-    async () =>
-      new Response(
-        JSON.stringify({
-          expires_in: 60,
-          refresh_in: 30,
-          client_token: "tab",
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
-  );
+  const exchange = deferred();
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async () => {
+    await exchange.promise;
+    return status === 200
+      ? Response.json({ expires_in: 60, refresh_in: 30, client_token: "tab" })
+      : new Response("", { status });
+  });
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
   const rejections = [];
   const record = (reason) => rejections.push(reason);
   process.on("unhandledRejection", record);
@@ -357,18 +361,38 @@ test("a page the browser denies storage and the Web Locks API still connects and
     expect(request).toHaveBeenCalledTimes(1);
     expect(socket.connect).toHaveBeenCalledTimes(1);
 
+    // Socket.IO delivers the buffered token and credential before "connect".
     socket.connected = true;
-    await act(async () => socket.trigger("connect"));
-    await act(async () => socket.trigger("session_token", "credential"));
-    await act(() => new Promise((done) => setTimeout(done, 0)));
+    await act(async () => socket.trigger("new_token", "tab"));
+    const exchanging = socket.trigger("session_token", "credential");
+    await act(async () => {
+      await socket.trigger("connect");
+      loop.addEvents([stateful]);
+    });
+    expect(sent(socket)).toEqual([]);
+    await act(async () => {
+      exchange.resolve();
+      await exchanging;
+    });
+
+    const attempts = status === 503 ? 3 : 1;
+    for (let attempt = 1; attempt < attempts; attempt++) {
+      expect(sent(socket)).toEqual([]);
+      await act(async () => socket.trigger("session_token", "credential"));
+    }
 
     for (const spy of denied) expect(spy).toHaveBeenCalled();
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(attempts);
+    expect(sent(socket)).toEqual([stateful.name]);
     expect(state.getToken()).toBe("tab");
+    expect(logged.mock.calls).toEqual(
+      status === 200 ? [] : [[`Session request failed: ${status}.`]],
+    );
     expect(rejections).toEqual([]);
     expect(loop.connectErrors()).toEqual([]);
   } finally {
     await loop?.unmount();
+    exchange.resolve();
     process.off("unhandledRejection", record);
     delete navigator.locks;
   }
@@ -409,6 +433,44 @@ test("a failed session exchange is logged once per streak, not reported as a con
   expect(loop.connectErrors()).toEqual([]);
   expect(logged.mock.calls).toEqual([[message], [message]]);
   await loop.unmount();
+});
+
+test.each([
+  ["ws://192.0.2.2:8140/_event", true, true],
+  ["ws://localhost:8140/_event", true, false],
+  ["ws://127.0.0.1:8140/_event", true, false],
+  ["wss://192.0.2.2:8140/_event", true, false],
+  ["ws://192.0.2.2:8140/_event", false, false],
+])("a successful session exchange warns once for plain HTTP across sites (%s, dev=%s)", async (event, isDevMode, shouldWarn) => {
+  vi.doMock("$/env.json", async (importOriginal) => {
+    const { default: env } = await importOriginal();
+    return { default: { ...env, EVENT: event } };
+  });
+  await loadApp({ ...appConfig, isDevMode });
+  const logged = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const fetch = vi
+    .spyOn(window, "fetch")
+    .mockImplementation(async () =>
+      Response.json({ expires_in: 60, refresh_in: 30, client_token: "tab" }),
+    );
+  sessionStorage.setItem("token", "tab");
+  const loop = await mountEventLoop();
+  try {
+    const { socket } = loop;
+    socket.connected = true;
+    await act(async () => socket.trigger("connect"));
+    await act(async () => socket.trigger("session_token", "credential"));
+    await act(async () => socket.trigger("session_token", "credential"));
+
+    const warning =
+      "The browser will not keep the session cookie because this page (localhost) " +
+      "and the backend (192.0.2.2) are different sites over plain HTTP. " +
+      "Open the app at http://192.0.2.2:3000/.";
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(logged.mock.calls).toEqual(shouldWarn ? [[warning]] : []);
+  } finally {
+    await loop.unmount();
+  }
 });
 
 test("every connect of a page load sends its page id, and a reload sends a new one", async () => {

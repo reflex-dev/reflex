@@ -105,6 +105,21 @@ const cookies = new Cookies();
 export const refs = {};
 globalThis.refs = refs;
 
+const registeredRefHandles = Object.create(null);
+
+/**
+ * Read a registered ref even if its component mounts later.
+ * @param name The registry key, e.g. "ref_my_id".
+ * @returns The ref object.
+ */
+export const getRegisteredRef = (name) => {
+  return (registeredRefHandles[name] ??= {
+    get current() {
+      return refs[name]?.current ?? null;
+    },
+  });
+};
+
 /**
  * Create a ref and register it in `refs` under the given name.
  * @param name The registry key, e.g. "ref_my_id".
@@ -299,6 +314,49 @@ export const waitForSession = async () => {
   await initialSessionExchange;
 };
 
+let warnedAboutCrossSiteSession = false;
+
+/**
+ * Warn when a dev session exchange succeeds but its cookies will be dropped.
+ * @param {URL} endpoint The resolved session exchange URL.
+ */
+const warnAboutCrossSiteSession = (endpoint) => {
+  if (!app.isDevMode || warnedAboutCrossSiteSession) return;
+
+  const page = window.location;
+  if (
+    page.protocol !== "http:" ||
+    endpoint.protocol !== "http:" ||
+    page.hostname === endpoint.hostname
+  ) {
+    return;
+  }
+
+  // Loopback backends can set Secure cookies. Distinct DNS names can still
+  // share a site, so warn only when an IP address or loopback proves otherwise.
+  const loopback = /^(?:(?:.+\.)?localhost\.?|127\.\d+\.\d+\.\d+|\[::1\])$/;
+  const ipAddress = /^(?:\d+\.\d+\.\d+\.\d+|\[.+\])$/;
+  if (
+    loopback.test(endpoint.hostname) ||
+    !(
+      loopback.test(page.hostname) ||
+      ipAddress.test(page.hostname) ||
+      ipAddress.test(endpoint.hostname)
+    )
+  ) {
+    return;
+  }
+
+  warnedAboutCrossSiteSession = true;
+  const suggestedPage = new URL(page.href);
+  suggestedPage.hostname = endpoint.hostname;
+  console.warn(
+    `The browser will not keep the session cookie because this page (${page.hostname}) ` +
+      `and the backend (${endpoint.hostname}) are different sites over plain HTTP. ` +
+      `Open the app at ${suggestedPage.href}.`,
+  );
+};
+
 /** Exchange an in-band credential or refresh the HTTP-only session cookie. */
 const ensureSession = async (sessionCredential, controller) => {
   const endpoint = getBackendURL(EVENTURL);
@@ -338,6 +396,7 @@ const ensureSession = async (sessionCredential, controller) => {
     ) {
       throw new Error("Invalid session response");
     }
+    warnAboutCrossSiteSession(endpoint);
     return session;
   } finally {
     window.clearTimeout(timeout);
@@ -1562,7 +1621,10 @@ export const queueEvents = async (
  */
 export const processEvent = async (socket, navigate, params) => {
   // A connected socket can dispatch without inspecting the queued event types.
-  if (!socket?.connected && isStateful()) {
+  if (
+    socket?.waitingForInitialSession ||
+    (!socket?.connected && isStateful())
+  ) {
     return;
   }
 
@@ -1744,6 +1806,7 @@ export const connect = async (
   cancelWarmup();
   socket.current.wait_connect = false;
   let firstConnect = true;
+  let hasConnected = false;
   let finishBootstrap;
   let reconnectingSession = false;
   let sessionTimer;
@@ -1941,11 +2004,13 @@ export const connect = async (
 
   // Once the socket is open, hydrate the page.
   socket.current.on("connect", async () => {
+    hasConnected = true;
     if (reconnectingSession) {
       reconnectingSession = false;
       if (!sessionController) finishSessionExchange();
     }
     if (!sessionController) {
+      currentSocket.waitingForInitialSession = false;
       releaseBootstrap();
       // The backend can trust this origin after a restart with new settings.
       sessionRejected = false;
@@ -2118,6 +2183,12 @@ export const connect = async (
   socket.current.on(SESSION_REFRESH_EVENT, requestSessionRefresh);
   socket.current.on("session_token", async (sessionCredential) => {
     if (sessionController) return;
+    // Socket.IO delivers the buffered credential before "connect". Without
+    // the cold-start lock, another tab may set the cookie before our exchange.
+    // Hold queued events until we know which socket will keep their state.
+    if (!hasConnected && !finishBootstrap && sessionCredential) {
+      currentSocket.waitingForInitialSession = true;
+    }
     // The connection opened to adopt the cookie's session got a credential
     // for a new session, so its backend did not accept the cookie, for
     // example a replica with another key or a clock about a minute or more
@@ -2214,6 +2285,14 @@ export const connect = async (
       if (sessionController === controller) {
         sessionController = undefined;
         releaseBootstrap();
+        // A retry after a timeout can still move the session. Drain on the
+        // accepted socket, or when the exchange gives up holding uploads.
+        if (currentSocket.waitingForInitialSession && !resolveSession) {
+          currentSocket.waitingForInitialSession = false;
+          await processEvent(currentSocket, navigate, params).catch((error) =>
+            console.error("Error dispatching events:", error),
+          );
+        }
       }
     }
   });
@@ -2810,6 +2889,16 @@ export const pyMod = (a, b, float = false) => {
   return r < 0 !== b < 0 ? r + b : r;
 };
 
+// The characters Python's str.strip() removes when given no argument.
+// JavaScript's trim() differs in both directions: it keeps the file, group,
+// record and unit separators and NEL, and it removes the zero width no-break
+// space, which Python keeps.
+const PYTHON_WHITESPACE = new Set(
+  "\t\n\v\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680" +
+    "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a" +
+    "\u2028\u2029\u202f\u205f\u3000",
+);
+
 /***
  * Python-semantics str.lstrip: remove leading characters in the given set.
  * @param {string} s The string to strip.
@@ -2817,8 +2906,7 @@ export const pyMod = (a, b, float = false) => {
  * @returns {string} The stripped string.
  */
 export const pyLstrip = (s, chars) => {
-  if (chars == null) return s.trimStart();
-  const charSet = new Set(chars);
+  const charSet = chars == null ? PYTHON_WHITESPACE : new Set(chars);
   let start = 0;
   while (start < s.length) {
     const cp = String.fromCodePoint(s.codePointAt(start));
@@ -2835,8 +2923,7 @@ export const pyLstrip = (s, chars) => {
  * @returns {string} The stripped string.
  */
 export const pyRstrip = (s, chars) => {
-  if (chars == null) return s.trimEnd();
-  const charSet = new Set(chars);
+  const charSet = chars == null ? PYTHON_WHITESPACE : new Set(chars);
   let end = s.length;
   while (end > 0) {
     // step back over a full code point (surrogate pairs are 2 units wide)
@@ -2857,8 +2944,7 @@ export const pyRstrip = (s, chars) => {
  * @param {string?} chars Characters to remove; null/undefined strips whitespace.
  * @returns {string} The stripped string.
  */
-export const pyStrip = (s, chars) =>
-  chars == null ? s.trim() : pyRstrip(pyLstrip(s, chars), chars);
+export const pyStrip = (s, chars) => pyRstrip(pyLstrip(s, chars), chars);
 
 const CASED_RE = /\p{Cased}/u;
 const CASE_IGNORABLE_RE = /\p{Case_Ignorable}/u;
@@ -2960,9 +3046,9 @@ export const pyCapitalize = (s) => {
 };
 
 /***
- * Python-semantics str.title(): a character is upper-cased after a character
- * that is not cased and lower-cased after one that is, so a word starts after
- * a hyphen, an apostrophe, a digit or any whitespace.
+ * Python-semantics str.title(): a character takes its titlecase form after a
+ * character that is not cased and is lower-cased after one that is, so a word
+ * starts after a hyphen, an apostrophe, a digit or any whitespace.
  * A capital sigma lower-cases to the final form by the rule Python's lower()
  * uses, which looks past case-ignorable characters on both sides.
  * @param {string} s The string.
@@ -2975,7 +3061,7 @@ export const pyTitle = (s) => {
     .map((char, i) => {
       let mapped;
       if (!previousIsCased) {
-        mapped = char.toUpperCase();
+        mapped = toTitlecase(char);
       } else if (char === "\u03a3") {
         const final = casedBeside(chars, i, -1) && !casedBeside(chars, i, 1);
         mapped = final ? "\u03c2" : "\u03c3";

@@ -1825,6 +1825,11 @@ def _authenticate_on_browser() -> tuple[str, Me | None]:
             "Reflex Cloud [Terms of Service] and [Privacy Policy].",
             markup=False,
         )
+        console.print(
+            f"Your login code is {login.code}. Enter it on that page to approve "
+            "this login, and approve only a code shown here.",
+            markup=False,
+        )
 
         if not webbrowser.open(login.url):
             logger.warning(
