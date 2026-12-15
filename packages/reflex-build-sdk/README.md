@@ -184,6 +184,7 @@ from reflex_build_sdk import ReflexBuild
 with ReflexBuild() as client:
     login = client.auth.begin_login()
     print(f"Approve the login at {login.url}")
+    print(f"Your login code is {login.code}. Enter it on that page to approve.")
     webbrowser.open(login.url)
     token = client.auth.finish_login(login, timeout=600)
 

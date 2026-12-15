@@ -32,9 +32,9 @@ dependencies = [
   "rich >=13,<16",
   "starlette >=1.3.1",
   "typing_extensions >=4.13.0",
-  "reflex-base >= 0.11.1.dev0",
+  "reflex-base >= 0.12.1.dev0",
   "reflex-components-code >= 0.11.1",
-  "reflex-components-core >= 0.12.0",
+  "reflex-components-core >= 0.12.1.dev0",
   "reflex-components-dataeditor >= 0.10.2",
   "reflex-components-gridjs >= 0.10.1",
   "reflex-components-lucide >= 1.1.3",
@@ -116,11 +116,13 @@ dev = [
   "pytest-playwright",
   "pytest-rerunfailures",
   "pytest-split",
+  "pytest-xdist",
   "pytest",
   "python-dotenv",
   "pyyaml",
   "reflex-bench",
   "reflex-docgen",
+  "reflex-feedback",
   "reflex-otel",
   "reflex-release",
   "reflex-build-sdk[aiohttp,httpx,httpx2,triggers]",
@@ -155,7 +157,7 @@ source = "uv-dynamic-versioning"
 # use the fallback instead of 0.0.1.devN. reflex-enterprise, which docs/app depends
 # on, requires reflex >= 0.9.6, so the fallback must stay at or above that floor for
 # `uv lock` to resolve there.
-fallback-version = "0.11.0.dev0"
+fallback-version = "0.12.1.dev0"
 strict = true
 bump = true
 
@@ -191,6 +193,7 @@ extraPaths = [
   "packages/reflex-recharts/src",
   "packages/reflex-sonner/src",
   "packages/reflex-components-internal/src",
+  "packages/reflex-feedback/src",
   "packages/reflex-otel/src",
   "packages/reflex-build-sdk/src",
   "packages/reflex-site-shared/src",
@@ -355,6 +358,7 @@ source = [
   "reflex_components_sonner",
   "reflex_base",
   "reflex_docgen",
+  "reflex_feedback",
   "reflex_otel",
   "reflex_release",
   "reflex_build_sdk",
@@ -584,6 +588,7 @@ reflex-components-sonner.workspace = true
 reflex-docgen.workspace = true
 reflex-release.workspace = true
 reflex-hosting-cli.workspace = true
+reflex-feedback.workspace = true
 reflex-otel.workspace = true
 reflex-build-sdk.workspace = true
 reflex-components-internal.workspace = true

@@ -21,6 +21,7 @@ from reflex_site_shared.meta.meta import (
 )
 
 from reflex_docs.changelogs import UNPUBLISHED_CHANGELOGS
+from reflex_docs.cookie_consent import CookieBanner, consent_head
 from reflex_docs.pages import page404, routes
 from reflex_docs.redirects import DocsRedirectMiddleware
 from reflex_docs.templates.docpage.docpage import breadcrumb_data
@@ -81,7 +82,7 @@ app = rxe.App(
         "/docs-header-theme.css",
         "/docs-overlays-theme.css",
     ],
-    app_wraps={},
+    app_wraps={(0, "CookieBanner"): lambda _: rx.fragment(CookieBanner.create())},
     extra_app_wraps={(0, "DocsPersistentSidebar"): lambda _: persistent_sidebar()},
     theme=rx.theme(
         _llms_txt_directive(),
@@ -90,7 +91,7 @@ app = rxe.App(
         accent_color="violet",
     ),
     head_components=[
-        *get_google_analytics_trackers(tracking_id="G-4T7C8ZD9TR"),
+        *consent_head(*get_google_analytics_trackers(tracking_id="G-4T7C8ZD9TR")),
         *favicons_links(),
         rx.el.meta(
             name="referrer",

@@ -1,15 +1,29 @@
 """Tests for reflex_base.vars.sequence."""
 
+import json
 import operator
+import shutil
+import subprocess
 from collections.abc import Callable
 from datetime import date, datetime
 from typing import Any
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from reflex_base.constants.base import Dirs
+from reflex_base.constants.event import Endpoint
+from reflex_base.constants.route import RouteVar
+from reflex_base.event.context import EventContext
+from reflex_base.session import SessionToken
 from reflex_base.utils.imports import ImportVar
-from reflex_base.vars.base import Var
-from reflex_base.vars.sequence import ArrayVar, LiteralStringVar, StringVar
+from reflex_base.vars.base import Var, VarData
+from reflex_base.vars.sequence import (
+    ArrayVar,
+    BackendEndpointVar,
+    BackendUrlVar,
+    LiteralStringVar,
+    StringVar,
+)
 
 
 def _array(var_type: Any, js_expr: str = "state.maybe") -> ArrayVar:
@@ -98,7 +112,10 @@ _STRING_OPERATIONS: list[tuple[Callable[[StringVar], Var], str]] = [
     (lambda string: string.split(_SEP), "pyStrSplit({}, state.sep)"),
     (lambda string: string.startswith("x"), '{}.startsWith("x")'),
     (lambda string: string.endswith("x"), '{}.endsWith("x")'),
-    (lambda string: string.replace("x", "y"), '{}.replaceAll("x", "y")'),
+    (
+        lambda string: string.replace("x", "y"),
+        '{}.replaceAll("x", ((value) => () => value)("y"))',
+    ),
     (lambda string: string * 2, "{}.repeat(Math.max(0, 2))"),
     (lambda string: 2 * string, "{}.repeat(Math.max(0, 2))"),
 ]
@@ -143,6 +160,55 @@ def test_optional_string_operation_results():
     assert str(maybe.reversed()) == 'pyStrChars(state.maybe).slice().reverse().join("")'
     # The var itself still reads as None.
     assert str(maybe.is_none()) == "!(isNotNullOrUndefined(state.maybe))"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+@pytest.mark.parametrize("as_var", [False, True])
+@pytest.mark.parametrize("new_value", ["y", "$", "$$5", "[$&]", "$`", "$'", "$1", ""])
+def test_string_replace_matches_python(new_value: str, as_var: bool):
+    """The new value is inserted literally, like Python's ``str.replace``.
+
+    Args:
+        new_value: The replacement text.
+        as_var: Whether to pass the replacement as a Var instead of a str.
+    """
+    text = "a {p} b {p} c"
+    replaced = _string(str, "text").replace(
+        "{p}", _string(str, "newValue") if as_var else new_value
+    )
+    script = (
+        f"const text = {json.dumps(text)};\n"
+        f"const newValue = {json.dumps(new_value)};\n"
+        f"process.stdout.write({replaced!s});\n"
+    )
+    result = subprocess.run(
+        ["node", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert result.stdout == text.replace("{p}", new_value)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+def test_string_replace_evaluates_new_value_once():
+    """The new value is evaluated once, however many matches there are."""
+    replaced = _string(str, "text").replace("{p}", _string(str, '(calls++, "y")'))
+    script = (
+        "let calls = 0;\n"
+        'const text = "a {p} b {p} c {p}";\n'
+        f"const result = {replaced!s};\n"
+        "process.stdout.write(JSON.stringify([result, calls]));\n"
+    )
+    result = subprocess.run(
+        ["node", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert json.loads(result.stdout) == ["a y b y c y", 1]
 
 
 _COMPARE_ARRAYS = ImportVar(tag="compareArrays", is_default=True, install=False)
@@ -233,3 +299,77 @@ def test_title_compiles_to_python_title_semantics():
     assert dict(var_data.imports) == {
         f"$/{Dirs.STATE_PATH}": (ImportVar(tag="pyTitle"),)
     }
+
+
+def _event_context(router_data: dict[str, str]) -> EventContext:
+    """Create an event context carrying the given router data.
+
+    Args:
+        router_data: The router data of the event.
+
+    Returns:
+        The event context.
+    """
+    return EventContext(
+        token="",
+        session_token=SessionToken.SYSTEM,
+        state_manager=Mock(),
+        enqueue_impl=AsyncMock(),
+        router_data=router_data,
+    )
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "backend_url", "expected"),
+    [
+        (
+            Endpoint.UPLOAD,
+            "https://app.example.com/",
+            "https://app.example.com/_upload",
+        ),
+        (Endpoint.PING, "http://10.0.0.5:8000/api/", "http://10.0.0.5:8000/api/ping"),
+        (
+            Endpoint.EVENT,
+            "https://app.example.com/api/",
+            "wss://app.example.com/api/_event",
+        ),
+        (Endpoint.EVENT, "http://localhost:8000/", "ws://localhost:8000/_event"),
+    ],
+)
+def test_backend_endpoint_var_resolves_against_reported_backend_url(
+    endpoint: Endpoint, backend_url: str, expected: str
+):
+    """The backend resolves an endpoint url as the page's getBackendURL would."""
+    var = BackendEndpointVar.create(endpoint)
+    assert str(var) == f"getBackendURL(env.{endpoint.name})"
+    assert var._get_all_var_data() == VarData(
+        imports={
+            f"$/{Dirs.STATE_PATH}": [ImportVar(tag="getBackendURL")],
+            "$/env.json": [ImportVar(tag="env", is_default=True)],
+        }
+    )
+    with _event_context({RouteVar.BACKEND_URL: backend_url}):
+        assert var._decode() == expected
+    assert var._decode() == endpoint.get_url()
+
+
+def test_backend_url_var_resolves_only_backend_strings():
+    """A url argument resolves only if every part of it is known on the backend."""
+    upload = BackendEndpointVar.create(Endpoint.UPLOAD)
+    name = Var(_js_expr="name").to(str)
+    url = BackendUrlVar.create((upload + "/a").to(str) + ("/b" + upload))
+    with_name = BackendUrlVar.create(upload + "/" + name)
+    # It compiles to the var it wraps.
+    assert (
+        str(url)
+        == '((getBackendURL(env.UPLOAD)+"/a")+("/b"+getBackendURL(env.UPLOAD)))'
+    )
+    assert url._get_all_var_data() == upload._get_all_var_data()
+    with _event_context({RouteVar.BACKEND_URL: "https://app.example.com/"}):
+        assert url._decode() == (
+            "https://app.example.com/_upload/a/bhttps://app.example.com/_upload"
+        )
+        assert with_name._decode() == '((getBackendURL(env.UPLOAD)+"/")+name)'
+        # Outside a url argument, a var keeps decoding to its frontend source.
+        assert (upload + "/a")._decode() == '(getBackendURL(env.UPLOAD)+"/a")'
+    assert BackendUrlVar.create(Var.create("/a.txt"))._decode() == "/a.txt"
