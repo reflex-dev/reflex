@@ -300,9 +300,9 @@ for JavaScript that sends a value it computed back to Python.
 ## JavaScript Modules
 
 Write JavaScript in a `.js`, `.ts`, `.jsx` or `.tsx` file in your app's package
-and register it with `rx.js.module`. Each function
-returns an event: use it in an event trigger, or return or yield it from an
-event handler.
+and register it with `rx.js.module`. Calling one of its functions on the
+handle `rx.js.module` returns gives an event: use it in an event trigger, or
+return or yield it from an event handler.
 
 ```javascript
 // my_app/scripts/party.js
