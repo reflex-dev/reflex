@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import dataclasses
 import ipaddress
 import itertools
@@ -65,9 +66,28 @@ _UNBOUNDED_CONNECTIONS = 2**31
 # redis-py 8.2 and later ask the nodes they know when no startup node answers.
 _REDIS_ASKS_KNOWN_NODES = hasattr(NodesManager, "_current_topology_nodes")
 
+# redis-py 8.2 and later wait for the retry's backoff between the attempts of a
+# command. Earlier versions retry it at once after a connection error.
+_REDIS_WAITS_BETWEEN_ATTEMPTS = hasattr(RedisCluster, "_retry_backoff_delay")
+
 _CLUSTER_URL_EXAMPLE = "redis+cluster://node-0:6379,node-1:6379,node-2:6379"
 
 Address = tuple[str, int]
+
+
+@dataclasses.dataclass(slots=True)
+class _CommandRetries:
+    """The retries a command has left, and its failed attempts so far."""
+
+    left: int
+    failures: int = 0
+
+
+# The retries of the command that runs in this context, where _RedisCluster
+# waits between its attempts itself.
+_command_retries: contextvars.ContextVar[_CommandRetries | None] = (
+    contextvars.ContextVar("_command_retries", default=None)
+)
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True, slots=True)
@@ -180,8 +200,12 @@ class _RedisCluster(RedisCluster):
     the ones after it. While commands or pipelines are in flight, this client
     checks the nodes they wait on once per PRIMARY_CHECK_INTERVAL, in the
     background. It closes the connections of a node that is no longer a
-    primary and does not answer, and those of a topology query through a host
-    name that got no answer, so that redis-py retries what waited on them.
+    primary and does not answer, and those of a topology query through a
+    startup host name that got no answer, so that redis-py retries what
+    waited on them.
+
+    Before redis-py 8.2, it also waits for the retry's backoff between the
+    attempts of a command, as later versions do.
     """
 
     _in_flight: int = 0
@@ -197,6 +221,7 @@ class _RedisCluster(RedisCluster):
             **kwargs: Keyword arguments for RedisCluster.
         """
         super().__init__(*args, **kwargs)
+        self._seed_names = frozenset(self.nodes_manager.startup_nodes)
         # Host names stay the startup nodes. Before redis-py 8.2 a refresh that
         # none of them answers fails, though the nodes the client knows may.
         self._seeds: dict[str, ClusterNode] | None = (
@@ -269,7 +294,51 @@ class _RedisCluster(RedisCluster):
             The command's reply.
         """
         with self._watching():
-            return await super().execute_command(*args, **kwargs)
+            if _REDIS_WAITS_BETWEEN_ATTEMPTS:
+                return await super().execute_command(*args, **kwargs)
+            targets = kwargs.get("target_nodes")
+            # redis-py does not retry a command sent to the nodes it was given.
+            retries = (
+                0
+                if targets and not self._is_node_flag(targets)
+                else self.retry.get_retries()
+            )
+            token = _command_retries.set(_CommandRetries(left=retries))
+            try:
+                return await super().execute_command(*args, **kwargs)
+            finally:
+                _command_retries.reset(token)
+
+    async def _execute_command(
+        self, target_node: ClusterNode, *args: Any, **kwargs: Any
+    ) -> Any:
+        """Run an attempt of a command on a node.
+
+        An attempt that redis-py retries waits for the retry's backoff before
+        the error reaches redis-py, which then discovers the cluster again and
+        makes the next attempt, as redis-py 8.2 and later do themselves.
+
+        Args:
+            target_node: The node.
+            args: The command and its arguments.
+            kwargs: The options of the command.
+
+        Returns:
+            The command's reply.
+        """
+        try:
+            return await super()._execute_command(target_node, *args, **kwargs)
+        except Exception as err:
+            retries = _command_retries.get()
+            if (
+                retries is not None
+                and retries.left > 0
+                and type(err) in self.ERRORS_ALLOW_RETRY
+            ):
+                retries.left -= 1
+                retries.failures += 1
+                await asyncio.sleep(_backoff_delay(self.retry, retries.failures))
+            raise
 
     def pipeline(
         self, transaction: Any | None = None, shard_hint: Any | None = None
@@ -362,12 +431,14 @@ class _RedisCluster(RedisCluster):
     async def _check_primaries(self) -> None:
         """Close the connections that wait on a node that stopped answering.
 
-        A node at an address is left alone while the cluster names it a
-        primary or it answers a PING. A host name resolves to any of the
-        nodes, so a PING through it says nothing about the one a connection
-        reached: a topology query through it, which takes a moment, is given up
-        when it is still unanswered at the next check.
+        A node is left alone while the cluster names it a primary or it
+        answers a PING. A startup host name that names no node of the
+        cluster, such as a headless Service's, resolves to any of the nodes,
+        so a PING through it says nothing about the one a connection reached:
+        a topology query through it, which takes a moment, is given up when it
+        is still unanswered at the next check.
         """
+        manager = self.nodes_manager
         waited_on: dict[Address, list[ClusterNode]] = {}
         busy_seed_connections: weakref.WeakSet[Connection] = weakref.WeakSet()
         stalled: list[tuple[ClusterNode, Connection]] = []
@@ -375,7 +446,11 @@ class _RedisCluster(RedisCluster):
             busy = _busy_connections(node)
             if not busy:
                 continue
-            if _is_ip_address(node.host):
+            if (
+                _is_ip_address(node.host)
+                or node.name not in self._seed_names
+                or node.name in manager.nodes_cache
+            ):
                 waited_on.setdefault((node.host, int(node.port)), []).append(node)
                 continue
             for connection in busy:
@@ -464,6 +539,25 @@ def _busy_connections(node: ClusterNode) -> list[Connection]:
         for connection in node._connections
         if connection.is_connected and id(connection) not in free
     ]
+
+
+def _backoff_delay(retry: object, failures: int) -> float:
+    """Get the wait before a command's next attempt, as redis-py 8.2 computes it.
+
+    Args:
+        retry: The cluster client's retry policy.
+        failures: The command's failed attempts so far.
+
+    Returns:
+        The wait in seconds, none for a retry policy without a backoff.
+    """
+    # Retry keeps its backoff private; redis-py 8.2 reads it the same way.
+    backoff = getattr(retry, "_backoff", None)
+    if backoff is None:
+        return 0
+    if failures == 1:
+        backoff.reset()
+    return backoff.compute(failures)
 
 
 def _is_ip_address(host: str) -> bool:

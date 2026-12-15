@@ -3490,6 +3490,7 @@ def test_health_redis_cluster_does_not_retry(monkeypatch: pytest.MonkeyPatch):
     from redis.asyncio import RedisCluster
 
     monkeypatch.setattr(prerequisites, "parse_redis_url", lambda: "redis+cluster://n1")
+    monkeypatch.delenv("REFLEX_REDIS_MAX_CONNECTIONS", raising=False)
     monkeypatch.setattr(prerequisites, "_health_redis", None)
 
     client = prerequisites._get_health_redis()
