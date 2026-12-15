@@ -28,6 +28,9 @@ version = "0.0.0"
 def git(repo: Path, *args: str) -> str:
     """Run a git command in a repository.
 
+    Without automatic maintenance: git starts it in the background after a
+    commit, and its lock comes and goes under a copy of the repository.
+
     Args:
         repo: The repository directory.
         *args: The git arguments.
@@ -36,7 +39,16 @@ def git(repo: Path, *args: str) -> str:
         The command's stdout.
     """
     return subprocess.check_output(
-        ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *args],
+        [
+            "git",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "user.name=t",
+            "-c",
+            "maintenance.auto=false",
+            *args,
+        ],
         cwd=repo,
         text=True,
     )
