@@ -164,14 +164,52 @@ def test_a_name_javascript_reserves_is_bound_with_a_dollar():
             value: A parameter named as no such word.
 
         Returns:
-            The nested function, whose own ``new`` shadows the outer one.
+            The nested function, whose own ``new`` is bound apart from the outer one.
         """
         default = js.const("default", new.value)
         return js.function(lambda new: [new, this, value, default])
 
     assert str(js.function(handler)) == (
         "(new$, this$, value) => { const default$ = new$.value; "
-        "return (new$) => ([new$, this$, value, default$]); }"
+        "return (new$$1) => ([new$$1, this$, value, default$]); }"
+    )
+
+
+def test_a_nested_function_binds_its_names_apart_from_the_enclosing_ones():
+    """A name a function or a block binds is not bound again inside it, so it can still be read there."""
+
+    def outer(value):
+        """Return functions binding the names this one binds, which read them.
+
+        Args:
+            value: A parameter the nested functions bind again.
+
+        Returns:
+            The nested functions.
+        """
+        total = js.const("total", value + 1)
+
+        def inner(value, total):
+            """Bind the outer names again, and once more in a branch and a function.
+
+            Args:
+                value: A parameter named as the outer one.
+                total: A parameter named as the outer constant.
+
+            Returns:
+                A function binding ``value`` a third time.
+            """
+            js.if_(value, lambda: js.const("value", value + total))
+            return js.function(lambda value: [outer_value, value, total, outer_total])
+
+        outer_value, outer_total = value, total
+        return [js.function(lambda value: outer_value + value), js.function(inner)]
+
+    assert str(js.function(outer)) == (
+        "(value) => { const total = (value + 1); "
+        "return [(value$1) => ((value + value$1)), "
+        "(value$1, total$1) => { if (value$1) { const value$2 = (value$1 + total$1); return value$2; } "
+        "return (value$2) => ([value, value$2, total$1, total]); }]; }"
     )
 
 
@@ -218,9 +256,10 @@ def test_statement_errors():
         js.const("x", 1)
         js.if_(True, lambda: js.const("x", 2))
 
-    # A branch is a block of its own, which may declare a name again.
+    # A branch is a block of its own, which may declare a name again: it binds
+    # it apart, so the value it declares can read the enclosing one.
     assert str(js.function(branches)) == (
-        "() => { const x = 1; if (true) { const x = 2; return x; } }"
+        "() => { const x = 1; if (true) { const x$1 = 2; return x$1; } }"
     )
 
 
