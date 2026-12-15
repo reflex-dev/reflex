@@ -786,6 +786,51 @@ async def test_changes_before_a_flush_reach_the_other_linked_clients(
     assert clients.shown["b"][room_name] == {x: 5, y: 6}
 
 
+async def test_event_that_changes_nothing_updates_no_other_client(
+    linked_clients: LinkedClients, monkeypatch: pytest.MonkeyPatch
+):
+    """An event that leaves the linked states as they were starts no update of the others.
+
+    Whether it loads the linked state or not. A change after it is still
+    sent, with only the vars it changed.
+
+    Args:
+        linked_clients: The app and what its clients show.
+        monkeypatch: Records the updates of the other linked clients.
+    """
+    clients = linked_clients
+    await clients.link("a")
+    await clients.link("b")
+    updates: list[tuple[set[str], dict[str, set[str]]]] = []
+
+    def record_update(
+        affected_tokens: set[str],
+        previous_dirty_vars: dict[str, set[str]],
+        state_type: type[BaseState],
+    ) -> list[asyncio.Task]:
+        updates.append((affected_tokens, previous_dirty_vars))
+        return _do_update_other_tokens(affected_tokens, previous_dirty_vars, state_type)
+
+    monkeypatch.setattr("reflex.istate.shared._do_update_other_tokens", record_update)
+
+    def change_nothing(state: Any) -> None:
+        pass
+
+    await clients.event("a", clients.room, change_nothing)
+    await clients.event("a", clients.child, change_nothing)
+    await clients.event("a", clients.reader, change_nothing)
+    await clients.event(None, clients.room, change_nothing)
+    assert updates == []
+    assert clients.emit.await_count == 0
+
+    def set_z(child: Any) -> None:
+        child.z = 7
+
+    await clients.event("a", clients.child, set_z)
+    assert updates == [({"b" + clients.suffix}, {clients.child.get_full_name(): {"z"}})]
+    assert clients.view("b") == {"x": 0, "z": 7, "room_x": 0, "child_z": 7}
+
+
 async def test_get_state_returns_the_substate_of_the_linked_state(
     linked_clients: LinkedClients,
 ):

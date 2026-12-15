@@ -561,11 +561,10 @@ class SharedStateBaseInternal(State):
                         # the tree, so the event's deltas did not clean what
                         # the handler wrote to it.
                         linked_state._clean()
-                    linked_state._take_previous_dirty_vars(current_dirty_vars)
-                    if (
-                        linked_state._was_touched
-                        or linked_state._previous_dirty_vars is not None
-                    ):
+                    # Only a changed var concerns the other clients. Not
+                    # _was_touched, which also marks what is only to be
+                    # persisted, and stays set where nothing is.
+                    if linked_state._take_previous_dirty_vars(current_dirty_vars):
                         affected_tokens.update(
                             token
                             for token in linked_state._linked_from
@@ -624,10 +623,10 @@ class SharedStateBaseInternal(State):
         for substate in self.substates.values():
             if not isinstance(substate, SharedState):
                 continue
-            if substate._linked_from:
-                taken = substate._take_previous_dirty_vars(current_dirty_vars)
-                if substate._was_touched or taken:
-                    affected_tokens.update(substate._linked_from)
+            if substate._linked_from and substate._take_previous_dirty_vars(
+                current_dirty_vars
+            ):
+                affected_tokens.update(substate._linked_from)
             substate._collect_shared_token_updates(affected_tokens, current_dirty_vars)
 
 
