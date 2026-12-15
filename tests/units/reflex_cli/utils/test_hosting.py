@@ -1895,4 +1895,8 @@ def test_a_browser_login_prints_the_code_the_approval_page_asks_for(
 
     assert hosting._authenticate_on_browser() == ("", None)
 
-    assert any("NKDN-PR3Q" in str(call.args[0]) for call in printed.call_args_list)
+    printed.assert_any_call(
+        "Your login code is NKDN-PR3Q. Enter it on that page to approve this login, "
+        "and approve only a code shown here.",
+        markup=False,
+    )
