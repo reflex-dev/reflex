@@ -2318,11 +2318,12 @@ async def test_bare_handler_returned_future_is_awaited(
 
 
 @pytest.mark.parametrize(
-    ("await_child", "fail_child"), [(False, False), (True, False), (True, True)]
+    ("await_child", "failure_timing"),
+    [(False, None), (True, None), (True, "after_cancel"), (True, "before_resume")],
 )
 async def test_detached_event_survives_superseding_parent(
     await_child: bool,
-    fail_child: bool,
+    failure_timing: str | None,
     processor: EventProcessor,
     token: str,
 ):
@@ -2330,7 +2331,7 @@ async def test_detached_event_survives_superseding_parent(
 
     Args:
         await_child: Whether the parent awaits the detached handler.
-        fail_child: Whether the job fails after its parent is gone.
+        failure_timing: When the child fails relative to the parent cancellation.
         processor: The event processor fixture.
         token: The client token.
     """
@@ -2338,19 +2339,33 @@ async def test_detached_event_survives_superseding_parent(
     detached_started = asyncio.Event()
     release_detached = asyncio.Event()
     results: list[str] = []
-    reported: list[Exception] = []
-    processor.backend_exception_handler = reported.append
+    reported: list[tuple[Exception, str]] = []
+
+    def report(error: Exception) -> None:
+        reported.append((error, traceback.extract_tb(error.__traceback__)[-1].name))
+
+    processor.backend_exception_handler = report
     failure = ValueError("detached failure")
+    waiter: asyncio.Task | None = None
 
     async def detached_job() -> None:
+        if failure_timing == "before_resume":
+            # Fail first, then cancel the caller before it receives the exception.
+            assert waiter is not None
+            cancel = waiter.cancel
+            processor._futures[EventContext.get().txid].add_done_callback(
+                lambda _: cancel()
+            )
         detached_started.set()
         await release_detached.wait()
         results.append("detached_done")
-        if fail_child:
+        if failure_timing:
             raise failure
 
     async def on_load(page: str) -> None:
+        nonlocal waiter
         if page == "a":
+            waiter = asyncio.current_task()
             parent_a_waiting.set()
             try:
                 if await_child:
@@ -2380,14 +2395,23 @@ async def test_detached_event_survives_superseding_parent(
         await asyncio.wait_for(detached_started.wait(), timeout=1)
         assert first.children == []
 
-        second = await ep.enqueue(token, Event.from_event_type(on_load_handler("b"))[0])
-        await asyncio.wait_for(second.wait_all(), timeout=1)
-        assert first.cancelled()
+        if failure_timing != "before_resume":
+            second = await ep.enqueue(
+                token, Event.from_event_type(on_load_handler("b"))[0]
+            )
+            await asyncio.wait_for(second.wait_all(), timeout=1)
+            assert first.cancelled()
         release_detached.set()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(first, timeout=1)
         await asyncio.wait_for(ep.join(), timeout=1)
 
-    assert results == ["parent_a_cancelled", "detached_done"]
-    assert reported == ([failure] if fail_child else [])
+    assert results == (
+        ["detached_done", "parent_a_cancelled"]
+        if failure_timing == "before_resume"
+        else ["parent_a_cancelled", "detached_done"]
+    )
+    assert reported == ([(failure, "detached_job")] if failure_timing else [])
 
 
 class _FakeEventNamespace:

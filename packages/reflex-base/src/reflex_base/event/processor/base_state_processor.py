@@ -785,14 +785,17 @@ async def execute_event_inline(spec: EventSpec) -> Any:
         # An exception the event raises is delivered here, like the inline
         # call's, so it is this caller's to catch or to fail with.
         future.awaited = True
-        if not handler.detached:
-            return await future
         try:
-            return await asyncio.shield(future)
+            return await asyncio.shield(future) if handler.detached else await future
         except asyncio.CancelledError:
-            # The detached job can still fail after its caller is gone.
+            # Return pending errors to the processor, including a failure
+            # already queued for delivery when this waiter was cancelled.
             future.awaited = False
+            if future._report_if_abandoned is not None:
+                future._report_if_abandoned()
             raise
+        finally:
+            future._report_if_abandoned = None
     if handler.is_background or handler.detached:
         kind = "Detached" if handler.detached else "Background"
         msg = (
