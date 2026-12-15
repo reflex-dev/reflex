@@ -93,6 +93,11 @@ def is_wrapped(text: str, open: str, close: str | None = None) -> bool:
     "((abc))"   --> True
     "(abc)"     --> True
 
+    When the open and close characters are the same (quotes), the text is wrapped
+    if no unescaped delimiter appears between the first and the last one:
+    '"abc"'     --> True
+    '"a" + "b"' --> False
+
     Args:
         text: The text to check.
         open: The open character.
@@ -102,8 +107,23 @@ def is_wrapped(text: str, open: str, close: str | None = None) -> bool:
         Whether the text is wrapped.
     """
     close = get_close_char(open, close)
-    if not (text.startswith(open) and text.endswith(close)):
+    if len(text) < len(open) + len(close) or not (
+        text.startswith(open) and text.endswith(close)
+    ):
         return False
+
+    if open == close:
+        # The depth count below cannot tell an opening from a closing delimiter.
+        escaped = False
+        for ch in text[len(open) : -len(close)]:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == open:
+                return False
+        # A backslash before the last delimiter escapes it.
+        return not escaped
 
     depth = 0
     for ch in text[:-1]:

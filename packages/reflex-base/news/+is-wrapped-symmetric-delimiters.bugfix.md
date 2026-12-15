@@ -1,0 +1,1 @@
+`is_wrapped` and `wrap(..., check_first=True)` now recognize text already wrapped in a quote or backtick, such as `"abc"`, instead of always reporting it as unwrapped, and no longer treat a lone delimiter such as `"` as wrapped. Text with an unescaped delimiter inside, such as `"a" + "b"`, is still not wrapped.
