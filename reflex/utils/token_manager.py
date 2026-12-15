@@ -238,8 +238,6 @@ class RedisTokenManager(LocalTokenManager):
         self._socket_record_task: asyncio.Task | None = None
         self._lost_and_found_task: asyncio.Task | None = None
         self._lost_and_found_subscribed = asyncio.Event()
-        self._lost_and_found_state_changed = asyncio.Event()
-        self._lost_and_found_subscription_active = False
         # Event loop time until which connects wait for the subscription.
         self._lost_and_found_wait_deadline = 0.0
 
@@ -451,27 +449,24 @@ class RedisTokenManager(LocalTokenManager):
         self._lost_and_found_wait_deadline = (
             asyncio.get_running_loop().time() + LOST_AND_FOUND_SUBSCRIBE_TIMEOUT
         )
-        self._lost_and_found_subscription_active = True
-        self._lost_and_found_state_changed.set()
-        try:
-            async with self.redis.pubsub() as pubsub:
-                try:
-                    await pubsub.psubscribe(
-                        f"channel:{self._get_lost_and_found_key(self.instance_id)}"
-                    )
-                    # Messages are only delivered once redis confirms the subscription.
-                    async for message in pubsub.listen():
-                        if message["type"] == "pmessage":
-                            record = pickle.loads(message["data"])
-                            await emit_update(record.update, record.token)
-                        elif message["type"] == "psubscribe":
-                            self._lost_and_found_subscribed.set()
-                finally:
-                    self._lost_and_found_subscribed.clear()
-        finally:
-            self._lost_and_found_subscription_active = False
-            self._lost_and_found_wait_deadline = 0.0
-            self._lost_and_found_state_changed.set()
+        async with self.redis.pubsub() as pubsub:
+            try:
+                await pubsub.psubscribe(
+                    f"channel:{self._get_lost_and_found_key(self.instance_id)}"
+                )
+                # Messages are only delivered once redis confirms the subscription.
+                async for message in pubsub.listen():
+                    if message["type"] == "pmessage":
+                        record = pickle.loads(message["data"])
+                        await emit_update(record.update, record.token)
+                    elif message["type"] == "psubscribe":
+                        self._lost_and_found_subscribed.set()
+            finally:
+                self._lost_and_found_subscribed.clear()
+                # Keep connects waiting through the subscriber's retry delay.
+                self._lost_and_found_wait_deadline = (
+                    asyncio.get_running_loop().time() + LOST_AND_FOUND_SUBSCRIBE_TIMEOUT
+                )
 
     def ensure_lost_and_found_task(
         self,
@@ -482,13 +477,27 @@ class RedisTokenManager(LocalTokenManager):
         Args:
             emit_update: The function to emit state updates.
         """
-        ensure_task(
+        if (
+            self._lost_and_found_task is not None
+            and not self._lost_and_found_task.done()
+        ):
+            return
+        subscriber = ensure_task(
             owner=self,
             task_attribute="_lost_and_found_task",
             coro_function=self._subscribe_lost_and_found_updates,
             suppress_exceptions=[Exception],
             emit_update=emit_update,
         )
+
+        def wake_waiters(task: asyncio.Task) -> None:
+            """Release pending connects when the subscriber stops without confirming."""
+            # Pulse the event without leaving it marked as subscribed.
+            if self._lost_and_found_task is task or self._lost_and_found_task is None:
+                self._lost_and_found_subscribed.set()
+                self._lost_and_found_subscribed.clear()
+
+        subscriber.add_done_callback(wake_waiters)
 
     async def ensure_lost_and_found_subscribed(
         self,
@@ -511,24 +520,13 @@ class RedisTokenManager(LocalTokenManager):
         loop = asyncio.get_running_loop()
         if self._lost_and_found_task is None or self._lost_and_found_task.done():
             self.ensure_lost_and_found_task(emit_update)
+            self._lost_and_found_wait_deadline = (
+                loop.time() + LOST_AND_FOUND_SUBSCRIBE_TIMEOUT
+            )
         waited = False
         while not self._lost_and_found_subscribed.is_set():
             # Re-read each time: a timeout can fire up to a clock tick early,
             # and a new subscription attempt moves the deadline.
-            if not self._lost_and_found_subscription_active:
-                subscriber = self._lost_and_found_task
-                if subscriber is None or subscriber.done():
-                    return
-                self._lost_and_found_state_changed.clear()
-                changed = asyncio.create_task(self._lost_and_found_state_changed.wait())
-                try:
-                    await asyncio.wait(
-                        {changed, subscriber}, return_when=asyncio.FIRST_COMPLETED
-                    )
-                finally:
-                    changed.cancel()
-                    await asyncio.gather(changed, return_exceptions=True)
-                continue
             if (remaining := self._lost_and_found_wait_deadline - loop.time()) <= 0:
                 if waited:
                     logger.warning(
@@ -536,11 +534,15 @@ class RedisTokenManager(LocalTokenManager):
                         "time; updates from other instances may be lost until it does."
                     )
                 return
+            subscriber = self._lost_and_found_task
+            if subscriber is None or subscriber.done():
+                return
             waited = True
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(
-                    self._lost_and_found_subscribed.wait(), timeout=remaining
-                )
+            try:
+                async with asyncio.timeout(remaining):
+                    await self._lost_and_found_subscribed.wait()
+            except TimeoutError:
+                continue
 
     async def _get_token_owner(self, token: str, refresh: bool = False) -> str | None:
         """Get the instance ID of the owner of a token.

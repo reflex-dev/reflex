@@ -1259,7 +1259,6 @@ async def test_redis_token_manager_wait_during_resubscribe_backoff_stops_on_clos
     release_first_subscription = asyncio.Event()
     retry_delay_started = asyncio.Event()
     release_retry_delay = asyncio.Event()
-    state_wait_started = asyncio.Event()
 
     async def listen():
         """Fail the first subscription so the background task enters backoff.
@@ -1296,21 +1295,17 @@ async def test_redis_token_manager_wait_during_resubscribe_backoff_stops_on_clos
     monkeypatch.setattr("reflex.utils.tasks.asyncio.sleep", controlled_sleep)
     manager = RedisTokenManager(Mock(pubsub=pubsub, aclose=AsyncMock()))
 
-    # Observe that the concurrent caller has entered the state-change wait before
-    # closing the manager. This avoids relying on scheduler timing.
-    original_state_wait = manager._lost_and_found_state_changed.wait
-
-    async def observed_state_wait():
-        state_wait_started.set()
-        await original_state_wait()
-
-    monkeypatch.setattr(
-        manager._lost_and_found_state_changed, "wait", observed_state_wait
-    )
-
     try:
         await manager.ensure_lost_and_found_subscribed(AsyncMock())
         await first_subscription_failed.wait()
+        wait_started = asyncio.Event()
+        original_wait = manager._lost_and_found_subscribed.wait
+
+        async def observed_wait():
+            wait_started.set()
+            return await original_wait()
+
+        monkeypatch.setattr(manager._lost_and_found_subscribed, "wait", observed_wait)
         manager._lost_and_found_wait_deadline = asyncio.get_running_loop().time() - 1
 
         release_first_subscription.set()
@@ -1319,7 +1314,7 @@ async def test_redis_token_manager_wait_during_resubscribe_backoff_stops_on_clos
         waiting = asyncio.create_task(
             manager.ensure_lost_and_found_subscribed(AsyncMock())
         )
-        await state_wait_started.wait()
+        await asyncio.wait_for(wait_started.wait(), timeout=1)
         assert not waiting.done()
 
         subscriber_task = manager._lost_and_found_task
@@ -1333,6 +1328,33 @@ async def test_redis_token_manager_wait_during_resubscribe_backoff_stops_on_clos
     finally:
         release_retry_delay.set()
         await manager.close()
+
+
+@pytest.mark.asyncio
+async def test_redis_token_manager_close_while_psubscribe_is_pending():
+    """Closing also releases connects when Redis never accepts PSUBSCRIBE."""
+    started = asyncio.Event()
+
+    async def psubscribe(pattern: str):
+        started.set()
+        await asyncio.Event().wait()
+
+    @asynccontextmanager
+    async def pubsub():
+        yield Mock(psubscribe=psubscribe)
+
+    manager = RedisTokenManager(Mock(pubsub=pubsub, aclose=AsyncMock()))
+    manager.ensure_lost_and_found_task(AsyncMock())
+    try:
+        await asyncio.wait_for(started.wait(), timeout=1)
+        waiting = asyncio.create_task(
+            manager.ensure_lost_and_found_subscribed(AsyncMock())
+        )
+        await asyncio.sleep(0)
+        assert not waiting.done()
+    finally:
+        await manager.close()
+    await asyncio.wait_for(waiting, timeout=1)
 
 
 @pytest.mark.usefixtures("redis_url")
