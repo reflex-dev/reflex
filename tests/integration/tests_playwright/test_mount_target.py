@@ -18,6 +18,7 @@ from reflex_base import constants as base_constants
 import reflex.constants
 from reflex.testing import AppHarnessProd
 from reflex.utils.prerequisites import get_web_dir
+from tests.integration.utils import assert_loopback_session_cookies
 
 
 def MountTargetApp():
@@ -188,18 +189,10 @@ def test_embedded_session_cookie_preserves_state_on_reload(
     ) as exchanged:
         page.goto(f"{base.rstrip('/')}/host.html")
     assert exchanged.value.status == 200
-    cookies = [
-        cookie
-        for cookie in page.context.cookies()
-        if "reflex_session_" in cookie.get("name", "")
-    ]
-    assert len(cookies) == 1
-    assert cookies[0].get("httpOnly") is True
-    assert cookies[0].get("secure") is True
-    assert cookies[0].get("sameSite") == "None"
-    cookie_value = cookies[0].get("value")
-    assert cookie_value
-    assert cookie_value not in page.evaluate("document.cookie")
+    assert mount_target_app.app_instance is not None
+    assert_loopback_session_cookies(
+        page, mount_target_app.app_instance._session_token_manager.cookie_name
+    )
 
     expect(page.locator("#reflex-root #count")).to_have_text("count: 0")
     page.locator("#reflex-root #inc").click()

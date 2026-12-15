@@ -33,6 +33,7 @@ from reflex_base.components.memo import (
 )
 from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.registry import RegistrationContext
+from reflex_base.state.delta import _resolve_delta
 from reflex_base.style import Style
 from reflex_base.utils import format, imports, memo_paths, serializers, types
 from reflex_base.utils.exceptions import VarTypeError
@@ -47,7 +48,6 @@ from reflex_components_core.el.elements.other import Html
 from reflex_components_core.el.elements.sectioning import Body
 
 from reflex.assets import _unlinked_shared_assets
-from reflex.istate.delta import _resolve_delta
 from reflex.istate.storage import (
     ClientStorageBase,
     Cookie,
@@ -463,7 +463,10 @@ def _compile_client_storage_recursive(
             session_storage[state_key] = options
         else:
             continue
-    for substate in state.get_substates():
+    # Sorted: a set of classes iterates in an order that varies between processes.
+    for substate in sorted(
+        state.get_substates(), key=lambda substate: substate.get_full_name()
+    ):
         (
             substate_cookies,
             substate_local_storage,
@@ -595,14 +598,11 @@ def compile_experimental_component_memo(
     Returns:
         A tuple of the compiled component definition and its imports.
     """
-    hole_child = definition.passthrough_hole_child
-    if hole_child is not None:
-        # Passthrough memo: shallow-copy the root only — ``render.children``
-        # still aliases the user-authored descendants so root-level walkers
-        # (e.g. ``Form._get_form_refs``) can introspect the real subtree, but
-        # we skip the O(n) deepcopy + recursive style pass. Descendants are
-        # rendered AND styled in the page scope, not here, so only the root
-        # needs app-level style merged.
+    if definition.passthrough_hole_child is not None:
+        # Passthrough memo: the body's only child is the ``{children}`` hole,
+        # so shallow-copy the root and skip the O(n) deepcopy + recursive style
+        # pass. Descendants are rendered AND styled in the page scope, not
+        # here, so only the root needs app-level style merged.
         render = copy.copy(definition.component)
         _apply_root_style(render)
 
@@ -620,18 +620,8 @@ def compile_experimental_component_memo(
                 {analysis.dynamic_import} if analysis.dynamic_import else set()
             )
             render._imports_cache = analysis.imports
-        # Strings returned by the root's ``add_hooks`` can reference symbols
-        # (``refs``, ``EventLoopContext``, etc.) that normally reach this module
-        # through descendants' ``_get_hooks_imports`` / ``_get_imports``. JS
-        # imports are side-effect-free and dedup cleanly, so pulling the
-        # whole subtree's imports here is safe even when some go unused.
-        # ``_get_all_imports`` is read-only on the descendants, so the shallow
-        # aliasing above is fine.
         all_imports = render._get_all_imports()
 
-        # Swap children for JSX render: the memo body template emits a
-        # ``{children}`` hole in place of the real descendants.
-        render.children = [hole_child]
         if analysis is None:
             rendered = render.render()
         else:
@@ -871,6 +861,7 @@ def create_document_root(
     html_lang: str | None = None,
     html_custom_attrs: dict[str, Var | Any] | None = None,
     default_color_mode: str = "system",
+    scroll_restoration: bool = True,
 ) -> Component:
     """Create the document root.
 
@@ -880,6 +871,7 @@ def create_document_root(
         html_custom_attrs: custom attributes added to the html root element.
         default_color_mode: The color mode applied before hydration when no theme
             is saved in the browser.
+        scroll_restoration: Whether to render React Router's ScrollRestoration.
 
     Returns:
         The document root.
@@ -953,7 +945,7 @@ def create_document_root(
         Head.create(*head_components),
         Body.create(
             Var("children"),
-            ScrollRestoration.create(),
+            *([ScrollRestoration.create()] if scroll_restoration else []),
             Scripts.create(),
         ),
         lang=html_lang or "en",

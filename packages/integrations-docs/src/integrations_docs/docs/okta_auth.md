@@ -67,11 +67,11 @@ Example: `https://{yourOktaDomain}.okta.com/oauth2/default`
 
 ## Step 3: Configure the Integration
 
-1. In Reflex Build, open the **Integrations** tab and select your existing **Okta Auth** connection.
+1. Open **Data & integrations → Your integrations** and select your existing **Okta Auth** connection. Open **Configuration** and select **Modify** to edit the fields.
 2. Fill in the credential fields:
-   - **OKTA_CLIENT_ID**: your Client ID
-   - **OKTA_CLIENT_SECRET**: your Client Secret
-   - **OKTA_ISSUER_URI**: your Issuer URI
+   - **Okta client ID**: your Client ID
+   - **Okta client secret**: your Client Secret
+   - **Okta issuer URI**: your Issuer URI
 3. Click **Save Changes**.
 
 Your app can now authenticate users through Okta using the secure OAuth 2.0 / OIDC flow.

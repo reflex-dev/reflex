@@ -67,24 +67,24 @@ With AWS integration, your app can:
    * **Access Key ID:** `AKIAIOSFODNN7EXAMPLE`
    * **Secret Access Key:** `wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY`
 
-## Step 2: Configure the Integration in Your App
+## Step 2: Connect the integration to your project
 
-1. In Reflex Build, open the **Integrations** tab, select the **AWS** card, and click **Add connection**.
-2. Enter your **AWS_ACCESS_KEY_ID** and **AWS_SECRET_ACCESS_KEY**.
-3. **(Optional)** Enter your **AWS_REGION** (e.g., `us-east-1`, `eu-west-1`). Defaults to `us-east-1`.
-4. **(Optional)** Enter an **AWS_ENDPOINT_URL** if using S3-compatible services. The app runs in Reflex's cloud, so the endpoint must be reachable from the internet:
+1. Open **Data & integrations → Explore** and select **AWS**.
+2. Enter your **Access key ID** and **Secret access key**.
+3. **(Optional)** Enter your **Region** (e.g., `us-east-1`, `eu-west-1`). Defaults to `us-east-1`.
+4. **(Optional)** Enter an **Endpoint URL** if using S3-compatible services. The app runs in Reflex's cloud, so the endpoint must be reachable from the internet:
    - **MinIO:** your MinIO server's public URL
    - **Cloudflare R2:** `https://<account-id>.r2.cloudflarestorage.com`
    - **DigitalOcean Spaces:** `https://<region>.digitaloceanspaces.com`
    - Leave blank for standard AWS services.
-5. Click **Connect** to save the connection.
+5. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
 Once connected, your app can access AWS services using boto3.
 
 ## Important Notes
 
 * **IAM permissions:** Ensure your IAM user has the necessary permissions for the AWS services you plan to use. Attach service-specific policies (e.g., `AmazonS3FullAccess`, `AmazonDynamoDBFullAccess`, `AWSLambda_FullAccess`) or create custom policies with least-privilege access.
-* **AWS Region:** Most AWS services are region-specific. Set **AWS_REGION** to the region where your resources are located (e.g., S3 buckets, DynamoDB tables, Lambda functions).
+* **AWS Region:** Most AWS services are region-specific. Set **Region** to the region where your resources are located (e.g., S3 buckets, DynamoDB tables, Lambda functions).
 * **Cost management:** Monitor AWS usage and costs through the AWS Billing Dashboard. Set up billing alerts to avoid unexpected charges.
 * **Security:** Rotate your access keys regularly and enable MFA for AWS console access. Apply least-privilege IAM policies to limit permissions to only what's needed.
 * **S3-compatible services:** For S3 operations, this integration works with S3-compatible storage like MinIO (self-hosted), Cloudflare R2 (zero egress fees), and DigitalOcean Spaces. Just provide the custom endpoint URL in the configuration.

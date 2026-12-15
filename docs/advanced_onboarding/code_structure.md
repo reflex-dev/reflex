@@ -69,7 +69,7 @@ Most applications maintain a consistent layout and structure across pages. Defin
 **Best Practices**
 
 1. Factor out common frontend UI elements into a function that returns a component.
-2. If a function accepts a function that returns a component, it can be used as a decorator as seen below.
+2. If a function accepts a function that returns a component, it can be used as a decorator.
 
 ```python
 from typing import Callable
@@ -91,7 +91,19 @@ def template(page: Callable[[], rx.Component]) -> rx.Component:
     )
 ```
 
-The `@template` decorator should appear below the `@rx.page` decorator and above the page-returning function. See the [Posts Page](#a-post-page:-example_big_app/pages/posts.py) code for an example.
+Apply `@template` directly to the page function, with `@rx.page` above it, so the
+registered page includes the layout:
+
+```python
+@rx.page(route="/posts")
+@template
+def posts():
+    return rx.text("Posts")
+```
+
+Because `template` returns a component rather than a function, `@rx.page` can no
+longer derive the route from the function name, so pass `route` explicitly. See the
+[Posts Page](#a-post-page:-example_big_app/pages/posts.py) code for a full example.
 
 ## State Management
 

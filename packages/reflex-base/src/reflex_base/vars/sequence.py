@@ -785,6 +785,18 @@ STRING_TYPE = TypingExtensionsTypeVar("STRING_TYPE", default=str, covariant=True
 class StringVar(Var[STRING_TYPE], python_types=str):
     """Base class for immutable string vars."""
 
+    def _or_empty(self) -> StringVar[Any]:
+        """View an optional string as an empty string while it holds None.
+
+        Returns:
+            The string, guarded against None if its type allows None.
+        """
+        var_type = self._var_type
+        # Most strings are plain ``str``: skip the union check for them.
+        if var_type is str or not types.is_optional(var_type):
+            return self
+        return string_or_empty_operation(self)
+
     def __add__(self, other: StringVar | str) -> ConcatVarOperation:
         """Concatenate two strings.
 
@@ -827,7 +839,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         ):
             raise_unsupported_operand_types("*", (type(self), type(other)))
 
-        return string_repeat_operation(self, other)
+        return string_repeat_operation(self._or_empty(), other)
 
     def __rmul__(self, other: NumberVar | int) -> StringVar:
         """Multiply the sequence by a number or an integer.
@@ -843,7 +855,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         ):
             raise_unsupported_operand_types("*", (type(other), type(self)))
 
-        return string_repeat_operation(self, other)
+        return string_repeat_operation(self._or_empty(), other)
 
     @overload
     def __getitem__(self, i: slice) -> StringVar: ...
@@ -884,7 +896,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         Returns:
             The string lower operation.
         """
-        return string_lower_operation(self)
+        return string_lower_operation(self._or_empty())
 
     def lstrip(self, chars: StringVar | str | None = None) -> StringVar:
         """Left strip the string.
@@ -898,7 +910,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         if chars is not None and not isinstance(chars, (StringVar, str)):
             raise_unsupported_operand_types("lstrip", (type(self), type(chars)))
 
-        return string_lstrip_operation(self, chars)
+        return string_lstrip_operation(self._or_empty(), chars)
 
     def upper(self) -> StringVar:
         """Convert the string to uppercase.
@@ -906,20 +918,18 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         Returns:
             The string upper operation.
         """
-        return string_upper_operation(self)
+        return string_upper_operation(self._or_empty())
 
     def title(self) -> StringVar:
         """Convert the string to title case, as Python's str.title does.
 
         A word starts after any character that is not cased, such as a hyphen or
-        a digit. The character data comes from the browser's Unicode version, and
-        a character whose title case differs from its upper case, such as ß,
-        gets its upper case.
+        a digit. The character data comes from the browser's Unicode version.
 
         Returns:
             The string title operation.
         """
-        return string_title_operation(self)
+        return string_title_operation(self._or_empty())
 
     def capitalize(self) -> StringVar:
         """Capitalize the string.
@@ -927,7 +937,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         Returns:
             The string capitalize operation.
         """
-        return string_capitalize_operation(self)
+        return string_capitalize_operation(self._or_empty())
 
     def strip(self, chars: StringVar | str | None = None) -> StringVar:
         """Strip the string.
@@ -941,7 +951,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         if chars is not None and not isinstance(chars, (StringVar, str)):
             raise_unsupported_operand_types("strip", (type(self), type(chars)))
 
-        return string_strip_operation(self, chars)
+        return string_strip_operation(self._or_empty(), chars)
 
     def reversed(self) -> StringVar:
         """Reverse the string.
@@ -963,7 +973,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         if chars is not None and not isinstance(chars, (StringVar, str)):
             raise_unsupported_operand_types("rstrip", (type(self), type(chars)))
 
-        return string_rstrip_operation(self, chars)
+        return string_rstrip_operation(self._or_empty(), chars)
 
     def contains(
         self, other: StringVar | str, field: StringVar | str | None = None
@@ -983,13 +993,18 @@ class StringVar(Var[STRING_TYPE], python_types=str):
             if not isinstance(field, (StringVar, str)):
                 raise_unsupported_operand_types("contains", (type(self), type(field)))
             return string_contains_field_operation(self, other, field)
-        return string_contains_operation(self, other)
+        return string_contains_operation(self._or_empty(), other)
 
     def split(self, separator: StringVar | str = "") -> ArrayVar[list[str]]:
         """Split the string.
 
+        With no separator, or an empty one, this splits into individual
+        characters. That differs from Python's ``str.split()``, which splits
+        on whitespace. Pass a separator such as ``" "`` to split into words.
+
         Args:
-            separator: The separator.
+            separator: The separator. Defaults to ``""``, which splits into
+                individual characters.
 
         Returns:
             The string split operation.
@@ -1009,7 +1024,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         """
         if not isinstance(prefix, (StringVar, str)):
             raise_unsupported_operand_types("startswith", (type(self), type(prefix)))
-        return string_starts_with_operation(self, prefix)
+        return string_starts_with_operation(self._or_empty(), prefix)
 
     def endswith(self, suffix: StringVar | str) -> BooleanVar:
         """Check if the string ends with a suffix.
@@ -1022,7 +1037,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         """
         if not isinstance(suffix, (StringVar, str)):
             raise_unsupported_operand_types("endswith", (type(self), type(suffix)))
-        return string_ends_with_operation(self, suffix)
+        return string_ends_with_operation(self._or_empty(), suffix)
 
     def __lt__(self, other: StringVar | str) -> BooleanVar:
         """Check if the string is less than another string.
@@ -1105,7 +1120,7 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         if not isinstance(new_value, (StringVar, str)):
             raise_unsupported_operand_types("replace", (type(self), type(new_value)))
 
-        return string_replace_operation(self, search_value, new_value)
+        return string_replace_operation(self._or_empty(), search_value, new_value)
 
 
 @var_operation
@@ -1165,6 +1180,22 @@ def string_ge_operation(lhs: StringVar[Any] | str, rhs: StringVar[Any] | str):
 
 
 @var_operation
+def string_or_empty_operation(string: Var) -> CustomVarOperationReturn[str]:
+    """View an optional string as an empty string while it holds None.
+
+    Args:
+        string: The optional string.
+
+    Returns:
+        The guarded string operation, typed without None.
+    """
+    return var_operation_return(
+        js_expression=f'({string!s} ?? "")',
+        var_type=types.value_inside_optional(string._var_type),
+    )
+
+
+@var_operation
 def string_lower_operation(string: StringVar[Any]):
     """Convert a string to lowercase.
 
@@ -1209,7 +1240,7 @@ def string_title_operation(string: StringVar[Any]):
 
 @var_operation
 def string_capitalize_operation(string: StringVar[Any]):
-    """Capitalize a string.
+    """Capitalize a string, as Python's str.capitalize does.
 
     Args:
         string: The string to capitalize.
@@ -1218,8 +1249,9 @@ def string_capitalize_operation(string: StringVar[Any]):
         The capitalized string.
     """
     return var_operation_return(
-        js_expression=f"(((s) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase())({string!s}))",
+        js_expression=f"pyCapitalize({string!s})",
         var_type=str,
+        var_data=VarData(imports=_PY_CAPITALIZE_IMPORT),
     )
 
 
@@ -1237,6 +1269,9 @@ _PY_RSTRIP_IMPORT: ImportDict = {
 
 _PY_TITLE_IMPORT: ImportDict = {
     f"$/{Dirs.STATE_PATH}": [ImportVar(tag="pyTitle")],
+}
+_PY_CAPITALIZE_IMPORT: ImportDict = {
+    f"$/{Dirs.STATE_PATH}": [ImportVar(tag="pyCapitalize")],
 }
 
 _PY_STR_CHARS_IMPORT: ImportDict = {
@@ -1515,8 +1550,11 @@ def string_replace_operation(
     Returns:
         The string replace operation.
     """
+    # Given a string, replaceAll expands patterns such as `$&` and `$$` in it. The
+    # result of a replacer function is inserted as is; the new value is evaluated
+    # once and the replacer returns it for every match.
     return var_operation_return(
-        js_expression=f"{string!s}.replaceAll({search_value!s}, {new_value!s})",
+        js_expression=f"{string!s}.replaceAll({search_value!s}, ((value) => () => value)({new_value!s}))",
         var_type=str,
     )
 
@@ -1783,13 +1821,14 @@ def string_split_operation(string: StringVar[Any], sep: StringVar | str = ""):
         The split string. An empty separator splits by code points.
     """
     if not isinstance(sep, LiteralStringVar):
-        js_expression = f"pyStrSplit({string!s}, {sep!s})"
+        js_expression = f"pyStrSplit({string._or_empty()!s}, {sep!s})"
         var_data = VarData(imports=_PY_STR_SPLIT_IMPORT)
     elif sep._var_value == "":
+        # pyStrChars reads null as an empty string itself.
         js_expression = f"pyStrChars({string!s})"
         var_data = VarData(imports=_PY_STR_CHARS_IMPORT)
     else:
-        js_expression = f"{string!s}.split({sep!s})"
+        js_expression = f"{string._or_empty()!s}.split({sep!s})"
         var_data = None
     return var_operation_return(
         js_expression=js_expression, var_type=list[str], var_data=var_data

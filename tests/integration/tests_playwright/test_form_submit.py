@@ -14,83 +14,6 @@ FORM_CONTENT_WRAPPER_ID = "form_content_wrapper"
 FORM_ID = "form_id"
 
 
-def FormSubmit(
-    form_component,
-    form_id=FORM_ID,
-    form_content_wrapper_id=FORM_CONTENT_WRAPPER_ID,
-):
-    """App with a form using on_submit.
-
-    Args:
-        form_component: The str name of the form component to use.
-        form_id: The form element ID.
-        form_content_wrapper_id: The non-control wrapper ID.
-    """
-    from reflex_components_core.el.elements.base import BaseHTML
-
-    import reflex as rx
-
-    class NativeInput(BaseHTML):
-        tag = "input"
-
-    class FormState(rx.State):
-        form_data: rx.Field[dict] = rx.field(default_factory=dict)
-
-        var_options: list[str] = ["option3", "option4"]
-
-        def form_submit(self, form_data: dict):
-            self.form_data = form_data
-
-    app = rx.App()
-
-    @app.add_page
-    def index():
-        return rx.vstack(
-            rx.input(
-                value=FormState.router.session.client_token,
-                is_read_only=True,
-                id="token",
-            ),
-            eval(form_component)(
-                rx.vstack(
-                    rx.input(id="name_input"),
-                    rx.input(id="empty_input"),
-                    NativeInput.create(
-                        id="native_input", custom_attrs={"defaultValue": "native"}
-                    ),
-                    rx.checkbox(id="bool_input"),
-                    rx.switch(id="bool_input2"),
-                    rx.checkbox(id="bool_input3"),
-                    rx.switch(id="bool_input4"),
-                    rx.slider(id="slider_input", default_value=[50], width="100%"),
-                    rx.radio(["option1", "option2"], id="radio_input"),
-                    rx.radio_group(["u1", "u2"], id="radio_unset"),
-                    rx.radio(FormState.var_options, id="radio_input_var"),
-                    rx.select(
-                        ["option1", "option2"],
-                        name="select_input",
-                        default_value="option1",
-                    ),
-                    rx.select(FormState.var_options, id="select_input_var"),
-                    rx.text_area(id="text_area_input"),
-                    rx.input(
-                        id="debounce_input",
-                        debounce_timeout=0,
-                        on_change=rx.console_log,
-                    ),
-                    rx.button("Submit", type_="submit"),
-                    id=form_content_wrapper_id,
-                ),
-                on_submit=FormState.form_submit,
-                custom_attrs={"action": "/invalid"},
-                id=form_id,
-            ),
-            rx.text(FormState.form_data.to_string(), id="form-data"),
-            rx.spacer(),
-            height="100vh",
-        )
-
-
 def FormSubmitName(
     form_component,
     form_id=FORM_ID,
@@ -110,6 +33,7 @@ def FormSubmitName(
         tags: rx.Field[list[str]] = rx.field(default_factory=list)
         val: str = "foo"
         options: list[str] = ["option1", "option2"]
+        dialog_data: rx.Field[dict] = rx.field(default_factory=dict)
 
         @rx.event
         def form_submit(self, form_data: dict):
@@ -121,6 +45,34 @@ def FormSubmitName(
         @rx.event
         def form_submit_all(self, form_data: rx.form.FormData[str, str]):
             self.tags = form_data.getlist("tag")
+
+        @rx.event
+        def dialog_submit(self, form_data: dict):
+            self.dialog_data = form_data
+
+    def dialog_form(namespace, close_component):
+        # A submit button wrapped in the dialog's close control.
+        return namespace.root(
+            namespace.trigger(rx.button(f"Open {close_component}")),
+            namespace.content(
+                namespace.title("Dialog Form"),
+                eval(form_component)(
+                    rx.input(name="dialog_input", required=True),
+                    # Named controls shadow the form methods used by the close control.
+                    rx.el.input(type="hidden", name="requestSubmit", disabled=True),
+                    rx.el.input(type="hidden", name="addEventListener", disabled=True),
+                    rx.el.input(
+                        type="hidden", name="removeEventListener", disabled=True
+                    ),
+                    getattr(namespace, close_component)(
+                        rx.button(f"Submit {close_component}", type="submit"),
+                    ),
+                    # A wrapper keeps Radix from adding type="button" to Cancel.
+                    getattr(namespace, close_component)(rx.box(rx.button("Cancel"))),
+                    on_submit=FormState.dialog_submit,
+                ),
+            ),
+        )
 
     app = rx.App()
 
@@ -136,6 +88,9 @@ def FormSubmitName(
                 rx.vstack(
                     rx.input(name="name_input"),
                     rx.input(name="empty_input"),
+                    rx.input(id="id_only_input", default_value="unsubmitted"),
+                    # An id equal to a submitted name does not replace its value.
+                    rx.input(id="name_input", default_value="id_override"),
                     rx.el.input(type="hidden", name="tag", value="a"),
                     rx.el.input(type="hidden", name="tag", value="b"),
                     # Its File makes Socket.IO send the event as a binary packet.
@@ -169,6 +124,10 @@ def FormSubmitName(
             ),
             rx.text(FormState.form_data.to_string(), id="form-data"),
             rx.text(FormState.tags.to_string(), id="tags"),
+            dialog_form(rx.dialog, "close"),
+            dialog_form(rx.alert_dialog, "action"),
+            dialog_form(rx.alert_dialog, "cancel"),
+            rx.text(FormState.dialog_data.to_string(), id="dialog-data"),
             rx.spacer(),
             height="100vh",
         )
@@ -177,15 +136,11 @@ def FormSubmitName(
 @pytest.fixture(
     scope="module",
     params=[
-        functools.partial(FormSubmit, form_component="rx.form.root"),
         functools.partial(FormSubmitName, form_component="rx.form.root"),
-        functools.partial(FormSubmit, form_component="rx.el.form"),
         functools.partial(FormSubmitName, form_component="rx.el.form"),
     ],
     ids=[
-        "id-radix",
         "name-radix",
-        "id-html",
         "name-html",
     ],
 )
@@ -220,10 +175,7 @@ def test_submit(page: Page, form_submit: AppHarness):
     assert form_submit.frontend_url is not None
     page.goto(form_submit.frontend_url)
     expect(page.locator("#token")).not_to_have_value("", timeout=15_000)
-    input_selector = (
-        "#name_input" if form_submit.app_source is FormSubmit else '[name="name_input"]'
-    )
-    page.locator(input_selector).fill("foo")
+    page.locator('[name="name_input"]').fill("foo")
     page.get_by_role("checkbox").first.click()
     page.get_by_role("switch").first.click()
     page.get_by_role("radio").nth(1).click()
@@ -232,12 +184,7 @@ def test_submit(page: Page, form_submit: AppHarness):
     textarea.press_sequentially("Some")
     textarea.press("Enter")
     textarea.press_sequentially("Text")
-    debounce_selector = (
-        "#debounce_input"
-        if form_submit.app_source is FormSubmit
-        else '[name="debounce_input"]'
-    )
-    page.locator(debounce_selector).press_sequentially("bar baz")
+    page.locator('[name="debounce_input"]').press_sequentially("bar baz")
 
     prev_url = page.url
     page.get_by_role("button", name="Submit", exact=True).click()
@@ -248,30 +195,109 @@ def test_submit(page: Page, form_submit: AppHarness):
     assert isinstance(form_data, dict)
     form_data = format.collect_form_dict_names(form_data)
 
-    assert FORM_ID not in form_data
-    assert FORM_CONTENT_WRAPPER_ID not in form_data
-    assert form_data["name_input"] == "foo"
-    assert form_data["empty_input"] == ""
-    assert form_data["bool_input"]
-    assert form_data["bool_input2"]
-    assert not form_data.get("bool_input3", False)
-    assert not form_data.get("bool_input4", False)
-
-    assert form_data["slider_input"] == "50"
-    assert form_data["radio_input"] == "option2"
-    if form_submit.app_source is FormSubmit:
-        assert form_data["radio_unset"] is None
-        assert form_data["native_input"] == "native"
-    assert form_data["select_input"] == "option1"
-    assert form_data["text_area_input"] == "Some\nText"
-    assert form_data["debounce_input"] == "bar baz"
-    if form_submit.app_source is FormSubmitName:
-        # A dict keeps the last value of a repeated name; FormData keeps them all.
-        assert form_data["range_input[]"] == "80"
-        assert form_data["tag"] == "b"
-        tags = page.locator("#tags")
-        expect(tags).not_to_have_text("[]")
-        assert json.loads(tags.inner_text()) == ["a", "b"]
+    # Only named controls are submitted: neither an id alone nor an id equal to
+    # a submitted name adds or replaces a field. A dict keeps the last value of
+    # a repeated name, except a name ending in "[]", which holds every value.
+    assert form_data == {
+        "name_input": "foo",
+        "empty_input": "",
+        "tag": "b",
+        "bool_input": "on",
+        "bool_input2": "on",
+        "slider_input": "50",
+        "range_input[]": ["20", "80"],
+        "radio_input": "option2",
+        "select_input": "option1",
+        "text_area_input": "Some\nText",
+        "debounce_input": "bar baz",
+    }
+    # FormData keeps every value of a repeated name.
+    tags = page.locator("#tags")
+    expect(tags).not_to_have_text("[]")
+    assert json.loads(tags.inner_text()) == ["a", "b"]
 
     # submitting the form should NOT change the url (preventDefault on_submit event)
     expect(page).to_have_url(prev_url)
+
+
+@pytest.mark.parametrize("close_component", ["close", "action"])
+def test_submit_from_dialog_close(
+    page: Page, form_submit: AppHarness, close_component: str
+):
+    """A submit button wrapped in a dialog's close control submits, then closes.
+
+    With reduced motion the dialog has no exit animation, so closing it on
+    click unmounted the form before the browser submitted it.
+
+    Args:
+        page: Playwright page.
+        form_submit: harness for FormSubmit app
+        close_component: The dialog namespace's close control.
+    """
+    assert form_submit.frontend_url is not None
+    page.emulate_media(reduced_motion="reduce")
+    page.goto(form_submit.frontend_url)
+    expect(page.locator("#token")).not_to_have_value("", timeout=15_000)
+
+    page.get_by_role("button", name=f"Open {close_component}").click()
+    dialog = page.get_by_role(
+        "alertdialog" if close_component == "action" else "dialog"
+    )
+    submit = dialog.get_by_role("button", name=f"Submit {close_component}")
+
+    # An invalid form is not submitted and keeps the dialog open.
+    submit.click()
+    dialog_input = dialog.locator('[name="dialog_input"]')
+    expect(dialog_input).to_be_focused()
+
+    dialog_input.fill(close_component)
+    submit.click()
+    expect(dialog).not_to_be_attached()
+    expect(page.locator("#dialog-data")).to_have_text(
+        f'{{"dialog_input":"{close_component}"}}'
+    )
+
+
+def test_cancel_control_does_not_submit(page: Page, form_submit: AppHarness):
+    """Cancel dismisses both valid and invalid forms without submitting.
+
+    Args:
+        page: Playwright page.
+        form_submit: Running form app.
+    """
+    assert form_submit.frontend_url is not None
+    page.emulate_media(reduced_motion="reduce")
+    page.goto(form_submit.frontend_url)
+    expect(page.locator("#token")).not_to_have_value("", timeout=15_000)
+    for value in ("", "valid"):
+        page.get_by_role("button", name="Open cancel").click()
+        dialog = page.get_by_role("alertdialog")
+        dialog.locator('[name="dialog_input"]').fill(value)
+        dialog.get_by_role("button", name="Submit cancel").click()
+        expect(dialog).not_to_be_attached()
+        expect(page.locator("#dialog-data")).to_have_text("{}")
+
+
+@pytest.mark.parametrize("motion", ["reduce", "no-preference"])
+def test_untyped_dialog_close(page: Page, form_submit: AppHarness, motion):
+    """An untyped close button skips submission even with exit animations.
+
+    Args:
+        page: Playwright page.
+        form_submit: Running form app.
+        motion: Browser motion preference.
+    """
+    assert form_submit.frontend_url is not None
+    page.emulate_media(reduced_motion=motion)
+    page.goto(form_submit.frontend_url)
+    expect(page.locator("#token")).not_to_have_value("", timeout=15_000)
+    page.evaluate(
+        "document.addEventListener('submit', () => window.submitted = true, true)"
+    )
+    for value in ("", "valid"):
+        page.get_by_role("button", name="Open close").click()
+        dialog = page.get_by_role("dialog")
+        dialog.locator('[name="dialog_input"]').fill(value)
+        dialog.get_by_role("button", name="Cancel").click()
+        expect(dialog).not_to_be_attached()
+        assert not page.evaluate("window.submitted")

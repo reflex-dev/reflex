@@ -16,7 +16,7 @@ The prompt attachment gives the agent context; it does not become a runtime uplo
 
 The agent can use web search to check current package documentation when needed. Review the selected package, version, and license before shipping the app.
 
-See [Install External Packages](/docs/ai/features/installing-external-packages/) for chat and `requirements.txt` workflows.
+See [Install External Packages](/docs/ai/features/installing-external-packages/) for chat and `pyproject.toml` workflows.
 
 ## Add library guidance to Knowledge
 

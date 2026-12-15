@@ -45,8 +45,8 @@ def test_sidebar_active_marker_aligns_with_section_guide() -> None:
     assert "-bottom-1 -top-1 left-0" in rendered
 
 
-def test_sidebar_active_pill_stays_inside_indented_row() -> None:
-    """The active highlight aligns with the indented label (#7956).
+def test_sidebar_active_focus_ring_matches_indented_pill() -> None:
+    """Keep the active highlight and focus ring aligned with the label (#7999).
 
     The pill must not carry classes matched by the Reference/Changelog
     guide-hiding selector.
@@ -92,8 +92,22 @@ def test_sidebar_active_pill_stays_inside_indented_row() -> None:
     assert parents is not None, "active highlight pill not found"
     flex = next(n for n in reversed(parents) if n.get("name") == "RadixThemesFlex")
     assert (flex.get("props") or []) == [
-        'className:(isTrue(activeRxMemo) ? ("relative "+guideMarginClassRxMemo+" flex h-8 max-w-[14rem] items-center") : "relative flex h-8 items-center pl-4")'
+        'className:(isTrue(activeRxMemo) ? "relative flex h-8 w-full items-center" : "relative flex h-8 items-center pl-4")'
     ]
+
+    link = next(n for n in parents if n.get("name") == "RadixThemesLink")
+    link_class = next(
+        prop for prop in link.get("props", []) if prop.startswith("className:")
+    )
+    assert link_class == (
+        "className:(isTrue(activeRxMemo) ? "
+        '("relative block w-auto max-w-[14rem] "+guideMarginClassRxMemo+" rounded-lg '
+        "focus-visible:outline-2 focus-visible:outline-offset-2 "
+        'focus-visible:outline-ring") : '
+        '("block w-full "+guideMarginClassRxMemo+" rounded-lg '
+        "focus-visible:outline-2 focus-visible:outline-offset-2 "
+        'focus-visible:outline-ring"))'
+    )
 
     label = next(
         n for n in flex.get("children", []) if n.get("name") == "RadixThemesText"
@@ -626,3 +640,37 @@ async def test_feedback_post_clears_sending_when_posting_raises(monkeypatch) -> 
 
     assert not state.sending
     assert state.open_popover == TOC
+
+
+@pytest.mark.parametrize(
+    ("active", "aria_current"),
+    [
+        (False, '(false ? "page" : "false")'),
+        (True, '(true ? "page" : "false")'),
+        (rx.Var("isLanding", _var_type=bool), '(isTrue(isLanding) ? "page" : "false")'),
+    ],
+)
+def test_sidebar_section_heading_announces_its_landing_page(
+    active: rx.Var[bool] | bool, aria_current: str
+) -> None:
+    """The section heading is the current page on a landing page without a leaf."""
+    section = docs_sidebar_section("State", "/state/overview/", active=active)
+
+    assert str(section.children[0]) == (
+        f'jsx(RadixThemesLink,{{"aria-current":{aria_current},asChild:true,'
+        'className:"relative mb-2 flex h-8 w-full items-center justify-start '
+        "rounded-lg pl-[2.5rem] focus-visible:outline-2 "
+        "focus-visible:outline-offset-2 focus-visible:outline-ring "
+        "[&[aria-current=page]]:bg-accent [&[aria-current=page]]:pl-[3.5rem] "
+        "[&[aria-current=page]]:before:absolute "
+        "[&[aria-current=page]]:before:-bottom-1 "
+        "[&[aria-current=page]]:before:-top-1 "
+        "[&[aria-current=page]]:before:left-[2.5rem] "
+        "[&[aria-current=page]]:before:w-px "
+        "[&[aria-current=page]]:before:bg-primary-hover "
+        '[&[aria-current=page]_h2]:text-foreground",'
+        'css:({ ["&:hover"] : ({ ["color"] : "var(--accent-8)" }) }),'
+        'underline:"none"},jsx(ReactRouterLink,{to:"/state/overview/"},'
+        'jsx("h2",{className:"m-0 font-mono text-[0.8125rem] font-[450] uppercase '
+        'leading-6 text-muted-foreground hover:text-foreground"},"State")))'
+    )

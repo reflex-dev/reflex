@@ -31,6 +31,7 @@ const PUBLIC_API = {
     "getFormData",
     "getRefValue",
     "getRefValues",
+    "getRegisteredRef",
     "getToken",
     "hydrateClientStorage",
     "isBackendDisabled",
@@ -41,6 +42,7 @@ const PUBLIC_API = {
     "mergeSlotProps",
     "processEvent",
     "pyAnd",
+    "pyCapitalize",
     "pyFlatMap",
     "pyLstrip",
     "pyMod",
@@ -72,6 +74,7 @@ const PUBLIC_API = {
     "getClientStore",
     "setClientState",
     "useClientState",
+    "useClientStateSetter",
     "withClientStateScope",
   ],
   "$/utils/context-registry": [
