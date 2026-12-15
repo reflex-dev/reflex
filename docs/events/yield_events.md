@@ -165,4 +165,4 @@ can be passed to a React prop that expects an async callback. See
 
 Use `@rx.event(detached=True)` when a child event should keep running after its parent is cancelled or superseded. Detached work also survives a client disconnect, so give long-running jobs a stopping condition.
 
-To detach one invocation, import `EventContext` from `reflex_base.event.context` and call `await EventContext.get().enqueue_detached(event)` with an `Event` instance.
+Yield or return the detached handler to start a separate event chain. A background handler can also await it outside `async with self`. Cancelling the caller stops the wait and leaves the detached handler running. Awaiting it while holding the state lock raises `EventHandlerTypeError` because the separate chain needs that lock.

@@ -2317,16 +2317,16 @@ async def test_bare_handler_returned_future_is_awaited(
         assert await event_future == 11
 
 
-@pytest.mark.parametrize("explicit", [False, True])
+@pytest.mark.parametrize("await_child", [False, True])
 async def test_detached_event_survives_superseding_parent(
-    explicit: bool,
+    await_child: bool,
     processor: EventProcessor,
     token: str,
 ):
     """A handler marked detached=True outlives an actively superseded parent chain (#7239).
 
     Args:
-        explicit: Use enqueue_detached instead of marking the handler.
+        await_child: Whether the parent awaits the detached handler.
         processor: The event processor fixture.
         token: The client token.
     """
@@ -2342,12 +2342,15 @@ async def test_detached_event_survives_superseding_parent(
 
     async def on_load(page: str) -> None:
         if page == "a":
-            ctx = EventContext.get()
-            enqueue = ctx.enqueue_detached if explicit else ctx.enqueue
-            await enqueue(Event.from_event_type(detached_handler())[0])
             parent_a_waiting.set()
             try:
-                await asyncio.sleep(10)
+                if await_child:
+                    await detached_handler()
+                else:
+                    await EventContext.get().enqueue(
+                        Event.from_event_type(detached_handler())[0]
+                    )
+                    await asyncio.sleep(10)
             except asyncio.CancelledError:
                 results.append("parent_a_cancelled")
                 raise
@@ -2355,7 +2358,7 @@ async def test_detached_event_survives_superseding_parent(
     on_load._reflex_supersedes = True  # type: ignore[attr-defined]
     on_load._reflex_background_task = True  # type: ignore[attr-defined]
     detached_job._reflex_background_task = True  # type: ignore[attr-defined]
-    detached_job._reflex_detached = not explicit  # type: ignore[attr-defined]
+    detached_job._reflex_detached = True  # type: ignore[attr-defined]
     on_load_handler = EventHandler(fn=on_load)
     detached_handler = EventHandler(fn=detached_job)
     RegistrationContext.register_event_handler(on_load_handler)

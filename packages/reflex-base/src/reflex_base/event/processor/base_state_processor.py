@@ -760,8 +760,8 @@ async def execute_event_inline(spec: EventSpec) -> Any:
     Raises:
         EventHandlerTypeError: If there is no active EventContext for a
             client (outside an event handler and ``app.modify_state``), the
-            spec is a frontend-only or upload event, or a background handler
-            is awaited while the state lock is held (which would deadlock).
+            spec is a frontend-only or upload event, or a background or detached
+            handler is awaited while the state lock is held.
     """
     from reflex_base.registry import RegistrationContext
 
@@ -785,10 +785,12 @@ async def execute_event_inline(spec: EventSpec) -> Any:
         # An exception the event raises is delivered here, like the inline
         # call's, so it is this caller's to catch or to fail with.
         future.awaited = True
-        return await future
-    if handler.is_background:
+        # Cancelling the waiter would otherwise cancel the independent chain.
+        return await asyncio.shield(future) if handler.detached else await future
+    if handler.is_background or handler.detached:
+        kind = "Detached" if handler.detached else "Background"
         msg = (
-            f"Background event handler `{name}` cannot be awaited while the "
+            f"{kind} event handler `{name}` cannot be awaited while the "
             "state lock is held, as it would wait for that lock; yield it instead."
         )
         raise EventHandlerTypeError(msg)
