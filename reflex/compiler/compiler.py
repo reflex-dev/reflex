@@ -1409,7 +1409,6 @@ def _register_compiled_pages(app: App, compiled_pages: dict[str, PageContext]) -
         TypeError: A compiled page root is not a Component.
     """
     for route, page_ctx in compiled_pages.items():
-        app._check_routes_conflict(route)
         if not isinstance(page_ctx.root_component, Component):
             msg = (
                 f"Compiled page {route!r} root must be a Component before it can "
@@ -1716,6 +1715,7 @@ def compile_app(
         short-circuited (backend-only paths that only re-evaluate pages).
     """
     app._apply_decorated_pages()
+    app._check_routes_conflict()
     config = get_config()
     _register_plugin_routes(app, config.plugins)
     app._pages = {}
