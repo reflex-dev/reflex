@@ -241,7 +241,7 @@ def _require_plugin(name: str) -> None:
         name: What the app uses of this module.
     """
     if (load := _config_load.get()) is not None:
-        load.validators.append(functools.partial(_check_plugin, name))
+        load.add_validator(functools.partial(_check_plugin, name))
         return
     _check_plugin(name, get_config())
 

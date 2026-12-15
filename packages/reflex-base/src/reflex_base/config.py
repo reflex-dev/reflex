@@ -1,5 +1,6 @@
 """The Reflex config."""
 
+import builtins
 import dataclasses
 import importlib
 import logging
@@ -984,14 +985,19 @@ class Config(BaseConfig):
 # under _load_config_lock.
 _config_module_deps: set[str] = set()
 _config_module_deps_root: Path | None = None
+_config_module_direct_imports: dict[str, set[str]] = {}
+_config_module_validators: dict[str, list[Callable[[Config], None]]] = {}
 
 # The rxconfig module that _get_config last executed. Any other rxconfig in
 # sys.modules was imported by project code. Only mutated under _load_config_lock.
 _loaded_config_module: ModuleType | None = None
 
 
+_orig_import = builtins.__import__
+
+
 class _ImportRecorder:
-    """Meta-path finder that records import attempts made on one thread.
+    """Meta-path finder and import hook that records imports made on one thread.
 
     Never resolves anything. Recording per thread keeps imports other threads
     happen to make during the window out of the rxconfig dep set, which a plain
@@ -1002,10 +1008,12 @@ class _ImportRecorder:
         """Initialize the recorder as inactive."""
         self._thread: int | None = None
         self.names: set[str] = set()
+        self.edges: dict[str, set[str]] = {}
 
     def start(self) -> None:
         """Start recording imports made on the current thread."""
         self.names.clear()
+        self.edges.clear()
         self._thread = threading.get_ident()
 
     def stop(self) -> None:
@@ -1022,6 +1030,45 @@ class _ImportRecorder:
         """
         if self._thread is not None and self._thread == threading.get_ident():
             self.names.add(fullname)
+
+    def __call__(
+        self,
+        name: str,
+        globals: dict[str, Any] | None = None,
+        locals: dict[str, Any] | None = None,
+        fromlist: Sequence[str] | None = (),
+        level: int = 0,
+    ) -> ModuleType:
+        """Record direct import edges, including modules already in ``sys.modules``.
+
+        Args:
+            name: The module name passed to ``__import__``.
+            globals: The caller's globals dict.
+            locals: The caller's locals dict.
+            fromlist: Names imported via ``from ... import ...``.
+            level: Relative import level.
+
+        Returns:
+            The imported module.
+        """
+        module = _orig_import(name, globals, locals, fromlist, level)
+        if self._thread is None or self._thread != threading.get_ident():
+            return module
+        importer = globals.get("__name__") if globals else None
+        if not isinstance(importer, str):
+            return module
+        mod_name = getattr(module, "__name__", None)
+        if not isinstance(mod_name, str):
+            return module
+        targets = self.edges.setdefault(importer, set())
+        if fromlist:
+            targets.add(mod_name)
+            for item in fromlist:
+                if item != "*" and (sub := f"{mod_name}.{item}") in sys.modules:
+                    targets.add(sub)
+        else:
+            targets.add(name if name in sys.modules else mod_name)
+        return module
 
 
 _import_recorder = _ImportRecorder()
@@ -1064,6 +1111,8 @@ def _record_imports() -> Iterator[_ImportRecorder]:
     # redirect finder on first import, and losing it is permanent.
     if _import_recorder not in sys.meta_path:
         sys.meta_path.insert(0, _import_recorder)
+    if builtins.__import__ is not _import_recorder:
+        builtins.__import__ = _import_recorder
     _import_recorder.start()
     try:
         yield _import_recorder
@@ -1075,12 +1124,40 @@ def _record_imports() -> Iterator[_ImportRecorder]:
 _load_config_lock = threading.RLock()
 
 
+def _calling_project_module(project_root: Path | None) -> str:
+    """Return the project-local module name that triggered a deferred check."""
+    if project_root is None:
+        return constants.Config.MODULE
+    frame: Any = sys._getframe(2)
+    while frame is not None:
+        mod_name = frame.f_globals.get("__name__")
+        origin = frame.f_globals.get("__file__")
+        if isinstance(mod_name, str) and origin:
+            path = Path(origin).resolve()
+            if path.is_relative_to(project_root) and "site-packages" not in path.parts:
+                return mod_name
+        frame = frame.f_back
+    return constants.Config.MODULE
+
+
 @dataclasses.dataclass
 class _ConfigLoad:
     """An in-progress rxconfig.py import, holding its Config once constructed."""
 
     config: Config | None = None
-    validators: list[Callable[[Config], None]] = dataclasses.field(default_factory=list)
+    project_root: Path | None = None
+    module_validators: dict[str, list[Callable[[Config], None]]] = dataclasses.field(
+        default_factory=dict
+    )
+
+    def add_validator(self, validator: Callable[[Config], None]) -> None:
+        """Register a validator to run after ``rxconfig.py`` finishes loading.
+
+        Args:
+            validator: Callable taking the loaded ``Config``.
+        """
+        mod_name = _calling_project_module(self.project_root)
+        self.module_validators.setdefault(mod_name, []).append(validator)
 
 
 # Set for the duration of _get_config() so States defined inside rxconfig.py see
@@ -1187,7 +1264,7 @@ def _get_config(project_root: Path | None = None) -> Config:
         # which removal by value could confuse with caller-owned ones.
         cwd = str(project_root)
         sys.path.insert(0, cwd)
-        load = _ConfigLoad()
+        load = _ConfigLoad(project_root=project_root)
         load_token = _config_load.set(load)
         try:
             # Never cache rxconfig itself — each load goes to disk so different
@@ -1201,6 +1278,8 @@ def _get_config(project_root: Path | None = None) -> Config:
                 for dep in _config_module_deps:
                     sys.modules.pop(dep, None)
                 _config_module_deps.clear()
+                _config_module_direct_imports.clear()
+                _config_module_validators.clear()
                 _config_module_deps_root = project_root
             # Only the requested project may supply rxconfig; searching all of
             # sys.path can pick up an unrelated editable app during reflex init.
@@ -1217,12 +1296,26 @@ def _get_config(project_root: Path | None = None) -> Config:
                     # Python already drops a module whose execution failed, and
                     # one that imported completely may be held by another
                     # thread, so it is kept like on any same-root reload.
-                    _config_module_deps.update(
-                        _project_local_modules(recorder.names, project_root)
-                    )
+                    local_deps = _project_local_modules(recorder.names, project_root)
+                    _config_module_deps.update(local_deps)
+                    for mod_name in local_deps | {constants.Config.MODULE}:
+                        _config_module_direct_imports[mod_name] = set(
+                            recorder.edges.get(mod_name, ())
+                        )
+                        _config_module_validators[mod_name] = list(
+                            load.module_validators.get(mod_name, ())
+                        )
             config = rxconfig.config
-            for validator in load.validators:
-                validator(config)
+            pending = [constants.Config.MODULE]
+            visited: set[str] = set()
+            while pending:
+                mod_name = pending.pop()
+                if mod_name in visited:
+                    continue
+                visited.add(mod_name)
+                for validator in _config_module_validators.get(mod_name, ()):
+                    validator(config)
+                pending.extend(_config_module_direct_imports.get(mod_name, ()))
             return config
         finally:
             _config_load.reset(load_token)

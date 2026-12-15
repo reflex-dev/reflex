@@ -339,3 +339,73 @@ def test_reload_config_clears_deferred_recorder_validators(
         )
         enabled = reload_config()
         assert isinstance(enabled.plugins[0], FeedbackPlugin)
+
+
+def test_cached_ui_module_still_validates_on_retry_and_reload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """Cached UI modules in sys.modules still validate when imported by rxconfig."""
+    mocker.stopall()
+    (tmp_path / "cached_retry_ui.py").write_text(
+        "import reflex as rx\n"
+        "from reflex_feedback.recorder import start\n"
+        "BUTTON = rx.el.button(on_click=start)\n"
+    )
+    rxconfig_path = tmp_path / "rxconfig.py"
+    rxconfig_path.write_text(
+        "import reflex as rx\n"
+        "import cached_retry_ui\n"
+        "config = rx.Config(app_name='app', plugins=[])\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delitem(sys.modules, "cached_retry_ui", raising=False)
+    monkeypatch.delitem(sys.modules, "rxconfig", raising=False)
+
+    expected_msg = (
+        "reflex_feedback.recorder.start needs the FeedbackPlugin, which is not "
+        "enabled. Add reflex_feedback.FeedbackPlugin() to the plugins in "
+        "rxconfig.py, or remove the use of start."
+    )
+
+    with RegistrationContext() as ctx:
+        # (A) Initial failure leaves cached_retry_ui in sys.modules; retry must still fail.
+        with pytest.raises(ConfigError) as first_error:
+            get_config()
+        assert str(first_error.value) == expected_msg
+        assert ctx._config is None
+        assert "cached_retry_ui" in sys.modules
+
+        with pytest.raises(ConfigError) as retry_error:
+            get_config()
+        assert str(retry_error.value) == expected_msg
+        assert ctx._config is None
+
+        # (B) Removing the UI module import from rxconfig allows the load to succeed.
+        rxconfig_path.write_text(
+            "import reflex as rx\nconfig = rx.Config(app_name='app', plugins=[])\n"
+        )
+        without_ui = get_config()
+        assert not any(
+            isinstance(plugin, FeedbackPlugin) for plugin in without_ui.plugins
+        )
+
+        # (C) Enabling FeedbackPlugin with the cached UI module succeeds, then removing
+        # FeedbackPlugin on reload without clearing sys.modules must fail again.
+        rxconfig_path.write_text(
+            "import reflex as rx\n"
+            "import cached_retry_ui\n"
+            "from reflex_feedback import FeedbackPlugin\n"
+            "config = rx.Config(app_name='app', plugins=[FeedbackPlugin()])\n"
+        )
+        with_plugin = reload_config()
+        assert isinstance(with_plugin.plugins[0], FeedbackPlugin)
+
+        rxconfig_path.write_text(
+            "import reflex as rx\n"
+            "import cached_retry_ui\n"
+            "config = rx.Config(app_name='app', plugins=[])\n"
+        )
+        with pytest.raises(ConfigError) as reload_error:
+            reload_config()
+        assert str(reload_error.value) == expected_msg
+        assert get_config() is with_plugin
