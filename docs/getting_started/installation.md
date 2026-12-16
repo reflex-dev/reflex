@@ -109,7 +109,7 @@ Bun requires runtime components of Visual C++ libraries to run on Windows. This 
 
 `````
 
-Running `uv run reflex init` will return the option to start with a blank Reflex app or to try our [AI builder](https://build.reflex.dev/).
+Run `uv run reflex init` to choose a template. Select **(0) A blank Reflex app** to follow this guide locally. The **(1) Try our AI builder** option opens the [Reflex Platform](https://build.reflex.dev/) in your browser.
 
 ```bash
 Initializing the web directory.
@@ -119,8 +119,6 @@ Get started with a template:
 (1) Try our AI builder.
 Which template would you like to use? (0):
 ```
-
-If this is your first time, pick **(0) A blank Reflex app** — the rest of the docs assume you started there.
 
 ## Run the App
 

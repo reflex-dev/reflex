@@ -1,36 +1,25 @@
 ---
 tags: AI
-description: Add Cartesia’s powerful text-to-speech capabilities for realistic, real-time voice output and audio experiences.
+description: Generate spoken audio from text with a Cartesia voice.
 ---
-# Cartesia Integration
 
-The **Cartesia Integration** allows your app to generate **high-quality, realistic speech from text** using Cartesia’s advanced voice models. Once connected, you can easily add real-time voice capabilities to workflows, user interactions, and automated experiences.
+# Cartesia
 
+Generate spoken audio from text with a Cartesia voice.
 
-## Step 1: Obtain a Cartesia API Key
+## Connect Cartesia
 
-1. Go to the [Cartesia Playground](https://play.cartesia.ai/).
-2. Log in or create an account.
-3. Open the [API Keys](https://play.cartesia.ai/keys) page.  
-4. Click **New**, give it a descriptive name (e.g., “AI Builder”), and copy it.  
-   - Example: `sk_car_xxxxxxxxxxxxx`
+1. Create a key under [API Keys](https://play.cartesia.ai/keys) in the Cartesia Playground.
+2. In your project, open **Data & integrations → Explore → Cartesia**.
+3. Enter the credential in **API key**. Select **Connect**.
+4. Open **Your integrations** to find the saved connection. Enable it in the app that will use it.
 
+## Check the connection
 
+Ask the agent in the app’s thread to try a small example. Keep the credential out of the prompt.
 
-## Step 2: Connect the integration to your project
+```text prompt copy-only
+Add a text field and a Generate audio button. Use Cartesia to read the text and put the result in an audio player.
+```
 
-1. In your project, open **Data & integrations → Explore** and select the **Cartesia** card.
-2. Paste your API key into **API key**.
-3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
-
-Once connected, your app can convert text to speech seamlessly in real time or through workflows.
-
-
-
-## Step 3: Notes
-
-- **Secure API Access:** Keep your Cartesia API key safe. Do not hardcode it in public code.  
-- **Environment isolation:** Use different keys for dev, staging, and production to ensure clean separation.  
-- **Low latency:** Cartesia supports real-time streaming for conversational experiences.  
-- **Usage management:** Monitor your Cartesia dashboard for quotas, billing, and usage insights.
-
+In **Preview**, try “Order 104 is ready.” Play it back and check that the number is audible. If a request succeeds but playback fails, check the audio format the player receives.
