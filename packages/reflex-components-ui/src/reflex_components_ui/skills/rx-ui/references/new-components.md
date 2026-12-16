@@ -270,7 +270,11 @@ rating = rx.ui.define_primitive(
     },
     api=api,
     slots={
-        "root": rx.ui.slot(role="radiogroup"),
+        "root": rx.ui.slot(
+            role="radiogroup",
+            # A radio group moves with keys: say which part handles them.
+            keys={"none": "Each star handles the arrow keys."},
+        ),
         "star": rx.ui.slot(
             props={"value": "string"},
             role="radio",

@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from reflex_base.components.component import Component
 from reflex_base.config import get_config
-from reflex_components_ui.components.theme_panel import _Radio
+from reflex_components_ui.components.theme_panel import _ACCENTS, _Radio, _SwatchRadio
 from reflex_components_ui.components.tooltip import Tooltip
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.themes import OPTIONS, Theme, theme_panel_tables
@@ -302,3 +302,33 @@ def test_the_keys_of_the_panel_are_ui_sdks_shortcuts(ui_plugin: UIPlugin):
             ("d", "Turn the theme panel's appearance over"),
         )
     ]
+
+
+def test_every_swatch_is_named_by_its_tooltip(monkeypatch: pytest.MonkeyPatch):
+    """A swatch shows only a color: its radio button is named by its tooltip's text.
+
+    A tooltip describes its trigger and names nothing, so UI SDK's development
+    build warns of a trigger without an accessible name.
+    """
+    theme = Theme(accent_color="gray", gray_color="sand")
+    monkeypatch.setattr(get_config(), "plugins", [UIPlugin(theme=theme)])
+    panel = rx.ui.theme_panel()
+    names = [
+        (
+            radio.custom_attrs["data-rx-theme-option"],
+            radio.custom_attrs["value"],
+            radio.custom_attrs.get("aria-label"),
+        )
+        for radio in _walk(panel)
+        if isinstance(radio, _SwatchRadio)
+    ]
+    accents = [
+        ("accentColor", accent, f"{accent.title()} (Sand)") for accent in _ACCENTS
+    ]
+    grays = [
+        ("grayColor", gray, "Auto (Gray)" if gray == "auto" else gray.title())
+        for gray in OPTIONS["gray_color"]
+    ]
+    assert names == [*accents, *grays]
+    # The shortcut's tooltip comes first; the swatches' follow, in order.
+    assert _tooltips(panel)[1:] == [name for _, _, name in names]
