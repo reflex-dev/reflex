@@ -1,5 +1,3 @@
-from reflex_docs.pages.docs import cloud_cliref
-
 from .item import create_item
 
 
@@ -253,82 +251,7 @@ def get_sidebar_items_workflows():
     ]
 
 
-def get_sidebar_items_hosting():
-    from reflex_docs.pages.docs import cloud, hosting
-    from reflex_docs.templates.docpage.sidebar.state import SideBarItem
-
-    items = [
-        SideBarItem(
-            names="Overview",
-            children=[
-                SideBarItem(
-                    names="Overview",
-                    alt_name_for_next_prev="Cloud Overview",
-                    link=cloud.overview.path,
-                )
-            ],
-        ),
-        create_item(
-            "Deploy Quick Start",
-            children=[
-                hosting.deploy_quick_start,
-            ],
-        ),
-        create_item(
-            "Project",
-            children=[
-                hosting.project_members,
-                hosting.project_settings,
-            ],
-        ),
-        create_item(
-            "App",
-            children=[
-                hosting.app_management,
-                hosting.machine_types,
-                hosting.regions,
-                hosting.logs,
-                hosting.secrets_environment_vars,
-                hosting.custom_domains,
-                hosting.config_file,
-                hosting.tokens,
-                hosting.security_scan,
-                hosting.deploy_with_github_actions,
-            ],
-        ),
-        create_item(
-            "Usage",
-            children=[
-                hosting.billing,
-                hosting.compute,
-            ],
-        ),
-        create_item("CLI Reference", children=cloud_cliref.pages),
-        create_item(
-            "Self Hosting",
-            children=[
-                hosting.self_hosting,
-                hosting.scaling,
-                hosting.databricks,
-                hosting.cloud_providers,
-                hosting.bring_your_own_cloud,
-                hosting.deploy_to_gcp,
-            ],
-        ),
-    ]
-    return items
-
-
-def get_sidebar_items_hosting_cli_ref():
-    items = [
-        create_item("CLI Reference", children=cloud_cliref.pages),
-    ]
-    return items
-
-
 learn = get_sidebar_items_learn()
 frontend = get_sidebar_items_frontend()
 backend = get_sidebar_items_backend()
 workflows = get_sidebar_items_workflows()
-hosting = get_sidebar_items_hosting()
-cli_ref = get_sidebar_items_hosting_cli_ref()

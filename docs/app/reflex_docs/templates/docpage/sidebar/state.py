@@ -31,7 +31,8 @@ class SideBarBase:
         """Post initialization processing."""
         if self.link:
             # Pre-normalize the link so we don't have to do it in memo'd functions.
-            self.link = self.link.replace("_", "-").rstrip("/") + "/"
+            path, separator, anchor = self.link.partition("#")
+            self.link = path.replace("_", "-").rstrip("/") + "/" + separator + anchor
 
 
 class SideBarItem(SideBarBase):

@@ -14,7 +14,7 @@ from http.client import HTTPConnection
 from multiprocessing.queues import Queue
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 from pytest_mock import MockerFixture
@@ -23,7 +23,7 @@ from reflex_base.utils import serializers
 from reflex_base.utils.exceptions import EnvironmentVarValueError
 
 from reflex.utils import exec as exec_utils
-from reflex.utils import prerequisites, telemetry
+from reflex.utils import prerequisites, processes, telemetry
 from reflex.utils.precompressed_staticfiles import PrecompressedStaticFiles
 
 DEV_BACKEND_RELOAD_ENV_NAME = environment.REFLEX_DEV_BACKEND_RELOAD_ACTIVE.name
@@ -1652,3 +1652,61 @@ def test_get_package_json_and_hash_reads_utf8(tmp_path: Path):
     )
     content, _ = exec_utils.get_package_json_and_hash(package_json_path)
     assert content == {"description": "\u0101", "dependencies": {}}
+
+
+@pytest.mark.parametrize(
+    "initial_content",
+    [
+        None,
+        "null",
+        "[]",
+        '{"dependencies": null}',
+        '{"devDependencies": []}',
+        '{"dependencies": {"react": "19"}}',
+    ],
+)
+def test_run_process_and_launch_url_survives_package_json_rewrite(
+    initial_content: str | None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """The frontend keeps running while ``reflex init`` rebuilds ``.web``.
+
+    ``reflex init`` empties ``.web`` and writes package.json afresh, so the
+    running frontend can find it missing or partly written between two lines
+    of output. Only the finished file is compared against the last one.
+
+    Args:
+        initial_content: Initial package.json contents, or None for a missing file.
+        tmp_path: Temporary directory standing in for ``.web``.
+        monkeypatch: Pytest monkeypatch fixture.
+        caplog: Pytest log capture fixture.
+    """
+    package_json_path = tmp_path / "package.json"
+    if initial_content is not None:
+        package_json_path.write_text(initial_content)
+
+    def stream_logs(*args, **kwargs):
+        package_json_path.write_text('{"dependencies": {"react": "19"}}')
+        yield "first readable version"
+        package_json_path.unlink()
+        yield "missing"
+        package_json_path.write_text('{"dependencies": {"rea')
+        yield "partly written"
+        package_json_path.write_text('{"dependencies": {"react": "19", "vite": "7"}}')
+        yield "rewritten"
+
+    monkeypatch.setattr(exec_utils, "get_web_dir", lambda: tmp_path)
+    monkeypatch.setattr(exec_utils, "frontend_process", None)
+    monkeypatch.setattr(
+        processes, "new_process", lambda *args, **kwargs: Mock(stdout=True)
+    )
+    monkeypatch.setattr(processes, "stream_logs", stream_logs)
+    caplog.set_level(logging.INFO, logger=exec_utils.logger.name)
+
+    exec_utils.run_process_and_launch_url(["vite"], backend_present=False)
+
+    assert [record.getMessage() for record in caplog.records] == [
+        "Detected changes in package.json.\nDependencies:\n  Added: vite"
+    ]
