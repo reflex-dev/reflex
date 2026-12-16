@@ -465,7 +465,7 @@ def test_generate_agent_files_emits_trailing_slash_variants():
     html = files[Path("library/html/layout.md")]
     assert re.findall(r"^### (.+)$", html, re.MULTILINE) == [
         "rx.el.blockquote",
-        "rx.el.del",
+        "rx.el.del_",
         "rx.el.details",
         "rx.el.dialog",
         "rx.el.html",
@@ -601,6 +601,10 @@ def test_data_editor_reference_matches_both_agent_exports(monkeypatch):
     _, full = generate_llms_full_txt([entry])
     assert full.rpartition("\n## API Reference\n")[2].strip() == reference
     rows = _reference_rows(reference)
+    assert (
+        rows["columns"]
+        == "| `columns` | `Sequence[dict[str, Any]]` | - | Column titles and types in display order. For a pandas DataFrame, define the columns explicitly and pass df.values.tolist() as data. |"
+    )
     assert (
         rows["rows"]
         == "| `rows` | `int` | `len(data)` | Total number of rows in the grid. |"

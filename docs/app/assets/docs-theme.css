@@ -675,6 +675,8 @@
   }
   @media (hover: none) {
     .docs-article .code-block button { opacity: 1 !important; pointer-events: auto; }
+  }
+  @media (hover: none), (max-width: 480px) {
     .docs-article .code-block:has(button) { padding-top: 48px !important; }
   }
   @media (prefers-reduced-motion: reduce) {

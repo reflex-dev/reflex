@@ -17,7 +17,7 @@ component_documentation = functools.cache(generate_documentation)
 
 def display_name(name: str) -> str:
     """Map Python-safe frontmatter names to their public documentation labels."""
-    return "rx.el.del" if name == "rx.el.Del" else name
+    return "rx.el.del_" if name == "rx.el.Del" else name
 
 
 @dataclass(frozen=True)
@@ -139,7 +139,7 @@ def component_reference(
 _DESCRIPTIONS = {
     "custom_renderers": "Custom cell renderers for the grid. Set extended_cell_types=True to use the bundled renderers instead.",
     "rows": "Total number of rows in the grid.",
-    "columns": "Column titles and types in display order. Omit for a pandas DataFrame.",
+    "columns": "Column titles and types in display order. For a pandas DataFrame, define the columns explicitly and pass df.values.tolist() as data.",
     "data": "One sequence per row, in column order.",
     "get_cells_for_selection": "Allow users to copy a range of selected cells.",
     "on_paste": "Enable pasting from the clipboard.",

@@ -1170,3 +1170,20 @@ def test_table_examples_scroll_inside_the_demo(page: Page, route: str):
         export = column.get_by_role("button", name="Download as CSV").first
         expect(export).to_be_visible()
         assert export.evaluate("el => el.getBoundingClientRect().right <= innerWidth")
+
+
+def test_installation_copy_clears_windows_command(page: Page):
+    """Reserve the first line for Copy even on narrow screens with a mouse."""
+    page.set_viewport_size({"width": 320, "height": 800})
+    page.goto(
+        f"{PREVIEW_URL}/docs/getting-started/installation/", wait_until="networkidle"
+    )
+    page.get_by_role("tab", name="Windows", exact=True).click()
+    command = page.locator(".code-block").filter(has_text="ExecutionPolicy").first
+    command.hover()
+    copy = command.get_by_role("button").first
+    expect(copy).to_be_visible()
+    assert (
+        copy.bounding_box()["y"] + copy.bounding_box()["height"]
+        <= command.locator("pre .line").first.bounding_box()["y"]
+    )
