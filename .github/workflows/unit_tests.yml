@@ -112,7 +112,7 @@ jobs:
       # collected. Sixteen because that is the oldest the engine is reviewed
       # against, so a newer server's leniency cannot hide anything.
       postgres:
-        image: ${{ matrix.suite == 'workflow-postgres' && 'postgres:16' || '' }}
+        image: ${{ matrix.suite == 'workflow-postgres' && 'mirror.gcr.io/library/postgres:16' || '' }}
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: reflex_workflow
