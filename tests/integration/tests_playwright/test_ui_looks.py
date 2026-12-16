@@ -190,7 +190,7 @@ def LooksApp(look: str, own: bool = False):
                         ),
                     ),
                     rx.ui.radio_group(["One", "Two"], variant="classic", id="radios"),
-                    rx.ui.select(["Apple", "Pear"], id="select"),
+                    rx.ui.select(["Apple", "Pear"], aria_label="Fruit", id="select"),
                     MuteButton.create(
                         "Mute",
                         muted=LooksState.muted,
