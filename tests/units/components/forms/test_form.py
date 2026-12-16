@@ -171,11 +171,15 @@ def test_on_submit_warns_for_select_with_only_an_id(caplog):
             ),
             # A dynamic id can't be named in the warning.
             rx.select(["apple", "grape"], id=_SubmitState.router.page.path),
-            # An unnamed select doesn't take the id of a select in its content.
+            # An unnamed select doesn't take the id of a select nested in it.
             rx.select.root(
                 rx.select.content(
                     rx.select(["apple"], id="inner_select", name="inner_select")
                 ),
+            ),
+            rx.select.root(
+                rx.box(rx.select(["apple"], id="boxed_select")),
+                rx.select.content(rx.select.item("apple", value="apple")),
             ),
             on_submit=_SubmitState.on_submit,
         )
@@ -183,6 +187,7 @@ def test_on_submit_warns_for_select_with_only_an_id(caplog):
         _id_only_warning("only_id_select"),
         _id_only_warning("attrs_id_select"),
         _id_only_warning("nested_trigger_select"),
+        _id_only_warning("boxed_select"),
     ]
 
 

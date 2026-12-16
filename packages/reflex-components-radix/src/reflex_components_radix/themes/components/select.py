@@ -144,7 +144,8 @@ class SelectRoot(RadixThemesComponent):
                 if component.id is not None:
                     return component.id
                 return component.custom_attrs.get("id")
-            # The trigger sits outside the content, which may hold other selects.
+            # The trigger is never in the content (which can hold many items) or
+            # in another select.
             if isinstance(component, Component) and not isinstance(
                 component, (SelectContent, SelectRoot)
             ):
