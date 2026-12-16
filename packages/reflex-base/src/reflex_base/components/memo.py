@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import inspect
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from copy import copy
 from enum import Enum
@@ -53,7 +53,7 @@ from reflex_base.utils.deterministic_hash import deterministic_hash
 from reflex_base.utils.imports import ImportVar, ParsedImportDict
 from reflex_base.utils.types import safe_issubclass, typehint_issubclass
 from reflex_base.vars import VarData, scoped_var_data
-from reflex_base.vars.base import LiteralVar, Var
+from reflex_base.vars.base import LiteralVar, Var, seeded_unique_variable_names
 from reflex_base.vars.function import (
     ArgsFunctionOperation,
     DestructuredArg,
@@ -246,12 +246,18 @@ class _LazyBody(Generic[_BodyT]):
         """
         return self._ready
 
-    def get(self, thunk: Callable[[], _BodyT] | None = None) -> _BodyT:
+    def get(
+        self,
+        thunk: Callable[[], _BodyT] | None = None,
+        *,
+        memo: MemoDefinition | None = None,
+    ) -> _BodyT:
         """Return the body, running and caching ``thunk`` on first read.
 
         Args:
             thunk: Optional one-time replacement for the default thunk. Ignored
                 after the body has been computed.
+            memo: Definition whose generated names belong to this body.
 
         Returns:
             The cached body, or the placeholder when read mid-evaluation.
@@ -271,7 +277,14 @@ class _LazyBody(Generic[_BodyT]):
             return self._placeholder
         self._busy = True
         try:
-            self._value = (self._thunk if thunk is None else thunk)()
+            # First use may be on any page or in a memo-only rebuild. Draw
+            # names from the memo's own sequence and resume its caller's.
+            with (
+                seeded_unique_variable_names(f"memo:{_memo_registry_key(memo)!r}")
+                if memo is not None
+                else nullcontext()
+            ):
+                self._value = (self._thunk if thunk is None else thunk)()
             self._ready = True
         finally:
             self._busy = False
@@ -313,7 +326,7 @@ class MemoFunctionDefinition(MemoDefinition):
         Returns:
             The compiled ``ArgsFunctionOperation`` for this memo.
         """
-        return self._function.get()
+        return self._function.get(memo=self)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -382,7 +395,7 @@ class MemoComponentDefinition(MemoDefinition):
         Returns:
             The compiled ``Component`` for this memo.
         """
-        return self._component.get()
+        return self._component.get(memo=self)
 
     def rest_target_field_names(self) -> set[str]:
         """Field names of the body's ``rx.RestProp`` target(s).
@@ -393,7 +406,7 @@ class MemoComponentDefinition(MemoDefinition):
         Returns:
             The union of the rest target components' declared field names.
         """
-        self._component.get()
+        self._component.get(memo=self)
         return self._rest_target_fields
 
 
@@ -1899,7 +1912,8 @@ class _MemoComponentWrapper:
                     definition.params,
                     definition._rest_target_fields,
                     runtime_values,
-                )
+                ),
+                memo=definition,
             )
         else:
             component = definition.component

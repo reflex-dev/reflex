@@ -347,7 +347,13 @@ def _manifest(pages: dict[str, dict], root: Path | None = None, **overrides) -> 
         "memo_files": {},
         "entry": {"path": None, "digest": None},
         "module_states": {"names": [], "files": [], "dynamic": []},
-        "app_root": {"wraps": {}, "libraries": [], "memo_keys": []},
+        "app_root": {
+            "inputs": {},
+            "observed": {},
+            "wraps": {},
+            "libraries": [],
+            "memo_keys": [],
+        },
     }
     base.update(overrides)
     return base

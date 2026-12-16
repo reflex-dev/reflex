@@ -1169,6 +1169,7 @@ def global_input_paths(
     *,
     pages: Sequence[object] | None = None,
     sources: PageSources | None = None,
+    factories: Iterable[tuple[object, dict[str, str] | None]] = (),
 ) -> dict[str, str]:
     """Map each file-backed global input label to its path.
 
@@ -1186,15 +1187,34 @@ def global_input_paths(
         pages: The current page definitions, used as barriers so page modules
             (tracked per page) are excluded from the app-level config files.
         sources: Already discovered page sources, if available.
+        factories: App-wide wrapper and hydration factories used on a full build.
 
     Returns:
         ``{label: path}`` for every global input except the Reflex version.
     """
     root = (root or Path.cwd()).resolve()
     paths = {name: str(root / name) for name in _GLOBAL_FILES}
-    paths.update({
-        f"app:{p}": p for p in app_dependency_files(pages, root, sources=sources)
-    })
+    files = app_dependency_files(pages, root, sources=sources)
+    if sources is not None:
+        # These factories don't run on cache hits. Their imports can supply
+        # global values even when those same modules also define pages.
+        starts: set[str] = set()
+        for factory, modules in factories:
+            defining_files = _component_source_files(factory, sources)
+            if not defining_files:
+                continue
+            files.update(defining_files)
+            if modules is None:
+                starts.update(defining_files)
+            else:
+                # The registration also records each module binding. A page
+                # can re-export a different module under the same local name.
+                for module in modules.values():
+                    filename = getattr(sys.modules.get(module), "__file__", None)
+                    if filename and (path := sources.resolve(filename)):
+                        starts.add(path)
+        files.update(_walk_import_closure(sources.graph, starts))
+    paths.update({f"app:{path}": path for path in files})
     return paths
 
 

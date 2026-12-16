@@ -6,7 +6,7 @@ import contextlib
 import hashlib
 import json
 import os
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from fnmatch import fnmatch
 from functools import lru_cache, partial
@@ -203,36 +203,29 @@ class Listing(NamedTuple):
 DirectoryInputs = dict[Path, Listing | None]
 
 
-def watch_inputs(
-    manifest: dict[str, Any],
-) -> tuple[set[Path], set[str], DirectoryInputs]:
-    """Collect declared inputs and inferred directory watches.
+def _input_records(manifest: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    """Yield all owners of compile-time observations.
 
     Args:
         manifest: Last successful compile manifest.
 
+    Yields:
+        Each page and the app root.
+    """
+    yield from manifest.get("pages", {}).values()
+    yield manifest.get("app_root", {})
+
+
+def _presence_files(presence: dict[str, bool]) -> set[Path]:
+    """Include symlinks and targets that can change a file presence check.
+
+    Args:
+        presence: Paths mapped to whether the check follows the final symlink.
+
     Returns:
-        Files, glob patterns and directories mapped to their observations.
-        Resolved symlink targets needed only for event routing have no listing.
+        File paths whose events should trigger an existence check.
     """
     files: set[Path] = set()
-    patterns: set[str] = set()
-    directories: DirectoryInputs = {}
-    presence: dict[str, bool] = {}
-    for page in manifest.get("pages", {}).values():
-        for key, digest in page.get("observed", {}).items():
-            if key.startswith("exists:"):
-                presence[key[7:]] = True
-            elif key.startswith("lexists:"):
-                presence.setdefault(key[8:], False)
-            elif key.startswith("dir:"):
-                # A scandir observation covers both names and entry types.
-                directories[Path(key[4:])] = Listing(key, digest)
-            elif key.startswith("list:"):
-                directories.setdefault(Path(key[5:]), Listing(key, digest))
-        if declared := page.get("declared"):
-            files.update(map(Path, declared["files"]))
-            patterns.update(declared["globs"])
     # Both probes follow parent links, but only exists follows the final link.
     # Share parent resolution across sibling probes for this snapshot.
     parents: dict[str, str] = {}
@@ -250,6 +243,40 @@ def watch_inputs(
                 files.add(Path(parents[parent], leaf))
             if follow and path.is_symlink():
                 files.add(path.resolve())
+    return files
+
+
+def watch_inputs(
+    manifest: dict[str, Any],
+) -> tuple[set[Path], set[str], DirectoryInputs]:
+    """Collect declared inputs and inferred directory watches.
+
+    Args:
+        manifest: Last successful compile manifest.
+
+    Returns:
+        Files, glob patterns and directories mapped to their observations.
+        Resolved symlink targets needed only for event routing have no listing.
+    """
+    files: set[Path] = set()
+    patterns: set[str] = set()
+    directories: DirectoryInputs = {}
+    presence: dict[str, bool] = {}
+    for record in _input_records(manifest):
+        for key, digest in record.get("observed", {}).items():
+            if key.startswith("exists:"):
+                presence[key[7:]] = True
+            elif key.startswith("lexists:"):
+                presence.setdefault(key[8:], False)
+            elif key.startswith("dir:"):
+                # A scandir observation covers both names and entry types.
+                directories[Path(key[4:])] = Listing(key, digest)
+            elif key.startswith("list:"):
+                directories.setdefault(Path(key[5:]), Listing(key, digest))
+        if declared := record.get("declared"):
+            files.update(map(Path, declared["files"]))
+            patterns.update(declared["globs"])
+    files.update(_presence_files(presence))
     # Native watchers can report a change under the resolved directory even
     # when the page opened a symlink. Keep the link itself for retargeting.
     for directory in tuple(directories):
@@ -274,14 +301,14 @@ def changed_membership(
     """
     changes: set[Path] = set()
     previous: set[Path] = set()
-    for page in manifest.get("pages", {}).values():
-        for key, digest in page.get("observed", {}).items():
+    for record in _input_records(manifest):
+        for key, digest in record.get("observed", {}).items():
             if digest and key.startswith(("dir:", "list:", "exists:", "lexists:")):
                 if key not in listings:
                     listings[key] = page_cache.observation(key)
                 if listings[key] != digest:
                     changes.add(Path(key.partition(":")[2]))
-        if (declared := page.get("declared")) and declared["globs"]:
+        if (declared := record.get("declared")) and declared["globs"]:
             previous.update(
                 path
                 for path in map(Path, declared["files"])

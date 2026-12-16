@@ -5,6 +5,7 @@ cache off would also change where generated memo components are written.
 """
 
 import os
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -458,6 +459,7 @@ app.add_page(second, route="/second")
 _EVALUATED = "rx.el.div(SharedState._evaluate(lambda state: rx.el.span(state.label)))"
 
 
+@pytest.mark.usefixtures("forked_registration_context")
 @pytest.mark.parametrize(
     ("first", "second", "edits"),
     [
@@ -584,11 +586,14 @@ app.add_page(about, route="/about")
     cached = tmp_path / ".web"
     assert build(cached, cache=True) == ["index", "about"]
     assert build(cached, cache=True) == []
+    initial_root = (cached / "app/root.jsx").read_bytes()
     monkeypatch.setenv(name, value)
     assert build(cached, cache=True) == calls
     assert build(cached, cache=True) == []
     clean = tmp_path / "clean"
     build(clean, cache=True)
+    if name == "REFLEX_REACT_STRICT_MODE":
+        assert (clean / "app/root.jsx").read_bytes() != initial_root
     assert _outputs(cached) == _outputs(clean)
 
 
@@ -654,7 +659,8 @@ def test_page_analysis_once_per_evaluated_route(tmp_path, monkeypatch, mocker):
     write_input(tmp_path / "message.md", "one")
     cached = tmp_path / ".web"
     functions = [
-        mocker.spy(page_cache, "_component_source_files"),
+        # App-level factories also have source files. Count page analysis only.
+        mocker.spy(page_cache, "page_dependency_files"),
         mocker.spy(page_results, "_record_app_wraps"),
         mocker.spy(page_results, "_memo_keys"),
     ]
@@ -758,8 +764,6 @@ app.add_page(about, route="/about")
 
 def test_lazy_import_keeps_the_evaluated_source_index(tmp_path, monkeypatch, mocker):
     """Adding a module during evaluation must refresh edges without re-parsing."""
-    import sys
-
     from reflex.compiler.analysis import ModuleAnalysis
 
     build = compiler_project(tmp_path, monkeypatch)
@@ -860,3 +864,295 @@ app.add_page(other, route="/other")
         assert _outputs(cached) == _outputs(clean)
         assert build(cached, cache=True) == []
         assert _outputs(cached) == _outputs(clean)
+
+
+@pytest.mark.usefixtures("preserve_memo_registries")
+def test_memo_only_rebuild_preserves_generated_refs(tmp_path, monkeypatch):
+    """A lazy memo may first run inside a page or during a memo-only rewrite."""
+    build = compiler_project(tmp_path, monkeypatch)
+    source = tmp_path / "differential.py"
+    code = """import reflex as rx
+calls = []
+
+@rx.memo
+def footer() -> rx.Component:
+    return rx.auto_scroll("Footer")
+
+def index():
+    calls.append("index")
+    return footer()
+
+app = rx.App()
+app.add_page(index, route="/")
+"""
+    web = tmp_path / ".web"
+    write_input(source, code)
+    assert build(web, cache=True) == ["index"]
+    initial = _outputs(web)
+
+    # The memo tracks the entire module, but the page's function is unchanged.
+    write_input(source, code + "# edited\n")
+    assert build(web, cache=True) == []
+    assert _outputs(web) == initial
+
+
+_FONT_EDIT = ('{"font_size": "10px"}', '{"font_size": "20px"}')
+
+
+def _app_with_imported_page(tmp_path, monkeypatch, option, style):
+    """Set up independent page modules, one also exporting an app setting.
+
+    Args:
+        tmp_path: The project directory.
+        monkeypatch: Test isolation.
+        option: A keyword argument for the app constructor.
+        style: The initial shared value, as Python source.
+
+    Returns:
+        The extra module path and a function to build the project.
+    """
+    build = compiler_project(tmp_path, monkeypatch)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    for module in ("extra", "independent"):
+        monkeypatch.delitem(sys.modules, module, raising=False)
+    # The index page has no dependency on extra.py except via the app options.
+    write_input(
+        tmp_path / "independent.py",
+        """import reflex as rx
+calls = []
+
+def index():
+    calls.append("index")
+    return rx.el.p("index")
+""",
+    )
+    helper = tmp_path / "extra.py"
+    code = f"""import reflex as rx
+from independent import calls
+page_style = {style}
+
+def about():
+    calls.append("about")
+    return rx.el.p("about")
+"""
+    write_input(helper, code)
+    write_input(
+        tmp_path / "differential.py",
+        f"""import reflex as rx
+from extra import about, page_style
+from independent import calls, index
+
+app = rx.App({option})
+app.add_page(index, route="/")
+app.add_page(about, route="/about")
+""",
+    )
+
+    def compile_app(web: Path) -> list[str]:
+        """Reload both page modules on every compile, as a fresh process does.
+
+        Args:
+            web: Output directory for this build.
+
+        Returns:
+            The page functions evaluated during compilation.
+        """
+        try:
+            return build(web, cache=True)
+        finally:
+            sys.modules.pop("extra", None)
+            sys.modules.pop("independent", None)
+
+    return helper, compile_app
+
+
+@pytest.mark.parametrize(
+    ("option", "artifact", "edit"),
+    [
+        ("style=page_style", "utils/theme.js", _FONT_EDIT),
+        ("style={rx.el.p: page_style}", "app/routes/_index.jsx", _FONT_EDIT),
+        (
+            'head_components=[rx.el.meta(name="size", content=page_style["font_size"])]',
+            "app/_document.js",
+            _FONT_EDIT,
+        ),
+        (
+            'html_custom_attrs={"data-size": page_style["font_size"]}',
+            "app/_document.js",
+            _FONT_EDIT,
+        ),
+        (
+            'extra_app_wraps={(1, "Banner"): lambda _: rx.el.div(style=page_style)}',
+            "app/root.jsx",
+            _FONT_EDIT,
+        ),
+        (
+            'theme=rx.theme(custom_attrs={"data-size": page_style["font_size"]})',
+            "app/root.jsx",
+            _FONT_EDIT,
+        ),
+        (
+            "theme=rx.theme(**page_style)",
+            "utils/context.jsx",
+            ('{"appearance": "dark"}', '{"appearance": "light"}'),
+        ),
+        (
+            "style={rx.el.p: page_style}",
+            "app/routes/_index.jsx",
+            (
+                '{"font_size": rx.breakpoints(initial="11px", sm="22px")}',
+                '{"font_size": dict(initial="11px", sm="22px")}',
+            ),
+        ),
+    ],
+    ids=[
+        "global-style",
+        "component-style",
+        "head",
+        "html-attrs",
+        "wrapper",
+        "theme",
+        "appearance",
+        "breakpoints",
+    ],
+)
+def test_imported_app_options_invalidate_outputs(
+    tmp_path, monkeypatch, option, artifact, edit
+):
+    """An imported module can provide both a page and app-wide inputs."""
+    helper, compile_app = _app_with_imported_page(
+        tmp_path, monkeypatch, option, edit[0]
+    )
+    web = tmp_path / ".web"
+    clean = tmp_path / "clean"
+    assert compile_app(web) == ["index", "about"]
+    initial = (web / artifact).read_bytes()
+    assert compile_app(web) == []
+    write_input(helper, helper.read_text().replace(*edit))
+    compile_app(web)
+    assert compile_app(clean) == ["index", "about"]
+    expected = (clean / artifact).read_bytes()
+    assert expected != initial
+    if edit == _FONT_EDIT:
+        assert expected == initial.replace(b"10px", b"20px")
+    assert _outputs(web) == _outputs(clean)
+    assert compile_app(web) == []
+
+
+@pytest.mark.parametrize(
+    ("binding", "expression", "before", "after"),
+    [
+        ("from layout import sidebar as panel", "panel()", "sidebar", "footer"),
+        ("import layout as panel", "panel.sidebar()", "import layout", "import second"),
+    ],
+)
+def test_app_wrapper_tracks_reexports(
+    tmp_path, monkeypatch, binding, expression, before, after
+):
+    """A page module can change a wrapper's binding without editing its definition."""
+    for name in ("layout", "second"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+        write_input(
+            tmp_path / f"{name}.py",
+            f"""import reflex as rx
+
+def sidebar():
+    return rx.el.div(id="{name}-sidebar")
+
+def footer():
+    return rx.el.div(id="{name}-footer")
+""",
+        )
+    source, compile_app = _app_with_imported_page(
+        tmp_path,
+        monkeypatch,
+        f'extra_app_wraps={{(1, "Banner"): lambda _: {expression}}}',
+        _FONT_EDIT[0],
+    )
+    entry = tmp_path / "differential.py"
+    write_input(entry, entry.read_text().replace("about, page_style", "about, panel"))
+    write_input(source, binding + "\n" + source.read_text())
+    web = tmp_path / ".web"
+    clean = tmp_path / "clean"
+    try:
+        assert compile_app(web) == ["index", "about"]
+        assert compile_app(web) == []
+        old = (web / "app/root.jsx").read_bytes()
+        write_input(source, source.read_text().replace(before, after))
+        compile_app(web)
+        compile_app(clean)
+        assert old != (clean / "app/root.jsx").read_bytes()
+        assert _outputs(web) == _outputs(clean)
+    finally:
+        sys.modules.pop("layout", None)
+        sys.modules.pop("second", None)
+
+
+def test_static_app_wrapper_keeps_page_edits_local(tmp_path, monkeypatch):
+    """A wrapper defined next to page imports need not depend on all of them."""
+    source, compile_app = _app_with_imported_page(
+        tmp_path,
+        monkeypatch,
+        'extra_app_wraps={(1, "Layout"): lambda _: rx.el.div(id="layout")}',
+        _FONT_EDIT[0],
+    )
+    web = tmp_path / ".web"
+    assert compile_app(web) == ["index", "about"]
+    write_input(
+        source, source.read_text().replace('rx.el.p("about")', 'rx.el.p("Team")')
+    )
+    assert compile_app(web) == ["about"]
+    clean = tmp_path / "clean"
+    assert compile_app(clean) == ["index", "about"]
+    assert _outputs(web) == _outputs(clean)
+
+
+@pytest.mark.parametrize("source", ["file", "new-file", "env"])
+def test_app_factory_reads_invalidate_outputs(tmp_path, monkeypatch, source):
+    """A wrapper or hydration fallback can read inputs outside page evaluation."""
+    build = compiler_project(tmp_path, monkeypatch)
+    banner = tmp_path / "banner.txt"
+    monkeypatch.setenv("BANNER_TEXT", "first")
+    if source == "file":
+        write_input(banner, "first")
+    if source == "env":
+        option = "hydrate_fallback=banner"
+        artifact = "utils/components/HydrateFallback.jsx"
+    else:
+        option = 'extra_app_wraps={(1, "Banner"): lambda _: banner()}'
+        artifact = "app/root.jsx"
+    write_input(
+        tmp_path / "differential.py",
+        f"""import os
+from pathlib import Path
+import reflex as rx
+calls = []
+
+def banner():
+    path = Path("banner.txt")
+    return rx.el.div(id=path.read_text() if path.exists() else os.getenv("BANNER_TEXT"))
+
+def index():
+    calls.append("index")
+    return rx.el.p("index")
+
+app = rx.App({option})
+app.add_page(index, route="/")
+""",
+    )
+    web = tmp_path / ".web"
+    clean = tmp_path / "clean"
+    assert build(web, cache=True) == ["index"]
+    initial = (web / artifact).read_bytes()
+    assert build(web, cache=True) == []
+    if source == "env":
+        monkeypatch.setenv("BANNER_TEXT", "later")
+    else:
+        write_input(banner, "later")
+    build(web, cache=True)
+    assert build(clean, cache=True) == ["index"]
+    expected = (clean / artifact).read_bytes()
+    assert expected != initial
+    assert expected == initial.replace(b"first", b"later")
+    assert _outputs(web) == _outputs(clean)
+    assert build(web, cache=True) == []

@@ -961,6 +961,7 @@ def purge_web_pages_dir():
 
 if TYPE_CHECKING:
     from reflex.app import App, ComponentCallable, UnevaluatedPage
+    from reflex.compiler.fingerprint import Registrations
 
 
 def _into_component_once(
@@ -1588,7 +1589,7 @@ def _compile_from_cache(
     *,
     prerender_routes: bool,
     use_rich: bool,
-    registrations: dict[str, str],
+    registrations: Registrations,
 ) -> CompileContext | bool:
     """Compile from the compile cache, writing the plugin outputs on success.
 
@@ -1598,7 +1599,7 @@ def _compile_from_cache(
         radix_themes_plugin: The resolved Radix Themes plugin.
         prerender_routes: Whether to prerender routes.
         use_rich: Whether to show rich progress.
-        registrations: Each route's registration digest.
+        registrations: The captured page and app inputs.
 
     Returns:
         True when the cache compiled the app, the evaluated pages to adopt
@@ -1858,16 +1859,16 @@ def _compile_frontend(
     # manifest. Falls back to a full compile on any unsafe condition; pages the
     # attempt already compiled before falling back are adopted, not redone.
     evaluated: CompileContext | None = None
-    registrations: dict[str, str] | None = None
+    registrations: Registrations | None = None
     recorder = None
     if cache_on:
         from reflex.compiler import disk_cache, page_results
-        from reflex.compiler.fingerprint import registration_digests
+        from reflex.compiler.fingerprint import Registrations
 
         page_cache.enable_read_tracking()
         recorder = page_results.record_page_reads
         # Taken before any page evaluates: evaluation mutates components.
-        registrations = registration_digests(app._unevaluated_pages.values())
+        registrations = Registrations.capture(app, radix_themes_plugin)
         from reflex.utils import compile_daemon
 
         def attempt() -> CompileContext | bool:
@@ -1987,9 +1988,16 @@ def _compile_frontend(
     progress.advance(task)
 
     before_root = MEMOS.copy() if cache_on else None
-    app_root, hydrate_fallback_export = _build_app_root(
-        app, compile_ctx.app_wrap_components, compile_ctx
-    )
+    # Wrapper and fallback factories run only on a full build. Observe their
+    # dependencies once, just as for a page that may be reused from disk.
+    with (
+        page_cache.record_reads()
+        if cache_on
+        else contextlib.nullcontext() as root_reads
+    ):
+        app_root, hydrate_fallback_export = _build_app_root(
+            app, compile_ctx.app_wrap_components, compile_ctx
+        )
     # A fresh process has not run these factories when it checks the cache.
     # A warm process can already hold an older definition for the same key.
     root_memos = (
@@ -2191,6 +2199,7 @@ def _compile_frontend(
             contexts_snapshot=contexts_snapshot,
             registrations=registrations,
             settings=app_settings,
+            root_reads=root_reads,
         )
 
     return True

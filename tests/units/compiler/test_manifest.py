@@ -15,6 +15,8 @@ from .test_disk_cache import _compile, _FakePage, _page_a, _use_tmp_web_dir
         ("entry", {"path": None}),
         ("module_states", {"names": [], "files": "state.py", "dynamic": []}),
         ("app_root", {"libraries": [], "wraps": {}}),
+        ("app_root.inputs", {"style": []}),
+        ("app_root.observed", {"dir:bad\0path": "digest"}),
         ("files", {"input.py": ["digest", "mtime", 7, 8, 9]}),
         ("outputs", {"route.jsx": []}),
         ("plugin_sources", {"broken\x00.jsx": "jsx"}),

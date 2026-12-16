@@ -91,6 +91,22 @@ def _mapping(value: object, kind: type = str) -> bool:
     return isinstance(value, dict) and all(isinstance(v, kind) for v in value.values())
 
 
+def _observations(values: Any) -> bool:
+    """Validate the non-file inputs shared by pages and app factories.
+
+    Args:
+        values: Decoded observation keys and digests.
+
+    Returns:
+        Whether the keys describe supported inputs.
+    """
+    return _mapping(values) and all(
+        key.startswith(("env:", "config:", "dir:", "list:", "exists:", "lexists:"))
+        and "\0" not in key
+        for key in values
+    )
+
+
 def _page(entry: object) -> TypeGuard[PageRecord]:
     """Validate the inputs, dynamic state claims and context data of a route.
 
@@ -107,12 +123,7 @@ def _page(entry: object) -> TypeGuard[PageRecord]:
     added = entry["added_members"]
     return (
         _strings(entry["deps"])
-        and _mapping(entry["observed"])
-        and all(
-            key.startswith(("env:", "config:", "dir:", "list:", "exists:", "lexists:"))
-            and "\0" not in key
-            for key in entry["observed"]
-        )
+        and _observations(entry["observed"])
         and (
             declared is None
             or (
@@ -217,6 +228,8 @@ def validate(data: object, schema: int) -> bool:
             and _strings(states["files"])
             and _strings(states["dynamic"])
             and isinstance(root, dict)
+            and _mapping(root["inputs"])
+            and _observations(root["observed"])
             and _mapping(root["wraps"])
             and _strings(root["libraries"])
             and _strings(root["memo_keys"])

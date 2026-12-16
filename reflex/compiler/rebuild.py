@@ -27,7 +27,7 @@ from reflex.compiler import (
 )
 from reflex.compiler import utils as compiler_utils
 from reflex.compiler.compile_queries import CompileQueries
-from reflex.compiler.fingerprint import registration_digests
+from reflex.compiler.fingerprint import Registrations, registration_digests
 from reflex.compiler.page_results import PageAnalysis, record_page_reads
 from reflex.compiler.plugins import default_page_plugins
 from reflex.compiler.queries import fingerprint
@@ -524,7 +524,7 @@ def try_incremental_rebuild(
     root: Path | None = None,
     use_rich: bool = True,
     pending: disk_cache.PendingBuild,
-    registrations: dict[str, str] | None = None,
+    registrations: Registrations | None = None,
 ) -> bool | CompileContext:
     """Validate, evaluate affected pages, then stage a coherent partial build.
 
@@ -539,8 +539,8 @@ def try_incremental_rebuild(
         root: Project root for fingerprinting. Defaults to cwd.
         use_rich: Whether to use a rich progress bar (else a plain fallback).
         pending: Accumulate generated files and metadata for plugin processing.
-        registrations: Each route's registration digest, taken before any page
-            evaluated; computed now when absent.
+        registrations: App and page inputs captured before evaluation. Direct
+            callers that omit this snapshot only register the supplied pages.
 
     Returns:
         True if the partial rebuild completed (the caller should return), False
@@ -556,15 +556,15 @@ def try_incremental_rebuild(
 
     pages = list(app._unevaluated_pages.values())
     if registrations is None:
-        registrations = registration_digests(pages)
+        registrations = Registrations(registration_digests(pages))
     validator = page_cache.FileValidator(manifest["files"], changed_hint=_changed_hint)
     changed_hint = invalidation.with_hinted_slices(_changed_hint, manifest)
 
     if (
         reason := invalidation.globals_mismatch(
-            manifest, validator=validator, root=root
+            manifest, validator=validator, root=root, app_inputs=registrations.app
         )
-    ) or (reason := invalidation.pages_mismatch(pages, manifest, registrations)):
+    ) or (reason := invalidation.pages_mismatch(pages, manifest, registrations.pages)):
         _log_fallback(reason)
         return False
 
@@ -678,7 +678,7 @@ def try_incremental_rebuild(
             resolved_root,
             memo_state=memos.entries,
             memo_file_entries=memos.files,
-            registrations=registrations,
+            registrations=registrations.pages,
             module_states=recorded_states,
             validator=validator,
         )

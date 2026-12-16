@@ -26,7 +26,7 @@ from reflex.compiler import (
     state_cache,
 )
 from reflex.compiler.compile_queries import CompileQueries
-from reflex.compiler.fingerprint import registration_digests
+from reflex.compiler.fingerprint import Registrations, registration_digests
 from reflex.compiler.manifest import validate
 from reflex.compiler.page_results import PageAnalysis
 from reflex.compiler.queries import fingerprint
@@ -45,7 +45,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 #: Bump when the manifest layout changes (old manifests are then ignored).
-_SCHEMA = 34
+_SCHEMA = 35
 #: Manifest filename under the web directory.
 _MANIFEST_FILE = "reflex_compile_cache.json"
 
@@ -174,6 +174,39 @@ def _write(manifest: dict[str, Any]) -> None:
     publication.atomic_write(path, _manifest_text(manifest))
 
 
+def _global_entries(
+    paths: dict[str, str],
+    reads: page_cache.SourceReads | None,
+    hasher: Callable[[str], page_cache.FileEntry | None],
+    files: dict[str, page_cache.FileEntry],
+) -> tuple[dict[str, str], list[str]]:
+    """Record app inputs and keep missing paths visible to the watcher.
+
+    Args:
+        paths: File-backed app inputs keyed by their diagnostic labels.
+        reads: Additional inputs read while building the app root.
+        hasher: The current build's memoized file hasher.
+        files: Manifest file table to extend.
+
+    Returns:
+        Global dependency paths and paths to check for creation.
+    """
+    if reads:
+        paths.update({f"app:{path}": path for path in reads})
+    present: dict[str, str] = {}
+    absent: list[str] = []
+    for label, path in paths.items():
+        # As with page dependencies, a volatile input has no file entry.
+        if path != page_cache.VOLATILE_DEP:
+            entry = hasher(path)
+            if entry is None:
+                absent.append(path)
+                continue
+            files[path] = entry
+        present[label] = path
+    return present, absent
+
+
 def write_manifest(
     compile_ctx: CompileContext,
     pages: Sequence[PageDefinition],
@@ -184,8 +217,9 @@ def write_manifest(
     root_memos: set[tuple[str, str | None]] | None = None,
     plugin_sources: dict[str, str] | None = None,
     contexts_snapshot: compiler_utils.ContextsSnapshot | None = None,
-    registrations: dict[str, str] | None = None,
+    registrations: Registrations | None = None,
     settings: dict[str, str] | None = None,
+    root_reads: page_cache.SourceReads | None = None,
 ) -> None:
     """Persist a manifest of the just-completed full compile.
 
@@ -207,10 +241,11 @@ def write_manifest(
         plugin_sources: Unmodified source content for plugin file modifiers.
         contexts_snapshot: The state-tree inputs used for the contexts output.
             When absent, a snapshot is captured for direct callers.
-        registrations: Each route's registration digest, taken before any page
-            evaluated; computed now when absent.
+        registrations: App and page inputs captured before evaluation. Direct
+            callers that omit this snapshot only register the supplied pages.
         settings: The environment variables and config fields the compile
             read outside the pages (see ``page_cache.record_settings``).
+        root_reads: Inputs read while building app wraps and the hydration fallback.
     """
     _manifest_path().unlink(missing_ok=True)
     try:
@@ -218,7 +253,7 @@ def write_manifest(
         hasher = page_cache.make_hasher()
         files: dict[str, page_cache.FileEntry] = {}
         if registrations is None:
-            registrations = registration_digests(pages)
+            registrations = Registrations(registration_digests(pages))
         analyses: list[PageAnalysis] = []
         for page in pages:
             page_ctx = compile_ctx.compiled_pages.get(page.route)
@@ -256,7 +291,7 @@ def write_manifest(
             result.evaluate(graph)
             result.record_state(graph, contexts_snapshot, added_slices.get(page.route))
             record = result.entry(
-                sources, state_index, hasher, files, registrations[page.route]
+                sources, state_index, hasher, files, registrations.pages[page.route]
             )
             pages_data[page.route] = record
             graph.bind(page.route, record, files)
@@ -267,9 +302,9 @@ def write_manifest(
             hasher, files, root, pages_data, root_memos=root_memos
         )
 
-        globals_: dict[str, str] = {}
-        absent: list[str] = []
-        global_paths = page_cache.global_input_paths(root, sources=sources)
+        global_paths = page_cache.global_input_paths(
+            root, sources=sources, factories=registrations.factories
+        )
         page_states = {
             name for names in compile_ctx.stateful_routes.values() for name in names
         }
@@ -283,13 +318,7 @@ def write_manifest(
             files,
             root,
         )
-        for label, path in global_paths.items():
-            entry = hasher(path)
-            if entry is None:
-                absent.append(path)
-            else:
-                files[path] = entry
-                globals_[label] = path
+        globals_, absent = _global_entries(global_paths, root_reads, hasher, files)
 
         graph.record_module(
             state_cache.module_digest(module_states["names"], contexts_snapshot),
@@ -343,6 +372,8 @@ def write_manifest(
             # insertion order) and the bundled libraries (see
             # ``_app_root_change``), plus the memo files the root uses.
             "app_root": {
+                "inputs": registrations.app,
+                "observed": root_reads.observed if root_reads is not None else {},
                 "wraps": wraps,
                 "libraries": sorted(
                     RegistrationContext.ensure_context().bundled_libraries

@@ -180,7 +180,8 @@ def test_glob_event_never_walks_the_tree(tmp_path, mocker, pattern, matches, mis
 
 
 @pytest.mark.parametrize("kind", ["exists", "lexists"])
-def test_presence_watch_tracks_only_followed_symlink_targets(tmp_path, kind):
+@pytest.mark.parametrize("owner", ["page", "app"])
+def test_presence_watch_tracks_only_followed_symlink_targets(tmp_path, kind, owner):
     """Creating a dangling link's target changes only a following check."""
     link = tmp_path / "current"
     target = tmp_path / "missing"
@@ -190,7 +191,8 @@ def test_presence_watch_tracks_only_followed_symlink_targets(tmp_path, kind):
         pytest.skip("symlinks unavailable")
     key = f"{kind}:{link}"
     observed = {key: page_cache.observation(key)}
-    manifest = {"pages": {"index": {"observed": observed}}}
+    inputs = {"observed": observed}
+    manifest = {"pages": {"index": inputs}} if owner == "page" else {"app_root": inputs}
     files, patterns, directories = deps.watch_inputs(manifest)
     assert files == ({link, target} if kind == "exists" else {link})
     assert (patterns, directories) == (set(), {})

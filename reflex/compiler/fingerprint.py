@@ -7,7 +7,7 @@ import functools
 import hashlib
 import marshal
 import secrets
-from types import FunctionType, MethodType, ModuleType
+from types import CodeType, FunctionType, MethodType, ModuleType
 from typing import TYPE_CHECKING, Any
 
 from reflex_base.components.component import BaseComponent
@@ -19,6 +19,9 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from reflex_base.plugins import PageDefinition
+    from reflex_components_radix.plugin import RadixThemesPlugin
+
+    from reflex.app import App
 
 
 def _stable_value(value: Any) -> Any:
@@ -124,3 +127,141 @@ def registration_digests(pages: Iterable[PageDefinition]) -> dict[str, str]:
         Each route's registration digest.
     """
     return {page.route: _registration_digest(page) for page in pages}
+
+
+def _style_input(value: Any) -> Any:
+    """Retain the target as well as the ordered contents of an app style.
+
+    Args:
+        value: A style key, mapping or property value.
+
+    Returns:
+        A stable description distinguishing inherited component creators.
+    """
+    if isinstance(value, type):
+        return ["class", value.__module__, value.__qualname__]
+    if isinstance(value, MethodType) and isinstance(value.__self__, type):
+        # P.create and Div.create can be the same inherited function.
+        return [
+            "creator",
+            _style_input(value.__self__),
+            value.__module__,
+            value.__qualname__,
+        ]
+    if isinstance(value, dict):
+        # Style and Breakpoints are both dict subclasses.
+        return [
+            type(value).__module__,
+            type(value).__qualname__,
+            [(_style_input(k), _style_input(v)) for k, v in value.items()],
+        ]
+    return _stable_value(value)
+
+
+def _factory_modules(factory: object) -> dict[str, str] | None:
+    """Describe the imports visible to an app factory with only module globals.
+
+    Args:
+        factory: A wrapper or hydration fallback callable.
+
+    Returns:
+        Local names and module identities for simple factories. For closures,
+        indirect data and re-exported helpers, None requests the full source
+        dependency graph instead of guessing which import provided the value.
+    """
+    from reflex.compiler.analysis import _DYNAMIC_GLOBAL_NAMES
+
+    if not isinstance(factory, FunctionType) or factory.__closure__:
+        return None
+    code = factory.__code__
+    if not _DYNAMIC_GLOBAL_NAMES.isdisjoint(code.co_names) or any(
+        isinstance(value, CodeType) for value in code.co_consts
+    ):
+        return None
+    modules = {}
+    for name in sorted(factory.__globals__.keys() & code.co_names):
+        value = factory.__globals__[name]
+        if not isinstance(value, ModuleType):
+            return None
+        modules[name] = value.__name__
+    return modules
+
+
+def _app_digests(app: App, radix: RadixThemesPlugin) -> dict[str, str]:
+    """Snapshot resolved inputs that can also come from a page module.
+
+    Args:
+        app: The app before any page has been evaluated.
+        radix: The resolved theme plugin, including the App(theme=...) override.
+
+    Returns:
+        Digests grouped by the output they affect. An opaque input prevents reuse.
+    """
+    from reflex_base.breakpoints import breakpoints_values
+
+    from reflex.compiler.page_results import wrap_digest
+    from reflex.compiler.queries import fingerprint
+
+    try:
+        return {
+            "style": fingerprint([_style_input(app.style), breakpoints_values]),
+            "document": fingerprint([
+                [wrap_digest(component) for component in app.head_components],
+                app.html_lang,
+                app.html_custom_attrs,
+                app.scroll_restoration,
+            ]),
+            "theme": fingerprint([
+                radix.enabled,
+                wrap_digest(radix.theme) if radix.theme is not None else None,
+                # Theme omits appearance from its render, but both the
+                # context and the document use it for the initial color mode.
+                _stable_value(getattr(radix.theme, "appearance", None)),
+            ]),
+            "wrappers": fingerprint([
+                wrap_digest(app.toaster) if app.toaster is not None else None,
+                _stable_value(app.hydrate_fallback),
+                _stable_value(app.app_wraps),
+                _stable_value(app.extra_app_wraps),
+            ]),
+        }
+    except (TypeError, ValueError, RecursionError, AttributeError):
+        return {"opaque app input": secrets.token_hex(32)}
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Registrations:
+    """Page and app inputs captured together before compilation mutates them."""
+
+    pages: dict[str, str]
+    app: dict[str, str] = dataclasses.field(default_factory=dict)
+    factories: tuple[tuple[object, dict[str, str] | None], ...] = ()
+
+    @classmethod
+    def capture(cls, app: App, radix: RadixThemesPlugin) -> Registrations:
+        """Fingerprint the effective app and all registered pages.
+
+        Args:
+            app: The current app.
+            radix: The resolved Radix Themes plugin.
+
+        Returns:
+            The snapshot to use for validation and publication.
+        """
+        from reflex.compiler.queries import fingerprint
+
+        factories = (
+            *app.app_wraps.values(),
+            *app.extra_app_wraps.values(),
+            app.hydrate_fallback,
+        )
+        bindings = tuple(
+            (factory, _factory_modules(factory))
+            for factory in factories
+            if callable(factory)
+        )
+        inputs = _app_digests(app, radix)
+        inputs["factory imports"] = fingerprint([modules for _, modules in bindings])
+        return cls(
+            registration_digests(app._unevaluated_pages.values()), inputs, bindings
+        )

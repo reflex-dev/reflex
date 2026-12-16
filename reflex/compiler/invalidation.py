@@ -212,11 +212,40 @@ def compile_mode() -> str:
     return environment.REFLEX_ENV_MODE.get().value
 
 
+def _settings_mismatch(
+    manifest: dict[str, Any], app_inputs: dict[str, str] | None
+) -> str | None:
+    """Identify an observed configuration or resolved app input that changed.
+
+    Args:
+        manifest: Stored compile inputs.
+        app_inputs: App option digests, when the caller has an app.
+
+    Returns:
+        A reason for recompiling, or None when the settings match.
+    """
+    for key, digest in manifest["settings"].items():
+        if page_cache.observation(key) != digest:
+            return f"setting {key.partition(':')[2]} changed"
+    root = manifest["app_root"]
+    for key, digest in root["observed"].items():
+        if not digest or page_cache.observation(key) != digest:
+            return f"app input {key} changed"
+    if app_inputs is None:
+        return None
+    stored = root["inputs"]
+    for name in sorted(app_inputs.keys() | stored.keys()):
+        if app_inputs.get(name) != stored.get(name):
+            return f"app {name} changed"
+    return None
+
+
 def globals_mismatch(
     manifest: dict[str, Any],
     *,
     validator: page_cache.FileValidator,
     root: Path | None = None,
+    app_inputs: dict[str, str] | None = None,
 ) -> str | None:
     """Explain why the manifest's global inputs don't match, or None if they do.
 
@@ -237,6 +266,7 @@ def globals_mismatch(
         validator: The file validator bound to the manifest's file table.
         root: Project root the manifest must describe; also shortens paths in
             the reason. Defaults to cwd.
+        app_inputs: Resolved app inputs shared by all pages.
 
     Returns:
         A human-readable mismatch reason, or None when the global inputs match.
@@ -247,9 +277,8 @@ def globals_mismatch(
         return f"project root changed ({manifest['root']} -> {current_root})"
     if manifest["packages"] != page_cache.installed_packages():
         return "installed packages changed"
-    for key, digest in manifest["settings"].items():
-        if page_cache.observation(key) != digest:
-            return f"setting {key.partition(':')[2]} changed"
+    if reason := _settings_mismatch(manifest, app_inputs):
+        return reason
     old_mode = manifest.get("mode")
     if old_mode != (mode := compile_mode()):
         return f"compile mode changed ({old_mode} -> {mode})"
