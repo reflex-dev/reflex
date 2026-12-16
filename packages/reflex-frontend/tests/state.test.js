@@ -1182,10 +1182,16 @@ describe("_redirect", () => {
     }
     await redirectOver("https://reflex.dev", true);
     expect(socket.disconnect).not.toHaveBeenCalled();
+    expect(socket.leavingPage).toBeUndefined();
 
+    await redirectOver("http://reflex.dev");
     await redirectOver("https://reflex.dev/docs");
-    expect(assign).toHaveBeenLastCalledWith("https://reflex.dev/docs");
-    expect(socket.disconnect).toHaveBeenCalledTimes(1);
+    expect(assign.mock.calls.slice(-2)).toEqual([
+      ["http://reflex.dev"],
+      ["https://reflex.dev/docs"],
+    ]);
+    expect(socket.disconnect).toHaveBeenCalledTimes(2);
+    expect(socket.leavingPage).toBe(true);
   });
 });
 
