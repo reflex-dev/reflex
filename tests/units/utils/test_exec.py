@@ -1608,7 +1608,19 @@ def test_get_package_json_and_hash_reads_utf8(tmp_path: Path):
     assert content == {"description": "\u0101", "dependencies": {}}
 
 
+@pytest.mark.parametrize(
+    "initial_content",
+    [
+        None,
+        "null",
+        "[]",
+        '{"dependencies": null}',
+        '{"devDependencies": []}',
+        '{"dependencies": {"react": "19"}}',
+    ],
+)
 def test_run_process_and_launch_url_survives_package_json_rewrite(
+    initial_content: str | None,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -1620,14 +1632,18 @@ def test_run_process_and_launch_url_survives_package_json_rewrite(
     of output. Only the finished file is compared against the last one.
 
     Args:
+        initial_content: Initial package.json contents, or None for a missing file.
         tmp_path: Temporary directory standing in for ``.web``.
         monkeypatch: Pytest monkeypatch fixture.
         caplog: Pytest log capture fixture.
     """
     package_json_path = tmp_path / "package.json"
-    package_json_path.write_text('{"dependencies": {"react": "19"}}')
+    if initial_content is not None:
+        package_json_path.write_text(initial_content)
 
     def stream_logs(*args, **kwargs):
+        package_json_path.write_text('{"dependencies": {"react": "19"}}')
+        yield "first readable version"
         package_json_path.unlink()
         yield "missing"
         package_json_path.write_text('{"dependencies": {"rea')

@@ -118,12 +118,19 @@ def _read_package_json_and_hash(
 
     Returns:
         The content and hash as from get_package_json_and_hash, or None when the
-        file is missing or not valid JSON.
+        file cannot be read or its dependency sections cannot be compared.
     """
     try:
-        return get_package_json_and_hash(package_json_path)
+        content, digest = get_package_json_and_hash(package_json_path)
     except (OSError, ValueError):
         return None
+
+    if not isinstance(content, dict) or not all(
+        isinstance(content.get(section, {}), dict)
+        for section in ("dependencies", "devDependencies")
+    ):
+        return None
+    return content, digest
 
 
 class PackageJson(TypedDict):
