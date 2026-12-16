@@ -18,6 +18,10 @@ inputs:
     description: "Whether to run uv sync on current dir"
     required: false
     default: false
+  install-bun:
+    description: "Install the Bun version pinned by Reflex for app harness tests"
+    required: false
+    default: false
   working-directory:
     description: "Directory to run uv sync from. Defaults to the repo root."
     required: false
@@ -48,3 +52,15 @@ runs:
       run: uv sync
       shell: bash
       working-directory: ${{ inputs.working-directory }}
+    # Use npm's registry and download retries so pytest workers don't depend
+    # on the Bun install script reaching GitHub release assets at startup.
+    - name: Install pinned Bun from npm
+      if: inputs.install-bun == 'true'
+      shell: bash
+      run: |
+        version=$(uv run --frozen python -c 'from reflex_base.constants import Bun; print(Bun.VERSION)')
+        npm install --prefix "$RUNNER_TEMP/bun" --no-audit --no-fund "bun@$version"
+        bin="$RUNNER_TEMP/bun/node_modules/.bin"
+        test "$("$bin/bun" --version)" = "$version"
+        echo "$bin" >> "$GITHUB_PATH"
+        echo "REFLEX_USE_SYSTEM_BUN=1" >> "$GITHUB_ENV"

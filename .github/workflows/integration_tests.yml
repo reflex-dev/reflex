@@ -316,6 +316,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           run-uv-sync: true
+          install-bun: true
       - name: Run non-browser integration tests
         env:
           REFLEX_REDIS_URL: ${{ matrix.state_manager == 'redis' && 'redis://localhost:6379' || '' }}
@@ -352,6 +353,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           run-uv-sync: true
+          install-bun: true
       - name: Install Playwright Chromium
         run: uv run playwright install chromium --only-shell
       - name: Run Playwright integration tests
