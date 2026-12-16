@@ -660,8 +660,21 @@ async def test_hung_event_is_reported_while_still_blocked(
 
     await _run_monitored(hung_handler, f"{EVENT_TASK_PREFIX}state.hung|token|txid")
 
-    assert "state.hung is blocking the event loop" in caplog_blocking.text
-    assert "warned.wait(timeout=5)" in caplog_blocking.text
+    warning, total = caplog_blocking.messages
+    # The frames inside Event.wait vary across Python versions.
+    handler_stack, _, _ = warning.partition(f'\n  File "{threading.__file__}",')
+    location = f"{Path(__file__).relative_to(Path.cwd())}:N in hung_handler"
+    assert re.sub(r"(?<=:)\d+(?= in )|(?<=line )\d+", "N", handler_stack) == (
+        f"Event handler state.hung is blocking the event loop at {location} "
+        "(threshold: 0.040s), including state updates such as computed vars. "
+        "Move blocking I/O to a thread pool or use a non-blocking async API.\n"
+        "Stack when the threshold was reached (most recent call last):\n"
+        f'  File "{__file__}", line N, in hung_handler\n'
+        "    assert warned.wait(timeout=5)"
+    )
+    assert re.sub(r"(?<=for )\d+\.\d+(?=s)", "N", total) == (
+        "Event handler state.hung blocked the event loop for Ns in total."
+    )
 
 
 async def test_stop_as_the_loop_responds_still_reports_the_total(

@@ -6434,23 +6434,7 @@ async def test_release_lock_waits_for_nested_and_late_inline_runs(
         caplog: The log capture fixture.
     """
     release = asyncio.Event()
-    draining = asyncio.Event()
-    failing_task: asyncio.Task | None = None
-    original_wait = asyncio.wait
-
-    async def wait_for_runs(pending, **kwargs):
-        """Signal when the lock release is waiting for the failing run.
-
-        Args:
-            pending: The runs the caller is waiting for.
-            **kwargs: Wait options.
-
-        Returns:
-            The completed and pending tasks.
-        """
-        if failing_task is not None and failing_task in pending:
-            draining.set()
-        return await original_wait(pending, **kwargs)
+    outer_done = asyncio.Event()
 
     class NestedState(State):
         log: list[str] = []
@@ -6466,8 +6450,6 @@ async def test_release_lock_waits_for_nested_and_late_inline_runs(
 
         @event
         async def failing(self):
-            nonlocal failing_task
-            failing_task = asyncio.current_task()
             await release.wait()
             msg = "inline boom"
             raise ValueError(msg)
@@ -6485,7 +6467,8 @@ async def test_release_lock_waits_for_nested_and_late_inline_runs(
 
         @event
         async def parent(self):
-            asyncio.ensure_future(NestedState.outer())  # noqa: RUF006
+            outer = asyncio.ensure_future(NestedState.outer())
+            outer.add_done_callback(lambda _: outer_done.set())
             await asyncio.sleep(0)
             self.log = [*self.log, "parent"]
 
@@ -6493,10 +6476,7 @@ async def test_release_lock_waits_for_nested_and_late_inline_runs(
         def next_event(self):
             self.log = [*self.log, "next"]
 
-    with (
-        caplog.at_level(logging.ERROR, logger="reflex_base.event.context"),
-        unittest.mock.patch.object(asyncio, "wait", wait_for_runs),
-    ):
+    with caplog.at_level(logging.ERROR, logger="reflex_base.event.context"):
         async with real_base_state_processor as processor:
             await processor.enqueue(
                 token, Event.from_event_type(NestedState.parent())[0]
@@ -6504,7 +6484,9 @@ async def test_release_lock_waits_for_nested_and_late_inline_runs(
             next_future = await processor.enqueue(
                 token, Event.from_event_type(NestedState.next_event())[0]
             )
-            await asyncio.wait_for(draining.wait(), 5)
+            # Let the first drain finish waiting for outer before its two
+            # children can complete and unregister themselves.
+            await asyncio.wait_for(outer_done.wait(), 5)
             assert not next_future.done()
             release.set()
             await asyncio.wait_for(next_future, 5)

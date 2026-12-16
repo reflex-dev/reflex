@@ -77,6 +77,8 @@ def test_ag_chart_loads_without_visiting_ag_grid(page: Page, width: int):
     page.goto(f"{PREVIEW_URL}/docs/enterprise/ag-chart/", wait_until="domcontentloaded")
     chart = page.locator(".docs-demo-preview canvas").first
     expect(chart).to_be_visible()
+    # Keep collecting script errors through load, even if the canvas appeared early.
+    page.wait_for_load_state("load", timeout=60_000)
     expect(page.get_by_text("Application Error", exact=False)).to_have_count(0)
     assert not errors
 
