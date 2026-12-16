@@ -2,6 +2,7 @@ import pytest
 from reflex_components_core.core.clipboard import Clipboard
 
 import reflex as rx
+from reflex.event import EventChain
 from reflex.state import BaseState
 
 
@@ -54,6 +55,7 @@ def _handle_paste_event(event_actions: str = "({  })") -> str:
 
 NO_ACTIONS = "({  })"
 PREVENT_DEFAULT = '({ ["preventDefault"] : true })'
+STOP_PROPAGATION = '({ ["stopPropagation"] : true })'
 
 
 def _track_paste_event() -> str:
@@ -102,6 +104,18 @@ def _track_paste_event() -> str:
             PREVENT_DEFAULT,
             f"((_ev_0) => {_handle_paste_event(PREVENT_DEFAULT)})",
             id="handler_prevent_default",
+        ),
+        pytest.param(
+            lambda data: ClipboardState.handle_paste(data).stop_propagation,
+            STOP_PROPAGATION,
+            f"((_ev_0) => {_handle_paste_event(STOP_PROPAGATION)})",
+            id="lambda_stop_propagation",
+        ),
+        pytest.param(
+            rx.Var("onPaste").to(EventChain),
+            NO_ACTIONS,
+            "((_ev_0) => (onPaste(_ev_0)))",
+            id="chain_var",
         ),
     ],
 )
