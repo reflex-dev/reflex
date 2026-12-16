@@ -1,6 +1,7 @@
 """This module provides utility functions to initialize the frontend skeleton."""
 
 import json
+import logging
 import uuid
 from pathlib import Path
 from typing import Literal
@@ -11,10 +12,17 @@ from reflex_base.environment import environment
 from reflex_base.plugins.embed import get_embed_plugin
 
 from reflex.compiler import templates
-from reflex.compiler.utils import write_file
-from reflex.utils import console, net, path_ops
-from reflex.utils.prerequisites import get_project_hash, get_web_dir
+from reflex.utils import net, path_ops
+from reflex.utils.path_ops import write_file
+from reflex.utils.prerequisites import (
+    WEB_TEMPLATE_HASH_KEY,
+    get_project_hash,
+    get_web_dir,
+    get_web_template_hash,
+)
 from reflex.utils.registry import get_npm_registry
+
+logger = logging.getLogger(__name__)
 
 
 def initialize_gitignore(
@@ -32,15 +40,15 @@ def initialize_gitignore(
     if gitignore_file.exists():
         current_ignore = [ln.strip() for ln in gitignore_file.read_text().splitlines()]
 
-    if files_to_ignore == current_ignore:
-        console.debug(f"{gitignore_file} already up to date.")
+    if set(files_to_ignore).issubset(current_ignore):
+        logger.debug(f"{gitignore_file} already up to date.")
         return
     files_to_ignore = [ln for ln in files_to_ignore if ln not in current_ignore]
     files_to_ignore += current_ignore
 
     # Write files to the .gitignore file.
     gitignore_file.touch(exist_ok=True)
-    console.debug(f"Creating {gitignore_file}")
+    logger.debug(f"Creating {gitignore_file}")
     gitignore_file.write_text("\n".join(files_to_ignore) + "\n")
 
 
@@ -116,7 +124,7 @@ def _apply_agents_md_action(
             content = managed_agents_md_text + (
                 f"\n\n{remainder}\n" if remainder else "\n"
             )
-    console.debug(f"Creating {file}")
+    logger.debug(f"Creating {file}")
     file.write_text(content)
 
 
@@ -138,14 +146,14 @@ def initialize_agents_md(
     """
     plan = _plan_agents_md(agents_file, claude_file)
 
-    import httpx
+    import httpx2
 
-    console.debug(f"Fetching {url}")
+    logger.debug(f"Fetching {url}")
     try:
         response = net.get(url, timeout=5)
         response.raise_for_status()
-    except httpx.HTTPError as e:
-        console.warn(f"Failed to fetch AGENTS.md from {url} due to {e}. Skipping.")
+    except httpx2.HTTPError as e:
+        logger.warning(f"Failed to fetch AGENTS.md from {url} due to {e}. Skipping.")
         return
 
     managed_agents_md_text = (
@@ -171,7 +179,7 @@ def _read_dependency_file(file_path: Path) -> tuple[str | None, str | None]:
     except UnicodeDecodeError:
         pass
     except Exception as e:
-        console.error(f"Failed to read {file_path} due to {e}.")
+        logger.error(f"Failed to read {file_path} due to {e}.")
         raise SystemExit(1) from None
 
     try:
@@ -179,7 +187,7 @@ def _read_dependency_file(file_path: Path) -> tuple[str | None, str | None]:
     except UnicodeDecodeError:
         return None, None
     except Exception as e:
-        console.error(f"Failed to read {file_path} due to {e}.")
+        logger.error(f"Failed to read {file_path} due to {e}.")
         raise SystemExit(1) from None
 
 
@@ -250,10 +258,10 @@ def initialize_requirements_txt(
         return True
 
     if _has_reflex_requirement_line(content):
-        console.debug(f"{requirements_file_path} already has reflex as dependency.")
+        logger.debug(f"{requirements_file_path} already has reflex as dependency.")
         return False
 
-    console.debug(
+    logger.debug(
         f"Appending {constants.RequirementsTxt.DEFAULTS_STUB} to {requirements_file_path}"
     )
     with requirements_file_path.open("a", encoding=encoding) as f:
@@ -312,7 +320,7 @@ def _copy_if_exists(src: Path, dest: Path, prune: bool = True) -> bool:
     """
     if not src.exists():
         if dest.exists() and prune:
-            console.debug(f"Removing stale {dest}")
+            logger.debug(f"Removing stale {dest}")
             path_ops.rm(dest)
             return True
         return False
@@ -322,7 +330,7 @@ def _copy_if_exists(src: Path, dest: Path, prune: bool = True) -> bool:
 
     changed = dest.exists()
     path_ops.mkdir(dest.parent)
-    console.debug(f"Copying {src} to {dest}")
+    logger.debug(f"Copying {src} to {dest}")
     path_ops.cp(src, dest)
     return changed
 
@@ -355,6 +363,7 @@ def sync_root_package_json_to_web() -> bool:
 
     Returns:
         True if an existing ``.web/package.json`` was meaningfully changed.
+        Formatting and object key order do not count as changes.
         Initial creation does not count as a meaningful change since no install
         cache could exist yet.
     """
@@ -364,12 +373,12 @@ def sync_root_package_json_to_web() -> bool:
 
     output_path = get_web_lockfile_path(constants.PackageJson.PATH)
     rendered = _compile_package_json()
-    if output_path.exists() and output_path.read_text() == rendered:
+    if _read_package_json_object(output_path) == json.loads(rendered):
         return False
 
     changed = output_path.exists()
     path_ops.mkdir(output_path.parent)
-    output_path.write_text(rendered)
+    _write_package_json(output_path, rendered)
     return changed
 
 
@@ -397,7 +406,7 @@ def sync_web_lockfile_to_root(filename: str):
         return
     root = get_root_lockfile_path(filename)
     path_ops.mkdir(root.parent)
-    console.debug(f"Copying {web} to {root}")
+    logger.debug(f"Copying {web} to {root}")
     path_ops.cp(web, root)
 
 
@@ -405,6 +414,16 @@ def sync_web_lockfiles_to_root():
     """Persist every ``.web`` lockfile back to the app root."""
     for name in LOCKFILE_NAMES + NO_PRUNE_LOCKFILE_NAMES:
         sync_web_lockfile_to_root(name)
+
+
+def _write_package_json(package_json_path: Path, content: str):
+    """Write package.json as UTF-8 with LF newlines, the way bun writes it.
+
+    Args:
+        package_json_path: The package.json file to write.
+        content: The rendered package.json content.
+    """
+    package_json_path.write_text(content, encoding="utf-8", newline="\n")
 
 
 def _read_package_json_object(package_json_path: Path) -> dict:
@@ -420,12 +439,14 @@ def _read_package_json_object(package_json_path: Path) -> dict:
     if not package_json_path.exists():
         return {}
     try:
-        parsed = json.loads(package_json_path.read_text())
-    except (json.JSONDecodeError, OSError) as e:
-        console.warn(f"Failed to read {package_json_path}: {e}; treating it as empty.")
+        parsed = json.loads(package_json_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError, UnicodeDecodeError) as e:
+        logger.warning(
+            f"Failed to read {package_json_path}: {e}; treating it as empty."
+        )
         return {}
     if not isinstance(parsed, dict):
-        console.warn(
+        logger.warning(
             f"Expected {package_json_path} to contain a JSON object, "
             f"got {type(parsed).__name__}; treating it as empty."
         )
@@ -445,37 +466,44 @@ def _read_persisted_package_json() -> dict:
 
 def initialize_web_directory():
     """Initialize the web directory on reflex init."""
-    console.log("Initializing the web directory.")
+    logger.info("Initializing the web directory.")
 
-    # Reuse the hash if one is already created, so we don't over-write it when running reflex init
-    project_hash = get_project_hash()
+    web_dir = get_web_dir()
+    # Keep JSON writers out of their same-directory staging window while the
+    # frontend tree is removed and recreated.
+    with (
+        path_ops.file_lock(web_dir / constants.Reflex.JSON),
+        path_ops.file_lock(web_dir / constants.Dirs.ENV_JSON),
+    ):
+        # Reuse the hash if one is already created, so we don't over-write it when running reflex init
+        project_hash = get_project_hash()
 
-    console.debug(f"Copying {constants.Templates.Dirs.WEB_TEMPLATE} to {get_web_dir()}")
-    path_ops.copy_tree(constants.Templates.Dirs.WEB_TEMPLATE, str(get_web_dir()))
+        logger.debug(f"Copying {constants.Templates.Dirs.WEB_TEMPLATE} to {web_dir}")
+        path_ops.copy_tree(constants.Templates.Dirs.WEB_TEMPLATE, str(web_dir))
 
-    console.debug("Restoring lockfiles.")
+    logger.debug("Restoring lockfiles.")
     sync_root_lockfiles_to_web()
 
-    console.debug("Initializing the web directory.")
+    logger.debug("Initializing the web directory.")
     initialize_package_json()
     sync_web_lockfiles_to_root()
 
-    console.debug("Initializing the bun config file.")
+    logger.debug("Initializing the bun config file.")
     initialize_bun_config()
 
-    console.debug("Initializing the .npmrc file.")
+    logger.debug("Initializing the .npmrc file.")
     initialize_npmrc()
 
-    console.debug("Initializing the public directory.")
+    logger.debug("Initializing the public directory.")
     path_ops.mkdir(get_web_dir() / constants.Dirs.PUBLIC)
 
-    console.debug("Initializing the react-router.config.js file.")
+    logger.debug("Initializing the react-router.config.js file.")
     update_react_router_config()
 
-    console.debug("Initializing the vite.config.js file.")
+    logger.debug("Initializing the vite.config.js file.")
     initialize_vite_config()
 
-    console.debug("Initializing the reflex.json file.")
+    logger.debug("Initializing the reflex.json file.")
     # Initialize the reflex json file.
     init_reflex_json(project_hash=project_hash)
 
@@ -585,6 +613,14 @@ def update_package_json_overrides() -> bool:
         return False
 
     overrides = package_json.get("overrides") or {}
+    if not isinstance(overrides, dict):
+        # A hand-edited value; leave it for the package manager to report.
+        logger.warning(
+            f"Expected overrides in {package_json_path} to be a JSON object, "
+            f"got {type(overrides).__name__}; not applying framework overrides "
+            f"{sorted(constants.PackageJson.OVERRIDES)}."
+        )
+        return False
     if all(
         overrides.get(name) == version
         for name, version in constants.PackageJson.OVERRIDES.items()
@@ -592,15 +628,18 @@ def update_package_json_overrides() -> bool:
         return False
 
     package_json["overrides"] = {**overrides, **constants.PackageJson.OVERRIDES}
-    console.debug(f"Applying framework overrides to {package_json_path}")
-    package_json_path.write_text(json.dumps(package_json))
+    logger.debug(f"Applying framework overrides to {package_json_path}")
+    # Match bun's layout so its later rewrites leave the file unchanged.
+    _write_package_json(
+        package_json_path, json.dumps(package_json, indent=2, ensure_ascii=False) + "\n"
+    )
     return True
 
 
 def initialize_package_json():
     """Render and write in .web the package.json file."""
     output_path = get_web_dir() / constants.PackageJson.PATH
-    output_path.write_text(_compile_package_json())
+    _write_package_json(output_path, _compile_package_json())
 
 
 def _compile_vite_config(config: Config):
@@ -613,8 +652,13 @@ def _compile_vite_config(config: Config):
     return templates.vite_config_template(
         base=base,
         hmr=environment.VITE_HMR.get(),
-        force_full_reload=environment.VITE_FORCE_FULL_RELOAD.get(),
+        force_full_reload=environment.VITE_FORCE_FULL_RELOAD.get()
+        or environment.REFLEX_DEV_PROD_REACT.get(),
         experimental_hmr=environment.VITE_EXPERIMENTAL_HMR.get(),
+        prod_react=environment.REFLEX_DEV_PROD_REACT.get(),
+        warmup_routes=environment.REFLEX_VITE_WARMUP_ROUTES.get(),
+        react_compiler=config.react_compiler,
+        css_minifier=config.frontend_css_minifier,
         sourcemap=environment.VITE_SOURCEMAP.get(),
         minify=environment.VITE_MINIFY.get(),
         allowed_hosts=config.vite_allowed_hosts,
@@ -633,7 +677,7 @@ def initialize_bun_config():
 
     if (custom_bunfig := Path(constants.Bun.CONFIG_PATH)).exists():
         bunfig_content = custom_bunfig.read_text()
-        console.info(f"Copying custom bunfig.toml inside {get_web_dir()} folder")
+        logger.info(f"Copying custom bunfig.toml inside {get_web_dir()} folder")
     else:
         best_registry = get_npm_registry()
         bunfig_content = constants.Bun.DEFAULT_CONFIG.format(registry=best_registry)
@@ -647,7 +691,7 @@ def initialize_npmrc():
 
     if (custom_npmrc := Path(constants.Node.CONFIG_PATH)).exists():
         npmrc_content = custom_npmrc.read_text()
-        console.info(f"Copying custom .npmrc inside {get_web_dir()} folder")
+        logger.info(f"Copying custom .npmrc inside {get_web_dir()} folder")
     else:
         best_registry = get_npm_registry()
         npmrc_content = constants.Node.DEFAULT_CONFIG.format(registry=best_registry)
@@ -666,16 +710,17 @@ def init_reflex_json(project_hash: int | None):
         project_hash: The app hash.
     """
     if project_hash is not None:
-        console.debug(f"Project hash is already set to {project_hash}.")
+        logger.debug(f"Project hash is already set to {project_hash}.")
     else:
         # Generate a uuid4 and persist its 128-bit integer form. Telemetry
         # re-encodes it as the canonical UUID string before sending.
         project_hash = uuid.uuid4().int
-        console.debug(f"Setting project hash to {project_hash}.")
+        logger.debug(f"Setting project hash to {project_hash}.")
 
     # Write the hash and version to the reflex json file.
     reflex_json = {
         "version": constants.Reflex.VERSION,
+        WEB_TEMPLATE_HASH_KEY: get_web_template_hash(),
         "project_hash": project_hash,
     }
     path_ops.update_json_file(get_web_dir() / constants.Reflex.JSON, reflex_json)

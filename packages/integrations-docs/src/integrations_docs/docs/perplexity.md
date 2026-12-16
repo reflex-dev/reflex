@@ -1,40 +1,25 @@
 ---
 tags: AI
-description: Connect your apps to Perplexity to power real-time, retrieval-augmented AI experiences.
+description: Use Perplexity to answer questions with sources from the web.
 ---
-# Perplexity Integration
 
-The **Perplexity Integration** allows your app to use [Perplexity](https://www.perplexity.ai/) to deliver fast, accurate, retrieval-augmented answers from the web and trusted sources. Once connected, you can use Perplexity to enhance search, summarization, and real-time knowledge in your workflows.
+# Perplexity
 
-## What You Can Do
+Use Perplexity to answer questions with sources from the web.
 
-With Perplexity, your app can:
-- **Retrieve real-time information** from the web to ground model outputs.  
-- **Generate concise summaries** and answers with citations.  
-- Power **search experiences**, research assistants, and contextual AI features.  
-- **Combine Perplexity with other models** for hybrid workflows (e.g., retrieval + reasoning).  
-- Enable **trusted, source-backed outputs** for more accurate responses.
+## Connect Perplexity
 
-## Step 1: Obtain a Perplexity API Key
+1. Create a key in your [Perplexity project](https://console.perplexity.ai/project/keys). Copy it before leaving the page. Perplexity shows the full key only once.
+2. In your project, open **Data & integrations → Explore → Perplexity**.
+3. Enter the credential in **API key**. Select **Connect**.
+4. Open **Your integrations** to find the saved connection. Enable it in the app that will use it.
 
-1. Go to the [Perplexity](https://www.perplexity.ai/).  
-2. Log in or create an account.  
-3. Navigate to **Account → API → [API Keys](https://www.perplexity.ai/account/api/keys)**.  
-4. Click **Generate Key** and copy the generated key.
+## Check the connection
 
-   * **Example:** `pplx-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
+Ask the agent in the app’s thread to try a small example. Keep the credential out of the prompt.
 
-## Step 2: Configure the Integration in Your App
+```text prompt copy-only
+Add a search box that asks Perplexity a question and displays the answer with clickable sources returned by the API.
+```
 
-1. Go to **Integrations → Add Perplexity** in your app settings.  
-2. Paste your **Perplexity API Key** in the input field.  
-3. Click **Connect** to validate and save your integration.
-
-Once connected, your app can use Perplexity for retrieval-augmented AI features across workflows and components.
-
-## Step 3: Notes
-
-* **Keep your key secure:** Do not hardcode your Perplexity API key in public code repositories.  
-* **Use environment-specific keys:** Separate dev, staging, and production keys for better control.  
-* **Secure API access:** The key allows your app to interact with Perplexity endpoints securely and efficiently.  
-* **Real-time power:** Perplexity is ideal for use cases where freshness and factual grounding matter.
+In **Preview**, ask “Where does Python publish its release notes?” Open the returned links and confirm they support the answer. If links are missing, check whether the app renders the citations in the response.

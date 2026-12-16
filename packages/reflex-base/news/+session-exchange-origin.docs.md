@@ -1,0 +1,1 @@
+Clarified why `cors_allowed_origins=["*"]` does not grant [browser sessions](https://reflex.dev/docs/api-routes/sessions/#origins,-cookies,-and-embedding) to embedded apps and how to allow their host origins.

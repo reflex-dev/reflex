@@ -18,6 +18,7 @@ from reflex_docs.changelogs import (
     discover_changelogs,
     normalize_changelog,
 )
+from reflex_docs.components.docpage.guides.renderer import GuideTransformer
 from reflex_docs.docgen_pipeline import (
     get_docgen_toc,
     render_docgen_document,
@@ -27,12 +28,11 @@ from reflex_docs.pages.docs.component import multi_docs
 from reflex_docs.pages.docs.metadata import truncate_meta_description
 from reflex_docs.pages.library_previews import components_previews_pages
 from reflex_docs.templates.docpage import docpage
+from reflex_docs.utils.acronyms import uppercase_acronyms
 from reflex_docs.whitelist import _check_whitelisted_path
 
 from .apiref import pages as apiref_pages
-from .cloud import pages as cloud_pages
 from .cloud_cliref import pages as cloud_cliref_pages
-from .custom_components import custom_components
 from .library import library
 from .recipes_overview import overview
 
@@ -74,8 +74,8 @@ def build_nested_namespace(
     return parent_namespace
 
 
-# Leading YAML frontmatter block, mirroring reflex_docgen's parser.
-_FRONTMATTER_BLOCK_RE = re.compile(r"\A---\n.*?\n---\n", re.DOTALL)
+# Share the accepted frontmatter boundary across all page metadata.
+_FRONTMATTER_BLOCK_RE = re.compile(r"\A\ufeff?\s*---\r?\n(.*?)\r?\n---\r?\n", re.DOTALL)
 
 
 @lru_cache(maxsize=None)
@@ -154,8 +154,7 @@ from integrations_docs import DOCS_DIR
 
 if DOCS_DIR.exists():
     for integration_doc in DOCS_DIR.glob("*.md"):
-        # TODO: Fix the snowflake integration docs and remove this.
-        if integration_doc.name in ("snowflake.md", "overview.md"):
+        if integration_doc.name == "overview.md":
             continue
         virtual_path = f"docs/ai_builder/integrations/{integration_doc.name}"
         vp = virtual_path.replace("\\", "/")
@@ -178,10 +177,46 @@ library_display_titles: dict[str, str] = {}
 doc_markdown_sources: dict[str, str] = {}
 
 
+# The heading spells the term with a hyphen, which the filename cannot.
+FAN_OUT_DOC = "docs/workflows/fan_out.md"
+
 manual_titles = {
+    # Keep public links stable when the Platform guide has outgrown its slug.
+    "docs/ai_builder/apis.md": "APIs",
+    "docs/ai_builder/figma.md": "Figma References",
+    "docs/ai_builder/urls.md": "URLs",
+    "docs/ai_builder/overview/what_is_reflex_build.md": "How Threads Work",
+    "docs/ai_builder/overview/best_practices.md": "Prompting Best Practices",
+    "docs/ai_builder/overview/tutorial.md": "Build Your First App",
+    "docs/ai_builder/features/apps_and_threads.md": "Working with Threads",
+    "docs/ai_builder/features/connect_to_git_providers.md": "Project Repositories",
+    "docs/ai_builder/features/connect_to_github.md": "Connect to GitHub",
+    "docs/ai_builder/features/editor_modes.md": "Code and Review",
+    "docs/ai_builder/features/file_tree.md": "Code Workspace",
+    "docs/ai_builder/features/generation_controls.md": "Generation Controls & Collaboration",
+    "docs/ai_builder/features/image_as_prompt.md": "Images and Attachments",
+    "docs/ai_builder/features/integration_shortcut.md": "Connect a Source",
+    "docs/ai_builder/features/workflows.md": "Automations and Triggers",
+    "docs/ai_builder/app_lifecycle/general.md": "General App Settings",
+    "docs/ai_builder/app_lifecycle/deploy_app.md": "Publish an App",
+    "docs/ai_builder/integrations/agents_md.md": "AGENTS.md and CLAUDE.md",
+    "docs/ai_builder/integrations/overview.md": "Browse Integrations",
+    "docs/ai_builder/organization/deployment_approvals.md": "Project Approvals",
+    "docs/ai_builder/organization/provisioning.md": "Directory Sync (SCIM)",
+    "docs/ai_builder/organization/sso.md": "Single Sign-On (SSO)",
+    "docs/hosting/deploy-quick-start.md": "Deploy from the CLI",
+    "docs/hosting/deploy-with-github-actions.md": "Deploy with GitHub Actions",
+    "docs/hosting/tokens.md": "API Tokens",
     "docs/database/overview.md": "Database Overview",
-    "docs/custom-components/overview.md": "Custom Components Overview",
-    "docs/custom-components/command-reference.md": "Custom Component CLI Reference",
+    "docs/workflows/overview.md": "Workflows Overview",
+    "docs/workflows/tutorial.md": "Tutorial: Build an Onboarding Workflow",
+    "docs/workflows/runs.md": "Starting and Controlling Runs",
+    "docs/workflows/events.md": "Waiting for Events",
+    FAN_OUT_DOC: "Fan-Out",
+    "docs/workflows/concurrency.md": "Concurrency, Rate Limits, and Lanes",
+    "docs/workflows/workers.md": "Running Workers",
+    "docs/workflows/how_it_works.md": "How Workflows Work",
+    "docs/workflows/reference.md": "API Reference",
     "docs/api-routes/overview.md": "API Routes Overview",
     "docs/client_storage/overview.md": "Client Storage Overview",
     "docs/state_structure/overview.md": "State Structure Overview",
@@ -191,7 +226,7 @@ manual_titles = {
     "docs/wrapping-react/overview.md": "Wrapping React Overview",
     "docs/library/html/html.md": "HTML Elements",
     "docs/recipes-overview.md": "Recipes Overview",
-    "docs/events/special_events.md": "Special Events Docs",
+    "docs/events/special_events.md": "Special Events",
     "docs/library/graphing/general/tooltip.md": "Graphing Tooltip",
     "docs/recipes/content/grid.md": "Grid Recipe",
     "docs/hosting/deploy-to-gcp.md": "Deploy to GCP",
@@ -205,6 +240,18 @@ manual_titles = {
     "docs/enterprise/ag_grid/aligned-grids.md": "AG Grid Aligned Grids in Python",
     "docs/enterprise/ag_grid/tree-data.md": "AG Grid Tree Data in Python",
     "docs/enterprise/ag_grid/master-detail.md": "AG Grid Master Detail in Python",
+}
+
+
+# Short navigation labels for docs whose filename-derived label would misspell
+# the term, e.g. "Fan Out" for fan_out.md. Unlike ``manual_titles`` these feed
+# the sidebar and the previous/next links, not the page title.
+nav_titles = {
+    FAN_OUT_DOC: "Fan-Out",
+    # The Platform sidebar's Deploy group lists these side by side.
+    "docs/ai_builder/app_lifecycle/deploy_app.md": "Publish an App",
+    "docs/hosting/deploy-quick-start.md": "Deploy from the CLI",
+    "docs/hosting/cloud-providers.md": "Deploy to a Cloud Provider",
 }
 
 
@@ -244,7 +291,7 @@ def resolve_doc_route(doc: str, title: str) -> ResolvedDoc | None:
     route = doc_route_from_path(doc)
     if not _check_whitelisted_path(route):
         return None
-    display_title = manual_titles.get(doc, to_title_case(title))
+    display_title = manual_titles.get(doc) or uppercase_acronyms(to_title_case(title))
     category = os.path.basename(os.path.dirname(doc)).title()
     return ResolvedDoc(route=route, display_title=display_title, category=category)
 
@@ -268,7 +315,7 @@ def extract_doc_description(
     Returns:
         A cleaned, truncated description, or None.
     """
-    min_len = 120
+    min_len = 40
     if metadata:
         for key in ("meta_description", "description"):
             value = metadata.get(key)
@@ -284,7 +331,7 @@ def extract_doc_description(
         # description only when it's already long enough; otherwise strip the
         # block and fall through to the body prose, which is usually richer than
         # a short frontmatter field.
-        frontmatter = re.match(r"﻿?\s*---\r?\n(.*?)\r?\n---\r?\n", text, flags=re.DOTALL)
+        frontmatter = _FRONTMATTER_BLOCK_RE.match(text)
         if frontmatter:
             for fm_line in frontmatter.group(1).splitlines():
                 key_value = re.match(
@@ -316,8 +363,8 @@ def extract_doc_description(
             *(f"{n}." for n in range(1, 10)),
         )
         # Accumulate prose across paragraph breaks until the description is
-        # substantial (~120 chars) so a short opening sentence doesn't become a
-        # too-short meta description. Stop at the first structural line
+        # a useful summary (~40 chars) so a short opening sentence doesn't become a
+        # generic meta description. Stop at the first structural line
         # (heading/list/code) once some prose has been collected.
         for raw in text.splitlines():
             line = raw.strip()
@@ -359,6 +406,7 @@ def make_docpage(
     title: str,
     doc_virtual: str,
     render_fn,
+    actual_path: str,
     description: str | None = None,
     image: str | None = None,
 ):
@@ -367,16 +415,20 @@ def make_docpage(
     render_fn.__module__ = ".".join(doc_path.parts[:-1])
     render_fn.__name__ = doc_path.stem
     render_fn.__qualname__ = doc_path.stem
-    return docpage(set_path=route, t=title, description=description, image=image)(
-        render_fn
-    )
+    return docpage(
+        set_path=route,
+        t=title,
+        description=description,
+        image=image,
+        source_path=actual_path,
+    )(render_fn)
 
 
 CHANGELOG_VIRTUAL_PREFIX = "docs/changelog/"
 
 
 def handle_changelog_doc(doc: str, actual_path: str, resolved: ResolvedDoc):
-    """Handle docs/changelog/** docs — package changelogs pulled from outside the docs tree.
+    """Handle the package changelogs pulled in from outside the docs tree.
 
     Changelog markdown ships without a meaningful top-level heading, so the
     canonical page title is normalized in and the table of contents is limited
@@ -389,7 +441,7 @@ def handle_changelog_doc(doc: str, actual_path: str, resolved: ResolvedDoc):
         toc = [(level, text) for level, text in toc if level <= 2]
         return ((toc, source), body)
 
-    return make_docpage(resolved.route, resolved.display_title, doc, comp)
+    return make_docpage(resolved.route, resolved.display_title, doc, comp, actual_path)
 
 
 def handle_library_doc(
@@ -455,7 +507,7 @@ def get_component_docgen(virtual_doc: str, actual_path: str, title: str):
     if virtual_doc.startswith("docs/library"):
         return handle_library_doc(virtual_doc, actual_path, title, resolved)
 
-    if virtual_doc.startswith(CHANGELOG_VIRTUAL_PREFIX):
+    if virtual_doc in changelog_virtual_docs:
         return handle_changelog_doc(virtual_doc, actual_path, resolved)
 
     # Read the markdown once and reuse it for both the rendered body and the
@@ -473,7 +525,9 @@ def get_component_docgen(virtual_doc: str, actual_path: str, title: str):
             else Path(_actual).read_text(encoding="utf-8")
         )
         body, faq_script = render_docgen_document(
-            virtual_filepath=_virtual, actual_filepath=_actual
+            virtual_filepath=_virtual,
+            actual_filepath=_actual,
+            transformer_cls=GuideTransformer,
         )
         if faq_script is not None:
             body = rx.fragment(body, faq_script)
@@ -481,11 +535,15 @@ def get_component_docgen(virtual_doc: str, actual_path: str, title: str):
 
     description = extract_doc_description(doc_text)
     image = get_image_from_frontmatter(actual_path)
+    frontmatter = _frontmatter_for(actual_path)
     return make_docpage(
         resolved.route,
-        resolved.display_title,
+        frontmatter.title
+        if frontmatter and frontmatter.title
+        else resolved.display_title,
         virtual_doc,
         comp,
+        actual_path,
         description=description,
         image=image,
     )
@@ -495,14 +553,17 @@ def get_component_docgen(virtual_doc: str, actual_path: str, title: str):
 # at the repo root (CHANGELOG.md and packages/*/CHANGELOG.md) and the
 # reflex-enterprise one inside the installed distribution. Reach up and pull
 # them in as regular docs under docs/changelog/, with the main reflex
-# changelog served at the section index.
+# changelog served at the section index. Other docs under docs/changelog/,
+# like the upgrade guides, are ordinary pages.
 changelog_packages: dict[str, str] = {}  # package name → route
+changelog_virtual_docs: set[str] = set()
 for _package, _changelog_path in discover_changelogs(_docs_dir.parent).items():
     _virtual = (
         f"{CHANGELOG_VIRTUAL_PREFIX}index.md"
         if _package == "reflex"
         else f"{CHANGELOG_VIRTUAL_PREFIX}{_package}.md"
     )
+    changelog_virtual_docs.add(_virtual)
     all_docs[_virtual] = str(_changelog_path)
     manual_titles[_virtual] = changelog_page_title(_package)
     changelog_packages[_package] = doc_route_from_path(_virtual)
@@ -528,18 +589,11 @@ for _virtual, _actual in all_docs.items():
 
 doc_routes = [
     library,
-    custom_components,
     overview,
     *components_previews_pages,
     *apiref_pages,
     *cloud_cliref_pages,
-    # * ai_builder_pages,
-    *cloud_pages,
 ]
-
-for cloud_page in cloud_pages:
-    title = rx.utils.format.to_snake_case(cloud_page.title)
-    build_nested_namespace(docs_ns, ["cloud"], title, cloud_page)
 
 for api_route in apiref_pages:
     title = rx.utils.format.to_snake_case(api_route.title)
@@ -554,7 +608,7 @@ def register_doc(virtual_doc: str, comp):
     """Register a doc into the namespace, doc_routes, and recipes_list."""
     path = virtual_doc.split("/")[1:-1]
     title = doc_title_from_path(virtual_doc)
-    title2 = to_title_case(title)
+    title2 = nav_titles.get(virtual_doc, to_title_case(title))
     route = doc_route_from_path(virtual_doc)
 
     build_nested_namespace(

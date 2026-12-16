@@ -139,6 +139,24 @@ def test_pin_exact_ignores_similar_names(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    "requirement",
+    ["widget-core >= 1.2.4.dev1", "widget-core < 1.2.3", "widget-core != 1.2.3"],
+)
+def test_pin_exact_preserves_constraints_when_reusing_a_published_version(
+    tmp_path: Path, requirement: str
+) -> None:
+    """An exact release pin cannot silently override the required sibling version."""
+    pyproject = tmp_path / "pyproject.toml"
+    original = f'[project]\ndependencies = ["{requirement}"]\n'
+    pyproject.write_text(original)
+
+    with pytest.raises(ReleaseError, match="does not satisfy"):
+        pin_exact(pyproject, "widget-core", Version("1.2.3"))
+
+    assert pyproject.read_text() == original
+
+
+@pytest.mark.parametrize(
     "dependencies",
     ['["requests >= 2"]', '["widget-core >= 1", "widget-core >= 2"]'],
 )
@@ -151,3 +169,25 @@ def test_pin_exact_requires_exactly_one_match(
     )
     with pytest.raises(ReleaseError, match="expected exactly one"):
         pin_exact(pyproject, "widget-core", Version("1.2.3"))
+
+
+def test_expected_artifact_patterns_must_all_match(tmp_path: Path) -> None:
+    """A platform matrix is only complete if every leg contributed a file."""
+    make_wheel(tmp_path, "1.2.3")
+    make_sdist(tmp_path, "1.2.3")
+    assert (
+        verify_dist(
+            tmp_path,
+            "widget-core",
+            Version("1.2.3"),
+            ["*.tar.gz", "*-py3-none-any.whl"],
+        )
+        == 2
+    )
+
+
+def test_a_missing_expected_artifact_stops_the_release(tmp_path: Path) -> None:
+    """A matrix leg that produced nothing must not publish a partial set."""
+    make_wheel(tmp_path, "1.2.3")
+    with pytest.raises(ReleaseError, match=r"\*macosx\*\.whl"):
+        verify_dist(tmp_path, "widget-core", Version("1.2.3"), ["*macosx*.whl"])

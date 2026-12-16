@@ -1,42 +1,32 @@
 ---
 tags: Data Infrastructure
-description: Connect your apps to Supabase to use a hosted Postgres database with real-time capabilities and powerful APIs.
+description: Connect a Supabase project, choose a key and check which data the app can read.
 ---
 # Supabase Integration
 
-The **Supabase Integration** allows your app to connect to [Supabase](https://supabase.com/) — a hosted Postgres database with real-time subscriptions, authentication, and file storage. Once connected, your app can query and update data securely, power dashboards, and sync workflows in real time.
-
-## What You Can Do
-
-With Supabase, your app can:
-- **Read and write data** using Postgres through a simple REST or client API.  
-- Enable **real-time updates** that sync automatically to your UI.  
-- Use **row-level security** and access control for safe data management.  
-- Store and retrieve files with Supabase Storage.  
-- Integrate seamlessly with AI, dashboards, or internal tools.
+Connect [Supabase](https://supabase.com/) to a project to build apps and automations that read and update Postgres records through the Supabase API.
 
 ## Step 1: Obtain Your Supabase URL and Key
 
-1. Go to your [Supabase Project](https://supabase.com/).
+1. Go to your [Supabase Dashboard](https://supabase.com/dashboard).
 2. Choose the project you want to connect.
-3. Navigate to **Project Settings**.
-4. Go to **Data API** and copy your `Supabase_URL`.
-5. Then go to **API Keys** and copy your `Supabase_Key` (the secret key).
+3. Click **Connect** and copy the project URL. The same dialog shows the publishable key.
+4. For a different key, go to **Settings** → **API Keys**:
+   * **Publishable key** (`sb_publishable_...`): access limited by your Row Level Security policies.
+   * **Secret key** (`sb_secret_...`): full server-side access that bypasses Row Level Security.
+   * For older projects, `anon` and `service_role` are the corresponding legacy keys.
 
    * **Example URL:** `https://your-project.supabase.co`  
-   * **Example Key:** `sb_xxxxxxxxxxxxxxxxxxxxxxxxxxxx.`
+   * **Example Key:** `sb_publishable_xxxxxxxxxxxxxxxxxxxxxxxx`
 
-## Step 2: Configure the Integration in Your App
+## Step 2: Connect the integration to your project
 
-1. Go to **Integrations → Add Supabase** in your app settings.  
-2. Paste your **Supabase URL** and **Supabase Key** into the fields.  
-3. Click **Connect** to validate and save your integration.
+1. In your project, open **Data & integrations → Explore** and select the **Supabase** card.
+2. Paste your project URL into **URL** and your key into **Key**.
+3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
 
-Once connected, your app can query and update your Supabase database directly from workflows and UI actions.
+When [Data Explorer](/docs/ai/features/data-explorer/#read-and-change-records) is available, open **Explorer** to check which tables and rows the key can access. The Supabase connection uses the REST API. For direct SQL queries, use the [Database integration](/docs/ai/integrations/database/) with your Postgres connection details.
 
-## Step 3: Notes
+## Check access
 
-* **Keep your keys secure:** Never expose the `Supabase_Key` key in client-side code.  
-* **Use environment-specific keys:** Separate dev, staging, and production projects for clean access control.  
-* **Realtime support:** Supabase enables live syncing of data changes.  
-* **Row-level security:** Make sure to configure policies appropriately for your use case.
+If a table appears empty, check the policies that apply to the current role. Test with a known record before changing access. Keep secret and `service_role` keys in the integration form and out of client-side code and prompts.

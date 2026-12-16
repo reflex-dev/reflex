@@ -1,30 +1,25 @@
 ---
 tags: Data Infrastructure
-description: Connect your apps to HubSpot to manage contacts, companies, deals, and marketing workflows.
+description: Read contacts, companies, deals, and pipelines from a HubSpot account.
 ---
-# HubSpot Integration
 
-The **HubSpot Integration** allows your app to use [HubSpot](https://www.hubspot.com/) as a CRM and marketing automation platform. Once connected, your app can sync leads, manage contacts, update pipelines, and trigger workflows directly from user actions or automated events.
+# HubSpot
 
-## Step 1: Obtain a HubSpot Access Token
+Read contacts, companies, deals, and pipelines from a HubSpot account.
 
-1. Go to your [HubSpot Developer Account](https://developers.hubspot.com/).  
-2. Navigate to **App → Private Apps** in your account settings.  
-3. Click **Create Private App**, configure scopes (e.g., `crm.objects.contacts.read/write`, `crm.schemas.companies.read`), and save.  
-4. Copy the **Access Token** from the Auth tab.
-   * **Example:** `pat-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`
+## Connect HubSpot
 
-## Step 2: Configure the Integration in Your App
+1. In [HubSpot](https://app.hubspot.com/), open **Settings → Integrations → Service Keys**. Create a service key, add the scopes you need, and copy it. For this example, use `crm.objects.contacts.read`. An existing legacy private app’s access token also works.
+2. In your project, open **Data & integrations → Explore → HubSpot**. If the form offers two methods, choose **Paste an API key**.
+3. Enter the credential in **Access token**. Select **Connect**.
+4. Open **Your integrations** to find the saved connection.
 
-1. Go to **Integrations → Add HubSpot** in your app settings.  
-2. Paste your **HubSpot Access Token** in the input field.  
-3. Click **Connect** to validate and save your integration.
+## Check the connection
 
-Once connected, your app can sync and manage HubSpot data directly from workflows and UI actions.
+Open **Threads** in the same project and ask the agent to use the saved connection. Keep credentials out of prompts and project code. Never commit them to a repository.
 
-## Step 3: Notes
+```text prompt
+Look up a HubSpot contact by email. Show the contact ID and name, with a clear message if there is no match. Do not change any contacts.
+```
 
-* **Keep your token secure:** Do not hardcode your HubSpot token in public code repositories.  
-* **Use environment-specific tokens:** Separate dev, staging, and production tokens to manage access.  
-* **Secure API access:** The token allows your app to interact with HubSpot endpoints securely and efficiently.
-
+Give the agent the email address of a test contact. Compare its ID with the record in HubSpot, then try an address that has no match. If the lookup is denied, check the contact read scope.

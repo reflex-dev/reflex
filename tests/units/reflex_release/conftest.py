@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from reflex_release.config import Config, load_config
-from reflex_release.scaffold import towncrier_config_toml
+from reflex_release.scaffold import CUSTOM_BUILD_CONTRACT, towncrier_config_toml
 
 ROOT_PYPROJECT = """\
 [project]
@@ -52,7 +53,7 @@ def commit_all(repo: Path, message: str = "wip") -> None:
     git(repo, "commit", "-q", "-m", message)
 
 
-def write_lockstep(repo: Path) -> None:
+def write_lockstep(repo: Path, *, publish_last: bool = True) -> None:
     """Make the repository's two packages a lockstep group.
 
     The root package publishes last and pins the sub-package exactly, mirroring
@@ -60,6 +61,7 @@ def write_lockstep(repo: Path) -> None:
 
     Args:
         repo: The repository root.
+        publish_last: Whether the root publishes last and pins its sibling exactly.
     """
     pyproject = repo / "pyproject.toml"
     pyproject.write_text(
@@ -67,9 +69,8 @@ def write_lockstep(repo: Path) -> None:
             "\n[tool.towncrier]",
             "\n[[tool.reflex-release.lockstep]]\n"
             'members = ["mypkg", "widget-core"]\n'
-            'publish-last = ["mypkg"]\n'
-            "pin-exact = true\n"
-            "\n[tool.towncrier]",
+            + ('publish-last = ["mypkg"]\npin-exact = true\n' if publish_last else "")
+            + "\n[tool.towncrier]",
         ),
         encoding="utf-8",
     )
@@ -96,33 +97,79 @@ def set_post_release_workflow(repo: Path, workflow: str) -> Config:
     return load_config(repo)
 
 
+def write_custom_build(repo: Path, extra: str = "", workflow: bool = True) -> None:
+    """Configure a custom build workflow for the root package.
+
+    Args:
+        repo: The repository root.
+        extra: Additional keys for the ``custom-build`` entry.
+        workflow: Whether to also create the referenced workflow file.
+    """
+    pyproject = repo / "pyproject.toml"
+    pyproject.write_text(
+        pyproject.read_text(encoding="utf-8").replace(
+            "\n[tool.towncrier]",
+            "\n[[tool.reflex-release.custom-build]]\n"
+            'packages = ["mypkg"]\n'
+            'workflow = "build_wheels.yml"\n' + extra + "\n[tool.towncrier]",
+        ),
+        encoding="utf-8",
+    )
+    if workflow:
+        workflows = repo / ".github" / "workflows"
+        workflows.mkdir(parents=True, exist_ok=True)
+        (workflows / "build_wheels.yml").write_text(
+            f"name: Build wheels\n{CUSTOM_BUILD_CONTRACT}\njobs: {{}}\n",
+            encoding="utf-8",
+        )
+
+
+@pytest.fixture(scope="session")
+def repo_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Create a git repository with a root package and one sub-package, once per session.
+
+    Args:
+        tmp_path_factory: The pytest temporary directory factory.
+
+    Returns:
+        The template repository root.
+    """
+    root = tmp_path_factory.mktemp("repo-template")
+    (root / "src" / "mypkg").mkdir(parents=True)
+    (root / "packages" / "widget-core" / "src").mkdir(parents=True)
+    (root / "packages" / "widget-core" / "pyproject.toml").write_text(
+        SUB_PYPROJECT.format(name="widget-core"),
+        encoding="utf-8",
+    )
+    (root / "pyproject.toml").write_text(
+        ROOT_PYPROJECT + "\n[tool.reflex-release]\n"
+        'root-package = "mypkg"\n'
+        'packages-dir = "packages"\n\n' + towncrier_config_toml(root),
+        encoding="utf-8",
+    )
+    for news in (root / "news", root / "packages" / "widget-core" / "news"):
+        news.mkdir()
+        (news / ".gitkeep").touch()
+    git(root, "init", "-q", "-b", "main")
+    # A commit otherwise starts detached auto-maintenance, whose transient
+    # objects/maintenance.lock can vanish while `repo` copies the template.
+    git(root, "config", "maintenance.auto", "false")
+    commit_all(root, "init")
+    return root
+
+
 @pytest.fixture
-def repo(tmp_path: Path) -> Path:
-    """Create a git repository with a root package and one sub-package.
+def repo(tmp_path: Path, repo_template: Path) -> Path:
+    """Copy the session's template repository into the test's temporary directory.
 
     Args:
         tmp_path: The pytest temporary directory.
+        repo_template: The session's pristine repository to copy.
 
     Returns:
         The repository root.
     """
-    (tmp_path / "src" / "mypkg").mkdir(parents=True)
-    (tmp_path / "packages" / "widget-core" / "src").mkdir(parents=True)
-    (tmp_path / "packages" / "widget-core" / "pyproject.toml").write_text(
-        SUB_PYPROJECT.format(name="widget-core"),
-        encoding="utf-8",
-    )
-    (tmp_path / "pyproject.toml").write_text(
-        ROOT_PYPROJECT + "\n[tool.reflex-release]\n"
-        'root-package = "mypkg"\n'
-        'packages-dir = "packages"\n\n' + towncrier_config_toml(tmp_path),
-        encoding="utf-8",
-    )
-    for news in (tmp_path / "news", tmp_path / "packages" / "widget-core" / "news"):
-        news.mkdir()
-        (news / ".gitkeep").touch()
-    git(tmp_path, "init", "-q", "-b", "main")
-    commit_all(tmp_path, "init")
+    shutil.copytree(repo_template, tmp_path, dirs_exist_ok=True)
     return tmp_path
 
 

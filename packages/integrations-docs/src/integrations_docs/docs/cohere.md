@@ -1,33 +1,25 @@
 ---
 tags: AI
-description: Add Cohere’s language models for text generation, classification, retrieval, embeddings, and more.
+description: Use Cohere to rank search results by how well they answer a question.
 ---
-# Cohere Integration
 
-The **Cohere Integration** allows your app to use [Cohere’s](https://cohere.com) state-of-the-art language models for natural language understanding and generation. Once connected, your app can power search, summarization, embeddings, classification, and conversational AI features directly from workflows and triggers.
+# Cohere
 
+Use Cohere to rank search results by how well they answer a question.
 
-## Step 1: Obtain a Cohere API Key
+## Connect Cohere
 
-1. Go to the [Cohere Dashboard](https://dashboard.cohere.com/).  
-2. Log in or create an account.  
-3. Navigate to **API Keys** in your account settings.  
-4. Click **Create Key**, give it a descriptive name (e.g., “AI Builder”), and copy the key.  
+1. Generate an API key in the [Cohere dashboard](https://dashboard.cohere.com/api-keys).
+2. In your project, open **Data & integrations → Explore → Cohere**.
+3. Enter the credential in **API key**. Select **Connect**.
+4. Open **Your integrations** to find the saved connection. Enable it in the app that will use it.
 
+## Check the connection
 
-## Step 2: Configure the Integration in Your App
+Ask the agent in the app’s thread to try a small example. Keep the credential out of the prompt.
 
-1. Go to **Integrations → Add Cohere** in your app settings.  
-2. Paste your **Cohere API Key** in the input field.  
-3. Click **Connect** to validate and save your integration.  
+```text prompt copy-only
+Use Cohere Rerank to order three sample help articles by relevance to a search. Show the titles and scores.
+```
 
-Once connected, your app can access Cohere’s endpoints for language tasks like embeddings, classification, chat, and more.
-
-
-## Step 3: Notes
-
-- **Secure API Access:** Keep your Cohere API key private — do not hardcode it in public repositories.  
-- **Environment separation:** Use different keys for development, staging, and production environments.  
-- **Performance:** Cohere’s models support fast inference for production-ready experiences.  
-- **Observability:** Use the Cohere dashboard to monitor usage, quotas, and request logs.
-
+In **Preview**, include one article about resetting a password and two about billing. Search for “I forgot my password.” Check that the reset article appears first and that each score stays with the right title.

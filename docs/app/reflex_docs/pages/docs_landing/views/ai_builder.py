@@ -1,192 +1,80 @@
-import os
-
-import frontmatter
 import reflex as rx
 import reflex_components_internal as ui
-from reflex_site_shared.components.marquee import marquee
-from reflex_site_shared.constants import REFLEX_ASSETS_CDN
-from reflex_site_shared.integrations import get_integration_logo_url
 
-from reflex_docs.pages.docs import ai_builder as ai_builder_pages
-
-
-def get_integration_path() -> list:
-    from integrations_docs import DOCS_DIR
-
-    base_dir = str(DOCS_DIR)
-    web_path_prefix = "/ai/integrations"
-    result = []
-
-    exclude_files = [
-        "mcp_installation",
-        "mcp_overview",
-        "overview",
-        "skills",
-        "snowflake",
-    ]  # without .md extension
-
-    for filename in os.listdir(base_dir):
-        if filename.endswith(".md"):
-            name_without_ext = filename[:-3]
-            if name_without_ext in exclude_files:
-                continue
-
-            key = name_without_ext.lower()
-            slug = key.replace("_", "-")
-            file_path = os.path.join(base_dir, filename)
-
-            with open(file_path, "r", encoding="utf-8") as f:
-                post = frontmatter.load(f)
-
-                # Handle tags as a string (get first tag, or empty)
-                raw_tags = post.get("tags", [])
-                if isinstance(raw_tags, list) and raw_tags:
-                    tag = raw_tags[0]
-                elif isinstance(raw_tags, str):
-                    tag = raw_tags
-                else:
-                    tag = ""
-
-                description = post.get("description", "").strip()
-                title = key.replace("_", " ").title()
-
-                if title == "Open Ai":
-                    title = "Open AI"
-
-            result.append({
-                key: {
-                    "path": f"{web_path_prefix}/{slug}",
-                    "tags": tag,
-                    "description": description,
-                    "name": key,
-                    "title": title,
-                }
-            })
-
-    return result
+from reflex_docs.pages.docs import platform
+from reflex_docs.pages.docs_landing.views.artwork import artwork
+from reflex_docs.pages.docs_landing.views.layout import SECTION, section_heading
 
 
 def card(
-    title: str, description: str, content: str, href: str, enteprise_only: bool = False
+    title: str,
+    description: str,
+    content: rx.Component,
+    href: str,
+    tone: str,
 ) -> rx.Component:
-    return rx.el.div(
-        rx.el.span(
-            "Enterprise-only",
-            class_name="text-secondary-12 text-xs font-medium bg-secondary-1 px-2.5 h-7 absolute top-0 right-0 border-b border-l rounded-bl-lg border-secondary-4 flex justify-center items-center",
-        )
-        if enteprise_only
-        else None,
+    """Render a linked guide with a matching editorial illustration panel."""
+    return rx.el.a(
         rx.el.div(
-            rx.el.span(
+            rx.el.div(content, class_name="flex w-full max-w-[18rem] justify-center"),
+            class_name="docs-platform-art hidden h-44 items-center justify-center overflow-hidden border-b border-border-subtle bg-muted px-6 sm:flex",
+            aria_hidden=True,
+        ),
+        rx.el.div(
+            rx.el.h3(
                 title,
-                class_name="text-secondary-12 text-xl font-[575]",
+                class_name="font-heading text-2xl font-normal leading-8 tracking-[-0.025em] text-foreground",
+            ),
+            rx.el.p(
+                description,
+                class_name="text-sm font-normal leading-6 text-muted-foreground",
             ),
             rx.el.span(
-                description,
-                class_name="text-secondary-11 text-sm font-[475]",
+                "Read the guide",
+                ui.icon("ArrowRight01Icon", size=16, aria_hidden=True),
+                class_name="mt-auto inline-flex items-center gap-2 pt-4 text-sm font-normal text-foreground",
             ),
-            class_name="flex flex-col gap-2 p-8",
+            class_name="flex flex-1 flex-col items-start gap-3 p-6 sm:p-7",
         ),
-        content,
-        rx.el.a(href=href, class_name="absolute inset-0"),
-        class_name="flex flex-col bg-secondary-1/96 backdrop-blur-[16px] rounded-xl relative cursor-pointer transition-colors overflow-hidden shadow-[0_0_0_1px_rgba(0,0,0,0.04),0_12px_24px_0_rgba(0,0,0,0.08),0_1px_1px_0_rgba(0,0,0,0.01),0_4px_8px_0_rgba(0,0,0,0.03)] dark:shadow-none dark:border dark:border-secondary-4",
-    )
-
-
-def integration_icon_marquee(integration_name: str) -> rx.Component:
-    return ui.avatar.root(
-        ui.avatar.image(
-            src=rx.color_mode_cond(
-                get_integration_logo_url(integration_name, "light"),
-                get_integration_logo_url(integration_name, "dark"),
-            ),
-            alt=f"{integration_name} logo",
-            unstyled=True,
-            class_name="size-full",
-        ),
-        ui.avatar.fallback(
-            integration_name[0],
-            class_name="text-secondary-12 text-base font-semibold uppercase size-full",
-            unstyled=True,
-        ),
-        unstyled=True,
-        class_name="size-6.5 flex items-center justify-center mx-3",
-    )
-
-
-@rx.memo
-def integrations_marquee() -> rx.Component:
-    integration_names = [
-        next(iter(item.values()))["name"] for item in get_integration_path()
-    ]
-    return rx.el.div(
-        marquee(
-            *[integration_icon_marquee(name) for name in reversed(integration_names)],
-            direction="left",
-            gradient_color="light-dark(rgba(255, 255, 255, 0.96), var(--secondary-1))",
-            class_name="h-auto w-full overflow-hidden",
-            gradient_width=65,
-            speed=25,
-            pause_on_hover=False,
-        ),
-        marquee(
-            *[integration_icon_marquee(name) for name in integration_names],
-            direction="right",
-            gradient_color="light-dark(rgba(255, 255, 255, 0.96), var(--secondary-1))",
-            class_name="h-auto w-full overflow-hidden",
-            gradient_width=65,
-            speed=25,
-            pause_on_hover=False,
-        ),
-        class_name="flex flex-col gap-6.5 px-8 max-lg:pb-6",
+        href=href,
+        aria_label=title,
+        data_tone=tone,
+        class_name="docs-platform-card group flex min-w-0 flex-col overflow-hidden rounded-[20px] border border-border-subtle bg-background text-left transition-colors hover:bg-muted hover:border-border motion-reduce:transition-none focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring",
     )
 
 
 def ai_builder_section() -> rx.Component:
     return rx.el.section(
         rx.el.div(
-            rx.el.div(
-                rx.el.h2(
-                    "AI Builder",
-                    class_name="text-secondary-12 text-3xl font-[575]",
-                ),
-                rx.el.p(
-                    "Learn how to build applications with Reflex AI.",
-                    class_name="text-secondary-11 text-sm font-[475]",
-                ),
-                class_name="flex flex-col gap-4",
+            section_heading(
+                "Platform",
+                "Reflex connects your business systems with the knowledge your team uses to make decisions. See how a purchasing team uses one delivery rule to answer a question and monitor suppliers.",
             ),
             rx.el.div(
                 card(
-                    title="Getting Started",
-                    description="A comprehensive guide to working effectively with AI Builder. The key to success is clarity, structure, and iteration.",
-                    content=rx.image(
-                        src=f"{REFLEX_ASSETS_CDN}docs/{rx.color_mode_cond('light', 'dark')}/getting_started_1.svg",
-                        alt="AI Builder getting started guide",
-                        class_name="w-full h-auto pb-8",
-                    ),
-                    href=ai_builder_pages.overview.best_practices.path,
+                    title="Connect data and context",
+                    description="Connect your order system and save your team’s rule. A delivery is late only if it arrives more than a day after the promised date.",
+                    content=artwork("delivery_context", "w-full"),
+                    href=platform.connect_data.path,
+                    tone="peach",
                 ),
                 card(
-                    title="Integrations",
-                    description="Easily connect with the tools your team already uses or extend your app with any Python SDK, library, or API.",
-                    content=integrations_marquee(),
-                    href=ai_builder_pages.integrations.overview.path,
+                    title="Ask in a thread",
+                    description="Which suppliers missed the target? Check the orders the agent cites to see why Alder was late and Birch was on time.",
+                    content=artwork("ai_getting_started", "w-full"),
+                    href=platform.first_thread.path,
+                    tone="blue",
                 ),
                 card(
-                    title="MCP",
-                    description="The Reflex Model Context Protocol (MCP) provides AI assistants and coding tools with structured access to Reflex documentation and component information.",
-                    content=rx.image(
-                        src=f"{REFLEX_ASSETS_CDN}docs/{rx.color_mode_cond('light', 'dark')}/mcp_1.svg",
-                        alt="Reflex MCP integration illustration",
-                        class_name="w-full h-auto -mt-4",
-                    ),
-                    href=ai_builder_pages.integrations.mcp_overview.path,
-                    enteprise_only=True,
+                    title="Put the answer to work",
+                    description="Build a dashboard for buyers, automate a Monday report, or schedule an agent to investigate changes. Use the same delivery rule each time.",
+                    content=artwork("delivery_monitoring", "w-full"),
+                    href=f"{platform.first_thread.path}#choose-what-happens-next",
+                    tone="mint",
                 ),
-                class_name="grid grid-cols-1 lg:grid-cols-3 gap-12",
+                class_name="grid grid-cols-1 gap-4 md:grid-cols-3",
             ),
-            class_name="flex flex-col gap-10 max-lg:text-center relative max-w-(--landing-layout-max-width) mx-auto",
+            class_name=SECTION,
         ),
-        class_name="bg-gradient-to-b from-secondary-2 to-secondary-1 w-full lg:pt-24 lg:pb-24 pb-10 max-xl:px-6 max-lg:pt-10",
+        class_name="w-full border-b border-border-subtle bg-background",
     )

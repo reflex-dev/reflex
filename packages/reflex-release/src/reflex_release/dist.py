@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import fnmatch
 import re
 import sys
 import tarfile
 import zipfile
+from collections.abc import Sequence
 from pathlib import Path
 
+from packaging.requirements import Requirement
 from packaging.version import InvalidVersion, Version
 
 from .actions import ReleaseError, fail
@@ -77,7 +80,12 @@ def dist_metadata(path: Path) -> tuple[str, str]:
     return fields["Name"], fields["Version"]
 
 
-def verify_dist(dist_dir: Path, distribution: str, target: Version) -> int:
+def verify_dist(
+    dist_dir: Path,
+    distribution: str,
+    target: Version,
+    expect: Sequence[str] = (),
+) -> int:
     """Verify every built artifact is the expected distribution at the target version.
 
     Catches a misconfigured dynamic-versioning tag prefix building e.g.
@@ -91,6 +99,10 @@ def verify_dist(dist_dir: Path, distribution: str, target: Version) -> int:
         dist_dir: The directory holding the built artifacts.
         distribution: The distribution name every artifact must declare.
         target: The version every artifact must declare.
+        expect: Filename glob patterns that must each match at least one
+            artifact. A build spread over a matrix of platforms is only correct
+            if every leg contributed, and a leg that produced nothing is
+            otherwise indistinguishable from one that was never configured.
 
     Returns:
         The number of artifacts verified.
@@ -119,20 +131,29 @@ def verify_dist(dist_dir: Path, distribution: str, target: Version) -> int:
             fail(f"artifact {path.name} has unparsable version {raw!r}")
         if found != target:
             fail(f"artifact {path.name} has version {found}, expected {target}")
+    for pattern in expect:
+        if not any(fnmatch.fnmatchcase(path.name, pattern) for path in files):
+            fail(
+                f"no built artifact matches the expected pattern {pattern!r}; the "
+                f"build produced: {', '.join(path.name for path in files)}. "
+                "Publishing an incomplete set of artifacts is not recoverable — a "
+                "version can only be uploaded once — so this stops the release."
+            )
     return len(files)
 
 
-def pin_exact(pyproject: Path, dependency: str, version: Version) -> None:
-    """Rewrite a lower-bound requirement on a dependency to an exact pin.
-
-    Lockstep packages release together at one version, so a package that
-    publishes last must depend on exactly the sibling version published
-    alongside it rather than on a floor that a future release would satisfy.
+def check_exact_pin(
+    pyproject: Path, dependency: str, version: Version
+) -> re.Match[str]:
+    """Locate the requirement :func:`pin_exact` rewrites and check it admits the pin.
 
     Args:
         pyproject: The ``pyproject.toml`` of the package being built.
         dependency: The distribution name to pin.
         version: The version to pin it to.
+
+    Returns:
+        The match of the quoted requirement string in the file's text.
     """
     text = pyproject.read_text(encoding="utf-8")
     # Requirement strings are quoted TOML values, so the rewrite is anchored on
@@ -150,8 +171,27 @@ def pin_exact(pyproject: Path, dependency: str, version: Version) -> None:
             f'expected exactly one "{dependency} <specifier>" requirement in '
             f"{pyproject}, found {len(matches)}"
         )
-    new_pin = f'"{dependency}{matches[0]["extras"] or ""} == {version}"'
+    requirement = Requirement(matches[0].group(0)[1:-1])
+    if not requirement.specifier.contains(version, prereleases=True):
+        fail(f"{dependency} v{version} does not satisfy {requirement} in {pyproject}")
+    return matches[0]
+
+
+def pin_exact(pyproject: Path, dependency: str, version: Version) -> None:
+    """Rewrite a lower-bound requirement on a dependency to an exact pin.
+
+    A ``publish-last`` member depends on its siblings at the identical version,
+    published in this batch or an earlier one, so their floors become
+    ``== <version>`` in the metadata it ships.
+
+    Args:
+        pyproject: The ``pyproject.toml`` of the package being built.
+        dependency: The distribution name to pin.
+        version: The version to pin it to.
+    """
+    match = check_exact_pin(pyproject, dependency, version)
+    new_pin = f'"{dependency}{match["extras"] or ""} == {version}"'
     pyproject.write_text(
-        text.replace(matches[0].group(0), new_pin, 1), encoding="utf-8"
+        match.string.replace(match.group(0), new_pin, 1), encoding="utf-8"
     )
     sys.stderr.write(f"Pinned {new_pin} in {pyproject}\n")

@@ -5,12 +5,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace, UnionType
 from typing import Any, Literal, Union, get_args, get_origin
+from urllib.parse import urljoin
 
 from reflex.constants import Dirs
 from reflex_base.config import get_config
 from reflex_base.plugins import CommonContext, Plugin
+from reflex_site_shared.integrations import RAW_DOC_IMAGES_PREFIX
 from reflex_site_shared.utils.url import public_url
 from typing_extensions import Unpack
+
+from reflex_docs.utils.acronyms import uppercase_acronyms
 
 MCP_DOC_PATHS = {
     "ai/integrations/mcp-installation.md",
@@ -21,6 +25,11 @@ AGENT_TOOLKIT_DOC_PATHS = {
 }
 LEGACY_MARKDOWN_ALIASES = {
     Path("ai/integrations/ai-onboarding.md"): Path("ai/integrations/agent-toolkit.md"),
+    # Build with AI and Cloud merged into the Platform section.
+    Path("overview.md"): Path("platform.md"),
+    Path("hosting/overview.md"): Path("platform.md"),
+    Path("ai/features/security-scanner.md"): Path("hosting/security-scan.md"),
+    Path("hosting/project-members.md"): Path("ai/organization/project-access.md"),
 }
 MCP_DOC_ORDER = {
     "ai/integrations/mcp-overview.md": 0,
@@ -33,7 +42,7 @@ SKILLS_DOC_PATHS = {
 LLMS_TXT_INTRO = """\
 # Reflex Documentation
 
-> Reflex is a Python framework for building full-stack web apps. Use this index to find agent-readable Markdown docs, or see [llms-full.txt]({llms_full_txt_url}) for the complete docs in one file.
+> Ask questions and build apps and automations with Reflex Platform. Build full-stack web apps in Python with Reflex Framework. Use this index to find agent-readable Markdown docs, or see [llms-full.txt]({llms_full_txt_url}) for the complete docs in one file.
 
 ## Large App Architecture
 
@@ -57,11 +66,13 @@ For a navigable index with links to individual docs pages, see [llms.txt]({llms_
 For multi-page apps or apps with substantial state, start with [Scaling State]({scaling_state_url}), then review [Project Structure (Advanced)]({code_structure_url}) and [State Structure]({state_structure_url}) before choosing module and State boundaries.
 """
 
+MARKDOWN_DIRECTIVE_PREFIX = "> For AI agents:"
 MARKDOWN_DIRECTIVE = (
-    "> For AI agents: the complete documentation index is at "
-    "[llms.txt]({llms_txt_url}). Markdown versions are available by appending "
-    "`.md` or sending `Accept: text/markdown`. For large or multi-page apps, "
-    "start with [Scaling State]({scaling_state_url})."
+    MARKDOWN_DIRECTIVE_PREFIX + " the complete documentation index is at "
+    "[llms.txt]({llms_txt_url}). For a Markdown version, remove the trailing slash "
+    "from the page URL and append `.md`. The docs home is available at "
+    "[index.md]({docs_home_markdown_url})."
+    " For large or multi-page apps, start with [Scaling State]({scaling_state_url})."
 )
 PUBLIC_LLMS_TXT_URL = "https://reflex.dev/docs/llms.txt"
 PUBLIC_SCALING_STATE_URL = "https://reflex.dev/docs/state-structure/scaling-state.md"
@@ -94,20 +105,7 @@ class MarkdownIndexEntry:
 def _format_title(value: str) -> str:
     """Format a route or file segment as a title."""
     words = re.split(r"[-_\s]+", value)
-    acronyms = {
-        "ag": "AG",
-        "ai": "AI",
-        "api": "API",
-        "cli": "CLI",
-        "css": "CSS",
-        "html": "HTML",
-        "ide": "IDE",
-        "mcp": "MCP",
-        "ui": "UI",
-        "url": "URL",
-        "urls": "URLs",
-    }
-    return " ".join(acronyms.get(word.lower(), word.capitalize()) for word in words)
+    return uppercase_acronyms(" ".join(word.capitalize() for word in words))
 
 
 def _extract_markdown_title(source: str) -> str | None:
@@ -172,29 +170,9 @@ def _strip_markdown_directive(source: str) -> str:
     Returns:
         The markdown content without the generated directive.
     """
-    directive = _markdown_directive()
-    if source.startswith(directive):
-        return source.removeprefix(directive).lstrip()
+    if source.startswith(MARKDOWN_DIRECTIVE_PREFIX):
+        return source.partition("\n")[2].lstrip()
     return source
-
-
-def _include_index_entry_in_llms_txt(markdown_file: MarkdownIndexEntry) -> bool:
-    """Return whether an index entry should appear in llms.txt.
-
-    Args:
-        markdown_file: The markdown index entry.
-
-    Returns:
-        Whether the entry should be included in llms.txt.
-    """
-    path = markdown_file.url_path.as_posix()
-    return (
-        path in MCP_DOC_PATHS
-        or path in AGENT_TOOLKIT_DOC_PATHS
-        or path in SKILLS_DOC_PATHS
-        or not path.startswith("ai/")
-        or path.startswith("ai/overview/")
-    )
 
 
 def _section_for_path(url_path: Path) -> str:
@@ -207,7 +185,7 @@ def _section_for_path(url_path: Path) -> str:
     if path in SKILLS_DOC_PATHS:
         return "Skills"
     if path.startswith("ai/"):
-        return "AI Builder"
+        return "Platform"
     return _format_title(path.split("/", maxsplit=1)[0].removesuffix(".md"))
 
 
@@ -216,20 +194,18 @@ def _ordered_sections(
 ) -> list[str]:
     """Return sections in display order."""
     ordered_sections = list(sections)
-    if "AI Builder" in sections and "MCP" in sections:
+    if "Platform" in sections and "MCP" in sections:
         ordered_sections.remove("MCP")
-        ordered_sections.insert(ordered_sections.index("AI Builder") + 1, "MCP")
-    if "AI Builder" in sections and "Agent Toolkit" in sections:
+        ordered_sections.insert(ordered_sections.index("Platform") + 1, "MCP")
+    if "Platform" in sections and "Agent Toolkit" in sections:
         ordered_sections.remove("Agent Toolkit")
-        ordered_sections.insert(
-            ordered_sections.index("AI Builder") + 1, "Agent Toolkit"
-        )
+        ordered_sections.insert(ordered_sections.index("Platform") + 1, "Agent Toolkit")
     if "MCP" in sections and "Skills" in sections:
         ordered_sections.remove("Skills")
         ordered_sections.insert(ordered_sections.index("MCP") + 1, "Skills")
-    elif "AI Builder" in sections and "Skills" in sections:
+    elif "Platform" in sections and "Skills" in sections:
         ordered_sections.remove("Skills")
-        ordered_sections.insert(ordered_sections.index("AI Builder") + 1, "Skills")
+        ordered_sections.insert(ordered_sections.index("Platform") + 1, "Skills")
     return ordered_sections
 
 
@@ -237,10 +213,33 @@ def _ordered_entries(
     section: str, entries: list[MarkdownIndexEntry]
 ) -> list[MarkdownIndexEntry]:
     """Return entries in display order within a section."""
+    if section == "Platform":
+        onboarding = {
+            "platform.md": 0,
+            "platform/connect-data.md": 1,
+            "platform/first-thread.md": 2,
+            "platform/onboard-team.md": 3,
+        }
+        return sorted(
+            entries,
+            key=lambda entry: onboarding.get(
+                entry.url_path.as_posix(), len(onboarding)
+            ),
+        )
     if section == "MCP":
         return sorted(
             entries,
             key=lambda entry: MCP_DOC_ORDER[entry.url_path.as_posix()],
+        )
+    if section == "API Reference":
+        from reflex_docs.pages.docs.apiref import section_order
+
+        # Grouped as the docs sidebar groups them; a page with no place in
+        # section_order keeps its position at the end of the section.
+        order = {slug: index for index, slug in enumerate(section_order)}
+        return sorted(
+            entries,
+            key=lambda entry: order.get(entry.url_path.stem, len(order)),
         )
     return entries
 
@@ -289,6 +288,7 @@ def _markdown_directive() -> str:
     """
     return MARKDOWN_DIRECTIVE.format(
         llms_txt_url=PUBLIC_LLMS_TXT_URL,
+        docs_home_markdown_url=public_url("/index.md"),
         scaling_state_url=PUBLIC_SCALING_STATE_URL,
     ).strip()
 
@@ -303,8 +303,23 @@ def generate_markdown_file_content(entry: MarkdownFileEntry) -> str:
         The generated markdown content.
     """
     source = entry.source_path.read_text(encoding="utf-8").lstrip()
+    if RAW_DOC_IMAGES_PREFIX in source:
+        # Standalone readers need the full URL of the assets mounted by the site.
+        source = source.replace(
+            RAW_DOC_IMAGES_PREFIX,
+            urljoin(
+                PUBLIC_LLMS_TXT_URL,
+                public_url(f"/{Dirs.EXTERNAL_APP_ASSETS}/integrations_docs/docs/"),
+            ),
+        )
     component_reference = _component_api_reference_markdown(entry.source_path)
-    body = source.rstrip()
+    # Keep the guide's content and headings in the plain Markdown download.
+    body = re.sub(
+        r"(?ms)^````md guide-(?:(?:tabs|code-group)[ \t]+([^\n]+)|(?:accordion|frame|callout|cards?|download|results)\b[^\n]*)\n(.*?)\n````[ \t]*$",
+        lambda match: (f"**{match[1]}**\n\n" if match[1] else "") + match[2],
+        source.rstrip(),
+    )
+    body = re.sub(r"(?m)^```text prompt(?: copy-only)?$", "```text", body)
     if component_reference:
         body = f"{body}\n\n{component_reference}"
     return f"{_markdown_directive()}\n\n{body.rstrip()}\n"
@@ -621,7 +636,7 @@ def generate_environment_variables_markdown() -> tuple[Path, str]:
     """
     import inspect
 
-    from reflex.config import EnvironmentVariables
+    from reflex_base.environment import EnvironmentVariables
 
     env_vars = [
         (name, var)
@@ -666,7 +681,7 @@ def generate_environment_variables_markdown() -> tuple[Path, str]:
         "",
         "# Environment Variables",
         "",
-        "`reflex.config.EnvironmentVariables`",
+        f"`{EnvironmentVariables.__module__}.{EnvironmentVariables.__qualname__}`",
         "",
         "Reflex provides a number of environment variables that can be used to configure the behavior of your application.",
         "These environment variables can be set in your shell environment or in a `.env` file.",
@@ -690,27 +705,8 @@ def generate_dynamic_api_reference_files() -> tuple[tuple[Path, str], ...]:
     Returns:
         The generated dynamic API reference markdown assets.
     """
-    import reflex as rx
-    from reflex.istate.manager import StateManager
-    from reflex.utils.imports import ImportVar
+    from reflex_docs.pages.docs.apiref import env_var_prefixes, modules
 
-    modules = [
-        rx.App,
-        rx.Component,
-        rx.ComponentState,
-        rx.Config,
-        rx.event.Event,
-        rx.event.EventHandler,
-        rx.event.EventSpec,
-        # rx.Model excluded: deprecated in 0.9.2, removed in 1.0.
-        StateManager,
-        rx.State,
-        ImportVar,
-        rx.Var,
-    ]
-    # Classes whose fields can be overridden via prefixed environment variables;
-    # the fields table gets an extra column listing each generated env var name.
-    env_var_prefixes = {rx.Config: "REFLEX_"}
     files = []
     for module in modules:
         slug = module.__name__.lower()
@@ -724,6 +720,19 @@ def generate_dynamic_api_reference_files() -> tuple[tuple[Path, str], ...]:
         )
     files.append(generate_environment_variables_markdown())
     return tuple(files)
+
+
+def generate_cloud_cli_markdown_files() -> tuple[tuple[Path, str], ...]:
+    """Export the same command Markdown used to render the Cloud CLI pages."""
+    from reflex_docs.pages.docs.cloud_cliref import modules
+
+    return tuple(
+        (
+            Path(f"hosting/cli/{name}.md"),
+            f"{_markdown_directive()}\n\n# {name.title()} · Reflex CLI\n\n{source.strip()}\n",
+        )
+        for name, source in modules.items()
+    )
 
 
 def dynamic_api_reference_index_entries(
@@ -741,7 +750,7 @@ def dynamic_api_reference_index_entries(
         MarkdownIndexEntry(
             url_path=path,
             title=_format_title(path.stem),
-            section="API Reference",
+            section=_section_for_path(path),
         )
         for path, _content in files
     )
@@ -753,8 +762,6 @@ def generate_llms_txt(
     """Generate an llms.txt index grouped by docs section."""
     sections: OrderedDict[str, list[MarkdownIndexEntry]] = OrderedDict()
     for markdown_file in markdown_files:
-        if not _include_index_entry_in_llms_txt(markdown_file):
-            continue
         sections.setdefault(markdown_file.section, []).append(markdown_file)
 
     lines = [
@@ -856,7 +863,10 @@ def generate_agent_files() -> tuple[tuple[Path, str | bytes], ...]:
         )
         for entry in markdown_file_entries
     )
-    dynamic_api_reference_files = generate_dynamic_api_reference_files()
+    dynamic_api_reference_files = (
+        *generate_dynamic_api_reference_files(),
+        *generate_cloud_cli_markdown_files(),
+    )
     dynamic_api_reference_entries = dynamic_api_reference_index_entries(
         dynamic_api_reference_files
     )
@@ -903,6 +913,12 @@ def generate_agent_files() -> tuple[tuple[Path, str | bytes], ...]:
 
 
 class AgentFilesPlugin(Plugin):
+    def post_build(self, **context):
+        """Complete agent exports from the final canonical page content."""
+        from agent_files._rendered import export_rendered_pages
+
+        export_rendered_pages(context["static_dir"], get_config().frontend_path)
+
     def get_static_assets(
         self, **context: Unpack[CommonContext]
     ) -> Sequence[tuple[Path, str | bytes]]:
@@ -910,4 +926,10 @@ class AgentFilesPlugin(Plugin):
         if frontend_path := get_config().frontend_path:
             # Make sure the pre-rendered HTML does not get overwritten by md files.
             root = root / frontend_path.lstrip("/")
-        return [(root / path, content) for path, content in generate_agent_files()]
+        return [
+            (
+                (Path(Dirs.PUBLIC) if path.suffix == ".txt" else root) / path,
+                content,
+            )
+            for path, content in generate_agent_files()
+        ]
