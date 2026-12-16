@@ -699,24 +699,28 @@ def _dependency_snapshot(state: _WatchState) -> _Snapshot:
     return snapshot
 
 
-def _known_snapshot(state: _WatchState, snapshot: _Snapshot) -> _Snapshot:
-    """Keep only inputs whose edits trigger a compile or daemon restart.
-
-    Workers must check global files even when no manifest was published.
+def _record_compile_result(
+    state: _WatchState, *, success: bool, pending: set[Path]
+) -> None:
+    """Publish the outcome only for the inputs this attempt processed.
 
     Args:
-        state: The watch state the snapshot was taken for.
-        snapshot: ``{path: stat key}`` of the watched inputs.
-
-    Returns:
-        The recorded file dependencies and restart inputs.
+        state: The watch state after compilation.
+        success: Whether the frontend build succeeded.
+        pending: Edits that still need a follow-up compile.
     """
-    return {
+    if pending or state.checkpoint is None:
+        _record_built_inputs(None)
+        return
+    # A failed attempt may have no manifest. A fix to any watched source
+    # should make workers wait for the next attempt instead of falling back.
+    inputs: _Snapshot = {
         p: m
-        for p, m in snapshot.items()
-        if (p in state.known or p in state.globals_)
+        for p, m in state.checkpoint.items()
+        if (not success or p in state.known or p in state.globals_)
         and not isinstance(m, _DirectoryStamp)
     }
+    _record_built_inputs(inputs, success=success)
 
 
 def _recorded_inputs(
@@ -1067,9 +1071,8 @@ _COMPILE_LOCK_FILE = ".compile_in_progress"
 #: Give up waiting on the lock after this long (a wedged daemon must not hang
 #: the backend forever; its own watchdog is ``_COMPILE_TIMEOUT``).
 _LOCK_WAIT_TIMEOUT = _COMPILE_TIMEOUT + 10
-#: File (under the backend dir) holding ``{path: stat key}`` of the compile
-#: inputs the frontend build reflects, so a backend reload worker can tell an
-#: edit the daemon has not compiled yet from one it has.
+#: The result and input metadata of the latest compile attempt. A pending
+#: attempt is stored as JSON null so workers keep waiting for a result.
 _BUILT_INPUTS_FILE = ".compiled_inputs.json"
 #: Briefly retry Windows readers that prevent atomically replacing the record.
 _BUILT_INPUTS_WRITE_ATTEMPTS = 3
@@ -1227,17 +1230,25 @@ def _claim_daemon() -> int | None:
         return descriptor
 
 
-def _record_built_inputs(snapshot: _Snapshot | None) -> None:
-    """Record the compile inputs the frontend build now reflects.
+def _record_built_inputs(snapshot: _Snapshot | None, *, success: bool = True) -> None:
+    """Atomically record a pending or completed attempt for reload workers.
 
     Args:
-        snapshot: Built input metadata, or None while another build is pending.
+        snapshot: Input metadata, or None while another build is pending.
+        success: Whether the completed attempt produced current outputs.
     """
     path = _built_inputs_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
-        record = None if snapshot is None else {str(p): m for p, m in snapshot.items()}
+        record = (
+            None
+            if snapshot is None
+            else {
+                "success": success,
+                "inputs": {str(p): m for p, m in snapshot.items()},
+            }
+        )
         tmp.write_text(json.dumps(record))
         for attempt in range(_BUILT_INPUTS_WRITE_ATTEMPTS):
             try:
@@ -1255,20 +1266,24 @@ def _record_built_inputs(snapshot: _Snapshot | None) -> None:
         tmp.unlink(missing_ok=True)
 
 
-def _built_inputs_current() -> bool:
-    """Whether every recorded compile input still has its built metadata.
+def _built_inputs_current() -> bool | None:
+    """Read the result of the compile attempt for the current inputs.
 
     Returns:
-        True when the daemon has published a current input snapshot.
+        True for success, False for failure, or None while waiting on a result.
     """
     try:
-        built = json.loads(_built_inputs_path().read_text())
+        record = json.loads(_built_inputs_path().read_text())
     except (OSError, ValueError):
-        return False
-    return isinstance(built, dict) and all(
-        _watch_key(Path(path)) == (tuple(key) if isinstance(key, list) else key)
-        for path, key in built.items()
-    )
+        return None
+    match record:
+        case {"success": bool() as success, "inputs": dict() as inputs}:
+            if all(
+                _watch_key(Path(path)) == (tuple(key) if isinstance(key, list) else key)
+                for path, key in inputs.items()
+            ):
+                return success
+    return None
 
 
 def wait_for_compile(timeout: float = _LOCK_WAIT_TIMEOUT) -> bool:
@@ -1281,15 +1296,18 @@ def wait_for_compile(timeout: float = _LOCK_WAIT_TIMEOUT) -> bool:
         timeout: Maximum seconds to wait.
 
     Returns:
-        True for a current build. False on daemon exit or timeout.
+        True for a current build. False on failure, daemon exit or timeout.
     """
     lock = _lock_path()
     deadline = time.monotonic() + timeout
     waited = False
     while time.monotonic() < deadline:
         if _daemon_claimed():
-            if not path_ops.is_locked(lock) and _built_inputs_current():
-                return True
+            if (
+                not path_ops.is_locked(lock)
+                and (result := _built_inputs_current()) is not None
+            ):
+                return result
         elif not path_ops.is_locked(
             _daemon_lock_path().with_suffix(_SUPERVISOR_LOCK_SUFFIX)
         ):
@@ -1667,7 +1685,7 @@ def _run_compile_child(
         telemetry.send_spooled(spool)
 
 
-def _warm_start(roots: list[Path], prerender_routes: bool) -> str:
+def _warm_start(roots: list[Path], prerender_routes: bool) -> tuple[str, bool]:
     """Import the app into the warm parent, and compile it unless already done.
 
     The import keeps the app and its third-party deps resident for
@@ -1681,26 +1699,28 @@ def _warm_start(roots: list[Path], prerender_routes: bool) -> str:
         prerender_routes: Whether to prerender routes.
 
     Returns:
-        The installed packages the parent imported from (see
-        ``page_cache.installed_packages``).
+        Installed package fingerprint and whether the initial build succeeded.
     """
     from reflex.utils import prerequisites
 
     precompiled = os.environ.pop("REFLEX_COMPILE_DAEMON_PRECOMPILED", None)
+    success = True
     with _compile_lock():
         try:
             prerequisites.get_app()
         except _Terminated:
             raise
         except BaseException:  # tolerate a broken initial state; keep watching
+            success = False
             logger.exception("Initial import failed; watching for a fix.")
         _prepare_fork_parent(roots)
         packages = page_cache.installed_packages()
         if not precompiled:
             with log.timing(logger, "Compile daemon: initial compile"):
-                if not _compile_once(roots, prerender_routes):
+                success = _compile_once(roots, prerender_routes)
+                if not success:
                     logger.error("Initial compile failed; watching for a fix.")
-    return packages
+    return packages, success
 
 
 def _serve() -> int:
@@ -1715,15 +1735,15 @@ def _serve() -> int:
     roots = _reload_roots()
     parent_pid = os.getppid()
     _use_private_pycache()
-    packages = _warm_start(roots, prerender_routes)
+    packages, ok = _warm_start(roots, prerender_routes)
 
     state = _WatchState.build(roots, root)
     state.checkpoint = _dependency_snapshot(state)
     logger.info("Compile daemon ready (warm); watching for changes.")
     # The first snapshot is the watch baseline; edits made since the last build
     # wrote the manifest raise no event, so compile them now.
-    if not (pending := _unbuilt_changes(state)):
-        _record_built_inputs(_known_snapshot(state, state.checkpoint))
+    pending = _unbuilt_changes(state)
+    _record_compile_result(state, success=ok, pending=pending)
 
     def alive() -> bool:
         # Never outlive reflex-run: if our parent died we were reparented.
@@ -1735,7 +1755,6 @@ def _serve() -> int:
     unapplied: set[Path] = set()
     while alive():
         changed = pending or _next_changes(state, alive, packages)
-        pending = set()
         if changed is None:
             break
         if not changed or page_cache.installed_packages() != packages:
@@ -1773,9 +1792,7 @@ def _serve() -> int:
             pending = _edits_during_compile(before, previous_directories, state)
             # Invalidate even the previous marker before releasing the lock.
             # It cannot tell workers about a newly discovered dependency.
-            _record_built_inputs(
-                None if pending else _known_snapshot(state, state.checkpoint)
-            )
+            _record_compile_result(state, success=ok, pending=pending)
         unapplied = set() if ok else changed
         if not ok:
             logger.error("Compile failed; keeping the last good build.")

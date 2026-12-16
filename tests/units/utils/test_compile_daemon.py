@@ -405,7 +405,7 @@ def test_record_built_inputs_retries_windows_readers(
         nonlocal attempts
         attempts += 1
         assert record.read_text() == previous_record
-        assert not compile_daemon._built_inputs_current()
+        assert compile_daemon._built_inputs_current() is None
         if attempts <= blocked_attempts:
             raise PermissionError(errno.EACCES, "Reader still has the record open")
         return replace(source, target)
@@ -500,7 +500,8 @@ def test_global_edits_block_workers_before_daemon_restart(tmp_path, monkeypatch,
     monkeypatch.setattr(compile_daemon, "_daemon_claimed", lambda: True)
     state = compile_daemon._WatchState.build([tmp_path], tmp_path)
     before = compile_daemon._dependency_snapshot(state)
-    compile_daemon._record_built_inputs(compile_daemon._known_snapshot(state, before))
+    state.checkpoint = before
+    compile_daemon._record_compile_result(state, success=True, pending=set())
     assert compile_daemon.wait_for_compile(timeout=1)
 
     path.write_text("stateful = 1")
@@ -1598,6 +1599,61 @@ def test_watcher_reconciles_edits_after_an_idle_batch(tmp_path, monkeypatch):
     assert compile_daemon._next_changes(state, lambda: True) == {first, second}
 
 
+@pytest.mark.parametrize("precompiled", [False, True], ids=["startup", "edit"])
+def test_worker_falls_back_immediately_after_failed_compile(
+    tmp_path, monkeypatch, precompiled
+):
+    """A failed build must not release workers to use the previous page marker."""
+    from reflex.utils import prerequisites
+
+    page = tmp_path / "page.py"
+    page.write_text("TITLE = 'original'")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(prerequisites, "get_app", lambda: None)
+    monkeypatch.setattr(prerequisites, "get_backend_dir", lambda: tmp_path)
+    monkeypatch.setattr(compile_daemon, "_reload_roots", lambda: [tmp_path])
+    monkeypatch.setattr(compile_daemon, "_prepare_fork_parent", lambda roots: None)
+    monkeypatch.setattr(compile_daemon, "_daemon_claimed", lambda: True)
+    # A failed initial compile has no manifest of known inputs.
+    known = {page} if precompiled else set()
+    monkeypatch.setattr(
+        compile_daemon._WatchState,
+        "build",
+        lambda *args: compile_daemon._WatchState([tmp_path], tmp_path, known=known),
+    )
+    if precompiled:
+        monkeypatch.setenv("REFLEX_COMPILE_DAEMON_PRECOMPILED", "1")
+    else:
+        monkeypatch.delenv("REFLEX_COMPILE_DAEMON_PRECOMPILED", raising=False)
+    compile_once = Mock(side_effect=[False, True])
+    monkeypatch.setattr(compile_daemon, "_compile_once", compile_once)
+    decisions = []
+
+    def batches(state):
+        """Ask as a reload worker before the next edit.
+
+        Yields:
+            An edit to trigger the failed build or the subsequent fix.
+        """
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                compile_daemon.time, "sleep", lambda _: pytest.fail("worker blocked")
+            )
+            decisions.append(compile_daemon.wait_for_compile())
+        if compile_once.call_count < 2:
+            page.write_text(
+                "TITLE = 'fixed'" if compile_once.call_count else "TITLE = 0"
+            )
+            if compile_once.call_count:
+                # The next edit must supersede the failed result before the watch fires.
+                assert compile_daemon._built_inputs_current() is None
+            yield True, {(2, str(page))}
+
+    monkeypatch.setattr(compile_daemon, "_watch_batches", batches)
+    assert compile_daemon._serve() == 0
+    assert decisions == ([True, False, True] if precompiled else [False, True])
+
+
 def test_serve_keeps_failed_changes_pending_until_a_compile_succeeds(
     tmp_path, monkeypatch
 ):
@@ -1681,7 +1737,7 @@ def test_daemon_compiles_an_edit_made_before_its_first_snapshot(tmp_path, monkey
     )
     monkeypatch.setattr("reflex.utils.prerequisites.get_backend_dir", lambda: tmp_path)
     # An earlier daemon may have left a valid-looking marker behind.
-    assert not compile_daemon._built_inputs_current()
+    assert compile_daemon._built_inputs_current() is None
     compile_daemon._record_built_inputs({})
     startup = []
     monkeypatch.setattr(
@@ -1691,7 +1747,7 @@ def test_daemon_compiles_an_edit_made_before_its_first_snapshot(tmp_path, monkey
     )
     monkeypatch.setattr(compile_daemon.signal, "signal", Mock())
     assert compile_daemon.main([]) == 0
-    assert startup == [False]
+    assert startup == [None]
     assert compiled == [{page}]
     assert compile_daemon._built_inputs_current()
 
@@ -1884,7 +1940,7 @@ def test_claiming_daemon_blocks_readers_of_previous_build(tmp_path, monkeypatch)
     monkeypatch.setattr(compile_daemon, "_acquire_lock", observe_claim)
     monkeypatch.setattr(compile_daemon, "_serve", serve)
     assert compile_daemon.main([]) == 0
-    assert observations == [(True, True), (True, False)]
+    assert observations == [(True, True), (True, None)]
     assert not compile_daemon.daemon_active()
     assert not path_ops.is_locked(progress)
 
@@ -1992,7 +2048,7 @@ def test_built_inputs_include_dependencies_the_compile_added(
         """
         if compiles:
             # The first build missed the new file. Its marker must not release workers.
-            assert not compile_daemon._built_inputs_current()
+            assert compile_daemon._built_inputs_current() is None
         compiles.append(changed)
         known.add(data)
         if not data.exists():
@@ -2009,7 +2065,7 @@ def test_built_inputs_include_dependencies_the_compile_added(
     assert compiles == [{page}]
     data.write_text('{"edited": true}')
     os.utime(data, ns=(1, 1))
-    assert not compile_daemon._built_inputs_current()
+    assert compile_daemon._built_inputs_current() is None
 
 
 @pytest.mark.parametrize("change", ["none", "file", "listing", "delete"])
@@ -2035,7 +2091,9 @@ def test_dropped_dependencies_rebuild_only_for_missed_edits(
     monkeypatch.setattr("reflex.utils.prerequisites.get_backend_dir", lambda: tmp_path)
     monkeypatch.setattr(compile_daemon, "_reload_roots", lambda: [app])
     monkeypatch.setattr(
-        compile_daemon, "_warm_start", lambda *_: page_cache.installed_packages()
+        compile_daemon,
+        "_warm_start",
+        lambda *_: (page_cache.installed_packages(), True),
     )
     monkeypatch.setattr(disk_cache, "load_manifest", lambda: manifest)
     batches = iter([{page}, None])
@@ -2130,7 +2188,7 @@ def test_snapshot_detects_replaced_file_with_same_mtime(tmp_path, monkeypatch):
     replacement.replace(page)
     after = compile_daemon._snapshot({page})
     assert compile_daemon._missed_changes(before, after) == {page}
-    assert not compile_daemon._built_inputs_current()
+    assert compile_daemon._built_inputs_current() is None
 
 
 def test_declared_glob_watches_new_files(tmp_path, monkeypatch):
@@ -2398,7 +2456,7 @@ def test_dangling_link_changes_during_watch_gap(tmp_path, monkeypatch):
     compile_daemon._record_built_inputs(after)
     assert compile_daemon._built_inputs_current()
     link.unlink()
-    assert not compile_daemon._built_inputs_current()
+    assert compile_daemon._built_inputs_current() is None
     assert compile_daemon._missed_changes(after, compile_daemon._snapshot({link})) == {
         link
     }
