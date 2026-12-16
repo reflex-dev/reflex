@@ -102,7 +102,10 @@ rx.el.table(
                             alt="",
                             class_name="w-5 h-4 shrink-0 rounded-[2px]",
                         ),
-                        rx.el.span(REGIONS_DICT[region], class_name="min-w-0 [overflow-wrap:anywhere]"),
+                        rx.el.span(
+                            REGIONS_DICT[region],
+                            class_name="min-w-0 [overflow-wrap:anywhere]",
+                        ),
                         class_name="flex flex-row items-center gap-2",
                     ),
                     class_name="px-3 sm:px-6 py-3 text-sm font-medium text-subtle-foreground",

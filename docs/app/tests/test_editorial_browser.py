@@ -360,7 +360,7 @@ def test_landing_actions_match_marketing_homepage(page: Page, width: int):
     page.add_init_script("localStorage.setItem('theme', 'light')")
     page.goto(f"{PREVIEW_URL}/docs/")
     for section, label in (
-        (".docs-hero", "Explore Platform"),
+        (".docs-hero", "Platform"),
         (".docs-cta", "Try for free"),
     ):
         link = page.locator(section).get_by_role("link", name=label, exact=True)

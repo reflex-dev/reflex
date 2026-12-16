@@ -52,7 +52,7 @@ def hero() -> rx.Component:
             rx.el.div(
                 rx.el.a(
                     button(
-                        "Explore Platform",
+                        "Platform",
                         variant="primary",
                         size="md",
                         native_button=False,
@@ -62,7 +62,7 @@ def hero() -> rx.Component:
                 ),
                 rx.el.a(
                     button(
-                        "Explore Framework",
+                        "Python Framework",
                         variant="outline",
                         size="md",
                         native_button=False,

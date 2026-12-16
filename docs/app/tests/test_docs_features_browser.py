@@ -230,7 +230,7 @@ def test_platform_overview_choices_and_landing_actions(page: Page, width: int):
     """
     page.set_viewport_size({"width": width, "height": 1000})
     page.goto(f"{PREVIEW_URL}/docs/")
-    page.get_by_role("link", name="Explore Platform", exact=True).last.click()
+    page.locator(".docs-hero").get_by_role("link", name="Platform", exact=True).click()
     expect(page).to_have_url(f"{PREVIEW_URL}/docs/platform/")
     for label, destination in (
         ("Connect your data and company context", "/docs/platform/connect-data/"),
@@ -252,7 +252,7 @@ def test_platform_overview_choices_and_landing_actions(page: Page, width: int):
         page.keyboard.press("Enter")
         expect(page).to_have_url(f"{PREVIEW_URL}{destination}")
     page.goto(f"{PREVIEW_URL}/docs/")
-    page.get_by_role("link", name="Explore Framework", exact=True).click()
+    page.get_by_role("link", name="Python Framework", exact=True).click()
     expect(page).to_have_url(f"{PREVIEW_URL}/docs/getting-started/introduction/")
 
 
