@@ -97,7 +97,7 @@ jobs:
     services:
       # Label used to access the service container
       redis:
-        image: ${{ (matrix.suite == 'redis' || matrix.suite == 'redis-oplock') && 'redis' || '' }}
+        image: ${{ (matrix.suite == 'redis' || matrix.suite == 'redis-oplock') && 'mirror.gcr.io/library/redis:latest' || '' }}
         # Set health checks to wait until redis has started
         options: >-
           --health-cmd "redis-cli ping"
