@@ -3698,7 +3698,9 @@ def UIComponentsApp(radix: bool = False):
         },
         api=rating_api,
         slots={
-            "root": rx.ui.slot(role="radiogroup"),
+            "root": rx.ui.slot(
+                role="radiogroup", keys={"none": "Each star handles them."}
+            ),
             "star": rx.ui.slot(
                 props={"value": "string"},
                 role="radio",

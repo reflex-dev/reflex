@@ -107,7 +107,9 @@ def _rating() -> Primitive:
         api=_api,
         agent={"actions": ["setValue"]},
         slots={
-            "root": rx.ui.slot(role="radiogroup"),
+            "root": rx.ui.slot(
+                role="radiogroup", keys={"none": "Each star handles them."}
+            ),
             "star": rx.ui.slot(
                 props={"value": "string"},
                 role="radio",
@@ -150,7 +152,7 @@ keydown: (event, el) => { const moved = roving.keydown(event, el); \
 if (moved) { change("value", Number(moved.key), { reason: "list-navigation", event: event }); } } }; },
   agent: { actions: ["setValue"] },
   sync: (options) => ({ ...(options.value === undefined ? {} : { value: options.value }) }),
-  slots: (slot) => ({ root: slot({ role: "radiogroup" }), \
+  slots: (slot) => ({ root: slot({ role: "radiogroup", keys: { none: "Each star handles them." } }), \
 star: slot({ props: { value: "string" }, role: "radio", focus: "roving", \
 attrs: (state, part) => ({ type: "button", "aria-checked": String((Number(part.key) === state.value)), \
 tabindex: part.api.roving.tabIndex(state, part), \
