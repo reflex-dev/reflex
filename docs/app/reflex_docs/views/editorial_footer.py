@@ -15,7 +15,6 @@ from reflex_site_shared.constants import (
     GITHUB_ORG_URL,
     LINKEDIN_URL,
     REFLEX_ASSETS_CDN,
-    REFLEX_BUILD_URL,
     REFLEX_URL,
     TWITTER_URL,
 )
@@ -26,7 +25,7 @@ _FOOTER_LINKS = (
     (
         "Product",
         (
-            ("AI Builder", REFLEX_BUILD_URL),
+            ("Platform", "/docs/platform/"),
             ("Agent Toolkit", "/docs/ai/integrations/agent-toolkit/"),
             ("Enterprise", "/docs/enterprise/overview/"),
             ("App Management", "/hosting/"),

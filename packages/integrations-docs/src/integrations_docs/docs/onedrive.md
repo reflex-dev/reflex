@@ -5,8 +5,18 @@ description: Read and upload files in a connected Microsoft OneDrive account.
 
 # OneDrive
 
-Open **Data & integrations**, choose **Explore**, and select **OneDrive**. Select **Connect OneDrive account** and sign in with the Microsoft account whose data the app should use. Review the requested access before granting it. If **OneDrive** isn't listed, or the card says sign-in isn't set up for this workspace, ask your administrator.
+The connection always has read and write access to the account's files. Choose an account whose data the app should access.
 
-Attach the connection to the app. To verify it, list files in a folder you own. The connection always has read and write access to the account's files. To test writes, upload a sample file and check it in OneDrive. Apps using this connection act with the connected account's access. To change accounts or renew access, reopen the connection's **Configuration**.
+## Connect OneDrive
 
-See [Data Explorer](/docs/ai/features/data-explorer/) for inspecting connections and finding the apps that use them.
+1. In your project, open **Data & integrations → Explore → OneDrive**.
+2. Select **Connect OneDrive account**.
+3. Sign in to Microsoft, review the requested permissions, and approve access. Enable the saved connection in the app.
+
+If **OneDrive** is missing or sign-in is unavailable, ask your administrator whether it is enabled for this workspace.
+
+## Check the connection
+
+To verify it, list files in a folder you own. To test writes, upload a sample file and check it in OneDrive.
+
+To change accounts or renew access, open the connection under **Your integrations → OneDrive** and select **Configuration**. Check [which apps use it](/docs/ai/features/data-explorer/) before switching accounts.

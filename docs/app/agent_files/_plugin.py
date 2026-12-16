@@ -5,10 +5,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace, UnionType
 from typing import Any, Literal, Union, get_args, get_origin
+from urllib.parse import urljoin
 
 from reflex.constants import Dirs
 from reflex_base.config import get_config
 from reflex_base.plugins import CommonContext, Plugin
+from reflex_site_shared.integrations import RAW_DOC_IMAGES_PREFIX
 from reflex_site_shared.utils.url import public_url
 from typing_extensions import Unpack
 
@@ -23,6 +25,11 @@ AGENT_TOOLKIT_DOC_PATHS = {
 }
 LEGACY_MARKDOWN_ALIASES = {
     Path("ai/integrations/ai-onboarding.md"): Path("ai/integrations/agent-toolkit.md"),
+    # Build with AI and Cloud merged into the Platform section.
+    Path("overview.md"): Path("platform.md"),
+    Path("hosting/overview.md"): Path("platform.md"),
+    Path("ai/features/security-scanner.md"): Path("hosting/security-scan.md"),
+    Path("hosting/project-members.md"): Path("ai/organization/project-access.md"),
 }
 MCP_DOC_ORDER = {
     "ai/integrations/mcp-overview.md": 0,
@@ -35,7 +42,7 @@ SKILLS_DOC_PATHS = {
 LLMS_TXT_INTRO = """\
 # Reflex Documentation
 
-> Reflex is a Python framework for building full-stack web apps. Use this index to find agent-readable Markdown docs, or see [llms-full.txt]({llms_full_txt_url}) for the complete docs in one file.
+> Ask questions and build apps and automations with Reflex Platform. Build full-stack web apps in Python with Reflex Framework. Use this index to find agent-readable Markdown docs, or see [llms-full.txt]({llms_full_txt_url}) for the complete docs in one file.
 
 ## Docs
 """
@@ -162,7 +169,7 @@ def _section_for_path(url_path: Path) -> str:
     if path in SKILLS_DOC_PATHS:
         return "Skills"
     if path.startswith("ai/"):
-        return "AI Builder"
+        return "Platform"
     return _format_title(path.split("/", maxsplit=1)[0].removesuffix(".md"))
 
 
@@ -171,20 +178,18 @@ def _ordered_sections(
 ) -> list[str]:
     """Return sections in display order."""
     ordered_sections = list(sections)
-    if "AI Builder" in sections and "MCP" in sections:
+    if "Platform" in sections and "MCP" in sections:
         ordered_sections.remove("MCP")
-        ordered_sections.insert(ordered_sections.index("AI Builder") + 1, "MCP")
-    if "AI Builder" in sections and "Agent Toolkit" in sections:
+        ordered_sections.insert(ordered_sections.index("Platform") + 1, "MCP")
+    if "Platform" in sections and "Agent Toolkit" in sections:
         ordered_sections.remove("Agent Toolkit")
-        ordered_sections.insert(
-            ordered_sections.index("AI Builder") + 1, "Agent Toolkit"
-        )
+        ordered_sections.insert(ordered_sections.index("Platform") + 1, "Agent Toolkit")
     if "MCP" in sections and "Skills" in sections:
         ordered_sections.remove("Skills")
         ordered_sections.insert(ordered_sections.index("MCP") + 1, "Skills")
-    elif "AI Builder" in sections and "Skills" in sections:
+    elif "Platform" in sections and "Skills" in sections:
         ordered_sections.remove("Skills")
-        ordered_sections.insert(ordered_sections.index("AI Builder") + 1, "Skills")
+        ordered_sections.insert(ordered_sections.index("Platform") + 1, "Skills")
     return ordered_sections
 
 
@@ -192,6 +197,19 @@ def _ordered_entries(
     section: str, entries: list[MarkdownIndexEntry]
 ) -> list[MarkdownIndexEntry]:
     """Return entries in display order within a section."""
+    if section == "Platform":
+        onboarding = {
+            "platform.md": 0,
+            "platform/connect-data.md": 1,
+            "platform/first-thread.md": 2,
+            "platform/onboard-team.md": 3,
+        }
+        return sorted(
+            entries,
+            key=lambda entry: onboarding.get(
+                entry.url_path.as_posix(), len(onboarding)
+            ),
+        )
     if section == "MCP":
         return sorted(
             entries,
@@ -270,8 +288,23 @@ def generate_markdown_file_content(entry: MarkdownFileEntry) -> str:
         The generated markdown content.
     """
     source = entry.source_path.read_text(encoding="utf-8").lstrip()
+    if RAW_DOC_IMAGES_PREFIX in source:
+        # Standalone readers need the full URL of the assets mounted by the site.
+        source = source.replace(
+            RAW_DOC_IMAGES_PREFIX,
+            urljoin(
+                PUBLIC_LLMS_TXT_URL,
+                public_url(f"/{Dirs.EXTERNAL_APP_ASSETS}/integrations_docs/docs/"),
+            ),
+        )
     component_reference = _component_api_reference_markdown(entry.source_path)
-    body = source.rstrip()
+    # Keep the guide's content and headings in the plain Markdown download.
+    body = re.sub(
+        r"(?ms)^````md guide-(?:(?:tabs|code-group)[ \t]+([^\n]+)|(?:accordion|frame|callout|cards?|download|results)\b[^\n]*)\n(.*?)\n````[ \t]*$",
+        lambda match: (f"**{match[1]}**\n\n" if match[1] else "") + match[2],
+        source.rstrip(),
+    )
+    body = re.sub(r"(?m)^```text prompt(?: copy-only)?$", "```text", body)
     if component_reference:
         body = f"{body}\n\n{component_reference}"
     return f"{_markdown_directive()}\n\n{body.rstrip()}\n"
@@ -681,7 +714,7 @@ def generate_cloud_cli_markdown_files() -> tuple[tuple[Path, str], ...]:
     return tuple(
         (
             Path(f"hosting/cli/{name}.md"),
-            f"{_markdown_directive()}\n\n# {name.title()} · Reflex Cloud CLI\n\n{source.strip()}\n",
+            f"{_markdown_directive()}\n\n# {name.title()} · Reflex CLI\n\n{source.strip()}\n",
         )
         for name, source in modules.items()
     )
@@ -809,12 +842,9 @@ def generate_agent_files() -> tuple[tuple[Path, str | bytes], ...]:
         )
         for entry in markdown_file_entries
     )
-    from reflex_docs.pages.docs.cloud import CLOUD_OVERVIEW_MARKDOWN
-
     dynamic_api_reference_files = (
         *generate_dynamic_api_reference_files(),
         *generate_cloud_cli_markdown_files(),
-        (Path("overview.md"), f"{_markdown_directive()}\n\n{CLOUD_OVERVIEW_MARKDOWN}"),
     )
     dynamic_api_reference_entries = dynamic_api_reference_index_entries(
         dynamic_api_reference_files
