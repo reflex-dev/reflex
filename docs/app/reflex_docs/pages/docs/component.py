@@ -2,6 +2,7 @@
 
 import functools
 import hashlib
+import importlib
 import re
 import textwrap
 from collections.abc import Callable, Sequence
@@ -1245,21 +1246,26 @@ def api_reference(
     ]
 
 
-@dataclass
+@dataclass(frozen=True)
 class LibraryComponents:
-    """Keep resolved component classes out of the page registration fingerprint."""
+    """Keep documented classes out of registration and resolve them per page."""
 
     path: str
+    names: tuple[str, ...]
     resolve: Callable[[str], list]
 
-    @functools.cached_property
-    def items(self) -> list:
-        """Resolve the frontmatter once for both navigation and API rendering.
+    def load(self) -> list:
+        """Resolve and track the documented components during page evaluation.
 
         Returns:
             The component and name pairs documented by this page.
         """
-        return self.resolve(self.path)
+        items = self.resolve(self.path)
+        # A previous page may already have populated a lazy rx attribute.
+        # Importing the defining module records it even on a warm lookup.
+        for component, _ in items:
+            importlib.import_module(component.__module__)
+        return items
 
 
 def multi_docs(
@@ -1339,11 +1345,11 @@ def multi_docs(
         description=description,
         image=image,
         source_path=actual_path,
-        component_name=component_title_name([c[1] for c in components.items]),
+        component_name=component_title_name(components.names),
     )
     def out():
         # Build prop docs during page eval so imports stay cheap.
-        api_toc, api_ref_section = api_reference(components.items, previews)
+        api_toc, api_ref_section = api_reference(components.load(), previews)
         toc = get_docgen_toc(actual_path)
         # Reuse the source already read by the caller to avoid a second read.
         doc_content = (
@@ -1379,10 +1385,10 @@ def multi_docs(
         description=ll_description,
         image=image,
         source_path=ll_actual_path,
-        component_name=component_title_name([c[1] for c in ll_list.items]),
+        component_name=component_title_name(ll_list.names),
     )
     def ll():
-        ll_api_toc, ll_api_ref_section = api_reference(ll_list.items, previews)
+        ll_api_toc, ll_api_ref_section = api_reference(ll_list.load(), previews)
         ll_virtual = virtual_path.replace(".md", "-ll.md")
         toc = get_docgen_toc(ll_actual_path)
         doc_content = Path(ll_actual_path).read_text(encoding="utf-8")

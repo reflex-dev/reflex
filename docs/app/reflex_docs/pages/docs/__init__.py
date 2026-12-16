@@ -429,6 +429,20 @@ def handle_changelog_doc(doc: str, actual_path: str, resolved: ResolvedDoc):
     return make_docpage(resolved.route, resolved.display_title, doc, comp, actual_path)
 
 
+def _library_components(path: str) -> LibraryComponents:
+    """Capture only the public names needed when registering a library page.
+
+    Args:
+        path: Markdown source of a high- or low-level reference.
+
+    Returns:
+        Reference metadata and its deferred component resolver.
+    """
+    frontmatter = _frontmatter_for(path)
+    names = frontmatter.components if frontmatter is not None else ()
+    return LibraryComponents(path, names, get_components_from_frontmatter)
+
+
 def handle_library_doc(
     doc: str,
     actual_path: str,
@@ -436,20 +450,20 @@ def handle_library_doc(
     resolved: ResolvedDoc,
 ):
     """Handle docs/library/** docs — component API reference via multi_docs."""
-    components = LibraryComponents(actual_path, get_components_from_frontmatter)
-    clist = [title, *components.items]
+    components = _library_components(actual_path)
     previews = get_previews_from_frontmatter(actual_path)
     image = get_image_from_frontmatter(actual_path)
     ll_actual_path = actual_path.replace(".md", "-ll.md")
     ll_components = (
-        LibraryComponents(ll_actual_path, get_components_from_frontmatter)
-        if os.path.exists(ll_actual_path)
-        else None
+        _library_components(ll_actual_path) if os.path.exists(ll_actual_path) else None
     )
-    if doc.startswith("docs/library/graphing"):
-        graphing_components[resolved.category].append(clist)
-    else:
-        component_list[resolved.category].append(clist)
+    # Gallery cards and sidebar links only need the filename-based key.
+    gallery = (
+        graphing_components
+        if doc.startswith("docs/library/graphing")
+        else component_list
+    )
+    gallery[resolved.category].append([title])
     # Library docs render via multi_docs (not make_docpage), so without this
     # they'd inherit the generic site-wide meta description and a title-cased
     # filename (e.g. "Barchart"). Derive a page-specific meta description from
@@ -469,9 +483,7 @@ def handle_library_doc(
         else resolved.display_title
     )
     if frontmatter is not None and frontmatter.title:
-        # clist[0] is the filename-based key the sidebar links from; record the
-        # frontmatter title so the sidebar can show it as the label instead.
-        library_display_titles[clist[0]] = display_title
+        library_display_titles[title] = display_title
     return multi_docs(
         path=resolved.route,
         virtual_path=doc,
