@@ -155,6 +155,19 @@ def test_on_submit_warns_for_controls_with_only_an_id(caplog):
     ]
 
 
+def test_on_submit_warns_for_select_with_only_an_id(caplog):
+    """rx.select moves its id onto the trigger, but the select is still unnamed."""
+    with caplog.at_level(logging.WARNING):
+        HTMLForm.create(
+            rx.select(["apple", "grape"], id="only_id_select"),
+            rx.select(["apple", "grape"], id="named_select", name="named_select"),
+            on_submit=_SubmitState.on_submit,
+        )
+    assert [record.getMessage() for record in caplog.records] == [
+        _id_only_warning("only_id_select"),
+    ]
+
+
 def _native_control(tag: str) -> Component:
     """Create a custom component rendering a native form control.
 

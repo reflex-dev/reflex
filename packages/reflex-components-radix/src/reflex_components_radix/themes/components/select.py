@@ -1,7 +1,7 @@
 """Interactive components provided by @radix-ui/themes."""
 
 from collections.abc import Sequence
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 from reflex_base.components.component import Component, ComponentNamespace, field
 from reflex_base.constants.compiler import MemoizationMode
@@ -129,6 +129,17 @@ class SelectRoot(RadixThemesComponent):
             "(like a sidebar or tooltip) when the menu appears."
         )
     )
+
+    def _get_form_control_id(self) -> Any:
+        """Get the id of the trigger, where rx.select puts its id.
+
+        Returns:
+            The trigger's id, or None when there is no trigger.
+        """
+        for child in self.children:
+            if isinstance(child, SelectTrigger):
+                return child.id
+        return None
 
 
 class SelectTrigger(RadixThemesComponent):

@@ -514,6 +514,11 @@ class Form(BaseHTML):
             ):
                 continue
             control_id = _get_static_string_prop(control, "id")
+            if control_id is None and (
+                get_id := getattr(control, "_get_form_control_id", None)
+            ):
+                # A control such as rx.select can keep its id on a child.
+                control_id = _resolve_static_string(get_id())
             if isinstance(control_id, str):
                 logger.warning(
                     f"The form control with id {control_id!r} has no `name`, so "
