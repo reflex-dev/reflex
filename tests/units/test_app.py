@@ -4185,7 +4185,7 @@ def _probe_worker_token_identity(app: App, redis: AsyncMock, sender: Connection)
                 manager.instance_id,
                 state_manager._instance_id,
                 published,
-                redis.publish.call_args.args if published else None,
+                redis.execute_command.await_args.args if published else None,
             ))
 
     try:
@@ -4237,12 +4237,19 @@ def test_forked_workers_publish_deltas_to_the_socket_owner():
             worker_ids.add(worker_id)
             assert state_manager_id not in worker_state_manager_ids
             worker_state_manager_ids.add(state_manager_id)
-            assert publish_args[0] == f"channel:token_manager_lost_and_found_{owner_id}"
-            record = pickle.loads(publish_args[1])
+            command, channel, payload = publish_args
+            assert (command, channel) == (
+                "PUBLISH",
+                f"channel:token_manager_lost_and_found_{owner_id}",
+            )
+            record = pickle.loads(payload)
             assert record.token == "client"
             assert record.update.delta == {"state": {"count": 1}}
         finally:
             receiver.close()
+            # A worker that raised closed its pipe first, and is still
+            # printing its traceback: terminating it now would lose that.
+            process.join(timeout=10)
             if process.is_alive():
                 process.terminate()
                 process.join(timeout=10)
@@ -6401,7 +6408,10 @@ async def event_namespace_with_processor_mock(
     # tokens these tests link so they do not show up in another test's
     # enumeration of the shared instance. Awaited rather than run in a fresh
     # loop via asyncio.run: the redis client is bound to the test's loop.
-    await token_manager.disconnect_all()
+    try:
+        await token_manager.disconnect_all()
+    finally:
+        await token_manager.close()
 
 
 @pytest.mark.parametrize("owner", ["current", "replacement", "remote", "missing"])

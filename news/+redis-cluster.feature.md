@@ -1,0 +1,1 @@
+`REFLEX_REDIS_URL` accepts `redis+cluster://` and `rediss+cluster://` URLs for Redis Cluster or Valkey Cluster: the keys of a client token share a slot through a hash tag, and the keyspace notification subscriptions listen on every primary and follow failovers and resharding.

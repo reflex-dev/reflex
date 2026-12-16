@@ -6,7 +6,7 @@ from collections.abc import Generator, Iterator
 
 import pytest
 from playwright.sync_api import Page, expect
-from redis import Redis
+from redis import Redis, RedisCluster
 from reflex_base import constants
 
 from reflex.environment import environment
@@ -129,7 +129,7 @@ def _assert_token(connection_banner: AppHarness, page: Page) -> str:
 @pytest.fixture
 def redis(
     connection_banner: AppHarness,
-) -> Generator[Redis | None, None, None]:
+) -> Generator[Redis | RedisCluster | None, None, None]:
     """Get the Redis instance from the StateManagerRedis used in the connection_banner test.
 
     Args:
@@ -152,7 +152,7 @@ def redis(
 
 
 def test_connection_banner(
-    connection_banner: AppHarness, redis: Redis | None, page: Page
+    connection_banner: AppHarness, redis: Redis | RedisCluster | None, page: Page
 ):
     """Test that the connection banner is displayed when the websocket drops.
 

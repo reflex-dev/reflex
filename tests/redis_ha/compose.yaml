@@ -1,0 +1,138 @@
+# Redis Sentinel and Redis Cluster topologies for tests/redis_ha.
+#
+#   docker compose -f tests/redis_ha/compose.yaml --profile sentinel up -d --wait
+#   docker compose -f tests/redis_ha/compose.yaml --profile cluster up -d --wait
+#
+# REDIS_HA_IMAGE picks the server, e.g. valkey/valkey:9.0 or redis:8.4. The
+# nodes use the host network, so that the addresses the Sentinels and the
+# cluster announce (127.0.0.1) reach them from the tests as well.
+
+x-node: &node
+  image: ${REDIS_HA_IMAGE:-valkey/valkey:9.0}
+  network_mode: host
+  stop_grace_period: 1s
+
+x-data: &data
+  <<: *node
+  healthcheck:
+    test: ["CMD-SHELL", "redis-cli -p $$PORT -a datapass --no-auth-warning ping | grep -q PONG"]
+    interval: 1s
+    timeout: 1s
+    retries: 30
+
+x-sentinel: &sentinel
+  <<: *node
+  profiles: [sentinel]
+  depends_on:
+    data-0: {condition: service_healthy}
+  # Sentinel rewrites its configuration file, so it is written at start.
+  command:
+    - sh
+    - -c
+    - >-
+      printf '%s\n'
+      "port $$PORT"
+      "requirepass sentinelpass"
+      "sentinel monitor mymaster 127.0.0.1 6400 2"
+      "sentinel auth-pass mymaster datapass"
+      "sentinel down-after-milliseconds mymaster 2000"
+      "sentinel failover-timeout mymaster 4000"
+      > /tmp/sentinel.conf
+      && exec redis-sentinel /tmp/sentinel.conf
+  healthcheck:
+    test: ["CMD-SHELL", "redis-cli -p $$PORT -a sentinelpass --no-auth-warning sentinel ckquorum mymaster | grep -q OK"]
+    interval: 1s
+    timeout: 1s
+    retries: 60
+
+x-sentinel-data-command: &sentinel-data-command
+  - sh
+  - -c
+  - >-
+    exec redis-server --port $$PORT --save '' --appendonly no
+    --requirepass datapass --masterauth datapass
+    $${REPLICAOF:+--replicaof $$REPLICAOF}
+
+x-cluster-node: &cluster-node
+  <<: *data
+  profiles: [cluster]
+  command:
+    - sh
+    - -c
+    - >-
+      exec redis-server --port $$PORT --save '' --appendonly no
+      --requirepass datapass --masterauth datapass
+      --cluster-enabled yes --cluster-config-file /tmp/nodes.conf
+      --cluster-node-timeout 2000
+
+services:
+  data-0:
+    <<: *data
+    profiles: [sentinel]
+    environment: {PORT: "6400"}
+    command: *sentinel-data-command
+  data-1:
+    <<: *data
+    profiles: [sentinel]
+    environment: {PORT: "6401", REPLICAOF: "127.0.0.1 6400"}
+    command: *sentinel-data-command
+  data-2:
+    <<: *data
+    profiles: [sentinel]
+    environment: {PORT: "6402", REPLICAOF: "127.0.0.1 6400"}
+    command: *sentinel-data-command
+  sentinel-0:
+    <<: *sentinel
+    environment: {PORT: "26400"}
+  sentinel-1:
+    <<: *sentinel
+    environment: {PORT: "26401"}
+  sentinel-2:
+    <<: *sentinel
+    environment: {PORT: "26402"}
+
+  cluster-0:
+    <<: *cluster-node
+    environment: {PORT: "7400"}
+  cluster-1:
+    <<: *cluster-node
+    environment: {PORT: "7401"}
+  cluster-2:
+    <<: *cluster-node
+    environment: {PORT: "7402"}
+  cluster-3:
+    <<: *cluster-node
+    environment: {PORT: "7403"}
+  cluster-4:
+    <<: *cluster-node
+    environment: {PORT: "7404"}
+  cluster-5:
+    <<: *cluster-node
+    environment: {PORT: "7405"}
+  # Stays up once the cluster is created, so that up --wait waits for it to be
+  # healthy: it does not wait for a container to exit.
+  cluster-create:
+    <<: *node
+    profiles: [cluster]
+    restart: "no"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -p 7400 -a datapass --no-auth-warning cluster info | grep -q cluster_state:ok"]
+      interval: 1s
+      timeout: 1s
+      retries: 60
+    depends_on:
+      cluster-0: {condition: service_healthy}
+      cluster-1: {condition: service_healthy}
+      cluster-2: {condition: service_healthy}
+      cluster-3: {condition: service_healthy}
+      cluster-4: {condition: service_healthy}
+      cluster-5: {condition: service_healthy}
+    command:
+      - sh
+      - -c
+      - >-
+        redis-cli -a datapass --no-auth-warning --cluster create
+        127.0.0.1:7400 127.0.0.1:7401 127.0.0.1:7402
+        127.0.0.1:7403 127.0.0.1:7404 127.0.0.1:7405
+        --cluster-replicas 1 --cluster-yes
+        && exec sleep infinity
