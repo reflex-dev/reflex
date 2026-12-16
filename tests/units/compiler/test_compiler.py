@@ -1377,6 +1377,155 @@ export function Layout({{children}}) {{
     )
 
 
+class _HeadPlugin(rx.plugins.Plugin):
+    def __init__(self, *components: Component):
+        """Add fixed components to the head.
+
+        Args:
+            *components: The components to add.
+        """
+        self.components = components
+
+    def get_head_components(self, **context) -> tuple[Component, ...]:
+        """The fixed components.
+
+        Args:
+            **context: The compile context.
+
+        Returns:
+            The components.
+        """
+        return self.components
+
+
+def test_head_components_of_plugins_follow_the_app_head():
+    app_head = rx.el.meta(name="description", content="app")
+    first = rx.el.script(src="/first.js")
+    second = rx.el.script(src="/second.js")
+    plugins = [_HeadPlugin(first), rx.plugins.Plugin(), _HeadPlugin(second)]
+    assert compiler._head_components([app_head], plugins) == [app_head, first, second]
+
+
+class _HeadMemoPlugin(rx.plugins.Plugin):
+    def get_head_components(self, **context) -> list[Component]:
+        """Define a memo component only when the head is collected.
+
+        Args:
+            **context: The compile context.
+
+        Returns:
+            The memo component.
+        """
+
+        @rx.memo
+        def plugin_head_memo() -> rx.Component:
+            return rx.el.script("window.pluginHead = true")
+
+        return [plugin_head_memo()]
+
+
+def _compile_document(
+    app_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    head_components: list[Component],
+    plugins: list[rx.plugins.Plugin],
+) -> str:
+    """Compile an app and read its document root.
+
+    Args:
+        app_dir: The application directory to compile in.
+        monkeypatch: Fixture for selecting the application directory.
+        mocker: Fixture for avoiding frontend dependency installation.
+        head_components: The app's head components.
+        plugins: The configured plugins.
+
+    Returns:
+        The compiled document root.
+    """
+    app_dir.mkdir()
+    monkeypatch.chdir(app_dir)
+    config = rx.Config(app_name="head_test", plugins=plugins)
+    mocker.patch("reflex_base.config._get_config", return_value=config)
+    with RegistrationContext():
+        app = rx.App(enable_state=False, head_components=head_components)
+        app.add_page(lambda: rx.el.div("hello"), route="index")
+        mocker.patch.object(app, "_get_frontend_packages")
+        compiler.compile_app(app, use_rich=False)
+    return (prerequisites.get_web_dir() / "app" / "_document.js").read_text()
+
+
+def test_compile_document_renders_plugin_head_components_after_the_app_head(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """A plugin's head components land in the document right after the app's own.
+
+    Args:
+        tmp_path: The temporary directory holding both applications.
+        monkeypatch: Fixture for selecting the application directory.
+        mocker: Fixture for avoiding frontend dependency installation.
+    """
+    app_head = rx.el.meta(name="description", content="app")
+    plugin_head = rx.el.script(src="/plugin.js")
+
+    from_plugin = _compile_document(
+        tmp_path / "plugin",
+        monkeypatch,
+        mocker,
+        [app_head],
+        [_HeadPlugin(plugin_head)],
+    )
+    from_app = _compile_document(
+        tmp_path / "app", monkeypatch, mocker, [app_head, plugin_head], []
+    )
+    without_plugin = _compile_document(
+        tmp_path / "bare", monkeypatch, mocker, [app_head], []
+    )
+
+    assert from_plugin == from_app
+    assert from_plugin != without_plugin
+
+
+@pytest.mark.usefixtures("clean_registration_context", "preserve_memo_registries")
+def test_compile_emits_memos_registered_by_plugin_head_components(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """A memo a plugin's head hook registers is compiled with the other memos.
+
+    Args:
+        tmp_path: The temporary application directory.
+        monkeypatch: Fixture for selecting the application directory.
+        mocker: Fixture for avoiding frontend dependency installation.
+    """
+    MEMOS.clear()
+    monkeypatch.chdir(tmp_path)
+    config = rx.Config(app_name="head_memo_test", plugins=[_HeadMemoPlugin()])
+    mocker.patch("reflex_base.config._get_config", return_value=config)
+    app = rx.App(enable_state=False)
+    app.add_page(lambda: rx.el.div("hello"), route="index")
+    mocker.patch.object(app, "_get_frontend_packages")
+
+    compiler.compile_app(app, use_rich=False)
+
+    library, symbol = memo_paths.library_and_symbol(__name__, "PluginHeadMemo")
+    assert library == "$/app_components/tests/units/compiler/test_compiler"
+    module = prerequisites.get_web_dir() / f"{library.removeprefix('$/')}.jsx"
+    assert module.read_text() == (
+        '\nimport {Fragment,createElement as jsx,memo,useEffect} from "react"\n'
+        "\n\n\n\n\n\n\n\n"
+        f"export const {symbol} = /*#__PURE__*/ (() => {{\n"
+        f"const {symbol} = memo(({{}}) => {{\n"
+        "    \n"
+        "    return(\n"
+        '        jsx("script",{},"window.pluginHead = true")\n'
+        "    )\n"
+        "});\n"
+        f'{symbol}.displayName = "PluginHeadMemo";\n'
+        f"return {symbol};\n"
+        "})();\n"
+    )
+
+
 def test_compile_nonexistent_stylesheet(tmp_path, mocker: MockerFixture):
     """Test that an error is thrown for non-existent stylesheets.
 
