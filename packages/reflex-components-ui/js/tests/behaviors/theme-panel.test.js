@@ -116,6 +116,19 @@ function tip(name, value) {
 }
 
 /**
+ * Read the name of the radio button of a value.
+ *
+ * @param {string} name The option.
+ * @param {string} value The value.
+ * @returns {string | null | undefined} Its aria-label.
+ */
+function label(name, value) {
+  return document
+    .querySelector(`input[data-rx-theme-option="${name}"][value="${value}"]`)
+    ?.getAttribute("aria-label");
+}
+
+/**
  * Choose a value, as a press on its radio button does.
  *
  * @param {HTMLElement} panel The panel.
@@ -251,11 +264,20 @@ test("an accent swaps its classes, and the automatic gray follows it", () => {
     "Red (Slate)",
     "Gray (Slate)",
   ]);
+  // A swatch shows only a color: its tooltip's text names it too.
+  expect([label("accentColor", "red"), label("accentColor", "gray")]).toEqual([
+    "Red (Slate)",
+    "Gray (Slate)",
+  ]);
   choose(panel, "grayColor", "auto");
   expect(theme.className).toBe(
     "reflex-ui-theme r-medium s-100 p-t a-gray g-accent gr-gray",
   );
   expect([tip("accentColor", "red"), tip("grayColor", "auto")]).toEqual([
+    "Red",
+    "Auto (Gray)",
+  ]);
+  expect([label("accentColor", "red"), label("grayColor", "auto")]).toEqual([
     "Red",
     "Auto (Gray)",
   ]);

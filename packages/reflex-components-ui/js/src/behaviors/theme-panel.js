@@ -204,12 +204,16 @@ function upperFirst(word) {
 }
 
 /**
- * Set the text of the tooltip that describes an element.
+ * Name a swatch, and set the text of the tooltip that describes it.
  *
- * @param {Element | null} element The element.
+ * A swatch shows only a color: its name is its tooltip's text.
+ *
+ * @param {Element | null} element The radio button of the swatch.
  * @param {string} text The text.
  */
 function describe(element, text) {
+  if (element && element.getAttribute("aria-label") !== text)
+    element.setAttribute("aria-label", text);
   const id = element?.getAttribute("aria-describedby");
   const tooltip = id ? document.getElementById(id) : null;
   const shown = tooltip?.querySelector("p") ?? tooltip;

@@ -65,7 +65,7 @@ Right Arrow opens a branch or enters it, Left Arrow closes it or goes to its par
 
 ## Checkboxes and Children That Load
 
-`checkable=True` gives each row a checkbox, separate from the selection. Checking a branch checks everything in it. `check_strategy` says which values `on_checked_change` reports. A branch with `"children": []` has its children loaded when it first opens: `on_load_children` gets its value, and the handler adds the children to the items in state.
+`checkable=True` gives each row a checkbox, separate from the selection. Pass `mode="none"` with it when the checkboxes are the only choice: the development build warns of a tree whose items are both checked and selected. Checking a branch checks everything in it. `check_strategy` says which values `on_checked_change` reports. A branch with `"children": []` has its children loaded when it first opens: `on_load_children` gets its value, and the handler adds the children to the items in state.
 
 ```python demo exec
 class UITreeLoadState(rx.State):
@@ -105,6 +105,7 @@ def ui_tree_load_example():
             UITreeLoadState.items,
             aria_label="Files",
             checkable=True,
+            mode="none",
             on_checked_change=UITreeLoadState.set_checked,
             on_load_children=UITreeLoadState.load,
         ),

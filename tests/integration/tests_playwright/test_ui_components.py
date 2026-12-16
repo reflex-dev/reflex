@@ -1548,7 +1548,9 @@ def UIComponentsApp(radix: bool = False):
             rx.ui.input(aria_invalid=True, id="invalid-email"),
             rx.ui.text_area(aria_invalid=True, id="invalid-notes"),
             rx.ui.select.root(
-                rx.ui.select.trigger(aria_invalid=True, id="invalid-plan"),
+                rx.ui.select.trigger(
+                    aria_invalid=True, aria_label="Plan", id="invalid-plan"
+                ),
                 rx.ui.select.content(rx.ui.select.item("Free", value="free")),
             ),
             # A segmented control of five items in a box as wide as the screen.
@@ -1593,6 +1595,7 @@ def UIComponentsApp(radix: bool = False):
                     name="plan",
                     value=ControlState.plan,
                     on_change=ControlState.set_plan,
+                    aria_label="Plan",
                     id="plan",
                 ),
                 # A select whose state chooses nothing shows its placeholder.
@@ -1601,6 +1604,7 @@ def UIComponentsApp(radix: bool = False):
                     placeholder="Billing",
                     value=ControlState.billing,
                     on_change=ControlState.set_billing,
+                    aria_label="Billing",
                     id="billing",
                 ),
                 rx.el.span(ControlState.billing, id="billing-value"),
@@ -1994,13 +1998,23 @@ def UIComponentsApp(radix: bool = False):
                 on_value_change=CollectionsState.pick_topics,
             ),
             rx.el.p(CollectionsState.topics.join(","), id="topics"),
+            # A tree of checkboxes selects nothing: an item both checked and
+            # selected would mean two things.
             rx.ui.tree(
                 CollectionsState.files,
                 aria_label="Files",
                 checkable=True,
-                on_value_change=CollectionsState.pick_file,
+                mode="none",
                 on_checked_change=CollectionsState.check,
                 on_load_children=CollectionsState.load_children,
+            ),
+            rx.ui.tree(
+                [
+                    {"value": "README.md", "label": "README.md"},
+                    {"value": "LICENSE", "label": "LICENSE"},
+                ],
+                aria_label="Paths",
+                on_value_change=CollectionsState.pick_file,
             ),
             rx.el.p(CollectionsState.file, id="file"),
             rx.el.p(CollectionsState.checked.join(","), id="checked"),
@@ -3699,7 +3713,9 @@ def UIComponentsApp(radix: bool = False):
         api=rating_api,
         slots={
             "root": rx.ui.slot(
-                role="radiogroup", keys={"none": "Each star handles them."}
+                role="radiogroup",
+                # A radio group moves with keys: say which part handles them.
+                keys={"none": "Each star handles the arrow keys."},
             ),
             "star": rx.ui.slot(
                 props={"value": "string"},
@@ -5712,11 +5728,16 @@ def test_collections_work_in_an_app(ui_app: AppHarness, page: Page):
     expect(page.locator("#topics")).to_have_text("Mentions,Comments,Reactions")
     expect(listbox.get_by_role("option", selected=True)).to_have_count(3)
 
-    # A tree selects with a press, opens a branch with ArrowRight, checks with
-    # Space, and loads the children of a folder the first time it opens.
+    # A tree selects with a press.
+    page.get_by_role("tree", name="Paths").get_by_role(
+        "treeitem", name="README.md"
+    ).click()
+    expect(page.locator("#file")).to_have_text("README.md")
+    # A tree of checkboxes opens a branch with ArrowRight, checks with Space,
+    # and loads the children of a folder the first time it opens.
     tree = page.get_by_role("tree", name="Files")
     tree.get_by_role("treeitem", name="README.md").click()
-    expect(page.locator("#file")).to_have_text("README.md")
+    expect(tree.get_by_role("treeitem", selected=True)).to_have_count(0)
     page.keyboard.press("Home")
     expect(tree.get_by_role("treeitem", name="app")).to_be_focused()
     page.keyboard.press("ArrowRight")

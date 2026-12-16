@@ -494,6 +494,28 @@ def _radio(
     )
 
 
+def _named_swatch(name: str, value: str, checked: bool, title: str) -> Component:
+    """Create the radio button of a swatch, under the tooltip that names it.
+
+    A swatch shows only a color, and a tooltip describes what it is over
+    without naming it: the radio button carries the tooltip's text as its
+    name too, and the panel's script changes both as the theme does.
+
+    Args:
+        name: The option, as the script names it.
+        value: The color.
+        checked: Whether the theme of the app has the color.
+        title: The name of the color.
+
+    Returns:
+        The tooltip around the radio button.
+    """
+    return tooltip(
+        _radio(_SwatchRadio, name, value, checked, custom_attrs={"aria-label": title}),
+        content=title,
+    )
+
+
 def _accents(theme: Theme, gray: str) -> Component:
     """Create the swatches of the accent colors.
 
@@ -512,11 +534,11 @@ def _accents(theme: Theme, gray: str) -> Component:
         "accent-color-title",
         *(
             _Swatch.create(
-                tooltip(
-                    _radio(
-                        _SwatchRadio, "accentColor", color, color == theme.accent_color
-                    ),
-                    content=f"{_title(color)}{suffix}",
+                _named_swatch(
+                    "accentColor",
+                    color,
+                    color == theme.accent_color,
+                    f"{_title(color)}{suffix}",
                 ),
                 background_color=_nine(color),
             )
@@ -552,9 +574,11 @@ def _grays(theme: Theme, matching: str) -> Component:
             # The gray of the theme stands in for the pure gray: desaturated.
             style = {"background_color": tokens.gray[9], "filter": "saturate(0)"}
         return _GraySwatch.create(
-            tooltip(
-                _radio(_SwatchRadio, "grayColor", gray, gray == theme.gray_color),
-                content=f"{_title(gray)} ({_title(matching)})"
+            _named_swatch(
+                "grayColor",
+                gray,
+                gray == theme.gray_color,
+                f"{_title(gray)} ({_title(matching)})"
                 if gray == "auto"
                 else _title(gray),
             ),
