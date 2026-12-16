@@ -24,7 +24,6 @@ Use the following table before adding a Var or State class.
 | Several independently mutable instances of one reusable widget | [`rx.ComponentState`](/docs/state-structure/component-state) | Gives every statically created component instance its own State |
 | Reusing ordinary Python or business logic | A helper, service, or repository function | Does not add Vars, inheritance, or loading relationships |
 | Reusing Vars and event handlers across State classes | A narrow [State mixin](/docs/state-structure/mixins) | Copies reactive behavior into each concrete State; it does not create a shared State instance |
-| Organizing many handlers without changing State ownership | [Decentralized event handlers](/docs/events/decentralized-event-handlers) | Splits code by feature while preserving the same State boundary |
 | Parent data must be loaded with every child event | An inherited child State | Makes the runtime loading relationship explicit |
 | Data intentionally synchronized across clients | [`rx.SharedState`](/docs/state-structure/shared-state) | Provides explicit cross-client synchronization |
 
@@ -218,25 +217,9 @@ def ticket_toolbar() -> rx.Component:
 
 Passing a State class itself through several component layers usually hides ownership. Pass the smallest value or event interface that the component needs.
 
-## Separate Schema from Large Handler Sets
-
-Keeping handlers on a State class is the simplest option and should remain the default while the class is readable. When one feature has many handlers, use decentralized event handlers to split them into the feature's `events.py` module without creating another State boundary.
-
-```python
-class TicketsState(rx.State):
-    selected_ticket_id: int | None = None
-
-
-@rx.event
-def select_ticket(state: TicketsState, ticket_id: int):
-    state.selected_ticket_id = ticket_id
-```
-
-The type annotation makes the owning State explicit. Keep the handler in the same feature package as its State and page.
-
 ## Refactor a Monolithic State
 
-Refactor in small, testable steps rather than rewriting the application around a new hierarchy.
+If a State has many handlers, check whether they serve independent workflows. Keep each handler on the State that owns the data it changes.
 
 1. **Inventory ownership.** Group Vars and handlers by page, workflow, component instance, and cross-page session data.
 2. **Extract non-reactive logic.** Move database queries, API clients, validation helpers, and domain operations into services.
@@ -285,7 +268,7 @@ Before adding or moving State, answer these questions:
 4. Which events may mutate it?
 5. Does another State need one value, the full State, or only a shared service operation?
 6. Would inheritance make unrelated events load this data?
-7. Would a helper or decentralized handler solve the organization problem without changing State ownership?
+7. Can a helper or service handle the non-reactive work?
 8. Is a mixin sharing behavior, or accidentally hiding a monolith?
 9. Is `ComponentState` being used inside `rx.foreach`?
 10. Can a shared component accept values and events instead of importing feature State?

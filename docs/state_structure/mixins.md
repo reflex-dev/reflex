@@ -12,7 +12,7 @@ State owner and access it with `get_var_value` or `get_state`. If reused logic d
 handlers, prefer a plain helper or service.
 
 See [Scaling State](/docs/state-structure/scaling-state#mixins-reuse-behavior-not-state-instances) for guidance on
-choosing between a mixin, helper, decentralized event handler, independent State, and inherited child State.
+choosing between a mixin, helper, independent State, and inherited child State.
 
 ## What are State Mixins?
 

@@ -18,7 +18,7 @@ important shapes:
   the child needs the parent for most of its events.
 
 See [Scaling State](/docs/state-structure/scaling-state) for the decision guide covering independent States,
-inherited children, `ComponentState`, mixins, decentralized handlers, and `SharedState`.
+inherited children, `ComponentState`, mixins, and `SharedState`.
 
 When a particular state class becomes too large, breaking it up into several substates can bring performance
 benefits by only loading parts of the state that are used to handle a certain event.
