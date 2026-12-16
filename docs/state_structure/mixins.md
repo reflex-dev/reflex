@@ -6,7 +6,7 @@ import reflex as rx
 
 Use a mixin when several state classes need the same behavior, such as tracking a loading flag. Each class inherits the implementation and keeps its own values. To synchronize values between clients, use [shared state](/docs/state-structure/shared-state/).
 
-If several classes need the same value, give it one owner and read it with `get_var_value` or `get_state`. Use a plain helper for logic that needs no reactive variables or event handlers. See [Scaling State](/docs/state-structure/scaling-state/#mixins-reuse-behavior-not-state-instances) for examples.
+If several classes need the same value, give it one owner and read it with `get_var_value` or `get_state`. Use a plain helper for logic that needs no reactive variables or event handlers. See [Scaling State](/docs/state-structure/scaling-state/#mixins-reuse-behavior,-not-state-instances) for examples.
 
 ## What are State Mixins?
 

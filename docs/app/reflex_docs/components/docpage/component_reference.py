@@ -154,7 +154,7 @@ def event_table(name: str, handlers: tuple[Entry, ...]) -> rx.Component:
         else rx.fragment(),
         rx.el.a(
             "Default event triggers",
-            href="/docs/api-reference/event-triggers/",
+            href="/api-reference/event-triggers/",
             class_name="text-sm font-medium hover:underline",
         ),
         class_name="mt-6",

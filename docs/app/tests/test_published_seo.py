@@ -116,6 +116,8 @@ def test_generated_sitemap_and_page_urls_share_public_origin():
         assert len(markdown.read_text().split()) > 20, markdown
         for href in metadata.links:
             target = urlsplit(urljoin(url, href))
+            if target.netloc == urlsplit(base).netloc:
+                assert not target.path.startswith("/docs/docs/"), (path, href)
             if (
                 target.netloc == urlsplit(base).netloc
                 and target.path + "/" in canonical_paths
