@@ -476,7 +476,9 @@ def _snapshot(
     return snapshot
 
 
-def _next_changes(state: _WatchState, alive: Callable[[], bool]) -> set[Path] | None:
+def _next_changes(
+    state: _WatchState, alive: Callable[[], bool], packages: str | None = None
+) -> set[Path] | None:
     """Block until compile inputs change; return the changed paths.
 
     Subscribes to filesystem notifications (``watchfiles``: inotify, FSEvents,
@@ -491,9 +493,10 @@ def _next_changes(state: _WatchState, alive: Callable[[], bool]) -> set[Path] | 
     Args:
         state: The live watch state.
         alive: Returns False when the watcher should stop.
+        packages: Installed packages loaded by the warm parent.
 
     Returns:
-        A non-empty set of changed paths, or None once ``alive`` is False.
+        Changed paths, an empty set for a package change, or None on shutdown.
     """
     import watchfiles
 
@@ -530,7 +533,10 @@ def _next_changes(state: _WatchState, alive: Callable[[], bool]) -> set[Path] | 
                     changed.update(_missed_changes(state.checkpoint, current))
                 state.checkpoint = current
                 checkpoint = None
-            if changed:
+            # Package installs outside the project produce no watched events.
+            if changed or (
+                packages is not None and page_cache.installed_packages() != packages
+            ):
                 return changed
     finally:
         events.close()  # stops the native watcher thread before any fork
@@ -1566,10 +1572,13 @@ def _serve() -> int:
     # otherwise the hint's stat-free hit shortcut would reuse their pages.
     unapplied: set[Path] = set()
     while alive():
-        changed = pending or _next_changes(state, alive)
+        changed = pending or _next_changes(state, alive, packages)
         pending = set()
-        if not changed:
+        if changed is None:
             break
+        if not changed or page_cache.installed_packages() != packages:
+            logger.info("Installed packages changed; restarting compile daemon.")
+            return _RESTART_EXIT_CODE
         changed = changed | unapplied
         from reflex.compiler.invalidation import format_path_list
 
@@ -1584,10 +1593,6 @@ def _serve() -> int:
         # dead handle on Windows, where it starts a new process.)
         if changed & state.globals_:
             logger.info("Global config changed; restarting compile daemon.")
-            return _RESTART_EXIT_CODE
-        # The warm parent imported the packages installed when it started.
-        if page_cache.installed_packages() != packages:
-            logger.info("Installed packages changed; restarting compile daemon.")
             return _RESTART_EXIT_CODE
 
         before = (

@@ -384,16 +384,25 @@ def test_globals_mismatch_names_the_changed_input(tmp_path):
     )
 
 
-def test_globals_mismatch_detects_an_upgraded_package(tmp_path, monkeypatch):
-    """Installing a new version of any package renames its metadata directory."""
+@pytest.mark.parametrize("reinstall", [False, True])
+def test_globals_mismatch_detects_an_upgraded_package(tmp_path, monkeypatch, reinstall):
+    """A version bump or a rebuilt wheel of the same version invalidates the cache."""
     site = tmp_path / "site"
-    (site / "widgets-1.0.dist-info").mkdir(parents=True)
+    metadata = site / "widgets-1.0.dist-info"
+    metadata.mkdir(parents=True)
+    record = metadata / "RECORD"
+    record.write_text("widgets.py,sha256=old,42\n")
     monkeypatch.syspath_prepend(str(site))
     m = _manifest({"/a": {}}, root=tmp_path)
     assert (
         invalidation.globals_mismatch(m, validator=_validator(m), root=tmp_path) is None
     )
-    (site / "widgets-1.0.dist-info").rename(site / "widgets-1.1.dist-info")
+    if reinstall:
+        replacement = site / "new-record"
+        replacement.write_text("widgets.py,sha256=new,42\n")
+        replacement.replace(record)
+    else:
+        metadata.rename(site / "widgets-1.1.dist-info")
     assert (
         invalidation.globals_mismatch(m, validator=_validator(m), root=tmp_path)
         == "installed packages changed"

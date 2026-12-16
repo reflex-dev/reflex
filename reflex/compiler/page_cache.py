@@ -79,27 +79,31 @@ STATE_CONTEXT_RE = re.compile(r"reflex___state[A-Za-z0-9_]+")
 def installed_packages() -> str:
     """Fingerprint the distributions installed on ``sys.path``.
 
-    Installing, upgrading or removing a package adds, renames or removes its
-    metadata directory, whose name holds the version. The sources of an
-    editable install outside the project are not covered: list them in
-    ``REFLEX_HOT_RELOAD_INCLUDE_PATHS`` to track them as first-party code.
+    A wheel reinstall can replace RECORD without changing the version.
+    For source edits outside the project use REFLEX_HOT_RELOAD_INCLUDE_PATHS.
 
     Returns:
-        A digest of the metadata directory names.
+        A digest of distribution metadata paths and installation records.
     """
-    names: set[str] = set()
+    records = []
     with _suspend_tracking():
         for entry in dict.fromkeys(sys.path):
             try:
                 with os.scandir(entry or ".") as entries:
-                    names.update(
-                        item.name
-                        for item in entries
-                        if item.name.endswith((".dist-info", ".egg-info"))
-                    )
+                    for item in entries:
+                        if not item.name.endswith((".dist-info", ".egg-info")):
+                            continue
+                        try:
+                            stamp = _metadata(
+                                # Avoid allocating a Path for every distribution on each watcher timeout.
+                                os.stat(os.path.join(item.path, "RECORD"))  # noqa: PTH116, PTH118
+                            )
+                        except OSError:
+                            stamp = _stat_key(item.path)
+                        records.append((item.path, stamp))
             except OSError:
                 continue
-    return hashlib.sha256("\n".join(sorted(names)).encode()).hexdigest()
+    return fingerprint(sorted(records))
 
 
 def first_party_roots(root: Path | None = None) -> tuple[Path, ...]:

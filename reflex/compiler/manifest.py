@@ -141,9 +141,10 @@ def _page(entry: object) -> TypeGuard[PageRecord]:
                 isinstance(added, dict)
                 and _mapping(added["initial_state"], dict)
                 and _mapping(added["client_storage"], dict)
+                and _mapping(added["schema"], list)
+                and _mapping(added["evaluated"], list)
                 and all(
-                    isinstance(groups, list)
-                    and len(groups) == 3
+                    len(groups) == 3
                     and all(_pairs(group) for group in groups[:2])
                     and _strings(groups[2])
                     for groups in added["schema"].values()

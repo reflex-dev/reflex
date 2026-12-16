@@ -49,6 +49,19 @@ from .test_disk_cache import _compile, _FakePage, _page_a, _use_tmp_web_dir
         ("import_names", {"page.py": [[1], []]}),
         ("import_names", {"page.py": [[1, 2, 3, 4], [None]]}),
         ("pages", {"a": None}),
+        *[
+            (
+                "pages.a.added_members",
+                {
+                    "initial_state": {},
+                    "client_storage": {},
+                    "schema": {},
+                    "evaluated": {},
+                    field: [],
+                },
+            )
+            for field in ("schema", "evaluated")
+        ],
         ("pages.a.dynamic_claims", [["state"]]),
         ("pages.a.declared", {"digest": None, "files": []}),
         ("pages.a.observed", {"dir:bad\0path": "digest"}),

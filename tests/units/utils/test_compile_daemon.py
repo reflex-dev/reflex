@@ -1382,9 +1382,11 @@ def test_daemon_initial_work_holds_lock(tmp_path, monkeypatch, warm_only):
     assert "REFLEX_COMPILE_DAEMON_PRECOMPILED" not in os.environ
 
 
-def test_daemon_restarts_when_installed_packages_change(tmp_path, monkeypatch):
-    """A warm parent holds the old package code; the next change restarts it."""
-    from reflex.compiler import page_cache
+@pytest.mark.parametrize("idle", [True, False])
+def test_daemon_restarts_when_installed_packages_change(tmp_path, monkeypatch, idle):
+    """Restart on package changes even without an edit to the project."""
+    import watchfiles
+
     from reflex.utils import prerequisites
 
     monkeypatch.chdir(tmp_path)
@@ -1404,9 +1406,14 @@ def test_daemon_restarts_when_installed_packages_change(tmp_path, monkeypatch):
     )
     digests = iter(["before", "after"])
     monkeypatch.setattr(page_cache, "installed_packages", lambda: next(digests))
-    monkeypatch.setattr(
-        compile_daemon, "_next_changes", lambda *args: {tmp_path / "page.py"}
-    )
+
+    def watch(*args, **kwargs):
+        """Yield one watcher timeout or project edit."""
+        yield (
+            set() if idle else {(watchfiles.Change.modified, str(tmp_path / "page.py"))}
+        )
+
+    monkeypatch.setattr(watchfiles, "watch", watch)
     assert compile_daemon._serve() == compile_daemon._RESTART_EXIT_CODE
     assert compiled == []
 
