@@ -23,7 +23,7 @@ from reflex_docs.docgen_pipeline import (
     render_docgen_document,
     render_markdown_with_toc,
 )
-from reflex_docs.pages.docs.component import multi_docs
+from reflex_docs.pages.docs.component import LibraryComponents, multi_docs
 from reflex_docs.pages.docs.metadata import truncate_meta_description
 from reflex_docs.pages.library_previews import components_previews_pages
 from reflex_docs.templates.docpage import docpage
@@ -424,13 +424,16 @@ def handle_library_doc(
     resolved: ResolvedDoc,
 ):
     """Handle docs/library/** docs — component API reference via multi_docs."""
-    clist = [title, *get_components_from_frontmatter(actual_path)]
+    components = LibraryComponents(actual_path, get_components_from_frontmatter)
+    clist = [title, *components.items]
     previews = get_previews_from_frontmatter(actual_path)
     image = get_image_from_frontmatter(actual_path)
     ll_actual_path = actual_path.replace(".md", "-ll.md")
-    ll_clist: list | None = None
-    if os.path.exists(ll_actual_path):
-        ll_clist = [title, *get_components_from_frontmatter(ll_actual_path)]
+    ll_components = (
+        LibraryComponents(ll_actual_path, get_components_from_frontmatter)
+        if os.path.exists(ll_actual_path)
+        else None
+    )
     if doc.startswith("docs/library/graphing"):
         graphing_components[resolved.category].append(clist)
     else:
@@ -460,11 +463,10 @@ def handle_library_doc(
     return multi_docs(
         path=resolved.route,
         virtual_path=doc,
-        actual_path=actual_path,
+        components=components,
         previews=previews,
-        component_list=clist,
         title=display_title,
-        ll_component_list=ll_clist,
+        ll_components=ll_components,
         description=description,
         image=image,
         source=source,

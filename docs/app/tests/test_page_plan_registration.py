@@ -74,3 +74,30 @@ assert dict(third.children[0].style) == original_style
         timeout=60,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_docs_page_registration_digests_survive_evaluation():
+    """Memoizing a page tree must keep its registration stable across builds."""
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+from reflex.compiler.fingerprint import registration_digests
+from reflex_docs.reflex_docs import app
+
+pages = app._unevaluated_pages
+before = registration_digests(pages.values())
+after = registration_digests(pages.values())
+assert after == before, [route for route in before if before[route] != after[route]]
+for route in ("index", "library/forms/input", "library/forms/input/low", "api-reference/config"):
+    pages[route].component()
+assert registration_digests(pages.values()) == before
+""",
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

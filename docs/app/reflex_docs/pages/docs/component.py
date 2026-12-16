@@ -2,10 +2,10 @@
 
 import functools
 import hashlib
-import os
 import re
 import textwrap
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from types import UnionType
 from typing import Any, Literal, Union, _GenericAlias, get_args, get_origin
@@ -1245,21 +1245,38 @@ def api_reference(
     ]
 
 
+@dataclass
+class LibraryComponents:
+    """Keep resolved component classes out of the page registration fingerprint."""
+
+    path: str
+    resolve: Callable[[str], list]
+
+    @functools.cached_property
+    def items(self) -> list:
+        """Resolve the frontmatter once for both navigation and API rendering.
+
+        Returns:
+            The component and name pairs documented by this page.
+        """
+        return self.resolve(self.path)
+
+
 def multi_docs(
     path: str,
     virtual_path: str,
-    actual_path: str,
+    components: LibraryComponents,
     previews: dict[str, str],
-    component_list: list,
     title: str,
     description: str | None = None,
     image: str | None = None,
-    ll_component_list: list | None = None,
+    ll_components: LibraryComponents | None = None,
     source: str | None = None,
 ):
+    actual_path = components.path
     ll_actual_path = actual_path.replace(".md", "-ll.md")
-    ll_doc_exists = os.path.exists(ll_actual_path)
-    ll_list = ll_component_list if ll_component_list is not None else component_list
+    ll_doc_exists = ll_components is not None
+    ll_list = ll_components if ll_components is not None else components
 
     active_class_name = "flex min-h-10 w-28 items-center justify-center rounded-full bg-primary px-4 py-2 text-center text-sm font-normal text-primary-foreground"
 
@@ -1322,11 +1339,11 @@ def multi_docs(
         description=description,
         image=image,
         source_path=actual_path,
-        component_name=component_title_name([c[1] for c in component_list[1:]]),
+        component_name=component_title_name([c[1] for c in components.items]),
     )
     def out():
         # Build prop docs during page eval so imports stay cheap.
-        api_toc, api_ref_section = api_reference(component_list[1:], previews)
+        api_toc, api_ref_section = api_reference(components.items, previews)
         toc = get_docgen_toc(actual_path)
         # Reuse the source already read by the caller to avoid a second read.
         doc_content = (
@@ -1362,10 +1379,10 @@ def multi_docs(
         description=ll_description,
         image=image,
         source_path=ll_actual_path,
-        component_name=component_title_name([c[1] for c in ll_list[1:]]),
+        component_name=component_title_name([c[1] for c in ll_list.items]),
     )
     def ll():
-        ll_api_toc, ll_api_ref_section = api_reference(ll_list[1:], previews)
+        ll_api_toc, ll_api_ref_section = api_reference(ll_list.items, previews)
         ll_virtual = virtual_path.replace(".md", "-ll.md")
         toc = get_docgen_toc(ll_actual_path)
         doc_content = Path(ll_actual_path).read_text(encoding="utf-8")
