@@ -144,9 +144,8 @@ def property_table(label: str, entries: tuple[Entry, ...]) -> rx.Component:
 def event_table(name: str, handlers: tuple[Entry, ...]) -> rx.Component:
     """Show component events and link to the inherited event triggers."""
     return rx.el.section(
-        rx.heading(
+        rx.el.h4(
             "Event Triggers",
-            as_="h4",
             class_name="docs-heading mb-2 text-lg font-medium",
         ),
         _table(f"{name} events", "Event", *[_entry(h) for h in handlers])

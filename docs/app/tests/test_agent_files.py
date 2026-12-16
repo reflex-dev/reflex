@@ -3,6 +3,7 @@
 import re
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 
 import pytest
 from reflex_base.environment import EnvironmentVariables
@@ -216,7 +217,7 @@ def test_integration_screenshots_use_public_assets_in_both_exports(
         f"# Reflex Documentation\nSource: {base}/\n\n"
         "This file stitches together the full Reflex documentation as Markdown "
         "for AI agents and LLM indexing.\n\n"
-        "For a navigable index with links to individual docs pages, see "
+        "If this file is truncated, find individual Markdown pages in "
         f"[llms.txt]({base}/llms.txt).\n\n"
         "For multi-page apps or apps with substantial state, start with "
         f"[Scaling State]({base}/state-structure/scaling-state.md), then review "
@@ -271,13 +272,15 @@ def test_generate_markdown_file_content_appends_component_props_table(
     assert props_rows[1] == "| --- | --- | --- | --- |"
     assert "Literal[...]" not in props_table
     # Escaped unions retain the displayed Python type without adding table cells.
-    assert r"str \| int \| float" in props_table
+    rows = _reference_rows(props_table)
     assert all(len(re.split(r"(?<!\\)\|", row)) == 6 for row in props_rows)
-    variant_rows = [row for row in props_rows if row.startswith("| `variant`")]
-    assert len(variant_rows) == 1
     assert (
-        'Literal["classic", "solid", "soft", "surface", "outline", "ghost"]'
-        in variant_rows[0]
+        rows["value"]
+        == "| `value` | `str \\| int \\| float` | - | Value of the button, used when sending form data. |"
+    )
+    assert (
+        rows["variant"]
+        == '| `variant` | `Literal["classic", "solid", "soft", "surface", "outline", "ghost"]` | - | Variant of button: "solid" \\| "soft" \\| "outline" \\| "ghost". |'
     )
     assert not any(row.split("|")[1].strip() == "" for row in props_rows[2:])
 
@@ -458,17 +461,37 @@ def test_generate_agent_files_emits_trailing_slash_variants():
 
     low = files[Path("library/forms/input/low.md")]
     assert low == files[Path("library/forms/input-ll.md")]
-    assert "### rx.input.slot" in low
-    assert "/docs/library/forms/input/low.md" in files[Path("llms.txt")]
+    assert re.findall(r"^### (.+)$", low, re.MULTILINE) == ["rx.input.slot"]
     html = files[Path("library/html/layout.md")]
-    assert html.count("### Shared HTML props") == 1
-    assert "### Other elements" in html
-    assert "| `on_paste_event_actions` |" in files[Path("library/other/clipboard.md")]
+    assert re.findall(r"^### (.+)$", html, re.MULTILINE) == [
+        "rx.el.blockquote",
+        "rx.el.del",
+        "rx.el.details",
+        "rx.el.dialog",
+        "rx.el.html",
+        "rx.el.link",
+        "rx.el.ol",
+        "rx.el.script",
+        "rx.el.title",
+        "Shared HTML props",
+        "Other elements",
+    ]
+    clipboard = _reference_rows(files[Path("library/other/clipboard.md")])
+    assert (
+        clipboard["on_paste_event_actions"]
+        == "| `on_paste_event_actions` | `dict[str, bool \\| int]` | - | Save the original event actions for the on_paste event. |"
+    )
 
     # Compare each public component page to its own section of the full export.
     full = files[Path("llms-full.txt")]
     index = files[Path("llms.txt")]
     assert isinstance(full, str) and isinstance(index, str)
+    urls = {
+        urlsplit(url).path: url
+        for url in re.findall(r"^- \[.+?\]\((.+?)\)$", index, re.MULTILINE)
+    }
+    sections = re.split(r"^# [^\n]+\nSource: (.+)\n\n", full, flags=re.MULTILINE)
+    by_url = dict(zip(sections[1::2], sections[2::2], strict=True))
     for path in markdown_paths:
         if path.parts[0] != "library" or path.name.endswith("-ll.md"):
             continue
@@ -476,11 +499,11 @@ def test_generate_agent_files_emits_trailing_slash_variants():
         assert isinstance(content, str)
         _, marker, reference = content.rpartition("\n## API Reference\n")
         if marker:
-            assert f"/docs/{path.as_posix()}" in index, path
-            _, source, section = full.partition(f"/docs/{path.as_posix()}\n\n")
-            assert source and reference.strip() in section.split("\nSource: ", 1)[0], (
-                path
-            )
+            url = urls[f"/docs/{path.as_posix()}"]
+            assert (
+                by_url[url].rpartition("\n## API Reference\n")[2].strip()
+                == reference.strip()
+            ), path
 
     for path in markdown_paths:
         twin = markdown_path_for_trailing_slash_url(path)
@@ -553,6 +576,15 @@ def test_llms_txt_orders_api_reference_like_the_sidebar(monkeypatch):
     assert re.findall(r"api-reference/([\w-]+)\.md\)", llms_txt) == list(section_order)
 
 
+def _reference_rows(text: str) -> dict[str, str]:
+    """Index complete Markdown rows by their first code-formatted cell."""
+    return {
+        match[1]: line
+        for line in text.splitlines()
+        if (match := re.match(r"^\| `([^`]+)` \|", line))
+    }
+
+
 def test_data_editor_reference_matches_both_agent_exports(monkeypatch):
     """Preserve the editor's full annotations, boolean props and hidden examples."""
     _patch_config(monkeypatch, deploy_url="https://reflex.dev")
@@ -567,14 +599,38 @@ def test_data_editor_reference_matches_both_agent_exports(monkeypatch):
         generate_markdown_file_content(entry).split("## API Reference", 1)[1].strip()
     )
     _, full = generate_llms_full_txt([entry])
-    assert reference in full
-    assert "| `rows` | `int` | `len(data)` |" in reference
-    assert "| `data` | `Sequence[Sequence[Any]]` |" in reference
-    assert "| `on_paste` | `bool` | `False` |" in reference
-    assert "| `on_cell_edited` | `(position, cell)` |" in reference
-    assert 'self.data[row][column] = cell["data"]' in reference
-    assert "get_cell_content" not in reference
-    assert "| `custom_renderers` | `Any` | - | Custom cell renderers" in reference
+    assert full.rpartition("\n## API Reference\n")[2].strip() == reference
+    rows = _reference_rows(reference)
+    assert (
+        rows["rows"]
+        == "| `rows` | `int` | `len(data)` | Total number of rows in the grid. |"
+    )
+    assert (
+        rows["data"]
+        == "| `data` | `Sequence[Sequence[Any]]` | - | One sequence per row, in column order. |"
+    )
+    assert (
+        rows["on_paste"]
+        == "| `on_paste` | `bool` | `False` | Enable pasting from the clipboard. |"
+    )
+    assert (
+        rows["custom_renderers"]
+        == "| `custom_renderers` | `Any` | - | Custom cell renderers for the grid. Set extended_cell_types=True to use the bundled renderers instead. |"
+    )
+    assert (
+        rows["on_cell_edited"]
+        == "| `on_cell_edited` | `(position, cell)` | Receive the zero-based column and row indexes and the edited cell. Update the corresponding value in state to keep the change. |"
+    )
+    assert "get_cell_content" not in rows
+    assert (
+        reference.rpartition("##### `on_cell_edited`\n\n")[2]
+        == """```python
+@rx.event
+def edit_cell(self, position: tuple[int, int], cell: dict):
+    column, row = position
+    self.data[row][column] = cell["data"]
+```"""
+    )
 
 
 def test_select_reference_keeps_defaults_separate_from_usage_notes():
@@ -587,9 +643,15 @@ def test_select_reference_keeps_defaults_separate_from_usage_notes():
     )
     props = {row.name: row for row in reference.props}
     assert props["placeholder"].default == '""'
-    assert "automatically hidden" in props["placeholder"].description
+    assert (
+        props["placeholder"].description
+        == 'The text shown in the trigger button when no option has been selected. The placeholder is automatically hidden once `value` or `default_value` is set, so it only appears in the initial empty state. Use placeholders to guide the user toward the right choice (e.g., "Choose a country…" or "Pick a category").'
+    )
     assert props["disabled"].default == "False"
-    assert "Useful for forms" in props["disabled"].description
+    assert (
+        props["disabled"].description
+        == "When `True`, the user cannot interact with the select. The trigger appears in a muted style and clicking has no effect. Useful for forms where a field shouldn't be editable based on other state, like a confirmation step, a permission-restricted view, or a field that's locked while data is loading. To disable individual options instead of the entire select, use the [low-level Select API](/docs/library/forms/select/low) and set `disabled` on specific `rx.select.item` components."
+    )
     assert {event.name: event.label for event in reference.events}[
         "on_change"
     ] == "(str)"

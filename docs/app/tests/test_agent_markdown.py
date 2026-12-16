@@ -1,0 +1,73 @@
+"""Check agent-facing guide content independently of the docs renderer."""
+
+from agent_files._markdown import readable_markdown
+
+
+def test_explain_example_before_setup():
+    """Keep prose, warnings and code in reading order without site metadata."""
+    source = """---
+components:
+  - rx.button
+---
+
+```python exec
+import reflex as rx
+```
+
+# Button
+
+Run an event.
+
+```python demo exec
+rx.button("Run")
+```
+
+````md alert warning
+# Avoid duplicate events
+
+```python
+rx.button("Save")
+```
+````
+
+```md faq
+# Can I disable it?
+
+Yes.
+```"""
+    assert (
+        readable_markdown(source)
+        == """# Button
+
+Run an event.
+
+**Example setup**
+
+```python
+import reflex as rx
+```
+
+```python
+rx.button("Run")
+```
+
+**Warning** — Avoid duplicate events
+
+```python
+rx.button("Save")
+```
+
+### Can I disable it?
+
+Yes."""
+    )
+
+
+def test_preserve_literal_directives():
+    """A Markdown tutorial can quote a directive without activating it."""
+    source = """````markdown
+```md alert
+# Example
+```
+````"""
+    assert readable_markdown(source) == source

@@ -1,0 +1,71 @@
+"""Translate docs-only presentation syntax into portable Markdown."""
+
+import re
+
+# Match a whole block so a literal directive inside a code example stays intact.
+_FENCE = re.compile(
+    r"^(?P<ticks>`{3,})(?P<info>[^`\n]*)\n(?P<body>.*?)^(?P=ticks)[ \t]*$",
+    re.MULTILINE | re.DOTALL,
+)
+
+
+def _block(match: re.Match[str]) -> str:
+    ticks, info, body = match.groups()
+    language, _, options = info.strip().partition(" ")
+    if language == "python" or (language == "text" and options.startswith("prompt")):
+        label = {"exec": "**Example setup**", "eval": "**Preview code**"}.get(options)
+        prefix = f"{label}\n\n" if label else ""
+        return f"{prefix}{ticks}{language}\n{body}{ticks}"
+    if language != "md":
+        return match[0]
+
+    kind, _, detail = options.partition(" ")
+    content = body.strip()
+    if kind == "video":
+        return f"[{content.removeprefix('# ')}]({detail})"
+    if kind in {"alert", "warning", "faq", "definition"}:
+        if kind in {"faq", "definition"}:
+            content = re.sub(r"^# ", "### ", content)
+        else:
+            label = detail or ("note" if kind == "alert" else kind)
+            content = f"**{label.capitalize()}** — {content.removeprefix('# ')}"
+    elif kind in {"guide-tabs", "guide-code-group"}:
+        content = f"**{detail}**\n\n{content}"
+    elif kind == "guide-callout":
+        content = f"**{detail.capitalize()}**\n\n{content}"
+    elif kind not in {"tabs", "tutorial-intro"} and not kind.startswith("guide-"):
+        return match[0]
+    return _FENCE.sub(_block, content)
+
+
+def readable_markdown(source: str) -> str:
+    """Put the topic before setup code and omit site-only template metadata."""
+    source = re.sub(
+        r"\A---\n.*?\n---[ \t]*\n", "", source, count=1, flags=re.DOTALL
+    ).strip()
+    # Keep release requirements next to their topic in standalone snippets.
+    source = re.sub(r"\A(_New in [^\n]+_)\n+([#] [^\n]+)", r"\2\n\n\1", source)
+    # The post-build renderer replaces pages made entirely from render helpers.
+    # Keep their markers until then so it can distinguish them from user examples.
+    if (
+        source.startswith("```python")
+        and not _FENCE.sub(
+            lambda m: "" if m["info"] in {"python eval", "python exec"} else m[0],
+            source,
+        ).strip()
+    ):
+        return source
+    # Some pages define imports or a complete preview before the first heading.
+    setup = _FENCE.match(source)
+    if setup and setup["info"] == "python exec":
+        article = source[setup.end() :].lstrip()
+        if article.startswith("# "):
+            # Keep the summary and prerequisites next to the page title.
+            boundary = re.search(r"^(?:## |```python\b)", article, re.MULTILINE)
+            index = boundary.start() if boundary else len(article)
+            source = "\n\n".join(
+                part
+                for part in (article[:index].rstrip(), setup[0], article[index:])
+                if part
+            )
+    return _FENCE.sub(_block, source)

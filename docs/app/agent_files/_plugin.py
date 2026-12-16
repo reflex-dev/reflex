@@ -13,6 +13,7 @@ from reflex_site_shared.integrations import RAW_DOC_IMAGES_PREFIX
 from reflex_site_shared.utils.url import public_url
 from typing_extensions import Unpack
 
+from agent_files._markdown import readable_markdown
 from reflex_docs.component_reference import (
     Entry,
     component_reference,
@@ -68,7 +69,7 @@ Source: {docs_home_url}
 
 This file stitches together the full Reflex documentation as Markdown for AI agents and LLM indexing.
 
-For a navigable index with links to individual docs pages, see [llms.txt]({llms_txt_url}).
+If this file is truncated, find individual Markdown pages in [llms.txt]({llms_txt_url}).
 
 For multi-page apps or apps with substantial state, start with [Scaling State]({scaling_state_url}), then review [Project Structure (Advanced)]({code_structure_url}) and [State Structure]({state_structure_url}) before choosing module and State boundaries.
 """
@@ -107,6 +108,7 @@ class MarkdownIndexEntry:
     url_path: Path
     title: str
     section: str
+    description: str = ""
 
 
 def _format_title(value: str) -> str:
@@ -117,13 +119,14 @@ def _format_title(value: str) -> str:
 
 def _extract_markdown_title(source: str) -> str | None:
     """Extract the first top-level heading from markdown source."""
-    in_frontmatter = source.startswith("---\n")
+    lines = source.strip().splitlines()
+    in_frontmatter = bool(lines) and lines[0].strip() == "---"
     in_code_block = False
 
-    for line in source.splitlines():
+    for index, line in enumerate(lines):
         stripped = line.strip()
         if in_frontmatter:
-            if stripped == "---":
+            if stripped == "---" and index > 0:
                 in_frontmatter = False
             continue
         if stripped.startswith("```"):
@@ -276,7 +279,8 @@ def generate_markdown_file_entries() -> tuple[MarkdownFileEntry, ...]:
                 virtual_path,
                 _extract_markdown_title(resolved.read_text(encoding="utf-8"))
                 or _format_title(doc_title_from_path(virtual_path)),
-            ),
+            )
+            + (" (low-level)" if virtual_path.endswith("-ll.md") else ""),
             section=_section_for_path(Path(route.strip("/") + ".md")),
         )
         for virtual_path, source_path in sorted(all_docs.items())
@@ -327,13 +331,7 @@ def generate_markdown_file_content(entry: MarkdownFileEntry) -> str:
             ),
         )
     component_reference = _component_api_reference_markdown(entry.source_path)
-    # Keep the guide's content and headings in the plain Markdown download.
-    body = re.sub(
-        r"(?ms)^````md guide-(?:(?:tabs|code-group)[ \t]+([^\n]+)|(?:accordion|frame|callout|cards?|download|results)\b[^\n]*)\n(.*?)\n````[ \t]*$",
-        lambda match: (f"**{match[1]}**\n\n" if match[1] else "") + match[2],
-        source.rstrip(),
-    )
-    body = re.sub(r"(?m)^```text prompt(?: copy-only)?$", "```text", body)
+    body = readable_markdown(source)
     if component_reference:
         body = f"{body}\n\n{component_reference}"
     return f"{_markdown_directive()}\n\n{body.rstrip()}\n"
@@ -795,6 +793,7 @@ def generate_llms_txt(
         lines.extend([f"### {section}", ""])
         lines.extend(
             f"- [{entry.title}]({_llms_url_for_path(entry.url_path)})"
+            + (f": {entry.description}" if entry.description else "")
             for entry in entries
         )
         lines.append("")
