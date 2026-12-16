@@ -100,3 +100,20 @@ def test_linked_cards_keep_their_content_and_destination():
     assert "## Use Build" in content and "Recommended workflow." in content
     assert "[Use Build](https://reflex.dev/docs/build/)" in content
     assert "[Agent Toolkit](https://reflex.dev/docs/agents/)" in content
+
+
+def test_starting_points_export_without_global_navigation():
+    """Preserve the homepage's task links while skipping global menus."""
+    from agent_files._rendered import rendered_content
+
+    assert rendered_content(
+        '<main><h1>Docs</h1><nav><a href="/">Home</a></nav>'
+        '<nav data-docs-export="true"><h2>Find your next step</h2>'
+        '<a href="/docs/platform/connect-data/"><div><span>Connect your data</span>'
+        "<p>Upload sample orders.</p></div></a></nav></main>",
+        "https://reflex.dev/docs/",
+    ) == (
+        "Docs",
+        "# Docs\n\n## Find your next step\n\n"
+        "[Connect your data Upload sample orders.](https://reflex.dev/docs/platform/connect-data/)\n",
+    )

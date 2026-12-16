@@ -19,6 +19,7 @@ from pytest_mock import MockerFixture
 from redis import Redis as RedisSync
 from redis.asyncio import Redis
 from reflex_base import constants
+from reflex_base.compiler.templates import vite_config_template
 from reflex_base.config import Config
 from reflex_base.environment import environment
 from reflex_base.registry import RegistrationContext
@@ -606,6 +607,35 @@ def test_update_react_router_config(config, export, expected_output):
 def test_initialise_vite_config(config, expected_output):
     output = _compile_vite_config(config)
     assert expected_output in output
+
+
+def test_css_minifier_vite_config():
+    """The build's CSS goes through esbuild only when selected, and only when minifying."""
+    default_output = _compile_vite_config(Config(app_name="test"))
+    esbuild_output = _compile_vite_config(
+        Config(app_name="test", frontend_css_minifier="esbuild")
+    )
+    kwargs = {
+        "base": "/",
+        "hmr": True,
+        "force_full_reload": False,
+        "experimental_hmr": False,
+        "sourcemap": False,
+        "css_minifier": "esbuild",
+    }
+
+    assert [line for line in default_output.splitlines() if "cssMinify" in line] == [
+        "    cssMinify: true,"
+    ]
+    assert esbuild_output == default_output.replace(
+        "    cssMinify: true,", '    cssMinify: "esbuild",'
+    )
+    assert vite_config_template(**kwargs, minify=False) == vite_config_template(
+        **kwargs
+    ).replace(
+        '    minify: true,\n    cssMinify: "esbuild",',
+        "    minify: false,\n    cssMinify: false,",
+    )
 
 
 def test_react_compiler_vite_config():
@@ -1215,6 +1245,42 @@ def test_react_compiler_dependencies_toggle(install_packages_env: InstallPackage
 
     env.install()
     assert len(calls) == 2
+
+
+def test_esbuild_css_minifier_dependency_toggle(
+    install_packages_env: InstallPackagesEnv,
+):
+    """The esbuild package is installed while it minifies the CSS, and removed after.
+
+    Args:
+        install_packages_env: The isolated install environment.
+    """
+    env = install_packages_env
+    esbuild_deps = constants.PackageJson.ESBUILD_CSS_MINIFIER_DEV_DEPENDENCIES
+    calls = _record_calls(env)
+    env.install()
+    assert calls == []
+
+    env.config.frontend_css_minifier = "esbuild"
+    env.install()
+    assert len(calls) == 1
+    assert calls[0][calls[0].index("add") :] == [
+        "add",
+        "--legacy-peer-deps",
+        "-D",
+        *(f"{name}@{version}" for name, version in esbuild_deps.items()),
+    ]
+
+    env.web_package_json.write_text(json.dumps({"devDependencies": esbuild_deps}))
+    frontend_skeleton.sync_web_lockfiles_to_root()
+    env.config.frontend_css_minifier = "lightningcss"
+    env.install()
+    assert len(calls) == 2
+    assert calls[1][calls[1].index("remove") :] == [
+        "remove",
+        "--legacy-peer-deps",
+        *esbuild_deps,
+    ]
 
 
 def test_react_compiler_dependency_versions_invalidate_cache(
@@ -2532,14 +2598,12 @@ def test_extract_package_name():
     assert js_runtimes._extract_package_name("@scope/pkg@1.2.3") == "@scope/pkg"
 
 
-def test_cached_procedure():
+def test_cached_procedure(tmp_path: Path):
     call_count = 0
 
-    temp_file = tempfile.mktemp()
+    temp_file = tmp_path / "no_args_cache"
 
-    @cached_procedure(
-        cache_file_path=lambda: Path(temp_file), payload_fn=lambda: "constant"
-    )
+    @cached_procedure(cache_file_path=lambda: temp_file, payload_fn=lambda: "constant")
     def _function_with_no_args():
         nonlocal call_count
         call_count += 1
@@ -2551,10 +2615,10 @@ def test_cached_procedure():
 
     call_count = 0
 
-    another_temp_file = tempfile.mktemp()
+    another_temp_file = tmp_path / "some_args_cache"
 
     @cached_procedure(
-        cache_file_path=lambda: Path(another_temp_file),
+        cache_file_path=lambda: another_temp_file,
         payload_fn=lambda *args, **kwargs: f"{repr(args), repr(kwargs)}",
     )
     def _function_with_some_args(*args, **kwargs):
@@ -2573,7 +2637,8 @@ def test_cached_procedure():
     call_count = 0
 
     @cached_procedure(
-        cache_file_path=lambda: Path(tempfile.mktemp()), payload_fn=lambda: "constant"
+        cache_file_path=lambda: tmp_path / f"fresh_{uuid.uuid4().hex}",
+        payload_fn=lambda: "constant",
     )
     def _function_with_no_args_fn():
         nonlocal call_count

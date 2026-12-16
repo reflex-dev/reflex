@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import builtins
 import dataclasses
+import hashlib
 import os
 import uuid
 from time import monotonic
@@ -35,6 +37,24 @@ _LOGIN_POLL_INTERVAL = 1.0
 # How long finish_login() waits for approval by default, in seconds (10 minutes):
 # a person may never approve, and a login left waiting holds up its caller.
 _LOGIN_TIMEOUT = 600.0
+_LOGIN_CODE_DOMAIN = b"reflex-cli-login-code\x00"
+
+
+def login_code(request_id: str) -> str:
+    """The code the approval page asks for, as two groups of four.
+
+    Reflex Build derives the same code from the request id, so nothing has to
+    register it.
+
+    Args:
+        request_id: The login's request id.
+
+    Returns:
+        The code, such as ``ABCD-EFGH``.
+    """
+    digest = hashlib.sha256(_LOGIN_CODE_DOMAIN + request_id.encode()).digest()
+    code = base64.b32encode(digest[:5]).decode("ascii")
+    return f"{code[:4]}-{code[4:]}"
 
 
 class AsyncTokens:
@@ -194,8 +214,9 @@ class AsyncAuth:
     def begin_login(self, *, ui_url: str | None = None) -> LoginRequest:
         """Start a browser login, which needs no access token.
 
-        Show or open ``url`` for the user to approve the login, then collect the
-        token with ``finish_login``.
+        Show or open ``url`` for the user to approve the login, and show ``code``
+        beside it, which the approval page asks for. Then collect the token with
+        ``finish_login``.
 
         Args:
             ui_url: The Reflex Build web app URL. Defaults to the ``REFLEX_BUILD_URL``
@@ -203,7 +224,7 @@ class AsyncAuth:
                 ``reflex-hosting-cli`` reads, then to the client's ``base_url``.
 
         Returns:
-            The login and the URL to approve it at.
+            The login, the URL to approve it at and the code to show.
         """
         base = (
             ui_url
@@ -215,6 +236,7 @@ class AsyncAuth:
         return LoginRequest(
             request_id=request_id,
             url=f"{base}/cli/login?{urlencode({'request_id': request_id})}",
+            code=login_code(request_id),
         )
 
     async def finish_login(

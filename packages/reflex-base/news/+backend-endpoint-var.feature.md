@@ -1,0 +1,1 @@
+Add `BackendEndpointVar`, a `getBackendURL(env.<endpoint>)` var the backend can resolve. When an event handler returns `rx.download` or `rx.redirect` with a URL built from such vars and string literals, the backend resolves it against the browser's reported backend URL. The frontend's `_download` no longer parses upload URLs out of handler payloads.

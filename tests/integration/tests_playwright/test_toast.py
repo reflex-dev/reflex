@@ -445,3 +445,87 @@ def test_upload_callbacks(
     expect(page.locator("#upload-count")).to_have_text("2")
     expect(page.locator("#uploaded")).to_have_text("[]")
     assert not page_errors, f"Frontend raised unexpected errors: {page_errors}"
+
+
+def InlineToastInDialogApp():
+    """Place an explicit toast provider in the page beside an alert dialog."""
+    import reflex as rx
+
+    @rx.page("/")
+    def index():
+        return rx.container(
+            rx.toast.provider(alias="AppToaster"),
+            rx.alert_dialog.root(
+                rx.alert_dialog.trigger(rx.button("Open Toast Dialog")),
+                rx.alert_dialog.content(
+                    rx.alert_dialog.title("Toast Dialog"),
+                    rx.alert_dialog.description("Check the notification in a dialog."),
+                    rx.button(
+                        "Show Dialog Toast",
+                        on_click=rx.toast("Toast from a dialog", duration=30000),
+                    ),
+                    rx.alert_dialog.cancel(rx.button("Close Toast Dialog")),
+                ),
+            ),
+        )
+
+    app = rx.App(toaster=None)  # noqa: F841
+
+
+@pytest.fixture(scope="module")
+def inline_toast_app(
+    app_harness_env: type[AppHarness], tmp_path_factory
+) -> Generator[AppHarness, None, None]:
+    """Start the app with an explicitly placed toast provider.
+
+    Args:
+        app_harness_env: Development or production application harness.
+        tmp_path_factory: Factory for isolated application directories.
+
+    Yields:
+        The running application.
+    """
+    with app_harness_env.create(
+        root=tmp_path_factory.mktemp("inline_toast_in_dialog"),
+        app_source=InlineToastInDialogApp,
+    ) as harness:
+        yield harness
+
+
+def test_toast_renders_above_open_alert_dialog(
+    inline_toast_app: AppHarness, page: Page
+):
+    """An inline provider puts toast notifications above a modal backdrop.
+
+    Args:
+        inline_toast_app: The app with the inline toast provider.
+        page: The browser page.
+    """
+    assert inline_toast_app.frontend_url is not None
+    page.goto(inline_toast_app.frontend_url)
+    page.get_by_role("button", name="Open Toast Dialog").click()
+    dialog = page.get_by_role("alertdialog")
+    expect(dialog).to_be_visible()
+    dialog.get_by_role("button", name="Show Dialog Toast").click()
+
+    toast = page.locator("[data-sonner-toast]").filter(has_text="Toast from a dialog")
+    expect(toast).to_have_attribute("data-mounted", "true")
+    assert toast.evaluate(
+        """async (element) => {
+            await Promise.all(element.getAnimations().map((animation) => animation.finished));
+            const bounds = element.getBoundingClientRect();
+            // Include the toast in hit-testing without changing the app's modal behavior.
+            const previous = element.style.pointerEvents;
+            element.style.pointerEvents = "auto";
+            try {
+                return document.elementFromPoint(
+                    bounds.left + bounds.width / 2, bounds.top + bounds.height / 2
+                )?.closest("[data-sonner-toast]") === element;
+            } finally {
+                element.style.pointerEvents = previous;
+            }
+        }"""
+    )
+    expect(dialog).to_be_visible()
+    dialog.get_by_role("button", name="Close Toast Dialog").click()
+    expect(dialog).not_to_be_visible()
