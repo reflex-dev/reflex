@@ -160,7 +160,7 @@ class PackageJson(SimpleNamespace):
         "postcss-import": "17.0.1",
         "@react-router/dev": _react_router_version,
         "@react-router/fs-routes": _react_router_version,
-        "vite": "8.3.4",
+        "vite": "8.3.8",
     }
 
     # Installed when the app's frontend_css_minifier is "esbuild".
