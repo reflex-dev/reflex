@@ -56,6 +56,7 @@ runs:
     # on the Bun install script reaching GitHub release assets at startup.
     - name: Install pinned Bun from npm
       if: inputs.install-bun == 'true'
+      working-directory: ${{ inputs.working-directory }}
       shell: bash
       run: |
         version=$(uv run --frozen python -c 'from reflex_base.constants import Bun; print(Bun.VERSION)')
