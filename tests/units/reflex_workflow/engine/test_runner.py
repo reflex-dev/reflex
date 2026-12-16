@@ -639,6 +639,7 @@ class Batch(Base, Workflow):
 # What each limited workflow is running right now, and the most it ever ran.
 LIVE: dict[str, int] = collections.defaultdict(int)
 PEAK: dict[str, int] = collections.defaultdict(int)
+TENANT_PAIRS: dict[str, asyncio.Event] = {}
 
 
 class Tenant(Base, Workflow):
@@ -658,6 +659,12 @@ class Tenant(Base, Workflow):
         LIVE[self.customer] += 1
         PEAK[self.customer] = max(PEAK[self.customer], LIVE[self.customer])
         try:
+            # The first step can otherwise finish before the next insert or
+            # claim. Only customers expected to fill both slots wait here.
+            if (pair := TENANT_PAIRS.get(self.customer)) is not None:
+                if LIVE[self.customer] >= 2:
+                    pair.set()
+                await asyncio.wait_for(pair.wait(), timeout=30)
             await asyncio.sleep(0.2)
             self.status = "done"
         finally:
@@ -2524,10 +2531,13 @@ async def start_many(cls, prefix: str, count: int, **columns) -> list[str]:
     return keys
 
 
-async def test_one_customer_cannot_run_more_than_its_limit(session_factory):
+async def test_one_customer_cannot_run_more_than_its_limit(
+    session_factory, monkeypatch
+):
     LIVE.clear()
     PEAK.clear()
     busy, small = f"busy-{uuid.uuid4().hex}", f"small-{uuid.uuid4().hex}"
+    monkeypatch.setitem(TENANT_PAIRS, busy, asyncio.Event())
     await start_many(Tenant, busy, 8, customer=busy)
     await start_many(Tenant, small, 2, customer=small)
 
@@ -2547,10 +2557,13 @@ async def test_one_customer_cannot_run_more_than_its_limit(session_factory):
     assert PEAK[small] <= 2
 
 
-async def test_a_busy_customer_does_not_starve_a_quiet_one(session_factory):
+async def test_a_busy_customer_does_not_starve_a_quiet_one(
+    session_factory, monkeypatch
+):
     LIVE.clear()
     PEAK.clear()
     flood, one = f"flood-{uuid.uuid4().hex}", f"one-{uuid.uuid4().hex}"
+    monkeypatch.setitem(TENANT_PAIRS, flood, asyncio.Event())
     await start_many(Tenant, flood, 20, customer=flood)
     started = time.monotonic()
     await start_many(Tenant, one, 1, customer=one)
@@ -2575,7 +2588,7 @@ async def test_a_busy_customer_does_not_starve_a_quiet_one(session_factory):
     assert PEAK[flood] == 2
 
 
-async def test_a_limit_holds_across_workers(session_factory):
+async def test_a_limit_holds_across_workers(session_factory, monkeypatch):
     LIVE.clear()
     PEAK.clear()
     engines = [create_async_engine(ASYNC_URL) for _ in range(3)]
@@ -2594,6 +2607,7 @@ async def test_a_limit_holds_across_workers(session_factory):
     ]
     loops = [asyncio.create_task(worker.loop()) for worker in workers]
     customer = f"shared-{uuid.uuid4().hex}"
+    monkeypatch.setitem(TENANT_PAIRS, customer, asyncio.Event())
     keys = await start_many(Tenant, customer, 12, customer=customer)
 
     async def all_done() -> bool:
