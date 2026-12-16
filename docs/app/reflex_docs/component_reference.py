@@ -131,12 +131,29 @@ def component_reference(
         attributes=attrs,
         has_shared=len(attrs) < len(inherited),
     )
+    if name == "rx.select":
+        return replace(
+            reference,
+            description="Use rx.select to create a dropdown from a list of options.",
+        )
+    if name == "rx.button":
+        # The Literal type already enumerates every supported variant.
+        return replace(
+            reference,
+            props=tuple(
+                replace(prop, description="Controls the visual style of the button.")
+                if prop.name == "variant"
+                else prop
+                for prop in reference.props
+            ),
+        )
     if name == "rx.data_editor":
         return _data_editor(reference)
     return reference
 
 
 _DESCRIPTIONS = {
+    "group_header_height": "Sets the height of the group header row.",
     "custom_renderers": "Custom cell renderers for the grid. Set extended_cell_types=True to use the bundled renderers instead.",
     "rows": "Total number of rows in the grid.",
     "columns": "Column titles and types in display order. For a pandas DataFrame, define the columns explicitly and pass df.values.tolist() as data.",

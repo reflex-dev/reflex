@@ -258,7 +258,7 @@ def generate_props(
         return rx.box(
             rx.heading("Props", as_="h4", class_name=_API_HEADING_CLASS),
             rx.text(
-                "No component specific props",
+                "No component-specific props",
                 class_name="text-sm font-normal leading-6 text-muted-foreground",
             ),
             class_name="flex flex-col overflow-x-auto justify-start py-2 w-full",

@@ -25,7 +25,17 @@ def _block(match: re.Match[str]) -> str:
         return f"[{content.removeprefix('# ')}]({detail})"
     if kind in {"alert", "warning", "faq", "definition"}:
         if kind in {"faq", "definition"}:
-            content = re.sub(r"^# ", "### ", content)
+            # Keep Python comments and other fenced samples verbatim.
+            parts = []
+            start = 0
+            for example in _FENCE.finditer(content):
+                parts.append(
+                    re.sub(r"(?m)^# ", "### ", content[start : example.start()])
+                )
+                parts.append(_block(example))
+                start = example.end()
+            parts.append(re.sub(r"(?m)^# ", "### ", content[start:]))
+            return "".join(parts)
         else:
             label = detail or ("note" if kind == "alert" else kind)
             content = f"**{label.capitalize()}** — {content.removeprefix('# ')}"

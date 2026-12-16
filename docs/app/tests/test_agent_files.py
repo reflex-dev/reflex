@@ -280,7 +280,7 @@ def test_generate_markdown_file_content_appends_component_props_table(
     )
     assert (
         rows["variant"]
-        == '| `variant` | `Literal["classic", "solid", "soft", "surface", "outline", "ghost"]` | - | Variant of button: "solid" \\| "soft" \\| "outline" \\| "ghost". |'
+        == '| `variant` | `Literal["classic", "solid", "soft", "surface", "outline", "ghost"]` | - | Controls the visual style of the button. |'
     )
     assert not any(row.split("|")[1].strip() == "" for row in props_rows[2:])
 

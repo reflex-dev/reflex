@@ -419,7 +419,7 @@ def _component_api_reference_markdown(source_path: Path) -> str:
         props = reference.props
         attrs = reference.attributes
         lines.extend(["#### Props", ""])
-        lines.extend(_reference_props(props) or ["No component specific props"])
+        lines.extend(_reference_props(props) or ["No component-specific props"])
         lines.append("")
         if attrs:
             lines.extend([

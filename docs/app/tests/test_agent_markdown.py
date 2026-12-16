@@ -80,3 +80,28 @@ def test_setup_never_splits_a_fenced_example():
     assert readable_markdown(source) == (
         f"# Setup\n\n**Example setup**\n\n```python\nimport reflex as rx\n```\n\n{snippet}"
     )
+
+
+def test_definition_headings_leave_python_comments_intact():
+    """A definition block can contain several terms and a nested example."""
+    source = """````md definition
+# Children
+
+```python
+# Literal comment
+rx.text("Hello")
+```
+
+# Props
+````"""
+    assert (
+        readable_markdown(source)
+        == """### Children
+
+```python
+# Literal comment
+rx.text("Hello")
+```
+
+### Props"""
+    )
