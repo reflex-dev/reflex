@@ -4,7 +4,7 @@ import reflex as rx
 
 # Footer Bar
 
-Start with a row of links. Use the three-column layout for grouped destinations or the newsletter version for an email signup.
+Start with a row of links or group related links in three columns. The newsletter layout adds an email field and a button. Connect them to a signup handler to save subscriptions.
 
 ## Basic
 

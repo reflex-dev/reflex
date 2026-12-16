@@ -4,7 +4,7 @@ import reflex as rx
 
 # Top Banner
 
-Place an announcement above the page content. Choose the basic banner for a short message or the newsletter variant to collect email addresses.
+Use the basic banner for a short announcement above the page. The newsletter variant adds an email field. To collect addresses, connect the field and button to a signup handler.
 
 ## Basic
 

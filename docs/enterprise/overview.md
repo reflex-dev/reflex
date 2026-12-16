@@ -377,5 +377,8 @@ Replace `rx.Config` with `rxe.Config`. Keep your existing app name and configura
 ```python
 import reflex_enterprise as rxe
 
-config = rxe.Config(app_name="my_app")
+config = rxe.Config(
+    app_name="your_app_name",  # Use the app name from your existing config.
+    # Keep your other configuration options here.
+)
 ```

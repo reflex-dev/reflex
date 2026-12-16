@@ -24,7 +24,7 @@ The [columns the mixin adds](/docs/workflows/defining-workflows/#columns-the-mix
 ````md guide-callout tip
 ### Check pending waits first
 
-When `waiting_for` is set, `next_step` may refer to the timeout handler. When `children_left` is positive, the parent is still waiting even if `next_step` is empty.
+When `waiting_for` is set, `next_step` may refer to the timeout handler. When `children_left` is positive, `next_step` names the join step, but the parent waits for its children to finish before running it.
 ````
 
 These columns describe the engine's view of the run. For your app's view, such as "awaiting approval" or "shipped", keep a status column of your own and set it in your steps. It reads better in your UI, and it can tell apart outcomes that look the same to the engine, such as a run that was cancelled and one that finished.

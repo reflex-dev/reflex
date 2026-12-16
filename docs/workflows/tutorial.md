@@ -227,7 +227,7 @@ Start the app:
 uv run reflex run
 ```
 
-1. Enter `alex@example.com` and click **Sign up**. The new run starts with `welcome` as its first step.
+1. Enter `alex@example.com` and click **Sign up**. The run starts with status `new` and `welcome` as its first step.
 2. Wait for the welcome message in the terminal and click **Refresh**. Look for `welcomed` and the next step, `remind`. A fast worker may finish the first step before you see `new`.
 3. Wait 30 seconds and click **Refresh** again. The terminal should show the first reminder and the app should show a second reminder scheduled.
 

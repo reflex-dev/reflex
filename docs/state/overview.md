@@ -174,7 +174,7 @@ Open this page in two tabs. Click the example heading in one tab. The heading in
 
 ## Helper Methods
 
-Prefix a method with an underscore, such as `_calculate_total`, to keep it out of the public event handlers. Other Python methods can call it through `self`. Check permissions in the handler before performing a restricted action.
+Prefix an undecorated method with an underscore, such as `_calculate_total`, to keep it out of the public event handlers. Adding `@rx.event` registers it as an event handler even with the underscore. Other Python methods can call it through `self`. Check permissions in the handler before performing a restricted action.
 
 ## Choose where state lives
 

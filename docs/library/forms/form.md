@@ -117,7 +117,7 @@ import reflex as rx
 
 # Form
 
-Use `rx.form` to submit several fields in one event. Give each control a `name`. The `on_submit` handler receives a dictionary keyed by those names.
+Use `rx.form` to submit several fields in one event. Give each control a `name`. By default, `on_submit` receives a dictionary keyed by the names of controls that submitted values. The dictionary omits unchecked checkboxes, unchecked switches, and radio groups with no selection. See [List and bool fields](#list-and-bool-fields) for how a `TypedDict` handles missing values.
 
 The form is submitted when the user clicks the submit button or presses enter on the form controls.
 

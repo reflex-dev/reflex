@@ -18,13 +18,23 @@ Set an app-wide accent color, corner radius, and appearance with `rx.theme`. Ref
 
 ## Overview
 
-Pass the theme to `rx.App` when you create the app.
+In `rxconfig.py`, configure `RadixThemesPlugin` with your theme. Keep your existing app name and other plugins, then restart the app.
 
 ```python
-app = rx.App(
-    theme=rx.theme(
-        appearance="light", has_background=True, radius="large", accent_color="teal"
-    )
+import reflex as rx
+
+config = rx.Config(
+    app_name="your_app_name",
+    plugins=[
+        rx.plugins.RadixThemesPlugin(
+            theme=rx.theme(
+                appearance="light",
+                has_background=True,
+                radius="large",
+                accent_color="teal",
+            ),
+        ),
+    ],
 )
 ```
 

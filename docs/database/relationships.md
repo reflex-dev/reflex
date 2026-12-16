@@ -6,7 +6,7 @@ Link posts to their authors with a foreign key and a pair of SQLAlchemy relation
 - `Post.user` gives you the author of a loaded post.
 - `User.posts` gives you the posts by that author.
 
-On each `relationship()`, set `back_populates` to the name of the matching attribute on the other model.
+For a bidirectional relationship, set `back_populates` on each side to the name of the matching attribute on the other model.
 
 ## Foreign Key Relationships
 

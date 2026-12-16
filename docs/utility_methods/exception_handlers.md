@@ -7,7 +7,7 @@ Register exception handlers on `rx.App` to log failures and decide what someone 
 | Handler | Receives |
 | --- | --- |
 | `frontend_exception_handler` | Errors reported by JavaScript in the browser. |
-| `backend_exception_handler` | Exceptions raised by Python event handlers. |
+| `backend_exception_handler` | Backend errors, including exceptions in event handlers and computed vars during page hydration. |
 
 ### Frontend and backend state mismatches
 

@@ -4,7 +4,7 @@ meta_description: Write reflex-workflow steps that update a run, call other serv
 
 # Steps
 
-Write one async method per unit of work. For example, charge an invoice in one step and send its receipt in the next. If sending the receipt fails, the worker can retry that step on its own.
+Write one async method per unit of work. For example, charge an invoice in one step and send its receipt in the next. To retry a failed email without charging the invoice again, set `retries` on the receipt step. By default, a failed step stops the run.
 
 ## Define a step
 

@@ -4,7 +4,7 @@ meta_description: How reflex-workflow claims, leases, and commits runs on Postgr
 
 # How Workflows Work
 
-Follow one step from the moment a worker claims it to the transaction that records its result. The distinction matters when a worker stops after sending an email but before recording that it sent one.
+Follow one step from the moment a worker claims it to the transaction that records its result. If a worker stops after sending an email but before committing the result, another worker can run the step and send the email again.
 
 ## The row is the run
 

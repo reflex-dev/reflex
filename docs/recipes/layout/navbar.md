@@ -4,7 +4,7 @@ import reflex as rx
 
 # Navigation Bar
 
-Use the basic bar for a few routes. Choose the dropdown variant for grouped links or the search variant when users need to find content by name. Replace the sample URLs with [your app’s routes](/docs/pages/overview/).
+Use the basic bar for a few routes or group related links in a dropdown. If you choose the search layout, connect the input to your search handler. Replace the sample URLs with [your app’s routes](/docs/pages/overview/).
 
 ```md video https://youtube.com/embed/ITOZkzjtjUA?start=2365&end=2627
 # Video: Example of Using the Navbar Recipe

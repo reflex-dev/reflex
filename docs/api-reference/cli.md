@@ -34,6 +34,8 @@ Commands:
 The `reflex init` command creates a new Reflex app in the current directory.
 If your project already has an `rxconfig.py`, run `reflex init` from that directory to reinitialize the project.
 
+The `--ai` option opens Reflex in your browser and skips local initialization. Despite the restriction in the help output, the CLI takes this shortcut even in an existing project and ignores `--template`.
+
 ```bash
 $ reflex init --help
 
@@ -58,7 +60,11 @@ Options:
 
 ## Run
 
-Run `reflex run` from the directory containing `rxconfig.py`. Development mode reloads the app when you save changes. Use `reflex run --env prod` to test an optimized production build.
+Run `reflex run` from the directory containing `rxconfig.py`. Development mode reloads the app when you save changes. To test an optimized production build, use the same port for the frontend and backend. The production-only `--single-port` flag checks for conflicting port arguments but does not choose a shared port for you.
+
+```bash
+reflex run --env prod --frontend-port 8000 --backend-port 8000
+```
 
 ```bash
 $ reflex run --help

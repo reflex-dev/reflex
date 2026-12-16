@@ -4,7 +4,7 @@ meta_description: Make a reflex-workflow run wait for an approval, webhook, or r
 
 # Waiting for Events
 
-Pause a run until an approval, webhook, or reply arrives. A step returns `wait_for` to name the next handler, then another part of your app calls `deliver` with the event data. The wait lives in a database row and holds no worker or connection open.
+Pause a run until an approval, webhook, or reply arrives. A step returns `wait_for` to name the next step, then another part of your app calls `deliver` with the event data. The wait lives in a database row and holds no worker or connection open.
 
 ## Wait for an event
 

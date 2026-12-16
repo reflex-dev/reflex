@@ -1,6 +1,6 @@
 # Styles and Imports
 
-Define dependencies on the wrapper class. Use `add_imports` to load JavaScript modules and `add_styles` to provide default styles.
+Define dependencies on the wrapper class. Use `add_imports` to load JavaScript modules and `add_style` to provide default styles.
 
 ### Imports
 

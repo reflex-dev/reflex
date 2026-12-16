@@ -7,7 +7,7 @@ meta_description: Reference for the reflex-workflow Python API, including the Wo
 Import the API from `reflex_workflow`. The [dataclass variants](#dataclass-variants) live in `reflex_workflow.dataclass`.
 
 - Define a model with [Workflow](#workflow), decorate a [step](#step), and choose a [transition](#transitions).
-- Start or control a run with [RunHandle](#runhandle).
+- Start a run with `Workflow.start`. Use [RunHandle](#runhandle) to find or control existing runs.
 - Run workers with [run_workflows](#run_workflows) or connect a separate process with [connect_workflows](#connect_workflows).
 
 ## Workflow
