@@ -7,9 +7,11 @@ import hashlib
 import json
 import re
 import sys
+from operator import itemgetter
 from typing import TYPE_CHECKING, Any
 
 from reflex_base.client_state import _compile_declarations
+from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.plugins import Plugin
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils.format import json_dumps
@@ -17,7 +19,7 @@ from reflex_base.utils.format import json_dumps
 from reflex.compiler import page_cache
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Sequence
     from pathlib import Path
 
     from reflex_base.plugins import CompileContext, PageDefinition
@@ -92,7 +94,7 @@ def state_slice(
     }
 
 
-def slice_digest(state_slice: dict[str, Any] | None) -> str:
+def slice_digest(state_slice: object) -> str:
     """Hash a state slice for cheap equality.
 
     Args:
@@ -102,6 +104,23 @@ def slice_digest(state_slice: dict[str, Any] | None) -> str:
         A stable digest.
     """
     return hashlib.sha256(json_dumps(state_slice).encode()).hexdigest()
+
+
+def page_state_digest(
+    state_slice: dict[str, Any] | None, added_members: dict[str, Any] | None
+) -> str:
+    """Hash a page's contribution to the contexts file.
+
+    Args:
+        state_slice: The states the page defined (see :func:`state_slice`).
+        added_members: The members it added to existing states.
+
+    Returns:
+        A stable digest.
+    """
+    return slice_digest(
+        state_slice if added_members is None else [state_slice, added_members]
+    )
 
 
 def contexts_snapshot(app: App | None) -> compiler_utils.ContextsSnapshot | None:
@@ -136,33 +155,342 @@ def module_digest(
     return slice_digest(state_slice(names, *snapshot) if snapshot is not None else None)
 
 
-def with_hit_state_slices(
+#: Members a page added to states registered before it evaluated: for each
+#: state, its new vars, its new event handlers, and those of the new vars that
+#: ``State._evaluate`` named.
+AddedMembers = dict[str, list[list[str]]]
+
+
+def member_counts() -> dict[str, tuple[int, int]]:
+    """Count the members of every registered state before a page evaluates.
+
+    Returns:
+        Each state's full name mapped to its numbers of vars and event handlers.
+    """
+    return {
+        name: (len(cls.vars), len(cls.event_handlers))
+        for name, cls in RegistrationContext.ensure_context().base_states.items()
+    }
+
+
+def members_added(before: dict[str, tuple[int, int]]) -> AddedMembers:
+    """The members a page added to the states registered before it.
+
+    A state's vars and event handlers only grow, in insertion order, so the
+    page added those past the counts taken before it. ``State._evaluate``
+    takes the first free name of a family, so its names depend on the pages
+    evaluated before; it is the only way a page makes a var always dirty.
+
+    Args:
+        before: The :func:`member_counts` taken before the page.
+
+    Returns:
+        The added members of each state that has any.
+    """
+    states = RegistrationContext.ensure_context().base_states
+    added: AddedMembers = {}
+    for name, (n_vars, n_handlers) in before.items():
+        cls = states[name]
+        if len(cls.vars) == n_vars and len(cls.event_handlers) == n_handlers:
+            continue
+        new_vars = list(cls.vars)[n_vars:]
+        added[name] = [
+            new_vars,
+            list(cls.event_handlers)[n_handlers:],
+            [var for var in new_vars if var in cls._always_dirty_computed_vars],
+        ]
+    return added
+
+
+def _take_members(
+    snapshot: compiler_utils.ContextsSnapshot, members: AddedMembers
+) -> dict[str, Any]:
+    """Move a page's added members out of a snapshot into their own slice.
+
+    Args:
+        snapshot: Initial state, client storage and schema entries (mutated:
+            the entries holding the members are replaced by copies without
+            them).
+        members: The page's added members.
+
+    Returns:
+        The members' initial values, client storage, schema items and the
+        ``State._evaluate`` names, keyed by state.
+    """
+    from reflex.compiler import utils as compiler_utils
+
+    initial, storage, schema = snapshot
+    values: dict[str, dict[str, Any]] = {}
+    stored: dict[str, dict[str, Any]] = {}
+    items: dict[str, list[list[Any]]] = {}
+    for state, (var_names, handlers, _) in members.items():
+        keys = [name + FIELD_MARKER for name in var_names]
+        if state in initial:
+            remaining = initial[state] = dict(initial[state])
+            if taken := {key: remaining.pop(key) for key in keys if key in remaining}:
+                values[state] = taken
+        for kind, entries in storage.items():
+            for key in (f"{state}.{key}" for key in keys):
+                if key in entries:
+                    stored.setdefault(kind, {})[key] = entries.pop(key)
+        if (entry := schema.get(state)) is not None:
+            names = set(var_names).union(handlers)
+            schema[state] = [
+                entry[0],
+                *(
+                    [item for item in group if item[0] not in names]
+                    for group in entry[1:3]
+                ),
+                [handler for handler in entry[3] if handler not in names],
+            ]
+            items[state] = [
+                *(
+                    [list(item) for item in group if item[0] in names]
+                    for group in entry[1:3]
+                ),
+                [handler for handler in entry[3] if handler in names],
+            ]
+    return {
+        # Serialized as the contexts file holds them (see ``state_slice``).
+        "initial_state": json.loads(compiler_utils._serialize_initial_state(values)),
+        "client_storage": stored,
+        "schema": items,
+        "evaluated": {state: m[2] for state, m in members.items() if m[2]},
+    }
+
+
+def split_added_members(
     snapshot: compiler_utils.ContextsSnapshot,
-    manifest: dict[str, Any],
-    miss_routes: set[str],
-) -> compiler_utils.ContextsSnapshot:
-    """Merge the stored contexts contributions of the stateful hit pages.
+    added: dict[str, AddedMembers],
+) -> tuple[compiler_utils.ContextsSnapshot, dict[str, dict[str, Any] | None]]:
+    """Separate the members pages added to existing states from those states.
+
+    What remains is each state as its own definition makes it, which is what
+    module and page-defined state slices record. A page's additions are its
+    own contribution, replayed by :func:`merge_page_states` when the page is
+    reused without being evaluated.
 
     Args:
         snapshot: The contexts snapshot of this process's state tree.
-        manifest: The loaded manifest.
-        miss_routes: Routes recompiled in this rebuild (their states are live).
+        added: The members each evaluated page added (see :func:`members_added`).
 
     Returns:
-        The snapshot of the live states plus the hit pages' stored states.
+        The snapshot without the added members, and each page's slice of
+        them (None for a page that added none).
     """
-    live_initial, live_storage, live_schema = snapshot
-    initial = dict(live_initial)
-    storage = {kind: dict(entries) for kind, entries in live_storage.items()}
-    schema_entries = dict(live_schema)
+    initial, storage, schema = snapshot
+    rest = (
+        dict(initial),
+        {kind: dict(entries) for kind, entries in storage.items()},
+        dict(schema),
+    )
+    return rest, {
+        route: _take_members(rest, members) if members else None
+        for route, members in added.items()
+    }
+
+
+def _put_members(
+    snapshot: compiler_utils.ContextsSnapshot, members: dict[str, Any]
+) -> None:
+    """Add a page's members to a snapshot, keeping those already present.
+
+    A page that adds a member only when it is missing adds nothing after an
+    earlier page added it, so in page order the first addition wins.
+
+    Args:
+        snapshot: The snapshot being merged (mutated).
+        members: A slice from :func:`split_added_members`.
+    """
+    initial, storage, schema = snapshot
+    for state, values in members["initial_state"].items():
+        # ``BaseState.dict`` orders a state's values by var name.
+        initial[state] = dict(
+            sorted(
+                {**values, **initial.get(state, {})}.items(),
+                key=lambda item: item[0].removesuffix(FIELD_MARKER),
+            )
+        )
+    for kind, entries in members["client_storage"].items():
+        merged = storage.setdefault(kind, {})
+        for key, value in entries.items():
+            merged.setdefault(key, value)
+    for state, (base, computed, handlers) in members["schema"].items():
+        entry = schema[state]
+        schema[state] = [
+            entry[0],
+            *(
+                sorted(
+                    {item[0]: item for item in (*added, *group)}.values(),
+                    key=itemgetter(0),
+                )
+                for group, added in ((entry[1], base), (entry[2], computed))
+            ),
+            sorted({*entry[3], *handlers}),
+        ]
+
+
+def merge_page_states(
+    snapshot: compiler_utils.ContextsSnapshot,
+    manifest: dict[str, Any],
+    added: dict[str, dict[str, Any] | None],
+) -> compiler_utils.ContextsSnapshot:
+    """Combine live states with the stored contributions of the reused pages.
+
+    In page order, each reused page contributes the states it defined and
+    each page the members it added to existing states, as a full compile
+    evaluating every page would.
+
+    Args:
+        snapshot: This process's states, without the members its evaluated
+            pages added (see :func:`split_added_members`).
+        manifest: The loaded manifest.
+        added: The members each evaluated page added.
+
+    Returns:
+        The complete contexts snapshot.
+    """
+    initial, storage, schema = snapshot
+    merged = (
+        dict(initial),
+        {kind: dict(entries) for kind, entries in storage.items()},
+        dict(schema),
+    )
     for route, entry in manifest["pages"].items():
-        if route in miss_routes or not (state_slice := entry["state_slice"]):
+        if route in added:
+            members = added[route]
+        else:
+            if state_slice := entry["state_slice"]:
+                merged[0].update(state_slice["initial_state"])
+                for kind, entries in state_slice["client_storage"].items():
+                    merged[1].setdefault(kind, {}).update(entries)
+                merged[2].update(state_slice["schema"])
+            members = entry["added_members"]
+        if members:
+            _put_members(merged, members)
+    initial, storage, schema = merged
+    # A full compile lists each state's own storage, then its substates' in
+    # name order, which is the order of the states' full names.
+    return (
+        dict(sorted(initial.items())),
+        {
+            kind: dict(
+                sorted(entries.items(), key=lambda item: item[0].rpartition(".")[0])
+            )
+            for kind, entries in storage.items()
+        },
+        schema,
+    )
+
+
+def _families(names: Iterable[str]) -> set[str]:
+    """The name families ``State._evaluate`` draws names from.
+
+    Args:
+        names: Names it chose.
+
+    Returns:
+        The names without the underscores it appends to avoid a collision.
+    """
+    return {name.rstrip("_") for name in names}
+
+
+def shifted_added_members(
+    manifest: dict[str, Any], added: dict[str, AddedMembers]
+) -> str | None:
+    """Find an evaluated page whose added members other pages' records assumed.
+
+    ``State._evaluate`` names a var after the vars added before it, so an
+    evaluated page that draws different names from a family a reused page
+    also draws from moves that page's names. A member an evaluated page no
+    longer adds may be one a reused page relied on without adding it.
+
+    Args:
+        manifest: The loaded manifest.
+        added: The members each evaluated page added.
+
+    Returns:
+        The first such evaluated route, or None.
+    """
+    families: dict[str, set[str]] = {}
+    reused: dict[str, set[str]] = {}
+    for route, entry in manifest["pages"].items():
+        if route in added or not (members := entry["added_members"]):
             continue
-        initial.update(state_slice["initial_state"])
-        for kind, entries in state_slice["client_storage"].items():
-            storage.setdefault(kind, {}).update(entries)
-        schema_entries.update(state_slice["schema"])
-    return dict(sorted(initial.items())), storage, schema_entries
+        for state, names in members["evaluated"].items():
+            families.setdefault(state, set()).update(_families(names))
+        for state, groups in members["schema"].items():
+            reused.setdefault(state, set()).update(_schema_names(groups))
+    for route, live in added.items():
+        recorded = manifest["pages"][route]["added_members"]
+        if recorded and (
+            _names_moved(recorded["evaluated"], live, families)
+            or _members_dropped(recorded["schema"], reused)
+        ):
+            return route
+    return None
+
+
+def _names_moved(
+    recorded: dict[str, list[str]],
+    live: AddedMembers,
+    families: dict[str, set[str]],
+) -> bool:
+    """Whether a page's ``State._evaluate`` names changed in a shared family.
+
+    Args:
+        recorded: The names the page drew when it was recorded, by state.
+        live: The members it added now.
+        families: The families the reused pages drew from, by state.
+
+    Returns:
+        True when a reused page's names may have moved.
+    """
+    for state, names in recorded.items():
+        live_names = live[state][2] if state in live else []
+        if names != live_names and _families([*names, *live_names]) & families.get(
+            state, set()
+        ):
+            return True
+    return False
+
+
+def _members_dropped(
+    recorded: dict[str, Sequence[list[Any]]], reused: dict[str, set[str]]
+) -> bool:
+    """Whether a member a page added is now missing from the state tree.
+
+    Args:
+        recorded: The schema slice the page added when it was recorded.
+        reused: The members the reused pages add, by state.
+
+    Returns:
+        True when neither a reused page nor the live state has the member.
+    """
+    states = RegistrationContext.ensure_context().base_states
+    for state, groups in recorded.items():
+        cls = states.get(state)
+        for name in _schema_names(groups):
+            if name not in reused.get(state, ()) and (
+                cls is None or (name not in cls.vars and name not in cls.event_handlers)
+            ):
+                return True
+    return False
+
+
+def _schema_names(groups: Sequence[list[Any]]) -> Iterator[str]:
+    """The member names of an added-members schema slice.
+
+    Args:
+        groups: Base var items, computed var items and handler names.
+
+    Yields:
+        Each var and handler name.
+    """
+    base, computed, handlers = groups
+    for item in (*base, *computed):
+        yield item[0]
+    yield from handlers
 
 
 def hit_page_states(manifest: dict[str, Any], miss_routes: set[str]) -> set[str]:

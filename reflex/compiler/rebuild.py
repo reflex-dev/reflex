@@ -309,6 +309,14 @@ class _Rebuild:
                 self.libraries.update(installable_libraries(page_ctx.frontend_imports))
         return True
 
+    def added_members(self) -> dict[str, state_cache.AddedMembers]:
+        """The members each evaluated page added to existing states.
+
+        Returns:
+            Each evaluated route's additions.
+        """
+        return {route: result.members for route, result in self.analyses.items()}
+
     def fallback_reason(self) -> str | None:
         """Detect shared state or wrapper changes that require a full compile.
 
@@ -329,6 +337,10 @@ class _Rebuild:
             self.manifest, self.routes
         ):
             return f"page {route!r} no longer registers a state other pages may use"
+        if route := state_cache.shifted_added_members(
+            self.manifest, self.added_members()
+        ):
+            return f"page {route!r} changed state members other pages may use"
         inputs = ["wraps:" + page.route for page in self.pages]
         digest = fingerprint(self.manifest["app_root"]["wraps"])
         self.graph.check_previous("app-root", digest)
@@ -393,18 +405,29 @@ class _Rebuild:
         manifest = self.manifest
         recorded = manifest["module_states"]
         needs_snapshot = changed_states is not None or any(
-            result.defined_states is not None or manifest["pages"][route]["is_stateful"]
+            result.defined_states is not None
+            or result.members
+            or manifest["pages"][route]["is_stateful"]
+            or manifest["pages"][route]["added_members"]
             for route, result in self.analyses.items()
         )
         snapshot = state_cache.contexts_snapshot(self.app) if needs_snapshot else None
+        added: dict[str, dict[str, Any] | None] = {}
+        if snapshot is not None:
+            snapshot, added = state_cache.split_added_members(
+                snapshot, self.added_members()
+            )
         for route, result in self.analyses.items():
+            entry = manifest["pages"][route]
             # A saved slice is also an input when rebuilding a different page.
             # Never backdate a contribution against inconsistent history.
             graph.check_previous(
                 "state:" + route,
-                state_cache.slice_digest(manifest["pages"][route]["state_slice"]),
+                state_cache.page_state_digest(
+                    entry["state_slice"], entry["added_members"]
+                ),
             )
-            result.record_state(graph, snapshot)
+            result.record_state(graph, snapshot, added.get(route))
         if changed_states is not None:
             recorded = state_cache.record_module_states(
                 changed_states,
@@ -426,8 +449,10 @@ class _Rebuild:
             return recorded
         graph.combine("contexts", inputs)
         logger.info("Compile cache: frontend state changed; rebuilding contexts")
-        if not needs_snapshot:
-            snapshot = state_cache.contexts_snapshot(self.app)
+        if not needs_snapshot and (live := state_cache.contexts_snapshot(self.app)):
+            snapshot, added = state_cache.split_added_members(
+                live, self.added_members()
+            )
         from reflex_components_radix.plugin import RadixThemesPlugin
 
         theme = next(
@@ -441,7 +466,7 @@ class _Rebuild:
         merged = (
             None
             if snapshot is None
-            else state_cache.with_hit_state_slices(snapshot, manifest, self.routes)
+            else state_cache.merge_page_states(snapshot, manifest, added)
         )
         imports: ParsedImportDict = {}
         path, code = compiler.compile_contexts(
@@ -573,21 +598,6 @@ def try_incremental_rebuild(
     if (miss_pages or memos.dirty) and any("$" in name for name in client_state):
         _log_fallback("local client state depends on page evaluation order")
         return False
-    # An unchanged page that enabled uploads still needs the endpoint. When
-    # usage was unattributed or that page changed, recheck all possible users.
-    if (
-        manifest["uses_upload"]
-        and not Upload.is_used
-        and (miss_pages or memos.dirty or module_states is not None)
-        and not any(
-            entry["enabled_upload"]
-            for route, entry in manifest["pages"].items()
-            if route not in miss_routes
-        )
-    ):
-        _log_fallback("rechecking upload usage after an input change")
-        return False
-
     build = _Rebuild(
         app=app,
         plugins=compiler_plugins,
@@ -618,6 +628,22 @@ def try_incremental_rebuild(
 
     if miss_pages and not build.evaluate(miss_pages, use_rich):
         return False
+    # An unchanged page that enabled uploads still needs the endpoint. When
+    # usage was unattributed or that page changed, the evaluated pages must
+    # have used uploads again; otherwise only a full compile can tell.
+    if (
+        manifest["uses_upload"]
+        and not Upload.is_used
+        and (miss_pages or memos.dirty or module_states is not None)
+        and not any(
+            entry["enabled_upload"]
+            for route, entry in manifest["pages"].items()
+            if route not in miss_routes
+        )
+    ):
+        return _fall_back_after_evaluation(
+            "rechecking upload usage after an input change", build.ctx
+        )
     if reason := build.fallback_reason():
         return _fall_back_after_evaluation(reason, build.ctx)
 

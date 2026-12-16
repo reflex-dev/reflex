@@ -52,7 +52,7 @@ from reflex_components_radix.plugin import RadixThemesPlugin
 from rich.progress import Progress
 
 from reflex.assets import AssetPathStr, _unlinked_shared_assets
-from reflex.compiler import publication, templates, utils
+from reflex.compiler import page_cache, publication, templates, utils
 from reflex.compiler.plugins import default_page_plugins
 from reflex.compiler.plugins.memoize import MemoizeStatefulPlugin, scope_memo_body_hooks
 from reflex.state import BaseState, _hash_frontend_schema, state_snapshot_hashes
@@ -1801,15 +1801,24 @@ def compile_app(
 
     from reflex.compiler import disk_cache
 
+    cache_on = (
+        not dry_run
+        and not serving
+        and environment.REFLEX_COMPILE_CACHE.get()
+        and config.app_module_import is None
+    )
     # The lock belongs to the parent through a speculative fork. Serialize
     # cache hits, fallbacks and uncached writers to the same web directory.
     with (
         contextlib.nullcontext()
         if dry_run
-        else path_ops.file_lock(disk_cache._manifest_path())
+        else path_ops.file_lock(disk_cache._manifest_path()),
+        page_cache.record_settings()
+        if cache_on
+        else contextlib.nullcontext() as settings,
     ):
         return _compile_frontend(
-            app, config, prerender_routes, dry_run, use_rich, serving
+            app, config, prerender_routes, dry_run, use_rich, settings
         )
 
 
@@ -1819,7 +1828,7 @@ def _compile_frontend(
     prerender_routes: bool,
     dry_run: bool,
     use_rich: bool,
-    serving: bool,
+    settings: dict[str, str] | None,
 ) -> bool:
     """Compile the frontend under the output directory's writer lock.
 
@@ -1829,7 +1838,8 @@ def _compile_frontend(
         prerender_routes: Whether to prerender routes.
         dry_run: Evaluate without publishing files.
         use_rich: Whether to show rich progress.
-        serving: Whether this process also serves the backend.
+        settings: The environment variables and config fields read outside
+            the pages so far, when the compile cache is on.
 
     Returns:
         Whether the frontend was compiled.
@@ -1837,12 +1847,7 @@ def _compile_frontend(
     Raises:
         ReflexRuntimeError: If a stateless app references state.
     """
-    cache_on = (
-        not dry_run
-        and not serving
-        and environment.REFLEX_COMPILE_CACHE.get()
-        and config.app_module_import is None
-    )
+    cache_on = settings is not None
 
     compiler_plugins, radix_themes_plugin = _resolve_radix_themes_plugin(
         app,
@@ -1856,7 +1861,7 @@ def _compile_frontend(
     registrations: dict[str, str] | None = None
     recorder = None
     if cache_on:
-        from reflex.compiler import disk_cache, page_cache, page_results
+        from reflex.compiler import disk_cache, page_results
         from reflex.compiler.fingerprint import registration_digests
 
         page_cache.enable_read_tracking()
@@ -1970,11 +1975,13 @@ def _compile_frontend(
         if page_ctx.output_path is not None and page_ctx.output_code is not None
     ]
 
-    # Reinitialize vite config in case runtime options have changed.
-    compile_results.append((
-        constants.ReactRouter.VITE_CONFIG_FILE,
-        frontend_skeleton._compile_vite_config(config),
-    ))
+    # Reinitialize vite config in case runtime options have changed. Like the
+    # other untracked outputs, every compile regenerates it.
+    with page_cache.untracked():
+        compile_results.append((
+            constants.ReactRouter.VITE_CONFIG_FILE,
+            frontend_skeleton._compile_vite_config(config),
+        ))
 
     all_imports = compile_ctx.all_imports
     progress.advance(task)
@@ -2047,32 +2054,39 @@ def _compile_frontend(
     progress.advance(task)
 
     if not dry_run:
-        with log.timing(logger, "Copy assets"), otel.span("reflex.compile.copy_assets"):
+        with (
+            log.timing(logger, "Copy assets"),
+            otel.span("reflex.compile.copy_assets"),
+            page_cache.untracked(),
+        ):
             utils._sync_app_assets()
 
-    save_tasks, modify_files_tasks = _plugin_output_tasks(
-        config.plugins, radix_themes_plugin, all_pages
-    )
+    with page_cache.untracked():
+        save_tasks, modify_files_tasks = _plugin_output_tasks(
+            config.plugins, radix_themes_plugin, all_pages
+        )
 
     if save_tasks:
         _set_progress_total(progress, task, base_total + len(save_tasks))
 
     progress.advance(task, advance=len(config.plugins))
 
-    compile_results.append(
-        compile_root_stylesheet(
-            app.stylesheets,
-            app.reset_style,
-            plugins=compiler_plugins,
+    with page_cache.untracked():
+        compile_results.append(
+            compile_root_stylesheet(
+                app.stylesheets,
+                app.reset_style,
+                plugins=compiler_plugins,
+            )
         )
-    )
     progress.advance(task)
 
     compile_results.append(compile_theme(app.style))
     progress.advance(task)
 
     for task_fn, args, kwargs in save_tasks:
-        result = task_fn(*args, **kwargs)
+        with page_cache.untracked():
+            result = task_fn(*args, **kwargs)
         if result is None:
             progress.advance(task)
             continue
@@ -2100,6 +2114,8 @@ def _compile_frontend(
 
     compile_results.append(compile_app_root(app_root, hydrate_fallback_export))
     progress.advance(task)
+    # The rest regenerates its outputs on every compile.
+    app_settings = page_cache.reflex_settings(settings) if settings is not None else {}
 
     progress.stop()
 
@@ -2174,6 +2190,7 @@ def _compile_frontend(
             root_memos=root_memos,
             contexts_snapshot=contexts_snapshot,
             registrations=registrations,
+            settings=app_settings,
         )
 
     return True

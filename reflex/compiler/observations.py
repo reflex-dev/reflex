@@ -1,13 +1,60 @@
-"""Fingerprint environment reads, path presence and directory listings."""
+"""Fingerprint environment and config reads, path presence and directory listings."""
 
 from __future__ import annotations
 
+import dataclasses
+import enum
 import os
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 from reflex.compiler.queries import fingerprint
+
+
+def _plain(value: Any) -> Any:
+    """Describe a config value by what the environment can change about it.
+
+    Strings from the environment parse to scalars, enums, paths and their
+    collections. Any other object comes from Python code in rxconfig.py or
+    the app, which are tracked as files, so its type stands for it.
+
+    Args:
+        value: A config field's value.
+
+    Returns:
+        A JSON-compatible description.
+    """
+    if value is None or isinstance(value, str | int | float | bool):
+        return value
+    if isinstance(value, enum.Enum):
+        return _plain(value.value)
+    if isinstance(value, os.PathLike):
+        return os.fspath(value)
+    if isinstance(value, list | tuple):
+        return [_plain(item) for item in value]
+    if isinstance(value, set | frozenset):
+        return sorted(map(repr, map(_plain, value)))
+    if isinstance(value, dict):
+        return [[_plain(key), _plain(item)] for key, item in value.items()]
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return [
+            type(value).__qualname__,
+            [_plain(getattr(value, field.name)) for field in dataclasses.fields(value)],
+        ]
+    return f"<{type(value).__module__}.{type(value).__qualname__}>"
+
+
+def setting(value: Any) -> str:
+    """Fingerprint a config field's value.
+
+    Args:
+        value: The value read.
+
+    Returns:
+        A digest of :func:`_plain`.
+    """
+    return fingerprint(_plain(value))
 
 
 def _entry(entry: os.DirEntry[Any]) -> tuple[str, bool, bool, bool]:
@@ -46,6 +93,10 @@ def current(key: str) -> str:
     kind, _, name = key.partition(":")
     if kind == "env":
         return fingerprint(os.environ.get(name))
+    if kind == "config":
+        from reflex_base.config import get_config
+
+        return setting(getattr(get_config(), name, None))
     try:
         if kind == "exists":
             return "present" if Path(name).exists() else "absent"

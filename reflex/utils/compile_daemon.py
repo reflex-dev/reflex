@@ -63,6 +63,22 @@ _RESTART_EXIT_CODE = 4
 _SUPERVISOR_LOCK_SUFFIX = ".supervisor"
 
 
+def _kill_children(pid: int) -> None:
+    """Kill a process's descendants, freezing it first so it starts no more.
+
+    Args:
+        pid: The parent process.
+    """
+    import psutil
+
+    with contextlib.suppress(psutil.NoSuchProcess):
+        parent = psutil.Process(pid)
+        parent.suspend()
+        for child in parent.children(recursive=True):
+            with contextlib.suppress(psutil.NoSuchProcess):
+                child.kill()
+
+
 def _stop(proc: subprocess.Popen) -> None:
     """Stop a daemon process, killing it if it ignores the request.
 
@@ -70,6 +86,10 @@ def _stop(proc: subprocess.Popen) -> None:
         proc: The daemon process.
     """
     if proc.poll() is None:
+        # Windows ends the daemon at once, without the cleanup that stops a
+        # compile subprocess it is waiting on.
+        if sys.platform == "win32":
+            _kill_children(proc.pid)
         proc.terminate()
         try:
             proc.wait(timeout=3)
@@ -130,6 +150,13 @@ def running(
                 current.wait()
                 with lock:
                     if stopping or current.returncode != _RESTART_EXIT_CODE:
+                        # A daemon that declines ownership explains and exits 0.
+                        if not stopping and current.returncode:
+                            logger.warning(
+                                "Compile daemon exited unexpectedly (exit code "
+                                f"{current.returncode}); backend workers compile "
+                                "instead."
+                            )
                         return
                     logger.info(
                         "Compile daemon: restarting after a global config change."
@@ -163,8 +190,13 @@ def running(
         )
     except OSError:
         logger.warning("Cannot lock the compile supervisor. Continuing without it.")
-        descriptor = None
+        yield
+        return
     if descriptor is None:
+        logger.warning(
+            "Another reflex run supervises this project's compile daemon; "
+            "leaving the compiles to it."
+        )
         yield
         return
     guard = descriptor
@@ -1467,6 +1499,42 @@ def _run_compile_child(
         telemetry.send_spooled(spool)
 
 
+def _warm_start(roots: list[Path], prerender_routes: bool) -> str:
+    """Import the app into the warm parent, and compile it unless already done.
+
+    The import keeps the app and its third-party deps resident for
+    copy-on-write children. The parent never evaluates a page: evaluation can
+    add members to the states it imported, which a child reusing that page
+    must not inherit. A failure (e.g. the app is mid-edit and broken) must NOT
+    kill the daemon; the watch loop recompiles on the edit that fixes it.
+
+    Args:
+        roots: The watched roots.
+        prerender_routes: Whether to prerender routes.
+
+    Returns:
+        The installed packages the parent imported from (see
+        ``page_cache.installed_packages``).
+    """
+    from reflex.utils import prerequisites
+
+    precompiled = os.environ.pop("REFLEX_COMPILE_DAEMON_PRECOMPILED", None)
+    with _compile_lock():
+        try:
+            prerequisites.get_app()
+        except _Terminated:
+            raise
+        except BaseException:  # tolerate a broken initial state; keep watching
+            logger.exception("Initial import failed; watching for a fix.")
+        _prepare_fork_parent(roots)
+        packages = page_cache.installed_packages()
+        if not precompiled:
+            with log.timing(logger, "Compile daemon: initial compile"):
+                if not _compile_once(roots, prerender_routes):
+                    logger.error("Initial compile failed; watching for a fix.")
+    return packages
+
+
 def _serve() -> int:
     """Run the warm compile daemon: initial compile, then watch-and-recompile.
 
@@ -1474,34 +1542,12 @@ def _serve() -> int:
         The process exit code: :data:`_RESTART_EXIT_CODE` to be started
         afresh after a global config change, else 0.
     """
-    from reflex.utils import prerequisites
-
     root = Path.cwd()
     prerender_routes = bool(os.environ.get("REFLEX_PRERENDER_ROUTES"))
     roots = _reload_roots()
     parent_pid = os.getppid()
     _use_private_pycache()
-
-    # Warm import + initial compile (writes .web + the manifest); keeps the app
-    # and its third-party deps resident for copy-on-write children. A failure
-    # here (e.g. the app is mid-edit and broken) must NOT kill the daemon; fall
-    # through to the watch loop so the next edit that fixes it recompiles.
-    try:
-        with _compile_lock(), log.timing(logger, "Compile daemon: initial compile"):
-            if os.environ.pop("REFLEX_COMPILE_DAEMON_PRECOMPILED", None):
-                prerequisites.get_app()
-            else:
-                prerequisites.get_compiled_app(
-                    reload=False,
-                    prerender_routes=prerender_routes,
-                    use_rich=True,
-                    trigger="initial",
-                )
-    except _Terminated:
-        raise
-    except BaseException:  # tolerate a broken initial state; keep watching
-        logger.exception("Initial compile failed; watching for a fix.")
-    _prepare_fork_parent(roots)
+    packages = _warm_start(roots, prerender_routes)
 
     state = _WatchState.build(roots, root)
     state.checkpoint = _dependency_snapshot(state)
@@ -1538,6 +1584,10 @@ def _serve() -> int:
         # dead handle on Windows, where it starts a new process.)
         if changed & state.globals_:
             logger.info("Global config changed; restarting compile daemon.")
+            return _RESTART_EXIT_CODE
+        # The warm parent imported the packages installed when it started.
+        if page_cache.installed_packages() != packages:
+            logger.info("Installed packages changed; restarting compile daemon.")
             return _RESTART_EXIT_CODE
 
         before = (

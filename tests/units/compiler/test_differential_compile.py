@@ -428,6 +428,170 @@ def test_on_load_registration_is_stable_across_imports(tmp_path, monkeypatch):
     assert _outputs(cached) == _outputs(clean)
 
 
+_ADDED_MEMBERS = """\
+import reflex as rx
+calls = []
+
+class SharedState(rx.State):
+    label: str = "shared"
+
+def ensure(default):
+    if "extra" not in SharedState.__fields__:
+        SharedState.add_var("extra", int, default)
+        SharedState._create_setter("extra", SharedState.extra)
+
+def first():
+    calls.append("first")
+    FIRST
+    return rx.el.p("First", SharedState.label)
+
+def second():
+    calls.append("second")
+    SECOND
+    return rx.el.p("Second", SharedState.label)
+
+app = rx.App()
+app.add_page(first, route="/first")
+app.add_page(second, route="/second")
+"""
+
+_EVALUATED = "rx.el.div(SharedState._evaluate(lambda state: rx.el.span(state.label)))"
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "edits"),
+    [
+        # A page adds a var and its setter to a state defined at import.
+        (
+            (
+                "SharedState.add_var('extra', int, 3); "
+                "SharedState._create_setter('extra', SharedState.extra)"
+            ),
+            "",
+            [('"Second"', '"Later"', ["second"]), ("int, 3", "int, 4", ["first"])],
+        ),
+        # Both pages register the var only if the other has not.
+        (
+            "ensure(1)",
+            "ensure(2)",
+            [('"Second"', '"Later"', ["second"]), ('"First"', '"Earlier"', ["first"])],
+        ),
+        # A computed var evaluated from a function, as rx.dynamic does.
+        (
+            f"rx.el.div({_EVALUATED})",
+            "",
+            [('"Second"', '"Later"', ["second"]), ("rx.el.span", "rx.el.b", ["first"])],
+        ),
+        # Both pages claim names from the same family; later names take suffixes.
+        (
+            f"rx.el.div({_EVALUATED})",
+            f"rx.el.div({_EVALUATED})",
+            [('"Second"', '"Later"', None), ('"First"', '"Earlier"', None)],
+        ),
+    ],
+    ids=["add_var", "ensure", "evaluate", "evaluate_twice"],
+)
+def test_members_added_to_imported_states_survive_reuse(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    first: str,
+    second: str,
+    edits: list[tuple[str, str, list[str] | None]],
+):
+    """Vars a page adds to an imported state must stay when only other pages run.
+
+    Args:
+        tmp_path: Isolated app project.
+        monkeypatch: Fixture controlling module imports and build options.
+        first: Statement run while the first page evaluates.
+        second: Statement run while the second page evaluates.
+        edits: Source replacements, each with the pages it must re-evaluate.
+    """
+    build = compiler_project(tmp_path, monkeypatch)
+    source = tmp_path / "differential.py"
+    text = _ADDED_MEMBERS.replace("FIRST", first).replace("SECOND", second)
+    write_input(source, text)
+    cached = tmp_path / ".web"
+    assert build(cached, cache=True) == ["first", "second"]
+    assert build(cached, cache=True) == []
+    for step, (old, new, calls) in enumerate(edits):
+        text = text.replace(old, new)
+        write_input(source, text)
+        evaluated = build(cached, cache=True)
+        clean = tmp_path / f"clean-{step}"
+        build(clean, cache=True)
+        assert _outputs(cached) == _outputs(clean), step
+        if calls is not None:
+            assert evaluated == calls, step
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "calls"),
+    [
+        # A config field read while building the app root.
+        ("REFLEX_REACT_STRICT_MODE", "false", ["index", "about"]),
+        # An environment setting read while compiling the contexts file.
+        ("REFLEX_REACT_OWNER_STACKS", "1", ["index", "about"]),
+        # A config field one page reads.
+        ("REFLEX_TELEMETRY_ENABLED", "false", ["about"]),
+    ],
+)
+def test_settings_from_the_environment_invalidate_their_outputs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    value: str,
+    calls: list[str],
+):
+    """A setting no tracked file holds must still invalidate what it shaped.
+
+    Args:
+        tmp_path: Isolated app project.
+        monkeypatch: Fixture controlling module imports and build options.
+        name: The environment variable.
+        value: Its new value.
+        calls: The pages the change must re-evaluate.
+    """
+    for variable in (
+        "REFLEX_REACT_STRICT_MODE",
+        "REFLEX_REACT_OWNER_STACKS",
+        "REFLEX_TELEMETRY_ENABLED",
+    ):
+        monkeypatch.delenv(variable, raising=False)
+    build = compiler_project(tmp_path, monkeypatch)
+    write_input(
+        tmp_path / "differential.py",
+        """import reflex as rx
+from reflex_base.config import get_config
+calls = []
+
+class PageState(rx.State):
+    counter: int = 7
+
+def index():
+    calls.append("index")
+    return rx.el.p("Index", PageState.counter)
+
+def about():
+    calls.append("about")
+    return rx.el.p(str(get_config().telemetry_enabled))
+
+app = rx.App()
+app.add_page(index, route="/")
+app.add_page(about, route="/about")
+""",
+    )
+    cached = tmp_path / ".web"
+    assert build(cached, cache=True) == ["index", "about"]
+    assert build(cached, cache=True) == []
+    monkeypatch.setenv(name, value)
+    assert build(cached, cache=True) == calls
+    assert build(cached, cache=True) == []
+    clean = tmp_path / "clean"
+    build(clean, cache=True)
+    assert _outputs(cached) == _outputs(clean)
+
+
 @pytest.mark.usefixtures("preserve_memo_registries")
 def test_root_memos_survive_a_fresh_registry(tmp_path, monkeypatch):
     """Root wrappers register their memos only on the full compile path."""

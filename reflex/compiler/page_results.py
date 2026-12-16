@@ -30,16 +30,19 @@ if TYPE_CHECKING:
 
 @contextlib.contextmanager
 def record_page_reads() -> Iterator[page_cache.SourceReads]:
-    """Attribute the first upload API call to the page that made it.
+    """Attribute process-wide changes made during evaluation to the page.
 
     Yields:
         The page's inputs. Only a transition during evaluation proves the
         page needs uploads, including calls without an upload component.
+        Members it adds to existing states are its contribution too.
     """
     already_used = Upload.is_used
+    counts = state_cache.member_counts()
     with page_cache.record_reads() as reads:
         yield reads
     reads.enabled_upload = not already_used and Upload.is_used
+    reads.added_members = state_cache.members_added(counts)
 
 
 def reuse_jsx(
@@ -196,6 +199,7 @@ class PageAnalysis:
     memo_keys: list[str] = dataclasses.field(init=False)
     dynamic_claims: list[list[str]] = dataclasses.field(init=False)
     state_slice: dict[str, Any] | None = dataclasses.field(init=False, default=None)
+    added_members: dict[str, Any] | None = dataclasses.field(init=False, default=None)
 
     def __post_init__(self) -> None:
         """Capture frontend contributions after page evaluation."""
@@ -225,21 +229,37 @@ class PageAnalysis:
             tree=self.ctx.render_digest,
         )
 
+    @property
+    def members(self) -> state_cache.AddedMembers:
+        """The members this page added to states registered before it.
+
+        Returns:
+            The names recorded while the page evaluated.
+        """
+        reads = self.ctx.source_files
+        return reads.added_members if isinstance(reads, page_cache.SourceReads) else {}
+
     def record_state(
-        self, graph: CompileQueries, snapshot: compiler_utils.ContextsSnapshot | None
+        self,
+        graph: CompileQueries,
+        snapshot: compiler_utils.ContextsSnapshot | None,
+        added_members: dict[str, Any] | None,
     ) -> None:
         """Capture the state contribution once the state tree is complete.
 
         Args:
             graph: Queries for this build.
-            snapshot: Shared initial state, client storage and frontend schema.
+            snapshot: Shared initial state, client storage and frontend schema,
+                without the members pages added to existing states.
+            added_members: This page's slice of those members.
         """
         if self.defined_states and snapshot is not None:
             self.state_slice = state_cache.state_slice(self.defined_states, *snapshot)
+        self.added_members = added_members
         route = self.page.route
         graph.record(
             "state:" + route,
-            state_cache.slice_digest(self.state_slice),
+            state_cache.page_state_digest(self.state_slice, added_members),
             ["page:" + route],
         )
 
@@ -285,6 +305,7 @@ class PageAnalysis:
             "app_wraps": self.app_wraps,
             "is_stateful": self.defined_states is not None,
             "state_slice": self.state_slice,
+            "added_members": self.added_members,
             "dynamic_claims": self.dynamic_claims,
             "memo_keys": self.memo_keys,
             "radix": _uses_radix(classes),

@@ -987,12 +987,15 @@ def test_document_root_controls_preserve_no_id_and_page_refs():
     assert page_script._get_all_hooks()
 
 
-def test_compile_state_default_component_names_do_not_depend_on_state_order():
+def test_compile_state_default_component_names_do_not_depend_on_state_order(
+    monkeypatch,
+):
     """A default component's generated names are a function of its state.
 
     Substates are a set, whose order varies by process; the compile cache
     merges initial values recorded by different processes, which must agree.
     """
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", "1")
     from reflex_base.vars.base import reset_unique_variable_names
 
     with RegistrationContext():

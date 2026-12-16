@@ -746,6 +746,7 @@ class CompileContext(BaseContext):
             names_before_first_compile,
             restore_unique_variable_name_state,
             seed_unique_variable_names,
+            unique_names_seeded,
             unique_variable_name_state,
         )
 
@@ -753,6 +754,7 @@ class CompileContext(BaseContext):
         # process) stay taken: whatever draws names after the pages must not
         # repeat them.
         names_before = names_before_first_compile()
+        seeded = unique_names_seeded()
         self.ensure_context_attached()
         self.compiled_pages.clear()
         # Keep the aggregate available to later plugin hooks without copying
@@ -814,7 +816,8 @@ class CompileContext(BaseContext):
                     n_states_before:
                 ]
 
-            page_ctx.unique_name_state = unique_variable_name_state()
+            if seeded:
+                page_ctx.unique_name_state = unique_variable_name_state()
             self.compiled_pages[page_ctx.route] = page_ctx
 
             if evaluate_progress is not None:
@@ -825,8 +828,9 @@ class CompileContext(BaseContext):
             self.compiled_pages.values(),
             strict=True,
         ):
-            restore_unique_variable_name_state(page_ctx.unique_name_state)
-            page_ctx.unique_name_state = None
+            if seeded:
+                restore_unique_variable_name_state(page_ctx.unique_name_state)
+                page_ctx.unique_name_state = None
             with page_ctx:
                 page_ctx.root_component = self.hooks.compile_component(
                     page_ctx.root_component,

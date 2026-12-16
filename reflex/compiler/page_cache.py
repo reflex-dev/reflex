@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import builtins
 import contextlib
+import dataclasses
 import errno
 import functools
 import glob
@@ -32,9 +33,8 @@ import sys
 import threading
 import time
 import tokenize
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
-from importlib import metadata
 from pathlib import Path
 from stat import S_ISDIR
 from typing import TYPE_CHECKING, Any
@@ -76,16 +76,30 @@ _GLOBAL_FILES = (
 STATE_CONTEXT_RE = re.compile(r"reflex___state[A-Za-z0-9_]+")
 
 
-def _reflex_version() -> str:
-    """Return the installed Reflex version.
+def installed_packages() -> str:
+    """Fingerprint the distributions installed on ``sys.path``.
+
+    Installing, upgrading or removing a package adds, renames or removes its
+    metadata directory, whose name holds the version. The sources of an
+    editable install outside the project are not covered: list them in
+    ``REFLEX_HOT_RELOAD_INCLUDE_PATHS`` to track them as first-party code.
 
     Returns:
-        The version, or ``unknown`` when the package metadata is missing.
+        A digest of the metadata directory names.
     """
-    try:
-        return metadata.version("reflex")
-    except Exception:
-        return "unknown"
+    names: set[str] = set()
+    with _suspend_tracking():
+        for entry in dict.fromkeys(sys.path):
+            try:
+                with os.scandir(entry or ".") as entries:
+                    names.update(
+                        item.name
+                        for item in entries
+                        if item.name.endswith((".dist-info", ".egg-info"))
+                    )
+            except OSError:
+                continue
+    return hashlib.sha256("\n".join(sorted(names)).encode()).hexdigest()
 
 
 def first_party_roots(root: Path | None = None) -> tuple[Path, ...]:
@@ -153,6 +167,9 @@ class SourceReads(set[str]):
         super().__init__()
         self.observed: dict[str, str] = {}
         self.enabled_upload = False
+        #: Members added to states registered before the page evaluated
+        #: (see ``state_cache.members_added``).
+        self.added_members: dict[str, list[list[str]]] = {}
 
 
 def observation(key: str) -> str:
@@ -597,6 +614,100 @@ def _record_imported_modules(
             _record_module_file(module, target)
 
 
+def _install_config_hook() -> None:
+    """Observe config field reads made while a recorder is active.
+
+    A field's value can come from the environment (or an env file) without
+    any tracked file changing. Installed once: patching a class repeatedly
+    exhausts its type version tags (see :func:`_install_read_hooks`).
+    """
+    from reflex_base.config import Config
+
+    if "__getattribute__" in vars(Config):
+        return
+    fields = frozenset(field.name for field in dataclasses.fields(Config))
+    original = Config.__getattribute__
+
+    def recording_getattribute(self: Config, name: str) -> Any:
+        value = original(self, name)
+        if name in fields and _active_reads.get() is not None:
+            _observe("config:" + name, observations.setting(value))
+        return value
+
+    Config.__getattribute__ = recording_getattribute
+
+
+@contextlib.contextmanager
+def record_settings() -> Iterator[dict[str, str]]:
+    """Observe the environment variables and config fields read in the block.
+
+    Files and imports are not recorded, and a page evaluated in the block
+    records its own reads. Reads by the producers of outputs every compile
+    regenerates belong in :func:`untracked` blocks.
+
+    Yields:
+        The observations, by key (see :func:`observation`); keep only the
+        Reflex settings with :func:`reflex_settings`.
+    """
+    reads = SourceReads()
+    environ = type(os.environ)
+    token = _active_reads.set(reads)
+    os.environ.__class__ = _RecordingEnviron
+    try:
+        yield reads.observed
+    finally:
+        os.environ.__class__ = environ
+        _active_reads.reset(token)
+
+
+def untracked() -> contextlib.AbstractContextManager[None]:
+    """Record nothing in the block.
+
+    Returns:
+        A context manager suspending the active recorder.
+    """
+    return _suspend_tracking()
+
+
+@functools.cache
+def _setting_names() -> frozenset[str]:
+    """The environment variables Reflex reads its own settings from.
+
+    Internal variables pass state between Reflex processes.
+
+    Returns:
+        Their names.
+    """
+    from reflex_base.environment import EnvVar, environment
+
+    return frozenset(
+        "env:" + var.name
+        for name in vars(type(environment))
+        if isinstance(var := getattr(environment, name), EnvVar)
+        and not var.name.startswith("__")
+    )
+
+
+def reflex_settings(observed: dict[str, str]) -> dict[str, str]:
+    """Keep the config fields and Reflex environment settings of observations.
+
+    Other libraries read the environment too (a terminal's size, say), for
+    what they print rather than what the compiler writes.
+
+    Args:
+        observed: Observations from :func:`record_settings`.
+
+    Returns:
+        The config field and Reflex setting observations.
+    """
+    names = _setting_names()
+    return {
+        key: digest
+        for key, digest in observed.items()
+        if key.startswith("config:") or key in names
+    }
+
+
 def enable_read_tracking(root: Path | None = None) -> None:
     """Set the roots for source tracking during app import and page evaluation.
 
@@ -604,6 +715,7 @@ def enable_read_tracking(root: Path | None = None) -> None:
         root: Project root. Defaults to cwd.
     """
     global _recorder_root, _recorder_roots
+    _install_config_hook()
     resolved_root = (root or Path.cwd()).resolve()
     if _recorder_root != resolved_root:
         _module_file_cache.clear()

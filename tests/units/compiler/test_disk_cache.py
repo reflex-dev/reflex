@@ -336,10 +336,11 @@ def _manifest(pages: dict[str, dict], root: Path | None = None, **overrides) -> 
     base = {
         "schema": disk_cache._SCHEMA,
         "root": str((root or Path.cwd()).resolve()),
-        "reflex_version": page_cache._reflex_version(),
+        "packages": page_cache.installed_packages(),
+        "settings": {},
         "mode": environment.REFLEX_ENV_MODE.get().value,
         "files": {},
-        "globals": {"reflex": page_cache._reflex_version()},
+        "globals": {},
         "globals_absent": [],
         "install_libraries": [],
         "pages": pages,
@@ -381,14 +382,22 @@ def test_globals_mismatch_names_the_changed_input(tmp_path):
     assert (
         invalidation.globals_mismatch(m, validator=_validator(m), root=tmp_path) is None
     )
-    # a stale reflex version -> named versions
-    reason = invalidation.globals_mismatch(
-        {**m, "reflex_version": "0.0.0-old"},
-        validator=_validator(m),
-        root=tmp_path,
+
+
+def test_globals_mismatch_detects_an_upgraded_package(tmp_path, monkeypatch):
+    """Installing a new version of any package renames its metadata directory."""
+    site = tmp_path / "site"
+    (site / "widgets-1.0.dist-info").mkdir(parents=True)
+    monkeypatch.syspath_prepend(str(site))
+    m = _manifest({"/a": {}}, root=tmp_path)
+    assert (
+        invalidation.globals_mismatch(m, validator=_validator(m), root=tmp_path) is None
     )
-    assert reason is not None
-    assert "0.0.0-old" in reason
+    (site / "widgets-1.0.dist-info").rename(site / "widgets-1.1.dist-info")
+    assert (
+        invalidation.globals_mismatch(m, validator=_validator(m), root=tmp_path)
+        == "installed packages changed"
+    )
 
 
 def test_globals_mismatch_accepts_entrypoint_registration_edits(tmp_path):
@@ -403,7 +412,7 @@ def test_globals_mismatch_accepts_entrypoint_registration_edits(tmp_path):
         {},
         root=tmp_path,
         files={str(entry): list(file_entry)},
-        globals={"reflex": page_cache._reflex_version(), f"app:{entry}": str(entry)},
+        globals={f"app:{entry}": str(entry)},
         entry={"path": str(entry), "digest": page_cache.entrypoint_digest(str(entry))},
     )
     entry.write_text(
@@ -467,7 +476,7 @@ def test_globals_mismatch_validates_stored_inputs_only(tmp_path):
         {"/a": {}},
         root=tmp_path,
         files={str(theme): entry},
-        globals={"reflex": page_cache._reflex_version(), f"app:{theme}": str(theme)},
+        globals={f"app:{theme}": str(theme)},
         # global files absent from this root at write time and still absent
         globals_absent=[str(tmp_path / "rxconfig.py")],
     )
@@ -682,6 +691,7 @@ def test_write_and_load_manifest(tmp_path, monkeypatch):
             "registration",
             "is_stateful",
             "state_slice",
+            "added_members",
             "dynamic_claims",
             "memo_keys",
             "radix",
@@ -690,6 +700,7 @@ def test_write_and_load_manifest(tmp_path, monkeypatch):
         # these static pages register no new state and use no memos
         assert entry["is_stateful"] is False
         assert entry["state_slice"] is None
+        assert entry["added_members"] is None
         assert entry["memo_keys"] == []
         assert entry["radix"] is False
         assert entry["enabled_upload"] is False
@@ -747,13 +758,14 @@ def test_unchanged_pages_compile_identically(tmp_path, monkeypatch):
     )
 
 
-def test_names_drawn_after_the_pages_never_repeat_import_time_names():
+def test_names_drawn_after_the_pages_never_repeat_import_time_names(monkeypatch):
     """The post-page phase keeps the names the process drew before the compile.
 
     A module-level component draws its ref name at import; after the pages,
     the app root and runtime components draw more. Reseeding the import
     sequence would hand the same names out again.
     """
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", "1")
     from reflex_base.vars import base as vars_base
     from reflex_base.vars.base import (
         get_unique_variable_name,
@@ -3011,7 +3023,7 @@ def test_manifest_dependency_files_cover_every_recorded_input():
     """
     manifest = {
         "pages": {"index": {"deps": ["/app/pages.py::index", "/app/data.md"]}},
-        "globals": {"reflex": "0.0.0", "rxconfig": "/app/rxconfig.py"},
+        "globals": {"rxconfig": "/app/rxconfig.py"},
         "globals_absent": ["/app/uv.lock"],
         "module_states": {"files": ["/app/state.py"]},
         "memo_files": {"memo.js": {"deps": ["/lib/memo.py"]}},

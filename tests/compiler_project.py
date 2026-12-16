@@ -35,7 +35,7 @@ def write_input(path: Path, text: str) -> None:
 def compiler_project(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Callable[..., list[str]]:
-    """Set up a fresh module and registry for every compilation.
+    """Set up a fresh module, registry and config for every compilation.
 
     Args:
         tmp_path: Project holding differential.py.
@@ -46,8 +46,13 @@ def compiler_project(
     """
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("PAGE_LOCALE", raising=False)
+    # Each compile loads the config, with the environment's settings, as a
+    # fresh process does.
+    monkeypatch.setattr(
+        "reflex_base.config._get_config",
+        lambda *a, **kw: rx.Config(app_name="differential", plugins=[]),
+    )
     config = rx.Config(app_name="differential", plugins=[])
-    monkeypatch.setattr("reflex_base.config._get_config", lambda *a, **kw: config)
     monkeypatch.setattr(rx.App, "_should_compile", lambda *a, **kw: True)
     monkeypatch.setattr(rx.App, "_get_frontend_packages", lambda *a, **kw: None)
     monkeypatch.setattr(

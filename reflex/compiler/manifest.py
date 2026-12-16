@@ -34,6 +34,7 @@ class PageRecord(TypedDict):
     component_counts: dict[str, int]
     is_stateful: bool
     state_slice: dict[str, dict[str, Any]] | None
+    added_members: dict[str, dict[str, Any]] | None
     dynamic_claims: list[list[str]]
     memo_keys: list[str]
     radix: bool
@@ -103,11 +104,12 @@ def _page(entry: object) -> TypeGuard[PageRecord]:
         return False
     declared = entry["declared"]
     state = entry["state_slice"]
+    added = entry["added_members"]
     return (
         _strings(entry["deps"])
         and _mapping(entry["observed"])
         and all(
-            key.startswith(("env:", "dir:", "list:", "exists:", "lexists:"))
+            key.startswith(("env:", "config:", "dir:", "list:", "exists:", "lexists:"))
             and "\0" not in key
             for key in entry["observed"]
         )
@@ -131,6 +133,22 @@ def _page(entry: object) -> TypeGuard[PageRecord]:
                 and isinstance(state["initial_state"], dict)
                 and _mapping(state["client_storage"], dict)
                 and _mapping(state["schema"], list)
+            )
+        )
+        and (
+            added is None
+            or (
+                isinstance(added, dict)
+                and _mapping(added["initial_state"], dict)
+                and _mapping(added["client_storage"], dict)
+                and all(
+                    isinstance(groups, list)
+                    and len(groups) == 3
+                    and all(_pairs(group) for group in groups[:2])
+                    and _strings(groups[2])
+                    for groups in added["schema"].values()
+                )
+                and all(_strings(names) for names in added["evaluated"].values())
             )
         )
         and _pairs(entry["dynamic_claims"])
@@ -178,7 +196,9 @@ def validate(data: object, schema: int) -> bool:
         root = data["app_root"]
         return (
             isinstance(data["root"], str)
-            and isinstance(data["reflex_version"], str)
+            and isinstance(data["packages"], str)
+            and _mapping(data["settings"])
+            and all(key.startswith(("env:", "config:")) for key in data["settings"])
             and isinstance(data["mode"], str)
             and isinstance(data["uses_upload"], bool)
             and _mapping(data["client_state"])

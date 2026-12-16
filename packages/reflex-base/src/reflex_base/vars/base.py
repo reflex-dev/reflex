@@ -4224,6 +4224,20 @@ def names_before_first_compile() -> frozenset[str]:
     return _names_before_first_compile
 
 
+def unique_names_seeded() -> bool:
+    """Whether generated names are drawn from per-page and per-state seeds.
+
+    Only the compile cache needs a page's names to be a function of the page
+    alone. Without it, every name comes from one process-wide sequence. The
+    backend must agree with the compiler on state default values, so both
+    read the same setting.
+
+    Returns:
+        Whether ``REFLEX_COMPILE_CACHE`` is on.
+    """
+    return environment.REFLEX_COMPILE_CACHE.get()
+
+
 def seed_unique_variable_names(seed: str, *, reserved: Iterable[str] = ()) -> None:
     """Start a fresh, seed-determined name sequence (one per compiled page).
 
@@ -4231,13 +4245,16 @@ def seed_unique_variable_names(seed: str, *, reserved: Iterable[str] = ()) -> No
     page different names depending on which pages compiled before it. An
     incremental compile of a subset of pages would then reuse names that
     other, cached pages already hold. Seeding per page from its route makes
-    each page's names a function of the page alone.
+    each page's names a function of the page alone. Does nothing unless
+    :func:`unique_names_seeded`.
 
     Args:
         seed: The page route (or another stable label).
         reserved: Names the sequence must not hand out again (names drawn
             before the compile, which the process keeps using).
     """
+    if not unique_names_seeded():
+        return
     USED_VARIABLES.clear()
     USED_VARIABLES.update(reserved)
     _UNIQUE_NAME_RNG.seed(f"reflex-unique-names:{seed}")
@@ -4250,7 +4267,8 @@ def seeded_unique_variable_names(seed: str) -> Iterator[None]:
     The names drawn in the block are a function of ``seed`` alone, so two
     processes evaluating the same thing (a state's default values, say)
     agree on them whatever they drew before. The outer sequence resumes
-    afterwards, with the names drawn in the block reserved.
+    afterwards, with the names drawn in the block reserved. Without
+    :func:`unique_names_seeded`, the block draws from the outer sequence.
 
     Args:
         seed: A stable label for what the block evaluates.
@@ -4258,6 +4276,9 @@ def seeded_unique_variable_names(seed: str) -> Iterator[None]:
     Yields:
         None.
     """
+    if not unique_names_seeded():
+        yield
+        return
     previous = unique_variable_name_state()
     seed_unique_variable_names(seed)
     try:

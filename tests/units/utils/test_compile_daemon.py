@@ -3,6 +3,7 @@
 import contextlib
 import errno
 import os
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -1009,6 +1010,60 @@ def test_running_restarts_the_daemon_on_its_restart_code(monkeypatch):
     assert "REFLEX_COMPILE_DAEMON_PRECOMPILED" not in environments[1]
 
 
+def test_running_warns_when_the_daemon_dies(monkeypatch, caplog):
+    """A daemon that crashes or is killed leaves a message, not silence."""
+    popen = subprocess.Popen
+    spawned: list[subprocess.Popen] = []
+
+    def spawn(args, **kwargs):
+        """Stand in for a daemon that crashes once it owns compilation.
+
+        Args:
+            args: The daemon command (replaced).
+            kwargs: The Popen options.
+
+        Returns:
+            The spawned process.
+        """
+        proc = popen([sys.executable, "-c", "import sys; sys.exit(3)"], **kwargs)
+        spawned.append(proc)
+        return proc
+
+    monkeypatch.setattr(compile_daemon.subprocess, "Popen", spawn)
+    monkeypatch.setattr(compile_daemon, "_daemon_claimed", lambda: bool(spawned))
+    with (
+        caplog.at_level("WARNING", logger=compile_daemon.logger.name),
+        compile_daemon.running(),
+    ):
+        spawned[0].wait(timeout=5)
+        assert AppHarness._poll_for(lambda: caplog.messages, timeout=5)
+    assert caplog.messages == [
+        (
+            "Compile daemon exited unexpectedly (exit code 3); backend workers "
+            "compile instead."
+        )
+    ]
+
+
+def test_running_warns_when_another_run_supervises_the_daemon(monkeypatch, caplog):
+    """A second run in the same project says it leaves the compiles to the first."""
+    spawn = Mock()
+    monkeypatch.setattr(compile_daemon.subprocess, "Popen", spawn)
+    monkeypatch.setattr(compile_daemon, "_acquire_lock", lambda path: None)
+    with (
+        caplog.at_level("WARNING", logger=compile_daemon.logger.name),
+        compile_daemon.running(),
+    ):
+        pass
+    spawn.assert_not_called()
+    assert caplog.messages == [
+        (
+            "Another reflex run supervises this project's compile daemon; leaving "
+            "the compiles to it."
+        )
+    ]
+
+
 def test_await_child_kills_the_child_when_the_daemon_exits(monkeypatch):
     """A daemon unwinding mid-compile (SIGTERM, Ctrl-C) takes its child with it.
 
@@ -1252,6 +1307,38 @@ def test_watcher_preserves_snapshot_before_teardown(tmp_path, monkeypatch):
     )
 
 
+def test_stopping_the_daemon_on_windows_stops_its_compile_child(monkeypatch):
+    """Windows ends a process without its cleanup, which stops the compile child."""
+    import psutil
+
+    daemon = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import subprocess, sys, time\n"
+                "child = subprocess.Popen("
+                "[sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                "print(child.pid, flush=True)\n"
+                "time.sleep(60)\n"
+            ),
+        ],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    assert daemon.stdout is not None
+    child = psutil.Process(int(daemon.stdout.readline()))
+    monkeypatch.setattr(sys, "platform", "win32")
+    try:
+        compile_daemon._stop(daemon)
+        child.wait(timeout=5)
+        assert not child.is_running()
+    finally:
+        with contextlib.suppress(psutil.NoSuchProcess):
+            child.kill()
+        daemon.stdout.close()
+
+
 @pytest.mark.parametrize("warm_only", [False, True])
 def test_daemon_initial_work_holds_lock(tmp_path, monkeypatch, warm_only):
     """Startup either warms or compiles, always under the backend wait lock."""
@@ -1270,24 +1357,58 @@ def test_daemon_initial_work_holds_lock(tmp_path, monkeypatch, warm_only):
     )
     calls = []
 
-    def compile_app(**kwargs):
-        """Verify initial compilation blocks backend readers."""
+    def compile_app(*args):
+        """Verify initial compilation blocks backend readers.
+
+        Returns:
+            Whether the compile succeeded.
+        """
         calls.append(("compile", path_ops.is_locked(lock)))
+        return True
 
     def import_app(**kwargs):
-        """Verify warm startup only imports the application."""
+        """Verify the daemon itself only imports the application."""
         calls.append(("import", path_ops.is_locked(lock)))
 
-    monkeypatch.setattr(prerequisites, "get_compiled_app", compile_app)
+    monkeypatch.setattr(compile_daemon, "_compile_once", compile_app)
     monkeypatch.setattr(prerequisites, "get_app", import_app)
     if warm_only:
         monkeypatch.setenv("REFLEX_COMPILE_DAEMON_PRECOMPILED", "1")
     else:
         monkeypatch.delenv("REFLEX_COMPILE_DAEMON_PRECOMPILED", raising=False)
     compile_daemon._serve()
-    assert calls == [("import" if warm_only else "compile", True)]
+    assert calls == [("import", True)] + ([] if warm_only else [("compile", True)])
     assert not path_ops.is_locked(lock)
     assert "REFLEX_COMPILE_DAEMON_PRECOMPILED" not in os.environ
+
+
+def test_daemon_restarts_when_installed_packages_change(tmp_path, monkeypatch):
+    """A warm parent holds the old package code; the next change restarts it."""
+    from reflex.compiler import page_cache
+    from reflex.utils import prerequisites
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(compile_daemon, "_lock_path", lambda: tmp_path / "c.lock")
+    monkeypatch.setattr(compile_daemon, "_reload_roots", lambda: [tmp_path])
+    monkeypatch.setattr(compile_daemon, "_prepare_fork_parent", lambda roots: None)
+    monkeypatch.setattr(
+        compile_daemon._WatchState,
+        "build",
+        lambda *args: compile_daemon._WatchState([tmp_path], tmp_path),
+    )
+    monkeypatch.setenv("REFLEX_COMPILE_DAEMON_PRECOMPILED", "1")
+    monkeypatch.setattr(prerequisites, "get_app", lambda **kwargs: None)
+    compiled = []
+    monkeypatch.setattr(
+        compile_daemon, "_compile_once", lambda *args: compiled.append(args)
+    )
+    digests = iter(["before", "after"])
+    monkeypatch.setattr(page_cache, "installed_packages", lambda: next(digests))
+    monkeypatch.setattr(
+        compile_daemon, "_next_changes", lambda *args: {tmp_path / "page.py"}
+    )
+    assert compile_daemon._serve() == compile_daemon._RESTART_EXIT_CODE
+    assert compiled == []
 
 
 def test_sigterm_during_the_initial_compile_stops_the_daemon(tmp_path, monkeypatch):
@@ -1309,11 +1430,12 @@ def test_sigterm_during_the_initial_compile_stops_the_daemon(tmp_path, monkeypat
     )
     monkeypatch.delenv("REFLEX_COMPILE_DAEMON_PRECOMPILED", raising=False)
 
-    def terminated(**kwargs):
+    def terminated(*args):
         """Receive SIGTERM mid-compile."""
         compile_daemon._exit_on_sigterm(0, None)
 
-    monkeypatch.setattr(prerequisites, "get_compiled_app", terminated)
+    monkeypatch.setattr(prerequisites, "get_app", lambda **kwargs: None)
+    monkeypatch.setattr(compile_daemon, "_compile_once", terminated)
     with pytest.raises(compile_daemon._Terminated):
         compile_daemon._serve()
     assert watched == []

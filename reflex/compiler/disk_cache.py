@@ -45,7 +45,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 #: Bump when the manifest layout changes (old manifests are then ignored).
-_SCHEMA = 33
+_SCHEMA = 34
 #: Manifest filename under the web directory.
 _MANIFEST_FILE = "reflex_compile_cache.json"
 
@@ -124,9 +124,7 @@ def manifest_dependency_entries(manifest: dict[str, Any]) -> set[str]:
     entries: set[str] = set()
     for entry in manifest.get("pages", {}).values():
         entries.update(entry.get("deps", ()))
-    entries.update(
-        path for label, path in manifest.get("globals", {}).items() if label != "reflex"
-    )
+    entries.update(path for path in manifest.get("globals", {}).values())
     entries.update(manifest.get("module_states", {}).get("files", ()))
     for memo in manifest.get("memo_files", {}).values():
         entries.update(memo.get("deps", ()))
@@ -187,6 +185,7 @@ def write_manifest(
     plugin_sources: dict[str, str] | None = None,
     contexts_snapshot: compiler_utils.ContextsSnapshot | None = None,
     registrations: dict[str, str] | None = None,
+    settings: dict[str, str] | None = None,
 ) -> None:
     """Persist a manifest of the just-completed full compile.
 
@@ -210,6 +209,8 @@ def write_manifest(
             When absent, a snapshot is captured for direct callers.
         registrations: Each route's registration digest, taken before any page
             evaluated; computed now when absent.
+        settings: The environment variables and config fields the compile
+            read outside the pages (see ``page_cache.record_settings``).
     """
     _manifest_path().unlink(missing_ok=True)
     try:
@@ -218,12 +219,7 @@ def write_manifest(
         files: dict[str, page_cache.FileEntry] = {}
         if registrations is None:
             registrations = registration_digests(pages)
-        if contexts_snapshot is None and compile_ctx.stateful_routes:
-            contexts_snapshot = state_cache.contexts_snapshot(compile_ctx.app)
-
-        graph = CompileQueries()
-        sources = page_cache.PageSources(root)
-        pages_data: dict[str, Any] = {}
+        analyses: list[PageAnalysis] = []
         for page in pages:
             page_ctx = compile_ctx.compiled_pages.get(page.route)
             if (
@@ -236,11 +232,29 @@ def write_manifest(
                     "has incomplete output. The next reload will need a full compile."
                 )
                 return  # incomplete compile -> do not write a partial manifest
-            result = PageAnalysis(
-                page, page_ctx, compile_ctx.stateful_routes.get(page.route)
+            analyses.append(
+                PageAnalysis(
+                    page, page_ctx, compile_ctx.stateful_routes.get(page.route)
+                )
             )
+        added = {result.page.route: result.members for result in analyses}
+        if contexts_snapshot is None and (
+            compile_ctx.stateful_routes or any(added.values())
+        ):
+            contexts_snapshot = state_cache.contexts_snapshot(compile_ctx.app)
+        added_slices: dict[str, dict[str, Any] | None] = {}
+        if contexts_snapshot is not None:
+            contexts_snapshot, added_slices = state_cache.split_added_members(
+                contexts_snapshot, added
+            )
+
+        graph = CompileQueries()
+        sources = page_cache.PageSources(root)
+        pages_data: dict[str, Any] = {}
+        for result in analyses:
+            page = result.page
             result.evaluate(graph)
-            result.record_state(graph, contexts_snapshot)
+            result.record_state(graph, contexts_snapshot, added_slices.get(page.route))
             record = result.entry(
                 sources, state_index, hasher, files, registrations[page.route]
             )
@@ -253,7 +267,7 @@ def write_manifest(
             hasher, files, root, pages_data, root_memos=root_memos
         )
 
-        globals_: dict[str, str] = {"reflex": page_cache._reflex_version()}
+        globals_: dict[str, str] = {}
         absent: list[str] = []
         global_paths = page_cache.global_input_paths(root, sources=sources)
         page_states = {
@@ -310,7 +324,8 @@ def write_manifest(
             # project directory only.
             "root": str((root or Path.cwd()).resolve()),
             "plugin_sources": plugin_sources or {},
-            "reflex_version": globals_["reflex"],
+            "packages": page_cache.installed_packages(),
+            "settings": dict(settings or {}),
             "mode": invalidation.compile_mode(),
             "files": files,
             # Per-input labels (not one combined digest) so a later mismatch

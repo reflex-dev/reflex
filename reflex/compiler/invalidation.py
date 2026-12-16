@@ -220,7 +220,7 @@ def globals_mismatch(
 ) -> str | None:
     """Explain why the manifest's global inputs don't match, or None if they do.
 
-    The fast rebuild needs the global inputs unchanged: Reflex version,
+    The fast rebuild needs the global inputs unchanged: installed packages,
     config/lockfiles and the app-level config files (the entrypoint and the
     theme/app-wrap/stylesheet modules it imports, which configure the app-wide
     files). An entrypoint that only changed its page registrations still
@@ -245,9 +245,11 @@ def globals_mismatch(
     current_root = str(root)
     if manifest["root"] != current_root:
         return f"project root changed ({manifest['root']} -> {current_root})"
-    old_version = manifest.get("reflex_version")
-    if old_version != (version := page_cache._reflex_version()):
-        return f"reflex version changed ({old_version} -> {version})"
+    if manifest["packages"] != page_cache.installed_packages():
+        return "installed packages changed"
+    for key, digest in manifest["settings"].items():
+        if page_cache.observation(key) != digest:
+            return f"setting {key.partition(':')[2]} changed"
     old_mode = manifest.get("mode")
     if old_mode != (mode := compile_mode()):
         return f"compile mode changed ({old_mode} -> {mode})"
@@ -255,8 +257,7 @@ def globals_mismatch(
     stale = {
         label.removeprefix("app:")
         for label, path in manifest.get("globals", {}).items()
-        if label != "reflex"
-        and validator.changed(path)
+        if validator.changed(path)
         # An entry module that only changed its page registrations is compared
         # page by page (see ``pages_mismatch``).
         and not (

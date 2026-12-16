@@ -106,8 +106,9 @@ def test_reset_unique_variable_names_is_deterministic():
     assert [get_unique_variable_name() for _ in range(8)] == first
 
 
-def test_seeded_unique_variable_names_block_resumes_the_outer_sequence():
+def test_seeded_unique_variable_names_block_resumes_the_outer_sequence(monkeypatch):
     """A seeded block draws by its seed alone and keeps its names reserved."""
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", "1")
     from reflex_base.vars.base import (
         USED_VARIABLES,
         get_unique_variable_name,
@@ -140,13 +141,39 @@ def test_seeded_unique_variable_names_block_resumes_the_outer_sequence():
     assert get_unique_variable_name() not in block_names
 
 
-def test_seeded_unique_variable_names_are_per_page():
+def test_unique_names_keep_one_sequence_without_the_compile_cache(monkeypatch):
+    """Without the compile cache, seeding leaves the process-wide sequence alone."""
+    from reflex_base.vars.base import (
+        get_unique_variable_name,
+        reset_unique_variable_names,
+        seed_unique_variable_names,
+        seeded_unique_variable_names,
+        unique_names_seeded,
+    )
+
+    monkeypatch.delenv("REFLEX_COMPILE_CACHE", raising=False)
+    reset_unique_variable_names()
+    expected = [get_unique_variable_name() for _ in range(3)]
+    reset_unique_variable_names()
+    drawn = [get_unique_variable_name()]
+    seed_unique_variable_names("/page")
+    with seeded_unique_variable_names("state.one"):
+        drawn.append(get_unique_variable_name())
+    drawn.append(get_unique_variable_name())
+    assert drawn == expected
+    assert unique_names_seeded() is False
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", "1")
+    assert unique_names_seeded() is True
+
+
+def test_seeded_unique_variable_names_are_per_page(monkeypatch):
     """Each page seed yields its own reproducible sequence, resumable later.
 
     Incremental compiles regenerate a subset of pages; a page's names must not
     depend on which other pages compiled before it (or the reused pages would
     share "unique" names with the recompiled one).
     """
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", "1")
     from reflex_base.vars.base import (
         get_unique_variable_name,
         restore_unique_variable_name_state,

@@ -662,6 +662,7 @@ def _compile_vite_config(config: Config):
         sourcemap=environment.VITE_SOURCEMAP.get(),
         minify=environment.VITE_MINIFY.get(),
         allowed_hosts=config.vite_allowed_hosts,
+        react_vendor_chunk=environment.REFLEX_COMPILE_CACHE.get(),
     )
 
 

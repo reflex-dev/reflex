@@ -67,7 +67,7 @@ You can directly import the module or import another module that imports the dec
 
 ## Declaring compile-time dependencies
 
-With the experimental incremental compiler enabled (`REFLEX_COMPILE_CACHE=1`), Reflex can reuse a previously rendered page. During page evaluation, Reflex records ordinary Python file reads, `Path.exists()` checks, environment lookups through `os.getenv` and `os.environ`, and directory listings (including common glob operations). It checks file presence, environment values and directory fingerprints on each compile, even when the file watcher reports no changes.
+With the experimental incremental compiler enabled (`REFLEX_COMPILE_CACHE=1`), Reflex can reuse a previously rendered page. During page evaluation, Reflex records ordinary Python file reads, `Path.exists()` checks, environment lookups through `os.getenv` and `os.environ`, and directory listings (including common glob operations). It checks file presence, environment values and directory fingerprints on each compile, even when the file watcher reports no changes. A change to a Reflex setting the compile read (an `rxconfig.py` field or a `REFLEX_*` environment variable) or to the installed packages makes the next compile a full one.
 
 `os.listdir` tracks the names in the order returned. `os.scandir` also tracks entry types. If a page stops a scan early, Reflex evaluates it again on the next compile. Declare a file glob when changes to the contents of unread files should also invalidate the page.
 
