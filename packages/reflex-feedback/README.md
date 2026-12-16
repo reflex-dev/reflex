@@ -41,7 +41,7 @@ class FeedbackState(rx.State):
 Drag **Feedback** to reposition it. While recording, use **Add comment** to
 drag over an area and write a note. After **Save** or **Cancel**, drag again
 to mark another area. Press **Esc** or choose **Add comment** again to stop
-drawing. Drag pins to move them. The color menu also lets you clear all notes.
+drawing. Drag pins to move them. Open a pin to edit or delete its note.
 Click the timer to minimize the toolbar. Choose **×** and confirm **Discard**
 to delete the recording and notes without sending them. **Keep** returns to
 the previous recording or paused state.

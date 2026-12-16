@@ -286,7 +286,7 @@ To turn the plugin on for a deployment without editing `rxconfig.py`, set `REFLE
 
 Recording uses `getDisplayMedia` and `MediaRecorder`. In browsers without these APIs, the default button explains that tab sharing requires a supported desktop browser. Chromium browsers offer the current tab first. Firefox and Safari ask the user to pick a window or screen.
 
-You can drag **Feedback** out of the way. The browser remembers its position and your annotation color. While recording, select **Add comment** and drag over an area. After **Save** or **Cancel**, drag again to mark another area. Press **Esc** or select **Add comment** again to stop drawing. Drag a saved note’s numbered pin to reposition it. The color menu also lets you clear all notes and undo the clear.
+You can drag **Feedback** out of the way. The browser remembers its position and your annotation color. While recording, select **Add comment** and drag over an area. After **Save** or **Cancel**, drag again to mark another area. Press **Esc** or select **Add comment** again to stop drawing. Drag a saved note’s numbered pin to reposition it. Open a pin to edit or delete its note.
 
 Click the timer to minimize the toolbar. Select **×** to pause and choose whether to **Discard** the recording and notes or **Keep** them. **Keep** restores the previous recording or paused state. **Stop & send** submits the recording and shows the result in the same place.
 
@@ -399,7 +399,6 @@ def feedback_ui() -> rx.Component:
 | `toggle_microphone` | Mute or unmute the microphone, or ask for it again. |
 | `toggle_drawing` | Let the user draw a comment's box, or stop. |
 | `toggle_pause` | Pause or resume recording and its timer without ending tab sharing. |
-| `clear_comments`, `undo_clear` | Clear all comments or restore the most recently cleared group during the same recording. |
 | `edit(comment)`, `remove(comment)` | Change a comment's note, as the `on_change` of a text field, or remove it. |
 
 An action that the current `status` does not allow does nothing. Actions run in the browser during the click, because browsers only let a click start a recording, so an event handler cannot return one. To also run an event handler, use a list: `on_click=[recorder.start, State.count_click]`.

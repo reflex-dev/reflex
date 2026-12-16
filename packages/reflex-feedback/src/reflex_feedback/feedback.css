@@ -601,19 +601,6 @@
   top: calc(100% + 10px);
   transform-origin: 75% top;
 }
-.rxfb-controls .palette-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 24px;
-}
-.rxfb-controls .rxfb-palette .tool-clear {
-  width: auto;
-  padding-inline: 6px;
-  height: 28px;
-  font-size: 12px;
-  color: #ff9999;
-}
 .rxfb-controls .rxfb-palette strong {
   font-size: 12px;
   font-weight: 550;
@@ -644,17 +631,8 @@
   color: var(--note-ink);
 }
 .rxfb-controls .tool-notice {
-  display: flex;
-  align-items: center;
-  gap: 14px;
   padding: 10px 14px;
   font-size: 12px;
-}
-.rxfb-controls .tool-notice button {
-  width: auto;
-  height: 22px;
-  font-weight: 650;
-  text-decoration: underline;
 }
 @keyframes rxfb-pop {
   from {
@@ -682,7 +660,6 @@
     background-color: var(--note-color);
     filter: brightness(1.08);
   }
-  .rxfb-controls .rxfb-tools .tool-clear:enabled:hover,
   .rxfb-controls .rxfb-tools .discard-confirm:hover {
     background: #ff535a24;
   }
@@ -745,6 +722,8 @@
   width: max-content;
   overflow-wrap: anywhere;
   max-width: min(222px, 100vw - 24px);
+  white-space: pre-line;
+  text-align: center;
   background: #1b1b1c;
   color: #fafafa;
   font: 500 12px/16px system-ui;
@@ -888,9 +867,6 @@
 .rxfb-controls .rxfb-tools .tool-notice {
   overflow-wrap: anywhere;
   line-height: 1.45;
-}
-.rxfb-controls .rxfb-tools .tool-notice button {
-  flex: none;
 }
 @media (max-width: 510px) {
   .rxfb-controls .rxfb-tools .tool-grip,

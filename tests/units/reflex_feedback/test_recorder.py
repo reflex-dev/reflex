@@ -41,8 +41,6 @@ ACTIONS = {
     "toggle_microphone": "toggleFeedbackMicrophone",
     "toggle_drawing": "toggleFeedbackDrawing",
     "toggle_pause": "toggleFeedbackPause",
-    "clear_comments": "clearFeedbackComments",
-    "undo_clear": "undoFeedbackClear",
 }
 
 

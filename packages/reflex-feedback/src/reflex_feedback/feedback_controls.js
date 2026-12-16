@@ -16,8 +16,6 @@ const OPEN_COMMENT = `${COMMENT}[data-open]`;
 const PIN = ".rxfb-pin";
 const DRAW = ".rxfb-draw";
 
-// Allow extra time to reach Undo before the notice disappears.
-const UNDO_NOTICE_MS = 6_500;
 const MESSAGE_MS = 4_000;
 const TOOLTIP_DELAY_MS = 500;
 const SAVED_MARK_MS = 480;
@@ -89,7 +87,7 @@ function bindToolbar(root, panel, on) {
       notice.hidden ||
       noticeTimer ||
       document.hidden ||
-      notice.matches(":hover,:focus-within")
+      notice.matches(":hover")
     )
       return;
     noticeStart = performance.now();
@@ -103,18 +101,15 @@ function bindToolbar(root, panel, on) {
   }
   on(notice, "pointerenter", pauseNotice);
   on(notice, "pointerleave", resumeNotice);
-  on(notice, "focusin", pauseNotice);
-  on(notice, "focusout", () => queueMicrotask(resumeNotice));
   on(document, "visibilitychange", () =>
     document.hidden ? pauseNotice() : resumeNotice(),
   );
-  function show(message, undo = false) {
+  function show(message) {
     pauseNotice();
     dismissTip(true);
-    notice.querySelector("span").textContent = message;
-    notice.querySelector("button").hidden = !undo;
+    notice.textContent = message;
     notice.hidden = !message;
-    noticeRemaining = undo ? UNDO_NOTICE_MS : MESSAGE_MS;
+    noticeRemaining = MESSAGE_MS;
     resumeNotice();
   }
 
@@ -482,12 +477,6 @@ function bindToolbar(root, panel, on) {
       return;
     }
     const tool = e.target.closest("[data-tool]")?.dataset.tool;
-    if (tool === "clear") {
-      colors(false);
-      panel.querySelector(PALETTE_BUTTON)?.focus({ preventScroll: true });
-      show("Annotations cleared", true);
-    }
-    if (notice.contains(e.target)) show("Annotations restored");
     if (tool === "palette") colors(palette.hidden);
     if (tool === "minimize") {
       expand(false);

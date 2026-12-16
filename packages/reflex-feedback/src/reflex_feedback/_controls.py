@@ -144,20 +144,7 @@ def palette() -> rx.Component:
         The color popover.
     """
     return rx.el.div(
-        rx.el.div(
-            rx.el.strong("Annotation color"),
-            rx.cond(
-                recorder.comments.length() > 0,
-                rx.el.button(
-                    "Clear all",
-                    type="button",
-                    class_name="tool-clear",
-                    custom_attrs={"data-tool": "clear"},
-                    on_click=recorder.clear_comments,
-                ),
-            ),
-            class_name="palette-header",
-        ),
+        rx.el.strong("Annotation color"),
         rx.el.div(
             *(
                 rx.el.button(
@@ -246,6 +233,7 @@ def panel() -> rx.Component:
         The toolbar.
     """
     recording = recorder.status == "recording"
+    auto_send_hint = "Sends automatically at 0:00"
     empty = recorder.comments.length() == 0
     return rx.el.div(
         rx.el.div(
@@ -261,9 +249,12 @@ def panel() -> rx.Component:
                         ui.clock(),
                         type="button",
                         aria_label="Minimize recording toolbar",
-                        aria_description="Sends automatically when time runs out",
+                        aria_description=auto_send_hint,
                         class_name="tool-clock",
-                        custom_attrs={"data-tool": "minimize"},
+                        custom_attrs={
+                            "data-tool": "minimize",
+                            "data-tip": f"Minimize toolbar\n{auto_send_hint}",
+                        },
                     ),
                     ui._microphone_button(
                         _icon("Mic01Icon"), _icon("MicOff01Icon"), {"title": None}
@@ -365,18 +356,7 @@ def panel() -> rx.Component:
         rx.el.span(
             role="tooltip", class_name="tool-tip", id="rxfb-tooltip", hidden=True
         ),
-        rx.el.div(
-            rx.el.span(),
-            rx.el.button(
-                "Undo",
-                type="button",
-                hidden=True,
-                on_click=recorder.undo_clear,
-            ),
-            role="status",
-            class_name="tool-notice",
-            hidden=True,
-        ),
+        rx.el.span(role="status", class_name="tool-notice", hidden=True),
         class_name="rxfb-tools",
         custom_attrs={
             "data-status": recorder.status,

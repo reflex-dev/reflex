@@ -124,7 +124,6 @@ import {
  * @property {number} limitTimer
  * @property {number | null} pausedAt
  * @property {number} pausedMs
- * @property {Comment[]} cleared
  * @property {Comment[]} comments
  * @property {number} nextId
  * @property {{time_ms: number, url: string}[]} navigations
@@ -771,7 +770,6 @@ function createSession(id, release, saved, parts = [], frames = new Map()) {
     startedAt: saved.startedAt,
     pausedAt: saved.pausedAt ?? null,
     pausedMs: saved.pausedMs ?? 0,
-    cleared: [],
     limitMs: env.FEEDBACK.max_duration * 1000,
     limitTimer: 0,
     comments: [],
@@ -1382,26 +1380,6 @@ export function moveFeedbackComment(id, dx, dy) {
   Object.assign(comment.record, record);
   placeAll([comment]);
   captureFrame(s, comment);
-  void save(s);
-}
-
-/** Clear annotations, retaining a single undo for this recording. */
-export function clearFeedbackComments() {
-  const s = session;
-  if (!s?.capture || s.stopping || !s.comments.length) return;
-  s.cleared = s.comments;
-  s.comments = [];
-  publish({ comments: [] });
-  void save(s);
-}
-
-/** Restore cleared annotations without discarding any newer ones. */
-export function undoFeedbackClear() {
-  const s = session;
-  if (!s?.capture || s.stopping || !s.cleared.length) return;
-  s.comments = [...s.cleared, ...s.comments];
-  s.cleared = [];
-  publish({ comments: shownComments(s) });
   void save(s);
 }
 

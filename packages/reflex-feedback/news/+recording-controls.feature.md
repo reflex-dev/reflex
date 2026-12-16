@@ -1,1 +1,1 @@
-Move and minimize the feedback toolbar, pause a recording, and add, reposition or clear colored annotations. Apps that supply a custom feedback UI can keep using the existing components.
+Move and minimize the feedback toolbar, pause or discard a recording, and add, move or delete individual colored annotations. Apps that supply a custom feedback UI can keep using the existing components.

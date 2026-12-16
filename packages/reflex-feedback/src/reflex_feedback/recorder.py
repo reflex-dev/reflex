@@ -185,9 +185,6 @@ toggle_microphone: Var[EventChain]
 toggle_drawing: Var[EventChain]
 # Pause or resume a live capture without stopping tab sharing.
 toggle_pause: Var[EventChain]
-# Clear the current recording's comments or restore the last group cleared.
-clear_comments: Var[EventChain]
-undo_clear: Var[EventChain]
 
 # The Vars above, which ``__getattr__`` gives out.
 _VARS: dict[str, Var] = {
@@ -213,8 +210,6 @@ _VARS: dict[str, Var] = {
     ),
     "toggle_drawing": _action("toggleFeedbackDrawing", "toggleFeedbackDrawing"),
     "toggle_pause": _action("toggleFeedbackPause", "toggleFeedbackPause"),
-    "clear_comments": _action("clearFeedbackComments", "clearFeedbackComments"),
-    "undo_clear": _action("undoFeedbackClear", "undoFeedbackClear"),
 }
 
 
