@@ -19,7 +19,7 @@ import subprocess
 import sys
 import threading
 from collections import namedtuple
-from collections.abc import AsyncGenerator, Callable, Mapping
+from collections.abc import AsyncGenerator, Callable, Coroutine, Mapping
 from hashlib import md5
 from pathlib import Path
 from textwrap import dedent
@@ -39,7 +39,12 @@ from reflex_base.event import Event, EventHandler, EventSpec
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor import BaseStateEventProcessor
 from reflex_base.registry import RegistrationContext
-from reflex_base.state.delta import Delta, _resolve_delta, _suppress_delta_recording
+from reflex_base.state.delta import (
+    Delta,
+    _resolve_delta,
+    _snapshot_errors,
+    _suppress_delta_recording,
+)
 from reflex_base.state.proxy import MutableProxy
 from reflex_base.state.token import BaseStateToken
 from reflex_base.utils import format, types
@@ -129,6 +134,7 @@ formatted_router_vars = {
         "client_token": "",
         "client_ip": "",
         "session_id": "",
+        "backend_url": "",
     },
     "rx_router_headers" + FIELD_MARKER: {
         "host": "",
@@ -1204,6 +1210,17 @@ def test_get_client_ip(test_state, router_data):
     assert test_state.router.session.client_ip == "127.0.0.1"
 
 
+def test_get_backend_url(test_state, router_data):
+    """Test getting the backend url the client reported at connect.
+
+    Args:
+        test_state: A state.
+        router_data: The router data fixture.
+    """
+    test_state.router = RouterData.from_router_data(router_data)
+    assert test_state.router.session.backend_url == "http://localhost:8000/"
+
+
 def test_get_current_page(test_state):
     assert test_state.router._page.path == ""
 
@@ -1535,17 +1552,29 @@ class AsyncInitialValueDependencyState(BaseState):
         return await self.async_no_initial + await self.async_source
 
 
-async def test_initial_dict_async_computed_vars_use_initial_value_of_dependencies() -> (
-    None
-):
+@pytest.mark.parametrize("collect_errors", [False, True])
+async def test_initial_dict_async_computed_vars_use_initial_value_of_dependencies(
+    collect_errors: bool,
+) -> None:
     """Async computed vars read initial values in the initial dict as sync ones do.
 
     Each getter without an initial value runs once per build, even though the
     dict and another getter both await it, and nothing it computes is cached.
+    Hydration builds the same dict while it collects the errors of raising
+    vars, which defers each async getter until the dict is resolved.
+
+    Args:
+        collect_errors: Whether errors of raising vars are collected, as in hydration.
     """
     AsyncInitialValueDependencyState.getter_calls.clear()
     s = AsyncInitialValueDependencyState()
-    d = await _resolve_delta(s.dict(initial=True))
+    errors: list[Exception] = []
+    token = _snapshot_errors.set(errors if collect_errors else None)
+    try:
+        d = await _resolve_delta(s.dict(initial=True))
+    finally:
+        _snapshot_errors.reset(token)
+    assert errors == []
     state_vars = d[AsyncInitialValueDependencyState.get_full_name()]
     for router_var in constants.ROUTER_VARS:
         state_vars.pop(router_var + FIELD_MARKER)
@@ -2469,11 +2498,14 @@ def test_computed_var_depends_on_parent_non_cached():
 
 
 @pytest.mark.parametrize("use_partial", [True, False])
-def test_cached_var_depends_on_event_handler(use_partial: bool):
+def test_cached_var_depends_on_event_handler(
+    use_partial: bool, monkeypatch: pytest.MonkeyPatch
+):
     """A cached var that calls an event handler calculates deps correctly.
 
     Args:
         use_partial: if true, replace the EventHandler with functools.partial
+        monkeypatch: The pytest monkeypatch fixture.
     """
     counter = 0
 
@@ -2498,7 +2530,8 @@ def test_cached_var_depends_on_event_handler(use_partial: bool):
             def __get__(self, instance: Any, owner: Any = None) -> Any:
                 return self if instance is None else MethodType(self, instance)
 
-        HandlerState.handler = MethodPartial(HandlerState.handler.fn)  # pyright: ignore [reportFunctionMemberAccess]
+        handler_fn = HandlerState.event_handlers["handler"].fn
+        monkeypatch.setattr(HandlerState, "handler", MethodPartial(handler_fn))
         assert isinstance(HandlerState.handler, functools.partial)
     else:
         assert isinstance(HandlerState.handler, EventHandler)
@@ -5031,6 +5064,17 @@ def test_update_router_vars_granular_delta(test_state: TestState) -> None:
     assert test_state.router.session.session_id == "sid2"
     test_state._clean()
 
+    # A reconnect through another backend url also rebuilds only the session.
+    moved_router_data = {
+        **reconnect_router_data,
+        RouteVar.BACKEND_URL: "https://app.example.com/",
+    }
+    test_state._update_router_vars(moved_router_data, reconnect_router_data)
+    assert test_state.dirty_vars & set(constants.ROUTER_VARS) == {"rx_router_session"}
+    assert test_state.router.session.backend_url == "https://app.example.com/"
+    test_state._clean()
+    reconnect_router_data = moved_router_data
+
     # Header change: headers, and the page/URL whose host derives from them.
     # route_id derives from the path alone, so it is left clean.
     new_headers_router_data = {
@@ -6751,6 +6795,65 @@ def test_dict_and_get_delta():
             "bar" + FIELD_MARKER: "foo",
         }
     }
+
+
+def test_dict_closes_its_coroutines_when_a_substate_raises(
+    async_var_coroutines: Callable[[type[BaseState]], list[Coroutine[Any, Any, Any]]],
+):
+    """A snapshot that fails to build closes the async var coroutines it already made.
+
+    Nothing resolves such a snapshot, so each would warn that it was never awaited.
+
+    Args:
+        async_var_coroutines: Records the coroutines of async computed vars.
+    """
+
+    class AsyncSnapshotState(BaseState):
+        count: int = 0
+
+        @rx.var
+        async def doubled(self) -> int:
+            return self.count * 2
+
+    class RaisingSnapshotSubstate(AsyncSnapshotState):
+        _data: dict[str, str] = {}
+
+        @rx.var
+        def user(self) -> str:
+            return self._data["user"]
+
+    made = async_var_coroutines(AsyncSnapshotState)
+
+    with pytest.raises(KeyError, match=r"^'user'$"):
+        AsyncSnapshotState().dict()
+
+    assert [inspect.getcoroutinestate(c) for c in made] == [inspect.CORO_CLOSED]
+
+
+def test_repr_closes_the_coroutines_of_async_computed_vars(
+    async_var_coroutines: Callable[[type[BaseState]], list[Coroutine[Any, Any, Any]]],
+):
+    """The repr of a state closes the coroutines it makes of its async computed vars.
+
+    Logging a state, or an error reporter capturing it as a local, would
+    otherwise leave one per async var to warn that it was never awaited.
+
+    Args:
+        async_var_coroutines: Records the coroutines of async computed vars.
+    """
+
+    class AsyncReprState(BaseState):
+        count: int = 1
+
+        @rx.var
+        async def doubled(self) -> int:
+            return self.count * 2
+
+    made = async_var_coroutines(AsyncReprState)
+
+    repr(AsyncReprState())
+
+    assert [inspect.getcoroutinestate(c) for c in made] == [inspect.CORO_CLOSED]
 
 
 def test_dict_reads_stored_fields_from_instance_dict(monkeypatch: pytest.MonkeyPatch):

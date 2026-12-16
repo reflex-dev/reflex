@@ -1,0 +1,1 @@
+Add `router.session.backend_url`, the backend root URL the browser connected to, such as `https://app.example.com/` for a frontend exported with the default `localhost` `api_url`. The browser reports it, so use it only to answer that client; it is empty when the frontend reported none or an invalid URL.

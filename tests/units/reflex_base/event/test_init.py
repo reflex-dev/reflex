@@ -396,6 +396,49 @@ def test_a_callable_with_a_required_keyword_only_parameter_is_rejected() -> None
     )
 
 
+class ForwardingState(rx.State):
+    """A state whose handlers forward a callback and receive its result."""
+
+    def save(self, prefix: str, result: str):
+        """Take a bound prefix and the result the callback supplies.
+
+        Args:
+            prefix: The bound prefix.
+            result: The result supplied when the callback runs.
+        """
+
+    def relay(self, callback: rx.event.EventCallback[str]):
+        """Take a callback to forward.
+
+        Args:
+            callback: The callback to forward.
+        """
+
+
+def test_an_uncalled_handler_passed_as_an_argument_is_a_partial_event() -> None:
+    """The handler is sent with no arguments bound, as if it had been called."""
+    relay = cast(EventHandler, ForwardingState.relay)
+    save = cast(EventHandler, ForwardingState.save)
+
+    assert [(str(name), str(value)) for name, value in relay(save).args] == [
+        (
+            "callback",
+            f'(ReflexEvent("{format.format_event_handler(save)}", ({{  }}), ({{  }})))',
+        )
+    ]
+
+
+def test_a_handler_bound_by_keyword_gets_the_trigger_argument_by_name() -> None:
+    """The trigger's value fills the parameter left unbound, not the bound one."""
+    save = cast(EventHandler, ForwardingState.save)
+    spec = call_event_handler(save(result="r"), lambda value: [value], key="on_change")
+
+    assert [(str(name), str(value)) for name, value in spec.args] == [
+        ("result", '"r"'),
+        ("prefix", "_value"),
+    ]
+
+
 def test_pointer_event_spec_passes_the_click_count() -> None:
     """A click handler can tell the second click of a double click from a single click."""
     (info,) = pointer_event_spec(Var("_e").to(ObjectVar, JavascriptPointerEvent))

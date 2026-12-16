@@ -386,8 +386,13 @@ html .ReflexSearch-overlay :is(.ReflexSearch-escape, .ReflexSearch-hit, .ReflexS
   }
 }
 
-/* The shared footer exposes source links in its first row's action group. */
-.docs-page-footer > div:first-child > div:last-child a {
+.docs-status-controls > a > div {
+  font-size: 12px;
+  font-weight: 400;
+  padding-inline: 0;
+}
+
+.docs-source-actions a {
   min-height: 32px;
   border-radius: var(--docs-control-radius);
   font: 525 12px/20px var(--font-heading);
