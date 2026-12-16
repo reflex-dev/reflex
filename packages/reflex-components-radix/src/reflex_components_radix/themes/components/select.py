@@ -1,5 +1,6 @@
 """Interactive components provided by @radix-ui/themes."""
 
+from collections import deque
 from collections.abc import Sequence
 from typing import Any, ClassVar, Literal
 
@@ -136,14 +137,17 @@ class SelectRoot(RadixThemesComponent):
         Returns:
             The trigger's id, or None when there is no trigger.
         """
-        components = list(self.children)
+        components = deque(self.children)
         while components:
-            component = components.pop(0)
+            component = components.popleft()
             if isinstance(component, SelectTrigger):
                 if component.id is not None:
                     return component.id
                 return component.custom_attrs.get("id")
-            if isinstance(component, Component):
+            # The trigger sits outside the content, which may hold other selects.
+            if isinstance(component, Component) and not isinstance(
+                component, (SelectContent, SelectRoot)
+            ):
                 components.extend(component.children)
                 components.extend(component._get_components_in_props())
         return None

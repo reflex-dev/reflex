@@ -169,6 +169,14 @@ def test_on_submit_warns_for_select_with_only_an_id(caplog):
                 ),
                 rx.select.content(rx.select.item("apple", value="apple")),
             ),
+            # A dynamic id can't be named in the warning.
+            rx.select(["apple", "grape"], id=_SubmitState.router.page.path),
+            # An unnamed select doesn't take the id of a select in its content.
+            rx.select.root(
+                rx.select.content(
+                    rx.select(["apple"], id="inner_select", name="inner_select")
+                ),
+            ),
             on_submit=_SubmitState.on_submit,
         )
     assert [record.getMessage() for record in caplog.records] == [
