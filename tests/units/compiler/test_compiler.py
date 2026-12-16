@@ -1882,8 +1882,13 @@ def test_register_plugin_routes_hook_failure_is_atomic():
     assert "first-plugin-page" in app._unevaluated_pages
 
 
-def test_register_plugin_routes_rejects_app_route_conflict_atomically():
-    """An app-owned route cannot be replaced by a plugin contribution."""
+@pytest.mark.parametrize("route", ["/shared", "/Shared"])
+def test_register_plugin_routes_rejects_app_route_conflict_atomically(route):
+    """An app-owned route cannot be replaced by a plugin contribution.
+
+    Args:
+        route: Route claimed by the conflicting plugin.
+    """
 
     class ConflictingPlugin(rx.plugins.Plugin):
         """Plugin claiming an app-owned route."""
@@ -1895,7 +1900,7 @@ def test_register_plugin_routes_rejects_app_route_conflict_atomically():
                 add_page: The staged page-adding capability.
                 _: Additional hook context.
             """
-            add_page(lambda: rx.el.div("plugin"), route="/shared")
+            add_page(lambda: rx.el.div("plugin"), route=route)
 
     app = rx.App()
     app.add_page(lambda: rx.el.div("app"), route="/shared")
@@ -1910,8 +1915,13 @@ def test_register_plugin_routes_rejects_app_route_conflict_atomically():
     assert len(app._unevaluated_pages) == 1
 
 
-def test_register_plugin_routes_rejects_plugin_conflict_atomically():
-    """Two plugins cannot silently claim the same route."""
+@pytest.mark.parametrize("route", ["/shared", "/Shared"])
+def test_register_plugin_routes_rejects_plugin_conflict_atomically(route):
+    """Two plugins cannot silently claim the same route.
+
+    Args:
+        route: Route claimed by the conflicting plugin.
+    """
 
     class FirstPlugin(rx.plugins.Plugin):
         """First owner of the shared route."""
@@ -1935,7 +1945,7 @@ def test_register_plugin_routes_rejects_plugin_conflict_atomically():
                 add_page: The staged page-adding capability.
                 _: Additional hook context.
             """
-            add_page(lambda: rx.el.div("second"), route="/shared")
+            add_page(lambda: rx.el.div("second"), route=route)
 
     app = rx.App()
 
@@ -2021,7 +2031,7 @@ def test_register_plugin_routes_rejects_structural_plugin_conflict_atomically():
 
 def test_register_plugin_routes_has_app_page_excludes_plugin_contributions():
     """The route probe sees app pages but not staged plugin pages."""
-    observed: list[tuple[bool, bool]] = []
+    observed: list[tuple[bool, bool, bool, bool]] = []
 
     class ContributingPlugin(rx.plugins.Plugin):
         """Plugin staging a route before the probing plugin runs."""
@@ -2046,11 +2056,17 @@ def test_register_plugin_routes_has_app_page_excludes_plugin_contributions():
                 _: Additional hook context.
             """
             observed.append((
-                has_app_page("/app-page/"),
-                has_app_page("/plugin-page"),
+                has_app_page("/App-Page/"),
+                has_app_page("/Plugin-Page"),
+                has_app_page("/Posts/[slug]/edit"),
+                has_app_page("/Posts/[slug]/view"),
             ))
 
-    app = rx.App()
+    class ProbeState(BaseState):
+        """Keep the dynamic argument local to this test."""
+
+    app = rx.App(_state=ProbeState)
+    app.add_page(lambda: rx.el.div(), route="/posts/[id]/edit")
     app.add_page(lambda: rx.el.div(), route="/app-page")
 
     compiler._register_plugin_routes(
@@ -2058,7 +2074,7 @@ def test_register_plugin_routes_has_app_page_excludes_plugin_contributions():
         [ContributingPlugin(), ProbingPlugin()],
     )
 
-    assert observed == [(True, False)]
+    assert observed == [(True, False, True, False)]
 
 
 def test_register_plugin_routes_invalidates_router_cache():
@@ -2591,6 +2607,28 @@ def test_no_ssr_dynamic_import_names_the_client_side_wrapper():
     assert Plotly.create()._get_dynamic_imports().endswith(', "Plot")')
 
 
+def test_compile_app_root_sorts_dynamic_imports(mocker: MockerFixture):
+    """The app root emits its dynamic imports sorted, as pages and memos do.
+
+    ``_get_all_dynamic_imports`` returns a set of strings, which iterates in an
+    order that varies with PYTHONHASHSEED.
+
+    Args:
+        mocker: Makes the root's dynamic imports come in reverse order.
+    """
+    chart = 'const Chart = ClientSide(lazy(() => import("chart")));'
+    player = 'const Player = ClientSide(lazy(() => import("player")));'
+    root = rx.el.div()
+    mocker.patch.object(
+        type(root), "_get_all_dynamic_imports", return_value=[player, chart]
+    )
+    template = mocker.spy(compiler.templates, "app_root_template")
+
+    compiler.compile_app_root(root)
+
+    assert template.call_args.kwargs["dynamic_imports"] == [chart, player]
+
+
 def test_compile_app_drops_event_caches_from_earlier_compiles(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
 ):
@@ -2924,3 +2962,39 @@ def test_compile_app_without_state_ignores_unused_stateful_memos(state_label: st
     app.add_page(lambda: static_card(), route="/")
 
     assert compiler.compile_app(app, dry_run=True, use_rich=False) is True
+
+
+def test_into_component_plain_mapping_indexed_with_var():
+    """Indexing a plain mapping with a Var explains the State/Var requirement."""
+    data = {"a": {"b": "hello"}}
+
+    def page() -> Component:
+        return rx.foreach(
+            rx.Var.create(["a"]),
+            lambda key: rx.text(data[key]["b"]),
+        )
+
+    with pytest.raises(TypeError) as err:
+        compiler.into_component(page)
+    assert str(err.value) == (
+        "Cannot index a plain Python mapping with a Var. The Var is only a placeholder at compile time and has no key to look up. Attach the data to a State field, wrap the mapping with rx.Var.create(), or pass the mapping as an rx.Var[...] argument to an @rx.memo function."
+    )
+
+
+def test_into_component_var_mapping_indexed_with_var():
+    """A mapping wrapped in a Var can still be indexed with a Var inside foreach."""
+    data = {"a": {"b": "hello"}}
+
+    def page() -> Component:
+        return rx.foreach(
+            rx.Var.create(["a"]),
+            lambda key: rx.text(rx.Var.create(data)[key]["b"]),
+        )
+
+    component = compiler.into_component(page)
+    rendered = re.sub(r"index_[0-9a-f]{32}", "index_<hash>", str(component))
+    assert rendered == (
+        'Array.prototype.map.call(["a"] ?? [],((key_rx_state_,index_<hash>)=>'
+        '(jsx(RadixThemesText,{as:"p",key:index_<hash>},'
+        '({ ["a"] : ({ ["b"] : "hello" }) })?.[key_rx_state_]?.["b"]))))'
+    )

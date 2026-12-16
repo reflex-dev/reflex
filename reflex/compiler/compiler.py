@@ -200,7 +200,7 @@ def _compile_app(
         window_libraries=window_libraries,
         lazy_window_libraries=lazy_window_libraries,
         render=app_root.render(),
-        dynamic_imports=app_root._get_all_dynamic_imports(),
+        dynamic_imports=sorted(app_root._get_all_dynamic_imports()),
         hydrate_fallback_export=hydrate_fallback_export,
     )
 
@@ -1011,7 +1011,7 @@ def into_component(component: Component | ComponentCallable) -> Component:
         key = e.args[0] if e.args else None
         if key is not None and isinstance(key, Var):
             raise TypeError(
-                "Cannot access a primitive map with a Var. Consider calling rx.Var.create() on the map."
+                "Cannot index a plain Python mapping with a Var. The Var is only a placeholder at compile time and has no key to look up. Attach the data to a State field, wrap the mapping with rx.Var.create(), or pass the mapping as an rx.Var[...] argument to an @rx.memo function."
             ).with_traceback(e.__traceback__) from None
         raise
     except TypeError as e:
@@ -1405,6 +1405,7 @@ def compile_app(
     from reflex_base.components.dynamic import _reset_bundled_libraries_for_compile
 
     app._apply_decorated_pages()
+    app._check_routes_conflict()
     config = get_config()
     _register_plugin_routes(app, config.plugins)
     app._pages = {}
@@ -1510,7 +1511,6 @@ def compile_app(
         )
 
     for route, page_ctx in compile_ctx.compiled_pages.items():
-        app._check_routes_conflict(route)
         if not isinstance(page_ctx.root_component, Component):
             msg = (
                 f"Compiled page {route!r} root must be a Component before it can "
