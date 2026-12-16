@@ -371,6 +371,9 @@ def test_landing_actions_match_marketing_homepage(page: Page, width: int):
         expect(surface).to_have_css("font-size", "15px")
         link.focus()
         expect(link).to_have_css("outline-style", "solid")
+    for title in ("Platform", "Python Framework"):
+        action = page.locator(".docs-hero").get_by_role("link", name=title, exact=True)
+        expect(action.locator("svg")).to_be_visible()
     secondary = page.locator(".docs-hero .docs-action-secondary > div")
     secondary.hover()
     expect(secondary).to_have_css("background-color", "rgb(249, 249, 249)")

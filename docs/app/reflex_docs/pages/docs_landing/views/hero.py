@@ -53,6 +53,7 @@ def hero() -> rx.Component:
                 rx.el.a(
                     button(
                         "Platform",
+                        ui.icon("ArrowUpRight01Icon", size=16, aria_hidden=True),
                         variant="primary",
                         size="md",
                         native_button=False,
@@ -63,6 +64,7 @@ def hero() -> rx.Component:
                 rx.el.a(
                     button(
                         "Python Framework",
+                        ui.icon("ArrowUpRight01Icon", size=16, aria_hidden=True),
                         variant="outline",
                         size="md",
                         native_button=False,
