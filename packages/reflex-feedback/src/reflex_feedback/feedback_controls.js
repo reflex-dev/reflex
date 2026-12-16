@@ -3,17 +3,18 @@ import { createElement, useLayoutEffect, useRef } from "react";
 import {
   moveFeedbackComment,
   toggleFeedbackDrawing,
+  toggleFeedbackPause,
   useFeedbackMeter,
 } from "./feedback";
 import "./feedback.css";
 
 const TOOLS = ".rxfb-tools";
 const PALETTE = ".rxfb-palette";
-const MORE_BUTTON = ".tool-more";
 const PALETTE_BUTTON = ".tool-palette";
 const COMMENT = ".rxfb-comment";
 const OPEN_COMMENT = `${COMMENT}[data-open]`;
 const PIN = ".rxfb-pin";
+const DRAW = ".rxfb-draw";
 
 // Allow extra time to reach Undo before the notice disappears.
 const UNDO_NOTICE_MS = 6_500;
@@ -58,7 +59,9 @@ function bindToolbar(root, panel, on) {
   const progress = panel.querySelector(".tool-progress");
   const palette = panel.querySelector(PALETTE);
   const notice = panel.querySelector(".tool-notice");
-  const swatches = [...palette.querySelectorAll("button")];
+  const swatches = [...palette.querySelectorAll("[data-color]")];
+  const confirmation = panel.querySelector(".tool-discard");
+  const keep = confirmation.querySelector(".discard-keep");
   const prefix = "reflex-feedback:";
   const read = (key) => {
     try {
@@ -74,15 +77,6 @@ function bindToolbar(root, panel, on) {
   };
   const open = () => panel.hasAttribute("data-open");
   const recording = () => panel.dataset.status === "recording";
-  const compact = () => innerWidth <= 510;
-  function options(value) {
-    if (value) notice.hidden = true;
-    panel.toggleAttribute("data-more", value);
-    panel
-      .querySelector(MORE_BUTTON)
-      ?.setAttribute("aria-expanded", String(value));
-    dismissTip(true);
-  }
   let noticeTimer, noticeStart, noticeRemaining;
   function pauseNotice() {
     if (!noticeTimer) return;
@@ -146,7 +140,6 @@ function bindToolbar(root, panel, on) {
   );
   function colors(visible) {
     dismissTip(true);
-    if (visible) options(false);
     palette.hidden = !visible;
     palette.inert = !visible;
     panel
@@ -185,7 +178,7 @@ function bindToolbar(root, panel, on) {
       !open() ||
       suppressed ||
       !palette.hidden ||
-      panel.hasAttribute("data-more") ||
+      !confirmation.hidden ||
       drag?.moving ||
       !notice.hidden ||
       !button.matches(":hover,:focus-visible")
@@ -227,6 +220,7 @@ function bindToolbar(root, panel, on) {
     const button = e.target.closest("button");
     if (
       e.pointerType !== "mouse" ||
+      e.relatedTarget?.closest?.(DRAW) ||
       button === lastButton ||
       !button ||
       button.closest(PALETTE)
@@ -270,10 +264,6 @@ function bindToolbar(root, panel, on) {
     el.style.translate = "none";
     el.style.transform = "none";
     el.toggleAttribute("data-below", top < 152);
-    el.style.setProperty(
-      "--menu-inset",
-      Math.min(0, innerWidth - right - 212) + "px",
-    );
     // Keep popovers inside the viewport even when the closed control is at an edge.
     el.style.setProperty(
       "--inset",
@@ -286,8 +276,6 @@ function bindToolbar(root, panel, on) {
     const el = current();
     if (!el) return;
     if (el === panel) {
-      if (!compact() && panel.hasAttribute("data-more")) options(false);
-      panel.toggleAttribute("data-compact", compact());
       const expanded = Math.min(innerWidth - 24, controls.offsetWidth + 50);
       const width = open()
         ? expanded
@@ -351,7 +339,6 @@ function bindToolbar(root, panel, on) {
         drag.moving = true;
         el.setPointerCapture(e.pointerId);
         el.setAttribute("data-dragging", "");
-        options(false);
         colors(false);
       }
       place(el, right - dx, top + dy);
@@ -400,12 +387,13 @@ function bindToolbar(root, panel, on) {
   function expand(value) {
     dismissTip(true);
     panel.toggleAttribute("data-open", value);
-    toggle.setAttribute("aria-expanded", String(value));
+    if (value && recording()) toggle.removeAttribute("aria-expanded");
+    else toggle.setAttribute("aria-expanded", String(value));
     toggle.setAttribute(
       "aria-label",
       value
         ? recording()
-          ? "Minimize recording toolbar"
+          ? "Discard recording"
           : "Close feedback"
         : "Feedback",
     );
@@ -413,12 +401,20 @@ function bindToolbar(root, panel, on) {
     controls.setAttribute("aria-hidden", String(!value));
     if (!value) {
       colors(false);
-      options(false);
       cancelDrawing(panel);
       if (panel.dataset.status !== "idle") notice.hidden = true;
     }
     layout();
   }
+  let resumeOnKeep = false;
+  function keepRecording() {
+    confirmation.hidden = true;
+    if (resumeOnKeep && recording() && panel.dataset.paused === "true")
+      toggleFeedbackPause();
+    toggle.focus({ preventScroll: true });
+    dismissTip(true);
+  }
+  on(keep, "click", keepRecording);
   on(toggle, "click", (event) => {
     if (panel.dataset.status === "idle") {
       show("");
@@ -426,6 +422,15 @@ function bindToolbar(root, panel, on) {
     }
     // Only the idle launcher should forward its click to Reflex's recorder.start.
     event.stopPropagation();
+    if (open() && recording()) {
+      colors(false);
+      show("");
+      resumeOnKeep = panel.dataset.paused !== "true";
+      if (resumeOnKeep) toggleFeedbackPause();
+      confirmation.hidden = false;
+      keep.focus({ preventScroll: true });
+      return;
+    }
     expand(!open());
     if (open()) suppressed = false;
   });
@@ -434,14 +439,7 @@ function bindToolbar(root, panel, on) {
     "pointerdown",
     (e) => {
       if (e.target.closest("dialog")) return;
-      const outsideMore =
-        panel.hasAttribute("data-more") &&
-        !e.target.closest(`${MORE_BUTTON},.tool-extra`);
-      if (outsideMore) options(false);
-      if (
-        !outsideMore &&
-        (palette.hidden || e.target.closest(`${PALETTE},${PALETTE_BUTTON}`))
-      )
+      if (palette.hidden || e.target.closest(`${PALETTE},${PALETTE_BUTTON}`))
         return;
       colors(false);
       if (!panel.contains(e.target) && root.contains(e.target)) {
@@ -465,18 +463,12 @@ function bindToolbar(root, panel, on) {
       if (drag) return finish(false);
       const drawing = panel.dataset.drawing === "true";
       dismissTip(true);
-      if (panel.hasAttribute("data-more")) {
-        options(false);
-        panel.querySelector(MORE_BUTTON)?.focus();
-        dismissTip(true);
-        if (!drawing) e.stopPropagation();
+      if (!confirmation.hidden) {
+        e.stopPropagation();
+        keepRecording();
       } else if (!palette.hidden) {
         colors(false);
-        const trigger = panel.querySelector(PALETTE_BUTTON);
-        const restore = trigger?.offsetWidth
-          ? trigger
-          : panel.querySelector(MORE_BUTTON);
-        restore?.focus({ preventScroll: true });
+        panel.querySelector(PALETTE_BUTTON)?.focus({ preventScroll: true });
         dismissTip(true);
         if (!drawing) e.stopPropagation();
       } else if (open() && !drawing) expand(false);
@@ -490,24 +482,24 @@ function bindToolbar(root, panel, on) {
       return;
     }
     const tool = e.target.closest("[data-tool]")?.dataset.tool;
-    if (tool === "clear") show("Annotations cleared", true);
+    if (tool === "clear") {
+      colors(false);
+      panel.querySelector(PALETTE_BUTTON)?.focus({ preventScroll: true });
+      show("Annotations cleared", true);
+    }
     if (notice.contains(e.target)) show("Annotations restored");
-    if (tool === "more") {
-      options(!panel.hasAttribute("data-more"));
-      return;
+    if (tool === "palette") colors(palette.hidden);
+    if (tool === "minimize") {
+      expand(false);
+      toggle.focus({ preventScroll: true });
     }
-    if (tool === "palette") {
-      colors(palette.hidden);
-      return;
-    }
-    if (panel.hasAttribute("data-more")) options(false);
   });
   let prior;
   function sync() {
     const status = panel.dataset.status;
     if (prior !== status) {
+      confirmation.hidden = true;
       dismissTip(true);
-      options(false);
       colors(false);
       if (status === "recording" || status === "starting") expand(true);
       if (panel.dataset.progress === "true" || status === "idle") expand(false);
@@ -634,8 +626,7 @@ function bindPins(root, toolbar, on) {
     root,
     "pointerdown",
     (event) => {
-      if (event.target.closest(".rxfb-draw"))
-        origin = [event.clientX, event.clientY];
+      if (event.target.closest(DRAW)) origin = [event.clientX, event.clientY];
     },
     true,
   );

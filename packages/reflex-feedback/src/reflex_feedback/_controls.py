@@ -144,7 +144,20 @@ def palette() -> rx.Component:
         The color popover.
     """
     return rx.el.div(
-        rx.el.strong("Annotation color"),
+        rx.el.div(
+            rx.el.strong("Annotation color"),
+            rx.cond(
+                recorder.comments.length() > 0,
+                rx.el.button(
+                    "Clear all",
+                    type="button",
+                    class_name="tool-clear",
+                    custom_attrs={"data-tool": "clear"},
+                    on_click=recorder.clear_comments,
+                ),
+            ),
+            class_name="palette-header",
+        ),
         rx.el.div(
             *(
                 rx.el.button(
@@ -244,10 +257,13 @@ def panel() -> rx.Component:
             rx.cond(
                 recording,
                 rx.fragment(
-                    rx.el.span(
+                    rx.el.button(
                         ui.clock(),
+                        type="button",
+                        aria_label="Minimize recording toolbar",
+                        aria_description="Sends automatically when time runs out",
                         class_name="tool-clock",
-                        title="Sends automatically when time runs out",
+                        custom_attrs={"data-tool": "minimize"},
                     ),
                     ui._microphone_button(
                         _icon("Mic01Icon"), _icon("MicOff01Icon"), {"title": None}
@@ -289,23 +305,7 @@ def panel() -> rx.Component:
                         on_click=recorder.toggle_drawing,
                         aria_pressed=recorder.drawing,
                     ),
-                    action(
-                        "MoreHorizontalIcon",
-                        "More options",
-                        "more",
-                        aria_expanded=False,
-                    ),
-                    rx.el.div(
-                        action(
-                            "Delete02Icon",
-                            "Clear all",
-                            "clear",
-                            disabled=empty,
-                            on_click=recorder.clear_comments,
-                        ),
-                        _color_button(),
-                        class_name="tool-extra",
-                    ),
+                    _color_button(),
                     action(
                         "ArrowUp02Icon",
                         "Stop & send",
@@ -345,6 +345,20 @@ def panel() -> rx.Component:
                 role="status",
                 class_name="tool-draw-hint",
             ),
+        ),
+        rx.el.div(
+            rx.el.strong("Discard recording?"),
+            rx.el.button(
+                "Discard",
+                type="button",
+                class_name="discard-confirm",
+                on_click=recorder.discard,
+            ),
+            rx.el.button("Keep", type="button", class_name="discard-keep"),
+            role="alertdialog",
+            aria_label="Discard recording?",
+            class_name="tool-discard",
+            hidden=True,
         ),
         _progress(),
         palette(),

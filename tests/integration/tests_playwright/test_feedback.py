@@ -591,6 +591,7 @@ def test_feedback_pill(feedback_app: AppHarness, capture_page: Page):
 
     draw.click()
     expect(page.locator(".rxfb-draw")).to_have_count(0)
+    page.get_by_role("button", name="Annotation color").click()
     page.get_by_role("button", name="Clear all").click()
     expect(pin).to_have_count(0)
     page.get_by_role("button", name="Undo").click()
@@ -665,6 +666,7 @@ def test_persistent_drawing(feedback_app: AppHarness, capture_page: Page):
     page.mouse.click(100, 100)
     expect(comments).to_have_count(2)
     expect(page.locator(".rxfb-draw")).to_have_css("cursor", "crosshair")
+    page.get_by_role("button", name="Annotation color").click()
     page.get_by_role("button", name="Clear all").click()
     expect(comments).to_have_count(0)
     page.get_by_role("button", name="Undo").click()
@@ -731,6 +733,57 @@ def test_reload_during_pause(feedback_app: AppHarness, capture_page: Page):
     assert comment["text"] == comment["frame"]["text"] == "After the pause"
 
 
+def test_discard_recording(feedback_app: AppHarness, capture_page: Page):
+    """Closing asks before discarding and keeps the recording private.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    page.emulate_media(reduced_motion="reduce")
+    _open_app(feedback_app, page)
+    uploads = []
+    page.on(
+        "request",
+        lambda r: (
+            uploads.append(r.url) if r.url.endswith("/_reflex/feedback") else None
+        ),
+    )
+    launcher = page.get_by_role("button", name="Feedback", exact=True)
+    launcher.click()
+    close = page.get_by_role("button", name="Discard recording", exact=True)
+    confirm = page.get_by_role("alertdialog", name="Discard recording?")
+    pause = page.get_by_role("button", name="Pause recording")
+    resume = page.get_by_role("button", name="Resume recording")
+    expect(pause).to_be_visible()
+    page.get_by_role("button", name="Add comment").click()
+    close.click()
+    expect(confirm).to_be_visible()
+    expect(confirm.get_by_role("button", name="Keep")).to_be_focused()
+    expect(page.locator(".rxfb-tools")).to_have_attribute("data-paused", "true")
+    expect(page.locator(".rxfb-draw")).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(close).to_be_focused()
+    expect(pause).to_be_visible()
+    pause.click()
+    close.click()
+    confirm.get_by_role("button", name="Keep").click()
+    expect(resume).to_be_visible()
+    resume.click()
+    _wait_for_saved(page, chunks=1)
+    page.set_viewport_size({"width": 320, "height": 640})
+    close.click()
+    expect(confirm).to_be_in_viewport(ratio=1)
+    confirm.get_by_role("button", name="Discard", exact=True).click()
+    expect(launcher).to_be_visible()
+    expect(confirm).to_be_hidden()
+    assert page.evaluate(f"sessionStorage.getItem({STORAGE_KEY!r})") is None
+    assert uploads == []
+    launcher.click()
+    expect(pause).to_be_visible()
+
+
 def test_feedback_compact_toolbar(feedback_app: AppHarness, capture_page: Page):
     """Keep the palette and recording controls usable in a narrow window.
 
@@ -744,17 +797,19 @@ def test_feedback_compact_toolbar(feedback_app: AppHarness, capture_page: Page):
     _open_app(feedback_app, page)
     launcher = page.get_by_role("button", name="Feedback", exact=True)
     launcher.click()
-    more = page.get_by_role("button", name="More options")
-    expect(more).to_be_in_viewport(ratio=1)
-    more.click()
     palette = page.get_by_role("button", name="Annotation color")
+    expect(palette).to_be_in_viewport(ratio=1)
     palette.click()
     expect(page.get_by_role("tooltip")).to_have_count(0)
     page.get_by_role("button", name="Cyan").click()
     page.keyboard.press("Escape")
-    expect(more).to_be_focused()
+    expect(palette).to_be_focused()
     expect(page.get_by_role("button", name="Cyan")).to_be_hidden()
-    expect(page.get_by_role("button", name="Stop & send")).to_be_in_viewport(ratio=1)
+    send = page.get_by_role("button", name="Stop & send")
+    expect(send).to_be_in_viewport(ratio=1)
+    bounds = send.bounding_box()
+    assert bounds is not None
+    assert bounds["width"] == bounds["height"]
 
 
 def test_feedback_unavailable(feedback_app: AppHarness, capture_page: Page):

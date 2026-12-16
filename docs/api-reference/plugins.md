@@ -286,7 +286,9 @@ To turn the plugin on for a deployment without editing `rxconfig.py`, set `REFLE
 
 Recording uses `getDisplayMedia` and `MediaRecorder`. In browsers without these APIs, the default button explains that tab sharing requires a supported desktop browser. Chromium browsers offer the current tab first. Firefox and Safari ask the user to pick a window or screen.
 
-You can drag **Feedback** out of the way. The browser remembers its position and your annotation color. While recording, select **Add comment** and drag over an area. After **Save** or **Cancel**, drag again to mark another area. Press **Esc** or select **Add comment** again to stop drawing. Drag a saved note’s numbered pin to reposition it. **Stop & send** submits the recording and shows the result in the same place.
+You can drag **Feedback** out of the way. The browser remembers its position and your annotation color. While recording, select **Add comment** and drag over an area. After **Save** or **Cancel**, drag again to mark another area. Press **Esc** or select **Add comment** again to stop drawing. Drag a saved note’s numbered pin to reposition it. The color menu also lets you clear all notes and undo the clear.
+
+Click the timer to minimize the toolbar. Select **×** to pause and choose whether to **Discard** the recording and notes or **Keep** them. **Keep** restores the previous recording or paused state. **Stop & send** submits the recording and shows the result in the same place.
 
 #### Customizing the feedback UI
 

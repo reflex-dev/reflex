@@ -547,7 +547,7 @@
   display: none;
 }
 .rxfb-controls .rxfb-tools .tool-clock {
-  min-width: calc(4.6ch + 12px);
+  min-width: calc(4.6ch + 16px);
   font-variant-numeric: tabular-nums;
   font-size: 12px;
   white-space: nowrap;
@@ -600,6 +600,19 @@
   bottom: auto;
   top: calc(100% + 10px);
   transform-origin: 75% top;
+}
+.rxfb-controls .palette-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 24px;
+}
+.rxfb-controls .rxfb-palette .tool-clear {
+  width: auto;
+  padding-inline: 6px;
+  height: 28px;
+  font-size: 12px;
+  color: #ff9999;
 }
 .rxfb-controls .rxfb-palette strong {
   font-size: 12px;
@@ -669,8 +682,12 @@
     background-color: var(--note-color);
     filter: brightness(1.08);
   }
-  .rxfb-controls .rxfb-tools .tool-clear:enabled:hover {
-    color: #ff5962;
+  .rxfb-controls .rxfb-tools .tool-clear:enabled:hover,
+  .rxfb-controls .rxfb-tools .discard-confirm:hover {
+    background: #ff535a24;
+  }
+  .rxfb-controls .rxfb-tools .discard-keep:hover {
+    background: #ffffff2e;
   }
   .rxfb-controls .swatches button:hover span {
     transform: scale(1.1);
@@ -705,7 +722,7 @@
   bottom: auto;
   top: calc(100% + 10px);
 }
-.rxfb-controls .rxfb-tools:is(:not([data-open]), [data-dragging], [data-more]) .tool-draw-hint,
+.rxfb-controls .rxfb-tools:is(:not([data-open]), [data-dragging]) .tool-draw-hint,
 .rxfb-controls .rxfb-tools:has(:is(.tool-tip, .rxfb-palette, .tool-notice):not([hidden])) .tool-draw-hint,
 .rxfb-controls:has(.rxfb-draw > div, .rxfb-comment:is([data-open], [data-moving], [data-settling])) .tool-draw-hint {
   display: none;
@@ -813,41 +830,48 @@
     animation: rxfb-pin-saved 180ms ease-out;
   }
 }
-.rxfb-controls .rxfb-transport,
-.rxfb-controls .tool-extra {
+.rxfb-controls .rxfb-transport {
   display: flex;
   align-items: center;
   gap: inherit;
 }
-.rxfb-controls .rxfb-tools .tool-more {
-  display: none;
+.rxfb-controls .rxfb-tools:has(.tool-discard:not([hidden])) > :is(.tool-row, .tool-toggle) {
+  visibility: hidden;
+  pointer-events: none;
 }
-.rxfb-controls .rxfb-tools[data-compact] .tool-more {
-  display: flex;
-}
-.rxfb-controls .rxfb-tools[data-compact] .tool-extra {
-  display: none;
+.rxfb-controls .tool-discard {
   position: absolute;
-  right: var(--menu-inset, 0px);
-  bottom: calc(100% + 15px);
-  border-radius: 16px;
-  padding: 5px;
-  background: var(--bg);
-  box-shadow: var(--shadow);
-  transform-origin: 75% bottom;
-}
-.rxfb-controls .rxfb-tools[data-compact][data-more] .tool-extra {
+  inset: 0;
   display: flex;
+  align-items: center;
   gap: 4px;
-  animation: rxfb-pop 155ms var(--unfold);
+  padding: 5px 6px 5px 16px;
+  font-size: 13px;
+  animation: rxfb-arrive 150ms ease-out;
 }
-.rxfb-controls .rxfb-tools[data-below] .tool-extra {
-  bottom: auto;
-  top: calc(100% + 15px);
-  transform-origin: 75% top;
+.rxfb-controls .tool-discard strong {
+  margin-right: auto;
+  font-weight: 500;
 }
-.rxfb-controls .rxfb-tools .tool-row .tool-more[aria-expanded="true"] {
-  background: var(--hover);
+.rxfb-controls .tool-discard button {
+  width: auto;
+  padding-inline: 12px;
+  font-weight: 550;
+}
+.rxfb-controls .tool-discard .discard-confirm {
+  color: #ff9999;
+}
+.rxfb-controls .tool-discard .discard-keep {
+  background: #ffffff1f;
+}
+@media (max-width: 355px) {
+  .rxfb-controls .tool-discard {
+    font-size: 12px;
+    padding-left: 12px;
+  }
+  .rxfb-controls .tool-discard button {
+    padding-inline: 9px;
+  }
 }
 .rxfb-controls .rxfb-tools .swatches button {
   border-radius: 50%;
@@ -869,30 +893,25 @@
   flex: none;
 }
 @media (max-width: 510px) {
-  .rxfb-controls .rxfb-tools[data-compact] .tool-grip,
-  .rxfb-controls .rxfb-tools[data-compact] .tool-separator {
+  .rxfb-controls .rxfb-tools .tool-grip,
+  .rxfb-controls .rxfb-tools .tool-separator {
     display: none;
   }
-  .rxfb-controls .rxfb-tools[data-compact] .tool-row {
-    gap: 1px;
+  .rxfb-controls .rxfb-tools .tool-row {
+    gap: 2px;
   }
-  .rxfb-controls .rxfb-tools[data-compact] .tool-row button {
-    width: 31px;
+  .rxfb-controls .rxfb-tools .tool-row button {
+    width: 32px;
+    height: 32px;
     padding: 0;
   }
-  .rxfb-controls .rxfb-tools[data-compact] .tool-clock {
+  .rxfb-controls .rxfb-tools .tool-clock {
     font-size: 11px;
   }
 }
 @media (max-width: 355px) {
-  .rxfb-controls .rxfb-tools[data-status="recording"] .tool-row button {
-    width: 28px;
-  }
   .rxfb-controls .rxfb-tools[data-status="recording"] .tool-clock::before {
     display: none;
-  }
-  .rxfb-controls .rxfb-tools[data-status="recording"] .tool-row {
-    gap: 0;
   }
 }
 .rxfb-controls .rxfb-review .rxfb-comment {
@@ -1156,10 +1175,10 @@
   color: #ffc269;
 }
 @media (max-width: 510px) {
-  .rxfb-controls .rxfb-tools[data-compact] .rxfb-meter {
+  .rxfb-controls .rxfb-tools .rxfb-meter {
     gap: 1px;
   }
-  .rxfb-controls .rxfb-tools[data-compact] .rxfb-transport {
+  .rxfb-controls .rxfb-tools .rxfb-transport {
     gap: 0;
   }
 }

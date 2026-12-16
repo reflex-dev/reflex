@@ -41,7 +41,11 @@ class FeedbackState(rx.State):
 Drag **Feedback** to reposition it. While recording, use **Add comment** to
 drag over an area and write a note. After **Save** or **Cancel**, drag again
 to mark another area. Press **Esc** or choose **Add comment** again to stop
-drawing. You can change colors, move pins, clear notes and undo the clear.
+drawing. Drag pins to move them. The color menu also lets you clear all notes.
+Click the timer to minimize the toolbar. Choose **×** and confirm **Discard**
+to delete the recording and notes without sending them. **Keep** returns to
+the previous recording or paused state.
+
 **Pause recording** pauses the video and timer while the browser keeps sharing
 the tab. **Stop & send** submits the recording, notes and available screenshots.
 
