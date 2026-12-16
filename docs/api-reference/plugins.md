@@ -324,7 +324,7 @@ You can reuse these helpers in a custom toolbar or comment.
 | `ui.clock(**props)` | Shows the remaining recording time in minutes and seconds. |
 | `ui.microphone_button(**props)` | Lets the user mute or retry the microphone. It stays hidden when the plugin disables microphone recording. |
 | `ui.message()` | Returns the toolbar message as a string Var. Its value is empty when there is no message. |
-| `ui.note_input(draft, **props)` | Renders a text area bound to a draft from `recorder.comments`. The field is read-only outside recording. |
+| `ui.note_input(draft, **props)` | Renders a text area bound to a draft from `recorder.comments`. The field is read-only while paused or outside a recording. |
 
 `reflex_feedback.recorder` has what the parts are built from: the recorder's state as Vars, and its actions as values for event triggers. They work with any component, in the app's theme and with the app's state:
 

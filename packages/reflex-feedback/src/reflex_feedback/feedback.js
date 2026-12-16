@@ -109,9 +109,6 @@ import {
  * @property {MediaRecorder} recorder
  * @property {HTMLVideoElement} preview Plays the capture, for frames to be drawn from.
  * @property {Part} part The video it records.
- * @property {number | null} pausedAt
- * @property {number} pausedMs
- * @property {number} startedAt
  */
 
 /**
@@ -125,6 +122,7 @@ import {
  * @property {number} startedAt
  * @property {number} limitMs The longest the videos may run together.
  * @property {number} limitTimer
+ * @property {number | null} pausedAt
  * @property {number} pausedMs
  * @property {Comment[]} cleared
  * @property {Comment[]} comments
@@ -140,6 +138,7 @@ import {
 /**
  * What is kept of a session: everything but its blobs, which are kept apart.
  * @typedef {object} SavedState
+ * @property {number | null} [pausedAt]
  * @property {number} [pausedMs]
  * @property {number} startedAt
  * @property {string} title
@@ -595,7 +594,7 @@ export async function sendFeedback() {
     // reload cut short: on another page, a frame would not show it.
     if (
       s.capture &&
-      s.capture.pausedAt === null &&
+      s.pausedAt === null &&
       comment.url === location.href &&
       comment.text !== comment.capturedText
     )
@@ -770,6 +769,7 @@ function createSession(id, release, saved, parts = [], frames = new Map()) {
     capture: null,
     parts,
     startedAt: saved.startedAt,
+    pausedAt: saved.pausedAt ?? null,
     pausedMs: saved.pausedMs ?? 0,
     cleared: [],
     limitMs: env.FEEDBACK.max_duration * 1000,
@@ -874,6 +874,7 @@ function startCapture(s, display) {
   const startedAt = Date.now();
   // The recording starts with its first video.
   if (!s.parts.length) s.startedAt = startedAt;
+  resumeClock(s, startedAt);
   /** @type {Part} */
   const part = {
     timeMs: startedAt - s.startedAt - s.pausedMs,
@@ -895,16 +896,13 @@ function startCapture(s, display) {
     recorder,
     preview,
     part,
-    startedAt,
-    pausedAt: null,
-    pausedMs: 0,
   };
   // Each chunk is kept as it arrives, so a reload loses at most a second.
   recorder.addEventListener("dataavailable", (event) => {
     if (!event.data.size) return;
     part.mimeType = event.data.type || part.mimeType;
     part.chunks.push(event.data);
-    part.durationMs = captureDuration(c);
+    part.durationMs = elapsed(s) - part.timeMs;
     void saveChunk(s, part, part.chunks.length - 1);
   });
   s.parts.push(part);
@@ -1015,13 +1013,14 @@ function showMic(s, c) {
 }
 
 /**
- * @param {Capture} capture
- * @returns {number} Recorded time, excluding pauses.
+ * A pause can span a reload and the next tab-sharing prompt.
+ * @param {Session} s
+ * @param {number} now
  */
-function captureDuration(capture) {
-  return (
-    (capture.pausedAt ?? Date.now()) - capture.startedAt - capture.pausedMs
-  );
+function resumeClock(s, now) {
+  if (s.pausedAt === null) return;
+  s.pausedMs += now - s.pausedAt;
+  s.pausedAt = null;
 }
 
 /** @param {Session} s */
@@ -1038,22 +1037,19 @@ export function toggleFeedbackPause() {
   const s = session;
   const c = s?.capture;
   if (!c || s.stopping || c.recorder.state === "inactive") return;
-  if (c.pausedAt === null) {
+  if (s.pausedAt === null) {
     c.recorder.pause();
-    c.pausedAt = Date.now();
+    s.pausedAt = Date.now();
     clearTimeout(s.limitTimer);
   } else {
     c.recorder.resume();
-    const gap = Date.now() - c.pausedAt;
-    c.pausedMs += gap;
-    s.pausedMs += gap;
-    c.pausedAt = null;
+    resumeClock(s, Date.now());
     scheduleLimit(s);
     noteNavigation(s);
   }
   publish({
     drawing: false,
-    paused: c.pausedAt !== null,
+    paused: s.pausedAt !== null,
     timeLeft: secondsLeft(s),
   });
   void save(s);
@@ -1176,7 +1172,7 @@ function secondsLeft(s) {
  * @param {Session} s
  */
 function noteNavigation(s) {
-  if (!s.capture || s.capture.pausedAt !== null || s.stopping) return;
+  if (!s.capture || s.pausedAt !== null || s.stopping) return;
   const last = s.navigations[s.navigations.length - 1];
   if (last.url !== location.href) {
     s.navigations.push({ time_ms: elapsed(s), url: location.href });
@@ -1332,7 +1328,7 @@ function editable(id) {
  */
 export function editFeedbackComment(id, text) {
   const found = editable(id);
-  if (!found) return;
+  if (!found || found.s.pausedAt !== null) return;
   found.comment.text = text;
   publish({ comments: shownComments(found.s) });
   // Kept as it is typed, as a reload does not leave the note first.
@@ -1347,7 +1343,7 @@ function finishComment(id) {
   const found = editable(id);
   if (
     found &&
-    found.s.capture?.pausedAt === null &&
+    found.s.pausedAt === null &&
     found.comment.text !== found.comment.capturedText
   )
     captureFrame(found.s, found.comment);
@@ -1419,7 +1415,8 @@ export function undoFeedbackClear() {
  */
 function captureFrame(s, comment) {
   const capture = /** @type {Capture} */ (s.capture);
-  const { preview, pausedMs } = capture;
+  const { preview } = capture;
+  const { pausedMs } = s;
   const { text } = comment;
   const timeMs = elapsed(s);
   const url = location.href;
@@ -1432,9 +1429,7 @@ function captureFrame(s, comment) {
   comment.capturing = comment.capturing.then(async () => {
     await settled;
     const canvas =
-      location.href === url &&
-      capture.pausedAt === null &&
-      capture.pausedMs === pausedMs
+      location.href === url && s.pausedAt === null && s.pausedMs === pausedMs
         ? (drawFrame(preview) ?? early)
         : early;
     const image = canvas && (await encodeFrame(canvas));
@@ -1590,7 +1585,7 @@ async function finishCapture(s) {
     recorder.stop();
     await stopped;
   }
-  c.part.durationMs = captureDuration(c);
+  c.part.durationMs = elapsed(s) - c.part.timeMs;
   releaseCapture(c);
   s.capture = null;
 }
@@ -1638,7 +1633,7 @@ function recordedMs(s) {
   let total = 0;
   for (const part of s.parts) {
     total +=
-      part === s.capture?.part ? captureDuration(s.capture) : part.durationMs;
+      part === s.capture?.part ? elapsed(s) - part.timeMs : part.durationMs;
   }
   return total;
 }
@@ -1768,7 +1763,7 @@ function teardown(s) {
  * @returns {number} Milliseconds since the recording started.
  */
 function elapsed(s) {
-  return (s.capture?.pausedAt ?? Date.now()) - s.startedAt - s.pausedMs;
+  return (s.pausedAt ?? Date.now()) - s.startedAt - s.pausedMs;
 }
 
 /** @returns {string | null} The recording the tab was making, if any. */
@@ -1884,6 +1879,7 @@ async function save(s, put) {
   /** @type {SavedState} */
   const state = {
     startedAt: s.startedAt,
+    pausedAt: s.pausedAt,
     pausedMs: s.pausedMs,
     title: s.title,
     viewport: s.viewport,

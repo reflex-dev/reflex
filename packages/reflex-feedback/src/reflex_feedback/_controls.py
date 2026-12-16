@@ -421,7 +421,6 @@ def pin(draft: ObjectVar[recorder.DraftComment]) -> rx.Component:
         rx.el.div(
             ui.note_input(
                 draft,
-                read_only=(recorder.status != "recording") | recorder.paused,
                 placeholder="What should change here?",
                 tab_index=-1,
             ),

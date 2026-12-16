@@ -7,13 +7,29 @@ import {
 } from "./feedback";
 import "./feedback.css";
 
+const TOOLS = ".rxfb-tools";
+const PALETTE = ".rxfb-palette";
+const MORE_BUTTON = ".tool-more";
+const PALETTE_BUTTON = ".tool-palette";
+const COMMENT = ".rxfb-comment";
+const OPEN_COMMENT = `${COMMENT}[data-open]`;
+const PIN = ".rxfb-pin";
+
+// Allow extra time to reach Undo before the notice disappears.
+const UNDO_NOTICE_MS = 6_500;
+const MESSAGE_MS = 4_000;
+const TOOLTIP_DELAY_MS = 500;
+const SAVED_MARK_MS = 480;
+// Keep the note visible through the recorder's 300 ms frame wait.
+const EDITOR_HOLD_MS = 320;
+
 /** @param {{children?: import("react").ReactNode}} props */
 export function FeedbackControls({ children }) {
   const ref = useRef(null);
   useFeedbackMeter(ref);
   useLayoutEffect(() => {
     const root = ref.current;
-    const toolbar = root.querySelector(".rxfb-tools");
+    const toolbar = root.querySelector(TOOLS);
     const controller = new AbortController();
     const on = (target, type, listener, capture = false) => {
       target.addEventListener(type, listener, {
@@ -40,7 +56,7 @@ function bindToolbar(root, panel, on) {
   const toggle = panel.querySelector(".tool-toggle");
   const controls = panel.querySelector(".tool-row");
   const progress = panel.querySelector(".tool-progress");
-  const palette = panel.querySelector(".rxfb-palette");
+  const palette = panel.querySelector(PALETTE);
   const notice = panel.querySelector(".tool-notice");
   const swatches = [...palette.querySelectorAll("button")];
   const prefix = "reflex-feedback:";
@@ -63,7 +79,7 @@ function bindToolbar(root, panel, on) {
     if (value) notice.hidden = true;
     panel.toggleAttribute("data-more", value);
     panel
-      .querySelector(".tool-more")
+      .querySelector(MORE_BUTTON)
       ?.setAttribute("aria-expanded", String(value));
     dismissTip(true);
   }
@@ -104,7 +120,7 @@ function bindToolbar(root, panel, on) {
     notice.querySelector("span").textContent = message;
     notice.querySelector("button").hidden = !undo;
     notice.hidden = !message;
-    noticeRemaining = undo ? 6500 : 4000;
+    noticeRemaining = undo ? UNDO_NOTICE_MS : MESSAGE_MS;
     resumeNotice();
   }
 
@@ -134,7 +150,7 @@ function bindToolbar(root, panel, on) {
     palette.hidden = !visible;
     palette.inert = !visible;
     panel
-      .querySelector(".tool-palette")
+      .querySelector(PALETTE_BUTTON)
       ?.setAttribute("aria-expanded", String(visible));
     if (visible) {
       notice.hidden = true;
@@ -151,7 +167,6 @@ function bindToolbar(root, panel, on) {
   if (!Number.isFinite(saved?.x) || !Number.isFinite(saved?.y)) saved = null;
   let drag;
   const tooltip = panel.querySelector(".tool-tip");
-  const tipDelay = 500;
   let tipTimer, warmTimer, lastButton;
   let warm = false;
   let shownTip = false;
@@ -201,7 +216,7 @@ function bindToolbar(root, panel, on) {
     suppressed = false;
     warmTimer = setTimeout(() => {
       warm = true;
-    }, tipDelay);
+    }, TOOLTIP_DELAY_MS);
   });
   on(panel, "pointerleave", () => {
     clearTimeout(warmTimer);
@@ -214,14 +229,14 @@ function bindToolbar(root, panel, on) {
       e.pointerType !== "mouse" ||
       button === lastButton ||
       !button ||
-      button.closest(".rxfb-palette")
+      button.closest(PALETTE)
     )
       return;
     dismissTip();
     if (!button.contains(e.relatedTarget)) suppressed = false;
     lastButton = button;
     if (warm) showTip(button);
-    else tipTimer = setTimeout(() => showTip(button), tipDelay);
+    else tipTimer = setTimeout(() => showTip(button), TOOLTIP_DELAY_MS);
   });
   on(panel, "pointerout", (e) => {
     if (!lastButton?.contains(e.relatedTarget)) dismissTip();
@@ -229,10 +244,7 @@ function bindToolbar(root, panel, on) {
   on(panel, "pointerdown", () => dismissTip(true), true);
   on(panel, "click", () => dismissTip(true), true);
   on(panel, "focusin", (e) => {
-    if (
-      !e.target.matches("button:focus-visible") ||
-      e.target.closest(".rxfb-palette")
-    )
+    if (!e.target.matches("button:focus-visible") || e.target.closest(PALETTE))
       return;
     dismissTip();
     lastButton = e.target;
@@ -242,7 +254,7 @@ function bindToolbar(root, panel, on) {
   on(panel, "focusout", () => dismissTip());
   on(window, "blur", () => dismissTip());
   let swallowed;
-  const selector = ".rxfb-tools, .rxfb-review .rxfb-toolbar";
+  const selector = `${TOOLS}, .rxfb-review .rxfb-toolbar`;
   const current = () =>
     [...root.querySelectorAll(selector)].find(
       (el) => el.offsetWidth && el.offsetHeight,
@@ -312,7 +324,7 @@ function bindToolbar(root, panel, on) {
       if (!e.isPrimary || e.button !== 0 || drag) return;
       swallowed = null;
       const el = e.target.closest(selector);
-      if (!el || e.target.closest(".rxfb-palette,.tool-notice,input,textarea"))
+      if (!el || e.target.closest(`${PALETTE},.tool-notice,input,textarea`))
         return;
       const rect = el.getBoundingClientRect();
       drag = {
@@ -424,11 +436,11 @@ function bindToolbar(root, panel, on) {
       if (e.target.closest("dialog")) return;
       const outsideMore =
         panel.hasAttribute("data-more") &&
-        !e.target.closest(".tool-more,.tool-extra");
+        !e.target.closest(`${MORE_BUTTON},.tool-extra`);
       if (outsideMore) options(false);
       if (
         !outsideMore &&
-        (palette.hidden || e.target.closest(".rxfb-palette,.tool-palette"))
+        (palette.hidden || e.target.closest(`${PALETTE},${PALETTE_BUTTON}`))
       )
         return;
       colors(false);
@@ -447,7 +459,7 @@ function bindToolbar(root, panel, on) {
         (!root.contains(e.target) && document.querySelector("dialog[open]")) ||
         e.key !== "Escape" ||
         e.isComposing ||
-        e.target.closest("textarea,input,.rxfb-comment[data-open]")
+        e.target.closest(`textarea,input,${OPEN_COMMENT}`)
       )
         return;
       if (drag) return finish(false);
@@ -455,15 +467,15 @@ function bindToolbar(root, panel, on) {
       dismissTip(true);
       if (panel.hasAttribute("data-more")) {
         options(false);
-        panel.querySelector(".tool-more")?.focus();
+        panel.querySelector(MORE_BUTTON)?.focus();
         dismissTip(true);
         if (!drawing) e.stopPropagation();
       } else if (!palette.hidden) {
         colors(false);
-        const trigger = panel.querySelector(".tool-palette");
+        const trigger = panel.querySelector(PALETTE_BUTTON);
         const restore = trigger?.offsetWidth
           ? trigger
-          : panel.querySelector(".tool-more");
+          : panel.querySelector(MORE_BUTTON);
         restore?.focus({ preventScroll: true });
         dismissTip(true);
         if (!drawing) e.stopPropagation();
@@ -537,9 +549,9 @@ function bindPins(root, toolbar, on) {
     "pointerdown",
     (e) => {
       swallow = null;
-      const pin = e.target.closest(".rxfb-pin");
+      const pin = e.target.closest(PIN);
       if (!pin || e.button !== 0 || !e.isPrimary || moving) return;
-      const box = pin.closest(".rxfb-comment");
+      const box = pin.closest(COMMENT);
       if (
         box.hasAttribute("data-open") ||
         toolbar.dataset.status !== "recording" ||
@@ -614,7 +626,7 @@ function bindPins(root, toolbar, on) {
     clearTimeout(box.saveTimer);
     box.saveTimer = setTimeout(
       () => box.removeAttribute("data-saved-now"),
-      480,
+      SAVED_MARK_MS,
     );
   }
   let corner = "br";
@@ -689,8 +701,7 @@ function bindPins(root, toolbar, on) {
     box.style.setProperty("--origin", px - left + "px");
     box.dataset.side = above ? "above" : "below";
   };
-  const positionAll = () =>
-    root.querySelectorAll(".rxfb-comment").forEach(place);
+  const positionAll = () => root.querySelectorAll(COMMENT).forEach(place);
   let frame;
   function schedulePlacement() {
     if (frame) return;
@@ -709,7 +720,7 @@ function bindPins(root, toolbar, on) {
       if (
         target === toolbar ||
         (target instanceof HTMLElement &&
-          target.matches(".rxfb-comment") &&
+          target.matches(COMMENT) &&
           target.style.transform !== anchors.get(target))
       ) {
         schedulePlacement();
@@ -742,7 +753,7 @@ function bindPins(root, toolbar, on) {
   }
 
   on(root, "focusin", (event) => {
-    const box = event.target.closest(".rxfb-comment");
+    const box = event.target.closest(COMMENT);
     if (!box || event.target.tagName !== "TEXTAREA" || event.target.readOnly)
       return;
     if (!box.dataset.corner) box.dataset.corner = corner;
@@ -750,14 +761,14 @@ function bindPins(root, toolbar, on) {
     clearTimeout(box.closeTimer);
     box.removeAttribute("data-settling");
     box.setAttribute("data-open", "");
-    box.querySelector(".rxfb-pin").setAttribute("aria-expanded", "true");
+    box.querySelector(PIN).setAttribute("aria-expanded", "true");
     place(box);
   });
   on(root, "focusout", (event) => {
-    const box = event.target.closest(".rxfb-comment[data-open]");
+    const box = event.target.closest(OPEN_COMMENT);
     if (!box || box.contains(event.relatedTarget)) return;
     box.removeAttribute("data-open");
-    box.querySelector(".rxfb-pin").setAttribute("aria-expanded", "false");
+    box.querySelector(PIN).setAttribute("aria-expanded", "false");
     keepNoteForFrame(box);
   });
   function keepNoteForFrame(box) {
@@ -765,22 +776,19 @@ function bindPins(root, toolbar, on) {
     box.setAttribute("data-settling", "");
     box.closeTimer = setTimeout(
       () => box.removeAttribute("data-settling"),
-      320,
+      EDITOR_HOLD_MS,
     );
   }
   on(root, "click", (event) => {
-    const box = event.target.closest(".rxfb-comment");
+    const box = event.target.closest(COMMENT);
     if (!box) return;
-    if (
-      event.target.closest(".rxfb-pin") &&
-      !box.querySelector("textarea").readOnly
-    )
+    if (event.target.closest(PIN) && !box.querySelector("textarea").readOnly)
       box.querySelector("textarea").focus({ preventScroll: true });
     if (event.target.closest(".rxfb-save")) saveNote(box);
     if (event.target.closest(".rxfb-cancel")) cancel(box);
   });
   on(root, "keydown", (event) => {
-    const box = event.target.closest(".rxfb-comment[data-open]");
+    const box = event.target.closest(OPEN_COMMENT);
     if (!box || event.isComposing) return;
     if (event.key === "Escape") {
       event.stopPropagation();
@@ -800,7 +808,7 @@ function bindPins(root, toolbar, on) {
   return () => {
     observer.disconnect();
     cancelAnimationFrame(frame);
-    for (const box of root.querySelectorAll(".rxfb-comment")) {
+    for (const box of root.querySelectorAll(COMMENT)) {
       clearTimeout(box.closeTimer);
       clearTimeout(box.saveTimer);
     }

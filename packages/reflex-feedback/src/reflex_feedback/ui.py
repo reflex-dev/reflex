@@ -425,7 +425,7 @@ def note_input(draft: ObjectVar[recorder.DraftComment], **props: Any) -> rx.Comp
         **_with_defaults(
             props,
             default_value=draft.text,
-            read_only=recorder.status != "recording",
+            read_only=(recorder.status != "recording") | recorder.paused,
             placeholder="What should we know about this?",
             aria_label=f"Comment {draft.id}",
             on_change=recorder.edit(draft),

@@ -6,7 +6,7 @@ import io
 import json
 import re
 from collections.abc import Generator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from PIL import Image
@@ -39,6 +39,7 @@ SAVED = """() => new Promise((resolve) => {
         transaction.oncomplete = () => resolve({
             chunks: chunks.result,
             frames: frames.result,
+            paused: recordings.result.some(({state}) => state.pausedAt != null),
             notes: recordings.result.flatMap(
                 (recording) => recording.state.comments.map((c) => c.text),
             ),
@@ -675,6 +676,61 @@ def test_persistent_drawing(feedback_app: AppHarness, capture_page: Page):
     expect(draw).to_have_attribute("aria-pressed", "false")
 
 
+def test_reload_during_pause(feedback_app: AppHarness, capture_page: Page):
+    """Continuing a paused recording excludes the pause from video and note times.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    assert feedback_app.app_module is not None
+    received = feedback_app.app_module.received
+    _open_app(feedback_app, page)
+    start = datetime.now(UTC).replace(microsecond=0)
+    page.clock.set_fixed_time(start)
+    page.get_by_role("button", name="Feedback", exact=True).click()
+    pause = page.get_by_role("button", name="Pause recording")
+    expect(pause).to_be_visible()
+    page.clock.set_fixed_time(start + timedelta(seconds=5))
+    _wait_for_saved(page, chunks=1)
+    pause.click()
+    expect(page.get_by_role("button", name="Resume recording")).to_be_visible()
+    assert page.evaluate(SAVED)["paused"] is True
+    page.clock.set_fixed_time(start + timedelta(minutes=1))
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.reload()
+    resume = page.get_by_role("button", name="Continue recording")
+    expect(resume).to_be_visible()
+    page.clock.set_fixed_time(start + timedelta(minutes=2))
+    resume.click()
+    expect(pause).to_be_visible()
+    page.clock.set_fixed_time(start + timedelta(minutes=2, seconds=2))
+    page.get_by_role("button", name="Add comment").click()
+    page.mouse.move(100, 100)
+    page.mouse.down()
+    page.mouse.move(250, 180, steps=4)
+    page.mouse.up()
+    note = page.get_by_role("textbox", name="Comment 1")
+    note.fill("After the pause")
+    note.press("Enter")
+    _wait_for_saved(page, chunks=2, frames=1)
+    pause.click()
+    expect(note).not_to_be_editable()
+    page.get_by_role("button", name="Stop & send").click()
+    expect(page.get_by_text("Thanks, feedback sent!")).to_be_visible(timeout=20_000)
+    metadata = received[-1][1]
+    assert [
+        (part["time_ms"], part["duration_ms"]) for part in metadata["recordings"]
+    ] == [
+        (0, 5000),
+        (5000, 2000),
+    ]
+    (comment,) = metadata["comments"]
+    assert comment["time_ms"] == comment["frame"]["time_ms"] == 7000
+    assert comment["text"] == comment["frame"]["text"] == "After the pause"
+
+
 def test_feedback_compact_toolbar(feedback_app: AppHarness, capture_page: Page):
     """Keep the palette and recording controls usable in a narrow window.
 
@@ -890,7 +946,12 @@ def test_reload_keeps_note_being_written(feedback_app: AppHarness, capture_page:
     page.mouse.up()
     page.get_by_role("textbox", name="Comment 1").fill("Half a thou")
     page.wait_for_timeout(500)
-    assert page.evaluate(SAVED) == {"chunks": 0, "frames": 0, "notes": ["Half a thou"]}
+    assert page.evaluate(SAVED) == {
+        "chunks": 0,
+        "frames": 0,
+        "paused": False,
+        "notes": ["Half a thou"],
+    }
 
     page.on("dialog", lambda dialog: dialog.accept())
     page.reload()
@@ -939,11 +1000,7 @@ def CustomFeedbackApp():
     def note(comment):
         return recorder.comment_box(
             comment,
-            rx.text_area(
-                default_value=comment.text,
-                on_change=recorder.edit(comment),
-                aria_label=f"Note {comment.id}",
-            ),
+            ui.note_input(comment, aria_label=f"Note {comment.id}"),
             class_name="note-box",
         )
 
@@ -962,6 +1019,7 @@ def CustomFeedbackApp():
                     rx.text(recorder.comments.length(), id="count"),
                     rx.text(FeedbackState.opened, id="opened"),
                     rx.button("Mark", on_click=recorder.toggle_drawing, id="mark"),
+                    rx.button("Pause or resume", on_click=recorder.toggle_pause),
                     rx.button("Cancel", on_click=recorder.discard),
                     rx.button("Submit", on_click=recorder.send),
                     position="fixed",
@@ -1059,6 +1117,11 @@ def test_custom_ui(custom_feedback_app: AppHarness, capture_page: Page):
     note = page.get_by_role("textbox", name="Note 1")
     expect(note).to_be_focused()
     page.keyboard.type("Too plain")
+    pause = page.get_by_role("button", name="Pause or resume")
+    pause.click()
+    expect(note).not_to_be_editable()
+    pause.click()
+    expect(note).to_be_editable()
     assert page.locator(".note-box").bounding_box() == {
         "x": 300,
         "y": 300,
