@@ -1422,6 +1422,20 @@ async def test_link_to_substate_of_linked_ancestor_raises(
             await self._unlink()
 
         @rx.event
+        async def try_link(self, link_token: str):
+            """Attempt to link the room and record the outcome.
+
+            Args:
+                link_token: The token to link to.
+            """
+            try:
+                await self._link_to(link_token)
+            except ReflexRuntimeError as err:
+                outcomes.append(str(err))
+            else:
+                outcomes.append("ok")
+
+        @rx.event
         async def link_child_via_get_state(self, link_token: str):
             """Fetch the substate via get_state and attempt to link it.
 
@@ -1453,7 +1467,22 @@ async def test_link_to_substate_of_linked_ancestor_raises(
             else:
                 outcomes.append("ok")
 
+        @rx.event
+        async def unlink(self):
+            """Unlink the child state."""
+            await self._unlink()
+
     def make_event(state_cls: type[BaseState], handler: str, **payload: Any) -> Event:
+        """Build a client event targeting a state handler.
+
+        Args:
+            state_cls: The state class owning the handler.
+            handler: The event handler name.
+            **payload: Keyword arguments forwarded in the event payload.
+
+        Returns:
+            An Event addressed to the current test client token.
+        """
         return Event(
             name=f"{state_cls.get_full_name()}.{handler}",
             payload=payload,
@@ -1463,6 +1492,13 @@ async def test_link_to_substate_of_linked_ancestor_raises(
     async def run_event(
         state_cls: type[BaseState], handler: str, **payload: Any
     ) -> None:
+        """Enqueue and process a single event for the test client.
+
+        Args:
+            state_cls: The state class owning the handler.
+            handler: The event handler name.
+            **payload: Keyword arguments forwarded in the event payload.
+        """
         async with mock_base_state_event_processor as processor:
             await processor.enqueue(token, make_event(state_cls, handler, **payload))
 
@@ -1503,3 +1539,31 @@ async def test_link_to_substate_of_linked_ancestor_raises(
     ) as root:
         assert isinstance(root, State)
         assert root._reflex_internal_links == {RoomChild.get_full_name(): other_token}
+
+    # Linking the ancestor fails while its substate is linked, and succeeds once unlinked.
+    expected_substate_error = (
+        f"Cannot link {Room.__name__} because its substate "
+        f"{RoomChild.__name__} is already linked."
+    )
+    await run_event(Room, "try_link", link_token=room_token)
+    assert outcomes == [expected_error, expected_error, "ok", expected_substate_error]
+    async with state_manager.modify_state(
+        BaseStateToken(ident=token, cls=State)
+    ) as root:
+        assert isinstance(root, State)
+        assert root._reflex_internal_links == {RoomChild.get_full_name(): other_token}
+
+    await run_event(RoomChild, "unlink")
+    await run_event(Room, "try_link", link_token=room_token)
+    assert outcomes == [
+        expected_error,
+        expected_error,
+        "ok",
+        expected_substate_error,
+        "ok",
+    ]
+    async with state_manager.modify_state(
+        BaseStateToken(ident=token, cls=State)
+    ) as root:
+        assert isinstance(root, State)
+        assert root._reflex_internal_links == {Room.get_full_name(): room_token}

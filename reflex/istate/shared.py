@@ -346,6 +346,17 @@ class SharedStateBaseInternal(State):
                 f"{linked_cls.__name__} is already linked."
             )
             raise ReflexRuntimeError(msg)
+        state_name = self.get_full_name()
+        if links := self._reflex_internal_links:
+            prefix = f"{state_name}."
+            for linked_name in sorted(links):
+                if linked_name.startswith(prefix):
+                    substate_cls = self.get_root_state().get_class_substate(linked_name)
+                    msg = (
+                        f"Cannot link {type(self).__name__} because its substate "
+                        f"{substate_cls.__name__} is already linked."
+                    )
+                    raise ReflexRuntimeError(msg)
         if self._linked_to == token:
             return self  # already linked to this token
         if self._linked_to and self._linked_to != token:
@@ -353,7 +364,6 @@ class SharedStateBaseInternal(State):
             self._linked_from.discard(self.rx_router_session.client_token)
 
         # Associate substate with the given link token.
-        state_name = self.get_full_name()
         if self._reflex_internal_links is None:
             self._reflex_internal_links = {}
         self._reflex_internal_links[state_name] = token
