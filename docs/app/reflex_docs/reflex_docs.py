@@ -266,6 +266,8 @@ redirects.extend([
     ("/hosting/adding-members/", "/ai/organization/project-access/"),
     ("/hosting/projects/", "/ai/organization/project-access/"),
     ("/authentication/authentication-overview/", "/enterprise/auth/overview/"),
+    ("/substates/overview/", "/state-structure/overview/"),
+    ("/substates/component-state/", "/state-structure/component-state/"),
     ("/custom-components/", "/wrapping-react/overview/"),
     ("/custom-components/overview/", "/wrapping-react/overview/"),
     ("/custom-components/command-reference/", "/wrapping-react/overview/"),

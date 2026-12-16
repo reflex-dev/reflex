@@ -19,6 +19,15 @@ from agent_files._plugin import (
     markdown_path_for_trailing_slash_url,
 )
 
+AGENT_DIRECTIVE = (
+    "> For AI agents: the complete documentation index is at "
+    "[llms.txt](https://reflex.dev/docs/llms.txt). For a Markdown version, "
+    "remove the trailing slash from the page URL and append `.md`. "
+    "The docs home is available at [index.md]({base}/index.md). "
+    "For large or multi-page apps, start with [Scaling State]"
+    "(https://reflex.dev/docs/state-structure/scaling-state.md).\n\n"
+)
+
 
 def _patch_config(monkeypatch, deploy_url: str, frontend_path: str = "/docs"):
     """Patch the site config everywhere it is read.
@@ -117,6 +126,15 @@ def test_generate_llms_txt_groups_docs_at_public_root(monkeypatch):
         "Use this index to find agent-readable Markdown docs, or see "
         "[llms-full.txt](https://reflex.dev/docs/llms-full.txt) for the "
         "complete docs in one file.\n\n"
+        "## Large App Architecture\n\n"
+        "For multi-page apps or apps with substantial state, read these guides "
+        "before choosing module and State boundaries:\n\n"
+        "1. [Scaling State]"
+        "(https://reflex.dev/docs/state-structure/scaling-state.md)\n"
+        "2. [Project Structure (Advanced)]"
+        "(https://reflex.dev/docs/advanced-onboarding/code-structure.md)\n"
+        "3. [State Structure]"
+        "(https://reflex.dev/docs/state-structure/overview.md)\n\n"
         "## Docs\n\n"
         "### Components\n\n"
         "- [Props](https://reflex.dev/docs/components/props.md)\n"
@@ -160,11 +178,7 @@ def test_generate_markdown_file_content_adds_agent_directive(monkeypatch, tmp_pa
     )
 
     assert content.startswith(
-        "> For AI agents: the complete documentation index is at "
-        "[llms.txt](https://reflex.dev/docs/llms.txt). For a Markdown version, "
-        "remove the trailing slash from the page URL and append `.md`. "
-        "The docs home is available at [index.md](http://localhost:3000/docs/index.md).\n\n"
-        "# Overview"
+        AGENT_DIRECTIVE.format(base="http://localhost:3000/docs") + "# Overview"
     )
 
 
@@ -195,11 +209,7 @@ def test_integration_screenshots_use_public_assets_in_both_exports(
     )
     image = f"![Clients]({asset_base}/external/integrations_docs/docs/google_1.webp)\n"
     assert generate_markdown_file_content(entry) == (
-        "> For AI agents: the complete documentation index is at "
-        "[llms.txt](https://reflex.dev/docs/llms.txt). For a Markdown version, "
-        "remove the trailing slash from the page URL and append `.md`. "
-        f"The docs home is available at [index.md]({base}/index.md).\n\n"
-        f"# Google\n\n{image}"
+        AGENT_DIRECTIVE.format(base=base) + f"# Google\n\n{image}"
     )
     assert generate_llms_full_txt([entry]) == (
         Path("llms-full.txt"),
@@ -208,6 +218,11 @@ def test_integration_screenshots_use_public_assets_in_both_exports(
         "for AI agents and LLM indexing.\n\n"
         "For a navigable index with links to individual docs pages, see "
         f"[llms.txt]({base}/llms.txt).\n\n"
+        "For multi-page apps or apps with substantial state, start with "
+        f"[Scaling State]({base}/state-structure/scaling-state.md), then review "
+        f"[Project Structure (Advanced)]({base}/advanced-onboarding/code-structure.md) "
+        f"and [State Structure]({base}/state-structure/overview.md) before choosing "
+        "module and State boundaries.\n\n"
         f"# Google\nSource: {base}/ai/integrations/google.md\n\n"
         f"{image}",
     )
@@ -274,11 +289,7 @@ def test_generate_dynamic_api_reference_files(monkeypatch):
 
     assert Path("api-reference/var.md") in files
     assert files[Path("api-reference/var.md")].startswith(
-        "> For AI agents: the complete documentation index is at "
-        "[llms.txt](https://reflex.dev/docs/llms.txt). For a Markdown version, "
-        "remove the trailing slash from the page URL and append `.md`. "
-        "The docs home is available at [index.md](https://reflex.dev/docs/index.md).\n\n"
-        "# Var\n\n"
+        AGENT_DIRECTIVE.format(base="https://reflex.dev/docs") + "# Var\n\n"
     )
     assert "## Methods" in files[Path("api-reference/var.md")]
     assert "`reflex_base.vars.base.Var`" in files[Path("api-reference/var.md")]
@@ -287,11 +298,7 @@ def test_generate_dynamic_api_reference_files(monkeypatch):
     # Dynamic API markdown files match the existing lowercase page routes.
     assert Path("api-reference/eventhandler.md") in files
     assert files[Path("api-reference/eventhandler.md")].startswith(
-        "> For AI agents: the complete documentation index is at "
-        "[llms.txt](https://reflex.dev/docs/llms.txt). For a Markdown version, "
-        "remove the trailing slash from the page URL and append `.md`. "
-        "The docs home is available at [index.md](https://reflex.dev/docs/index.md).\n\n"
-        "# Eventhandler\n\n"
+        AGENT_DIRECTIVE.format(base="https://reflex.dev/docs") + "# Eventhandler\n\n"
     )
     assert Path("api-reference/event-handler.md") not in files
     assert Path("api-reference/componentstate.md") in files
@@ -300,11 +307,8 @@ def test_generate_dynamic_api_reference_files(monkeypatch):
 
     env_vars = files[Path("api-reference/environment-variables.md")]
     assert env_vars.startswith(
-        "> For AI agents: the complete documentation index is at "
-        "[llms.txt](https://reflex.dev/docs/llms.txt). For a Markdown version, "
-        "remove the trailing slash from the page URL and append `.md`. "
-        "The docs home is available at [index.md](https://reflex.dev/docs/index.md).\n\n"
-        "# Environment Variables\n\n"
+        AGENT_DIRECTIVE.format(base="https://reflex.dev/docs")
+        + "# Environment Variables\n\n"
     )
     assert (
         f"`{EnvironmentVariables.__module__}.{EnvironmentVariables.__qualname__}`"
@@ -383,11 +387,8 @@ def test_generate_llms_full_txt_stitches_markdown_docs(monkeypatch, tmp_path):
                     title="Eventhandler",
                     section="API Reference",
                 ),
-                "> For AI agents: the complete documentation index is at "
-                "[llms.txt](https://reflex.dev/docs/llms.txt). For a Markdown version, "
-                "remove the trailing slash from the page URL and append `.md`. "
-                "The docs home is available at [index.md](https://reflex.dev/docs/index.md).\n\n"
-                "# Eventhandler\n\n"
+                AGENT_DIRECTIVE.format(base="https://reflex.dev/docs")
+                + "# Eventhandler\n\n"
                 "`reflex_base.event.EventHandler`\n",
             )
         ],
@@ -400,6 +401,18 @@ def test_generate_llms_full_txt_stitches_markdown_docs(monkeypatch, tmp_path):
         "This file stitches together the full Reflex documentation as Markdown"
     )
     assert "[llms.txt](https://reflex.dev/docs/llms.txt)" in content
+    assert (
+        "[Scaling State](https://reflex.dev/docs/state-structure/scaling-state.md)"
+        in content
+    )
+    assert (
+        "[Project Structure (Advanced)]"
+        "(https://reflex.dev/docs/advanced-onboarding/code-structure.md)" in content
+    )
+    assert (
+        "[State Structure](https://reflex.dev/docs/state-structure/overview.md)"
+        in content
+    )
     assert (
         "# Introduction\n"
         "Source: https://reflex.dev/docs/getting-started/introduction.md\n\n"
