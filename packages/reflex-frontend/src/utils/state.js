@@ -1170,8 +1170,10 @@ const dataUrlToBlob = (href) => {
 const leavePage = (socket) => {
   console.log("Disconnect websocket on external redirect");
   socket.leavingPage = true;
-  // Disconnecting also cancels a connection attempt in progress.
+  // Disconnecting also cancels a connection attempt in progress, which then
+  // reports no disconnect, so release the session lock it holds here.
   socket.wait_connect = false;
+  socket.releaseSessionBootstrap?.();
   socket.disconnect();
 };
 

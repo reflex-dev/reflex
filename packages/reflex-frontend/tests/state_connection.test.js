@@ -335,6 +335,56 @@ test("a redirect to another site stops reconnecting until the page is visible ag
   await loop.unmount();
 });
 
+test("a redirect to another site releases the session lock of the connection it cancels", async () => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  localStorage.clear();
+  const location = Object.getOwnPropertyDescriptor(window, "location");
+  Object.defineProperty(window, "location", {
+    configurable: true,
+    value: Object.assign(new URL(window.location.href), { assign: vi.fn() }),
+  });
+  // An exclusive lock: a request waits until the previous holder releases it.
+  let held = Promise.resolve();
+  const request = vi.fn((_name, callback) => {
+    const run = held.then(() => callback());
+    held = run.catch(() => {});
+    return run;
+  });
+  Object.defineProperty(navigator, "locks", {
+    configurable: true,
+    value: { request },
+  });
+  let loop;
+  try {
+    loop = await mountEventLoop();
+    const { socket } = loop;
+    // The lock is held and the handshake started, which never completes.
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+
+    await state.applyEvent(
+      {
+        name: "_redirect",
+        payload: { path: "https://idp.example.com/logout" },
+      },
+      socket,
+      navigate,
+      params,
+    );
+    expect(socket.disconnect).toHaveBeenCalledTimes(1);
+
+    // The navigation did not leave the page, so it reconnects once visible.
+    document.dispatchEvent(new Event("visibilitychange"));
+    await act(async () => {});
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(socket.connect).toHaveBeenCalledTimes(2);
+  } finally {
+    await loop?.unmount();
+    delete navigator.locks;
+    Object.defineProperty(window, "location", location);
+  }
+});
+
 test("a connection that cannot be attempted is a connection error, not a rejection", async () => {
   // What a browser does when the site may not store data.
   const denied = new DOMException(
