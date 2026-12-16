@@ -345,11 +345,12 @@ class _WatchState:
             targets[assets] = None
         return [t for t in targets if t.exists()]
 
-    def accepts(self, path: Path) -> bool:
+    def accepts(self, path: Path, *, include_listings: bool = True) -> bool:
         """Whether a changed path is a compile input worth reacting to.
 
         Args:
             path: The changed path, as reported by the watcher.
+            include_listings: Accept events that only warrant checking a listing.
 
         Returns:
             True for watched-suffix sources, recorded dependencies, global
@@ -361,8 +362,10 @@ class _WatchState:
             return True
         # A listing includes subdirectories and names with arbitrary suffixes.
         # Deleted paths need not exist by the time an event reaches us.
-        if self.directories and (
-            path.parent in self.directories or path in self.directories
+        if (
+            include_listings
+            and self.directories
+            and (path.parent in self.directories or path in self.directories)
         ):
             return True
         if self.globs and dependencies.matches_glob(path, self.globs):
@@ -483,6 +486,15 @@ def _next_changes(state: _WatchState, alive: Callable[[], bool]) -> set[Path] | 
             if changed or checkpoint is not None:
                 current = _dependency_snapshot(state)
                 if state.checkpoint is not None:
+                    # A write to an unread child need not change the listing.
+                    # Trust its snapshot for membership, but keep direct file
+                    # events even when the file metadata is unchanged.
+                    if state.directories:
+                        changed = {
+                            path
+                            for path in changed
+                            if state.accepts(path, include_listings=False)
+                        }
                     changed.update(_missed_changes(state.checkpoint, current))
                 state.checkpoint = current
                 checkpoint = None

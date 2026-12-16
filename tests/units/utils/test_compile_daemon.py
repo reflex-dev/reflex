@@ -1837,6 +1837,43 @@ def test_listing_watches_deleted_and_renamed_entries(tmp_path, monkeypatch, kind
     ) == {directory}
 
 
+@pytest.mark.parametrize("kind", ["dir", "list"])
+def test_directory_watch_ignores_content_only_edits_to_unread_files(
+    tmp_path, monkeypatch, kind
+):
+    """Only membership and independently tracked inputs should wake a compile."""
+    import watchfiles
+
+    app = tmp_path / "app"
+    app.mkdir()
+    directory = tmp_path / "external"
+    directory.mkdir()
+    unread = directory / "log.txt"
+    unread.touch()
+    tracked = directory / "data.csv"
+    tracked.touch()
+    key = f"{kind}:{directory}"
+    page = {"observed": {key: page_cache.observation(key)}, "deps": [str(tracked)]}
+    monkeypatch.setattr(disk_cache, "load_manifest", lambda: {"pages": {"index": page}})
+    state = compile_daemon._WatchState.build([app], app)
+    state.checkpoint = compile_daemon._dependency_snapshot(state)
+
+    def watch(*args, **kwargs):
+        """Yield an unrelated write followed by a new name and a tracked edit."""
+        unread.write_text("new log entry")
+        yield {(watchfiles.Change.modified, str(unread))}
+        added = directory / "new.txt"
+        added.touch()
+        # A tracked file can change without a detectable metadata change.
+        yield {
+            (watchfiles.Change.added, str(added)),
+            (watchfiles.Change.modified, str(tracked)),
+        }
+
+    monkeypatch.setattr(watchfiles, "watch", watch)
+    assert compile_daemon._next_changes(state, lambda: True) == {directory, tracked}
+
+
 def test_listing_watches_creation_of_a_missing_directory(tmp_path, monkeypatch):
     """An optional listing must wake the daemon when its directory appears."""
     directory = tmp_path / "outside" / "missing"
