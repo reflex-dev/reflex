@@ -1,0 +1,1 @@
+Saving state no longer extends the expiration of every substate of the session each time. A session's saved states now get a new expiration at most once per tenth of `redis_token_expiration`, so the cost of a save no longer grows with the number of state classes, and an idle session can expire up to a tenth of that time early.

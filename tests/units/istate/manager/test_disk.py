@@ -6,6 +6,7 @@ import io
 import math
 import os
 import time
+from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -101,6 +102,88 @@ async def test_active_disk_session_keeps_untouched_substates(
         assert (await root.get_state(DiskFailureChild)).child_value == "recent"
         assert (await root.get_state(DiskFailureSibling)).sibling_value == "saved"
         disk_clock[0] += 101
+        await fresh._maybe_purge_expired_states()
+        assert not sibling_path.exists()
+        assert not child_path.exists()
+    finally:
+        await fresh.close()
+
+
+@pytest.mark.parametrize("debounce", [0, 5])
+async def test_disk_session_keeps_one_deadline_between_renewals(
+    disk_clock: list[float], monkeypatch: pytest.MonkeyPatch, debounce: float
+):
+    """Saves between two renewals leave the siblings alone and take their deadline.
+
+    Args:
+        disk_clock: A controllable wall and monotonic clock.
+        monkeypatch: The pytest monkeypatch fixture.
+        debounce: The debounce used to write the session's changes.
+    """
+    manager = StateManagerDisk(token_expiration=100, _write_debounce_seconds=0)
+    sibling_token = BaseStateToken(ident="active", cls=DiskFailureSibling)
+    child_token = sibling_token.with_cls(DiskFailureChild)
+    sibling_path = manager.token_path(sibling_token)
+    child_path = manager.token_path(child_token)
+    root_path = manager.token_path(sibling_token.with_cls(DiskFailureRoot))
+    async with manager.modify_state(sibling_token) as root:
+        (await root.get_state(DiskFailureSibling)).sibling_value = "saved"
+    assert sibling_path.stat().st_mtime == 1000
+    manager._write_debounce_seconds = debounce
+    touched = Mock(wraps=os.utime)
+    monkeypatch.setattr(disk.os, "utime", touched)
+
+    async def save_child(value: str) -> None:
+        async with manager.modify_state(child_token) as root:
+            (await root.get_state(DiskFailureChild)).child_value = value
+        if debounce:
+            # Write the queued change without moving the clock.
+            await manager._flush_write_queue()
+
+    # Less than a tenth of the lifetime after the renewal, only the written
+    # file is dated, to the deadline its sibling already has.
+    disk_clock[0] = 1009
+    await save_child("first")
+    assert [call.args for call in touched.call_args_list] == [
+        (child_path, (1000, 1000))
+    ]
+    assert sibling_path.stat().st_mtime == 1000
+
+    # A save that changes nothing touches no file.
+    touched.reset_mock()
+    async with manager.modify_state(child_token):
+        pass
+    if debounce:
+        await manager._flush_write_queue()
+    touched.assert_not_called()
+
+    # A tenth of the lifetime after the renewal, every file of the session
+    # gets a new deadline, whether it was written or not.
+    disk_clock[0] = 1010
+    await save_child("second")
+    # A queued write renews the session when it is queued, so the write itself
+    # only dates the written file.
+    assert Counter(call.args for call in touched.call_args_list) == Counter({
+        (root_path, (1010, 1010)): 1,
+        (sibling_path, (1010, 1010)): 1,
+        (child_path, (1010, 1010)): 2 if debounce else 1,
+    })
+    assert sibling_path.stat().st_mtime == 1010
+    assert child_path.stat().st_mtime == 1010
+    assert not root_path.exists()
+    await manager.close()
+
+    # The session expires as a whole.
+    fresh = StateManagerDisk(token_expiration=100)
+    try:
+        root = await fresh.get_state(child_token)
+        assert (await root.get_state(DiskFailureChild)).child_value == "second"
+        assert (await root.get_state(DiskFailureSibling)).sibling_value == "saved"
+        disk_clock[0] = 1110
+        await fresh._maybe_purge_expired_states()
+        assert sibling_path.exists()
+        assert child_path.exists()
+        disk_clock[0] = 1111
         await fresh._maybe_purge_expired_states()
         assert not sibling_path.exists()
         assert not child_path.exists()

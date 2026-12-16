@@ -8,8 +8,9 @@ from collections.abc import AsyncGenerator, Callable
 
 import pytest
 import pytest_asyncio
-from reflex_base.state.token import BaseStateToken
+from reflex_base.state.token import BaseStateToken, StateToken
 
+from reflex.istate.manager import _SessionRenewals
 from reflex.istate.manager.disk import StateManagerDisk
 from reflex.istate.manager.memory import StateManagerMemory
 from reflex.state import BaseState
@@ -26,6 +27,76 @@ class ExpiringChildState(ExpiringState):
     """A substate of the expiration test state."""
 
     child_value: int = 0
+
+
+class OtherExpiringRoot(BaseState):
+    """The root of another state tree."""
+
+
+def test_session_renewals_are_due_after_a_tenth_of_the_lifetime():
+    """A session is due a new deadline a tenth of the token expiration after its last."""
+    renewals = _SessionRenewals()
+    token = BaseStateToken(ident="session", cls=ExpiringChildState)
+    assert renewals.last(token, 1000, 100) is None
+
+    renewals.record(token, 1000, 100)
+    # Any token of the session's tree names the session.
+    for cls in (ExpiringState, ExpiringChildState):
+        assert renewals.last(token.with_cls(cls), 1000, 100) == 1000
+        assert renewals.last(token.with_cls(cls), 1009.9, 100) == 1000
+        assert renewals.last(token.with_cls(cls), 1010, 100) is None
+    # A shorter lifetime makes the same renewal due earlier.
+    assert renewals.last(token, 1005, 50) is None
+
+    # Another session and another tree of the same client renew on their own.
+    assert (
+        renewals.last(BaseStateToken(ident="other", cls=ExpiringState), 1001, 100)
+        is None
+    )
+    other_tree = BaseStateToken(ident="session", cls=OtherExpiringRoot)
+    assert renewals.last(other_tree, 1001, 100) is None
+    renewals.record(other_tree, 1005, 100)
+    assert renewals.last(other_tree, 1012, 100) == 1005
+    assert renewals.last(token, 1012, 100) is None
+
+
+def test_session_renewals_skip_standalone_tokens():
+    """A token with no siblings has no deadline to share, so it is always due."""
+    renewals = _SessionRenewals()
+    token = StateToken(ident="standalone", cls=dict)
+    renewals.record(token, 1000, 100)
+    assert renewals.last(token, 1000, 100) is None
+    assert renewals._renewed_at == {}
+
+
+def test_session_renewals_forget_sessions_due_again():
+    """Recording a renewal drops those old enough to be due, so idle sessions do not pile up."""
+    renewals = _SessionRenewals()
+    tokens = [BaseStateToken(ident=f"session-{i}", cls=ExpiringState) for i in range(4)]
+    for i, token in enumerate(tokens):
+        renewals.record(token, 1000 + i, 100)
+    assert renewals._renewed_at == {
+        (f"session-{i}", ExpiringState): 1000 + i for i in range(4)
+    }
+
+    # Renewing a session again moves it behind the others.
+    renewals.record(tokens[0], 1004, 100)
+    assert list(renewals._renewed_at.items()) == [
+        (("session-1", ExpiringState), 1001),
+        (("session-2", ExpiringState), 1002),
+        (("session-3", ExpiringState), 1003),
+        (("session-0", ExpiringState), 1004),
+    ]
+
+    renewals.record(tokens[3], 1012, 100)
+    assert list(renewals._renewed_at.items()) == [
+        (("session-0", ExpiringState), 1004),
+        (("session-3", ExpiringState), 1012),
+    ]
+
+    # With no lifetime every renewal is due at once, and none is kept.
+    renewals.record(tokens[1], 1012, 0)
+    assert renewals._renewed_at == {}
 
 
 async def _poll_until(

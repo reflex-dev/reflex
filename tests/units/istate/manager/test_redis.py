@@ -575,6 +575,18 @@ async def test_get_state_discards_unpicklable_state(
     assert fresh_state._value is None
 
 
+def _age_session_renewals(manager: StateManagerRedis, seconds: float) -> None:
+    """Date a manager's session renewals back, as if time had passed since.
+
+    Args:
+        manager: The manager whose renewals to age.
+        seconds: How long ago the renewals should have happened, on top of their age.
+    """
+    renewed_at = manager._session_renewals._renewed_at
+    for session in renewed_at:
+        renewed_at[session] -= seconds
+
+
 @pytest.mark.parametrize("oplock", [False, True])
 async def test_active_redis_session_renews_unloaded_substates(
     state_manager_redis: StateManagerRedis,
@@ -615,10 +627,129 @@ async def test_active_redis_session_renews_unloaded_substates(
     assert (await root.get_state(TreeFirst)).first_value == 7
     assert (await root.get_state(TreeSecond)).second_value == 8
 
+    # The manager that saved the session first renews it once that is due again.
     assert await redis.pexpire(str(token), 5000)
+    _age_session_renewals(
+        state_manager_redis, state_manager_redis.token_expiration / 10
+    )
     async with state_manager_redis.modify_state(token.with_cls(TreeSecond)):
         pass
     assert await redis.pttl(str(token)) > 5000
+
+
+@pytest.mark.parametrize("locked", [True, False])
+async def test_redis_session_keeps_one_deadline_between_renewals(
+    state_manager_redis: StateManagerRedis,
+    locked: bool,
+):
+    """Saves between two renewals leave the siblings alone and take their deadline.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        locked: Whether the saves hold the token's lock.
+    """
+    state_manager_redis._oplock_enabled = False
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=TreeFirst)
+    first_key = token._state_key(TreeFirst)
+    second_key = token._state_key(TreeSecond)
+    redis = state_manager_redis.redis
+    lifetime = state_manager_redis.token_expiration
+
+    async def save_second(value: int) -> None:
+        if locked:
+            async with state_manager_redis.modify_state(
+                token.with_cls(TreeSecond)
+            ) as root:
+                (await root.get_state(TreeSecond)).second_value = value
+            return
+        root = await state_manager_redis.get_state(token.with_cls(TreeSecond))
+        (await root.get_state(TreeSecond)).second_value = value
+        await state_manager_redis.set_state(token, root)
+
+    async with state_manager_redis.modify_state(token) as root:
+        (await root.get_state(TreeFirst)).first_value = 7
+
+    # 100 seconds later, less than a tenth of the lifetime, the sibling is
+    # left alone and the saved state expires with it.
+    _age_session_renewals(state_manager_redis, 100)
+    assert await redis.pexpire(first_key, (lifetime - 100) * 1000)
+    await save_second(8)
+    for key in (first_key, second_key):
+        assert (
+            (lifetime - 102) * 1000 < await redis.pttl(key) <= (lifetime - 100) * 1000
+        )
+
+    # A tenth of the lifetime after the renewal, the whole session gets a new deadline.
+    _age_session_renewals(state_manager_redis, lifetime / 10 - 100)
+    for key in (first_key, second_key):
+        assert await redis.pexpire(key, (lifetime - lifetime // 10) * 1000)
+    await save_second(9)
+    for key in (first_key, second_key):
+        assert (lifetime - 2) * 1000 < await redis.pttl(key) <= lifetime * 1000
+
+    root = await state_manager_redis.get_state(token.with_cls(TreeRoot))
+    assert (await root.get_state(TreeFirst)).first_value == 7
+    assert (await root.get_state(TreeSecond)).second_value == 9
+
+
+async def test_extend_lock_renews_the_session_only_when_due(
+    state_manager_redis: StateManagerRedis,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A lease renews its session's states when due, or when they would expire under it.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=TreeRoot)
+    redis = state_manager_redis.redis
+    lock_key = state_manager_redis._lock_key(token)
+    lock_id = b"test-lock-id"
+    await redis.set(lock_key, lock_id, px=state_manager_redis.lock_expiration)
+    real_eval = redis.eval
+    extensions: list[tuple[int, tuple[Any, ...]]] = []
+
+    def recording_eval(script: str, numkeys: int, *keys_and_args: Any) -> Any:
+        extensions.append((numkeys, keys_and_args))
+        return real_eval(script, numkeys, *keys_and_args)
+
+    monkeypatch.setattr(redis, "eval", recording_eval)
+    state_keys = Counter(
+        token._state_key(cls) for cls in (TreeRoot, TreeFirst, TreeSecond)
+    )
+
+    async def extend(px: int) -> tuple[int, Counter[Any], tuple[Any, ...]]:
+        extensions.clear()
+        assert await state_manager_redis._extend_lock(
+            lock_key, lock_id, px, token=token
+        )
+        ((numkeys, (extended_lock_key, *keys_and_args)),) = extensions
+        assert extended_lock_key == lock_key
+        return (
+            numkeys,
+            Counter(keys_and_args[: numkeys - 1]),
+            tuple(keys_and_args[numkeys - 1 :]),
+        )
+
+    # The first extension gives the session a new deadline, the next one does not.
+    assert await extend(8000) == (4, state_keys, (lock_id, 8000, 3_600_000))
+    assert await extend(8000) == (1, Counter(), (lock_id, 8000))
+
+    # States that would expire before the lock does are renewed all the same.
+    state_manager_redis.token_expiration = 60
+    assert await extend(61_000) == (4, state_keys, (lock_id, 61_000, 61_000))
+    assert await extend(8000) == (1, Counter(), (lock_id, 8000))
+
+    # An extension that lost the lock renews nothing, so the next one is still due.
+    _age_session_renewals(state_manager_redis, 6)
+    await redis.set(lock_key, b"someone-else", px=state_manager_redis.lock_expiration)
+    assert not await state_manager_redis._extend_lock(
+        lock_key, lock_id, 8000, token=token
+    )
+    await redis.set(lock_key, lock_id, px=state_manager_redis.lock_expiration)
+    assert await extend(8000) == (4, state_keys, (lock_id, 8000, 60_000))
+    await redis.delete(lock_key)
 
 
 async def test_modify_oplock(
@@ -1402,6 +1533,10 @@ async def test_set_state_discards_writes_when_lock_changes_hands(
     async with state_manager_redis.modify_state(token) as state:
         (await state.get_state(SubState1)).child_value = "saved"
     assert await redis.pexpire(child_key, 5000)
+    # The failing save is due to renew the session.
+    _age_session_renewals(
+        state_manager_redis, state_manager_redis.token_expiration / 10
+    )
 
     with pytest.raises(LockExpiredError):
         async with state_manager_redis.modify_state(token) as state:
@@ -1412,6 +1547,12 @@ async def test_set_state_discards_writes_when_lock_changes_hands(
     saved = await state_manager_redis.get_state(token)
     assert isinstance(saved, root_state)
     assert saved.count == 0
+
+    # The renewal that was discarded is still due on the next save.
+    await redis.delete(lock_key)
+    async with state_manager_redis.modify_state(token):
+        pass
+    assert await redis.pttl(child_key) > 5000
 
 
 @pytest.mark.asyncio
@@ -2610,12 +2751,33 @@ async def test_set_state_writes_the_touched_states_in_one_fenced_save(
                 token._state_key(TreeRoot),
                 token._state_key(TreeSecond),
                 lock_id,
-                state_manager_redis.token_expiration,
+                state_manager_redis.token_expiration * 1000,
                 first._serialize(),
             ),
         ),
     ]
     assert await _stored_tree_states(state_manager_redis, token) == {TreeFirst}
+
+    # Until the session is due a new deadline, a save names the written states only.
+    saves.clear()
+    state = await state_manager_redis.get_state(token)
+    second = state.substates[TreeSecond.get_name()]
+    assert isinstance(second, TreeSecond)
+    second.second_value = 6
+    await state_manager_redis.set_state(token, state, lock_id=lock_id)
+
+    ((numkeys, (*keys_and_lock_id, ttl_ms, payload)),) = saves
+    assert (numkeys, keys_and_lock_id, payload) == (
+        2,
+        [lock_key, token._state_key(TreeSecond), lock_id],
+        second._serialize(),
+    )
+    lifetime_ms = state_manager_redis.token_expiration * 1000
+    assert lifetime_ms - 5000 < ttl_ms <= lifetime_ms
+    assert await _stored_tree_states(state_manager_redis, token) == {
+        TreeFirst,
+        TreeSecond,
+    }
     await redis.delete(lock_key)
 
 

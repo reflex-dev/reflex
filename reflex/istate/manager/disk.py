@@ -28,6 +28,7 @@ from reflex.istate.manager import (
     _release_state_tree,
     _save_after_failure,
     _session_state_keys,
+    _SessionRenewals,
 )
 from reflex.state import BaseState
 from reflex.utils import path_ops, prerequisites
@@ -139,6 +140,10 @@ class StateManagerDisk(StateManager):
     # Serialize file updates with deletion of files that are still expired.
     _state_files_lock: LockType = dataclasses.field(
         default_factory=threading.Lock, init=False
+    )
+    # When the files of each session last got a new deadline (wall clock).
+    _session_renewals: _SessionRenewals = dataclasses.field(
+        default_factory=_SessionRenewals, init=False
     )
 
     def __post_init__(self):
@@ -336,7 +341,6 @@ class StateManagerDisk(StateManager):
             token: The token used to identify the state object.
             substate: The substate to set.
         """
-        session_files = self._session_files(token)
         writes: list[tuple[Path, bytes]] = []
         dirty: list[BaseState] = []
         try:
@@ -352,10 +356,7 @@ class StateManagerDisk(StateManager):
                             ))
             finally:
                 # Keep the successfully serialized prefix if a later state fails.
-                if writes or session_files:
-                    await run_in_thread(
-                        functools.partial(self._save_state_files, writes, session_files)
-                    )
+                await self._save_session_files(token, writes)
         except BaseException:
             # A later save must retry any state whose write may not have landed.
             for state in dirty:
@@ -373,25 +374,49 @@ class StateManagerDisk(StateManager):
         """
         return [self.token_path(key) for key in _session_state_keys(token)]
 
-    def _save_state_files(
-        self, writes: list[tuple[Path, bytes]], session_files: list[Path]
+    async def _save_session_files(
+        self, token: StateToken, writes: list[tuple[Path, bytes]]
     ) -> None:
-        """Write changed files and give existing session files a common deadline.
+        """Write changed files and keep the session's files on a common deadline.
+
+        A session due a new deadline gets one for all of its files. Until the
+        next is due, a written file takes the deadline of the others.
+
+        Args:
+            token: A token identifying the session.
+            writes: The file paths and serialized states to write.
+        """
+        now = time.time()
+        renewed_at = self._session_renewals.last(token, now, self.token_expiration)
+        if renewed_at is None:
+            touched, mtime = self._session_files(token), now
+        else:
+            touched, mtime = [path for path, _ in writes], renewed_at
+        if writes or touched:
+            await run_in_thread(
+                functools.partial(self._save_state_files, writes, touched, mtime)
+            )
+        if renewed_at is None:
+            self._session_renewals.record(token, now, self.token_expiration)
+
+    def _save_state_files(
+        self, writes: list[tuple[Path, bytes]], touched: list[Path], mtime: float
+    ) -> None:
+        """Write changed files, then date files that exist to a common deadline.
 
         Args:
             writes: The file paths and serialized states to write.
-            session_files: The paths that need renewal if they exist.
+            touched: The paths whose modification time to set, if they exist.
+            mtime: The modification time the deadline of those files counts from.
         """
         with self._state_files_lock:
             if writes:
                 self.states_directory.mkdir(parents=True, exist_ok=True)
                 for path, payload in writes:
                     _atomic_write_bytes(path, payload)
-            if session_files:
-                now = time.time()
-                for path in session_files:
-                    with contextlib.suppress(FileNotFoundError):
-                        os.utime(path, (now, now))
+            for path in touched:
+                with contextlib.suppress(FileNotFoundError):
+                    os.utime(path, (mtime, mtime))
 
     def _is_locked(self, token: StateToken) -> bool:
         """Check whether a token's lock is currently held.
@@ -551,13 +576,9 @@ class StateManagerDisk(StateManager):
             else:
                 queued_item.state = state
             try:
-                if queued_item is None and (
-                    session_files := self._session_files(token)
-                ):
+                if queued_item is None:
                     # Keep persisted siblings alive before the queued write runs.
-                    await run_in_thread(
-                        functools.partial(self._save_state_files, [], session_files)
-                    )
+                    await self._save_session_files(token, [])
             finally:
                 await self._schedule_process_write_queue()
             return

@@ -430,6 +430,76 @@ def get_state_manager() -> StateManager:
     return EventContext.get().state_manager
 
 
+# A session's saved states get a new deadline once this fraction of the token
+# expiration has passed since the last one.
+_SESSION_RENEWAL_FRACTION = 0.1
+
+
+class _SessionRenewals:
+    """When the saved states of each session last got a new deadline.
+
+    Giving a session a new deadline touches every state class of its tree, so
+    a manager does it once per fraction of the token expiration rather than on
+    every save. States saved in between take the deadline the session already
+    has, so the session still expires as a whole. A session left idle expires
+    up to that fraction of the token expiration early.
+    """
+
+    __slots__ = ("_renewed_at",)
+
+    def __init__(self) -> None:
+        """Start with no session renewed."""
+        # Ordered by renewal time, the oldest first.
+        self._renewed_at: dict[tuple[str, type[BaseState]], float] = {}
+
+    def last(
+        self, token: StateToken | None, now: float, token_expiration: float
+    ) -> float | None:
+        """Get when a session's states last got a new deadline, unless one is due.
+
+        Args:
+            token: A token of the session, if any.
+            now: The current time, on the clock the manager renews with.
+            token_expiration: The lifetime of a saved state in seconds.
+
+        Returns:
+            The time of the renewal, or None when the session is due a new
+            deadline. Without a session, as for a standalone token with no
+            siblings, one is always due.
+        """
+        if not isinstance(token, BaseStateToken):
+            return None
+        renewed_at = self._renewed_at.get((token.ident, token.cls.get_root_state()))
+        if (
+            renewed_at is None
+            or now - renewed_at >= token_expiration * _SESSION_RENEWAL_FRACTION
+        ):
+            return None
+        return renewed_at
+
+    def record(
+        self, token: StateToken | None, now: float, token_expiration: float
+    ) -> None:
+        """Remember that a session's states got a new deadline.
+
+        Args:
+            token: A token of the session, if any.
+            now: The time of the renewal, on the clock the manager renews with.
+            token_expiration: The lifetime of a saved state in seconds.
+        """
+        if not isinstance(token, BaseStateToken):
+            return
+        renewed_at = self._renewed_at
+        session = (token.ident, token.cls.get_root_state())
+        renewed_at.pop(session, None)
+        renewed_at[session] = now
+        # A renewal old enough for the next to be due says no more than none,
+        # so the sessions that went idle do not accumulate.
+        max_age = token_expiration * _SESSION_RENEWAL_FRACTION
+        while renewed_at and now - next(iter(renewed_at.values())) >= max_age:
+            del renewed_at[next(iter(renewed_at))]
+
+
 def _session_state_keys(token: StateToken | None) -> Iterator[str]:
     """Walk all storage keys sharing the session deadline.
 
