@@ -36,6 +36,7 @@ from reflex_docs.pages.docs.metadata import (
     truncate_meta_description,
 )
 from reflex_docs.templates.docpage import docpage, h2_comp, h3_comp
+from reflex_docs.utils.library import prop_value_type
 
 
 def get_code_style(color: str):
@@ -181,10 +182,9 @@ def render_select(prop: PropDocumentation, component: type[Component], prop_dict
         or component.__name__ in EXCLUDED_COMPONENTS
     ):
         return rx.fragment()
-    try:
-        type_ = get_args(prop.type)[0]
-    except Exception:
+    if not safe_issubclass(get_origin(prop.type), rx.Var):
         return rx.fragment()
+    type_ = prop_value_type(component, prop)
 
     try:
         if issubclass(type_, bool) and prop.name not in [
@@ -341,13 +341,7 @@ def prop_docs(
     component: type[Component],
 ) -> tuple[list[rx.Component], bool, str | None, rx.Var | None]:
     """Generate the docs for a prop."""
-    # Get the type of the prop.
-    type_ = prop.type
-    origin = get_origin(type_)
-    if safe_issubclass(origin, rx.Var):
-        # For vars, get the type of the var.
-        type_ = get_args(type_)[0]
-
+    type_ = prop_value_type(component, prop)
     origin = get_origin(type_)
     args = get_args(type_)
 

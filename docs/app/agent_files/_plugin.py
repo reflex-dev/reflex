@@ -13,6 +13,7 @@ from reflex_site_shared.utils.url import public_url
 from typing_extensions import Unpack
 
 from reflex_docs.utils.acronyms import uppercase_acronyms
+from reflex_docs.utils.library import prop_value_type
 
 MCP_DOC_PATHS = {
     "ai/integrations/mcp-installation.md",
@@ -383,7 +384,7 @@ def _component_api_reference_markdown(source_path: Path) -> str:
             [
                 (
                     f"`{prop.name}`",
-                    _component_prop_type_display(prop.type),
+                    _component_prop_type_display(prop_value_type(component, prop)),
                     f"`{prop.default_value}`"
                     if prop.default_value is not None
                     else "-",
