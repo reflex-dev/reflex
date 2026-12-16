@@ -2123,7 +2123,7 @@ def _compile_frontend(
     compile_results.append(compile_app_root(app_root, hydrate_fallback_export))
     progress.advance(task)
     # The rest regenerates its outputs on every compile.
-    app_settings = page_cache.reflex_settings(settings) if settings is not None else {}
+    app_settings = dict(settings or {})
 
     progress.stop()
 

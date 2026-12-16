@@ -205,9 +205,14 @@ def under_roots(path: Path, roots: Iterable[Path]) -> bool:
 class SourceReads(set[str]):
     """File reads plus value fingerprints captured at the point of observation."""
 
-    def __init__(self) -> None:
-        """Start a new page evaluation."""
+    def __init__(self, *, settings_only: bool = False) -> None:
+        """Start a new recording.
+
+        Args:
+            settings_only: Limit global recording to compiler settings.
+        """
         super().__init__()
+        self.settings_only = settings_only
         self.observed: dict[str, str] = {}
         self.enabled_upload = False
         #: Members added to states registered before the page evaluated
@@ -240,6 +245,12 @@ def _observe(key: str, digest: str) -> list[dict[str, str]]:
     """
     reads = _active_reads.get()
     if reads is None:
+        return []
+    if reads.settings_only:
+        # Shared settings are already global. No need to find the calling
+        # module or forward these observations to other pages.
+        if key.startswith(("env:", "config:")):
+            reads.observed.setdefault(key, digest)
         return []
     targets = []
     if key not in reads.observed:
@@ -682,17 +693,16 @@ def _install_config_hook() -> None:
 
 @contextlib.contextmanager
 def record_settings() -> Iterator[dict[str, str]]:
-    """Observe the environment variables and config fields read in the block.
+    """Observe Reflex environment settings and config fields read in the block.
 
     Files and imports are not recorded, and a page evaluated in the block
     records its own reads. Reads by the producers of outputs every compile
     regenerates belong in :func:`untracked` blocks.
 
     Yields:
-        The observations, by key (see :func:`observation`); keep only the
-        Reflex settings with :func:`reflex_settings`.
+        The first observed value of each setting, keyed as in :func:`observation`.
     """
-    reads = SourceReads()
+    reads = SourceReads(settings_only=True)
     environ = type(os.environ)
     token = _active_reads.set(reads)
     os.environ.__class__ = _RecordingEnviron
@@ -731,26 +741,6 @@ def _setting_names() -> frozenset[str]:
     )
 
 
-def reflex_settings(observed: dict[str, str]) -> dict[str, str]:
-    """Keep the config fields and Reflex environment settings of observations.
-
-    Other libraries read the environment too (a terminal's size, say), for
-    what they print rather than what the compiler writes.
-
-    Args:
-        observed: Observations from :func:`record_settings`.
-
-    Returns:
-        The config field and Reflex setting observations.
-    """
-    names = _setting_names()
-    return {
-        key: digest
-        for key, digest in observed.items()
-        if key.startswith("config:") or key in names
-    }
-
-
 def enable_read_tracking(root: Path | None = None) -> None:
     """Set the roots for source tracking during app import and page evaluation.
 
@@ -773,14 +763,22 @@ class _RecordingEnviron(os._Environ[str]):
     __slots__ = ()
 
     def __getitem__(self, key: str) -> str:
-        if _active_reads.get() is None or not isinstance(key, str):
+        reads = _active_reads.get()
+        if reads is None or not isinstance(key, str):
+            return super().__getitem__(key)
+        name = "env:" + key
+        # Progress reporting repeatedly reads terminal settings. Filter those
+        # before hashing, but retain arbitrary environment reads by user code.
+        if reads.settings_only and (
+            name in reads.observed or name not in _setting_names()
+        ):
             return super().__getitem__(key)
         try:
             value = super().__getitem__(key)
         except KeyError:
-            _observe("env:" + key, fingerprint(None))
+            _observe(name, fingerprint(None))
             raise
-        _observe("env:" + key, fingerprint(value))
+        _observe(name, fingerprint(value))
         return value
 
 

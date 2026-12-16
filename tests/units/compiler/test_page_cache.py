@@ -1704,6 +1704,28 @@ def test_first_party_listing_inside_python_prefix(tmp_path, monkeypatch):
     assert reads.observed == {key: page_cache.observation(key)}
 
 
+def test_settings_skip_non_framework_environment_reads(tmp_path, monkeypatch, mocker):
+    """Progress output must not hash terminal variables on every page."""
+    page_cache.enable_read_tracking(tmp_path)
+    monkeypatch.setenv("COLUMNS", "81")
+    monkeypatch.setenv("REFLEX_COMPILE_CACHE", "1")
+    fingerprint = mocker.spy(page_cache, "fingerprint")
+
+    with page_cache.record_settings() as settings:
+        assert os.getenv("COLUMNS") == "81"
+        assert os.getenv("REFLEX_COMPILE_CACHE") == "1"
+        assert os.getenv("REFLEX_COMPILE_CACHE") == "1"
+        assert fingerprint.call_count == 1
+        with page_cache.record_reads() as page:
+            assert os.getenv("COLUMNS") == "81"
+        assert os.getenv("COLUMNS") == "81"
+
+    assert settings == {
+        "env:REFLEX_COMPILE_CACHE": page_cache.observation("env:REFLEX_COMPILE_CACHE")
+    }
+    assert page.observed["env:COLUMNS"] == page_cache.observation("env:COLUMNS")
+
+
 def test_environment_tracking_across_many_recorders(tmp_path, monkeypatch):
     """A specialized mapping lookup must keep seeing each page's recorder."""
     page_cache.enable_read_tracking(tmp_path)
