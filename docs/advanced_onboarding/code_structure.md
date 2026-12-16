@@ -15,7 +15,7 @@ As applications scale, effective organization is crucial. This is achieved by br
 
 The examples below use page and component packages to introduce the mechanics. For a larger application, prefer
 feature packages that keep each page or workflow close to its State, events, components, services, and tests. See
-[Scaling State](/docs/state-structure/scaling-state) for the recommended feature layout and State ownership rules.
+[Scaling State](/docs/state-structure/scaling-state/) for the recommended feature layout and State ownership rules.
 
 In the following documentation there will be an app with an `app_name` of `example_big_app`. The main module would be `example_big_app/example_big_app.py`.
 
@@ -26,7 +26,7 @@ In the [Putting it all together](#putting-it-all-together) section there is a vi
 All complex apps will have multiple pages, so it is recommended to create `example_big_app/pages` as a package.
 
 1. This package should contain one module per page in the app.
-2. If a particular page depends on the state, the substate should be defined in the same module as the page.
+2. Start with page-specific State in the same module as the page. As the page grows, you can move its State into a separate module in the same feature package.
 3. The page-returning function should be decorated with `rx.page()` to have it added as a route in the app.
 
 ```python
@@ -114,7 +114,7 @@ longer derive the route from the function name, so pass `route` explicitly. See 
 
 Most pages will use State in some capacity. You should avoid adding vars to a
 shared state that will only be used in a single page. Instead, define a new
-subclass of `rx.State` and keep it in the same module as the page.
+subclass of `rx.State` in the page module to start.
 
 As the page grows, its page function and State may move into separate modules inside the same feature package. Keep
 the State directly under `rx.State` unless a parent-child loading relationship is intentional.

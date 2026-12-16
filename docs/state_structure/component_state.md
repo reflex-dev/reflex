@@ -16,7 +16,7 @@ Use `ComponentState` when several explicitly created instances of one reusable w
 For page or workflow data, prefer a feature-owned class that directly inherits from `rx.State`. For reusable UI that
 does not need independent mutable State, prefer a component function that accepts values and event handlers.
 
-See [Scaling State](/docs/state-structure/scaling-state#componentstate-owns-a-component-instance) for the complete
+See [Scaling State](/docs/state-structure/scaling-state/#componentstate-owns-a-component-instance) for the complete
 decision guide and the recommended pattern for dynamic collections.
 
 ```md alert warning

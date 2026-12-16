@@ -252,7 +252,7 @@ When refactoring a monolithic State, keep the existing end-to-end tests passing 
 - Keep most feature States as direct subclasses of `rx.State`.
 - Put only data rendered by the browser in frontend Vars. Use [backend-only Vars](/docs/vars/base-vars#backend-only-vars) for per-session server data that should not be synchronized.
 - Store persistent records in the database and synchronize only the UI projection needed by the current page.
-- Use `get_var_value` when an event needs one value from a large State.
+- Keep frequently accessed values in a small State when loading cost matters. For a Var on another State, `get_var_value` makes the dependency explicit but calls `get_state` to load the owning State if needed.
 - Keep computed vars out of broad ancestor States unless all descendants depend on them.
 - Keep `SharedState` minimal because updates may affect many linked clients.
 - Use stable identifiers rather than duplicating large objects across several State classes.

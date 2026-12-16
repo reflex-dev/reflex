@@ -11,7 +11,7 @@ State that inherits the mixin owns its own resulting Vars. If several States nee
 State owner and access it with `get_var_value` or `get_state`. If reused logic does not need reactive Vars or event
 handlers, prefer a plain helper or service.
 
-See [Scaling State](/docs/state-structure/scaling-state#mixins-reuse-behavior-not-state-instances) for guidance on
+See [Scaling State](/docs/state-structure/scaling-state/#mixins-reuse-behavior-not-state-instances) for guidance on
 choosing between a mixin, helper, independent State, and inherited child State.
 
 ## What are State Mixins?

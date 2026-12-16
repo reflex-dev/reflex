@@ -17,7 +17,7 @@ important shapes:
 - A class that inherits from another application State creates a parent-child loading relationship. Use this only when
   the child needs the parent for most of its events.
 
-See [Scaling State](/docs/state-structure/scaling-state) for the decision guide covering independent States,
+See [Scaling State](/docs/state-structure/scaling-state/) for the decision guide covering independent States,
 inherited children, `ComponentState`, mixins, and `SharedState`.
 
 When a particular state class becomes too large, breaking it up into several substates can bring performance
