@@ -28,9 +28,6 @@ version = "0.0.0"
 def git(repo: Path, *args: str) -> str:
     """Run a git command in a repository.
 
-    Without automatic maintenance: git starts it in the background after a
-    commit, and its lock comes and goes under a copy of the repository.
-
     Args:
         repo: The repository directory.
         *args: The git arguments.
@@ -39,16 +36,7 @@ def git(repo: Path, *args: str) -> str:
         The command's stdout.
     """
     return subprocess.check_output(
-        [
-            "git",
-            "-c",
-            "user.email=t@example.com",
-            "-c",
-            "user.name=t",
-            "-c",
-            "maintenance.auto=false",
-            *args,
-        ],
+        ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *args],
         cwd=repo,
         text=True,
     )
@@ -163,6 +151,9 @@ def repo_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
         news.mkdir()
         (news / ".gitkeep").touch()
     git(root, "init", "-q", "-b", "main")
+    # A commit otherwise starts detached auto-maintenance, whose transient
+    # objects/maintenance.lock can vanish while `repo` copies the template.
+    git(root, "config", "maintenance.auto", "false")
     commit_all(root, "init")
     return root
 
