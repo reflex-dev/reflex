@@ -284,7 +284,9 @@ Only the backend's endpoint calls the feedback handler. A tab could otherwise se
 
 To turn the plugin on for a deployment without editing `rxconfig.py`, set `REFLEX_EXTRA_PLUGINS=reflex_feedback.FeedbackPlugin` and `REFLEX_FEEDBACK_HANDLER` to the handler's import path.
 
-Recording uses `getDisplayMedia` and `MediaRecorder`. The button does not appear in browsers without them, such as mobile browsers. Chromium browsers offer the current tab first. Firefox and Safari ask the user to pick a window or screen.
+Recording uses `getDisplayMedia` and `MediaRecorder`. In browsers without these APIs, the default button explains that tab sharing requires a supported desktop browser. Chromium browsers offer the current tab first. Firefox and Safari ask the user to pick a window or screen.
+
+You can drag **Feedback** out of the way. The browser remembers its position and your annotation color. While recording, select **Add comment** and drag over an area. Press **Esc** to cancel a selection. Save the note, then drag its numbered pin to reposition it. **Stop & send** submits the recording and shows the result in the same place.
 
 #### Customizing the feedback UI
 
@@ -297,7 +299,7 @@ FeedbackPlugin(
 )
 ```
 
-`reflex_feedback.ui` has the parts of the default UI. `ui.launcher`, `ui.toolbar` and `ui.drawing_surface` take the props of their outermost element, and `ui.comments` takes a function that returns a comment's box, `ui.comment` by default. You can restyle some parts, replace others, and leave out the rest. Later parts are shown over earlier ones:
+Use `ui.feedback_ui()` for the draggable toolbar and pins. For a custom layout, `reflex_feedback.ui` also provides individual components. `ui.launcher`, `ui.toolbar` and `ui.drawing_surface` take the props of their outermost element, and `ui.comments` takes a function that returns a comment's box, `ui.comment` by default. You can restyle some parts, replace others, and leave out the rest. Later parts are shown over earlier ones:
 
 ```python
 # my_app/feedback.py
@@ -314,7 +316,7 @@ def feedback_ui() -> rx.Component:
     )
 ```
 
-For a custom toolbar or comment, you can reuse these smaller parts of the default UI.
+You can reuse these helpers in a custom toolbar or comment.
 
 | Helper | What it does |
 | --- | --- |
@@ -381,6 +383,7 @@ def feedback_ui() -> rx.Component:
 | `time_left` | The seconds left until the recording is sent on its own. |
 | `microphone`, `microphone_problem` | `"disabled"` (by the plugin), `"off"`, `"muted"` or `"on"`, and why it is off: `"blocked"`, `"unavailable"` or `"ended"`. |
 | `drawing` | Whether the user is drawing a comment's box. |
+| `paused` | Whether the user has paused the live recording. The status stays `"recording"` while the browser keeps sharing the tab. |
 | `comments` | The comments so far, each with an `id` and its `text`. |
 | `can_resume`, `can_send`, `incomplete` | For a recording kept across a reload: whether it can continue, whether it has anything to send, and whether the browser lost some of it. |
 
@@ -393,6 +396,8 @@ def feedback_ui() -> rx.Component:
 | `dismiss` | Clear `problem` and `error`. |
 | `toggle_microphone` | Mute or unmute the microphone, or ask for it again. |
 | `toggle_drawing` | Let the user draw a comment's box, or stop. |
+| `toggle_pause` | Pause or resume recording and its timer without ending tab sharing. |
+| `clear_comments`, `undo_clear` | Clear all comments or restore the most recently cleared group during the same recording. |
 | `edit(comment)`, `remove(comment)` | Change a comment's note, as the `on_change` of a text field, or remove it. |
 
 An action that the current `status` does not allow does nothing. Actions run in the browser during the click, because browsers only let a click start a recording, so an event handler cannot return one. To also run an event handler, use a list: `on_click=[recorder.start, State.count_click]`.

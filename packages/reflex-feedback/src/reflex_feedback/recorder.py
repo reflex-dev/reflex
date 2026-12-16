@@ -158,6 +158,8 @@ microphone: StringVar
 microphone_problem: StringVar
 # Whether the user is drawing a comment's box.
 drawing: BooleanVar
+# Whether the live capture is paused without ending tab sharing.
+paused: BooleanVar
 comments: ArrayVar[list[DraftComment]]
 # Whether ``start`` can continue a paused recording: enough time is left.
 can_resume: BooleanVar
@@ -181,6 +183,11 @@ dismiss: Var[EventChain]
 toggle_microphone: Var[EventChain]
 # Let the user draw a comment's box on the ``drawing_surface``, or stop.
 toggle_drawing: Var[EventChain]
+# Pause or resume a live capture without stopping tab sharing.
+toggle_pause: Var[EventChain]
+# Clear the current recording's comments or restore the last group cleared.
+clear_comments: Var[EventChain]
+undo_clear: Var[EventChain]
 
 # The Vars above, which ``__getattr__`` gives out.
 _VARS: dict[str, Var] = {
@@ -191,6 +198,7 @@ _VARS: dict[str, Var] = {
     "microphone": _state("microphone", str),
     "microphone_problem": _state("microphone_problem", str, "microphoneProblem"),
     "drawing": _state("drawing", bool),
+    "paused": _state("paused", bool),
     "comments": _state("comments", list[DraftComment]),
     "can_resume": _state("can_resume", bool, "canResume"),
     "can_send": _state("can_send", bool, "canSend"),
@@ -204,6 +212,9 @@ _VARS: dict[str, Var] = {
         "toggleFeedbackMicrophone", "toggleFeedbackMicrophone"
     ),
     "toggle_drawing": _action("toggleFeedbackDrawing", "toggleFeedbackDrawing"),
+    "toggle_pause": _action("toggleFeedbackPause", "toggleFeedbackPause"),
+    "clear_comments": _action("clearFeedbackComments", "clearFeedbackComments"),
+    "undo_clear": _action("undoFeedbackClear", "undoFeedbackClear"),
 }
 
 

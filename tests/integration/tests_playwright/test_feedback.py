@@ -285,7 +285,11 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
     page.mouse.down()
     page.mouse.move(1000, 550, steps=5)
     page.mouse.up()
-    page.get_by_role("textbox", name="Comment 2").fill("Empty space")
+    # Give the captured stream a chance to show the completed box before
+    # following the link. A single fill can race the last frame of the drag.
+    page.get_by_role("textbox", name="Comment 2").press_sequentially(
+        "Empty space", delay=35
+    )
 
     # The recording carries on across client-side navigation, which leaving the
     # second note starts, while the comments stay on the page they were made on.
@@ -344,10 +348,8 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
     assert duplicate.evaluate(f"sessionStorage.getItem({STORAGE_KEY!r})") is None
     duplicate.close()
 
-    page.get_by_role("button", name="Stop").click()
-    expect(page.get_by_text("Thanks! Your feedback was sent.")).to_be_visible(
-        timeout=20_000
-    )
+    page.get_by_role("button", name="Stop & send").click()
+    expect(page.get_by_text("Thanks, feedback sent!")).to_be_visible(timeout=20_000)
     expect(launcher).to_be_visible(timeout=10_000)
     page.go_back()
     expect(page.locator("#submissions")).to_have_text("1")
@@ -390,12 +392,12 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
         b"WEBP",
     )
     # Its frame shows the page the note was left on: the top edge of its box,
-    # orange, where the next page is blank. The image is lossy, so the colour is
+    # blue, where the next page is blank. The image is lossy, so the colour is
     # checked by its channels rather than exactly.
     image = Image.open(io.BytesIO(second_frame)).convert("RGB")
     row = image.crop((920, 500, 981, 501)).tobytes()
     edge = [tuple(row[x * 3 : x * 3 + 3]) for x in (0, 30, 60)]
-    assert [red - blue > 100 for red, _, blue in edge] == [True, True, True], edge
+    assert [blue - red > 60 for red, _, blue in edge] == [True, True, True], edge
     # Ids, times and sizes vary between runs: they are taken from what was
     # received, and checked for their form or against each other.
     assert re.fullmatch(r"[0-9a-f]{32}", metadata["id"])
@@ -523,6 +525,134 @@ devices.getUserMedia = () =>
 """
 
 
+def test_feedback_pill(feedback_app: AppHarness, capture_page: Page):
+    """Drawing once leaves the toolbar in place and the page interactive.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    page.emulate_media(reduced_motion="reduce")
+    _open_app(feedback_app, page)
+    launcher = page.get_by_role("button", name="Feedback", exact=True)
+    launcher.hover()
+    page.mouse.down()
+    page.mouse.move(670, 420, steps=4)
+    page.mouse.up()
+    position = launcher.bounding_box()
+    assert position is not None
+    assert position["x"] < 670
+    page.reload()
+    expect(launcher).to_be_visible()
+    assert launcher.bounding_box() == position
+    launcher.click()
+    toolbar = page.get_by_role("toolbar", name="Feedback recording")
+    draw = page.get_by_role("button", name="Add comment")
+    page.get_by_role("button", name="Pause recording").click()
+    expect(draw).to_be_disabled()
+    page.get_by_role("button", name="Resume recording").click()
+    page.get_by_role("button", name="Annotation color").click()
+    expect(page.get_by_role("button", name="Blue")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    orange = page.get_by_role("button", name="Orange")
+    orange.click()
+    expect(orange).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("Escape")
+    draw.click()
+    hint = page.locator(".tool-draw-hint")
+    expect(hint).to_have_text("Drag to mark an areaEsc")
+    expect(hint).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(draw).to_have_attribute("aria-pressed", "false")
+    draw.click()
+    bounds = toolbar.bounding_box()
+    assert bounds is not None
+    page.mouse.move(120, 110)
+    page.mouse.down()
+    page.mouse.move(bounds["x"] + 50, bounds["y"] + 12, steps=5)
+    page.mouse.up()
+    note = page.get_by_role("textbox", name="Comment 1")
+    expect(note).to_be_focused()
+    expect(draw).to_have_attribute("aria-pressed", "false")
+    note.fill("Move this")
+    note.press("Enter")
+    assert toolbar.bounding_box() == bounds
+    pin = page.get_by_role("button", name="Edit comment 1")
+    expect(pin).to_be_visible()
+    page.get_by_role("button", name="Clear all").click()
+    expect(pin).to_have_count(0)
+    page.get_by_role("button", name="Undo").click()
+    pin.click()
+    expect(note).to_have_value("Move this")
+    note.fill("Revert this edit")
+    page.get_by_role("button", name="Cancel", exact=True).click()
+    expect(note).to_have_value("Move this")
+    expect(draw).to_have_attribute("aria-pressed", "false")
+
+    box = page.locator(".rxfb-comment")
+    before = box.bounding_box()
+    assert before is not None
+    pin.hover()
+    page.mouse.down()
+    page.mouse.move(840, 220, steps=4)
+    page.mouse.up()
+    after = box.bounding_box()
+    assert after is not None
+    assert after["x"] > before["x"]
+    assert after["y"] < before["y"]
+    page.get_by_role("button", name="Minimize recording toolbar").click()
+    expect(toolbar).to_be_hidden()
+    launcher.click()
+    expect(toolbar).to_be_visible()
+    pin.click()
+    expect(note).to_have_value("Move this")
+
+
+def test_feedback_compact_toolbar(feedback_app: AppHarness, capture_page: Page):
+    """Keep the palette and recording controls usable in a narrow window.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    page.set_viewport_size({"width": 320, "height": 640})
+    page.emulate_media(reduced_motion="reduce")
+    _open_app(feedback_app, page)
+    launcher = page.get_by_role("button", name="Feedback", exact=True)
+    launcher.click()
+    more = page.get_by_role("button", name="More options")
+    expect(more).to_be_in_viewport(ratio=1)
+    more.click()
+    palette = page.get_by_role("button", name="Annotation color")
+    palette.click()
+    expect(page.get_by_role("tooltip")).to_have_count(0)
+    page.get_by_role("button", name="Cyan").click()
+    page.keyboard.press("Escape")
+    expect(more).to_be_focused()
+    expect(page.get_by_role("button", name="Cyan")).to_be_hidden()
+    expect(page.get_by_role("button", name="Stop & send")).to_be_in_viewport(ratio=1)
+
+
+def test_feedback_unavailable(feedback_app: AppHarness, capture_page: Page):
+    """A browser without tab capture explains why it cannot record.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page without tab sharing.
+    """
+    page = capture_page
+    page.add_init_script("navigator.mediaDevices.getDisplayMedia = undefined")
+    _open_app(feedback_app, page)
+    page.get_by_role("button", name="Feedback", exact=True).click()
+    expect(page.locator(".tool-unavailable")).to_have_text(
+        "Tab sharing requires a supported desktop browser."
+    )
+    expect(page.get_by_role("button", name="Add comment")).to_have_count(0)
+
+
 def test_record_without_sound(feedback_app: AppHarness, capture_page: Page):
     """A recording with neither the tab's sound nor the microphone has a video.
 
@@ -543,10 +673,8 @@ def test_record_without_sound(feedback_app: AppHarness, capture_page: Page):
     page.get_by_role("button", name="Feedback").click()
     expect(page.locator(".rxfb-mic")).to_have_text("Muted")
     _wait_for_saved(page, chunks=1)
-    page.get_by_role("button", name="Stop").click()
-    expect(page.get_by_text("Thanks! Your feedback was sent.")).to_be_visible(
-        timeout=20_000
-    )
+    page.get_by_role("button", name="Stop & send").click()
+    expect(page.get_by_text("Thanks, feedback sent!")).to_be_visible(timeout=20_000)
 
     assert len(received) == sent + 1
     metadata_type, metadata, artifacts, _, _, _ = received[-1]
@@ -707,10 +835,8 @@ def test_reload_keeps_note_being_written(feedback_app: AppHarness, capture_page:
     expect(page.get_by_role("button", name="Add comment")).to_be_visible()
     page.get_by_role("link", name="Other page").click()
     expect(page.locator("#other")).to_be_visible()
-    page.get_by_role("button", name="Stop").click()
-    expect(page.get_by_text("Thanks! Your feedback was sent.")).to_be_visible(
-        timeout=20_000
-    )
+    page.get_by_role("button", name="Stop & send").click()
+    expect(page.get_by_text("Thanks, feedback sent!")).to_be_visible(timeout=20_000)
     assert len(received) == sent + 1
     _, metadata, artifacts, _, _, _ = received[-1]
     assert [filename for filename, _, _ in artifacts] == ["video-1.webm"]

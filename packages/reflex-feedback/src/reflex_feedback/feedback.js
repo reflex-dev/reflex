@@ -42,6 +42,7 @@ import {
  * @property {"" | "blocked" | "unavailable" | "ended"} microphoneProblem Why
  *   the microphone is off, when it is.
  * @property {boolean} drawing Whether the user is drawing a comment's box.
+ * @property {boolean} paused Whether recording is paused while sharing the tab.
  * @property {{id: number, text: string}[]} comments
  * @property {boolean} canResume Whether enough of the time limit is left to
  *   continue a paused recording.
@@ -108,6 +109,8 @@ import {
  * @property {MediaRecorder} recorder
  * @property {HTMLVideoElement} preview Plays the capture, for frames to be drawn from.
  * @property {Part} part The video it records.
+ * @property {number | null} pausedAt
+ * @property {number} pausedMs
  * @property {number} startedAt
  */
 
@@ -122,6 +125,8 @@ import {
  * @property {number} startedAt
  * @property {number} limitMs The longest the videos may run together.
  * @property {number} limitTimer
+ * @property {number} pausedMs
+ * @property {Comment[]} cleared
  * @property {Comment[]} comments
  * @property {number} nextId
  * @property {{time_ms: number, url: string}[]} navigations
@@ -135,6 +140,7 @@ import {
 /**
  * What is kept of a session: everything but its blobs, which are kept apart.
  * @typedef {object} SavedState
+ * @property {number} [pausedMs]
  * @property {number} startedAt
  * @property {string} title
  * @property {{width: number, height: number}} viewport
@@ -256,6 +262,7 @@ const IDLE = {
   microphone: "off",
   microphoneProblem: "",
   drawing: false,
+  paused: false,
   comments: [],
   canResume: false,
   canSend: false,
@@ -352,6 +359,11 @@ const ROOT_STYLE = {
  * @param {{children?: import("react").ReactNode}} props
  */
 export function FeedbackRoot({ children }) {
+  const pending = useSyncExternalStore(
+    subscribe,
+    () => restoring,
+    () => true,
+  );
   /** @type {import("react").RefObject<HTMLDivElement | null>} */
   const ref = useRef(null);
   useEffect(() => {
@@ -372,6 +384,7 @@ export function FeedbackRoot({ children }) {
       ref,
       popover: "manual",
       "data-feedback-capture": "",
+      "data-restoring": pending || undefined,
       style: ROOT_STYLE,
     },
     children,
@@ -559,12 +572,19 @@ export async function sendFeedback() {
     // reload cut short: on another page, a frame would not show it.
     if (
       s.capture &&
+      s.capture.pausedAt === null &&
       comment.url === location.href &&
       comment.text !== comment.capturedText
     )
       captureFrame(s, comment);
   }
-  publish({ status: "finishing", drawing: false, problem: "", error: "" });
+  publish({
+    status: "finishing",
+    drawing: false,
+    paused: false,
+    problem: "",
+    error: "",
+  });
   await Promise.all(s.comments.map((comment) => comment.capturing));
   await finishCapture(s);
   void save(s);
@@ -727,6 +747,8 @@ function createSession(id, release, saved, parts = [], frames = new Map()) {
     capture: null,
     parts,
     startedAt: saved.startedAt,
+    pausedMs: saved.pausedMs ?? 0,
+    cleared: [],
     limitMs: env.FEEDBACK.max_duration * 1000,
     limitTimer: 0,
     comments: [],
@@ -831,7 +853,7 @@ function startCapture(s, display) {
   if (!s.parts.length) s.startedAt = startedAt;
   /** @type {Part} */
   const part = {
-    timeMs: startedAt - s.startedAt,
+    timeMs: startedAt - s.startedAt - s.pausedMs,
     durationMs: 0,
     mimeType: recorder.mimeType || mimeType || "video/webm",
     microphone: false,
@@ -851,19 +873,22 @@ function startCapture(s, display) {
     preview,
     part,
     startedAt,
+    pausedAt: null,
+    pausedMs: 0,
   };
   // Each chunk is kept as it arrives, so a reload loses at most a second.
   recorder.addEventListener("dataavailable", (event) => {
     if (!event.data.size) return;
     part.mimeType = event.data.type || part.mimeType;
     part.chunks.push(event.data);
-    part.durationMs = Date.now() - c.startedAt;
+    part.durationMs = captureDuration(c);
     void saveChunk(s, part, part.chunks.length - 1);
   });
   s.parts.push(part);
   s.capture = c;
   publish({
     status: "recording",
+    paused: false,
     timeLeft: secondsLeft(s),
     microphoneProblem: "",
     microphone: config.microphone ? "off" : "disabled",
@@ -873,11 +898,7 @@ function startCapture(s, display) {
   // Not awaited: the UI works while the browser asks for the microphone,
   // which joins the mix once allowed.
   if (config.microphone) void enableMic(s);
-  // A timer rather than the frame loop, which pauses while the tab is hidden.
-  s.limitTimer = window.setTimeout(
-    () => void sendFeedback(),
-    s.limitMs - recordedMs(s),
-  );
+  scheduleLimit(s);
   // The browser's own "Stop sharing" button ends the track.
   display.getVideoTracks()[0].addEventListener("ended", () => {
     if (s.capture === c) void sendFeedback();
@@ -970,9 +991,94 @@ function showMic(s, c) {
   });
 }
 
+/**
+ * @param {Capture} capture
+ * @returns {number} Recorded time, excluding pauses.
+ */
+function captureDuration(capture) {
+  return (
+    (capture.pausedAt ?? Date.now()) - capture.startedAt - capture.pausedMs
+  );
+}
+
+/** @param {Session} s */
+function scheduleLimit(s) {
+  // A timer rather than the frame loop, which pauses while the tab is hidden.
+  s.limitTimer = window.setTimeout(
+    () => void sendFeedback(),
+    s.limitMs - recordedMs(s),
+  );
+}
+
+/** Pause or resume without ending the browser's sharing session. */
+export function toggleFeedbackPause() {
+  const s = session;
+  const c = s?.capture;
+  if (!c || s.stopping || c.recorder.state === "inactive") return;
+  if (c.pausedAt === null) {
+    c.recorder.pause();
+    c.pausedAt = Date.now();
+    clearTimeout(s.limitTimer);
+  } else {
+    c.recorder.resume();
+    const gap = Date.now() - c.pausedAt;
+    c.pausedMs += gap;
+    s.pausedMs += gap;
+    c.pausedAt = null;
+    scheduleLimit(s);
+    noteNavigation(s);
+  }
+  publish({
+    drawing: false,
+    paused: c.pausedAt !== null,
+    timeLeft: secondsLeft(s),
+  });
+  void save(s);
+}
+
+/**
+ * Measure only the microphone that is already part of the recording.
+ * @param {import("react").RefObject<HTMLElement | null>} root
+ */
+export function useFeedbackMeter(root) {
+  const microphone = useFeedback("microphone");
+  const paused = useFeedback("paused");
+  const status = useFeedback("status");
+  useEffect(() => {
+    const el = root.current;
+    const c = session?.capture;
+    if (
+      !el ||
+      !c?.mic ||
+      microphone !== "on" ||
+      paused ||
+      status !== "recording"
+    )
+      return;
+    const source = c.audioContext.createMediaStreamSource(c.mic);
+    const analyser = c.audioContext.createAnalyser();
+    analyser.fftSize = 512;
+    source.connect(analyser);
+    const data = new Float32Array(analyser.fftSize);
+    const timer = setInterval(() => {
+      analyser.getFloatTimeDomainData(data);
+      const rms = Math.sqrt(
+        data.reduce((sum, n) => sum + n * n, 0) / data.length,
+      );
+      el.style.setProperty("--volume", String(Math.min(1, rms * 8)));
+    }, 80);
+    return () => {
+      clearInterval(timer);
+      source.disconnect();
+      el.style.removeProperty("--volume");
+    };
+  }, [root, microphone, paused, status]);
+}
+
 /** Start drawing a comment's box over the page, or stop. */
 export function toggleFeedbackDrawing() {
-  if (state.status === "recording") publish({ drawing: !state.drawing });
+  if (state.status === "recording" && !state.paused)
+    publish({ drawing: !state.drawing });
 }
 
 /**
@@ -1017,7 +1123,10 @@ function watch(s) {
     if (s.capture && !s.stopping && timeLeft !== state.timeLeft)
       publish({ timeLeft });
     noteNavigation(s);
-    timer = window.setTimeout(everySecond, 1000 - (elapsed(s) % 1000));
+    timer = window.setTimeout(
+      everySecond,
+      state.paused ? 1000 : 1000 - (elapsed(s) % 1000),
+    );
   };
   everySecond();
   return () => {
@@ -1044,7 +1153,7 @@ function secondsLeft(s) {
  * @param {Session} s
  */
 function noteNavigation(s) {
-  if (!s.capture || s.stopping) return;
+  if (!s.capture || s.capture.pausedAt !== null || s.stopping) return;
   const last = s.navigations[s.navigations.length - 1];
   if (last.url !== location.href) {
     s.navigations.push({ time_ms: elapsed(s), url: location.href });
@@ -1132,30 +1241,20 @@ function shownComments(s) {
 }
 
 /**
- * Pin a comment to the page element under its box.
- * @param {Session} s
+ * Locate a new or repositioned comment on the page.
  * @param {{left: number, top: number, width: number, height: number}} rect
  *   The box in viewport coordinates.
  */
-function addComment(s, rect) {
+function commentPosition(rect) {
   const anchor = findAnchor(rect);
-  const anchorRect = anchor.getBoundingClientRect();
-  const id = s.nextId++;
-  const url = location.href;
+  const target = anchor.getBoundingClientRect();
   const selector = cssPath(anchor);
-  s.comments.push({
-    ...newComment,
-    drawn: true,
-    id,
+  const offset = { x: rect.left - target.left, y: rect.top - target.top };
+  return {
     anchor,
-    url,
     selector,
-    offset: { x: rect.left - anchorRect.left, y: rect.top - anchorRect.top },
-    size: { width: rect.width, height: rect.height },
+    offset,
     record: {
-      id,
-      time_ms: elapsed(s),
-      url,
       rect: {
         x: Math.round(rect.left + window.scrollX),
         y: Math.round(rect.top + window.scrollY),
@@ -1163,12 +1262,29 @@ function addComment(s, rect) {
         height: Math.round(rect.height),
       },
       viewport: { width: window.innerWidth, height: window.innerHeight },
-      anchor: {
-        selector,
-        x: Math.round(rect.left - anchorRect.left),
-        y: Math.round(rect.top - anchorRect.top),
-      },
+      anchor: { selector, x: Math.round(offset.x), y: Math.round(offset.y) },
     },
+  };
+}
+
+/**
+ * Pin a comment to the page element under its box.
+ * @param {Session} s
+ * @param {{left: number, top: number, width: number, height: number}} rect
+ *   The box in viewport coordinates.
+ */
+function addComment(s, rect) {
+  const id = s.nextId++;
+  const url = location.href;
+  const { record, ...position } = commentPosition(rect);
+  s.comments.push({
+    ...newComment,
+    ...position,
+    drawn: true,
+    id,
+    url,
+    size: { width: rect.width, height: rect.height },
+    record: { id, time_ms: elapsed(s), url, ...record },
   });
   publish({ comments: shownComments(s) });
   void save(s);
@@ -1206,7 +1322,11 @@ export function editFeedbackComment(id, text) {
  */
 function finishComment(id) {
   const found = editable(id);
-  if (found && found.comment.text !== found.comment.capturedText)
+  if (
+    found &&
+    found.s.capture?.pausedAt === null &&
+    found.comment.text !== found.comment.capturedText
+  )
     captureFrame(found.s, found.comment);
 }
 
@@ -1224,6 +1344,49 @@ export function removeFeedbackComment(id) {
 }
 
 /**
+ * Re-anchor a note after the user drags its pin.
+ * @param {number} id
+ * @param {number} dx
+ * @param {number} dy
+ */
+export function moveFeedbackComment(id, dx, dy) {
+  const found = editable(id);
+  if (!found?.comment.el || state.paused) return;
+  const { s, comment } = found;
+  const box = comment.el.getBoundingClientRect();
+  const { record, ...position } = commentPosition({
+    left: box.left + dx,
+    top: box.top + dy,
+    ...comment.size,
+  });
+  Object.assign(comment, position);
+  Object.assign(comment.record, record);
+  placeAll([comment]);
+  captureFrame(s, comment);
+  void save(s);
+}
+
+/** Clear annotations, retaining a single undo for this recording. */
+export function clearFeedbackComments() {
+  const s = session;
+  if (!s?.capture || s.stopping || !s.comments.length) return;
+  s.cleared = s.comments;
+  s.comments = [];
+  publish({ comments: [], drawing: false });
+  void save(s);
+}
+
+/** Restore cleared annotations without discarding any newer ones. */
+export function undoFeedbackClear() {
+  const s = session;
+  if (!s?.capture || s.stopping || !s.cleared.length) return;
+  s.comments = [...s.cleared, ...s.comments];
+  s.cleared = [];
+  publish({ comments: shownComments(s), drawing: false });
+  void save(s);
+}
+
+/**
  * Grab the recording's current frame for a comment, replacing its earlier one.
  *
  * The frame shows the page with the comment's box and note, so the comments
@@ -1232,7 +1395,8 @@ export function removeFeedbackComment(id) {
  * @param {Comment} comment
  */
 function captureFrame(s, comment) {
-  const { preview } = /** @type {Capture} */ (s.capture);
+  const capture = /** @type {Capture} */ (s.capture);
+  const { preview, pausedMs } = capture;
   const { text } = comment;
   const timeMs = elapsed(s);
   const url = location.href;
@@ -1245,7 +1409,11 @@ function captureFrame(s, comment) {
   comment.capturing = comment.capturing.then(async () => {
     await settled;
     const canvas =
-      location.href === url ? (drawFrame(preview) ?? early) : early;
+      location.href === url &&
+      capture.pausedAt === null &&
+      capture.pausedMs === pausedMs
+        ? (drawFrame(preview) ?? early)
+        : early;
     const image = canvas && (await encodeFrame(canvas));
     if (!image) {
       void save(s);
@@ -1399,7 +1567,7 @@ async function finishCapture(s) {
     recorder.stop();
     await stopped;
   }
-  c.part.durationMs = Date.now() - c.startedAt;
+  c.part.durationMs = captureDuration(c);
   releaseCapture(c);
   s.capture = null;
 }
@@ -1447,9 +1615,7 @@ function recordedMs(s) {
   let total = 0;
   for (const part of s.parts) {
     total +=
-      part === s.capture?.part
-        ? Date.now() - s.capture.startedAt
-        : part.durationMs;
+      part === s.capture?.part ? captureDuration(s.capture) : part.durationMs;
   }
   return total;
 }
@@ -1579,7 +1745,7 @@ function teardown(s) {
  * @returns {number} Milliseconds since the recording started.
  */
 function elapsed(s) {
-  return Date.now() - s.startedAt;
+  return (s.capture?.pausedAt ?? Date.now()) - s.startedAt - s.pausedMs;
 }
 
 /** @returns {string | null} The recording the tab was making, if any. */
@@ -1695,6 +1861,7 @@ async function save(s, put) {
   /** @type {SavedState} */
   const state = {
     startedAt: s.startedAt,
+    pausedMs: s.pausedMs,
     title: s.title,
     viewport: s.viewport,
     navigations: s.navigations,

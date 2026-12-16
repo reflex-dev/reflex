@@ -13,8 +13,8 @@ restyle others and replace the rest::
             ui.launcher("Report a problem", background="crimson"),
         )
 
-Nothing here moves on its own: an animation in the recorded tab would have
-every frame encoded.
+The default pill keeps its position across pages. The individual helpers also
+remain available to apps that supply their own layout.
 """
 
 from __future__ import annotations
@@ -170,6 +170,24 @@ def microphone_button(**props: Any) -> rx.Component:
     Returns:
         The button.
     """
+    return _microphone_button(
+        rx.icon("mic", size=16), rx.icon("mic-off", size=16), props
+    )
+
+
+def _microphone_button(
+    on: rx.Component, off: rx.Component, props: dict[str, Any]
+) -> rx.Component:
+    """Share microphone states and labels across both layouts.
+
+    Args:
+        on: Icon when recording audio.
+        off: Icon when muted.
+        props: Overrides for the button.
+
+    Returns:
+        The microphone control.
+    """
     heard = recorder.microphone == "on"
     label = rx.match(
         recorder.microphone,
@@ -195,8 +213,8 @@ def microphone_button(**props: Any) -> rx.Component:
         button(
             rx.cond(
                 heard,
-                rx.icon("mic", size=16),
-                rx.fragment(rx.icon("mic-off", size=16), rx.el.span("Muted")),
+                on,
+                rx.fragment(off, rx.el.span("Muted")),
             ),
             **_with_defaults(
                 props,
@@ -537,4 +555,6 @@ def feedback_ui() -> rx.Component:
     Returns:
         The UI.
     """
-    return rx.fragment(comments(), drawing_surface(), toolbar(), launcher())
+    from ._controls import controls
+
+    return controls()

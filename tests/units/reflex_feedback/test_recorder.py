@@ -26,6 +26,7 @@ STATE = {
     "microphone": "microphone",
     "microphone_problem": "microphoneProblem",
     "drawing": "drawing",
+    "paused": "paused",
     "comments": "comments",
     "can_resume": "canResume",
     "can_send": "canSend",
@@ -39,6 +40,9 @@ ACTIONS = {
     "dismiss": "dismissFeedback",
     "toggle_microphone": "toggleFeedbackMicrophone",
     "toggle_drawing": "toggleFeedbackDrawing",
+    "toggle_pause": "toggleFeedbackPause",
+    "clear_comments": "clearFeedbackComments",
+    "undo_clear": "undoFeedbackClear",
 }
 
 
@@ -79,6 +83,8 @@ def test_vars_match_the_browser_module():
         *ACTIONS.values(),
         "editFeedbackComment",
         "removeFeedbackComment",
+        "moveFeedbackComment",
+        "useFeedbackMeter",
         "FeedbackRoot",
         "FeedbackCommentBox",
         "FeedbackDrawingSurface",
