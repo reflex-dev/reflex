@@ -394,6 +394,13 @@
   .docs-page-navigation > a { transition: none; }
 }
 
+/* Constrain the table's scroll area and wrap its adjacent export actions. */
+.docs-article > .rx-Stack > .rt-TableRoot { max-width: 100%; }
+.docs-article .rt-TableRoot + .rx-Stack.rt-r-fd-row {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
 /* Documentation surfaces only: never select controls inside live examples. */
 .docs-demo-header { align-items: center; gap: 12px; margin-bottom: 12px; }
 .docs-article .doc-demo-tab-card {
