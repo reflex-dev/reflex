@@ -1142,6 +1142,7 @@ def test_compile_emits_memos_registered_by_plugin_head_components(
         monkeypatch: Fixture for selecting the application directory.
         mocker: Fixture for avoiding frontend dependency installation.
     """
+    MEMOS.clear()
     monkeypatch.chdir(tmp_path)
     config = rx.Config(app_name="head_memo_test", plugins=[_HeadMemoPlugin()])
     mocker.patch("reflex_base.config._get_config", return_value=config)
@@ -1151,15 +1152,25 @@ def test_compile_emits_memos_registered_by_plugin_head_components(
 
     compiler.compile_app(app, use_rich=False)
 
-    library, _ = memo_paths.library_and_symbol(__name__, "PluginHeadMemo")
+    library, symbol = memo_paths.library_and_symbol(__name__, "PluginHeadMemo")
     assert library == "$/app_components/tests/units/compiler/test_compiler"
     module = prerequisites.get_web_dir() / f"{library.removeprefix('$/')}.jsx"
-    exports = re.findall(r"^export const (\w+)", module.read_text(), re.MULTILINE)
-    assert exports == [
-        memo_paths.mirrored_symbol(name, __name__)
-        for name, source_module in MEMOS
-        if source_module == __name__
-    ]
+    assert module.read_text() == (
+        '\nimport {isTrue} from "$/utils/state"\n'
+        'import {jsx} from "@emotion/react"\n'
+        'import {Fragment,memo,useEffect} from "react"\n'
+        "\n\n\n\n\n\n\n\n"
+        f"export const {symbol} = /*#__PURE__*/ (() => {{\n"
+        f"const {symbol} = memo(({{}}) => {{\n"
+        "    \n"
+        "    return(\n"
+        '        jsx("script",{},"window.pluginHead = true")\n'
+        "    )\n"
+        "});\n"
+        f'{symbol}.displayName = "PluginHeadMemo";\n'
+        f"return {symbol};\n"
+        "})();\n"
+    )
 
 
 def test_compile_nonexistent_stylesheet(tmp_path, mocker: MockerFixture):
