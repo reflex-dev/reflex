@@ -150,18 +150,13 @@ jobs:
         uses: SocketDev/action@9ba0dc64cc8718a5e775c1cbcad779f4788bf6a6 # v1.4.0
         with:
           mode: firewall-free
-          # The job routes npm and bun through scripts/sfw-shims and calls sfw
-          # explicitly; the action's own shims would be shadowed by the later
-          # tool setup, which fails its post step.
+          # The job routes npm and bun through scripts/sfw-shims, activated after
+          # the tool setup below, and calls sfw explicitly for uv. The action's
+          # own shims would be shadowed by that setup, which fails its post step.
           shims: 'false'
 
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-      - name: Activate sfw shims for npm and bun
-        run: |
-          SHIM_DIR="$(cd scripts/sfw-shims && pwd)"
-          echo "$SHIM_DIR" >> "$GITHUB_PATH"
-          echo "REFLEX_USE_SYSTEM_BUN=1" >> "$GITHUB_ENV"
 
       # Inline setup_build_env steps so all installs go through sfw.
       - name: Install UV
@@ -176,6 +171,13 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+      # Each setup step prepends its bin directory to PATH, so the shims go on
+      # last: activated before Setup Node, the npm shim would be shadowed.
+      - name: Activate sfw shims for npm and bun
+        run: |
+          SHIM_DIR="$(cd scripts/sfw-shims && pwd)"
+          echo "$SHIM_DIR" >> "$GITHUB_PATH"
+          echo "REFLEX_USE_SYSTEM_BUN=1" >> "$GITHUB_ENV"
 
       - name: Install reflex-docs dependencies
         working-directory: ./docs/app
@@ -195,8 +197,11 @@ jobs:
           REFLEX_DOCS_PREVIEW_URL: http://localhost:3000
           RUN_WHILE_SERVING: ${{ matrix.python-version == '3.12' && 'cd docs/app && pytest tests/test_docs_features_browser.py tests/test_editorial_browser.py -v' || '' }}
         run: |
-          # Verify sfw wrappers are on PATH
-          which npm && npm -v
+          # Fail if a setup step has shadowed the sfw wrappers on PATH
+          for tool in npm bun; do
+            test "$(command -v "$tool")" = "$GITHUB_WORKSPACE/scripts/sfw-shims/$tool"
+          done
+          npm -v
           uv run --active --no-sync bash scripts/integration.sh ./docs/app prod
 
       - name: Validate docs links and published SEO metadata
