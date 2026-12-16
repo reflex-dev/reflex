@@ -1,0 +1,1 @@
+Coordinate frontend installs and `.web` initialization per app when OS locking is available. Write manifests and lockfiles atomically unless directory permissions require updating a writable file in place.

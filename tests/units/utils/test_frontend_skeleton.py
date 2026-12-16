@@ -1,6 +1,7 @@
 """Tests for frontend package manifest synchronization."""
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -166,6 +167,56 @@ def test_update_package_json_overrides_matches_bun_format(
     _assert_bun_format(package_json_path)
 
 
+def test_write_package_json_atomic_utf8_lf(
+    package_json_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Keep the old manifest until UTF-8/LF content is atomically committed.
+
+    Args:
+        package_json_path: The rendered package.json path.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    original = package_json_path.read_bytes()
+    content = '{\n  "description": "café"\n}\n'
+    original_replace = Path.replace
+    replacements = []
+
+    def inspect_replace(source: Path, target: Path):
+        assert target == package_json_path
+        assert target.read_bytes() == original
+        assert source.read_bytes() == content.encode("utf-8")
+        replacements.append(target)
+        return original_replace(source, target)
+
+    monkeypatch.setattr(Path, "replace", inspect_replace)
+    frontend_skeleton._write_package_json(package_json_path, content)
+    assert replacements == [package_json_path]
+    assert package_json_path.read_bytes() == content.encode("utf-8")
+
+
+def test_write_package_json_failed_replace_keeps_original(
+    package_json_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Preserve the previous manifest and clean staging files on failure.
+
+    Args:
+        package_json_path: The rendered package.json path.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    original = package_json_path.read_bytes()
+
+    def fail_replace(source: Path, target: Path):
+        msg = "simulated replace failure"
+        raise OSError(msg)
+
+    monkeypatch.setattr(Path, "replace", fail_replace)
+    with pytest.raises(OSError) as exc_info:
+        frontend_skeleton._write_package_json(package_json_path, "{}\n")
+    assert str(exc_info.value) == "simulated replace failure"
+    assert package_json_path.read_bytes() == original
+    assert list(package_json_path.parent.glob(f".{package_json_path.name}.*.tmp")) == []
+
+
 @pytest.mark.parametrize("overrides", ["test-pkg@1.0.1", ["test-pkg"], 1])
 def test_update_package_json_overrides_leaves_malformed_overrides(
     package_json_path: Path,
@@ -193,3 +244,36 @@ def test_update_package_json_overrides_leaves_malformed_overrides(
         "['test-pkg']."
     )
     assert caplog.messages == [expected]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX directory permissions")
+def test_write_manifest_in_read_only_directory(tmp_path: Path):
+    """A writable manifest can still be updated when staging is forbidden."""
+    manifest = tmp_path / "package.json"
+    manifest.write_bytes(b"old")
+    tmp_path.chmod(0o555)
+    try:
+        if os.access(tmp_path, os.W_OK):
+            pytest.skip("directory permissions are not enforced")
+        frontend_skeleton._write_package_json(manifest, "{}\n")
+        assert manifest.read_bytes() == b"{}\n"
+        with pytest.raises(PermissionError):
+            frontend_skeleton._write_package_json(tmp_path / "missing", "{}\n")
+    finally:
+        tmp_path.chmod(0o700)
+
+
+def test_write_manifest_respects_read_only_file(tmp_path: Path):
+    """A writable parent must not override a read-only manifest."""
+    manifest = tmp_path / "package.json"
+    manifest.write_bytes(b"old")
+    manifest.chmod(0o444)
+    try:
+        if os.access(manifest, os.W_OK):
+            pytest.skip("file permissions are not enforced")
+        with pytest.raises(PermissionError):
+            frontend_skeleton._write_package_json(manifest, "{}\n")
+        assert manifest.read_bytes() == b"old"
+        assert list(tmp_path.iterdir()) == [manifest]
+    finally:
+        manifest.chmod(0o600)

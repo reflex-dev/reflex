@@ -179,6 +179,78 @@ def test_compile_app_worker_flushes_telemetry_on_failure(mocker):
     flush.assert_called_once_with()
 
 
+@pytest.mark.parametrize("fails", [False, True])
+def test_compile_worker_restores_locks(tmp_path, mocker, fails):
+    """Borrow parent locks only for the duration of a compile."""
+    from reflex.utils import path_ops
+
+    mocker.patch("reflex_base.otel.flush")
+    parent = tmp_path / "parent"
+    local = tmp_path / "local"
+    error = RuntimeError("compile failed")
+
+    def compile_app():
+        assert path_ops.held_lock_paths() == {parent, local}
+        if fails:
+            raise error
+        return True
+
+    with path_ops.file_lock(local):
+        if fails:
+            with pytest.raises(RuntimeError) as exc:
+                reflex._compile_app_worker(compile_app, (), {}, frozenset({parent}))
+            assert exc.value is error
+        else:
+            assert reflex._compile_app_worker(compile_app, (), {}, frozenset({parent}))
+        assert path_ops.held_lock_paths() == {local}
+
+
+def _lock_web_dir_in_compile_worker(*_args, **_kwargs) -> bool:
+    """Take the ``.web`` lock in the compile worker, as a frontend install does.
+
+    Returns:
+        True once the lock was entered.
+    """
+    from unittest.mock import patch
+
+    from reflex.utils import path_ops
+
+    # Fail immediately if the worker tries to wait on its own parent.
+    with (
+        patch.object(
+            path_ops,
+            "_lock_descriptor",
+            side_effect=AssertionError("reacquired parent lock"),
+        ),
+        path_ops.file_lock(os.environ["REFLEX_TEST_WEB_DIR"]),
+    ):
+        return True
+
+
+def test_compile_app_worker_reenters_parent_locks(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, tmp_path
+):
+    """A compile worker reenters the ``.web`` lock its waiting parent holds.
+
+    ``reflex run --env preview`` holds the lock while a Granian compile worker
+    installs frontend packages under the same lock.
+    """
+    from reflex.utils import exec as exec_utils
+    from reflex.utils import path_ops, prerequisites
+
+    web_dir = tmp_path / ".web"
+    monkeypatch.setenv("REFLEX_DIR", str(tmp_path / "reflex-data"))
+    monkeypatch.setenv("REFLEX_TEST_WEB_DIR", str(web_dir))
+    mocker.patch.object(exec_utils, "should_use_granian", return_value=True)
+    mocker.patch.object(exec_utils, "should_prerender_routes", return_value=False)
+    mocker.patch.object(exec_utils, "set_dev_start_method")
+    mocker.patch.object(
+        prerequisites, "compile_or_validate_app", _lock_web_dir_in_compile_worker
+    )
+    with path_ops.file_lock(web_dir):
+        reflex._compile_app()
+
+
 def test_compile_app_sets_start_method_before_compile_pool(mocker: MockerFixture):
     """The start method is fixed before the compile pool spawns any process."""
     from unittest import mock

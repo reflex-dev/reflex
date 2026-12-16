@@ -9,17 +9,17 @@ import json
 import logging
 import os
 import re
-import secrets
 import shutil
 import stat
 import sys
 import threading
 import unicodedata
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from pathlib import Path
 
 from reflex_base.config import get_config
 from reflex_base.environment import environment
+from reflex_base.utils.atomic import atomic_write
 
 if sys.platform == "win32":
     import msvcrt
@@ -340,6 +340,35 @@ def file_lock(path: str | Path) -> Iterator[Path]:
                 os.close(lock_fd)
 
 
+def held_lock_paths() -> frozenset[Path]:
+    """Get the paths whose locks the current thread holds.
+
+    Returns:
+        The resolved paths of the locks this thread holds.
+    """
+    return frozenset(getattr(_held_locks, "paths", ()))
+
+
+@contextlib.contextmanager
+def borrow_locks(paths: frozenset[Path]) -> Generator[None, None, None]:
+    """Reenter a waiting parent's locks for a single worker task.
+
+    Args:
+        paths: Resolved lock paths held by the parent until this task finishes.
+
+    Yields:
+        Control to the worker without acquiring the parent's locks again.
+    """
+    previous = getattr(_held_locks, "paths", set())
+    borrowed = _held_locks.paths = previous | paths
+    try:
+        yield
+    finally:
+        # A forked child has already discarded both sets of locks.
+        if _held_locks.paths is borrowed:
+            _held_locks.paths = previous
+
+
 def _write_json_file(file_path: Path, value: object) -> None:
     """Atomically replace a JSON file with a complete document.
 
@@ -347,28 +376,8 @@ def _write_json_file(file_path: Path, value: object) -> None:
         file_path: The destination JSON file.
         value: The complete JSON value to write.
     """
-    open_flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
-    temp_path = file_path.with_name(f".{file_path.name}.{secrets.token_hex(8)}.tmp")
-    # Preserve the old Path.touch behavior by letting umask set new-file mode.
-    temp_fd = os.open(temp_path, open_flags, 0o666)
-
-    try:
-        if file_path.exists():
-            shutil.copymode(file_path, temp_path)
-        temp_file = os.fdopen(temp_fd, "w", encoding="utf-8")
-        temp_fd = -1
-        with temp_file:
-            json.dump(value, temp_file, ensure_ascii=False)
-            temp_file.flush()
-            os.fsync(temp_file.fileno())
-        temp_path.replace(file_path)
-    except BaseException:
-        if temp_fd != -1:
-            with contextlib.suppress(OSError):
-                os.close(temp_fd)
-        with contextlib.suppress(OSError):
-            temp_path.unlink(missing_ok=True)
-        raise
+    with atomic_write(file_path) as json_file:
+        json.dump(value, json_file, ensure_ascii=False)
 
 
 def update_json_file(file_path: str | Path, update_dict: dict[str, object]) -> None:
