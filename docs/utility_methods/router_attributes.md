@@ -13,7 +13,7 @@ The `self.router` attribute has several sub-attributes that provide various info
   - `client_token`: UUID associated with the current tab's token. Each tab has a unique token.
   - `session_id`: The ID associated with the client's websocket connection. Each tab has a unique session ID.
   - `client_ip`: The client IP, taken from the connection peer by default. To use `X-Forwarded-For` behind trusted reverse proxies, configure `trusted_proxy_hops` in `rx.Config`; see [client IP configuration](/docs/advanced-onboarding/configuration/#client-ip-behind-proxies).
-  - `backend_url`: The root URL of the backend the browser connected to, including any `backend_path`. When `api_url` names `localhost`, `0.0.0.0` or `[::]`, the browser replaces that host with the page's own host, so this is the URL the backend is actually reached at. The browser reports it when the websocket connects; only an absolute `http`/`https` URL without credentials is kept, and it is empty otherwise. A client can report any such URL for its own session, so use it only to answer that client, never for what other sessions see.
+  - `backend_url`: The browser reports the backend root URL, including any `backend_path`, when the WebSocket connects. If `api_url` points to `localhost`, `0.0.0.0`, or `[::]`, the browser substitutes the page's host. Reflex accepts an absolute HTTP or HTTPS URL with a hostname, a valid port if specified, and a path ending in `/`. It must contain at most 2,048 printable ASCII characters and no whitespace, credentials, query, or fragment. For example, `https://host/api/` is accepted, but `https://host/api` yields an empty string. Use this client-supplied URL only for that client's session.
 
 - `router.headers`: headers associated with the websocket connection. These values can only change when the websocket is re-established (for example, during page refresh).
   - `host`: The hostname and port serving the websocket (backend).
@@ -89,7 +89,7 @@ The `self.router.page` namespace is deprecated as of Reflex 0.8.1 and will be re
 | `self.router.page.full_path`        | `f"{self.router.url.origin}{self.router.route_id}"`           | Origin prefixed onto the route pattern. Rarely needed.                |
 | `self.router.page.full_raw_path`    | `self.router.url`                                             | `router.url` is itself the full URL as a string.                      |
 | `self.router.page.host`             | `self.router.url.origin`                                      | Full origin including scheme (e.g. `"http://localhost:3000"`). Use `self.router.url.netloc` for just `host:port`. |
-| `self.router.page.params`           | `self.router.url.query_parameters`                            | Now a frozen mapping rather than a plain dict.                        |
+| `self.router.page.params`           | `self.router.url.query_parameters`                            | This frozen mapping contains only query parameters and preserves dashes in keys (use `sort-by` instead of `sort_by`). Read [dynamic route segments](/docs/pages/dynamic-routing/) from state, such as `self.pid` for `/post/[pid]`. |
 
 ### Example Values on this Page
 

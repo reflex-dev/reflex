@@ -14,6 +14,7 @@ from reflex_site_shared.utils.url import public_url
 from typing_extensions import Unpack
 
 from agent_files._markdown import readable_markdown
+from reflex_docs.changelogs import changelog_page_title, normalize_changelog
 from reflex_docs.component_reference import (
     Entry,
     component_reference,
@@ -321,6 +322,13 @@ def generate_markdown_file_content(entry: MarkdownFileEntry) -> str:
         The generated markdown content.
     """
     source = entry.source_path.read_text(encoding="utf-8").lstrip()
+    if entry.url_path == Path("changelog.md") or entry.url_path.parent == Path(
+        "changelog"
+    ):
+        package = (
+            "reflex" if entry.url_path == Path("changelog.md") else entry.url_path.stem
+        )
+        source = normalize_changelog(source, changelog_page_title(package))
     if RAW_DOC_IMAGES_PREFIX in source:
         # Standalone readers need the full URL of the assets mounted by the site.
         source = source.replace(

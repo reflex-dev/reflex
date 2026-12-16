@@ -71,3 +71,12 @@ def test_preserve_literal_directives():
 ```
 ````"""
     assert readable_markdown(source) == source
+
+
+def test_setup_never_splits_a_fenced_example():
+    """A comment in a shell snippet is not a section boundary."""
+    snippet = "```bash\n## Start here\nuv run reflex run\n```"
+    source = f"```python exec\nimport reflex as rx\n```\n\n# Setup\n\n{snippet}"
+    assert readable_markdown(source) == (
+        f"# Setup\n\n**Example setup**\n\n```python\nimport reflex as rx\n```\n\n{snippet}"
+    )

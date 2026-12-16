@@ -5,31 +5,23 @@ meta_description: Learn how Reflex compiles a React interface and connects it to
 
 # How Reflex Works
 
-Enter a GitHub username and press **Tab**. When the field loses focus, the browser sends the username to Python. A handler looks up the profile and updates the avatar and link. If the request fails, the previous profile stays visible.
+Enter a GitHub username and press **Tab**. When the field loses focus, the browser sends the username to Python. A handler builds the profile and avatar URLs. The browser loads the image directly from GitHub.
 
 ```python demo exec
-import requests
 import reflex as rx
 
 
 class GithubState(rx.State):
     url: str = "https://github.com/reflex-dev"
-    profile_image: str = "https://avatars.githubusercontent.com/u/104714959"
+    profile_image: str = "https://github.com/reflex-dev.png"
 
     @rx.event
     def set_profile(self, username: str):
-        if not username:
+        username = username.strip()
+        if not username.isascii() or not username.replace("-", "").isalnum():
             return
-        try:
-            response = requests.get(
-                f"https://api.github.com/users/{username}", timeout=5
-            )
-            response.raise_for_status()
-            profile = response.json()
-        except requests.RequestException:
-            return
-        self.url = profile["html_url"]
-        self.profile_image = profile["avatar_url"]
+        self.url = f"https://github.com/{username}"
+        self.profile_image = f"{self.url}.png"
 
 
 def index():
@@ -47,7 +39,7 @@ def index():
 
 ## The Reflex Architecture
 
-The input, avatar, and link run in the browser. The Python server handles the GitHub request and stores the result for this session.
+The input, avatar, and link run in the browser. The Python server builds both URLs and stores them for this session.
 
 ### TLDR
 
@@ -139,22 +131,15 @@ Backend state and event handlers are defined within a `State` class.
 ```python
 class GithubState(rx.State):
     url: str = "https://github.com/reflex-dev"
-    profile_image: str = "https://avatars.githubusercontent.com/u/104714959"
+    profile_image: str = "https://github.com/reflex-dev.png"
 
     @rx.event
     def set_profile(self, username: str):
-        if not username:
+        username = username.strip()
+        if not username.isascii() or not username.replace("-", "").isalnum():
             return
-        try:
-            response = requests.get(
-                f"https://api.github.com/users/{username}", timeout=5
-            )
-            response.raise_for_status()
-            profile = response.json()
-        except requests.RequestException:
-            return
-        self.url = profile["html_url"]
-        self.profile_image = profile["avatar_url"]
+        self.url = f"https://github.com/{username}"
+        self.profile_image = f"{self.url}.png"
 ```
 
 The state is made up of **vars** and **event handlers**.
@@ -163,7 +148,7 @@ Vars are any values in your app that can change over time. They are defined as c
 
 Event handlers are methods in your `State` class that are called when the user interacts with the UI. They are the only way that we can modify the vars in Reflex, and can be called in response to user actions, such as clicking a button or typing in a text box. In our example, `set_profile` is an event handler that updates the `url` and `profile_image` vars.
 
-Since event handlers are run on the backend, you can use any Python library within them. In our example, we use the `requests` library to make an API call to GitHub to get the user's profile image.
+The handler checks the characters in the username without looking up the account. If the account does not exist, the browser cannot load its avatar.
 
 ## Event Processing
 
@@ -223,19 +208,14 @@ Once we have the user's state, the next step is to run the event handler with th
 ```python
 @rx.event
 def set_profile(self, username: str):
-    if not username:
+    username = username.strip()
+    if not username.isascii() or not username.replace("-", "").isalnum():
         return
-    try:
-        response = requests.get(f"https://api.github.com/users/{username}", timeout=5)
-        response.raise_for_status()
-        profile = response.json()
-    except requests.RequestException:
-        return
-    self.url = profile["html_url"]
-    self.profile_image = profile["avatar_url"]
+    self.url = f"https://github.com/{username}"
+    self.profile_image = f"{self.url}.png"
 ```
 
-In our example, the `set_profile` event handler is run on the user's state. This makes an API call to GitHub to get the user's profile image, and then updates the state's `url` and `profile_image` vars.
+For `picklelo`, the handler sets `url` to the profile page and appends `.png` to create the avatar URL.
 
 ### State Updates
 
@@ -248,7 +228,7 @@ In our case, the state update may look something like this:
 ```json
 {
   "url": "https://github.com/picklelo",
-  "profile_image": "https://avatars.githubusercontent.com/u/104714959"
+  "profile_image": "https://github.com/picklelo.png"
 }
 ```
 

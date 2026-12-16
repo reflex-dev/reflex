@@ -61,7 +61,17 @@ def readable_markdown(source: str) -> str:
         article = source[setup.end() :].lstrip()
         if article.startswith("# "):
             # Keep the summary and prerequisites next to the page title.
-            boundary = re.search(r"^(?:## |```python\b)", article, re.MULTILINE)
+            # Stop at the opening fence, even for non-Python samples that
+            # contain literal headings. Include a tutorial's introductory prose.
+            intro = _FENCE.search(article)
+            start = (
+                intro.end()
+                if intro and intro["info"].startswith("md tutorial-intro")
+                else 0
+            )
+            boundary = re.compile(
+                r"^(?:## |[ \t]*(?:`{3,}|~{3,}))", re.MULTILINE
+            ).search(article, start)
             index = boundary.start() if boundary else len(article)
             source = "\n\n".join(
                 part
