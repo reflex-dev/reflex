@@ -1069,6 +1069,68 @@ class _HeadMemoPlugin(rx.plugins.Plugin):
         return [plugin_head_memo()]
 
 
+def _compile_document(
+    app_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    head_components: list[Component],
+    plugins: list[rx.plugins.Plugin],
+) -> str:
+    """Compile an app and read its document root.
+
+    Args:
+        app_dir: The application directory to compile in.
+        monkeypatch: Fixture for selecting the application directory.
+        mocker: Fixture for avoiding frontend dependency installation.
+        head_components: The app's head components.
+        plugins: The configured plugins.
+
+    Returns:
+        The compiled document root.
+    """
+    app_dir.mkdir()
+    monkeypatch.chdir(app_dir)
+    config = rx.Config(app_name="head_test", plugins=plugins)
+    mocker.patch("reflex_base.config._get_config", return_value=config)
+    with RegistrationContext():
+        app = rx.App(enable_state=False, head_components=head_components)
+        app.add_page(lambda: rx.el.div("hello"), route="index")
+        mocker.patch.object(app, "_get_frontend_packages")
+        compiler.compile_app(app, use_rich=False)
+    return (prerequisites.get_web_dir() / "app" / "_document.js").read_text()
+
+
+def test_compile_document_renders_plugin_head_components_after_the_app_head(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """A plugin's head components land in the document right after the app's own.
+
+    Args:
+        tmp_path: The temporary directory holding both applications.
+        monkeypatch: Fixture for selecting the application directory.
+        mocker: Fixture for avoiding frontend dependency installation.
+    """
+    app_head = rx.el.meta(name="description", content="app")
+    plugin_head = rx.el.script(src="/plugin.js")
+
+    from_plugin = _compile_document(
+        tmp_path / "plugin",
+        monkeypatch,
+        mocker,
+        [app_head],
+        [_HeadPlugin(plugin_head)],
+    )
+    from_app = _compile_document(
+        tmp_path / "app", monkeypatch, mocker, [app_head, plugin_head], []
+    )
+    without_plugin = _compile_document(
+        tmp_path / "bare", monkeypatch, mocker, [app_head], []
+    )
+
+    assert from_plugin == from_app
+    assert from_plugin != without_plugin
+
+
 @pytest.mark.usefixtures("clean_registration_context", "preserve_memo_registries")
 def test_compile_emits_memos_registered_by_plugin_head_components(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
