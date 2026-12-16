@@ -6434,6 +6434,23 @@ async def test_release_lock_waits_for_nested_and_late_inline_runs(
         caplog: The log capture fixture.
     """
     release = asyncio.Event()
+    draining = asyncio.Event()
+    failing_task: asyncio.Task | None = None
+    original_wait = asyncio.wait
+
+    async def wait_for_runs(pending, **kwargs):
+        """Signal when the lock release is waiting for the failing run.
+
+        Args:
+            pending: The runs the caller is waiting for.
+            **kwargs: Wait options.
+
+        Returns:
+            The completed and pending tasks.
+        """
+        if failing_task is not None and failing_task in pending:
+            draining.set()
+        return await original_wait(pending, **kwargs)
 
     class NestedState(State):
         log: list[str] = []
@@ -6449,7 +6466,8 @@ async def test_release_lock_waits_for_nested_and_late_inline_runs(
 
         @event
         async def failing(self):
-            # Still running when the release drains, so it is gathered there.
+            nonlocal failing_task
+            failing_task = asyncio.current_task()
             await release.wait()
             msg = "inline boom"
             raise ValueError(msg)
@@ -6475,7 +6493,10 @@ async def test_release_lock_waits_for_nested_and_late_inline_runs(
         def next_event(self):
             self.log = [*self.log, "next"]
 
-    with caplog.at_level(logging.ERROR, logger="reflex_base.event.context"):
+    with (
+        caplog.at_level(logging.ERROR, logger="reflex_base.event.context"),
+        unittest.mock.patch.object(asyncio, "wait", wait_for_runs),
+    ):
         async with real_base_state_processor as processor:
             await processor.enqueue(
                 token, Event.from_event_type(NestedState.parent())[0]
@@ -6483,7 +6504,7 @@ async def test_release_lock_waits_for_nested_and_late_inline_runs(
             next_future = await processor.enqueue(
                 token, Event.from_event_type(NestedState.next_event())[0]
             )
-            await asyncio.sleep(0.05)
+            await asyncio.wait_for(draining.wait(), 5)
             assert not next_future.done()
             release.set()
             await asyncio.wait_for(next_future, 5)

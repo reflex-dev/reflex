@@ -10,6 +10,7 @@ from collections.abc import AsyncGenerator, Callable, Generator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Protocol
 from unittest import mock
 
@@ -20,11 +21,13 @@ from reflex_base import constants
 from reflex_base.compiler.templates import vite_config_template
 from reflex_base.config import Config
 from reflex_base.environment import environment
+from reflex_base.plugins.sitemap import SitemapPlugin
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils import log
 from reflex_base.utils.decorator import cached_procedure
 from reflex_base.utils.exceptions import EnvironmentVarValueError
 
+import reflex as rx
 from reflex.app import App
 from reflex.compiler import compiler
 from reflex.reflex import cli
@@ -346,18 +349,12 @@ def test_get_compiled_app_ignores_stale_nocompile_marker(
     and `reflex run`, `reflex export` and `reflex compile` all compile through
     `get_compiled_app`.
     """
-    app_name = "stale_marker_app"
-    (tmp_working_dir / "rxconfig.py").write_text(
-        "import reflex as rx\n\nconfig = rx.Config(\n"
-        f'    app_name="{app_name}", plugins=[rx.plugins.SitemapPlugin()]\n)\n'
+    clean_registration_context._set_config(
+        Config(app_name="stale_marker_app", plugins=[SitemapPlugin()])
     )
-    (tmp_working_dir / app_name).mkdir()
-    (tmp_working_dir / app_name / "__init__.py").touch()
-    (tmp_working_dir / app_name / f"{app_name}.py").write_text(
-        "import reflex as rx\n\n\n"
-        'def index():\n    return rx.text("index")\n\n\n'
-        "app = rx.App(theme=None)\napp.add_page(index)\n"
-    )
+    app = App(theme=None)
+    app.add_page(lambda: rx.text("index"), route="/")
+    mocker.patch.object(prerequisites, "get_app", return_value=SimpleNamespace(app=app))
     web_dir = tmp_working_dir / constants.Dirs.WEB
     web_dir.mkdir()
     (web_dir / constants.PackageJson.PATH).touch()
@@ -365,20 +362,9 @@ def test_get_compiled_app_ignores_stale_nocompile_marker(
     marker.touch()
     monkeypatch.delenv(environment.REFLEX_SKIP_COMPILE.name, raising=False)
     monkeypatch.setattr(App, "_get_frontend_packages", lambda self, imports: None)
-    # Importing the app puts the working directory on sys.path; restore it after.
-    monkeypatch.syspath_prepend(tmp_working_dir)
     compile_app = mocker.spy(compiler, "compile_app")
 
-    def forget_app_modules() -> None:
-        """Clear the temporary config and app modules from the import cache."""
-        for name in ("rxconfig", app_name, f"{app_name}.{app_name}"):
-            sys.modules.pop(name, None)
-
-    forget_app_modules()
-    try:
-        prerequisites.get_compiled_app(dry_run=dry_run)
-    finally:
-        forget_app_modules()
+    prerequisites.get_compiled_app(dry_run=dry_run)
 
     # True is a real compile; False is the path that only evaluates the pages.
     assert compile_app.spy_return is True

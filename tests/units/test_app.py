@@ -120,6 +120,7 @@ from reflex.utils.token_manager import (
     LocalTokenManager,
     RedisTokenManager,
     SocketRecord,
+    TokenManager,
 )
 from tests.units.exception_handler_helpers import logged
 from tests.units.field_errors import backend_var_error
@@ -6368,6 +6369,22 @@ def test_client_error_constants_match_frontend():
     )
 
 
+@contextlib.asynccontextmanager
+async def _managed_tokens(manager: TokenManager) -> AsyncGenerator[None, None]:
+    """Remove shared tokens and stop Redis subscriptions on the test's loop.
+
+    Args:
+        manager: The original manager, even if the test replaces it.
+
+    Yields:
+        Control to the namespace test.
+    """
+    async with contextlib.AsyncExitStack() as stack:
+        stack.push_async_callback(manager.close)
+        stack.push_async_callback(manager.disconnect_all)
+        yield
+
+
 @pytest_asyncio.fixture
 async def event_namespace_with_processor_mock(
     attached_mock_event_context: EventContext,
@@ -6395,13 +6412,8 @@ async def event_namespace_with_processor_mock(
     app._session_token_manager = SessionTokenManager("test", secrets=(b"s" * 32,))
     event_namespace = EventNamespace("/event", app)
     event_namespace.emit = AsyncMock()
-    token_manager = event_namespace._token_manager
-    yield event_namespace
-    # The token manager is backed by redis when one is configured; drop the
-    # tokens these tests link so they do not show up in another test's
-    # enumeration of the shared instance. Awaited rather than run in a fresh
-    # loop via asyncio.run: the redis client is bound to the test's loop.
-    await token_manager.disconnect_all()
+    async with _managed_tokens(event_namespace._token_manager):
+        yield event_namespace
 
 
 @pytest.mark.parametrize("owner", ["current", "replacement", "remote", "missing"])
@@ -7633,14 +7645,12 @@ async def test_on_event_does_not_watch_frontend_results_in_prod(
     future = Mock()
     app._event_processor = Mock(enqueue=AsyncMock(return_value=future))
     event_namespace = EventNamespace("/event", app)
-    try:
+    async with _managed_tokens(event_namespace._token_manager):
         await event_namespace._token_manager.link_token_to_sid(token, "sid1")
         event_namespace.app.sio = Mock(
             get_environ=Mock(return_value=_connect_environ())
         )
         await event_namespace.on_event("sid1", _client_event_payload())
-    finally:
-        await event_namespace._token_manager.disconnect_all()
     cast(AsyncMock, app.event_processor.enqueue).assert_awaited_once()
     future.add_done_callback.assert_not_called()
 
@@ -8256,15 +8266,14 @@ async def test_connect_disconnect_counts_connections(otel_metrics):
     )
     ns = EventNamespace(namespace="/", app=mock_app)
     ns.emit = unittest.mock.AsyncMock()
-    await ns.on_connect("sid1", {}, {"token": "t1"})
-    await ns.on_connect("sid2", {}, {"token": "t2"})
-    task = ns.on_disconnect("sid1")
-    if task is not None:
-        await task
-    (point,) = metric_points(otel_metrics, otel.METRIC_WEBSOCKET_CONNECTIONS)
-    assert point.value == 1
-    # Release t2 so a shared token store (redis) does not leak into other tests.
-    await ns._token_manager.disconnect_all()
+    async with _managed_tokens(ns._token_manager):
+        await ns.on_connect("sid1", {}, {"token": "t1"})
+        await ns.on_connect("sid2", {}, {"token": "t2"})
+        task = ns.on_disconnect("sid1")
+        if task is not None:
+            await task
+        (point,) = metric_points(otel_metrics, otel.METRIC_WEBSOCKET_CONNECTIONS)
+        assert point.value == 1
 
 
 def test_compile_installs_browser_plugin(
