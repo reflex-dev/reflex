@@ -4,11 +4,21 @@ import reflex as rx
 
 # Dynamic Routes
 
-Use one page function for many URLs. For example, `/post/[pid]` renders a post page for both `/post/5` and `/post/abc`.
+Dynamic routes in Reflex allow you to handle varying URL structures, enabling you to create flexible
+and adaptable web applications. This section covers regular dynamic routes, catch-all routes,
+and optional catch-all routes, each with detailed examples.
 
 ## Regular Dynamic Routes
 
-Wrap a segment name in square brackets. Reflex adds the name to the root state, so any state class can read it. In a component, use `rx.State.pid` to display the segment matched by `[pid]`.
+Regular dynamic routes in Reflex allow you to match specific segments in a URL dynamically. A regular dynamic route is defined by square brackets in a route string / url pattern. For example `/users/[id]` or `/products/[category]`. These dynamic route arguments can be accessed through a state var. For the examples above they would be `rx.State.id` and `rx.State.category` respectively.
+
+```md alert info
+# Why is the state var accessed as `rx.State.id`?
+
+The dynamic route arguments are accessible as `rx.State.id` and `rx.State.category` here as the var is added to the root state, so that it is accessible from any state.
+```
+
+Example:
 
 ```python
 @rx.page(route="/post/[pid]")
@@ -21,52 +31,79 @@ def post():
 app = rx.App()
 ```
 
-````md guide-callout tip
-### Check the route
+The [pid] part in the route is a dynamic segment, meaning it can match any value provided in the URL. For instance, `/post/5`, `/post/10`, or `/post/abc` would all match this route.
 
-Visit `/post/5` and look for **5** in the heading. Change the URL to `/post/xyz` and the heading should read **xyz**. The value is a string in both cases. The route requires a segment, so `/post/` needs a separate page.
-````
+If a user navigates to `/post/5`, `State.post_id` will return `5`, and the page will display `5` as the heading. If the URL is `/post/xyz`, it will display `xyz`. If the URL is `/post/` without any additional parameter, it will display `""`.
 
 ### Adding Dynamic Routes
 
-You can also register a page with `app.add_page`. If you use this approach, replace the decorated example above with the following code.
+Adding dynamic routes uses the `add_page` method like any other page. The only difference is that the route string contains dynamic segments enclosed in square brackets.
+
+If you are using the `app.add_page` method to define pages, it is necessary to add the dynamic routes first, especially if they use the same function as a non dynamic route.
+
+For example the code snippet below will:
 
 ```python
-def post():
-    return rx.heading(rx.State.pid, as_="h2")
+app.add_page(index, route="/page/[page_id]", on_load=DynamicState.on_load)
+app.add_page(index, route="/static/x", on_load=DynamicState.on_load)
+app.add_page(index)
+```
 
+But if we switch the order of adding the pages, like in the example below, it will not work:
 
-app = rx.App()
-app.add_page(post, route="/post/[pid]")
+```python
+app.add_page(index, route="/static/x", on_load=DynamicState.on_load)
+app.add_page(index)
+app.add_page(index, route="/page/[page_id]", on_load=DynamicState.on_load)
 ```
 
 ## Catch-All Routes
 
-Use `[[...splat]]` at the end of a route to match zero or more segments. Reflex exposes the remaining segments as a list in `rx.State.splat`.
+Catch-all routes in Reflex allow you to match any number of segments in a URL dynamically.
+
+Example:
 
 ```python
+class State(rx.State):
+    @rx.var
+    def user_post(self) -> str:
+        args = self.router.page.params
+        usernames = args.get("splat", [])
+        return f"Posts by {', '.join(usernames)}"
+
+
 @rx.page(route="/users/[id]/posts/[[...splat]]")
 def post():
-    return rx.vstack(
-        rx.heading("Posts for user ", rx.State.id),
-        rx.foreach(rx.State.splat, lambda segment: rx.text(segment)),
-    )
+    return rx.center(rx.text(State.user_post))
 
 
 app = rx.App()
 ```
 
-For `/users/2/posts/john/doe`, the heading reads **Posts for user 2** and the page lists **john** and **doe**. Visit `/users/2/posts` to see the heading alone.
+In this case, the `...splat` catch-all pattern captures any number of segments after
+`/users/`, allowing URLs like `/users/2/posts/john/` and `/users/1/posts/john/doe/` to match the route.
+
+```md alert
+# Catch-all routes must be named `splat` and be placed at the end of the URL pattern to ensure proper route matching.
+```
 
 ### Routes Validation Table
 
-| Route pattern | Example URL | Result |
-| --- | --- | --- |
-| `/users/posts` | `/users/posts` | Exact match |
-| `/products/[category]` | `/products/electronics` | One segment |
-| `/users/[username]/posts/[id]` | `/users/john/posts/5` | Two named segments |
-| `/users/[[...splat]]` | `/users/john/doe` | Two segments in `splat` |
-| `/products/[category]/[[...splat]]` | `/products/electronics` | Empty `splat` |
-| `/products/[category]/[[...splat]]` | `/products/electronics/laptops` | One segment in `splat` |
-| `/users/[[...splat]]/posts` | — | Invalid. The catch-all must come last. |
-| `/products/[category]/[[...splat]]/[[...splat]]` | — | Invalid. Use a single catch-all. |
+| Route Pattern                                    | Example URl                                     |   valid |
+| :----------------------------------------------- | :---------------------------------------------- | ------: |
+| `/users/posts`                                   | `/users/posts`                                  |   valid |
+| `/products/[category]`                           | `/products/electronics`                         |   valid |
+| `/users/[username]/posts/[id]`                   | `/users/john/posts/5`                           |   valid |
+| `/users/[[...splat]]/posts`                      | `/users/john/posts`                             | invalid |
+|                                                  | `/users/john/doe/posts`                         | invalid |
+| `/users/[[...splat]]`                            | `/users/john/`                                  |   valid |
+|                                                  | `/users/john/doe`                               |   valid |
+| `/products/[category]/[[...splat]]`              | `/products/electronics/laptops`                 |   valid |
+|                                                  | `/products/electronics/laptops/lenovo`          |   valid |
+| `/products/[category]/[[...splat]]`              | `/products/electronics`                         |   valid |
+|                                                  | `/products/electronics/laptops`                 |   valid |
+|                                                  | `/products/electronics/laptops/lenovo`          |   valid |
+|                                                  | `/products/electronics/laptops/lenovo/thinkpad` |   valid |
+| `/products/[category]/[[...splat]]/[[...splat]]` | `/products/electronics/laptops`                 | invalid |
+|                                                  | `/products/electronics/laptops/lenovo`          | invalid |
+|                                                  | `/products/electronics/laptops/lenovo/thinkpad` | invalid |

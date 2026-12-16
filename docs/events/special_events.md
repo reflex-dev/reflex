@@ -4,7 +4,9 @@ import reflex as rx
 
 # Special Events
 
-Use a [special event](/docs/api-reference/special-events/) to ask the browser to perform an action. For example, select **Alert** to display a message using `rx.window_alert`.
+Reflex also has built-in special events can be found in the [reference](/docs/api-reference/special-events/).
+
+For example, an event handler can trigger an alert on the browser.
 
 ```python demo exec
 class SpecialEventsState(rx.State):

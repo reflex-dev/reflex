@@ -4,7 +4,7 @@ import reflex as rx
 
 # Smart Checkboxes Group
 
-Limit a group to two selections. After the second choice, disable only the unchecked boxes so users can still change their minds.
+A smart checkboxes group where you can track all checked boxes, as well as place a limit on how many checks are possible.
 
 ## Recipe
 
@@ -17,28 +17,28 @@ rx.center(
 )
 ```
 
-Store the checked state for each label in a dictionary. The `choice_limit` computed var controls when the remaining checkboxes are disabled.
+This recipe use a `dict[str, bool]` for the checkboxes state tracking.
+Additionally, the limit that prevent the user from checking more boxes than allowed with a computed var.
 
 ```python
-import reflex as rx
-
-
-class CheckboxState(rx.State):
+class CBoxeState(rx.State):
     choices: dict[str, bool] = {k: False for k in ["Choice A", "Choice B", "Choice C"]}
     _check_limit = 2
 
-    @rx.event
-    def check_choice(self, value: bool, index: str):
+    def check_choice(self, value, index):
         self.choices[index] = value
 
     @rx.var
-    def choice_limit(self) -> bool:
+    def choice_limit(self):
         return sum(self.choices.values()) >= self._check_limit
 
     @rx.var
-    def checked_choices(self) -> str:
-        choices = [label for label, checked in self.choices.items() if checked]
+    def checked_choices(self):
+        choices = [l for l, v in self.choices.items() if v]
         return " / ".join(choices) if choices else "None"
+
+
+import reflex as rx
 
 
 def render_checkboxes(values, limit, handler):
@@ -56,22 +56,17 @@ def render_checkboxes(values, limit, handler):
 
 
 def index() -> rx.Component:
+
     return rx.center(
         rx.vstack(
             rx.text("Make your choices (2 max):"),
             render_checkboxes(
-                CheckboxState.choices,
-                CheckboxState.choice_limit,
-                CheckboxState.check_choice,
+                CBoxeState.choices,
+                CBoxeState.choice_limit,
+                CBoxeState.check_choice,
             ),
-            rx.text("Your choices: ", CheckboxState.checked_choices),
+            rx.text("Your choices: ", CBoxeState.checked_choices),
         ),
         height="100vh",
     )
 ```
-
-````md guide-callout success
-### Test the limit
-
-Select **Choice A** and **Choice B**. **Choice C** should be disabled. Clear **Choice A** and you can select **Choice C** again.
-````

@@ -4,7 +4,7 @@ meta_description: How reflex-workflow claims, leases, and commits runs on Postgr
 
 # How Workflows Work
 
-Follow one step from the moment a worker claims it to the transaction that records its result. If a worker stops after sending an email but before committing the result, another worker can run the step and send the email again.
+This page explains how the engine runs workflows on your database, and the guarantees that follow from that design. You don't need it to write a workflow, but it helps when you design steps, size leases, or work out why a run did what it did.
 
 ## The row is the run
 
@@ -20,7 +20,7 @@ The trade-off is that state lives at the granularity of a step. Inside a step, t
 
 ## Life of a step
 
-A worker claims and runs a step, then either commits the result or handles a failure.
+A step goes through four stages:
 
 1. **Claim.** A worker selects rows whose `wake_at` has passed, skipping rows another worker has locked (`FOR UPDATE SKIP LOCKED`) or still holds a lease on. It sets `claimed_until` to now plus the lease, reads the claimed rows back where it can, and commits. Claiming takes one short transaction, so no transaction stays open while the step runs.
 2. **Run.** The worker calls the step on the row the claim read, or loads the row first when the claim did not read it. While the step runs, the worker renews the lease in the background.
@@ -40,7 +40,7 @@ The engine makes these guarantees:
 1. **Every step runs at least once.** A claimed step runs to completion, or its lease expires and another worker runs it.
 2. **A step commits only if its run hasn't moved on.** A step whose run was taken over, preempted by `run`, cancelled, or advanced by an event can't commit over the newer state.
 3. **A run's state and its next step commit together.** No crash leaves your columns updated without the next step scheduled, or the reverse.
-4. **Timers outlive processes.** A timer stays in the database until a worker can process it, even across restarts and deploys. Occurrences of a schedule missed during downtime run once, not once each.
+4. **Timers outlive processes.** A run scheduled for next month runs next month, whatever restarts and deploys happen in between. Occurrences of a schedule missed during downtime run once, not once each.
 5. **A wait ends exactly once.** Either one event's step or the timeout step takes effect, never both. Once the deadline passes, the run refuses events, whether or not a worker has run the timeout step yet.
 6. **An event key is accepted once per run**, among the last 16 keys the run accepted.
 7. **A key starts one run.** `start` and `fan_out` never insert a row that breaks a unique constraint.

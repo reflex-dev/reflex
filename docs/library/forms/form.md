@@ -117,7 +117,9 @@ import reflex as rx
 
 # Form
 
-Use `rx.form` to submit several fields in one event. Give each control a `name`. By default, `on_submit` receives a dictionary keyed by the names of controls that submitted values. The dictionary omits unchecked checkboxes, unchecked switches, and radio groups with no selection. See [List and bool fields](#list-and-bool-fields) for how a `TypedDict` handles missing values.
+Forms are used to collect user input. The `rx.form` component is used to group inputs and submit them together.
+
+The form component's children can be form controls such as `rx.input`, `rx.checkbox`, `rx.slider`, `rx.text_area`, `rx.radio_group`, `rx.select` or `rx.switch`. The controls should have a `name` attribute that is used to identify the control in the form data. The `on_submit` event trigger submits the form data as a dictionary to the `handle_submit` event handler.
 
 The form is submitted when the user clicks the submit button or presses enter on the form controls.
 

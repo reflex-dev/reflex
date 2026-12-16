@@ -7,9 +7,19 @@ import reflex as rx
 
 # Base Vars
 
-Define a field on `rx.State` for each value that a handler can change directly. In this example, `ticker` and `price` hold the values displayed in a stock quote.
+Vars are any fields in your app that may change over time. A Var is directly
+rendered into the frontend of the app.
 
-Give each field a type annotation so Reflex can compile expressions that use it. You can also set a default value.
+Base vars are defined as fields in your State class.
+
+They can have a preset default value. If you don't provide a default value, you
+must provide a type annotation.
+
+```md alert warning
+# State Vars should provide type annotations.
+
+Reflex relies on type annotations to determine the type of state vars during the compilation process.
+```
 
 ```python demo exec
 class TickerState(rx.State):
@@ -27,15 +37,17 @@ def ticker_example():
     )
 ```
 
-````md guide-callout note
-### What reaches the browser?
+In this example `ticker` and `price` are base vars in the app, which can be modified at runtime.
 
-Reflex serializes public state values for the browser. Use supported types such as strings, lists, or [custom types](/docs/vars/custom-vars/). Keep private data in [backend-only vars](#backend-only-vars).
-````
+```md alert warning
+# Vars must be JSON serializable.
+
+Vars are used to communicate between the frontend and backend. They must be primitive Python types, Plotly figures, Pandas dataframes, or [a custom defined type](/docs/vars/custom-vars).
+```
 
 ## Accessing state variables on different pages
 
-Define `TickerState` once in `state.py`. Import the same class in each page that displays the quote.
+State is just a python class and so can be defined on one page and then imported and used on another. Below we define `TickerState` class on the page `state.py` and then import it and use it on the page `index.py`.
 
 ```python
 # state.py

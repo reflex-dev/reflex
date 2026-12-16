@@ -68,7 +68,9 @@ import reflex as rx
 
 # Select
 
-Use `rx.select` to choose one value from a list. Pass a list of strings for a simple dropdown, or bind `value` and `on_change` to keep the selection in state.
+A select component displays a dropdown list of options for the user to pick one from. It's one of the most common form controls in web applications, use it whenever you need a user to choose a single value from a predefined list and screen space is limited.
+
+Reflex's `rx.select` is a fully-featured, accessible dropdown built on Radix UI primitives. It works with simple option lists or full state-bound bindings, supports form integration, keyboard navigation, and works out-of-the-box on desktop and mobile.
 
 ## When to Use Select
 

@@ -4,12 +4,17 @@ import reflex as rx
 
 # API Transformer
 
-Use `api_transformer` on `rx.App` to extend the Starlette application that serves the Reflex backend. You can add your own HTTP endpoints alongside the routes Reflex uses for the UI.
+In addition to your frontend app, Reflex uses a FastAPI backend to serve your app. The API transformer feature allows you to transform or extend the ASGI app that serves your Reflex application.
 
 ## Overview
 
-- Pass a FastAPI or Starlette app to serve an existing API alongside Reflex.
-- Pass a callable to wrap the ASGI app with middleware.
+The API transformer provides a way to:
+
+1. Integrate existing FastAPI or Starlette applications with your Reflex app
+2. Apply middleware or transformations to the ASGI app
+3. Extend your Reflex app with additional API endpoints
+
+This is useful for creating a backend API that can be used for purposes beyond your Reflex app, or for integrating Reflex with existing backend services.
 
 Routes accessing Reflex state inherit the requesting browser's session. See
 [browser sessions](/docs/api-routes/sessions/) for ownership checks, trusted

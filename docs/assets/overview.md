@@ -4,13 +4,14 @@ import reflex as rx
 
 # Assets
 
-Put files that ship with your app in `assets/` at the project root. For example, `assets/Reflex.svg` is available at `/Reflex.svg` when the app runs at the site root.
+Static files such as images and stylesheets can be placed in `assets/` folder of the project. These files can be referenced within your app.
 
-````md guide-callout note
-### Assets are copied during the build process.
+```md alert
+# Assets are copied during the build process.
 
-A production build won’t include files added later. Use the [upload directory](/docs/assets/upload-and-download-files/) for files your app receives at runtime.
-````
+Any files placed within the `assets/` folder at runtime will not be available to the app
+when running in production mode. The `assets/` folder should only be used for static files.
+```
 
 ## Referencing Assets
 
@@ -18,10 +19,25 @@ There are two ways to reference assets in your Reflex app:
 
 ### 1. Direct Path Reference
 
-For an image at `assets/Reflex.svg`, start the URL with `/` so it works on nested pages such as `/about/team`.
+To reference an image in the `assets/` folder, pass the relative path as a prop.
+
+For example, you can store your logo in your assets folder:
+
+```bash
+assets
+└── Reflex.svg
+```
+
+Then you can display it using a `rx.image` component:
 
 ```python demo
-rx.image(src="/Reflex.svg", alt="Reflex logo", width="5em")
+rx.image(
+    src="https://web.reflex-assets.dev/other/Reflex.svg", alt="Reflex logo", width="5em"
+)
+```
+
+```md alert
+# Always prefix the asset path with a forward slash `/` to reference the asset from the root of the project, or it may not display correctly on non-root pages.
 ```
 
 If your app sets `frontend_path` (for example, `frontend_path="/app"`), literal asset paths are not prefixed automatically. Use `rx.asset("Reflex.svg")` instead, or include the prefix yourself:

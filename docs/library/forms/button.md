@@ -12,11 +12,11 @@ import reflex as rx
 
 # Button
 
-Use `rx.button` to run an event handler when someone presses a button. To submit several inputs together, use a [form](/docs/library/forms/form/) with a submit button.
+Buttons are essential elements in your application's user interface that users can click to trigger events.
 
 ## Basic Example
 
-Select **Increment** or **Decrement**. Each button binds `on_click` to a different handler, and both update the same count.
+The `on_click` trigger is called when the button is clicked.
 
 ```python demo exec
 class CountState(rx.State):

@@ -22,7 +22,9 @@ def test_context_menu_callout_title_has_room_for_code_chips(
     """Wrapped callout lines clear code chips and keep the disclosure usable."""
     page.set_viewport_size({"width": width, "height": 1000})
     page.add_init_script(f"localStorage.setItem('theme', '{color_mode}')")
-    page.goto(f"{PREVIEW_URL}/docs/library/overlay/context-menu/")
+    page.goto(
+        f"{PREVIEW_URL}/docs/library/overlay/context-menu/", wait_until="networkidle"
+    )
     expect(page.locator("html")).to_have_class(re.compile(rf"\b{color_mode}\b"))
     callout = page.locator(".docs-callout").filter(has_text="DIRECT child")
     trigger = callout.get_by_role("button", name=re.compile("DIRECT child"))
@@ -1104,12 +1106,21 @@ def test_platform_cards_follow_the_delivery_example(page: Page, width: int):
 
 @pytest.mark.parametrize("width", [375, 1440])
 def test_framework_counter_walkthrough(page: Page, width: int):
-    """Run the three-page counter lesson using the article navigation."""
+    """Verify the original counter and navigation at both reading widths."""
     page.set_viewport_size({"width": width, "height": 960})
     base = f"{PREVIEW_URL}/docs/getting-started"
     page.goto(f"{base}/introduction/", wait_until="networkidle")
     article = page.get_by_role("article")
     navigation = page.get_by_role("navigation", name="Adjacent documentation pages")
+    demo = (
+        article
+        .locator(".docs-demo-preview")
+        .filter(has=page.get_by_role("button", name="Increment", exact=True))
+        .first
+    )
+    for label, value in (("Increment", "1"), ("Increment", "2"), ("Decrement", "1")):
+        demo.get_by_role("button", name=label, exact=True).click()
+        expect(demo.get_by_role("heading")).to_have_text(value)
     navigation.get_by_role("link", name="Next Installation").click()
     expect(page).to_have_url(f"{base}/installation/")
     page.wait_for_load_state("networkidle")
@@ -1119,20 +1130,17 @@ def test_framework_counter_walkthrough(page: Page, width: int):
     expect(page).to_have_url(f"{base}/basics/")
     page.wait_for_load_state("networkidle")
     expect(article.get_by_role("heading", level=1)).to_have_text("Basics")
-    demo = article.locator(".docs-demo-preview").first
-    for label, value in (("+1", "1"), ("+1", "2"), ("\N{MINUS SIGN}1", "1")):
-        demo.get_by_role("button", name=label, exact=True).click()
-        expect(demo.get_by_role("heading")).to_have_text(value)
-    expect(demo.locator(".rt-Badge")).to_have_text(["1", "2", "1"])
-    demo.get_by_role("button", name="Reset").click()
-    expect(demo.get_by_role("heading")).to_have_text("0")
-    expect(demo.get_by_text("No changes yet")).to_be_visible()
+    expect(
+        article.get_by_role(
+            "heading", name="Creating and nesting components", exact=True
+        )
+    ).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
 @pytest.mark.parametrize(("width", "theme"), [(320, "dark"), (1440, "light")])
 def test_framework_state_guide(page: Page, width: int, theme: str):
-    """Keep the demo interactive and the follow-up guides reachable."""
+    """Keep the state demo interactive and the final section readable."""
     page.set_viewport_size({"width": width, "height": 960})
     page.add_init_script(f"localStorage.setItem('theme', '{theme}')")
     page.goto(f"{PREVIEW_URL}/docs/state/overview/", wait_until="networkidle")
@@ -1142,12 +1150,9 @@ def test_framework_state_guide(page: Page, width: int, theme: str):
     heading.click()
     expect(heading).not_to_have_css("color", color)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    for name, slug in (
-        ("Component state", "component-state"),
-        ("Shared state", "shared-state"),
-    ):
-        link = article.get_by_role("link", name=re.compile(f"^{name}"))
-        expect(link).to_have_attribute("href", f"/docs/state-structure/{slug}/")
+    expect(
+        article.get_by_role("heading", name="Helper Methods", exact=True)
+    ).to_be_visible()
 
 
 @pytest.mark.parametrize(

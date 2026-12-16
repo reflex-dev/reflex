@@ -5,7 +5,10 @@ meta_description: Compare Reflex performance with Streamlit and Dash using publi
 
 # Performance and execution
 
-Measure the delay your users notice. A slow first load and a slow filter change can have different causes. The first benchmark measures when data appears on a dashboard. The second measures how long it takes to update many components at once.
+For deployment-level capacity and recovery, see [Scaling Reflex Apps](/docs/hosting/scaling/),
+including shared state, independent job workers, and Redis diagnostics.
+
+Reflex combines a customizable React interface with explicit Python state and event handlers. Published comparisons show concrete performance gains over Streamlit and Dash: faster initial data visibility in an NBA dashboard and faster bulk updates in a component-heavy form. The measurements below explain where those gains appeared and how to apply the same rendering and state-management techniques in your app.
 
 ## Reflex vs Streamlit: faster time to visible data
 
@@ -98,14 +101,4 @@ Measure first page load separately from a filter change, a streamed answer's fir
 
 ## Production execution
 
-Test reconnects, state persistence, and concurrent sessions in your deployment environment. A local single-user benchmark cannot tell you how much traffic your deployment can handle.
-
-````md guide-cards server layers
-[Self-host an app](/docs/hosting/self-hosting/)
-
-Configure the production command and web server.
-
-[Scale across workers](/docs/hosting/scaling/)
-
-Share state and diagnose Redis connections.
-````
+Use the [self-hosting guide](/docs/hosting/self-hosting/) for the current production command and server configuration. Test long-lived connections, reconnects, state persistence, and concurrent sessions in your intended deployment topology. A local single-user benchmark is not evidence of capacity under production traffic.

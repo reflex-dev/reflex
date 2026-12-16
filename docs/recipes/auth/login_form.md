@@ -4,13 +4,7 @@ import reflex as rx
 
 # Login Form
 
-Choose a sign-in layout with email and password fields, optional icons, or buttons for external providers.
-
-````md guide-callout note
-### Connect your authentication provider
-
-These examples show the interface only. Wire the form and provider buttons to your authentication service before accepting credentials.
-````
+The login form is a common component in web applications. It allows users to authenticate themselves and access their accounts. This recipe provides examples of login forms with different elements, such as third-party authentication providers.
 
 ## Default
 

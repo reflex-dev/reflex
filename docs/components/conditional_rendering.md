@@ -4,13 +4,21 @@ import reflex as rx
 
 # Conditional Rendering
 
-Use `rx.cond` when a [state var](/docs/getting-started/basics/) determines which component to show or which prop value to use. Python evaluates an `if` while building the UI, before the current user’s state is available.
+Recall from the [basics](/docs/getting-started/basics/) that we cannot use Python `if/else` statements when referencing state vars in Reflex. Instead, use the `rx.cond` component to conditionally render components or set props based on the value of a state var.
 
 ```md video https://youtube.com/embed/ITOZkzjtjUA?start=6040&end=6463
 # Video: Conditional Rendering
 ```
 
-Select **Toggle** to switch between two text components. The button changes `show`, and `rx.cond` chooses which text to display.
+```md alert
+# Check out the API reference for [cond docs](/docs/library/dynamic-rendering/cond/).
+```
+
+```python eval
+rx.box(height="2em")
+```
+
+Below is a simple example showing how to toggle between two text components by checking the value of the state var `show`.
 
 ```python demo exec
 class CondSimpleState(rx.State):
@@ -36,11 +44,11 @@ If `show` is `True` then the first component is rendered (in this case the blue 
 
 ## Conditional Props
 
-Release the slider above **50** to turn it green. At **50** or below, it turns pink. The slider stays on the page because only its `color_scheme` prop changes.
+You can also set props conditionally using `rx.cond`. In this example, we set the `color` prop of a text component based on the value of the state var `show`.
 
 ```python demo exec
 class PropCondState(rx.State):
-    value: int | float = 50
+    value: int
 
     @rx.event
     def set_end(self, value: list[int | float]):

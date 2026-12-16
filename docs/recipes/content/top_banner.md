@@ -4,7 +4,7 @@ import reflex as rx
 
 # Top Banner
 
-Use the basic banner for a short announcement above the page. The newsletter variant adds an email field. To collect addresses, connect the field and button to a signup handler.
+Top banners are used to highlight important information or features at the top of a page. They are typically designed to grab the user's attention and can be used for announcements, navigation, or key messages.
 
 ## Basic
 

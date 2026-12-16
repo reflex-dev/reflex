@@ -5,7 +5,9 @@ from reflex.experimental import hybrid_property
 
 # Hybrid Properties
 
-Use an experimental `hybrid_property` when a calculation such as joining a first and last name belongs in both a component and a Python handler. Write the calculation once using operations supported by both Python and [vars](/docs/vars/var-operations/).
+A hybrid property derives a value from other vars using a **single method that works on
+both the backend and the frontend**. It is defined with the `hybrid_property` decorator,
+currently available as an experimental feature:
 
 ```python
 from reflex.experimental import hybrid_property  # also exposed as rx._x.hybrid_property

@@ -4,7 +4,7 @@ meta_description: Run reflex-workflow workers inside a Reflex app, scale them ac
 
 # Running Workers
 
-Start a worker by entering `run_workflows` in your app’s lifespan task. Each worker claims due steps through PostgreSQL, so you can add processes to handle more work. For a process that should only start or control runs, use [`connect_workflows`](#processes-that-only-start-runs).
+A worker is a process that runs workflow steps. Every process that enters `run_workflows` is a worker, and workers coordinate through the database, so you scale by running more processes. This page covers starting workers, tuning them, keeping the database healthy under them, and deploying them on poolers and on databases and hosts that suspend when idle.
 
 ## Start workers with your app
 

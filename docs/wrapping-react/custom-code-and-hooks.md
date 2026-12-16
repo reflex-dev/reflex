@@ -1,10 +1,10 @@
 # Custom Code and Hooks
 
-Use `add_custom_code` for JavaScript shared by the page and `add_hooks` for logic that runs inside a React component.
+When wrapping a React component, you may need to define custom code or hooks that are specific to the component. This is done by defining the `add_custom_code`or `add_hooks` methods in your component class.
 
 ## Custom Code
 
-Return a list of JavaScript strings from `add_custom_code`. This example declares a variable and logs its value.
+Custom code is any JS code that need to be included in your page, but not necessarily in the component itself. This can include things like CSS styles, JS libraries, or any other code that needs to be included in the page.
 
 ```python
 class CustomCodeComponent(MyBaseComponent):

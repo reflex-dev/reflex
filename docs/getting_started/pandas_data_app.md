@@ -603,15 +603,7 @@ app = rx.App()
 app.add_page(pandas_data_app, route="/")
 ```
 
-Run `uv run reflex run` and open the app.
-
-````md guide-callout success
-### Check the totals
-
-Select **Use sample data**. You should see four records and 33 units, with 17 in North, 7 in South, and 9 in West. Choose **North**, search for `Tea`, and select **Apply filters**. The remaining record has 12 units. The downloaded summary should contain `North,12`.
-````
-
-Try a product with no matches. The chart and table should clear and the download button should be disabled. Uploading an invalid file also clears the previous dataset. Upload a valid CSV or select **Use sample data** to recover.
+Run `uv run reflex run`. Select **Use sample data**: the cards show four matching records and 33 units; the chart shows North 17, South 7, and West 9. Filter for North and Tea: one record totals 12 units. Download the summary to get `North,12`. A search with no matches shows the chart's empty state, clears the table, and disables download. Uploading an invalid CSV clears the previous dataset and shows an error; a valid upload or the sample button lets you recover.
 
 ## Where pandas runs
 

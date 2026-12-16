@@ -4,15 +4,26 @@ import reflex as rx
 
 # Background Tasks
 
-Decorate an async handler with `@rx.event(background=True)` to let other handlers run while it waits for a long operation. Reflex 0.6.5 renamed `@rx.background` to `@rx.event(background=True)`. Update older examples to use the new decorator.
+A background task is a special type of `EventHandler` that may run
+concurrently with other `EventHandler` functions. This enables long-running
+tasks to execute without blocking UI interactivity.
 
-````md guide-callout warning
-### Keep the state lock short
+A background task is defined by decorating an async `State` method with
+`@rx.event(background=True)`.
 
-Use `async with self` to read the latest state and make changes. The block takes an exclusive lock, so do slow work such as waiting for a network response outside the block. Read the state again before applying the result if another handler could have changed it.
-````
+```md alert warning
+# `@rx.event(background=True)` used to be called `@rx.background`.
 
-Outside the block, reads can be stale and writes raise `ImmutableStateError`.
+In Reflex version 0.6.5 and later, the `@rx.background` decorator has been renamed to `@rx.event(background=True)`.
+```
+
+Whenever a background task needs to interact with the state, **it must enter an
+`async with self` context block** which refreshes the state and takes an
+exclusive lock to prevent other tasks or event handlers from modifying it
+concurrently. Because other `EventHandler` functions may modify state while the
+task is running, **outside of the context block, Vars accessed by the background
+task may be _stale_**. Attempting to modify the state from a background task
+outside of the context block will raise an `ImmutableStateError` exception.
 
 This also applies to mutable values nested inside `self.router`, including legacy
 `self.router.page.params`. A reference obtained inside the context block cannot

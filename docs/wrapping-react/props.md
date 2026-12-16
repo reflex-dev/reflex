@@ -4,15 +4,15 @@ title: Props
 
 # Props
 
-Read the React component’s prop definitions before writing the wrapper. The value the component expects determines how to declare each prop in Python.
+When wrapping a React component, you want to define the props that will be accepted by the component.
+This is done by defining the props and annotating them with a `rx.Var`.
 
-| React expects | How to expose it |
-| --- | --- |
-| A value such as a string or list | Annotate the prop with `rx.Var` and its Python type. |
-| A callback that returns a value immediately | Use a [callback prop](#callback-props) with a JavaScript function. |
-| A callback that returns a promise | Use an [async callback prop](#async-callback-props) with an `rx.EventHandler` that returns the data. |
-| A nested component | Pass a component as the prop value. |
-| An event such as a selection change | Define an `rx.EventHandler` and specify the arguments sent to Python. |
+Broadly, there are three kinds of props you can encounter when wrapping a React component:
+
+1. **Simple Props**: These are props that are passed directly to the component. They can be of any type, including strings, numbers, booleans, and even lists or dictionaries.
+2. **Callback Props**: These are props that expect to receive a function. That function will usually be called by the component as a callback. (This is different from event handlers.)
+3. **Component Props**: These are props that expect to receive a components themselves. They can be used to create more complex components by composing them together.
+4. **Event Handlers**: These are props that expect to receive a function that will be called when an event occurs. They are defined as `rx.EventHandler` with a signature function to define the spec of the event.
 
 ## Simple Props
 

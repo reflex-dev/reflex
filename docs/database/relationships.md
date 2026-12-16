@@ -1,12 +1,13 @@
 # Relationships
 
-Link posts to their authors with a foreign key and a pair of SQLAlchemy relationships.
+Foreign key relationships are used to link two tables together. For example,
+the `Post` model may have a field, `user_id`, with a foreign key of `user.id`,
+referencing a `User` model. This would allow us to automatically query the `Post` objects
+associated with a user, or find the `User` object associated with a `Post`.
 
-- `Post.user_id` stores the ID of a row in the `user` table.
-- `Post.user` gives you the author of a loaded post.
-- `User.posts` gives you the posts by that author.
-
-For a bidirectional relationship, set `back_populates` on each side to the name of the matching attribute on the other model.
+To establish bidirectional relationships a model must correctly set the
+`back_populates` keyword argument on the `relationship()` to the relationship
+attribute in the _other_ model.
 
 ## Foreign Key Relationships
 

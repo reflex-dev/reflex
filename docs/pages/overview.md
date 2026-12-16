@@ -4,7 +4,7 @@ import reflex as rx
 
 # Pages
 
-Register a Python function as a page to give it a URL. Use `app.add_page` to keep routes together or decorate the function with `@rx.page` to keep the route beside the UI.
+Pages map components to different URLs in your app. This section covers creating pages, handling URL arguments, accessing query parameters, managing page metadata, and handling page load events.
 
 ## Adding a Page
 
@@ -31,11 +31,11 @@ app.add_page(about)
 app.add_page(custom, route="/custom-route")
 ```
 
-````md guide-callout success
-### Check your routes
+In this example we create three pages:
 
-Run the app and open `/`, `/about`, and `/custom-route`. You should see **Root Page**, **About Page**, and **Custom Route**, respectively. The explicit route overrides the function name.
-````
+- `index` - The root route, available at `/`
+- `about` - available at `/about`
+- `custom` - available at `/custom-route`
 
 ```md alert
 # Index is a special exception where it is available at both `/` and `/index`. All other pages are only available at their specified route.

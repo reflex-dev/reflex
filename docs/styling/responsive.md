@@ -14,7 +14,9 @@ cell_style = {
 
 # Responsive
 
-Use a list of style values to adapt a component to the viewport. The first value applies at the smallest width. Each later value takes effect at the next breakpoint.
+Reflex apps can be made responsive to look good on mobile, tablet, and desktop.
+
+You can pass a list of values to any style property to specify its value on different screen sizes.
 
 ```python demo
 rx.text(
@@ -23,7 +25,11 @@ rx.text(
 )
 ```
 
-Use `rx.breakpoints` when you only want to change a value at specific widths. A named breakpoint applies from that width up to the next one you specify.
+The text will change color based on your screen size. If you are on desktop, try changing the size of your browser window to see the color change.
+
+_New in 0.5.6_
+
+Responsive values can also be specified using `rx.breakpoints`. Each size maps to a corresponding key, the value of which will be applied when the screen size is greater than or equal to the named breakpoint.
 
 ```python demo
 rx.text(
@@ -36,13 +42,7 @@ rx.text(
 )
 ```
 
-````md guide-callout tip
-### Compare the examples
-
-Resize your browser from narrow to wide. The first example passes through five colors. The second skips red and blue because it only sets `initial`, `sm`, and `lg`.
-````
-
-To set widths in CSS units for one component, pass a dictionary to `rx.breakpoints`.
+Custom breakpoints in CSS units can be mapped to values per component using a dictionary instead of named parameters.
 
 ```python
 rx.text(
@@ -55,7 +55,7 @@ rx.text(
 )
 ```
 
-Use named breakpoints for responsive Radix props such as `columns`. These props don’t accept lists or custom breakpoint widths.
+For the Radix UI components' fields that supports responsive value, you can also use `rx.breakpoints` (note that custom breakpoints and list syntax aren't supported).
 
 ```python demo
 rx.grid(

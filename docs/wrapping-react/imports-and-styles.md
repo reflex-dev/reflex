@@ -1,6 +1,6 @@
 # Styles and Imports
 
-Define dependencies on the wrapper class. Use `add_imports` to load JavaScript modules and `add_style` to provide default styles.
+When wrapping a React component, you may need to define styles and imports that are specific to the component. This is done by defining the `add_styles` and `add_imports` methods in your component class.
 
 ### Imports
 

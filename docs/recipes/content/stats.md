@@ -4,7 +4,7 @@ import reflex as rx
 
 # Stats
 
-Show a metric and its change over time in a compact dashboard card. Replace the sample numbers with your own values and label the comparison period.
+Stats cards are used to display key metrics or data points. They are typically used in dashboards or admin panels.
 
 ## Variant 1
 

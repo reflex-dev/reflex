@@ -4,7 +4,7 @@ import reflex as rx
 
 # Speed Dial
 
-Group related shortcuts behind one button. Use the vertical layout when horizontal space is tight, or choose the labeled version for actions that need more than an icon.
+A speed dial is a component that allows users to quickly access frequently used actions or pages. It is often used in the bottom right corner of the screen.
 
 ## Vertical
 

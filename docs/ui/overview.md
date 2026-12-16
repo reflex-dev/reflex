@@ -4,7 +4,7 @@ import reflex as rx
 
 # UI Overview
 
-Build a page by nesting components inside one another. Start with a line of text, combine several components into a form, then give the page a URL.
+Components are the building blocks for your app's user interface (UI). They are the visual elements that make up your app, like buttons, text, and images.
 
 ## Component Basics
 
@@ -22,7 +22,7 @@ Components are made up of children and props.
 - Passed as **keyword arguments**.
 ```
 
-For example, `rx.text` takes the text to display as its first argument.
+Let's take a look at the `rx.text` component.
 
 ```python demo
 rx.text("Hello World!", color="blue", font_size="1.5em")
@@ -30,11 +30,13 @@ rx.text("Hello World!", color="blue", font_size="1.5em")
 
 Here `"Hello World!"` is the child text to display, while `color` and `font_size` are props that modify the appearance of the text.
 
-You can also pass numbers and other simple Python values as children.
+```md alert success
+# Regular Python data types can be passed in as children to components. This is useful for passing in text, numbers, and other simple data types.
+```
 
 ## Another Example
 
-Use `rx.vstack` to arrange a heading, an input, and a checkbox vertically. Each child keeps its own props.
+Now let's take a look at a more complex component, which has other components nested inside it. The `rx.vstack` component is a container that arranges its children vertically with space between them.
 
 ```python demo
 rx.vstack(
@@ -44,7 +46,13 @@ rx.vstack(
 )
 ```
 
-The `placeholder` prop tells the input what to display before the user types. Styling props like `color` work across many components. Look up the props for each component in the [component library](/docs/library/).
+Some props are specific to a component. For example, the `header` and `content` props of the `rx.accordion.item` component show the heading and accordion content details of the accordion respectively.
+
+Styling props like `color` are shared across many components.
+
+```md alert info
+# You can find all the props for a component by checking its documentation page in the [component library](/docs/library/).
+```
 
 ## Pages
 
@@ -66,18 +74,6 @@ app.add_page(index, route="/")
 app.add_page(about, route="/about")
 ```
 
-````md guide-callout tip
-### Check both routes
-
-Run `reflex run`. With the default port, `http://localhost:3000/` should show **Root Page** and `http://localhost:3000/about` should show **About Page**.
-````
-
-````md guide-cards panels-top-left code
-[Arrange components](/docs/styling/layout/)
-
-Choose a container for rows, columns, or a grid.
-
-[Customize components](/docs/components/props/)
-
-Use props to change appearance and behavior.
-````
+In this example we add a page called `index` at the root route.
+If you `reflex run` the app, you will see the `index` page at `http://localhost:3000`.
+Similarly, the `about` page will be available at `http://localhost:3000/about`.

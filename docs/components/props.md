@@ -4,7 +4,7 @@ import reflex as rx
 
 # Props
 
-Pass keyword arguments to a component to change how it looks or behaves. In `rx.button("Save", disabled=True)`, `"Save"` is the child and `disabled` is a prop.
+Props modify the behavior and appearance of a component. They are passed in as keyword arguments to a component.
 
 ## Component Props
 

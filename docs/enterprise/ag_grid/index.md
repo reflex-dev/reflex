@@ -672,14 +672,14 @@ The react code for the `select_all()` event handler is `selectAll = (source?: Se
 To use this in Reflex as you can see, it should be called in snake case rather than camel case. The `void` means it doesn't return anything. The `source?` indicates that it takes an optional `source` argument.
 
 
-````md alert info
+```md alert info
 # Another way to use the AG Grid API
 It is also possible to use the AG Grid API directly with the event trigger (`on_click`) of the component. This removes the need to create a variable `my_api`. This is shown in the example below. It is necessary to use the `id` of the `ag_grid` component that is to be referenced.
 
 ```python
 rx.button("Select all", on_click=rxe.ag_grid.api(id="ag_grid_basic_row_selection").select_all()),
 ```
-````
+```
 
 ### More examples
 

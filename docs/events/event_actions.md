@@ -5,9 +5,14 @@ import datetime
 
 # Event Actions
 
-Use event actions to control what happens in the browser before an event reaches Python. Stop a click from reaching a parent component, prevent the browser’s default behavior, or limit how often an input sends updates.
+In Reflex, an event action is a special behavior that occurs during or after
+processing an event on the frontend.
 
-Apply the action to the handler or event specification when you bind it to a component.
+Event actions can modify how the browser handles DOM events or throttle and
+debounce events before they are processed by the backend.
+
+An event action is specified by accessing attributes and methods present on all
+EventHandlers and EventSpecs.
 
 ## DOM Event Propagation
 

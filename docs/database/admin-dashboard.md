@@ -5,13 +5,12 @@ meta_description: Mount a starlette-admin dashboard on a Reflex backend with api
 
 # Admin Dashboard
 
-To manage database records from your Reflex backend, mount [starlette-admin](https://jowilf.github.io/starlette-admin/) yourself. Reflex no longer ships an admin dashboard and `rx.AdminDash(...)` raises an error.
-
-````md guide-callout warning
-### Restrict access before deploying
-
-An admin dashboard can expose entire tables. Require authentication and grant access only to users who should manage the registered models.
-````
+Reflex no longer ships an admin dashboard. `rx.AdminDash(...)` raises an error
+that links here. An admin dashboard
+exposes every row of every registered table to whoever can reach it, so it
+belongs under your own authentication and deployment rules rather than inside
+the framework. You can still run [starlette-admin](https://jowilf.github.io/starlette-admin/)
+on the Reflex backend; this page shows how.
 
 ## Install starlette-admin
 

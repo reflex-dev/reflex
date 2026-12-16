@@ -4,21 +4,19 @@ import reflex as rx
 
 # Client-storage
 
-Keep a preference such as a display name in the browser by assigning a storage type as the default for a `str` state field.
+You can use the browser's local storage to persist state between sessions.
+This allows user preferences, authentication cookies, other bits of information
+to be stored on the client and accessed from different browser tabs.
 
-| Storage type | When to use it |
-| --- | --- |
-| `rx.LocalStorage` | Keep a preference across visits to the same origin. |
-| `rx.SessionStorage` | Retain a value across reloads in the current tab. |
-| `rx.Cookie` | Send a value with matching HTTP requests. |
+A client-side storage var looks and acts like a normal `str` var, except the
+default value is either `rx.Cookie` or `rx.LocalStorage` depending on where the
+value should be stored. The key name will be based on the var name, but this
+can be overridden by passing `name="my_custom_name"` as a keyword argument.
 
-To override the storage key, pass `name="my_custom_name"`. See [Browser Storage](/docs/api-reference/browser-storage/) for the available options.
+For more information see [Browser Storage](/docs/api-reference/browser-storage/).
 
-````md guide-callout tip
-### Check what persists
-
-Enter values below and reload the page. Open the storage panel in your browser’s developer tools to compare the cookie names and the local storage key.
-````
+Try entering some values in the text boxes below and then load the page in a separate
+tab or check the storage section of browser devtools to see the values saved in the browser.
 
 ```python demo exec
 class ClientStorageState(rx.State):

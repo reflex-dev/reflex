@@ -15,23 +15,25 @@ except ImportError:
     RendererParams = None
 ```
 
-Add components such as AG Grid and deployment options such as the single-port proxy to an existing Reflex app. Check the [feature table](#features) for availability on your plan and hosting setup.
+Reflex Enterprise is a package containing paid features built on top of Reflex.
 
 The full [End-User License Agreement (EULA)](https://raw.githubusercontent.com/reflex-dev/reflex/main/docs/enterprise/LICENSE) for Reflex Enterprise is published in the Reflex repository.
 
 ```md alert info
 # What a Free account can use
 On a Free account, the features marked Free under Self-hosted Tier in the table below work in development and in self-hosted production, with a "Built with Reflex" badge shown in the bottom right corner of the app.
-Deploying through Reflex and the hosted [Reflex MCP server](/docs/ai/integrations/mcp-overview/) require the Enterprise plan.
+Deploying to Reflex Cloud and the hosted [Reflex MCP server](/docs/ai/integrations/mcp-overview/) require the Enterprise plan.
 For more information on the badge, visit [Built with Reflex](/docs/enterprise/built-with-reflex/).
 ```
 
 ## Installation
 
-In the same environment as your Reflex app, install `reflex-enterprise` alongside `reflex`.
+`reflex-enterprise` must be installed alongside `reflex` to access the enterprise features.
+
+Install it from PyPI:
 
 ```bash
-python -m pip install reflex-enterprise
+pip install reflex-enterprise
 ```
 
 ## Features
@@ -363,7 +365,7 @@ options.
 
 ### In the main file
 
-Replace `rx.App()` with `rxe.App()` in the module that defines your app.
+Create the app with `rxe.App()`:
 ```python
 import reflex_enterprise as rxe
 
@@ -371,14 +373,10 @@ app = rxe.App()
 ```
 
 ### In rxconfig.py
-
-Replace `rx.Config` with `rxe.Config`. Keep your existing app name and configuration options.
-
 ```python
 import reflex_enterprise as rxe
-
 config = rxe.Config(
-    app_name="your_app_name",  # Use the app name from your existing config.
-    # Keep your other configuration options here.
+    app_name="MyApp",
+    ... # accepts rx.Config arguments plus rxe.Config options
 )
 ```

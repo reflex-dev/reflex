@@ -1,14 +1,18 @@
 # Lifespan Tasks
 
-Use a lifespan task to start work with the backend, such as opening a connection pool or refreshing a shared cache. Define an async coroutine for ongoing work or an async context manager to pair setup with cleanup.
+_Added in v0.5.2_
 
-Reflex starts tasks in registration order. In development, hot reload stops and restarts them.
+Lifespan tasks are coroutines that run when the backend server is running. They
+are useful for setting up the initial global state of the app, running periodic
+tasks, and cleaning up resources when the server is shut down.
 
-````md guide-callout tip
-### Keep the event loop responsive
+Lifespan tasks are defined as async coroutines or async contextmanagers. To avoid
+blocking the event thread, never use `time.sleep` or perform non-async I/O within
+a lifespan task.
 
-Use `await asyncio.sleep(...)` for delays and async clients for network calls. A blocking call such as `time.sleep(...)` can stall other requests.
-````
+Tasks execute in the order they are registered.
+
+In dev mode, lifespan tasks will stop and restart when a hot-reload occurs.
 
 ## Lifespan Tasks vs Background Events
 

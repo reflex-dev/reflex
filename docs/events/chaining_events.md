@@ -6,9 +6,7 @@ import reflex as rx
 
 ## Calling Event Handlers From Event Handlers
 
-Call a handler on `self` to run it as part of the current event. Return a handler on the state class to queue a separate event.
-
-In the example, `run` updates the progress bar as it counts. Each `yield` sends the latest changes to the browser.
+You can call other event handlers from event handlers to keep your code modular. Just use the `self.call_handler` syntax to run another event handler. As always, you can yield within your function to send incremental updates to the frontend.
 
 ```python demo exec id=call-handler
 import asyncio

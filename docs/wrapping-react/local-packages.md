@@ -8,7 +8,15 @@ import reflex as rx
 
 # Wrapping Local Packages
 
-Store images, scripts, and stylesheets beside the Python wrapper. Use `rx.asset` with `shared=True` to include them in your build. Reflex scopes [shared assets](/docs/assets/overview/#shared-assets) by module so different packages can use the same filename.
+If a wrapped component depends on assets such as images, scripts, or
+stylesheets, these can be kept adjacent to the component code and
+included in the final build using the `rx.asset` function.
+
+`rx.asset` returns a relative path that references the asset in the compiled
+output. The target files are copied into a subdirectory of `assets/external`
+based on the module where they are initially used. This allows third-party
+components to have external assets with the same name without conflicting
+with each other.
 
 For example, if there is an SVG file named `wave.svg` in the same directory as
 this component, it can be rendered using `rx.image` and `rx.asset`.

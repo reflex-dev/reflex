@@ -3,21 +3,23 @@
 
 ## App Module
 
-As your app grows, move pages, shared components, and state into separate modules. Keep the entry point small. With `app_name="example_big_app"`, Reflex imports `example_big_app/example_big_app.py` by default and looks for a module-level `app = rx.App()`.
+Reflex imports the main app module based on the `app_name` from the config, which **must define a module-level global named `app` as an instance of `rx.App`**.
 
-````md guide-callout tip
-### If a page disappears after a move
+The main app module is responsible for importing all other modules that make up the app and defining `app = rx.App()`.
 
-Follow the imports from the app module to the new file. Python needs to execute the module that registers the page. Import every module containing pages, state, or models, either directly or through a package.
-````
+**All other modules containing pages, state, and models MUST be imported by the main app module or package** for Reflex to include them in the compiled output.
 
 ## Breaking the App into Smaller Pieces
 
-See the [complete directory tree](#putting-it-all-together) as you follow the examples. Keep shared state and components independent of the pages that use them to avoid circular imports.
+As applications scale, effective organization is crucial. This is achieved by breaking the application down into smaller, manageable modules and organizing them into logical packages that avoid circular dependencies.
 
 The examples below use page and component packages to introduce the mechanics. For a larger application, prefer
 feature packages that keep each page or workflow close to its State, events, components, services, and tests. See
 [Scaling State](/docs/state-structure/scaling-state/) for the recommended feature layout and State ownership rules.
+
+In the following documentation there will be an app with an `app_name` of `example_big_app`. The main module would be `example_big_app/example_big_app.py`.
+
+In the [Putting it all together](#putting-it-all-together) section there is a visual of the project folder structure to help follow along with the examples below.
 
 ### Pages Package: `example_big_app/pages`
 

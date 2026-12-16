@@ -4,9 +4,9 @@ meta_description: Run durable, multi-step workflows in a Reflex app on Postgres.
 
 # Workflows Overview
 
-Use `reflex-workflow` when a task needs to survive a server restart. For example, an onboarding sequence can send a welcome message, wait three days, and send a reminder only if the user still needs to activate their account.
+`reflex-workflow` runs long-lived, multi-step processes from your app's own Postgres database: an onboarding sequence that sends emails over a week, an expense that waits for a manager's approval, a report that goes out every Monday, an import that processes ten thousand rows in parallel. A run survives restarts and deploys, retries the steps that fail, and can wait days for a timer or a reply without holding a process open.
 
-PostgreSQL stores each run’s progress and its next action. Workers in your app pick up due steps. While a run waits, it holds no worker or database connection open.
+There is no queue, broker, or orchestration server to deploy. The workers run inside your Reflex app, and everything they need is stored in your tables.
 
 ## Key takeaways
 
@@ -89,27 +89,12 @@ The `Workflow` mixin adds the columns that track this — which step is next, wh
 - PostgreSQL. The engine relies on Postgres row locking and `LISTEN`/`NOTIFY`.
 - SQLAlchemy 2.0 with an async driver. Use [psycopg 3](https://www.psycopg.org/psycopg3/): with other drivers, workers can't hear about new runs immediately and find them on their next periodic check instead.
 
-Learn what each [step can return](/docs/workflows/steps/) before connecting your model to a worker.
-
 ## Next steps
 
-````md guide-cards play database layers book-open
-[Build your first workflow](/docs/workflows/tutorial/)
-
-Stop and restart an app while a reminder is due.
-
-[Define a workflow](/docs/workflows/defining-workflows/)
-
-Add workflow columns to a SQLAlchemy model.
-
-[Understand execution](/docs/workflows/how-it-works/)
-
-See what happens when a worker loses its lease.
-
-[API reference](/docs/workflows/reference/)
-
-Look up methods, arguments, and return types.
-````
+- [Build your first workflow](/docs/workflows/tutorial/) in a Reflex app, step by step.
+- [Define workflows](/docs/workflows/defining-workflows/) and learn what each [step](/docs/workflows/steps/) can return.
+- Read [how workflows work](/docs/workflows/how-it-works/) for the guarantees the engine makes and the ones it leaves to you.
+- Look up every function and argument in the [API reference](/docs/workflows/reference/).
 
 <!-- faqs-start -->
 <!-- faqs-visible -->

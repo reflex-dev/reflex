@@ -4,7 +4,7 @@ import reflex as rx
 
 # Forms
 
-Use the event form to collect scheduling details or the contact form to collect a message. When adapting either form, give each submitted field a unique `name`.
+Forms are a common way to gather information from users. Below are some examples.
 
 For more details, see the [form docs page](/docs/library/forms/form/).
 

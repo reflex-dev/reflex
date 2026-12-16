@@ -4,7 +4,7 @@ import reflex as rx
 
 # Custom Stylesheets
 
-Pass a list of URLs to `rx.App(stylesheets=...)` to load external CSS across your pages.
+Reflex allows you to add custom stylesheets. Simply pass the URLs of the stylesheets to `rx.App`:
 
 ```python
 app = rx.App(
@@ -16,7 +16,7 @@ app = rx.App(
 
 ## Local Stylesheets
 
-You can also add local stylesheets. Just put the stylesheet under [`assets/`](/docs/assets/overview/) and pass the path to the stylesheet to `rx.App`:
+You can also add local stylesheets. Just put the stylesheet under [`assets/`](/docs/assets/upload-and-download-files/) and pass the path to the stylesheet to `rx.App`:
 
 ```python
 app = rx.App(

@@ -4,7 +4,7 @@ import reflex as rx
 
 # Pricing Cards
 
-Show the price and included features for one plan, or place plans side by side for comparison. Connect each purchase button to the checkout for that plan.
+A pricing card shows the price of a product or service. It typically includes a title, description, price, features, and a purchase button.
 
 ## Basic
 

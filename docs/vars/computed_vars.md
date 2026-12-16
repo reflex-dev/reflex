@@ -8,13 +8,10 @@ import reflex as rx
 
 # Computed Vars
 
-Use `@rx.var` on a Python state method to derive a value from other fields. Here, the backend computes `upper_text` from `text`, so the input handler only needs to update one field.
+Computed vars have values derived from other properties on the backend. They are
+defined as methods in your State class with the `@rx.var` decorator.
 
-````md guide-callout tip
-### Try the input
-
-Type `hello reflex`, then press Tab. The heading changes to **HELLO REFLEX** when the input loses focus because the handler uses `on_blur`.
-````
+Try typing in the input box and clicking out.
 
 ```python demo exec id=upper
 class UppercaseState(rx.State):
@@ -36,7 +33,9 @@ def uppercase_example():
     )
 ```
 
-Annotate the return type of each computed var so Reflex knows how to use it in the UI.
+Here, `upper_text` is a computed var that always holds the upper case version of `text`.
+
+We recommend always using type annotations for computed vars.
 
 A page load computes every frontend computed var of every state, not only those
 the page uses. A cached computed var that raises is left out of the page load,

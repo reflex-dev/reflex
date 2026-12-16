@@ -1,12 +1,11 @@
 # Other Methods
 
-Use these methods on a state instance inside Python handlers.
-
-| Method | Effect |
-| --- | --- |
-| `self.reset()` | Restore defaults for this state and its substates while keeping router data. |
-| `self.get_value("items")` | Read the raw value of a field named `items` for serialization. Changes made through this value bypass tracking. |
-| `self.dict()` | Return a dictionary of state values and substates. Reflex uses it during page hydration. |
+- `reset`: set all Vars to their default value for the given state (including substates).
+- `get_value`: returns the value of a Var **without tracking changes to it**. This is useful
+  for serialization where the tracking wrapper is considered unserializable.
+- `dict`: returns all state Vars (and substates) as a dictionary. This is
+  used internally when a page is first loaded and needs to be "hydrated" and
+  sent to the client.
 
 ## Special Attributes
 

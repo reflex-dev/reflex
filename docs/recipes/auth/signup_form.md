@@ -4,13 +4,7 @@ import reflex as rx
 
 # Sign up Form
 
-Start with the basic account creation form. Choose a variant with icons or add provider buttons if your app supports third-party sign-up.
-
-````md guide-callout note
-### Connect your authentication provider
-
-These examples show the interface only. Wire the form and provider buttons to your authentication service before accepting credentials.
-````
+The sign up form is a common component in web applications. It allows users to create an account and access the application's features. This page provides a few examples of sign up forms that you can use in your application.
 
 ## Default
 

@@ -9,9 +9,12 @@ import reflex as rx
 
 # Var Operations
 
-Use var operations to build expressions that run in the browser. For calculations that need Python libraries or other backend data, use a [computed var](/docs/vars/computed-vars/).
+Var operations transform the placeholder representation of the value on the
+frontend and provide a way to perform basic operations on the Var without having
+to define a computed var.
 
-During compilation, `State.number` represents a future value. Calling `float` on it asks Python to convert that value too early. The following example **fails to compile**.
+Within your frontend components, you cannot use arbitrary Python functions on
+the state vars. For example, the following code will **not work.**
 
 ```python
 class State(rx.State):
@@ -24,7 +27,10 @@ def index():
     rx.text(float(State.number))
 ```
 
-String concatenation is a supported operation. Change the selection below to see the label update in the browser.
+This is because we compile the frontend to Javascript, but the value of `State.number`
+is only known at runtime.
+
+In this example below we use a var operation to concatenate a `string` with a `var`, meaning we do not have to do in within state as a computed var.
 
 ```python demo exec
 coins = ["BTC", "ETH", "LTC", "DOGE"]

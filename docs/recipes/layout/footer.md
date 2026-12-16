@@ -4,7 +4,7 @@ import reflex as rx
 
 # Footer Bar
 
-Start with a row of links or group related links in three columns. The newsletter layout adds an email field and a button. Connect them to a signup handler to save subscriptions.
+A footer bar is a common UI element located at the bottom of a webpage. It typically contains information about the website, such as contact details and links to other pages or sections of the site.
 
 ## Basic
 

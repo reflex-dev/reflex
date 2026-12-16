@@ -4,9 +4,11 @@ title: Serializers
 
 # Serializers
 
-Use `@rx.serializer` when a wrapper needs a JSON-compatible representation of a Python object. Annotate the argument with the Python type to convert and the return value with the serialized type.
+Vars can be any type that can be serialized to JSON. This includes primitive types like strings, numbers, and booleans, as well as more complex types like lists, dictionaries, and dataframes.
 
-For example, the function below takes a Plotly figure and prepares its data for the browser.
+In case you need to serialize a more complex type, you can use the `serializer` decorator to convert the type to a primitive type that can be stored in the state. Just define a method that takes the complex type as an argument and returns a primitive type. We use type annotations to determine the type that you want to serialize.
+
+For example, the Plotly component serializes a plotly figure into a JSON string that can be stored in the state.
 
 ```python
 import json

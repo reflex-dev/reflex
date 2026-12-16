@@ -229,18 +229,7 @@ The source chart here uses hours, while the bar chart uses order IDs. Their x ax
 
 ## Check the behavior
 
-````md guide-callout success
-### Check all three views
-
-Select the first two points in the scatter chart. The table should show `order-a` and `order-b`, and the bars should show revenues of 120 and 180.
-````
-
-| Try this | Expected result |
-| --- | --- |
-| Select a different group of points | The new records replace the previous selection. |
-| Select an empty region | The app displays the empty-result message. |
-| Reset the selection | All four records return and the highlight clears. |
-| Select points in another browser session | Your original session keeps its own selection. |
+Select the first two points: the table should show `order-a` and `order-b`, and the bar chart should show revenues 120 and 180. Select a different region and verify the old rows disappear. Select an empty region and verify the empty-result message. Reset and verify that all four rows return and the highlight clears. Open a separate browser session and check that one session's selection does not change the other.
 
 ## Larger datasets
 

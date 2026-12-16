@@ -4,9 +4,9 @@ import reflex as rx
 
 # Event Arguments
 
-A trigger can supply values to a handler. Check the trigger’s documented arguments before choosing the handler’s parameters.
+The event handler signature needs to match the event trigger definition argument count. If the event handler takes two arguments, the event trigger must be able to provide two arguments.
 
-Move the slider and release it. The heading updates when you finish the interaction.
+Here is a simple example:
 
 ```python demo exec
 class EventArgStateSlider(rx.State):
@@ -28,9 +28,9 @@ def slider_max_min_step():
     )
 ```
 
-`on_value_commit` passes one argument, a list of slider values. The slider has one thumb, so `set_end` reads `value[0]`.
+The event trigger here is `on_value_commit` and it is called when the value changes at the end of an interaction. This event trigger passes one argument, which is the value of the slider. The event handler which is triggered by the event trigger must therefore take one argument, which is `value` here.
 
-A form sends a dictionary of field values instead.
+Here is a form example:
 
 ```python demo exec
 class EventArgState(rx.State):

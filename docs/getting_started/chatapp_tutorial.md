@@ -115,7 +115,7 @@ rx.box(
             ),
             rx.box(
                 rx.text(
-                    "Yes. You can deploy your app when you are ready.",
+                    "Yes. You can deploy it with Reflex Cloud when you are ready.",
                     style=style.answer_style,
                 ),
                 text_align="left",
@@ -156,7 +156,12 @@ rx.box(
 
 ## What You'll Learn
 
-Build the [interface](#basic-frontend) and wire up [conversation state](#state) locally. You’ll only need an OpenAI API key and model access for the [final app](#final-app). Provider charges may apply.
+In this tutorial you'll learn how to:
+
+1. Install `reflex` and set up your development environment.
+2. Create components to define and style your UI.
+3. Use state to add interactivity to your app.
+4. Connect an AI model, stream its responses, and prepare the app for deployment.
 
 ## Setting up Your Project
 
@@ -167,8 +172,9 @@ Build the [interface](#basic-frontend) and wire up [conversation state](#state) 
 We will start by creating a new project and setting up our development environment. If you haven't installed [uv](https://docs.astral.sh/uv/) yet, see the [installation guide](/docs/getting-started/installation/). Then create a new project directory and scaffold a Reflex app:
 
 ```bash
-uv init --python 3.12 chatapp
+mkdir chatapp
 cd chatapp
+uv init
 uv add reflex
 uv run reflex init
 ```
@@ -796,23 +802,13 @@ First, configure access to the OpenAI API and install the `openai` Python SDK:
 uv add openai
 ```
 
-Stop the development server. Set your API key in the terminal where you’ll restart the app. Keep the key out of your source files.
-
-````md guide-tabs Set the OpenAI API key
-### macOS/Linux
+Stop the development server, then set your API key in the same terminal before restarting it. On macOS or Linux:
 
 ```bash
-export OPENAI_API_KEY="your-api-key"
+export OPENAI_API_KEY="sk-..."
 ```
 
-### PowerShell
-
-```powershell
-$env:OPENAI_API_KEY="your-api-key"
-```
-````
-
-Restart with `uv run reflex run`. Your API project needs access to `gpt-4o-mini` for this example.
+For PowerShell, use `$env:OPENAI_API_KEY="your-api-key"`. Restart with `uv run reflex run`. Keep the key in the backend environment; do not put it in frontend code or commit it to the repository. The examples below use `gpt-4o-mini`; your API project must have access to that model.
 
 > **Using another AI provider?** You can keep the same chat interface and state structure while adapting the `answer` event handler for Anthropic, Google Gemini, or Cohere. Use the provider's Python SDK, credentials, request format, and streaming response format. Changing only the model name is not enough when switching between different APIs.
 
@@ -1156,17 +1152,11 @@ button_style = dict(
 
 ### Next Steps
 
-````md guide-callout success
-### Test the conversation
-
-Ask for three names for a bookstore. Then ask “Which of those is shortest?” Watch the reply appear in chunks. The input should stay disabled during generation and the second reply should use names from the first.
-````
-
-If a request fails, check the error, correct the API key or model access, and try again. Restart the server after changing the environment.
+Run `uv run reflex run`, submit a question, and ask a follow-up that refers to the first answer. You should see the response appear incrementally, the input disabled during generation, and the conversation retained for follow-up requests. A missing API key or failed request should leave a readable error and allow you to retry.
 
 ### Deploy your app
 
-Follow the [deployment guide](/docs/hosting/deploy-quick-start/). Set `OPENAI_API_KEY` in the [deployment environment](/docs/hosting/secrets-environment-vars/) and test a question on the deployed app.
+With our hosting service, you can deploy this app with a single command within minutes. Check out our [Hosting Quick Start](https://reflex.dev/docs/hosting/deploy-quick-start/).
 
 ## Build an internal AI assistant over your documents
 

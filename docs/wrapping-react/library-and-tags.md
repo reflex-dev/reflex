@@ -28,11 +28,9 @@ This is when we will define the most important attributes of the component:
 
 Optionally, you can override the default component creation behavior by implementing the `create` class method. Most components won't need this when props are straightforward conversions from Python to JavaScript. However, this is useful when you need to add custom initialization logic, transform props, or handle special cases when the component is created.
 
-````md guide-callout tip
-### Pin the package version
-
-Include the version in `library`, for example `"@splinetool/react-spline@4.1.0"`. Test the wrapper against the new version before changing it.
-````
+```md alert warning
+# When setting the `library` attribute, it is recommended to included a pinned version of the package. Doing so, the package will only change when you intentionally update the version, avoid unexpected breaking changes.
+```
 
 ```python
 class MyBaseComponent(rx.Component):

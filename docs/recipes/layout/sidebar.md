@@ -39,7 +39,7 @@ def sidebar_items() -> rx.Component:
 
 # Sidebar
 
-Group navigation links in a sidebar and choose where to place the user profile. Replace the example destinations with routes registered in your app.
+Similar to a navigation bar, a sidebar is a common UI element found on the side of a webpage or application. It typically contains links to different sections of the site or app.
 
 ## Basic
 

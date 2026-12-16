@@ -33,7 +33,9 @@ def _block(match: re.Match[str]) -> str:
         content = f"**{detail}**\n\n{content}"
     elif kind == "guide-callout":
         content = f"**{detail.capitalize()}**\n\n{content}"
-    elif kind not in {"tabs", "tutorial-intro"} and not kind.startswith("guide-"):
+    elif kind not in {"tabs", "tutorial-intro", "section"} and not kind.startswith(
+        "guide-"
+    ):
         return match[0]
     return _FENCE.sub(_block, content)
 
@@ -57,7 +59,7 @@ def readable_markdown(source: str) -> str:
         return source
     # Some pages define imports or a complete preview before the first heading.
     setup = _FENCE.match(source)
-    if setup and setup["info"] == "python exec":
+    if setup and setup["info"] in {"python exec", "python exec box"}:
         article = source[setup.end() :].lstrip()
         if article.startswith("# "):
             # Keep the summary and prerequisites next to the page title.
@@ -78,4 +80,12 @@ def readable_markdown(source: str) -> str:
                 for part in (article[:index].rstrip(), setup[0], article[index:])
                 if part
             )
+    # Older alerts sometimes close a sample and its container with adjacent
+    # three-tick fences. Give the outer block its own delimiter for export.
+    source = re.sub(
+        r"^```(md alert[^\n]*\n(?:(?!^```).)*?^```python[^\n]*\n(?:(?!^```).)*?^```\n)^```$",
+        r"````\1````",
+        source,
+        flags=re.MULTILINE | re.DOTALL,
+    )
     return _FENCE.sub(_block, source)

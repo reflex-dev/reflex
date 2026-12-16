@@ -4,13 +4,9 @@ meta_description: Start reflex-workflow runs from Reflex event handlers and webh
 
 # Starting and Controlling Runs
 
-Start a run from an event handler or webhook. Use a unique key to prevent duplicate starts, then find the run to check progress, change its next step, or cancel it.
+Code outside a run, such as an event handler, a webhook, or an admin action, starts runs and steers them. This page covers starting a run exactly once, finding runs, running a step on demand, and cancelling.
 
-````md guide-callout note
-### Connect the calling process
-
-Start [`run_workflows`](/docs/workflows/workers/) in a worker, or [`connect_workflows`](/docs/workflows/workers/#processes-that-only-start-runs) in a process that only controls runs. Without either, these calls raise `RuntimeError`.
-````
+These calls need the engine set up in the process that makes them: either [`run_workflows`](/docs/workflows/workers/) or, in a process that doesn't run steps, [`connect_workflows`](/docs/workflows/workers/#processes-that-only-start-runs). Without one, they raise a `RuntimeError`.
 
 ## Start a run
 

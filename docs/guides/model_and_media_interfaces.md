@@ -5,7 +5,9 @@ meta_description: Build interactive machine learning demos in Python with Reflex
 
 # Model and media interfaces
 
-Start with a [flower classifier](#a-local-prediction-demo) that runs locally without a model download or API key. If your inputs are files, try the [image preview](#run-an-image-input-and-output-workflow) or [audio normalizer](#run-an-audio-input-and-output-workflow). Each example connects a Python function to an input and a result view.
+A Reflex model interface collects inputs, runs a Python prediction function or model-service call, and displays the result. You control the surrounding layout, forms, charts, and workflow. Start with a small local example, then add the execution and storage services your model needs.
+
+You can build an interactive machine learning demo in Reflex with a local model or a hosted inference API. Define the input controls, call your Python function from an event handler, and render the returned prediction. The same interface can grow into a multi-page application with custom styling, result review, and database-backed workflows.
 
 ## A local prediction demo
 
@@ -191,11 +193,7 @@ app = rx.App()
 app.add_page(model_interface, route="/")
 ```
 
-````md guide-callout success
-### Check the prediction
-
-Run `uv run reflex run`. Enter petal length `1.4` and width `0.2` to get `setosa`. Try `6.0` and `2.5` to get `virginica`. An out-of-range input should clear the previous result and display an error.
-````
+Run `uv run reflex run`. Inputs 1.4 and 0.2 produce `setosa`; 6.0 and 2.5 produce `virginica`. A nonnumeric or out-of-range input clears the previous prediction and shows an error. The function can be tested independently of the interface.
 
 ## Use your own model
 

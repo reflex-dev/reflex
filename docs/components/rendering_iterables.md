@@ -4,7 +4,7 @@ import reflex as rx
 
 # Rendering Iterables
 
-Use `rx.foreach` to render one component for each item in a [state var](/docs/getting-started/basics/). Pass it the collection and a function that returns the component for one item. For a fixed Python list available at compile time, a regular `for` loop also works.
+Recall again from the [basics](/docs/getting-started/basics/) that we cannot use Python `for` loops when referencing state vars in Reflex. Instead, use the `rx.foreach` component to render components from a collection of data.
 
 For dynamic content that should automatically scroll to show the newest items, consider using the [auto scroll](/docs/library/dynamic-rendering/auto-scroll/) component together with `rx.foreach`.
 

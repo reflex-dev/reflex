@@ -4,7 +4,7 @@ meta_description: Make a reflex-workflow run wait for an approval, webhook, or r
 
 # Waiting for Events
 
-Pause a run until an approval, webhook, or reply arrives. A step returns `wait_for` to name the next step, then another part of your app calls `deliver` with the event data. The wait lives in a database row and holds no worker or connection open.
+A run can pause until something outside it happens, such as a manager approving an expense, a payment provider calling a webhook, or a customer replying, and continue with the data that event carries. While it waits, the run is a row in the table; no worker or connection is held open, however long the wait.
 
 ## Wait for an event
 
@@ -93,11 +93,7 @@ async def payment_webhook(event: PaymentEvent):
     raise HTTPException(status_code=503)
 ```
 
-````md guide-callout note
-### Reuse the key when retrying delivery
-
-Each run remembers its last 16 accepted keys. A repeated key in that window makes `deliver` return `0`. Without a key, each delivery counts as a new event.
-````
+A run remembers the last 16 keys it has accepted, and `deliver` returns `0` for a repeat. Without a key, every delivery counts as a new event.
 
 A return value of `0` doesn't tell you why no run took the event: the run may not exist yet, may already have the event, may be holding a different one, or may have stopped waiting. The webhook above acknowledges an event only when it knows a run took it, now or on an earlier delivery, and otherwise returns an error so the sender retries. A run created between the two calls is safe, because the error makes the sender deliver again. The cost is that an event no run will ever take is retried until the sender gives up.
 

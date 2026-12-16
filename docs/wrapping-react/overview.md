@@ -5,21 +5,17 @@ from typing import Any
 
 # Wrapping React
 
-Wrap a React component to use it from Python alongside built-in Reflex components. Find a package on [npm](https://www.npmjs.com/) or use a local component. Check its React example for the import, props, and events you need.
+One of Reflex's most powerful features is the ability to wrap React components and take advantage of the vast ecosystem of React libraries.
 
-````md guide-cards code palette
-[Identify the export](/docs/wrapping-react/library-and-tags/)
+If you want a specific component for your app but Reflex doesn't provide it, there's a good chance it's available as a React component. Search for it on [npm](https://www.npmjs.com/), and if it's there, you can use it in your Reflex app. You can also create your own local React components and wrap them in Reflex.
 
-Map a JavaScript import to a Python wrapper class.
-
-[Wrap a color picker](/docs/wrapping-react/step-by-step/)
-
-Pass a color from Python state and handle changes from React.
-````
+For a complete example with typed props, Python state, and an event handler, follow [Wrapping React Step by Step](/docs/wrapping-react/step-by-step/).
 
 ## Simple Example
 
-Wrap the [Spline](https://github.com/splinetool/react-spline) viewer to embed a 3D scene. This example only needs a scene URL.
+Simple components that don't have any interaction can be wrapped with just a few lines of code.
+
+Below we show how to wrap the [Spline](https://github.com/splinetool/react-spline) library can be used to create 3D scenes and animations.
 
 The 3D preview loads automatically as you scroll to it. The wrapper uses [`rx.NoSSRComponent`](/docs/wrapping-react/library-and-tags/) so Spline is imported only when it mounts in the browser.
 
@@ -256,7 +252,9 @@ rx.call_script('refs["__client_state"].set("picker_color", "#ffffff")')
 
 ## What Not To Wrap
 
-The [Spline runtime](https://www.npmjs.com/package/@splinetool/runtime) creates a scene directly on a canvas. Its `Application` class does not export a React component you can render.
+There are some libraries on npm that are not do not expose React components and therefore are very hard to wrap with Reflex.
+
+A library like [spline](https://www.npmjs.com/package/@splinetool/runtime) below is going to be difficult to wrap with Reflex because it does not expose a React component.
 
 ```javascript
 import { Application } from '@splinetool/runtime';
@@ -289,4 +287,4 @@ export default function App() {
 
 To reuse a wrapped component across apps or publish it to PyPI, start from the [component template](https://github.com/reflex-dev/component-template). It is a GitHub template repository with a wrapped component, tests, a demo app, generated type stubs, and workflows that check every push and publish tagged releases to PyPI with trusted publishing. Select **Use this template** on GitHub, then run its rename script to give the package your own name.
 
-Follow the [color picker guide](/docs/wrapping-react/step-by-step/) to add state and events to a wrapper.
+In the next page, we will go step by step through a more complex example of wrapping a React component.

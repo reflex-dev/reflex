@@ -14,27 +14,17 @@ cell_style = {
 
 # Theming
 
-Set an app-wide accent color, corner radius, and appearance with `rx.theme`. Reflex uses [Radix Themes](https://www.radix-ui.com) to keep these choices consistent across components in light and dark mode.
+As of Reflex `v0.4.0`, you can now theme your Reflex applications. The core of our theming system is directly based on the [Radix Themes](https://www.radix-ui.com) library. This allows you to easily change the theme of your application along with providing a default light and dark theme. Themes cause all the components to have a unified color appearance.
 
 ## Overview
 
-In `rxconfig.py`, configure `RadixThemesPlugin` with your theme. Keep your existing app name and other plugins, then restart the app.
+The `Theme` component is used to change the theme of the application. The `Theme` can be set directly in your rx.App.
 
 ```python
-import reflex as rx
-
-config = rx.Config(
-    app_name="your_app_name",
-    plugins=[
-        rx.plugins.RadixThemesPlugin(
-            theme=rx.theme(
-                appearance="light",
-                has_background=True,
-                radius="large",
-                accent_color="teal",
-            ),
-        ),
-    ],
+app = rx.App(
+    theme=rx.theme(
+        appearance="light", has_background=True, radius="large", accent_color="teal"
+    )
 )
 ```
 

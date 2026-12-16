@@ -4,7 +4,7 @@ import reflex as rx
 
 # Chips
 
-Use a chip to display a status, select one option, or filter a list by several values. Choose the example that matches how many choices a user can make.
+Chips are compact elements that represent small pieces of information, such as tags or categories. They are commonly used to select multiple items from a list or to filter content.
 
 ## Status
 

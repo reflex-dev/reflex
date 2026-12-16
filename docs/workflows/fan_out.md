@@ -4,7 +4,7 @@ meta_description: Split a reflex-workflow run into many child runs that execute 
 
 # Fan-Out
 
-Use `fan_out` to split an import, video, or research task into independent runs. Each child can retry separately. Once every child has stopped, the parent can collect their results.
+A step can split its work into many child runs that execute in parallel, then continue once all of them have finished. Use it to research a list of companies, process the rows of an import, or render the chunks of a video.
 
 ## Start child runs
 
@@ -74,11 +74,7 @@ While the children run, the parent is a row with nothing scheduled. It holds no 
 
 ## When the parent continues
 
-````md guide-callout warning
-### Check for partial failures
-
-The `then` step runs even if a child exhausted its retries or was cancelled. Inspect each child’s result and `last_error` before reporting the batch as successful.
-````
+The `then` step runs once the last child finishes, whether that child succeeded, gave up after its retries, or was cancelled. One item that nobody can process doesn't hold up the whole batch. Check each child's columns, or its `last_error`, in the `then` step to see which ones succeeded.
 
 If there are no children to start, `then` runs straight away.
 
