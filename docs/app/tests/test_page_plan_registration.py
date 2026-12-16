@@ -101,3 +101,29 @@ assert registration_digests(pages.values()) == before
         timeout=60,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_markdown_discovery_skips_runtime_directories(tmp_path: Path):
+    """Writing session files must not invalidate every registered page."""
+    from reflex.compiler import page_cache
+
+    from reflex_docs.pages.docs import _markdown_files
+
+    for name in (
+        "app/.states/session.pkl",
+        "app/README.md",
+        "package/README.md",
+        "guide/app/example.md",
+        "index.md",
+    ):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+
+    with page_cache.record_reads() as reads:
+        paths = _markdown_files(tmp_path)
+
+    assert paths == [tmp_path / "guide/app/example.md", tmp_path / "index.md"]
+    assert f"dir:{tmp_path / 'guide'}" in reads.observed
+    assert f"dir:{tmp_path / 'app/.states'}" not in reads.observed
+    assert f"dir:{tmp_path / 'package'}" not in reads.observed

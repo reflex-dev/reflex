@@ -1,3 +1,4 @@
+import fnmatch
 import os
 import re
 from collections import defaultdict, namedtuple
@@ -133,20 +134,31 @@ def get_image_from_frontmatter(filepath: str) -> str | None:
     return fm.image if fm is not None else None
 
 
-# ---------------------------------------------------------------------------
-# Discover all docs — single pipeline via reflex_docgen
-# ---------------------------------------------------------------------------
-_app_root = Path(__file__).resolve().parent.parent.parent.parent  # …/app/
-_docs_dir = _app_root.parent  # …/docs/ (parent of app/)
-_pkg_root = _docs_dir / "package"  # …/package/ (reflex-docs-bundle)
+def _markdown_files(root: Path) -> list[Path]:
+    """Discover documentation sources in registration order.
 
-all_docs: dict[str, str] = {}  # virtual_path → actual_path
-for _md_file in sorted(_docs_dir.rglob("*.md")):
-    # Skip anything inside the app/ or package/ subdirectories.
-    if _md_file.is_relative_to(_app_root) or _md_file.is_relative_to(_pkg_root):
-        continue
-    _virtual = "docs/" + str(_md_file.relative_to(_docs_dir)).replace("\\", "/")
-    all_docs[_virtual] = str(_md_file)
+    Args:
+        root: The docs directory containing the app and the Markdown sources.
+
+    Returns:
+        Markdown files outside the app and distribution trees.
+    """
+    sources = []
+    for directory, subdirs, files in os.walk(root):
+        base = Path(directory)
+        if base == root:
+            # Prune before scanning so session writes in app/.states never
+            # become dependencies shared by every page.
+            subdirs[:] = [name for name in subdirs if name not in {"app", "package"}]
+        sources.extend(base / name for name in fnmatch.filter(files, "*.md"))
+    return sorted(sources)
+
+
+_docs_dir = Path(__file__).resolve().parents[4]
+all_docs = {
+    f"docs/{path.relative_to(_docs_dir).as_posix()}": str(path)
+    for path in _markdown_files(_docs_dir)
+}
 
 # Add integration docs from the installed package
 doc_path_mapping: dict[str, str] = {}
