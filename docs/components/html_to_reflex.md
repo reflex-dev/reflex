@@ -4,7 +4,7 @@ Turn a section of HTML and CSS into a reusable Python component. Start with one 
 
 ## How to use Reflex Build
 
-1. [Start a new thread](https://build.reflex.dev/).
+1. [Start a new thread](https://build.reflex.dev/builder).
 2. Paste the HTML and the CSS rules that apply to it. Describe any behavior that depends on JavaScript.
 3. Ask for a Python function that returns Reflex components. Include the expected behavior on narrow screens.
 4. Copy the function and its imports into your app. Render it on a page and compare it with the original at both phone and desktop widths.
