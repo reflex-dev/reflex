@@ -18,7 +18,7 @@ Use an OpenAI model in your app to classify messages or draft replies. The app m
 
 Ask the agent in the app’s thread to try a small example. Keep the credential out of the prompt.
 
-```text prompt
+```text prompt copy-only
 Add a text box and a Classify button. Use OpenAI on the server to return exactly one label per message, either billing, delivery, or other.
 ```
 

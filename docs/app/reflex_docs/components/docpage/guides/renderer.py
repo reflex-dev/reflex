@@ -8,6 +8,7 @@ from reflex_docgen.markdown import (
     DirectiveBlock,
     ImageSpan,
     LinkSpan,
+    TableBlock,
     TextBlock,
     TextSpan,
 )
@@ -22,6 +23,43 @@ from reflex_docs.components.docpage.guides.reference import code_group
 class GuideTransformer(ReflexDocTransformer):
     """Add interactive guides to the standard docs renderer."""
 
+    def _results(self, table: TableBlock) -> rx.Component:
+        """Add delivery status labels to the sample results table."""
+        tones = {"On time": "success", "Late": "late", "Open": "open"}
+        headers = table.header.cells
+        rows = []
+        for row in table.rows:
+            cells = []
+            for header, cell in zip(headers, row.cells, strict=True):
+                match header.children, cell.children:
+                    case (TextSpan(text="Result"),), (TextSpan(text=label),) if (
+                        label in tones
+                    ):
+                        cells.append(
+                            rx.table.cell(
+                                rx.el.span(
+                                    label, custom_attrs={"data-delivery": tones[label]}
+                                )
+                            )
+                        )
+                    case _:
+                        cells.append(self.transform_table_cell(cell))
+            rows.append(rx.table.row(*cells))
+        return rx.table.root(
+            rx.table.header(
+                rx.table.row(
+                    *(
+                        rx.table.column_header_cell(*self.transform_spans(h.children))
+                        for h in headers
+                    )
+                )
+            ),
+            rx.table.body(*rows),
+            variant="surface",
+            size="1",
+            class_name="docs-markdown-table w-full",
+        )
+
     def code_block(self, block: CodeBlock) -> rx.Component:
         """Render prompt actions only for explicitly marked text blocks."""
         if block.language == "text" and block.flags in {
@@ -33,6 +71,12 @@ class GuideTransformer(ReflexDocTransformer):
 
     def directive(self, block: DirectiveBlock) -> rx.Component:
         """Render guide blocks and delegate ordinary directives to the shared renderer."""
+        if block.name == "guide-results":
+            match block.children:
+                case (TableBlock() as table,):
+                    return self._results(table)
+                case _:
+                    raise ValueError("A results block needs one table")
         if block.name == "guide-code-group":
             examples = []
             for child in block.children:

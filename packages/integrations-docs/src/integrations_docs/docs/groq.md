@@ -18,7 +18,7 @@ Use a language model hosted by Groq to extract fields from a message.
 
 Ask the agent in the app’s thread to try a small example. Keep the credential out of the prompt.
 
-```text prompt
+```text prompt copy-only
 Add a form that uses Groq to extract an order number and a requested delivery date from a message. Leave missing fields blank.
 ```
 

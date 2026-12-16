@@ -14,13 +14,10 @@ Use a thread to ask questions about your company’s data. Start with the [four 
 2. **Attach the sample orders**
    Select **+ → Use project data → `deliveries.csv`**. Check that the attachment says **Project file**.
 3. **Send the question**
-   Copy the prompt below, paste it into the thread, and select the up arrow.
+   Choose **Copy** and paste the question into your thread. If you choose **Copy & open Reflex**, select the same project and attach the file in the new thread. Check for **Project file** before sending.
 
 ```text prompt
-Which suppliers missed our delivery target in April 2026?
-Use deliveries.csv and our Delivery target definition.
-Show the order IDs and explain how you handled open orders.
-Only answer the question. Leave the data unchanged.
+Which suppliers missed our delivery target in April 2026? Use deliveries.csv and our Delivery target definition. Show the order IDs and explain how you handled open orders. Only answer the question. Leave the data unchanged.
 ```
 
 ````md guide-frame
@@ -37,12 +34,14 @@ Check the filename and the Project file label before sending.
 PO-102 arrived three days after its promised date. Birch’s PO-103 was within the one-day allowance, and PO-104 is still open.
 ````
 
+````md guide-results
 | Order | Supplier | Result | Reason |
 | --- | --- | --- | --- |
 | PO-101 | Alder | On time | Arrived April 2, as promised. |
 | PO-102 | Alder | Late | Promised April 3, delivered April 6. |
 | PO-103 | Birch | On time | Arrived April 5, within the one-day allowance. |
 | PO-104 | Birch | Open | No delivery date recorded. |
+````
 
 ## Choose what happens next
 
@@ -61,7 +60,7 @@ What if we removed the one-day allowance? Show which orders would change status.
 
 ### Make an app
 
-Give buyers a [dashboard](/docs/ai/overview/tutorial/) they can filter by supplier.
+Give buyers a dashboard they can filter by supplier.
 
 ```text prompt copy-only
 Build a dashboard using deliveries.csv and the original one-day allowance. Add a supplier filter and separate lists for late and open orders. Show the delivery rule beside the results.
@@ -69,22 +68,26 @@ Build a dashboard using deliveries.csv and the original one-day allowance. Add a
 
 In **Preview**, filter by **Birch**. The open list should show PO-104 and the late list should be empty. [Save to main](/docs/ai/features/apps-and-threads/#review-and-save) before you [publish the app](/docs/ai/app-lifecycle/deploy-app/).
 
+For a separate example with editable rows and a chart, try the [employee dashboard tutorial](/docs/ai/overview/tutorial/).
+
 ### Automate a recurring check
 
-Connect a live orders source so your [automation](/docs/ai/features/workflows/#create-an-automation) can include new deliveries each week.
+The sample CSV covers four April orders. For a weekly [automation](/docs/ai/features/workflows/#create-an-automation), [connect your live orders](/docs/ai/features/integration-shortcut/#adding-an-integration) and enable the connection in your app. Ask the agent to show a recent order. Compare its ID, supplier, promised date, and delivery date with the source.
 
 ```text prompt copy-only
 Create an automation for a Monday report. Use the live orders source and our Delivery target rule. For orders promised last week, show on-time, late and open counts by supplier. Don’t send the report yet.
 ```
 
-Select [Test run](/docs/ai/features/workflows/#test-an-automation) in the preview. Check the counts against last week’s orders, then [set a Monday schedule](/docs/ai/features/workflows/#schedule-triggers) and attach the automation.
+Select [Test run](/docs/ai/features/workflows/#test-an-automation) in the preview. Check the counts against last week’s orders. [Save to main](/docs/ai/features/apps-and-threads/#review-and-save) and [publish the app](/docs/ai/app-lifecycle/deploy-app/) so it can receive scheduled events. Then [set a Monday schedule](/docs/ai/features/workflows/#schedule-triggers) and [attach the automation](/docs/ai/features/workflows/#attach-an-automation-to-a-trigger).
 
 ### Schedule an agent
+
+Choose an app you can edit and [connect your live orders](/docs/ai/features/integration-shortcut/#adding-an-integration). Check that the app can read orders from the last two full weeks, including each order’s ID, supplier, promised date, and delivery date.
 
 [Create a weekly schedule](/docs/ai/features/workflows/#schedule-an-agent-thread) for Monday at 9 a.m. in your time zone. Choose **Start a thread** and select the app connected to your live orders.
 
 ```text prompt copy-only
-Compare each supplier’s on-time delivery rate for the last two full weeks. Use our Delivery target rule. For each supplier whose rate fell, show the orders behind the change and suggest what to investigate.
+Compare each supplier’s on-time delivery rate for orders promised in each of the last two full weeks. Use our Delivery target rule. Divide on-time orders by delivered orders. List open orders separately and show “no deliveries” if there were none. For each supplier whose rate fell, show the orders behind the change and suggest what to investigate.
 ```
 
 Paste this prompt into the schedule and select **Add**. Each Monday, check the orders the agent cites in the new thread.

@@ -18,7 +18,7 @@ Use Claude to turn a support ticket into a summary and a suggested next step.
 
 Ask the agent in the app’s thread to try a small example. Keep the credential out of the prompt.
 
-```text prompt
+```text prompt copy-only
 Add a ticket summary button that calls Claude on the server. Return a one-sentence summary and one follow-up question.
 ```
 

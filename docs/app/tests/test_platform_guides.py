@@ -191,3 +191,38 @@ def test_follow_up_prompt_stays_in_the_current_thread(guide, standalone, total):
     assert list(actions(rendered)) == [copy, open_thread] * standalone + [copy] * (
         total - standalone
     )
+
+
+def test_platform_screenshot_reserves_intrinsic_size():
+    """Reserve each PNG's aspect ratio before lazy loading at a capped width."""
+    from PIL import Image
+
+    from reflex_docs.components.docpage.platform import platform_screenshot
+
+    for path in ASSETS.glob("*.png"):
+        screenshot = platform_screenshot(path.stem, "Example", max_width=528)
+        with Image.open(path) as image:
+            assert screenshot.custom_attrs == {
+                "width": image.width,
+                "height": image.height,
+            }
+        assert str(screenshot.width) == "528"
+
+
+def test_panel_fragment_destinations():
+    """Expose owner slugs so links to nested headings reveal the correct panels."""
+    import reflex as rx
+
+    from reflex_docs.components.docpage.guides import accordion, tabs
+
+    items = (
+        ("docs", "Docs", rx.el.p("Docs")),
+        ("setup", "Setup", rx.el.h4("Preferred setup", id="preferred-setup")),
+    )
+    tab_panels = tabs(*items, label="Skills").children[1:]
+    sections = [item.children[1] for item in accordion(*items).children]
+    for panels in (tab_panels, sections):
+        assert [panel.custom_attrs["data-guide-panel"] for panel in panels] == [
+            "docs",
+            "setup",
+        ]

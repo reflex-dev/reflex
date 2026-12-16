@@ -29,46 +29,45 @@ from .sidebar_items.recipes import recipes
 from .sidebar_items.reference import api_reference, changelog_items
 from .state import SideBarBase, SideBarItem, SideBarSection
 
-Scrollable_SideBar = """
-function scrollToActiveSidebarLink() {
-  const sidebarContainer = document.getElementById('sidebar-container');
-  if (!sidebarContainer) return;
-
-  const currentPath = window.location.pathname.replace(/\\/+$|\\/$/g, "") + "/";
-  const baseComponentPath = currentPath.replace(/\\/low\\/$/, "/");
-  const baseComponentPathWithoutDocs = baseComponentPath.replace(/^\\/docs\\//, "/");
-
-  const activeLink = sidebarContainer.querySelector(`a[href="${currentPath}"]`) ||
-                    sidebarContainer.querySelector(`a[href="${currentPath.slice(0, -1)}"]`) ||
-                    sidebarContainer.querySelector(`a[href="${baseComponentPath}"]`) ||
-                    sidebarContainer.querySelector(`a[href="${baseComponentPath.slice(0, -1)}"]`) ||
-                    sidebarContainer.querySelector(`a[href="${baseComponentPathWithoutDocs}"]`) ||
-                    sidebarContainer.querySelector(`a[href="${baseComponentPathWithoutDocs.slice(0, -1)}"]`);
-
-  if (activeLink) {
-    // Get the scrollable parent within the sidebar
-    const scrollableParent = activeLink.closest('[class*="overflow-y-scroll"]') || sidebarContainer;
-    const linkRect = activeLink.getBoundingClientRect();
-    const containerRect = scrollableParent.getBoundingClientRect();
-
-    let offset = 0;
-    if (linkRect.top < containerRect.top) {
-      offset = linkRect.top - containerRect.top;
-    } else if (linkRect.bottom > containerRect.bottom) {
-      offset = linkRect.bottom - containerRect.bottom;
-    }
-    if (offset !== 0) {
-      scrollableParent.scrollBy({ top: offset, behavior: 'instant' });
-    }
-  }
-}
-
-setTimeout(scrollToActiveSidebarLink, 100);
-
-window.addEventListener("popstate", () => {
-  setTimeout(scrollToActiveSidebarLink, 100);
-});
-"""
+# Each rail owns its scroll position. Observe route selection on the mounted
+# rail so opening the drawer cannot target the hidden desktop copy.
+_REVEAL_CURRENT_PAGE = rx.vars.FunctionStringVar.create(
+    """(rail) => {
+        if (!rail) return;
+        let lastPage;
+        let frame;
+        const reveal = () => {
+            const link = rail.querySelector('a[aria-current="page"]');
+            const scroller = rail.firstElementChild;
+            if (!link || !scroller || !scroller.clientHeight || !link.getClientRects().length) {
+                lastPage = undefined;
+                return;
+            }
+            if (lastPage === link.href) return;
+            lastPage = link.href;
+            const bounds = scroller.getBoundingClientRect();
+            const row = link.getBoundingClientRect();
+            if (row.top < bounds.top) scroller.scrollTop += row.top - bounds.top;
+            else if (row.bottom > bounds.bottom) scroller.scrollTop += row.bottom - bounds.bottom;
+        };
+        const schedule = () => {
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(reveal);
+        };
+        const selection = new MutationObserver(schedule);
+        selection.observe(rail, {
+            subtree: true, childList: true, attributeFilter: ['aria-current', 'href']
+        });
+        const visibility = new ResizeObserver(schedule);
+        visibility.observe(rail);
+        schedule();
+        return () => {
+            cancelAnimationFrame(frame);
+            selection.disconnect();
+            visibility.disconnect();
+        };
+    }"""
+)
 
 
 def sidebar_link(*children, **props):
@@ -614,7 +613,7 @@ def sidebar_comp(
     )
 
 
-def sidebar(url=None, width: str = "100%") -> rx.Component:
+def sidebar(url=None, *, mobile: bool = False) -> rx.Component:
     """Render the sidebar.
 
     ``sidebar`` stays as a regular function (rather than a memo) because its
@@ -644,7 +643,9 @@ def sidebar(url=None, width: str = "100%") -> rx.Component:
             ),
             platform_index=calculate_index(platform_items, normalized_url),
         ),
-        on_mount=rx.call_script(Scrollable_SideBar),
-        id=rx.Var.create("sidebar-container"),
+        custom_attrs={
+            "id": "mobile-sidebar-container" if mobile else "sidebar-container",
+            "ref": _REVEAL_CURRENT_PAGE,
+        },
         class_name="flex justify-end w-full h-full",
     )

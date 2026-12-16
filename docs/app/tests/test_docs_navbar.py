@@ -453,3 +453,55 @@ def test_escape_closes_the_mobile_menu(navbar, key, open_, expected):
     Regression test: a native disclosure ignores Escape, so the menu stayed open.
     """
     assert _press(navbar.navbar_sidebar_button(), key, open_) == expected
+
+
+@pytest.mark.skipif(NODE is None, reason="node is required to run the TOC ref")
+def test_toc_highlight_lifecycle():
+    """Only the current article handles encoded fragments and scroll events."""
+    from reflex_site_shared.utils.docpage import right_sidebar_item_highlight
+
+    assert NODE is not None
+    script = (
+        "const mount = "
+        + right_sidebar_item_highlight()
+        + """
+const events = new Set();
+const observers = new Set();
+const listeners = {
+    addEventListener(_, cb) { events.add(cb); },
+    removeEventListener(_, cb) { events.delete(cb); },
+};
+const window = {...listeners, location: {hash: ''}};
+const id = 'where-we’re-headed';
+const heading = {id};
+const document = {getElementById: key => key === id ? heading : null};
+const link = {
+    hash: '#' + encodeURIComponent(id),
+    classList: {add() {}, remove() {}},
+    setAttribute(key, value) { this[key] = value; },
+    removeAttribute(key) { delete this[key]; },
+};
+const toc = {...listeners, querySelector: () => null, querySelectorAll: () => [link]};
+const main = {querySelector: () => toc, contains: node => node === heading};
+class IntersectionObserver {
+    constructor(cb) { this.cb = cb; }
+    observe(target) { this.target = target; observers.add(this); }
+    disconnect() { observers.delete(this); }
+}
+const result = [];
+for (let i = 0; i < 3; i++) {
+    const cleanup = mount(main);
+    for (const observer of observers) {
+        observer.cb([{target: observer.target, isIntersecting: true}]);
+    }
+    result.push([observers.size, events.size, link['aria-current']]);
+    cleanup();
+    result.push([observers.size, events.size]);
+}
+process.stdout.write(JSON.stringify(result));
+"""
+    )
+    actual = subprocess.run(
+        [NODE, "-e", script], capture_output=True, text=True, check=True
+    )
+    assert json.loads(actual.stdout) == [[1, 2, "location"], [0, 0]] * 3

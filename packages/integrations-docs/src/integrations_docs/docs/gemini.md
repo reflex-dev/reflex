@@ -18,7 +18,7 @@ Use Gemini to extract structured details from text or an image in your app.
 
 Ask the agent in the app’s thread to try a small example. Keep the credential out of the prompt.
 
-```text prompt
+```text prompt copy-only
 Use Gemini to read a sample packing slip and list its order number, item names, and quantities. Mark missing values as unknown.
 ```
 

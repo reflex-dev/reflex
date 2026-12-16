@@ -18,7 +18,7 @@ Use Perplexity to answer questions with sources from the web.
 
 Ask the agent in the app’s thread to try a small example. Keep the credential out of the prompt.
 
-```text prompt
+```text prompt copy-only
 Add a search box that asks Perplexity a question and displays the answer with clickable sources returned by the API.
 ```
 

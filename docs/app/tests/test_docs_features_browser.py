@@ -370,7 +370,13 @@ def test_platform_sidebar_opens_nested_guides(
     expect(nav.locator('a[aria-current="true"]')).to_have_text(category)
     expect(nav.locator("details[open] > summary")).to_have_text([group])
     expect(nav.locator('a[aria-current="page"]')).to_have_text(guide)
-    expect(nav.get_by_role("link", name=guide, exact=True)).to_be_visible()
+    current = nav.locator('a[aria-current="page"]')
+    expect(current).to_be_in_viewport()
+    if width < 1024:
+        page.keyboard.press("Escape")
+        expect(nav).to_be_hidden()
+        page.get_by_role("button", name="Open documentation navigation").click()
+        expect(current).to_be_in_viewport()
 
 
 def test_platform_sidebar_automation_shortcuts(page: Page):
@@ -694,6 +700,19 @@ def test_platform_onboarding_walkthrough(page: Page, width: int):
                 "Show the order IDs and explain how you handled open orders. "
                 "Only answer the question. Leave the data unchanged."
             )
+            expect(article.locator("[data-delivery]")).to_have_text([
+                "On time",
+                "Late",
+                "On time",
+                "Open",
+            ])
+            assert article.locator("table:has([data-delivery])").evaluate("""table => {
+                const bounds = table.closest('.docs-markdown-table').getBoundingClientRect();
+                return [...table.rows].every(row => [...row.cells].every(cell => {
+                    const box = cell.getBoundingClientRect();
+                    return box.left >= bounds.left - 1 && box.right <= bounds.right + 1;
+                }));
+            }""")
             late = article.get_by_role("row").filter(
                 has=page.get_by_role("cell", name="PO-102", exact=True)
             )
@@ -744,8 +763,11 @@ def test_platform_first_thread_controls(page: Page, width: int):
     page.reload()
     schedule = article.get_by_role("tabpanel", name="Schedule an agent", exact=True)
     expect(schedule.locator("[data-prompt-text]")).to_have_text(
-        "Compare each supplier’s on-time delivery rate for the last two full weeks. "
-        "Use our Delivery target rule. For each supplier whose rate fell, show "
+        "Compare each supplier’s on-time delivery rate for orders promised in "
+        "each of the last two full weeks. Use our Delivery target rule. "
+        "Divide on-time orders by delivered orders. List open orders separately "
+        "and show “no deliveries” if there were none. "
+        "For each supplier whose rate fell, show "
         "the orders behind the change and suggest what to investigate."
     )
     question = article.get_by_role("button", name="Why can’t I find the file?")
@@ -800,6 +822,10 @@ def test_platform_guide_variants(page: Page, width: int):
     expect(article.get_by_role("button", name="Codex", exact=True)).to_have_attribute(
         "aria-expanded", "true"
     )
+    visit("ai/integrations/skills/#preferred-setup")
+    expect(
+        article.get_by_role("heading", name="Preferred setup", exact=True)
+    ).to_be_in_viewport()
     visit("ai/integrations/skills/")
     article.get_by_role("link", name="Setup", exact=True).first.click()
     setup = article.get_by_role("tabpanel", name="Setup", exact=True)
@@ -889,6 +915,7 @@ def test_sidebar_chevron_contrast(page: Page, width: int, theme: str):
     icon = group.locator(":scope > svg:last-child")
     label = group.locator("p")
     expect(icon).to_be_visible()
+    expect(icon).to_have_css("transition-duration", "0s")
     resting, active, foreground = (
         ("rgb(144, 144, 144)", "rgb(107, 107, 107)", "rgb(10, 10, 10)")
         if theme == "light"
@@ -924,3 +951,125 @@ def test_prompt_manual_copy_fallback(page: Page):
     expect(card.get_by_role("link", name="Open Reflex", exact=True)).to_have_attribute(
         "href", "https://build.reflex.dev/builder"
     )
+
+
+@pytest.mark.parametrize("width", [320, 375, 1440])
+def test_prompt_popup_blocked(page: Page, width: int):
+    """A blocked popup keeps the action row stable and offers a direct link."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.add_init_script("""window.open = () => null;
+        Object.defineProperty(navigator, 'clipboard', {value: {writeText: async () => {}}});""")
+    page.goto(f"{PREVIEW_URL}/docs/platform/first-thread/")
+    card = page.locator("article [data-docs-prompt]").first
+    action = card.locator("[data-prompt-open]")
+    action.scroll_into_view_if_needed()
+    page.evaluate("document.fonts.ready")
+    assert action.evaluate("""button => {
+        const label = button.querySelector('span');
+        const text = label.getBoundingClientRect();
+        const box = button.getBoundingClientRect();
+        const copy = button.parentElement.querySelector('[data-prompt-copy]').getBoundingClientRect();
+        if (Math.abs(copy.top - box.top) > 1 || copy.right >= box.left) return false;
+        const line = parseFloat(getComputedStyle(label).lineHeight);
+        return text.height <= line + 1 && text.top >= box.top && text.bottom <= box.bottom
+            && text.left >= box.left && text.right <= box.right
+            && button.scrollWidth <= button.clientWidth;
+    }""")
+    before = action.bounding_box()
+    action.click()
+    expect(card.get_by_role("status")).to_have_text("Copied. Pop-up blocked.")
+    expect(action).to_have_text("Open Reflex")
+    assert action.bounding_box() == before
+    expect(action).to_have_attribute("href", "https://build.reflex.dev/builder")
+
+
+def test_drawer_respects_reduced_motion(page: Page):
+    """The docs drawer and overlay open without Vaul's injected slide or fade."""
+    page.set_viewport_size({"width": 375, "height": 760})
+    page.emulate_media(reduced_motion="reduce")
+    page.goto(f"{PREVIEW_URL}/docs/platform/")
+    trigger = page.get_by_role("button", name="Open documentation navigation")
+    trigger.click()
+    for selector in (".docs-sidebar-drawer", ".docs-sidebar-overlay"):
+        layer = page.locator(selector)
+        expect(layer).to_be_visible()
+        expect(layer).to_have_css("animation-name", "none")
+        expect(layer).to_have_css("transition-duration", "0s")
+    page.keyboard.press("Escape")
+    expect(trigger).to_be_focused()
+
+
+def test_toc_tracks_unicode_heading(page: Page):
+    """Scroll to a heading whose apostrophe is encoded in the link fragment."""
+    page.set_viewport_size({"width": 1600, "height": 900})
+    page.goto(f"{PREVIEW_URL}/docs/platform/", wait_until="networkidle")
+    # Give even the last heading enough clearance to reach the observer band.
+    page.add_style_tag(content="article {padding-bottom: 100vh}")
+    title = "Where we’re headed"
+    heading = page.locator("article").get_by_role("heading", name=title, exact=True)
+    heading.evaluate(
+        "el => window.scrollBy(0, el.getBoundingClientRect().top - innerHeight * .24)"
+    )
+    expect(page.locator('#toc-navigation a[aria-current="location"]')).to_have_text(
+        title
+    )
+
+
+def test_prompt_latest_copy_wins(page: Page):
+    """Ignore the late failure of a previous clipboard request."""
+    page.add_init_script("""let rejectFirst;
+        const first = new Promise((_, reject) => { rejectFirst = reject; });
+        let writes = 0;
+        window.denyFirst = () => rejectFirst(new Error("denied"));
+        Object.defineProperty(navigator, "clipboard", {
+            value: {writeText: () => writes++ ? Promise.resolve() : first}
+        });""")
+    page.goto(f"{PREVIEW_URL}/docs/platform/first-thread/")
+    card = page.locator("article [data-docs-prompt]").first
+    copy = card.get_by_role("button", name="Copy prompt")
+    copy.click()
+    copy.click()
+    expect(card.get_by_role("status")).to_have_text("Copied")
+    page.evaluate("window.denyFirst()")
+    expect(card.get_by_role("status")).to_have_text("Copied")
+    expect(copy).to_have_attribute("data-copied", "")
+
+
+def test_region_names_fit_narrow_screens(page: Page):
+    """Long locations stay inside the table at the smallest layout."""
+    page.set_viewport_size({"width": 320, "height": 844})
+    page.goto(f"{PREVIEW_URL}/docs/hosting/regions/")
+    expect(page.get_by_text("Johannesburg, South Africa", exact=True)).to_be_visible()
+    assert (
+        page.locator("article td").evaluate_all(
+            "cells => cells.filter(cell => cell.scrollWidth > cell.clientWidth + 1).map(cell => cell.innerText)"
+        )
+        == []
+    )
+
+
+@pytest.mark.parametrize("width", [375, 1440])
+def test_platform_cards_follow_the_delivery_example(page: Page, width: int):
+    """Follow the overview's rule, question and recurring use on the docs home."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(f"{PREVIEW_URL}/docs/")
+    cards = page.locator("a[data-tone]").filter(has_text="Read the guide")
+    expect(cards.locator("h3")).to_have_text([
+        "Connect data and context",
+        "Ask in a thread",
+        "Put the answer to work",
+    ])
+    for card, target in zip(
+        cards.all(),
+        (
+            "/docs/platform/connect-data/",
+            "/docs/platform/first-thread/",
+            "/docs/platform/first-thread/#choose-what-happens-next",
+        ),
+        strict=True,
+    ):
+        expect(card).to_have_attribute("href", target)
+    cards.last.click()
+    expect(
+        page.get_by_role("heading", name="Choose what happens next")
+    ).to_be_in_viewport()

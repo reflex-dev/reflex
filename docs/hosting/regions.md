@@ -74,13 +74,13 @@ rx.el.table(
                 rx.el.div(
                     "Region",
                 ),
-                class_name="px-6 py-3 text-left text-sm font-semibold text-foreground text-nowrap",
+                class_name="w-24 sm:w-1/3 px-3 sm:px-6 py-3 text-left text-sm font-semibold text-foreground text-nowrap",
             ),
             rx.el.th(
                 rx.el.div(
-                    "Country",
+                    "Location",
                 ),
-                class_name="px-6 py-3 text-left text-sm font-semibold text-foreground text-nowrap",
+                class_name="px-3 sm:px-6 py-3 text-left text-sm font-semibold text-foreground text-nowrap",
             ),
         ),
         class_name="bg-muted",
@@ -93,19 +93,19 @@ rx.el.table(
                         region,
                         class_name="h-5 rounded-md border justify-start items-center inline-flex bg-background text-xs font-medium shrink-0 px-1.5 w-fit text-foreground border-border",
                     ),
-                    class_name="px-6 py-3",
+                    class_name="px-3 sm:px-6 py-3",
                 ),
                 rx.el.td(
                     rx.el.div(
-                        rx.image(
+                        rx.el.img(
                             src=f"https://build.reflex.dev/flags/{COUNTRIES_CODES[region]}.svg",
-                            alt="Region country flag",
-                            class_name="rounded-[2px] mr-2 w-5 h-4",
+                            alt="",
+                            class_name="w-5 h-4 shrink-0 rounded-[2px]",
                         ),
-                        REGIONS_DICT[region],
+                        rx.el.span(REGIONS_DICT[region], class_name="min-w-0 [overflow-wrap:anywhere]"),
                         class_name="flex flex-row items-center gap-2",
                     ),
-                    class_name="px-6 py-3 text-sm font-medium text-subtle-foreground",
+                    class_name="px-3 sm:px-6 py-3 text-sm font-medium text-subtle-foreground",
                 ),
                 class_name="even:bg-muted odd:bg-background hover:bg-accent",
             )

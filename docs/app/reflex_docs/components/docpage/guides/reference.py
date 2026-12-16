@@ -39,6 +39,7 @@ def code_group(*items: tuple[str, str, str], label: str) -> rx.Component:
             for index, (language, title, source) in enumerate(items, start=1)
         ),
         label=label,
+        heading_aliases=False,
     )
 
 

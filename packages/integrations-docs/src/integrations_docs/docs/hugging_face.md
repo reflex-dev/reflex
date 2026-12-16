@@ -18,7 +18,7 @@ Call a hosted Hugging Face model from your app using an access token.
 
 Ask the agent in the app’s thread to try a small example. Keep the token out of prompts and client-side code.
 
-```text prompt
+```text prompt copy-only
 Add a sentiment classifier using a model available to my Hugging Face account. Show the model ID, label, and confidence for each of these sentences.
 
 - I loved the quick delivery.

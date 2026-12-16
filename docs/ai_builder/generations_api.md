@@ -91,6 +91,7 @@ If the thread already has a live generation, the request is refused with 409 and
 - `thread_id`: the thread to continue. Omit it to create a new app.
 - `name`: the new app's name. Refused with `thread_id`.
 - `attachments`: files you uploaded first. See [Attachments](#attachments).
+- `long_horizon` (optional, defaults to `false`): set to `true` to have the agent plan the request and continue across runs until it reports completion. The thread retains this setting. Only organizations with this feature enabled and Reflex staff admins can request it. The API returns `403` without access and `429` when the deployment has reached its limit of concurrent long-horizon tasks.
 
 ### Attachments
 

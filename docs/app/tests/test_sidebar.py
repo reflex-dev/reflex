@@ -15,6 +15,16 @@ def test_mobile_navigation_auth_links_directly_to_enterprise_docs():
     assert "/docs/authentication/authentication-overview/" not in rendered
 
 
+def test_sidebar_instances_have_separate_ids():
+    """The drawer and desktop rail can coexist without duplicate IDs."""
+    from reflex_docs.templates.docpage.sidebar.sidebar import sidebar
+
+    assert [
+        sidebar(url="/platform/", mobile=mobile).custom_attrs["id"]
+        for mobile in (False, True)
+    ] == ["sidebar-container", "mobile-sidebar-container"]
+
+
 def test_sidebar_labels_keep_acronyms():
     """Spell out API tasks and keep the short URL label."""
     from reflex_docs.templates.docpage.sidebar.sidebar import sidebar_label

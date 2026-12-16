@@ -87,12 +87,33 @@ def test_generate_llms_txt_groups_docs_at_public_root(monkeypatch):
             title="Code and Review",
             section="Platform",
         ),
+        MarkdownIndexEntry(
+            url_path=Path("platform/onboard-team.md"),
+            title="Onboard Your Team",
+            section="Platform",
+        ),
+        MarkdownIndexEntry(
+            url_path=Path("platform/first-thread.md"),
+            title="First Thread",
+            section="Platform",
+        ),
+        MarkdownIndexEntry(
+            url_path=Path("platform/connect-data.md"),
+            title="Connect Data",
+            section="Platform",
+        ),
+        MarkdownIndexEntry(
+            url_path=Path("platform.md"),
+            title="Platform Overview",
+            section="Platform",
+        ),
     ])
 
     assert path == Path("llms.txt")
     assert content == (
         "# Reflex Documentation\n\n"
-        "> Reflex is a Python framework for building full-stack web apps. "
+        "> Ask questions and build apps and automations with Reflex Platform. "
+        "Build full-stack web apps in Python with Reflex Framework. "
         "Use this index to find agent-readable Markdown docs, or see "
         "[llms-full.txt](https://reflex.dev/docs/llms-full.txt) for the "
         "complete docs in one file.\n\n"
@@ -103,6 +124,10 @@ def test_generate_llms_txt_groups_docs_at_public_root(monkeypatch):
         "### State\n\n"
         "- [State Overview](https://reflex.dev/docs/state/overview.md)\n\n"
         "### Platform\n\n"
+        "- [Platform Overview](https://reflex.dev/docs/platform.md)\n"
+        "- [Connect Data](https://reflex.dev/docs/platform/connect-data.md)\n"
+        "- [First Thread](https://reflex.dev/docs/platform/first-thread.md)\n"
+        "- [Onboard Your Team](https://reflex.dev/docs/platform/onboard-team.md)\n"
         "- [Prompting Best Practices](https://reflex.dev/docs/ai/overview/best-practices.md)\n"
         "- [Resend Integration](https://reflex.dev/docs/ai/integrations/resend.md)\n"
         "- [Code and Review](https://reflex.dev/docs/ai/features/editor-modes.md)\n\n"
@@ -140,6 +165,51 @@ def test_generate_markdown_file_content_adds_agent_directive(monkeypatch, tmp_pa
         "remove the trailing slash from the page URL and append `.md`. "
         "The docs home is available at [index.md](http://localhost:3000/docs/index.md).\n\n"
         "# Overview"
+    )
+
+
+@pytest.mark.parametrize(
+    ("deploy_url", "frontend_path", "asset_base"),
+    [
+        ("https://example.org", "/guide", "https://example.org/guide"),
+        ("", "/docs", "https://reflex.dev/docs"),
+    ],
+)
+def test_integration_screenshots_use_public_assets_in_both_exports(
+    monkeypatch, tmp_path, deploy_url, frontend_path, asset_base
+):
+    """Individual and combined Markdown exports load packaged integration images."""
+    _patch_config(monkeypatch, deploy_url=deploy_url, frontend_path=frontend_path)
+    base = deploy_url + frontend_path
+    source = tmp_path / "google.md"
+    source.write_text(
+        "# Google\n\n![Clients](https://raw.githubusercontent.com/reflex-dev/"
+        "integrations-docs/refs/heads/main/images/docs/google_1.webp)\n",
+        encoding="utf-8",
+    )
+    entry = MarkdownFileEntry(
+        url_path=Path("ai/integrations/google.md"),
+        source_path=source,
+        title="Google",
+        section="Platform",
+    )
+    image = f"![Clients]({asset_base}/external/integrations_docs/docs/google_1.webp)\n"
+    assert generate_markdown_file_content(entry) == (
+        "> For AI agents: the complete documentation index is at "
+        "[llms.txt](https://reflex.dev/docs/llms.txt). For a Markdown version, "
+        "remove the trailing slash from the page URL and append `.md`. "
+        f"The docs home is available at [index.md]({base}/index.md).\n\n"
+        f"# Google\n\n{image}"
+    )
+    assert generate_llms_full_txt([entry]) == (
+        Path("llms-full.txt"),
+        f"# Reflex Documentation\nSource: {base}/\n\n"
+        "This file stitches together the full Reflex documentation as Markdown "
+        "for AI agents and LLM indexing.\n\n"
+        "For a navigable index with links to individual docs pages, see "
+        f"[llms.txt]({base}/llms.txt).\n\n"
+        f"# Google\nSource: {base}/ai/integrations/google.md\n\n"
+        f"{image}",
     )
 
 

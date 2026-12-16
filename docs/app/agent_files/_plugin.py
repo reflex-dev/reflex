@@ -5,10 +5,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace, UnionType
 from typing import Any, Literal, Union, get_args, get_origin
+from urllib.parse import urljoin
 
 from reflex.constants import Dirs
 from reflex_base.config import get_config
 from reflex_base.plugins import CommonContext, Plugin
+from reflex_site_shared.integrations import RAW_DOC_IMAGES_PREFIX
 from reflex_site_shared.utils.url import public_url
 from typing_extensions import Unpack
 
@@ -40,7 +42,7 @@ SKILLS_DOC_PATHS = {
 LLMS_TXT_INTRO = """\
 # Reflex Documentation
 
-> Reflex is a Python framework for building full-stack web apps. Use this index to find agent-readable Markdown docs, or see [llms-full.txt]({llms_full_txt_url}) for the complete docs in one file.
+> Ask questions and build apps and automations with Reflex Platform. Build full-stack web apps in Python with Reflex Framework. Use this index to find agent-readable Markdown docs, or see [llms-full.txt]({llms_full_txt_url}) for the complete docs in one file.
 
 ## Docs
 """
@@ -195,6 +197,19 @@ def _ordered_entries(
     section: str, entries: list[MarkdownIndexEntry]
 ) -> list[MarkdownIndexEntry]:
     """Return entries in display order within a section."""
+    if section == "Platform":
+        onboarding = {
+            "platform.md": 0,
+            "platform/connect-data.md": 1,
+            "platform/first-thread.md": 2,
+            "platform/onboard-team.md": 3,
+        }
+        return sorted(
+            entries,
+            key=lambda entry: onboarding.get(
+                entry.url_path.as_posix(), len(onboarding)
+            ),
+        )
     if section == "MCP":
         return sorted(
             entries,
@@ -271,10 +286,19 @@ def generate_markdown_file_content(entry: MarkdownFileEntry) -> str:
         The generated markdown content.
     """
     source = entry.source_path.read_text(encoding="utf-8").lstrip()
+    if RAW_DOC_IMAGES_PREFIX in source:
+        # Standalone readers need the full URL of the assets mounted by the site.
+        source = source.replace(
+            RAW_DOC_IMAGES_PREFIX,
+            urljoin(
+                PUBLIC_LLMS_TXT_URL,
+                public_url(f"/{Dirs.EXTERNAL_APP_ASSETS}/integrations_docs/docs/"),
+            ),
+        )
     component_reference = _component_api_reference_markdown(entry.source_path)
     # Keep the guide's content and headings in the plain Markdown download.
     body = re.sub(
-        r"(?ms)^````md guide-(?:(?:tabs|code-group)[ \t]+([^\n]+)|(?:accordion|frame|callout|cards?|download)\b[^\n]*)\n(.*?)\n````[ \t]*$",
+        r"(?ms)^````md guide-(?:(?:tabs|code-group)[ \t]+([^\n]+)|(?:accordion|frame|callout|cards?|download|results)\b[^\n]*)\n(.*?)\n````[ \t]*$",
         lambda match: (f"**{match[1]}**\n\n" if match[1] else "") + match[2],
         source.rstrip(),
     )

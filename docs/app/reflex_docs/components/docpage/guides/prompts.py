@@ -18,33 +18,46 @@ _COPY_PROMPT = rx.vars.FunctionStringVar.create(
         const text = card.querySelector('[data-prompt-text]');
         const status = card.querySelector('[data-prompt-status]');
         const open = action.hasAttribute('data-prompt-open');
-        const label = card.querySelector('[data-copy-label]');
+        const button = card.querySelector('[data-prompt-copy]');
+        // A delayed permission response must not overwrite a newer copy.
+        const attempt = Symbol();
+        status.attempt = attempt;
         clearTimeout(status.resetTimer);
         let tab;
+        let copied = false;
         try {
             const write = navigator.clipboard.writeText(text.textContent);
-            // Reserve the tab during the click, while popup permission is active.
+            // Reserve a tab during the click, while popup permission is active.
             if (open) {
                 tab = window.open('about:blank', '_blank');
                 if (tab) tab.opener = null;
             }
             await write;
-            status.textContent = open && !tab ? 'Copied. Pop-up blocked.' : 'Copied';
+            if (status.attempt !== attempt) {
+                tab?.close();
+                return;
+            }
+            copied = true;
             if (tab) tab.location.replace(action.href);
+            status.textContent = open && !tab ? 'Copied. Pop-up blocked.' : 'Copied';
         } catch {
             tab?.close();
-            window.getSelection()?.selectAllChildren(text);
-            status.textContent = 'Copy manually';
-            if (open) {
-                action.setAttribute('data-manual-open', '');
-                action.querySelector('span').textContent = 'Open Reflex';
-            }
+            if (status.attempt !== attempt) return;
+            tab = null;
+            if (!copied) window.getSelection()?.selectAllChildren(text);
+            status.textContent = copied ? 'Copied. Open Reflex manually.' : 'Copy manually';
         }
-        label.textContent = status.textContent;
+        if (open && !tab) {
+            action.setAttribute('data-manual-open', '');
+            action.querySelector('span').textContent = 'Open Reflex';
+        }
+        button.toggleAttribute('data-copied', copied);
+        status.toggleAttribute('data-error', !copied || (open && !tab));
         status.resetTimer = setTimeout(() => {
+            button.removeAttribute('data-copied');
+            status.removeAttribute('data-error');
             status.textContent = '';
-            label.textContent = 'Copy';
-        }, 2500);
+        }, 3000);
     }"""
 )
 
@@ -69,6 +82,11 @@ def prompt(
         A prompt card with browser-only clipboard actions.
     """
     return rx.el.figure(
+        rx.el.div(
+            text,
+            custom_attrs={"data-prompt-text": ""},
+            class_name="whitespace-pre-wrap text-[15px] leading-6 [overflow-wrap:anywhere]",
+        ),
         rx.el.figcaption(
             rx.el.span(
                 rx.icon("message-square", size=15, aria_hidden=True),
@@ -78,6 +96,7 @@ def prompt(
             rx.el.div(
                 rx.el.button(
                     rx.icon("copy", size=14, aria_hidden=True),
+                    rx.icon("check", size=14, aria_hidden=True),
                     rx.el.span(
                         "Copy",
                         custom_attrs={"data-copy-label": ""},
@@ -85,12 +104,11 @@ def prompt(
                     type="button",
                     aria_label="Copy prompt",
                     custom_attrs={"data-prompt-copy": ""},
-                    class_name=_ACTION
-                    + " min-w-20 text-muted-foreground hover:bg-muted hover:text-foreground",
+                    class_name=_ACTION,
                 ),
                 rx.el.span(
                     role="status",
-                    class_name="sr-only",
+                    class_name="text-xs",
                     custom_attrs={"data-prompt-status": ""},
                 ),
                 rx.fragment()
@@ -102,17 +120,11 @@ def prompt(
                     target="_blank",
                     rel="noopener noreferrer",
                     custom_attrs={"data-prompt-open": ""},
-                    class_name=_ACTION
-                    + " bg-foreground text-background no-underline hover:opacity-90",
+                    class_name=_ACTION + " no-underline",
                 ),
-                class_name="flex flex-wrap items-center gap-1",
+                class_name="flex min-w-0 max-w-full items-center justify-end gap-1",
             ),
             class_name="flex flex-wrap items-center justify-between gap-2",
-        ),
-        rx.el.div(
-            text,
-            custom_attrs={"data-prompt-text": ""},
-            class_name="whitespace-pre-wrap text-[15px] leading-6 [overflow-wrap:anywhere]",
         ),
         custom_attrs={"data-docs-prompt": "", "onClick": _COPY_PROMPT},
         class_name="mb-5 flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-4 text-foreground",

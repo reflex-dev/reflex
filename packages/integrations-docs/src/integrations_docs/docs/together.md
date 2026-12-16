@@ -18,7 +18,7 @@ Run an open model hosted on Together from a Reflex app.
 
 Ask the agent in the app’s thread to try a small example. Keep the credential out of the prompt.
 
-```text prompt
+```text prompt copy-only
 Use a model available to my Together account to turn a product description into three bullet points. Show the model ID with the result.
 ```
 

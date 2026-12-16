@@ -18,7 +18,7 @@ Use Cohere to rank search results by how well they answer a question.
 
 Ask the agent in the app’s thread to try a small example. Keep the credential out of the prompt.
 
-```text prompt
+```text prompt copy-only
 Use Cohere Rerank to order three sample help articles by relevance to a search. Show the titles and scores.
 ```
 

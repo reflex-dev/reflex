@@ -18,7 +18,7 @@ Generate spoken audio from text with a Cartesia voice.
 
 Ask the agent in the app’s thread to try a small example. Keep the credential out of the prompt.
 
-```text prompt
+```text prompt copy-only
 Add a text field and a Generate audio button. Use Cartesia to read the text and put the result in an audio player.
 ```
 

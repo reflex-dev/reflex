@@ -18,7 +18,7 @@ Send transactional email through Resend from your app’s backend.
 
 Ask the agent in the app’s thread to try a small example. Keep the credential out of the prompt.
 
-```text prompt
+```text prompt copy-only
 Add a test button that sends one email through Resend to my own account address. Show the message ID or the error after I click.
 ```
 

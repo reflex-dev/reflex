@@ -12,7 +12,9 @@ _FOCUS = (
 )
 
 
-def _selection(items: tuple[_Item, ...], *, multiple: bool) -> dict:
+def _selection(
+    items: tuple[_Item, ...], *, multiple: bool, heading_aliases: bool = True
+) -> dict:
     """Keep local selection in sync with incoming links after hydration.
 
     Returns:
@@ -28,25 +30,55 @@ def _selection(items: tuple[_Item, ...], *, multiple: bool) -> dict:
         raise ValueError(msg)
 
     # Preserve links to headings that became panels, including punctuation.
-    aliases = {title.lower().replace(" ", "-"): slug for slug, title, _ in items}
+    aliases = (
+        {title.lower().replace(" ", "-"): slug for slug, title, _ in items}
+        if heading_aliases
+        else {}
+    )
     state = rx.client_state([] if multiple else slugs[0], prefix="docsDisclosure")
     select = "open => open.includes(id) ? open : [...open, id]" if multiple else "id"
     # React Router changes the hash without a native hashchange on client-side
     # navigation. Listen for both, including ordinary fragment links in prose.
     effect = f"""
 useEffect(() => {{
+  let frame;
   function reveal() {{
+    cancelAnimationFrame(frame);
     let hash;
     try {{ hash = decodeURIComponent(window.location.hash.slice(1)); }}
     catch {{ return; }}
-    const id = ({json.dumps(aliases)})[hash] ?? hash;
-    if (!{json.dumps(slugs)}.includes(id)) return;
+    if (!hash) return;
+    const slugs = {json.dumps(slugs)};
+    const alias = ({json.dumps(aliases)})[hash];
+    const target = document.getElementById(hash) ?? (alias && document.getElementById(alias));
+    if (!target) return;
+    let id = target.id;
+    for (let parent = target.parentElement; !slugs.includes(id) && parent; parent = parent.parentElement) {{
+      id = parent.dataset.guidePanel;
+    }}
+    if (!slugs.includes(id)) return;
     {state.set!s}({select});
-    document.getElementById(id)?.scrollIntoView({{block: "start", inline: "nearest"}});
+    // Wait until React has revealed any previously hidden ancestor panels.
+    frame = requestAnimationFrame(() => {{
+      frame = requestAnimationFrame(() =>
+        target.scrollIntoView({{block: "start", inline: "nearest"}}));
+    }});
+  }}
+  // A reader can close a panel and follow its link again without a hash change.
+  function repeatLink(event) {{
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    const link = event.target.closest?.("a[href]:not([download])");
+    if (!link?.hash || (link.target && link.target !== "_self")) return;
+    if (link.href === window.location.href) reveal();
   }}
   reveal();
+  document.addEventListener("click", repeatLink, true);
   window.addEventListener("hashchange", reveal);
-  return () => window.removeEventListener("hashchange", reveal);
+  return () => {{
+    cancelAnimationFrame(frame);
+    document.removeEventListener("click", repeatLink, true);
+    window.removeEventListener("hashchange", reveal);
+  }};
 }}, [docsDisclosureLocation.hash]);
 """
     return {
@@ -63,12 +95,13 @@ useEffect(() => {{
     }
 
 
-def tabs(*items: _Item, label: str) -> rx.Component:
+def tabs(*items: _Item, label: str, heading_aliases: bool = True) -> rx.Component:
     """Show one panel at a time, with arrow-key navigation and scrollable labels.
 
     Args:
         items: Triples of page-unique anchor slug, tab title and content.
         label: Accessible name of the tab list.
+        heading_aliases: Preserve links to former Markdown headings.
 
     Returns:
         A tab group with its first panel initially selected.
@@ -104,6 +137,7 @@ def tabs(*items: _Item, label: str) -> rx.Component:
                 content,
                 value=slug,
                 keep_mounted=True,
+                custom_attrs={"data-guide-panel": slug},
                 unstyled=True,
                 class_name="min-w-0 pt-4 " + _FOCUS,
             )
@@ -111,7 +145,7 @@ def tabs(*items: _Item, label: str) -> rx.Component:
         ),
         unstyled=True,
         class_name="docs-tabs my-4 w-full min-w-0",
-        **_selection(items, multiple=False),
+        **_selection(items, multiple=False, heading_aliases=heading_aliases),
     )
 
 
@@ -153,6 +187,7 @@ def accordion(*items: _Item) -> rx.Component:
                 ),
                 ui.accordion.panel(
                     rx.el.div(content, class_name="min-w-0 pb-4"),
+                    custom_attrs={"data-guide-panel": slug},
                     unstyled=True,
                 ),
                 value=slug,

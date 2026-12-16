@@ -20,7 +20,7 @@ Try the supplier example in [Reflex](https://build.reflex.dev/) with four sample
 2. [Start your first thread](/docs/platform/first-thread/)
    Check the agent’s answer against the four orders. Then try changing the rule or building a dashboard.
 3. [Onboard your team](/docs/platform/onboard-team/)
-   Share the dashboard with buyers or invite an analyst to work with the same data and definitions.
+   On Enterprise, limit dashboard access to invited buyers or invite an analyst to work with the same data and definitions.
 
 ## Where we’re headed
 

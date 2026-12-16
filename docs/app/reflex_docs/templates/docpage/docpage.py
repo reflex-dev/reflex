@@ -459,9 +459,9 @@ def docpage(
             from reflex_docs.templates.docpage.sidebar import sidebar as sb
             from reflex_docs.views.docs_navbar import docs_navbar
 
-            sidebar = sb(url=path, width="300px")
+            sidebar = sb(url=path)
 
-            nav_sidebar = sb(url=path, width="100%")
+            nav_sidebar = sb(url=path, mobile=True)
 
             prev, next = get_prev_next(path)
             links = []
@@ -577,8 +577,12 @@ def docpage(
                         class_name="w-[180px] h-screen sticky top-0 shrink-0 hidden xl:block"
                     ),
                     class_name="docs-reading-layout flex justify-center mx-auto mt-0 max-w-[108rem] h-full min-h-screen w-full",
+                    custom_attrs={
+                        "ref": rx.vars.FunctionStringVar.create(
+                            right_sidebar_item_highlight()
+                        )
+                    },
                 ),
-                on_mount=rx.call_script(right_sidebar_item_highlight()),
             )
 
         from reflex_docs.pages.docs.metadata import docs_metadata

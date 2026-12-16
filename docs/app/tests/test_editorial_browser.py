@@ -53,7 +53,12 @@ def test_spline_preview_waits_for_visibility_and_idle(page: Page, width: int):
         ),
     )
     page.goto(f"{PREVIEW_URL}/docs/wrapping-react/overview/", wait_until="networkidle")
-    preview = page.locator(".docs-demo-preview").first
+    # Target the deferred content itself. The surrounding demo also includes
+    # controls and can extend beyond the small mobile viewport.
+    preview = page.get_by_text(
+        "Interactive preview loads as you scroll.", exact=True
+    ).first
+    page.evaluate("document.fonts.ready")
     pending = "window.previewIdleCallbacks.size"
     # Beyond the viewport and the observer's 200px margin.
     assert preview.bounding_box()["y"] >= 800
@@ -355,7 +360,7 @@ def test_landing_actions_match_marketing_homepage(page: Page, width: int):
     page.add_init_script("localStorage.setItem('theme', 'light')")
     page.goto(f"{PREVIEW_URL}/docs/")
     for section, label in (
-        (".docs-hero", "Explore Framework"),
+        (".docs-hero", "Explore Platform"),
         (".docs-cta", "Try for free"),
     ):
         link = page.locator(section).get_by_role("link", name=label, exact=True)
@@ -418,3 +423,23 @@ def test_navbar_announces_selected_section(page: Page):
         expect(page).to_have_url(f"{PREVIEW_URL}{path}")
         # The closed mobile menu carries the same mark; only the visible tab counts.
         expect(header.locator('a[aria-current="page"]:visible')).to_have_text(label)
+
+
+def test_homepage_quick_links_and_guides(page: Page):
+    """Reference links and tutorial cards should offer distinct destinations."""
+    page.goto(f"{PREVIEW_URL}/docs/")
+    quick_links = page.get_by_role("navigation", name="Quick links")
+    expect(quick_links.get_by_role("link")).to_have_count(3)
+    for name, path in (
+        ("Integrations", "/docs/ai/integrations/overview/"),
+        ("API reference", "/docs/api-reference/app/"),
+        ("Changelog", "/docs/changelog/"),
+    ):
+        expect(quick_links.get_by_role("link", name=name)).to_have_attribute(
+            "href", path
+        )
+    targets = page.locator("main section a:has(h3)").evaluate_all(
+        "links => links.map(link => link.getAttribute('href'))"
+    )
+    assert len(targets) == len(set(targets))
+    assert "/docs/hosting/custom-domains/" in targets

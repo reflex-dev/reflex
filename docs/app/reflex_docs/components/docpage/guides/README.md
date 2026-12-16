@@ -28,6 +28,7 @@ Create a dashboard with a supplier filter.
 | `md guide-tabs <label>` | Mutually exclusive paths | One third-level heading per choice, followed by Markdown. Give the group an accessible label. |
 | `md guide-accordion` | Optional answers | One third-level heading per question, followed by Markdown. |
 | `md guide-callout <kind>` | A result or important detail | One third-level heading and its body. Choose tip, note, warning or success. |
+| `md guide-results` | Sample delivery results | One Markdown table. The Result column marks On time, Late and Open. |
 | `md guide-frame [width]` | A screenshot to check | A PNG image (filename stem containing only letters, digits, underscores or hyphens) under `/docs/platform-guides/` with alt text and a plain caption in a separate paragraph. Supply a maximum width in pixels for small dialogs. |
 | `md guide-card <icon>` | A next step | A Markdown link to a docs page and a plain description in a separate paragraph. Use a Lucide icon name. |
 | `md guide-cards <icons>` | A responsive grid of destinations | One space-separated icon per link and description pair, in order. See the Platform overview. |

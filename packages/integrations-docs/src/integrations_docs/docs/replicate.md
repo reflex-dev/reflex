@@ -18,7 +18,7 @@ Run a model hosted on Replicate and show the result when the prediction finishes
 
 Ask the agent in the app’s thread to try a small example. Keep the credential out of the prompt.
 
-```text prompt
+```text prompt copy-only
 Add a form for one Replicate model. Show the prediction status while it runs, then display the output or the error.
 ```
 
