@@ -1037,6 +1037,8 @@ export function toggleFeedbackPause() {
   if (!c || s.stopping || c.recorder.state === "inactive") return;
   if (s.pausedAt === null) {
     c.recorder.pause();
+    // A paused recorder can hold the last partial chunk until the tab reloads.
+    c.recorder.requestData();
     s.pausedAt = Date.now();
     clearTimeout(s.limitTimer);
   } else {

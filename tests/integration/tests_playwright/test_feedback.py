@@ -597,6 +597,10 @@ def test_feedback_pill(feedback_app: AppHarness, capture_page: Page):
     page.keyboard.press("Escape")
     pin.click()
     expect(note).to_have_value("Move this")
+    note.fill("   ")
+    page.mouse.click(50, 400)
+    pin.click()
+    expect(note).to_have_value("Move this")
     note.fill("Revert this edit")
     editor = page.locator(".rxfb-comment[data-open]")
     editor.get_by_role("button", name="Cancel", exact=True).click()
@@ -680,6 +684,44 @@ def test_persistent_drawing(feedback_app: AppHarness, capture_page: Page):
     expect(page.locator(".rxfb-draw")).to_have_count(0)
     page.get_by_role("button", name="Resume recording").click()
     expect(draw).to_have_attribute("aria-pressed", "false")
+
+
+def test_pause_flushes_last_note(feedback_app: AppHarness, capture_page: Page):
+    """Reload between periodic chunks and send the note with its video.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    assert feedback_app.app_module is not None
+    received = feedback_app.app_module.received
+    _open_app(feedback_app, page)
+    # Keep the first timeslice open until the user pauses, even on slow CI.
+    page.evaluate("""() => {
+        const start = MediaRecorder.prototype.start;
+        MediaRecorder.prototype.start = function () { start.call(this); };
+    }""")
+    page.get_by_role("button", name="Feedback", exact=True).click()
+    page.get_by_role("button", name="Add comment").click()
+    page.mouse.move(100, 100)
+    page.mouse.down()
+    page.mouse.move(250, 180, steps=4)
+    page.mouse.up()
+    note = page.get_by_role("textbox", name="Comment 1")
+    note.fill("Last note")
+    note.press("Enter")
+    _wait_for_saved(page, frames=1)
+    page.get_by_role("button", name="Pause recording").click()
+    _wait_for_saved(page, chunks=1)
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.reload()
+    page.get_by_role("button", name="Send", exact=True).click()
+    expect(page.get_by_text("Thanks, feedback sent!")).to_be_visible(timeout=20_000)
+    metadata = received[-1][1]
+    (comment,) = metadata["comments"]
+    assert comment["text"] == comment["frame"]["text"] == "Last note"
+    assert comment["time_ms"] <= comment["frame"]["time_ms"] <= metadata["duration_ms"]
 
 
 def test_reload_during_pause(feedback_app: AppHarness, capture_page: Page):

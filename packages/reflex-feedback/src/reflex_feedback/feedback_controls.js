@@ -521,6 +521,34 @@ function bindToolbar(root, panel, on) {
   };
 }
 
+function inset(value, limit, margin) {
+  return Math.max(margin, Math.min(limit - margin, value));
+}
+
+function overlapsToolbar(left, top, width, height, bar, gap) {
+  return (
+    left < bar.right + gap &&
+    left + width > bar.left - gap &&
+    top < bar.bottom + gap &&
+    top + height > bar.top - gap
+  );
+}
+
+function pinTop(x, y, bar) {
+  if (!overlapsToolbar(x, y, 0, 0, bar, 16)) return y;
+  return bar.top > innerHeight / 2 ? bar.top - 20 : bar.bottom + 20;
+}
+
+function editorTop(left, top, width, height, pinY, bar) {
+  const y = inset(top, innerHeight - height, 12);
+  if (!overlapsToolbar(left, y, width, height, bar, 8)) return y;
+  const before = bar.top - height - 8;
+  const after = bar.bottom + 8;
+  const bottom = innerHeight - height - 12;
+  if (before >= 12 && (after > bottom || pinY < bar.top)) return before;
+  return after <= bottom ? after : y;
+}
+
 function bindPins(root, toolbar, on) {
   let origin;
   let moving;
@@ -640,40 +668,17 @@ function bindPins(root, toolbar, on) {
     const [y, x] = box.dataset.corner || "br";
     const anchorX = x === "r" ? rect.right : rect.left;
     const anchorY = y === "b" ? rect.bottom : rect.top;
-    const px = Math.min(innerWidth - 16, Math.max(16, anchorX));
     const bar = toolbar.getBoundingClientRect();
-    let py = anchorY;
-    if (
-      px > bar.left - 16 &&
-      px < bar.right + 16 &&
-      py > bar.top - 16 &&
-      py < bar.bottom + 16
-    ) {
-      py = bar.top > innerHeight / 2 ? bar.top - 20 : bar.bottom + 20;
-    }
+    const px = inset(anchorX, innerWidth, 16);
+    const py = pinTop(px, anchorY, bar);
     const editor = box.querySelector(".rxfb-editor");
     const width = editor.offsetWidth;
-    const left = Math.max(
-      12,
-      Math.min(innerWidth - width - 12, px - width / 2),
-    );
     const height = editor.offsetHeight;
+    const left = inset(px - width / 2, innerWidth - width, 12);
     const gap = 27;
     const above = py + gap + height > innerHeight - 12 && py > innerHeight / 2;
     const top = above ? py - gap - height : py + gap;
-    const bottom = innerHeight - height - 12;
-    let clamped = Math.max(12, Math.min(bottom, top));
-    if (
-      left < bar.right + 8 &&
-      left + width > bar.left - 8 &&
-      clamped < bar.bottom + 8 &&
-      clamped + height > bar.top - 8
-    ) {
-      const before = bar.top - height - 8;
-      const after = bar.bottom + 8;
-      if (before >= 12 && (after > bottom || py < bar.top)) clamped = before;
-      else if (after <= bottom) clamped = after;
-    }
+    const clamped = editorTop(left, top, width, height, py, bar);
     editor.style.translate = "0 " + (clamped - top) + "px";
     box.style.setProperty("--pin-x", px - rect.left + "px");
     box.style.setProperty("--pin-y", py - rect.top + "px");
@@ -716,18 +721,22 @@ function bindPins(root, toolbar, on) {
   on(window, "resize", schedulePlacement);
   on(toolbar, "transitionend", schedulePlacement);
 
-  function cancel(box) {
+  function restoreNote(box) {
     const field = box.querySelector("textarea");
-    if (!box.dataset.saved) {
-      box.querySelector(".rxfb-remove").click();
-      return;
-    }
     const setter = Object.getOwnPropertyDescriptor(
       HTMLTextAreaElement.prototype,
       "value",
     ).set;
     setter.call(field, box.dataset.saved);
     field.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function cancel(box) {
+    if (!box.dataset.saved) {
+      box.querySelector(".rxfb-remove").click();
+      return;
+    }
+    restoreNote(box);
     if (document.activeElement instanceof HTMLElement)
       document.activeElement.blur();
   }
@@ -747,6 +756,8 @@ function bindPins(root, toolbar, on) {
   on(root, "focusout", (event) => {
     const box = event.target.closest(OPEN_COMMENT);
     if (!box || box.contains(event.relatedTarget)) return;
+    if (box.dataset.saved && !box.querySelector("textarea").value.trim())
+      restoreNote(box);
     box.removeAttribute("data-open");
     box.querySelector(PIN).setAttribute("aria-expanded", "false");
     keepNoteForFrame(box);
