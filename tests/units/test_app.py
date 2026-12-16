@@ -6330,11 +6330,9 @@ async def event_namespace_with_processor_mock(
     event_namespace.emit = AsyncMock()
     token_manager = event_namespace._token_manager
     yield event_namespace
-    # The token manager is backed by redis when one is configured; drop the
-    # tokens these tests link so they do not show up in another test's
-    # enumeration of the shared instance. Awaited rather than run in a fresh
-    # loop via asyncio.run: the redis client is bound to the test's loop.
+    # Disconnect shared Redis tokens and stop the subscribers on their own loop.
     await token_manager.disconnect_all()
+    await token_manager.close()
 
 
 @pytest.mark.parametrize("owner", ["current", "replacement", "remote", "missing"])
@@ -7508,6 +7506,7 @@ async def test_on_event_does_not_watch_frontend_results_in_prod(
         await event_namespace.on_event("sid1", _client_event_payload())
     finally:
         await event_namespace._token_manager.disconnect_all()
+        await event_namespace._token_manager.close()
     cast(AsyncMock, app.event_processor.enqueue).assert_awaited_once()
     future.add_done_callback.assert_not_called()
 
@@ -8132,6 +8131,7 @@ async def test_connect_disconnect_counts_connections(otel_metrics):
     assert point.value == 1
     # Release t2 so a shared token store (redis) does not leak into other tests.
     await ns._token_manager.disconnect_all()
+    await ns._token_manager.close()
 
 
 def test_compile_installs_browser_plugin(
