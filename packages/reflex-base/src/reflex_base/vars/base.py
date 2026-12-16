@@ -2950,44 +2950,23 @@ class ComputedVar(Var[RETURN_TYPE]):
         return f"__last_delta_{self._js_expr}"
 
     def _pending_delta_record(
-        self, instance: StateNode, value: Any, token: str
-    ) -> tuple[str, tuple[str, Any] | None] | None:
-        """Decide whether the value an uncached var contributes has to be sent.
-
-        Uncached vars are recomputed for every delta, but recomputing does not
-        imply the value changed. Keeping a key for the last value that was sent
-        to the client allows an unchanged value to be omitted from the delta,
-        avoiding a needless re-render on the frontend.
-
-        The client token is recorded alongside the key because a single state
-        instance can serve several clients (linked shared states): a value that
-        was already sent to one client still has to be sent to the others.
-
-        Nothing is written here: only the caller knows which of the values it
-        computes survive into the delta the client actually receives, and a
-        value that a downstream filter withholds still has to be sent later.
+        self, value: Any, token: str
+    ) -> tuple[str, tuple[str, Any] | None]:
+        """Build a delivery record for an uncached computed value.
 
         Args:
-            instance: The state instance that the computed var is attached to.
             value: The freshly computed value.
-            token: The client token the delta is being produced for.
+            token: The receiving client, since linked states can serve several clients.
 
         Returns:
-            None when the value matches the last one recorded as sent and can
-            be left out of the delta, otherwise the instance attribute holding
-            the record and what to store in it once the value has been
-            delivered -- None there for a value that cannot be compared, whose
-            record has to be dropped instead.
+            The record attribute and its new value. An unkeyable value clears
+            the previous record on delivery.
         """
-        attr = self._last_delta_key_attr
         key = _delta_value_key(value)
-        if key is _UNKEYABLE_VALUE:
-            # The value can never be compared, so it always has to be sent.
-            return attr, None
-        recorded = (token, key)
-        if getattr(instance, attr, None) == recorded:
-            return None
-        return attr, recorded
+        return self._last_delta_key_attr, None if key is _UNKEYABLE_VALUE else (
+            token,
+            key,
+        )
 
     def needs_update(self, instance: StateNode) -> bool:
         """Check if the computed var needs to be updated.

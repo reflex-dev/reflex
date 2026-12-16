@@ -150,6 +150,8 @@ def _commit_delta_records(pending: list[_DeltaRecord], delta: Delta) -> None:
                 # Nothing was recorded, so there is nothing to serialize.
                 continue
         else:
+            if getattr(instance, attr, None) == stored:
+                continue
             setattr(instance, attr, stored)
         # Ensure the recorded value gets serialized to redis.
         instance._was_touched = True
@@ -311,12 +313,18 @@ def _record_or_drop_delta_value(
 
     Returns:
         The value, or ``_DROP_FROM_DELTA`` when it matches the last value that
-        was recorded as sent to the client.
+        was recorded as sent to the client outside hydration.
     """
-    record = cvar._pending_delta_record(instance, value, token)
-    if record is None:
+    attr, record = cvar._pending_delta_record(value, token)
+    # During hydration we are correcting a fresh snapshot. It may differ
+    # from the previous delivery even when the correction matches it.
+    if (
+        record is not None
+        and _deferred_delta_records.get() is None
+        and getattr(instance, attr, None) == record
+    ):
         return _DROP_FROM_DELTA
-    pending.append(_DeltaRecord(state_name, key, value, instance, *record))
+    pending.append(_DeltaRecord(state_name, key, value, instance, attr, record))
     return value
 
 

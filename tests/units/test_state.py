@@ -2223,6 +2223,39 @@ async def test_uncached_computed_var_mixed_key_dict_deduped():
     assert await mks._get_resolved_delta() == {}
 
 
+@pytest.mark.usefixtures("app")
+@pytest.mark.parametrize("with_load", [False, True])
+async def test_hydration_corrects_snapshot_to_previous_value(
+    with_load: bool, attached_mock_event_context: EventContext, emitted_deltas: list
+):
+    """A correction can match the previous delivery but differ from the snapshot.
+
+    Args:
+        with_load: Whether to run the combined hydration and load handler.
+        attached_mock_event_context: The receiving client.
+        emitted_deltas: Deltas delivered during hydration.
+    """
+    readings = iter([1, 2, 1, 1])
+
+    class ReadingState(BaseState):
+        is_hydrated: bool = False
+
+        @rx.var(cache=False)
+        def reading(self) -> int:
+            return next(readings)
+
+    state = ReadingState()
+    name, key = state.get_full_name(), "reading" + FIELD_MARKER
+    assert (await state._get_resolved_delta())[name][key] == 1
+    state._clean()
+    handler = State.hydrate_and_load if with_load else State.hydrate
+    await handler.fn(state)  # pyright: ignore[reportArgumentType]
+    state._clean()
+    assert emitted_deltas[0][0] == attached_mock_event_context.token
+    assert emitted_deltas[0][1][name][key] == 1
+    assert await state._get_resolved_delta() == {}
+
+
 async def test_uncached_computed_var_recorded_on_hydrate(
     attached_mock_event_context: EventContext,
     emitted_deltas: list,
