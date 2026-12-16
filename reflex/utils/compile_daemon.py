@@ -271,7 +271,7 @@ class _DirectoryStamp(NamedTuple):
     listing: dependencies.Listing
 
 
-_Snapshot = dict[Path, page_cache.StatKey | _DirectoryStamp]
+_Snapshot = dict[Path, page_cache.StatKey | _DirectoryStamp | None]
 
 
 @dataclass
@@ -534,28 +534,33 @@ def _dependency_snapshot(state: _WatchState) -> _Snapshot:
         state: The watch state whose known dependencies to stat.
 
     Returns:
-        Metadata or ordered listing for every readable watched input.
+        File metadata, ordered listings and explicit absences for restart inputs.
     """
-    return _snapshot(state.watch_paths(), state.directories)
+    snapshot = _snapshot(state.watch_paths(), state.directories)
+    # A lockfile created during a compile must still be absent in the
+    # pre-compile snapshot when it overrides the new snapshot for workers.
+    for path in state.globals_:
+        snapshot.setdefault(path, None)
+    return snapshot
 
 
 def _known_snapshot(state: _WatchState, snapshot: _Snapshot) -> _Snapshot:
-    """Restrict a snapshot to recorded compile inputs.
+    """Keep only inputs whose edits trigger a compile or daemon restart.
 
-    Only their edits are sure to trigger a compile; a backend worker waiting on
-    any other file could wait for a build that never comes.
+    Workers must check global files even when no manifest was published.
 
     Args:
         state: The watch state the snapshot was taken for.
         snapshot: ``{path: stat key}`` of the watched inputs.
 
     Returns:
-        The entries of ``snapshot`` for ``state.known``.
+        The recorded file dependencies and restart inputs.
     """
     return {
         p: m
         for p, m in snapshot.items()
-        if p in state.known and not isinstance(m, _DirectoryStamp)
+        if (p in state.known or p in state.globals_)
+        and not isinstance(m, _DirectoryStamp)
     }
 
 
@@ -608,6 +613,13 @@ def _unbuilt_changes(state: _WatchState) -> set[Path]:
         if isinstance(stamp := checkpoint.get(path), _DirectoryStamp)
     }
     changes = dependencies.changed_membership(manifest, state.glob_matches, listings)
+    # An absent global has no entry for the file validator to check.
+    changes.update(
+        path
+        for name in manifest.get("globals_absent", ())
+        if checkpoint.get(path := Path(name)) is not None
+        and page_cache.file_entry(name) is not None
+    )
     changes.update(
         path for path, keys in entries.items() if not validator.unchanged(keys)
     )
@@ -1054,7 +1066,7 @@ def _built_inputs_current() -> bool:
     except (OSError, ValueError):
         return False
     return isinstance(built, dict) and all(
-        isinstance(key, list) and _watch_key(Path(path)) == tuple(key)
+        _watch_key(Path(path)) == (tuple(key) if isinstance(key, list) else key)
         for path, key in built.items()
     )
 

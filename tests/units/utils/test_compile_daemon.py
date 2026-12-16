@@ -158,7 +158,7 @@ def test_snapshot_detects_external_markdown_change(tmp_path, monkeypatch):
     assert sibling_md.resolve().parent in state.targets()
 
     # Force a distinct mtime (deterministic, independent of fs mtime resolution).
-    bumped = snap1[sibling_md.resolve()][0] + 1_000_000_000
+    bumped = sibling_md.stat().st_mtime_ns + 1_000_000_000
     os.utime(sibling_md, ns=(bumped, bumped))
     snap2 = compile_daemon._snapshot(state.watch_paths())
     assert snap2[sibling_md.resolve()] != snap1[sibling_md.resolve()]
@@ -222,7 +222,7 @@ def test_missed_changes_catches_edits_during_compile(tmp_path):
     b.write_text("1")
     state = compile_daemon._WatchState([tmp_path], tmp_path, known={a, b})
     before = compile_daemon._dependency_snapshot(state)
-    bumped = before[b][0] + 1_000_000_000
+    bumped = b.stat().st_mtime_ns + 1_000_000_000
     os.utime(b, ns=(bumped, bumped))
     c = tmp_path / "c.py"
     c.write_text("1")
@@ -279,7 +279,7 @@ def test_record_built_inputs_retries_windows_readers(
     compile_daemon._record_built_inputs(built)
     record = compile_daemon._built_inputs_path()
     previous_record = record.read_text()
-    mtime = built[page][0] + 1_000_000_000
+    mtime = page.stat().st_mtime_ns + 1_000_000_000
     os.utime(page, ns=(mtime, mtime))
     replace = Path.replace
     attempts = 0
@@ -362,7 +362,7 @@ def test_wait_for_compile_waits_for_unbuilt_edits(tmp_path, monkeypatch):
     start = time.monotonic()
     compile_daemon.wait_for_compile(timeout=1)
     assert time.monotonic() - start < 0.2
-    mtime = built[page][0] + 1_000_000_000
+    mtime = page.stat().st_mtime_ns + 1_000_000_000
     os.utime(page, ns=(mtime, mtime))
     start = time.monotonic()
     compile_daemon.wait_for_compile(timeout=0.3)
@@ -379,6 +379,29 @@ def test_wait_for_compile_waits_for_unbuilt_edits(tmp_path, monkeypatch):
         assert compile_daemon._built_inputs_current()
     finally:
         timer.join()
+
+
+@pytest.mark.parametrize("name", ["uv.lock", "rxconfig.py"])
+def test_global_edits_block_workers_before_daemon_restart(tmp_path, monkeypatch, name):
+    """A new lockfile or a config edit without a manifest must block old markers."""
+    path = tmp_path / name
+    manifest = None
+    if name == "uv.lock":
+        manifest = {"files": {}, "pages": {}, "globals_absent": [str(path)]}
+    else:
+        path.write_text("stateful = False")
+    monkeypatch.setattr("reflex.utils.prerequisites.get_backend_dir", lambda: tmp_path)
+    monkeypatch.setattr(disk_cache, "load_manifest", lambda: manifest)
+    monkeypatch.setattr(compile_daemon, "_daemon_claimed", lambda: True)
+    state = compile_daemon._WatchState.build([tmp_path], tmp_path)
+    before = compile_daemon._dependency_snapshot(state)
+    compile_daemon._record_built_inputs(compile_daemon._known_snapshot(state, before))
+    assert compile_daemon.wait_for_compile(timeout=1)
+
+    path.write_text("stateful = 1")
+    after = compile_daemon._dependency_snapshot(state)
+    assert compile_daemon._missed_changes(before, after) == {path}
+    assert not compile_daemon.wait_for_compile(timeout=0.05)
 
 
 def test_first_party_module_names_caches_file_classification(tmp_path, monkeypatch):
@@ -1731,6 +1754,17 @@ def test_built_inputs_include_dependencies_the_compile_added(
     data.write_text('{"edited": true}')
     os.utime(data, ns=(1, 1))
     assert not compile_daemon._built_inputs_current()
+
+
+def test_unbuilt_changes_include_new_lockfile(tmp_path, monkeypatch):
+    """A restart input may appear before the daemon takes its first snapshot."""
+    lockfile = tmp_path / "uv.lock"
+    manifest = {"files": {}, "pages": {}, "globals_absent": [str(lockfile)]}
+    monkeypatch.setattr(disk_cache, "load_manifest", lambda: manifest)
+    lockfile.touch()
+    state = compile_daemon._WatchState.build([tmp_path], tmp_path)
+    state.checkpoint = compile_daemon._dependency_snapshot(state)
+    assert compile_daemon._unbuilt_changes(state) == {lockfile}
 
 
 def test_unbuilt_changes_compare_function_slices(tmp_path, monkeypatch):
