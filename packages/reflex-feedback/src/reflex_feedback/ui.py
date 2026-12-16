@@ -275,7 +275,7 @@ def message() -> rx.Var[str]:
             ("resuming", "Pick this tab to continue…"),
             (
                 "unsent",
-                f"Your feedback was not sent before the page reloaded.{lost}",
+                f"Recording stopped. Your feedback has not been sent.{lost}",
             ),
             ("finishing", "Finishing…"),
             ("uploading", "Uploading…"),

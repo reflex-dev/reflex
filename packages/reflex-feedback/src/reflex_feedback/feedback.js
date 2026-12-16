@@ -129,6 +129,8 @@ import {
  * @property {{time_ms: number, url: string}[]} navigations
  * @property {string} title The title of the page the recording started on.
  * @property {{width: number, height: number}} viewport
+ * @property {boolean} muted
+ * @property {"resume" | "stay-paused" | null} discardPrompt Action on Keep.
  * @property {boolean} stopping
  * @property {boolean} sent Whether the backend received the recording.
  * @property {() => void} unwatch Stops following the page.
@@ -139,6 +141,7 @@ import {
  * @typedef {object} SavedState
  * @property {number | null} [pausedAt]
  * @property {number} [pausedMs]
+ * @property {boolean} [muted]
  * @property {number} startedAt
  * @property {string} title
  * @property {{width: number, height: number}} viewport
@@ -580,12 +583,21 @@ export async function startFeedback() {
  */
 export async function sendFeedback() {
   const s = session;
-  if (!s || starting) return;
+  if (!s || starting || s.discardPrompt) return;
   if (state.status === "failed") {
     await submit(s);
     return;
   }
   if (s.stopping || !(s.capture || state.canSend)) return;
+  await stopRecording(s);
+  await submit(s);
+}
+
+/**
+ * Finalize the media independently of the user's decision to submit it.
+ * @param {Session} s
+ */
+async function stopRecording(s) {
   s.stopping = true;
   clearTimeout(s.limitTimer);
   for (const comment of s.comments) {
@@ -609,7 +621,24 @@ export async function sendFeedback() {
   await Promise.all(s.comments.map((comment) => comment.capturing));
   await finishCapture(s);
   void save(s);
-  await submit(s);
+}
+
+/**
+ * A browser-initiated stop must not resolve an open discard prompt as Send.
+ * @param {Session} s
+ */
+async function sharingEnded(s) {
+  if (s.stopping) return;
+  if (!s.discardPrompt) return sendFeedback();
+  await stopRecording(s);
+  s.discardPrompt = null;
+  s.stopping = false;
+  publish({
+    status: "unsent",
+    canResume: false,
+    canSend: recordedParts(s).length > 0,
+    microphone: "off",
+  });
 }
 
 /**
@@ -777,6 +806,8 @@ function createSession(id, release, saved, parts = [], frames = new Map()) {
     navigations: saved.navigations,
     title: saved.title,
     viewport: saved.viewport,
+    muted: saved.muted ?? false,
+    discardPrompt: null,
     stopping: false,
     sent: false,
     unwatch: () => {},
@@ -910,17 +941,17 @@ function startCapture(s, display) {
     paused: false,
     timeLeft: secondsLeft(s),
     microphoneProblem: "",
-    microphone: config.microphone ? "off" : "disabled",
+    microphone: !config.microphone ? "disabled" : s.muted ? "muted" : "off",
   });
   // Starting the mix may need the user's gesture, which started the recording.
   void audioContext.resume();
   // Not awaited: the UI works while the browser asks for the microphone,
   // which joins the mix once allowed.
-  if (config.microphone) void enableMic(s);
+  if (config.microphone && !s.muted) void enableMic(s);
   scheduleLimit(s);
   // The browser's own "Stop sharing" button ends the track.
   display.getVideoTracks()[0].addEventListener("ended", () => {
-    if (s.capture === c) void sendFeedback();
+    if (s.capture === c) void sharingEnded(s);
   });
   recorder.start(1000);
   noteNavigation(s);
@@ -956,6 +987,7 @@ async function requestMic(s, c) {
     const source = c.audioContext.createMediaStreamSource(mic);
     source.connect(c.mix);
     c.mic = mic;
+    s.muted = false;
     // The browser ends the track when the device goes away or access is
     // revoked: let the button ask for the microphone again.
     mic.getAudioTracks()[0].addEventListener("ended", () => {
@@ -993,6 +1025,8 @@ export function toggleFeedbackMicrophone() {
     return;
   }
   track.enabled = !track.enabled;
+  s.muted = !track.enabled;
+  void save(s);
   showMic(s, c);
 }
 
@@ -1030,11 +1064,30 @@ function scheduleLimit(s) {
   );
 }
 
+/** Pause while the default controls ask whether to discard the recording. */
+export function confirmFeedbackDiscard() {
+  const s = session;
+  if (!s?.capture || s.stopping || s.discardPrompt) return;
+  const resume = s.pausedAt === null;
+  if (resume) toggleFeedbackPause();
+  s.discardPrompt = resume ? "resume" : "stay-paused";
+}
+
+/** Restore the state from before the discard prompt. */
+export function keepFeedbackRecording() {
+  const s = session;
+  if (!s?.discardPrompt || s.stopping) return;
+  const action = s.discardPrompt;
+  s.discardPrompt = null;
+  if (action === "resume") toggleFeedbackPause();
+}
+
 /** Pause or resume without ending the browser's sharing session. */
 export function toggleFeedbackPause() {
   const s = session;
   const c = s?.capture;
-  if (!c || s.stopping || c.recorder.state === "inactive") return;
+  if (!c || s.stopping || s.discardPrompt || c.recorder.state === "inactive")
+    return;
   if (s.pausedAt === null) {
     c.recorder.pause();
     // A paused recorder can hold the last partial chunk until the tab reloads.
@@ -1861,6 +1914,7 @@ async function save(s, put) {
     startedAt: s.startedAt,
     pausedAt: s.pausedAt,
     pausedMs: s.pausedMs,
+    muted: s.muted,
     title: s.title,
     viewport: s.viewport,
     navigations: s.navigations,
@@ -1874,7 +1928,11 @@ async function save(s, put) {
       offset: comment.offset,
       size: comment.size,
       record: comment.record,
-      text: comment.text,
+      // Reload skips focusout. Preserve a pin's last saved value while its
+      // draft is blank, just as leaving the editor would.
+      text: comment.text.trim()
+        ? comment.text
+        : (comment.el?.dataset.saved ?? comment.text),
     })),
   };
   return transact("readwrite", (stores) => {

@@ -1,9 +1,10 @@
 /** Pointer and keyboard interactions for the default Reflex controls. */
 import { createElement, useLayoutEffect, useRef } from "react";
 import {
+  confirmFeedbackDiscard,
+  keepFeedbackRecording,
   moveFeedbackComment,
   toggleFeedbackDrawing,
-  toggleFeedbackPause,
   useFeedbackMeter,
 } from "./feedback";
 import "./feedback.css";
@@ -166,16 +167,21 @@ function bindToolbar(root, panel, on) {
     tooltip.hidden = true;
     if (suppress) suppressed = true;
   }
+  function canShowTip() {
+    return (
+      open() &&
+      !suppressed &&
+      palette.hidden &&
+      confirmation.hidden &&
+      !drag?.moving &&
+      notice.hidden
+    );
+  }
   function showTip(button) {
     if (
+      !canShowTip() ||
       !button?.isConnected ||
       button.disabled ||
-      !open() ||
-      suppressed ||
-      !palette.hidden ||
-      !confirmation.hidden ||
-      drag?.moving ||
-      !notice.hidden ||
       !button.matches(":hover,:focus-visible")
     )
       return;
@@ -266,29 +272,28 @@ function bindToolbar(root, panel, on) {
     );
   }
 
+  function layoutPanel() {
+    const expanded = Math.min(innerWidth - 24, controls.offsetWidth + 50);
+    const width = open()
+      ? expanded
+      : Math.ceil(parseFloat(getComputedStyle(progress).width));
+    panel.style.width = width + "px";
+    let right = saved?.x ?? 20;
+    if (panel.dataset.status === "sent" && innerWidth - right < width + 20) {
+      right -= width - 116;
+    }
+    place(panel, right, saved?.y ?? innerHeight - 64, width);
+    if (!panel.dataset.bound) {
+      // The popover has no geometry until the recorder opens it.
+      panel.getBoundingClientRect();
+      panel.dataset.bound = "true";
+    }
+  }
   function layout() {
     if (drag?.moving) return;
     const el = current();
-    if (!el) return;
-    if (el === panel) {
-      const expanded = Math.min(innerWidth - 24, controls.offsetWidth + 50);
-      const width = open()
-        ? expanded
-        : Math.ceil(parseFloat(getComputedStyle(progress).width));
-      panel.style.width = width + "px";
-      let right = saved?.x ?? 20;
-      if (panel.dataset.status === "sent" && innerWidth - right < width + 20) {
-        right -= width - 116;
-      }
-      place(panel, right, saved?.y ?? innerHeight - 64, width);
-      if (!panel.dataset.bound) {
-        // The popover has no geometry until the recorder opens it.
-        panel.getBoundingClientRect();
-        panel.dataset.bound = "true";
-      }
-    } else if (saved) {
-      place(el, saved.x, saved.y);
-    }
+    if (el === panel) layoutPanel();
+    else if (el && saved) place(el, saved.x, saved.y);
   }
   let layoutFrame;
   function scheduleLayout() {
@@ -349,6 +354,14 @@ function bindToolbar(root, panel, on) {
     },
     true,
   );
+  function finishPosition(el, commit) {
+    if (!commit) {
+      if (!saved && el !== panel) el.removeAttribute("style");
+      return;
+    }
+    saved = { x: parseFloat(el.style.right), y: parseFloat(el.style.top) };
+    write("position", JSON.stringify(saved));
+  }
   function finish(commit, e) {
     if (!drag || (e && e.pointerId !== drag.id)) return;
     const { el, moving, id } = drag;
@@ -356,10 +369,7 @@ function bindToolbar(root, panel, on) {
     if (!moving) return;
     swallowed = el;
     if (el.hasPointerCapture(id)) el.releasePointerCapture(id);
-    if (commit) {
-      saved = { x: parseFloat(el.style.right), y: parseFloat(el.style.top) };
-      write("position", JSON.stringify(saved));
-    } else if (!saved && el !== panel) el.removeAttribute("style");
+    finishPosition(el, commit);
     el.removeAttribute("data-dragging");
     layout();
   }
@@ -401,11 +411,9 @@ function bindToolbar(root, panel, on) {
     }
     layout();
   }
-  let resumeOnKeep = false;
   function keepRecording() {
     confirmation.hidden = true;
-    if (resumeOnKeep && recording() && panel.dataset.paused === "true")
-      toggleFeedbackPause();
+    keepFeedbackRecording();
     toggle.focus({ preventScroll: true });
     dismissTip(true);
   }
@@ -420,8 +428,7 @@ function bindToolbar(root, panel, on) {
     if (open() && recording()) {
       colors(false);
       show("");
-      resumeOnKeep = panel.dataset.paused !== "true";
-      if (resumeOnKeep) toggleFeedbackPause();
+      confirmFeedbackDiscard();
       confirmation.hidden = false;
       keep.focus({ preventScroll: true });
       return;
@@ -444,6 +451,20 @@ function bindToolbar(root, panel, on) {
     },
     true,
   );
+  function handleEscape(e) {
+    if (drag) return finish(false);
+    const drawing = panel.dataset.drawing === "true";
+    dismissTip(true);
+    if (!confirmation.hidden) {
+      e.stopPropagation();
+      keepRecording();
+    } else if (!palette.hidden) {
+      colors(false);
+      panel.querySelector(PALETTE_BUTTON)?.focus({ preventScroll: true });
+      dismissTip(true);
+      if (!drawing) e.stopPropagation();
+    } else if (open() && !drawing) expand(false);
+  }
   on(
     document,
     "keydown",
@@ -455,18 +476,7 @@ function bindToolbar(root, panel, on) {
         e.target.closest(`textarea,input,${OPEN_COMMENT}`)
       )
         return;
-      if (drag) return finish(false);
-      const drawing = panel.dataset.drawing === "true";
-      dismissTip(true);
-      if (!confirmation.hidden) {
-        e.stopPropagation();
-        keepRecording();
-      } else if (!palette.hidden) {
-        colors(false);
-        panel.querySelector(PALETTE_BUTTON)?.focus({ preventScroll: true });
-        dismissTip(true);
-        if (!drawing) e.stopPropagation();
-      } else if (open() && !drawing) expand(false);
+      handleEscape(e);
     },
     true,
   );
@@ -484,15 +494,21 @@ function bindToolbar(root, panel, on) {
     }
   });
   let prior;
+  function updatePanel(status) {
+    if (status === "recording" || status === "starting") {
+      expand(true);
+      show("");
+    } else if (panel.dataset.progress === "true" || status === "idle") {
+      expand(false);
+    }
+  }
   function sync() {
     const status = panel.dataset.status;
     if (prior !== status) {
       confirmation.hidden = true;
       dismissTip(true);
       colors(false);
-      if (status === "recording" || status === "starting") expand(true);
-      if (panel.dataset.progress === "true" || status === "idle") expand(false);
-      if (status === "starting" || status === "recording") show("");
+      updatePanel(status);
       if (prior === "starting" && status === "idle" && !panel.dataset.problem)
         show(
           "Recording didn't start. Choose this tab and share it to try again.",

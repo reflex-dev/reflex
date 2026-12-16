@@ -130,6 +130,9 @@ def FeedbackApp():
                 id="card",
                 style={"width": "300px", "height": "120px"},
             ),
+            rx.el.button(
+                "Custom pause", on_click=reflex_feedback.recorder.toggle_pause
+            ),
         )
 
     def other():
@@ -740,6 +743,9 @@ def test_reload_during_pause(feedback_app: AppHarness, capture_page: Page):
     page.get_by_role("button", name="Feedback", exact=True).click()
     pause = page.get_by_role("button", name="Pause recording")
     expect(pause).to_be_visible()
+    page.get_by_role("button", name="Mute microphone", exact=True).click()
+    unmute = page.get_by_role("button", name="Unmute microphone", exact=True)
+    expect(unmute).to_be_visible()
     page.clock.set_fixed_time(start + timedelta(seconds=5))
     _wait_for_saved(page, chunks=1)
     pause.click()
@@ -753,6 +759,11 @@ def test_reload_during_pause(feedback_app: AppHarness, capture_page: Page):
     page.clock.set_fixed_time(start + timedelta(minutes=2))
     resume.click()
     expect(pause).to_be_visible()
+    expect(unmute).to_be_visible()
+    unmute.click()
+    expect(
+        page.get_by_role("button", name="Mute microphone", exact=True)
+    ).to_be_visible()
     page.clock.set_fixed_time(start + timedelta(minutes=2, seconds=2))
     page.get_by_role("button", name="Add comment").click()
     page.mouse.move(100, 100)
@@ -777,6 +788,81 @@ def test_reload_during_pause(feedback_app: AppHarness, capture_page: Page):
     (comment,) = metadata["comments"]
     assert comment["time_ms"] == comment["frame"]["time_ms"] == 7000
     assert comment["text"] == comment["frame"]["text"] == "After the pause"
+
+
+def test_sharing_ends_during_discard(feedback_app: AppHarness, capture_page: Page):
+    """Ending sharing during confirmation must leave the decision to the user.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    _open_app(feedback_app, page)
+    page.evaluate("""() => {
+        const devices = navigator.mediaDevices;
+        const share = devices.getDisplayMedia.bind(devices);
+        devices.getDisplayMedia = async options => {
+            const stream = await share(options);
+            window.sharedTrack = stream.getVideoTracks()[0];
+            return stream;
+        };
+    }""")
+    uploads = []
+    page.on(
+        "request",
+        lambda r: (
+            uploads.append(r.url) if r.url.endswith("/_reflex/feedback") else None
+        ),
+    )
+    launcher = page.get_by_role("button", name="Feedback", exact=True)
+    launcher.click()
+    close = page.get_by_role("button", name="Discard recording", exact=True)
+    expect(close).to_be_visible()
+    _wait_for_saved(page, chunks=1)
+    close.click()
+    expect(page.get_by_role("alertdialog")).to_be_visible()
+    page.evaluate("""() => {
+        window.sharedTrack.stop();
+        window.sharedTrack.dispatchEvent(new Event("ended"));
+    }""")
+    expect(page.get_by_role("button", name="Send", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Discard", exact=True).click()
+    expect(launcher).to_be_visible()
+    assert uploads == []
+
+
+def test_reload_blank_edit(feedback_app: AppHarness, capture_page: Page):
+    """Recover the saved note when a reload interrupts an invalid edit.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    assert feedback_app.app_module is not None
+    received = feedback_app.app_module.received
+    _open_app(feedback_app, page)
+    page.get_by_role("button", name="Feedback", exact=True).click()
+    page.get_by_role("button", name="Add comment").click()
+    page.mouse.move(100, 100)
+    page.mouse.down()
+    page.mouse.move(250, 180, steps=4)
+    page.mouse.up()
+    note = page.get_by_role("textbox", name="Comment 1")
+    note.fill("Saved text")
+    note.press("Enter")
+    _wait_for_saved(page, chunks=1, frames=1)
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Edit comment 1").click()
+    note.fill("   ")
+    expect(page.get_by_role("button", name="Save", exact=True)).to_be_disabled()
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.reload()
+    page.get_by_role("button", name="Send", exact=True).click()
+    expect(page.get_by_text("Thanks, feedback sent!")).to_be_visible(timeout=20_000)
+    (comment,) = received[-1][1]["comments"]
+    assert comment["text"] == comment["frame"]["text"] == "Saved text"
 
 
 def test_discard_recording(feedback_app: AppHarness, capture_page: Page):
@@ -807,6 +893,8 @@ def test_discard_recording(feedback_app: AppHarness, capture_page: Page):
     close.click()
     expect(confirm).to_be_visible()
     expect(confirm.get_by_role("button", name="Keep")).to_be_focused()
+    page.get_by_role("button", name="Custom pause").click()
+    expect(confirm).to_be_visible()
     expect(page.locator(".rxfb-tools")).to_have_attribute("data-paused", "true")
     expect(page.locator(".rxfb-draw")).to_have_count(0)
     page.keyboard.press("Escape")

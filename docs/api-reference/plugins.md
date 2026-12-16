@@ -288,7 +288,7 @@ Recording uses `getDisplayMedia` and `MediaRecorder`. In browsers without these 
 
 You can drag **Feedback** out of the way. The browser remembers its position and your annotation color. While recording, select **Add comment** and drag over an area. After **Save** or **Cancel**, drag again to mark another area. Press **Esc** or select **Add comment** again to stop drawing. Drag a saved note’s numbered pin to reposition it. Open a pin to edit or delete its note.
 
-Click the timer to minimize the toolbar. Select **×** to pause and choose whether to **Discard** the recording and notes or **Keep** them. **Keep** restores the previous recording or paused state. **Stop & send** submits the recording and shows the result in the same place.
+Click the timer to minimize the toolbar. Select **×** to pause and choose whether to **Discard** the recording and notes or **Keep** them. **Keep** restores the previous recording or paused state. While this question is open, custom pause and send actions have no effect. If tab sharing ends before you answer, the recording stays in the browser until you select **Send** or **Discard**. If you mute the microphone, it stays muted when you continue after a reload. **Stop & send** submits the recording and shows the result in the same place.
 
 #### Customizing the feedback UI
 
@@ -380,14 +380,14 @@ def feedback_ui() -> rx.Component:
 
 | Var | |
 | --- | --- |
-| `status` | `"unavailable"` (the browser cannot record), `"idle"`, `"starting"` (the browser is asking which tab to record), `"recording"`, `"paused"` (by a reload), `"resuming"`, `"unsent"` (a reload came after the user stopped), `"finishing"`, `"uploading"`, `"failed"` (the upload), `"empty"` (nothing was recorded) or `"sent"`. |
+| `status` | `"unavailable"` (the browser cannot record), `"idle"`, `"starting"` (the browser is asking which tab to record), `"recording"`, `"paused"` (by a reload), `"resuming"`, `"unsent"` (recording stopped before submission), `"finishing"`, `"uploading"`, `"failed"` (the upload), `"empty"` (nothing was recorded) or `"sent"`. |
 | `problem`, `error` | Why the tab could not be recorded: `"no_sound"` (starting again records without it), `"no_source"` or `"failed"`, and the browser's description. |
 | `time_left` | The seconds left until the recording is sent on its own. |
 | `microphone`, `microphone_problem` | `"disabled"` (by the plugin), `"off"`, `"muted"` or `"on"`, and why it is off: `"blocked"`, `"unavailable"` or `"ended"`. |
 | `drawing` | Whether the user is drawing a comment's box. |
 | `paused` | Whether the user has paused the live recording. The status stays `"recording"` while the browser keeps sharing the tab. |
 | `comments` | The comments so far, each with an `id` and its `text`. |
-| `can_resume`, `can_send`, `incomplete` | For a recording kept across a reload: whether it can continue, whether it has anything to send, and whether the browser lost some of it. |
+| `can_resume`, `can_send`, `incomplete` | Whether a stopped or interrupted recording can continue, whether it has anything to send, and whether the browser lost some of it. |
 
 | Action | |
 | --- | --- |

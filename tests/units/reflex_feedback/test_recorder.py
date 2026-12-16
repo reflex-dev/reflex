@@ -82,6 +82,8 @@ def test_vars_match_the_browser_module():
         "editFeedbackComment",
         "removeFeedbackComment",
         "moveFeedbackComment",
+        "confirmFeedbackDiscard",
+        "keepFeedbackRecording",
         "useFeedbackMeter",
         "FeedbackRoot",
         "FeedbackCommentBox",

@@ -44,7 +44,9 @@ to mark another area. Press **Esc** or choose **Add comment** again to stop
 drawing. Drag pins to move them. Open a pin to edit or delete its note.
 Click the timer to minimize the toolbar. Choose **×** and confirm **Discard**
 to delete the recording and notes without sending them. **Keep** returns to
-the previous recording or paused state.
+the previous recording or paused state. If tab sharing ends while you decide,
+choose **Send** or **Discard**. The browser keeps the recording locally until
+you choose. A muted microphone stays muted when you continue after a reload.
 
 **Pause recording** pauses the video and timer while the browser keeps sharing
 the tab. **Stop & send** submits the recording, notes and available screenshots.

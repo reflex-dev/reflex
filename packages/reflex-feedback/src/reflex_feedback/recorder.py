@@ -46,7 +46,7 @@ Status = Literal[
     "paused",
     # The browser is asking the user which tab to continue recording.
     "resuming",
-    # The page reloaded after the user had stopped, before the recording was sent.
+    # Recording stopped before submission. The user can send or discard it.
     "unsent",
     # The last frames and the end of the video are being saved.
     "finishing",
@@ -163,7 +163,7 @@ paused: BooleanVar
 comments: ArrayVar[list[DraftComment]]
 # Whether ``start`` can continue a paused recording: enough time is left.
 can_resume: BooleanVar
-# Whether a recording kept across a reload has anything to send.
+# Whether a stopped or interrupted recording has anything to send.
 can_send: BooleanVar
 # Whether the browser lost some of a recording it kept across a reload.
 incomplete: BooleanVar
