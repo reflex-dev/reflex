@@ -67,12 +67,12 @@ jobs:
         python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
         # Each configuration the suite runs under is a job of its own, so they
         # run side by side rather than one after another in a single job.
-        suite: [no-db, default, redis, redis-oplock, workflow-postgres]
+        suite: [no-db, default, redis, redis-no-oplock, workflow-postgres]
         exclude:
           - os: windows-latest
             suite: redis
           - os: windows-latest
-            suite: redis-oplock
+            suite: redis-no-oplock
           - os: windows-latest
             suite: workflow-postgres
         # Coverage is only measured, and its threshold only enforced, on this
@@ -97,7 +97,7 @@ jobs:
     services:
       # Label used to access the service container
       redis:
-        image: ${{ (matrix.suite == 'redis' || matrix.suite == 'redis-oplock') && 'redis' || '' }}
+        image: ${{ (matrix.suite == 'redis' || matrix.suite == 'redis-no-oplock') && 'redis' || '' }}
         # Set health checks to wait until redis has started
         options: >-
           --health-cmd "redis-cli ping"
@@ -147,11 +147,11 @@ jobs:
         run: |
           export REFLEX_REDIS_URL=redis://localhost:6379
           uv run pytest tests/units $COV
-      - name: Run unit tests w/ redis and OPLOCK_ENABLED
-        if: ${{ matrix.suite == 'redis-oplock' }}
+      - name: Run unit tests w/ redis and OPLOCK_ENABLED off
+        if: ${{ matrix.suite == 'redis-no-oplock' }}
         run: |
           export REFLEX_REDIS_URL=redis://localhost:6379
-          export REFLEX_OPLOCK_ENABLED=true
+          export REFLEX_OPLOCK_ENABLED=false
           uv run pytest tests/units $COV
       - name: Run workflow unit tests w/ postgres
         if: ${{ matrix.suite == 'workflow-postgres' }}

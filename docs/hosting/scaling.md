@@ -240,6 +240,15 @@ For example, cache an expensive, repeatable lookup when bounded staleness is acc
 
 Configure `REFLEX_REDIS_URL` with an ordinary Redis URL for a provider-managed endpoint that handles failover.
 
+### Expect session state in Redis to trail the backend briefly
+
+A backend that handles an event keeps that session's Redis lock for up to `REFLEX_OPLOCK_HOLD_TIME`, by default half of `redis_lock_expiration` (5 seconds), and serves the session's next events from memory. It writes the state back to Redis when that time ends, when another backend asks for the session's lock, or when it shuts down cleanly.
+
+- A backend that is killed loses the changes it has not written back yet, at most one hold time of them. Keep anything that must survive in a durable store.
+- `app.modify_state` takes the lock, so it sees the latest state from any backend. `app.state_manager.get_state` takes no lock and can return state up to one hold time old.
+
+Set `REFLEX_OPLOCK_ENABLED=false` to write the state to Redis after every event instead, at the cost of Redis round trips on each event.
+
 ## Keep builds and state versions compatible
 
 Use `uv` or another locking package manager to freeze dependencies across builds. Replicas sharing a state store must run compatible application code and state schemas.

@@ -2387,6 +2387,26 @@ async def test_waiter_woken_when_the_holder_lock_expired(
     assert await waiting < state_manager_redis.lock_expiration / 10_000 / 2
 
 
+@pytest.mark.parametrize(
+    ("setting", "enabled"), [(None, True), ("true", True), ("false", False)]
+)
+def test_oplock_is_enabled_unless_turned_off(
+    monkeypatch: pytest.MonkeyPatch, setting: str | None, enabled: bool
+) -> None:
+    """A manager holds opportunistic locks unless REFLEX_OPLOCK_ENABLED turns them off.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+        setting: The value of REFLEX_OPLOCK_ENABLED, None when it is unset.
+        enabled: Whether the manager should hold opportunistic locks.
+    """
+    if setting is None:
+        monkeypatch.delenv("REFLEX_OPLOCK_ENABLED", raising=False)
+    else:
+        monkeypatch.setenv("REFLEX_OPLOCK_ENABLED", setting)
+    assert StateManagerRedis(redis=mock_redis())._oplock_enabled is enabled
+
+
 def test_oplock_hold_time_below_one_millisecond(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

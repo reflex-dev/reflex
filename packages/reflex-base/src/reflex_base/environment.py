@@ -958,7 +958,7 @@ class EnvironmentVariables:
     REFLEX_STATE_MANAGER_REDIS_DEBUG: EnvVar[bool] = env_var(False)
 
     # Whether to opportunistically hold the redis lock to allow fast in-memory access while uncontended.
-    REFLEX_OPLOCK_ENABLED: EnvVar[bool] = env_var(False)
+    REFLEX_OPLOCK_ENABLED: EnvVar[bool] = env_var(True)
 
     # How long to opportunistically hold the redis lock (must be less than the token expiration).
     REFLEX_OPLOCK_HOLD_TIME: EnvVar[timedelta] = env_var(timedelta(0))
