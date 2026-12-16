@@ -9,7 +9,7 @@ Read Stripe customers and subscriptions or add payments to an app. Use test data
 
 ## Connect Stripe
 
-1. Open [Stripe API keys](https://dashboard.stripe.com/apikeys) in test mode and copy a test secret key starting with `sk_test_`. A publishable key cannot authenticate server requests.
+1. Open [Stripe API keys](https://dashboard.stripe.com/apikeys) in test mode. Create a restricted key (`rk_test_`) with read access to **Customers** for this example. If you need a test secret key (`sk_test_`), keep it on the server. A publishable key cannot authenticate server requests.
 2. In your project, open **Data & integrations → Explore → Stripe**.
 3. Enter the credential in **API key**. Select **Connect**.
 4. Open **Your integrations** to find the saved connection.

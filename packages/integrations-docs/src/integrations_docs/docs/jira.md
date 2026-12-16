@@ -5,7 +5,7 @@ description: Read assigned issues, priorities, and due dates from Jira Cloud.
 
 # Jira
 
-Show the issues an Atlassian account can see. A shared connection reads Jira as the token owner. For a personal dashboard, use **Only me** for both the connection and the app.
+Show the issues an Atlassian account can see. In an app that uses a shared connection, everyone who opens **Assigned to me** sees the token owner’s issues. For private dashboards, each person should create their own token and choose **Only me** for both the connection and the app.
 
 ## Find your Jira credentials
 

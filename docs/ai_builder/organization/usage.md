@@ -27,7 +27,7 @@ Compare both charts over the same period.
 ````md guide-callout tip
 ### Check the time range before investigating an empty chart
 
-An empty chart can mean there was no usage for the selected project, app, or period. Confirm that the app was running during that window in [deployment history](/docs/hosting/app-management/#history-and-rollback). Check the filters before assuming the deployment has a problem.
+Check the project, app, and date filters. An empty chart can mean the app had no usage in that period. Use [deployment history](/docs/hosting/app-management/#history-and-rollback) to see which versions were deployed and when.
 ````
 
 ## Investigating unexpected usage

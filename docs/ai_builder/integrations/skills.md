@@ -190,7 +190,7 @@ Production mode does not hot reload. Set `PORT` to your app’s port and check w
 lsof -nP -iTCP:"$PORT" -sTCP:LISTEN
 ```
 
-The `-sTCP:LISTEN` filter shows the listener. Stop only the server you started for this app with Ctrl+C in its terminal. Run `reflex run` with the same options to restart it.
+The `-sTCP:LISTEN` filter shows the listener. Stop only the server you started for this app with Ctrl+C in its terminal. If you cannot access that terminal, ask the user to press Ctrl+C there and confirm that the server has stopped. Run `reflex run` with the same options to restart it.
 
 ````
 

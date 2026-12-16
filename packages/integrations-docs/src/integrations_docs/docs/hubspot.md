@@ -16,7 +16,7 @@ Read contacts, companies, deals, and pipelines from a HubSpot account.
 
 ## Check the connection
 
-Open **Threads** in the same project and ask the agent to use the saved connection. Keep the credential out of the prompt.
+Open **Threads** in the same project and ask the agent to use the saved connection. Keep credentials out of prompts and project code. Never commit them to a repository.
 
 ```text prompt
 Look up a HubSpot contact by email. Show the contact ID and name, with a clear message if there is no match. Do not change any contacts.

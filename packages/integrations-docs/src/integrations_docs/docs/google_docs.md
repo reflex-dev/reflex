@@ -5,13 +5,13 @@ description: Read and edit documents the connected Google account can access.
 
 # Google Docs
 
-Apps that use this connection act with the Google account’s permissions. Choose an account whose data the app should access.
+Apps that use this connection act with the Google account’s permissions.
 
 ## Connect Google Docs
 
 1. In your project, open **Data & integrations → Explore → Google Docs**.
 2. Under **Permissions**, choose the access the app needs. Select **Connect Google Docs account**.
-3. Sign in to Google, review the requested permissions, and approve access. Enable the saved connection in the app.
+3. Sign in with the Google account whose documents the app should use, review the requested permissions, and approve access. Enable the saved connection in the app.
 
 If **Google Docs** is missing or sign-in is unavailable, ask your administrator whether it is enabled for this workspace.
 

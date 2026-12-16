@@ -201,6 +201,5 @@ rx.table.root(
 
 ## Notes
 
-- Single-port deployment requires Reflex Enterprise
 - Configuration must be created directly in Databricks, not pushed from GitHub
 - Updates require manual pulling from the deployment interface

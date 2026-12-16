@@ -109,7 +109,13 @@ clear the store (or point the app at a fresh one) when rolling back.
 ````md guide-callout warning
 ### Forward the WebSocket headers
 
-Configure [nginx](https://nginx.org/en/docs/http/websocket.html) or [Apache](https://httpd.apache.org/docs/2.4/mod/mod_proxy.html#protoupgrade) to pass the `Upgrade` header so the browser can connect to the backend.
+Configure [nginx](https://nginx.org/en/docs/http/websocket.html) or [Apache](https://httpd.apache.org/docs/2.4/mod/mod_proxy.html#protoupgrade) to forward WebSocket upgrades to the backend. For nginx, include both directives in the WebSocket location block.
+
+```nginx
+proxy_set_header Upgrade $http_upgrade;
+proxy_set_header Connection "upgrade";
+```
+
 The frontend also sends its Reflex version in the `Sec-WebSocket-Protocol`
 header. nginx and Caddy pass it through. A proxy you write yourself must forward
 this header to the backend and copy the backend's `Sec-WebSocket-Protocol` response header

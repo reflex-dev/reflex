@@ -27,7 +27,7 @@ Return to **Keycloak**. Enter credentials in the connection form only. Keep them
 - **OIDC issuer URI** (`OIDC_ISSUER_URI`) — your Keycloak base URL including the realm path, for example `https://your-host/realms/your-realm`.
 - **OIDC client ID** (`OIDC_CLIENT_ID`) — the client ID from Step 2.
 - **OIDC client secret** (`OIDC_CLIENT_SECRET`) — the client secret from Step 2.
-- **OIDC extra scopes** (`OIDC_EXTRA_SCOPES`) — optional, separated by spaces. Use `offline_access` for offline tokens. To request `groups`, first add a client scope with that name in Keycloak.
+- **OIDC extra scopes** (`OIDC_EXTRA_SCOPES`) — optional, separated by spaces. Request `offline_access` to keep users signed in after their access token expires, up to the seven-day session limit. To request `groups`, first add a client scope with that name in Keycloak.
 
 Select **Connect**. Reflex checks the issuer's discovery document. Your client must allow the `openid`, `profile` and `email` scopes.
 
@@ -35,6 +35,6 @@ Select **Connect**. Reflex checks the issuer's discovery document. Your client m
 
 1. Open your app's thread and ask the agent to use the saved **Keycloak** connection, require sign-in on a page and show the exact redirect URI for the preview.
 2. Register that exact URI in the provider settings from Step 2 to avoid `redirect_uri_mismatch`. If all previews use a shared project URI, register it once and remove any unused temporary URI.
-3. Open the preview in a new tab. Visit the protected page, sign in, then sign out and check that the page requires sign-in again. Sessions last up to seven days.
+3. Open the preview in a new tab. Visit the protected page, sign in, then sign out and check that the page requires sign-in again. Users must sign in again after seven days even if Keycloak issues longer-lived tokens.
 
 If you select **Sign in directly on my deployed app** or the project has no shared redirect URI, register `https://<your-app-domain>/callback` for each deployed address. Recheck any direct preview callback if the preview URL changes.

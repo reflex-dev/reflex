@@ -5,7 +5,7 @@ description: Move a Reflex project to another organization, or move an app to an
 
 # Moving Projects & Apps
 
-Transfer a project when the organization responsible for all its apps changes. To move one app and its threads between teams in the same organization, [move just that app](#moving-an-app-to-another-project).
+Transfer a project when the organization responsible for all its apps changes. To move one app and its threads between projects in the same organization, [move just that app](#moving-an-app-to-another-project).
 
 ## Moving a project to another organization
 
@@ -33,7 +33,7 @@ Members removed by the move regain their previous roles if they still belong to 
 
 You can move an app from one project to another **within the same organization**, for example to group it with related apps.
 
-Open **Apps**, select the app, and go to **Settings**. In the **Project** row, select **Move app** and pick the destination project. The app’s threads and secrets move with it. Review who can access the destination project before you confirm.
+Open **Apps**, select the app, and go to **Settings**. Under **Move or delete**, find the **Project** row, select **Move app**, and pick the destination project. The app’s threads and secrets move with it. Review who can access the destination project before you confirm.
 
 ````md guide-frame 512
 ![Move supplier-dashboard to another project in the same organization.](/docs/platform-guides/move.png)

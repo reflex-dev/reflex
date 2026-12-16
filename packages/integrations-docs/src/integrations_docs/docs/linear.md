@@ -1,11 +1,11 @@
 ---
 tags: DevTools
-description: Read Linear issues and track their status in a project dashboard.
+description: List open Linear issues, assignees, and statuses in a thread.
 ---
 
 # Linear
 
-Read Linear issues and track their status in a project dashboard.
+List open Linear issues, assignees, and statuses in a thread.
 
 ## Connect Linear
 

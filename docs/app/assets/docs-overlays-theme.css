@@ -392,8 +392,6 @@ html .ReflexSearch-overlay :is(.ReflexSearch-escape, .ReflexSearch-hit, .ReflexS
   padding-inline: 0;
 }
 
-.docs-status-controls > a > .text-success-11 { color: var(--muted-foreground); }
-
 .docs-source-actions a {
   min-height: 32px;
   border-radius: var(--docs-control-radius);

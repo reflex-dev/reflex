@@ -28,7 +28,7 @@ def hosting_section() -> rx.Component:
             link_item(
                 "EyeIcon",
                 "Observability",
-                "Monitor your application's health, view logs, and gain insights using the app’s logs and analytics.",
+                "Inspect runtime logs to diagnose errors in a deployed app.",
                 hosting_page.logs.path,
             ),
             link_item(

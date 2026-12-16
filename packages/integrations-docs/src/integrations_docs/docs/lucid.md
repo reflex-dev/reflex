@@ -19,11 +19,14 @@ If the card offers **Connect account**, select it and sign in with Lucid. Your a
 
 1. Open the [Lucid developer portal](https://lucid.app/developer) and select **API keys**. Your Lucid account admin may need to turn on developer tools for you first.
 2. Create a key and select the grants your app needs, such as reading documents or creating them.
-3. Copy the key before you leave the page. Lucid shows it only once.
+3. Copy the key before you leave the page. Lucid shows it only once. The key acts as its creator within the grants you selected. Keep it out of client-side code.
 
 
 Return to the **Lucid** card and select **Paste an API key** if the card has tabs. Paste your API key into **API key**. Select **Connect**, then enable the saved connection in the app that will use it.
 
 ## Check the connection
 
-Search for a known document, then open one page in the app. If the title appears but the page is unavailable, check the account’s document access and the key’s grants. Create a replacement key with the needed grants and update the connection if necessary.
+Search for a known document, then open one page in the app. If the title appears but the page is unavailable, check how you connected.
+
+- **Signed in with Lucid** — Open the document with the same account and check its sharing permissions.
+- **API key** — Check the key owner’s document access and the key’s grants. If a grant is missing, create a replacement key with that grant and update the connection.

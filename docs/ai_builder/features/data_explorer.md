@@ -32,7 +32,7 @@ Use **Playground** when available to ask questions about a connection. A record'
 
 Where **HTTP API** is available in **Explore**, choose it for a publicly reachable HTTPS service. Supply the base URL, authentication method and credential, and optionally a read-only connection check path. **Connect** sends a GET to that path or the base URL and requires a successful response. An optional OpenAPI document on the same host lets the agent list the service's endpoints.
 
-- Open **Playground** to test the API. If the connection also supports browsing data, use **Request** for HTTP calls. Choose a method, enter a path, add parameters, headers or a body, and inspect the status and response. Replace path placeholders before sending.
+- To send an HTTP request, open **Request** if the connection supports browsing data or **Playground** otherwise. Choose a method and enter the path. Replace any path placeholders and add parameters, headers, or a body as needed. Send the request and check the status and response.
 - **Endpoints** shows the routes from the spec. A connection manager can set an endpoint to **Auto** or **Ask first**. Review write endpoints carefully before making them automatic.
 - **Waiting for approval** shows app calls held for a manager. Approve or deny a pending call there. Approval lets the call run once when the app next asks for its result.
 - If the spec changed, select **Refresh spec**. If the connection check failed, verify the base URL, credentials, and that the check path accepts a GET.
@@ -45,7 +45,7 @@ Open the saved server to check its connection status, tools, and resources. Savi
 
 ## Upload a reusable file
 
-1. In **Data & integrations**, open **Explore** and choose **Files**. Try the [sample deliveries](/docs/platform/connect-data/#try-the-sample-orders) if you need a small dataset.
+1. In **Data & integrations**, choose **Explore → Bring your own → Files**. Try the [sample deliveries](/docs/platform/connect-data/#try-the-sample-orders) if you need a small dataset.
 2. Select **Choose files** or drop the files onto the upload area. You can upload up to 20 CSV, TSV, XLSX, or JSON files at once, up to 50 MB each. Files uploaded together form one source visible to people who can use project sources.
 3. In **Your integrations**, open **Uploaded file** and select the source. For a source with several files, pick one under **Files**. Use **Preview** to check the parsed rows and **Raw** to inspect the file.
 

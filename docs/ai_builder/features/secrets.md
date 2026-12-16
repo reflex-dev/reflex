@@ -84,7 +84,7 @@ Open a secret's action menu:
 
 Where the secret store supports versioning, open **History** in project secrets and select **Restore** on a previous version. Restoring writes the earlier set as a new version. It cannot reactivate a credential revoked at its provider.
 
-After rotating or deleting a value, revoke the old credential at its provider when applicable and test every affected app and automation.
+Published apps keep the previous value until you restart or republish them. After rotating or deleting a secret, restart or republish each affected app. Test the apps and automations before revoking the old credential at its provider.
 
 ## Permissions
 

@@ -85,7 +85,7 @@ python -c "import secrets; print(secrets.token_hex(32), end='')" | \
     gcloud secrets create reflex-secret-key --project my-gcp-project-id --data-file=-
 ```
 
-Grant the service's runtime service account the **Secret Manager Secret Accessor** role on that secret. Then attach the secret to the service.
+After the first deployment creates the Cloud Run service, grant **Secret Manager Secret Accessor** on this secret to the runtime service account. Use the account you passed to `--service-account` or, by default, the project's Compute Engine default service account (`PROJECT_NUMBER-compute@developer.gserviceaccount.com`). Then attach the secret to the existing service.
 
 ```bash
 gcloud run services update my-reflex-app \

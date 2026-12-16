@@ -177,7 +177,7 @@ Expected for up to 30 minutes, for the reason above. Their next token refresh is
 
 ### Sign-in only works in one environment
 
-Open **Auth** and check the callback addresses. Reflex uses the app's current preview and deployment addresses at sign-in. If the app was renamed or gained a custom domain, try the current address instead of an old bookmark.
+Open **Auth** and check **Sign-in return URLs**. Reflex uses the app's current preview and deployment addresses at sign-in. If the app was renamed or gained a custom domain, try the current address instead of an old bookmark.
 
 ### The tab says sign-in is configured but withdrawn
 

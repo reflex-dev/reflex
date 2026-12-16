@@ -3,9 +3,8 @@
 from reflex_site_shared.route import Route
 
 from reflex_docs.pages.docs import ai_builder, cloud_cliref, hosting, platform
-
-from ..state import SideBarItem
-from .item import create_item
+from reflex_docs.templates.docpage.sidebar.sidebar_items.item import create_item
+from reflex_docs.templates.docpage.sidebar.state import SideBarItem
 
 
 def _page(label: str, route: Route) -> SideBarItem:
@@ -284,7 +283,7 @@ catalog = _group(
 )
 
 administration = _group(
-    "Administration",
+    "Organization & Access",
     _group(
         "Organization",
         _page("Organization Overview", ai_builder.organization.overview),

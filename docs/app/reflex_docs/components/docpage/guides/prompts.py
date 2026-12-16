@@ -12,11 +12,13 @@ _COPY_PROMPT = rx.vars.FunctionStringVar.create(
     """async (event) => {
         const action = event.target.closest('[data-prompt-copy], [data-prompt-open]');
         if (!action) return;
+        if (action.hasAttribute('data-manual-open')) return;
         event.preventDefault();
         const card = event.currentTarget;
         const text = card.querySelector('[data-prompt-text]');
         const status = card.querySelector('[data-prompt-status]');
         const open = action.hasAttribute('data-prompt-open');
+        const label = card.querySelector('[data-copy-label]');
         clearTimeout(status.resetTimer);
         let tab;
         try {
@@ -33,8 +35,16 @@ _COPY_PROMPT = rx.vars.FunctionStringVar.create(
             tab?.close();
             window.getSelection()?.selectAllChildren(text);
             status.textContent = 'Copy manually';
+            if (open) {
+                action.setAttribute('data-manual-open', '');
+                action.querySelector('span').textContent = 'Open Reflex';
+            }
         }
-        status.resetTimer = setTimeout(() => { status.textContent = 'Copy'; }, 2500);
+        label.textContent = status.textContent;
+        status.resetTimer = setTimeout(() => {
+            status.textContent = '';
+            label.textContent = 'Copy';
+        }, 2500);
     }"""
 )
 
@@ -70,8 +80,7 @@ def prompt(
                     rx.icon("copy", size=14, aria_hidden=True),
                     rx.el.span(
                         "Copy",
-                        role="status",
-                        custom_attrs={"data-prompt-status": ""},
+                        custom_attrs={"data-copy-label": ""},
                     ),
                     type="button",
                     aria_label="Copy prompt",
@@ -79,10 +88,15 @@ def prompt(
                     class_name=_ACTION
                     + " min-w-20 text-muted-foreground hover:bg-muted hover:text-foreground",
                 ),
+                rx.el.span(
+                    role="status",
+                    class_name="sr-only",
+                    custom_attrs={"data-prompt-status": ""},
+                ),
                 rx.fragment()
                 if copy_only
                 else rx.el.a(
-                    "Copy & open Reflex",
+                    rx.el.span("Copy & open Reflex"),
                     rx.icon("arrow-up-right", size=14, aria_hidden=True),
                     href=_THREADS_URL,
                     target="_blank",

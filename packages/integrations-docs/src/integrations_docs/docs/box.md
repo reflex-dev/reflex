@@ -28,4 +28,7 @@ Return to the **Box** card and select **Paste an API key** if the card has tabs.
 
 ## Check the connection
 
-Open a test folder from your app and compare a filename with Box. If the listing is empty, invite the service account as a collaborator on that folder. Find its email under **General Settings**. A Box admin must approve any new scopes before they take effect.
+Open a test folder from your app and compare a filename with Box. If the listing is empty, check how you connected.
+
+- **Signed in with Box** — Check that the same account can open the folder in Box.
+- **Platform App** — Find the service account email under **General Settings** and invite it as a collaborator on the folder. A Box admin must approve any new scopes before they take effect.

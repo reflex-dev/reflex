@@ -17,7 +17,7 @@ Copying creates an independent app from an existing Reflex app. Use it to try a 
 Check the copy’s name and visibility before you create it.
 ````
 
-Confirm the new name in **App settings** before making changes. The copy has its own source files. Changes to them leave the original app unchanged. Check which databases and services the copy uses before testing changes that write to external systems.
+Confirm the new name in **App settings** before making changes. The copy has its own source files. Changes to them leave the original app unchanged. Check which databases and services the copy uses before testing changes that write to external systems. Before sharing or publishing the copy, review its integrations, secrets, and visibility.
 
 ````md guide-accordion
 ### Why is Copy missing?

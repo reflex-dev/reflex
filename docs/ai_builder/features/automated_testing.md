@@ -29,7 +29,7 @@ In **Tests**, search existing tests, run an individual test, or select **Run all
 
 A failed test can indicate a problem in the app, an outdated expectation, or an ambiguous test description. Repeat the same steps in **Preview** before deciding what to change.
 
-## Test another app in the same thread
+## Test another app
 
 For an additional app, open **+** and select that app's **Tests** view. Choose **Run unit tests** and use **Fix failed** to ask the agent to address failures. If the app has no tests, ask the agent to add some. Browser tests are listed here, but you must open a thread for that app to run them.
 

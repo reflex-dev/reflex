@@ -13,16 +13,17 @@ from reflex_docgen.markdown import (
 )
 from reflex_site_shared.docs.markdown import ReflexDocTransformer
 
-from .disclosure import accordion, tabs
-from .elements import callout, frame, guide_card
-from .prompts import prompt
-from .reference import code_group
+from reflex_docs.components.docpage.guides.disclosure import accordion, tabs
+from reflex_docs.components.docpage.guides.elements import callout, frame, guide_card
+from reflex_docs.components.docpage.guides.prompts import prompt
+from reflex_docs.components.docpage.guides.reference import code_group
 
 
 class GuideTransformer(ReflexDocTransformer):
     """Add interactive guides to the standard docs renderer."""
 
     def code_block(self, block: CodeBlock) -> rx.Component:
+        """Render prompt actions only for explicitly marked text blocks."""
         if block.language == "text" and block.flags in {
             ("prompt",),
             ("prompt", "copy-only"),
@@ -31,6 +32,7 @@ class GuideTransformer(ReflexDocTransformer):
         return super().code_block(block)
 
     def directive(self, block: DirectiveBlock) -> rx.Component:
+        """Render guide blocks and delegate ordinary directives to the shared renderer."""
         if block.name == "guide-code-group":
             examples = []
             for child in block.children:

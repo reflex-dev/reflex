@@ -30,7 +30,7 @@ Choose whose Zoom account the app uses.
 The app reads one Zoom account, yours or a team account, for everyone who uses it.
 
 1. In your project, open **Data & integrations → Explore → Zoom**.
-2. Choose **Shared account**. If the form only asks for a client ID and secret, follow [Server-to-Server OAuth](#server-to-server-oauth) below.
+2. Choose **Shared account**. For account-wide automations, follow [Server-to-Server OAuth](#server-to-server-oauth) instead.
 3. Pick an access level:
    - **Read meetings and materials**: read your meetings, who attended, and their recordings, transcripts, and summaries. It can't change anything.
    - **Read and manage meetings**: everything above, plus schedule, update, and delete meetings. It can't change account settings.

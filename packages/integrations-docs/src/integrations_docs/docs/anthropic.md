@@ -22,4 +22,6 @@ Ask the agent in the app’s thread to try a small example. Keep the credential 
 Add a ticket summary button that calls Claude on the server. Return a one-sentence summary and one follow-up question.
 ```
 
-In **Preview**, enter “The export hangs at 90% on my laptop.” Check that the summary keeps the percentage and asks for a missing detail. If Claude refuses the request, check the model available to the workspace that owns the key.
+In **Preview**, enter “The export hangs at 90% on my laptop.” Check that the summary keeps the percentage and asks for a missing detail.
+
+If the error mentions model access, choose a model available to the workspace that owns the key. If Claude declines the request, rephrase it to clarify the task.

@@ -274,8 +274,8 @@ def generate_markdown_file_content(entry: MarkdownFileEntry) -> str:
     component_reference = _component_api_reference_markdown(entry.source_path)
     # Keep the guide's content and headings in the plain Markdown download.
     body = re.sub(
-        r"(?ms)^````md guide-(?:tabs|accordion|frame|callout|cards?|code-group|download)\b[^\n]*\n(.*?)\n````[ \t]*$",
-        r"\1",
+        r"(?ms)^````md guide-(?:(?:tabs|code-group)[ \t]+([^\n]+)|(?:accordion|frame|callout|cards?|download)\b[^\n]*)\n(.*?)\n````[ \t]*$",
+        lambda match: (f"**{match[1]}**\n\n" if match[1] else "") + match[2],
         source.rstrip(),
     )
     body = re.sub(r"(?m)^```text prompt(?: copy-only)?$", "```text", body)

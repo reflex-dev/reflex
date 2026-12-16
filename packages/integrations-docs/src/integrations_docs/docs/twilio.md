@@ -9,7 +9,7 @@ Use Twilio to send a delivery update or place a call from an app. A message can 
 
 ## Connect Twilio
 
-1. Open the [Twilio Console](https://console.twilio.com/). Select the account that owns the sending number and copy its **Account SID** and **Auth Token**.
+1. Open the [Twilio Console](https://console.twilio.com/). Select the account that owns the sending number and copy its **Account SID** and **Auth Token**. Keep the token out of client-side code and use separate credentials for development and production.
 2. In your project, open **Data & integrations → Explore → Twilio**.
 3. Enter the SID starting with `AC` in **Account sid** and the matching token in **Auth token**. Select **Connect** and enable the saved connection in your app.
 

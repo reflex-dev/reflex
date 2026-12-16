@@ -131,7 +131,7 @@ Before using a custom integration with a sensitive system:
 
 Open the connection's menu and select **Move to organization** where available. The connection keeps the same credentials, rotation history, and explicit grants. In organization settings, open **Data & integrations** to review shared connections, usage, and member access.
 
-Before moving a connection, check **Used by** and **Manage access**. Give project admins who rely on the connection an explicit grant if they are not organization admins. Otherwise their apps can stop receiving credentials after the move.
+Before moving a connection, check **Used by** and **Manage access**. Give project admins who rely on the connection an explicit grant if they are not organization admins. Otherwise they lose inherited access and can no longer use the connection while building.
 
 To inspect records, test an API, or manage uploaded file versions, see [Data Explorer](/docs/ai/features/data-explorer/). For an app's own PostgreSQL database, see [Managed Database](/docs/ai/features/managed-database/).
 

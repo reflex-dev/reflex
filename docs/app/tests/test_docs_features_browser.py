@@ -855,9 +855,9 @@ def test_sidebar_chevron_contrast(page: Page, width: int, theme: str):
     label = group.locator("p")
     expect(icon).to_be_visible()
     resting, active, foreground = (
-        ("rgb(196, 196, 196)", "rgb(107, 107, 107)", "rgb(10, 10, 10)")
+        ("rgb(144, 144, 144)", "rgb(107, 107, 107)", "rgb(10, 10, 10)")
         if theme == "light"
-        else ("rgb(92, 92, 92)", "rgb(183, 183, 183)", "rgb(245, 245, 245)")
+        else ("rgb(128, 128, 128)", "rgb(183, 183, 183)", "rgb(245, 245, 245)")
     )
     page.mouse.move(0, 0)
     expect(icon).to_have_css("color", resting)
@@ -870,3 +870,22 @@ def test_sidebar_chevron_contrast(page: Page, width: int, theme: str):
     expect(icon).to_have_css("color", resting)
     group.press("Enter")
     expect(icon).to_have_css("color", active)
+
+
+def test_prompt_manual_copy_fallback(page: Page):
+    """Keep the prompt selectable and offer a direct link if clipboard access fails."""
+    page.add_init_script(
+        "Object.defineProperty(navigator, 'clipboard', {value: undefined})"
+    )
+    page.goto(f"{PREVIEW_URL}/docs/platform/first-thread/")
+    card = page.locator("article [data-docs-prompt]").first
+    link = card.get_by_role("link", name="Copy & open Reflex")
+    link.click()
+    expect(card.get_by_role("status")).to_have_text("Copy manually")
+    assert (
+        page.evaluate("window.getSelection().toString()")
+        == card.locator("[data-prompt-text]").text_content()
+    )
+    expect(card.get_by_role("link", name="Open Reflex", exact=True)).to_have_attribute(
+        "href", "https://build.reflex.dev/builder"
+    )

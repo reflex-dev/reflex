@@ -69,7 +69,7 @@ as open orders.
 ````md guide-frame 520
 ![Delivery target entered as a Definitions & rules record in Add project knowledge.](/docs/platform-guides/add-knowledge.png)
 
-Turn on Auto-enable so new threads in this project use the delivery rule.
+Turn on Auto-enable to include the rule when the agent generates apps in this project.
 ````
 
 Use [organization knowledge](/docs/ai/features/knowledge/#organization-context) for company-wide definitions and [app instructions](/docs/ai/features/knowledge/#app-instructions) for rules specific to one app.

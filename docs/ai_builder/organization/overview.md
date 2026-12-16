@@ -58,7 +58,7 @@ If you don't see the option to create one, it isn't included in your current pla
 
 ## Switching organizations
 
-If you belong to more than one organization, open the switcher and select the current organization name to choose another organization. The projects, members, billing, and settings you see always belong to the selected organization. If a project or teammate appears to be missing, check that the right organization is selected.
+If you belong to more than one organization, open the switcher and select the organization you want to work in. The projects, members, billing, and settings you see always belong to the selected organization. If a project or teammate appears to be missing, check that the right organization is selected.
 
 ## Name and ID
 
@@ -113,6 +113,6 @@ Governing and organizing:
 - [Project approvals](/docs/ai/organization/deployment-approvals/) — require sign-off before deployments or project membership changes.
 - [Audit logs](/docs/ai/organization/audit-logs/) — review who did what.
 - [Moving projects & apps](/docs/ai/organization/moving-projects-and-apps/) — move work between projects and organizations.
-- [Connect a cloud provider](/docs/ai/organization/cloud-providers/) — run apps on your own infrastructure.
+- [Connect a cloud provider](/docs/ai/organization/cloud-providers/) — manage Google Cloud connections for your organization.
 
 Use [Policies and Limits](/docs/ai/organization/policies-and-limits/) to set defaults for new projects, restrict deployment regions, and review organization security settings. Use [organization context](/docs/ai/features/knowledge/#organization-context) to share terminology across projects.

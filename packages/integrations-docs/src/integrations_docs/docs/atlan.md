@@ -27,9 +27,11 @@ You also need the address you open Atlan at, such as `https://your-tenant.atlan.
 
 ## Step 2: Connect the integration to your project
 
-1. In the project sidebar, open **Data & integrations → Explore**. Search for **Atlan** and open its setup form if available on your deployment.
+1. In the project sidebar, open **Data & integrations → Explore**. Select the **Atlan** card.
 2. Paste your Atlan address into **Base URL** and the token into **API key**.
 3. Select **Connect** to save the connection. Enable the saved connection in the app that will use it.
+
+If the **Atlan** card is missing, ask your administrator whether your deployment supports Atlan.
 
 In the app’s thread, ask the agent to use the saved connection to look up a familiar catalog asset. Check its name, owner and lineage against Atlan before building a catalog view.
 

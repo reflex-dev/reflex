@@ -18,7 +18,7 @@ Choose Always to ask for a plan before implementation starts.
 
 Use a plan for work that affects several pages, integrations, or systems. Try this request in a thread with a supplier dashboard.
 
-```text prompt
+```text prompt copy-only
 Plan a supplier filter for the dashboard. Show how it will affect the table, chart, and exported report. Include a test for clearing the filter. Wait for my review before editing files.
 ```
 

@@ -89,7 +89,7 @@ Use a scheduled thread when you want the agent to investigate a question each ti
 - **For a fixed interval**, ask the agent in an app thread to repeat your prompt, for example every 24 hours. On the **Start a thread on a schedule** card, review the interval in minutes and the prompt, then select **Create schedule**.
 - **For a particular day and local time**, create a [schedule trigger](#schedule-triggers). On that trigger, choose **Start a thread**, select the **App**, enter your **Prompt**, and select **Add**. For example, use the [supplier review prompt](/docs/platform/first-thread/#schedule-an-agent) each Monday.
 
-You need permission to edit the app. If only project admins can read [event payloads](#who-can-see-event-payloads), only they can set up threads from triggers. Scheduled agent runs must be at least five minutes apart, even if the organization permits shorter intervals for other tasks.
+You need permission to edit the app. If only project admins can read [event payloads](#who-can-see-event-payloads), only they can set up threads from triggers. Schedules that start agent threads must follow the [organization’s schedule interval](#schedule-triggers) and must be at least five minutes apart. For example, if the organization allows one-minute triggers, a schedule that starts agent threads still needs a five-minute interval or longer.
 
 To pause or delete a schedule, open **Data & integrations → Your integrations → Triggers**, choose the schedule and open **Settings**.
 
@@ -157,7 +157,7 @@ Choose Monday at 9 a.m. in America/Los_Angeles to keep the review on Pacific tim
 
 Select **Create trigger**, then [attach an automation](#attach-an-automation-to-a-trigger) or [start a thread](#schedule-an-agent-thread). A schedule without a destination runs no steps.
 
-By default a schedule fires at most once every 15 minutes, so **Every few minutes** needs an interval of 15 or more. Organization admins can lower this limit in the organization's **Policies & limits**, under **Schedule triggers**. A scheduled run can wake the app and its database, which are billed while they run.
+By default a schedule fires at most once every 15 minutes, so **Every few minutes** needs an interval of 15 or more. Organization admins can lower this limit in the organization's **Policies & limits**, under **Schedule triggers**. The minimum for [schedules that start agent threads](#schedule-an-agent-thread) is always at least five minutes. A scheduled run can wake the app and its database, which are billed while they run.
 
 Use **Run now** to fire one occurrence right away. It doesn't change the next scheduled time.
 
@@ -236,7 +236,7 @@ An automation's **Runs** tab has one row per event a trigger delivered to it. Op
 
 In the thread, the runs panel under the canvas shows each run's state, its current step, when it next wakes, and what it is waiting for. Open a run to see **Step timing**: when each step ran, and for how long. Step timing needs an attempt history table in the app. It records each step attempt whose result was saved; an attempt whose result was discarded, for example because its worker stopped first, leaves no row. To add one, ask the agent:
 
-```text prompt
+```text prompt copy-only
 Add an attempt history table to the app so each saved automation step attempt is recorded.
 ```
 
@@ -293,7 +293,7 @@ Both the trigger's list and the agent's card show only automations that have an 
 
 Ask the agent to add one:
 
-```text prompt
+```text prompt copy-only
 Add a trigger entry point to the OrderSync automation that starts it from a Shopify orders/create event.
 ```
 
@@ -333,7 +333,7 @@ Reflex retries only answers that might succeed later. If your app answers `ERROR
 
 Have the app answer `INVALID` with a reason for permanent problems, and `ERROR` only for temporary ones, such as a downstream service being down. Tell the agent which failures should not be retried:
 
-```text prompt
+```text prompt copy-only
 If the customer in the event doesn't exist, reject the event as invalid instead of retrying.
 ```
 

@@ -56,7 +56,7 @@ Select a deployment ID to open its detail page. It shows the deployment note, do
 A rollback redeploys a previous deployment's stored image and makes it current without rebuilding from source:
 
 1. Open **History**.
-2. Find an earlier deployment and choose **Roll back to this deployment**.
+2. Find an earlier deployment with rollback enabled and choose **Roll back to this deployment**.
 3. Review the **Current** and **Rollback target** deployment IDs in the confirmation dialog.
 4. Select **Rollback**. The app briefly restarts while Reflex switches versions.
 

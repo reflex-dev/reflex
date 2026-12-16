@@ -6,7 +6,9 @@ Use the Reflex CLI to publish a local app to your team's project. If you built t
 
 ### Prerequisites
 
-Run `reflex run` from your app directory and check that the app works locally. Make sure your deployment includes the Python dependencies the app needs, including any packages you installed during development.
+Run `reflex run` from your app directory and check that the app works locally. List the app's Python dependencies in `pyproject.toml` or `requirements.txt`. If you use pip and don't have either file, activate the app's virtual environment and run `python -m pip freeze > requirements.txt`. Review the generated file before deploying.
+
+During an interactive deployment, the CLI can warn you if installed packages differ from `requirements.txt`. Press **Ctrl+C** to cancel and update the file if the app needs those packages.
 
 ### Authentication
 

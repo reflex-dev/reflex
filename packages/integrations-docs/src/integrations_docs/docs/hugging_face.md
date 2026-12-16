@@ -16,10 +16,13 @@ Call a hosted Hugging Face model from your app using an access token.
 
 ## Check the connection
 
-Ask the agent in the app’s thread to try a small example. Keep the credential out of the prompt.
+Ask the agent in the app’s thread to try a small example. Keep the token out of prompts and client-side code.
 
 ```text prompt
-Use a text classification model available to my Hugging Face account. Show the model ID, label, and confidence for each sentence.
+Add a sentiment classifier using a model available to my Hugging Face account. Show the model ID, label, and confidence for each of these sentences.
+
+- I loved the quick delivery.
+- I hated the long wait.
 ```
 
 Compare a positive and a negative example in **Preview**. If the model exists but the request fails, check its access conditions and whether an inference provider serves it.

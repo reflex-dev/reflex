@@ -15,7 +15,7 @@ Before you begin, sign in and select or create the project that should contain t
 
 The fork contains its own copy of the source files. Changes to it do not affect the original app, and changes to the original do not update the fork.
 
-Check the new app's name and destination project. Open **Preview** and test one action that reads data, such as filtering a table. If a connection is missing, configure it in the destination project before testing actions that write data. Review secrets, repository connections, and visibility before publishing.
+The fork does not automatically inherit the source app's credentials and integrations. Check the new app's name and destination project. Open **Preview** and test one action that reads data, such as filtering a table. If a connection is missing, configure it in the destination project before testing actions that write data. Review secrets, repository connections, and visibility before publishing.
 
 ## Fork or Copy
 

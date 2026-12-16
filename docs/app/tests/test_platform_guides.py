@@ -5,6 +5,8 @@ import re
 from datetime import date
 from pathlib import Path
 
+import pytest
+
 DOCS = Path(__file__).parents[2]
 ASSETS = DOCS / "app/assets/platform-guides"
 
@@ -15,6 +17,7 @@ def test_platform_example_matches_download():
     with (ASSETS / "deliveries.csv").open(newline="") as sample:
         orders = list(csv.DictReader(sample))
     assert len(orders) == 4
+    expected = []
     for order in orders:
         promised = date.fromisoformat(order["promised_date"])
         if delivered := order["delivered_date"]:
@@ -22,7 +25,11 @@ def test_platform_example_matches_download():
             result = "Late" if days > 1 else "On time"
         else:
             result = "Open"
-        assert f"| {order['order_id']} | {order['supplier']} | {result} |" in example
+        expected.append((order["order_id"], order["supplier"], result))
+    assert (
+        re.findall(r"^\| (PO-\d+) \| ([^|]+) \| ([^|]+) \|", example, re.MULTILINE)
+        == expected
+    )
 
 
 def test_platform_screenshots_are_packaged():
@@ -44,23 +51,90 @@ def test_platform_screenshots_are_packaged():
     assert names == {image.name for image in ASSETS.glob("*.png")}
 
 
-def test_first_thread_markdown_export():
-    """All choices and answers should remain readable outside the website."""
-    from agent_files._plugin import MarkdownFileEntry, generate_markdown_file_content
-
-    entry = MarkdownFileEntry(
-        Path("platform/first-thread.md"),
-        DOCS / "platform/first_thread.md",
-        "First thread",
-        "Platform",
+def test_guide_export(tmp_path):
+    """Keep group labels, prompts and code examples in downloaded Markdown."""
+    from agent_files._plugin import (
+        MarkdownFileEntry,
+        _markdown_directive,
+        generate_markdown_file_content,
     )
-    body = generate_markdown_file_content(entry)
-    assert "md guide-" not in body
-    assert "```text prompt" not in body
-    assert body.count("```text") == 5
-    assert "### Schedule an agent" in body
-    assert "### Why did the agent count a different order?" in body
-    assert "/docs/platform-guides/build.png" in body
+
+    path = tmp_path / "guide.md"
+    path.write_text("""# Thread
+
+````md guide-tabs Next steps
+### Ask
+```text prompt copy-only
+Continue
+```
+````
+
+````md guide-code-group Get a generation
+```bash
+curl example
+```
+````
+""")
+    entry = MarkdownFileEntry(Path(path.name), path, "Thread", "Platform")
+    assert (
+        generate_markdown_file_content(entry)
+        == f"""{_markdown_directive()}
+
+# Thread
+
+**Next steps**
+
+### Ask
+```text
+Continue
+```
+
+**Get a generation**
+
+```bash
+curl example
+```
+"""
+    )
+
+
+def test_code_group_and_api_example():
+    """Match the labelled tabs to their panels and check API example order."""
+    from reflex_docs.components.docpage.guides import api_example, code_group
+
+    group = code_group(
+        ("bash", "Shell", "curl example"),
+        ("python", "Python", "get()"),
+        label="Get a generation",
+    )
+    tablist, *panels = group.children
+    assert tablist.custom_attrs["aria-label"] == "Get a generation"
+    assert [tab.id for tab in tablist.children] == [
+        "code-get-a-generation-1",
+        "code-get-a-generation-2",
+    ]
+    assert [str(panel.value) for panel in panels] == [
+        str(tab.value) for tab in tablist.children
+    ]
+    pair = api_example("curl example", "{}")
+    assert [
+        (
+            figure.tag,
+            str(figure.children[0].children[0].contents),
+            figure.children[1].tag,
+        )
+        for figure in pair.children
+    ] == [("figure", '"Request"', "div"), ("figure", '"Response"', "div")]
+
+
+@pytest.mark.parametrize("label", ["", "?!"])
+def test_invalid_code_group_label(label):
+    """Reject labels that would generate anonymous tabs."""
+    from reflex_docs.components.docpage.guides import code_group
+
+    with pytest.raises(ValueError) as error:
+        code_group(("bash", "Shell", "curl example"), label=label)
+    assert str(error.value) == "A code group label must contain a letter or digit"
 
 
 def test_platform_guide_exports():
@@ -76,22 +150,35 @@ def test_platform_guide_exports():
                 continue
             entry = MarkdownFileEntry(Path(path.name), path, path.stem, "Platform")
             body = generate_markdown_file_content(entry)
-            assert "md guide-" not in body and "```text prompt" not in body, path
-            for example in re.findall(
-                r"```text prompt(?: copy-only)?\n(.*?)\n```", source, re.DOTALL
+            assert (
+                re.findall(r"^````md guide-.*|^```text prompt.*", body, re.MULTILINE)
+                == []
+            ), path
+            for pattern in (
+                r"^### .+",
+                r"^```text(?: prompt(?: copy-only)?)?\n([\s\S]*?)\n```$",
             ):
-                assert example in body, path
-            for title in re.findall(r"^### .+", source, re.MULTILINE):
-                assert title in body, path
+                assert re.findall(pattern, body, re.MULTILINE) == re.findall(
+                    pattern, source, re.MULTILINE
+                ), path
 
 
-def test_follow_up_prompt_stays_in_the_current_thread():
+@pytest.mark.parametrize(
+    ("guide", "standalone", "total"),
+    [
+        ("platform/first_thread.md", 1, 5),
+        ("ai_builder/features/planning.md", 0, 1),
+        ("ai_builder/features/design_systems.md", 0, 1),
+        ("ai_builder/features/workflows.md", 1, 4),
+    ],
+)
+def test_follow_up_prompt_stays_in_the_current_thread(guide, standalone, total):
     """A follow-up should offer Copy without a link to the new thread composer."""
     from reflex_docgen.markdown import parse_document
 
     from reflex_docs.components.docpage.guides.renderer import GuideTransformer
 
-    source = (DOCS / "platform/first_thread.md").read_text()
+    source = (DOCS / guide).read_text()
     rendered = str(GuideTransformer().transform(parse_document(source)))
-    assert rendered.count("https://build.reflex.dev/builder") == 1
-    assert rendered.count("Copy prompt") == 5
+    assert rendered.count("https://build.reflex.dev/builder") == standalone
+    assert rendered.count("Copy prompt") == total

@@ -12,6 +12,7 @@ from reflex_docs.cookie_consent import cookie_preferences
 
 
 def _action(icon: str, label: str, href: str | rx.Var[str]) -> rx.Component:
+    """Link an article action to its source or issue form."""
     return rx.el.a(
         rx.icon(icon, size=14, aria_hidden=True),
         label,

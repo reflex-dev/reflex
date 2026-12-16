@@ -14,12 +14,10 @@ def platform_screenshot(name: str, alt: str, max_width: int = 960) -> rx.Compone
     Returns:
         A responsive image with the same border as other Platform illustrations.
     """
-    return rx.image(
+    return rx.el.img(
         src=rx.asset(f"platform-guides/{name}.png"),
         alt=alt,
         loading="lazy",
-        width="100%",
-        max_width=f"{max_width}px",
-        class_name="rounded-md h-auto mb-4 mx-auto",
-        border=f"0.81px solid {rx.color('slate', 5)}",
+        width=max_width,
+        class_name="mx-auto mb-4 block h-auto max-w-full rounded-md border border-border",
     )

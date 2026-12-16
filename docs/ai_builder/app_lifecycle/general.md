@@ -38,6 +38,6 @@ If you opened another app in the same thread, you may see fewer actions. Open th
 
 ## Move or delete an app
 
-On the app's **Settings** tab, find **Move or delete**. **Move app** transfers the app, its threads, and its secrets to another project. Check access in the destination project before moving it.
+On the app's **Settings** tab, find **Move or delete**. In the **Project** row, select **Move app** to transfer the app, its threads, and its secrets to another project in the same organization. Check access in the destination project before moving it.
 
 **Delete app** permanently removes the app. You can also find this action under **Danger zone** in the thread's **App settings**. Check the app name and ID, and download any source you need to keep before confirming.

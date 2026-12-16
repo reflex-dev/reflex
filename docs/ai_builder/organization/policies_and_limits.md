@@ -20,7 +20,7 @@ These defaults apply to new projects. Set policies for existing projects under A
 | Project visibility | Members can see the names of all projects or only the ones they belong to. Opening a project still requires access. |
 | Projects | Sets how many projects the organization may have. |
 | Running deployments | Counts running deployments across projects, with each deployed environment counted separately. |
-| Shortest schedule interval | Lowers the 15-minute minimum between schedule trigger runs to anywhere from 1 to 15 minutes. Blank keeps 15. Applies when a schedule is created or edited, so existing schedules keep their interval. |
+| Shortest schedule interval | Lowers the 15-minute minimum between schedule trigger runs to anywhere from 1 to 15 minutes. Blank keeps 15. Schedules that start agent threads still require at least five minutes between runs. Applies when a schedule is created or edited, so existing schedules keep their interval. |
 
 For example, enabling deployment approval in **New project defaults** protects projects created after you save. To apply the same rule to an existing project, open that project and turn on **Approvals → Policies → Require approval to deploy**.
 

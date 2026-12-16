@@ -77,6 +77,7 @@ To keep an existing CI credential working when its owner leaves, choose **Transf
 - Prefer an expiration date that matches how long the automation needs access.
 - Store automation tokens in the platform's secret manager.
 - Never commit a token or include it in a prompt, screenshot, or log.
+- Revoke any personal or service account token immediately if it is exposed or no longer needed.
 - To revoke a personal token, select **Delete token** and confirm with **Delete**. Update any jobs that used it.
 
 Personal tokens follow the owner’s access and are revoked when the owner leaves the organization. Use a [service account](/docs/ai/organization/service-accounts/) for organization-owned automation.

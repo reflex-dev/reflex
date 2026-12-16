@@ -3,7 +3,7 @@
 ````md guide-callout note
 ### Enterprise access
 
-The hosted Reflex MCP server requires an Enterprise organization. [Book a demo](https://reflex.dev/pricing/) to discuss access.
+The hosted Reflex MCP server currently requires an Enterprise organization. [Book a demo](https://reflex.dev/pricing/) to discuss access.
 ````
 
 In Reflex, open the project switcher, choose **Developer tools**, and select **Agent toolkit**. Under **MCP**, choose your coding assistant. Use its setup instructions or the examples below to connect to the hosted Reflex documentation server. For tools that the agent can use in a Reflex thread, [add a project MCP server](/docs/ai/features/data-explorer/#give-the-agent-tools-from-an-mcp-server).

@@ -14,13 +14,13 @@ By default, a message can include up to **5 images**, each no larger than **3.75
 Tell the agent what to copy and what to ignore.
 
 ```text prompt
-Use the attached screenshot as a reference for the role selector on the members page. Match its spacing and selected state. Keep the existing roles and permissions unchanged.
+Build a project access form with a role selector like the one in this screenshot. Match its spacing and selected state.
 ```
 
 In **Preview**, open the selector, choose a role, and check that the selected state and available options still match the role list.
 
 ````md guide-frame 960
-![A prompt asks the agent to use a screenshot as a reference for a role selector.](/docs/platform-guides/attach-image.png)
+![A screenshot attached to a prompt for a project access form with a role selector.](/docs/platform-guides/attach-image.png)
 
 Name the part of the screenshot to use and the screen where it belongs.
 ````

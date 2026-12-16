@@ -11,7 +11,7 @@ For example, give the Purchasing team **Viewer** access to Supply Chain. A new b
 
 ## Create and manage a team
 
-Organization admins can open **Organization settings → Teams**, select **New team**, enter a descriptive name, and select **Create team**.
+Open **Organization settings** from the switcher, then select **Teams** in the organization sidebar. If you are an organization admin, select **New team**, enter a descriptive name, and select **Create team**.
 
 ````md guide-frame
 ![Purchasing has Viewer access to Supply Chain. Operations has no project access yet.](/docs/platform-guides/teams.png)

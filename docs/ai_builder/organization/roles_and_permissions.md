@@ -10,7 +10,7 @@ Roles decide what each person can do. Reflex has two levels of roles:
 - **Organization roles** apply across the whole organization: creating projects, viewing audit activity, managing billing, and administering the organization.
 - **Project roles** apply within a single project: building apps, editing secrets, and approving protected actions. They can be assigned directly to a member or inherited through a team.
 
-For example, a team lead can be a **Manager** in the organization, an **Editor** on the app they maintain, and a **Viewer** on another project. Organization admins automatically receive Admin access to every project.
+For example, a team lead can be a **Manager** in the organization, an **Editor** on the project they maintain, and a **Viewer** on another project. Organization admins automatically receive Admin access to every project.
 
 ## Built-in organization roles
 

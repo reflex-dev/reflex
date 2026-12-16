@@ -11,7 +11,8 @@ Open **Data & integrations** in the project sidebar. Under **Your integrations**
 | What you need | Where to start |
 | --- | --- |
 | Ask a question about a spreadsheet | [Upload a file](/docs/ai/features/data-explorer/#upload-a-reusable-file), then choose **+ → Use project data** in a thread. |
-| Query a database or warehouse | [Connect a database](/docs/ai/integrations/database/) and check a table in **Explorer**. |
+| Query PostgreSQL, MySQL, MSSQL, or SQLite | [Connect a database](/docs/ai/integrations/database/) and check a table in **Explorer**. |
+| Query a warehouse | In **Explore**, choose the connector for your warehouse, such as **Snowflake**, **BigQuery**, or **Databricks**. |
 | Use a service such as GitHub or Notion | Find the service below. Choose **Connect account** if available or enter the credential on the setup form. |
 | Call an internal service | [Connect an API](/docs/ai/features/data-explorer/#test-an-http-api) or [describe a custom integration](/docs/ai/features/integration-shortcut/#custom-integration). |
 | Give the agent tools for a thread | [Add an MCP server](/docs/ai/features/data-explorer/#give-the-agent-tools-from-an-mcp-server) to your project. |

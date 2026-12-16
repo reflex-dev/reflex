@@ -185,7 +185,9 @@ def check(md_root: Path, sitemap_path: Path) -> list[str]:
 
             path_only = _normalize(target)
             sitemap_key = _strip_docs_prefix(path_only)
-            has_underscore = "_" in path_only
+            has_underscore = "_" in path_only and not sitemap_key.startswith(
+                "/platform-guides/"
+            )
             has_target = sitemap_key in valid_paths or sitemap_key in guide_assets
             status = "OK" if (has_target and not has_underscore) else "FAIL"
             print(f"  [{status:<4}] {location} -> {target}")
@@ -418,9 +420,11 @@ def test_platform_download_links_require_a_packaged_file(docs_tree):
     md_root, sitemap = docs_tree
     assets = md_root / "app/assets/platform-guides"
     assets.mkdir(parents=True)
-    sample = assets / "orders.csv"
+    sample = assets / "sample_orders.csv"
     sample.write_text("order_id")
-    (md_root / "page.md").write_text("[Download](/docs/platform-guides/orders.csv)")
+    (md_root / "page.md").write_text(
+        "[Download](/docs/platform-guides/sample_orders.csv)"
+    )
     assert check(md_root, sitemap) == []
     sample.unlink()
     assert len(check(md_root, sitemap)) == 1

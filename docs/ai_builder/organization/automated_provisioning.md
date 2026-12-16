@@ -36,7 +36,7 @@ Run the provisioner as an organization-owned [service account](/docs/ai/organiza
 
 Open **Organization settings → Service accounts**, select **New service account**, and give it the **Member** organization role. Service accounts cannot be organization admins.
 
-For API setup, an authorized organization admin can also use `POST /api/v2/service-accounts` with `org_id`, `name`, and the optional `description` and `role`. The default role is `member`. A successful response returns the account with HTTP `201`. Create its credential separately.
+For API setup, an authorized organization admin can also use `POST /api/v2/service-accounts` with `org_id`, `name`, and the optional `description` and `role`. Set `role` to `member` (the default) or `manager`. Use `member` for this example. A successful response returns the account with HTTP `201`. Create its credential separately.
 
 ### Grant it project access
 

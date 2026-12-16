@@ -26,8 +26,13 @@ def code_group(*items: tuple[str, str, str], label: str) -> rx.Component:
 
     Returns:
         A tabbed group using the docs' standard code blocks.
+
+    Raises:
+        ValueError: The label has no usable anchor characters.
     """
     prefix = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")
+    if not prefix:
+        raise ValueError("A code group label must contain a letter or digit")
     return tabs(
         *(
             (f"code-{prefix}-{index}", title, _example(source, language))

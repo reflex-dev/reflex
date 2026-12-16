@@ -29,7 +29,7 @@ Start with the Member role and grant access to the projects the release job need
 - **What it's used for**: an optional explanation of the workload or owner.
 - **Organization role**: Member or Manager. Service accounts cannot be organization admins.
 
-Select **Create**, then select **Manage** on the new account to issue credentials and grant project access.
+Select **Create**, then select **Manage** on the new account to issue credentials and grant project access. For API setup, see [Create the service account](/docs/ai/organization/automated-provisioning/#create-the-service-account).
 
 ## Grant project access
 
@@ -45,13 +45,15 @@ If a job succeeds with your personal token but returns `403` with a service acco
 
 ## Issue a credential
 
-In **API tokens**, select **Issue credential**.
+On the service account page, open **API tokens** and select **Issue credential**.
 
 1. Enter a name, such as `github-actions`.
 2. Choose an expiration date under **Expires**. **Never expires** is available only if your organization allows it.
 3. Select **Issue**.
 4. Copy the credential immediately. Reflex will not show it again.
 5. Send it in the `X-API-Token` header from your CI job, script, or integration.
+
+To limit a token to specific projects and resources, use [Organization settings → Tokens → Create token](/docs/hosting/tokens/#create-a-token) and set **Owned by** to the service account.
 
 The credential list shows names, creation dates, and expiration dates. Revoke a credential when it is no longer used or may have been exposed.
 
