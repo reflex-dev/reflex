@@ -2580,10 +2580,8 @@ async def test_a_busy_customer_does_not_starve_a_quiet_one(
     await wait_until(quiet_done, timeout=30)
     # The flood is still going; the single row did not wait behind all of it.
     assert time.monotonic() - started < 5
-    # Two at a time, though not always by now: a row holds its slot until its
-    # commit lands, after its step has returned, so the claim that let the
-    # quiet row in may have found one flood row committing and taken a single
-    # other, whose step did not overlap it.
+    # The quiet row can finish before the second flood step starts.
+    # TENANT_PAIRS keeps the first flood step waiting until then.
     await wait_until(lambda: PEAK[flood] >= 2)
     assert PEAK[flood] == 2
 
