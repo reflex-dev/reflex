@@ -161,10 +161,20 @@ def test_on_submit_warns_for_select_with_only_an_id(caplog):
         HTMLForm.create(
             rx.select(["apple", "grape"], id="only_id_select"),
             rx.select(["apple", "grape"], id="named_select", name="named_select"),
+            rx.select(["apple", "grape"], custom_attrs={"id": "attrs_id_select"}),
+            rx.select.root(
+                rx.cond(
+                    _SubmitState.is_hydrated,
+                    rx.select.trigger(id="nested_trigger_select"),
+                ),
+                rx.select.content(rx.select.item("apple", value="apple")),
+            ),
             on_submit=_SubmitState.on_submit,
         )
     assert [record.getMessage() for record in caplog.records] == [
         _id_only_warning("only_id_select"),
+        _id_only_warning("attrs_id_select"),
+        _id_only_warning("nested_trigger_select"),
     ]
 
 

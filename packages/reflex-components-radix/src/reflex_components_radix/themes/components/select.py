@@ -136,9 +136,16 @@ class SelectRoot(RadixThemesComponent):
         Returns:
             The trigger's id, or None when there is no trigger.
         """
-        for child in self.children:
-            if isinstance(child, SelectTrigger):
-                return child.id
+        components = list(self.children)
+        while components:
+            component = components.pop(0)
+            if isinstance(component, SelectTrigger):
+                if component.id is not None:
+                    return component.id
+                return component.custom_attrs.get("id")
+            if isinstance(component, Component):
+                components.extend(component.children)
+                components.extend(component._get_components_in_props())
         return None
 
 
