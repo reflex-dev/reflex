@@ -1,0 +1,126 @@
+"""Render guide directives while keeping guide content in Markdown."""
+
+import re
+
+import reflex as rx
+from reflex_docgen.markdown import (
+    CodeBlock,
+    DirectiveBlock,
+    ImageSpan,
+    LinkSpan,
+    TextBlock,
+    TextSpan,
+)
+from reflex_site_shared.docs.markdown import ReflexDocTransformer
+
+from .disclosure import accordion, tabs
+from .elements import callout, frame, guide_card
+from .prompts import prompt
+from .reference import code_group
+
+
+class GuideTransformer(ReflexDocTransformer):
+    """Add interactive guides to the standard docs renderer."""
+
+    def code_block(self, block: CodeBlock) -> rx.Component:
+        if block.language == "text" and block.flags in {
+            ("prompt",),
+            ("prompt", "copy-only"),
+        }:
+            return prompt(block.content, copy_only="copy-only" in block.flags)
+        return super().code_block(block)
+
+    def directive(self, block: DirectiveBlock) -> rx.Component:
+        if block.name == "guide-code-group":
+            examples = []
+            for child in block.children:
+                if not isinstance(child, CodeBlock) or not child.language:
+                    raise ValueError("A code group needs fenced language examples")
+                lang = child.language
+                title = " ".join(child.flags) or {
+                    "bash": "Shell",
+                    "json": "JSON",
+                    "javascript": "JavaScript",
+                    "typescript": "TypeScript",
+                }.get(lang, lang.capitalize())
+                examples.append((lang, title, child.content))
+            return code_group(*examples, label=" ".join(block.args))
+        if block.name == "guide-download":
+            match block.children:
+                case (
+                    TextBlock(
+                        children=(
+                            LinkSpan(children=(TextSpan(text=label),), target=href),
+                        )
+                    ),
+                ):
+                    if file := re.fullmatch(r"/docs/platform-guides/([\w.-]+)", href):
+                        return rx.el.a(
+                            rx.icon("download", size=16, aria_hidden=True),
+                            label,
+                            href=href.removeprefix("/docs"),
+                            download=file[1],
+                            class_name="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium text-foreground no-underline hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                        )
+            raise ValueError(f"Invalid download in {self.virtual_filepath}")
+        if block.name in {"guide-tabs", "guide-accordion", "guide-callout"}:
+            sections = self._split_children_by_heading(block.children)
+            if block.name == "guide-callout":
+                ((title, body),) = sections
+                return callout(block.args[0], title, self._render_children(body))
+            items = [
+                (
+                    re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-"),
+                    title,
+                    self._render_children(body),
+                )
+                for title, body in sections
+            ]
+            if block.name == "guide-tabs":
+                return tabs(*items, label=" ".join(block.args))
+            return accordion(*items)
+        if block.name == "guide-frame":
+            match block.children:
+                case (
+                    TextBlock(
+                        children=(ImageSpan(children=(TextSpan(text=alt),), src=src),)
+                    ),
+                    TextBlock(children=(TextSpan(text=caption),)),
+                ):
+                    if image := re.fullmatch(
+                        r"/docs/platform-guides/([\w-]+)\.png", src
+                    ):
+                        return frame(
+                            image[1],
+                            alt,
+                            caption,
+                            int(block.args[0]) if block.args else 960,
+                        )
+            raise ValueError(f"Invalid frame in {self.virtual_filepath}")
+        if block.name in {"guide-card", "guide-cards"}:
+            cards = []
+            pairs = zip(block.children[::2], block.children[1::2], strict=True)
+            for icon, pair in zip(block.args, pairs, strict=True):
+                match pair:
+                    case (
+                        TextBlock(
+                            children=(
+                                LinkSpan(children=(TextSpan(text=title),), target=href),
+                            )
+                        ),
+                        TextBlock(children=(TextSpan(text=description),)),
+                    ):
+                        cards.append(
+                            guide_card(
+                                title, description, href.removeprefix("/docs"), icon
+                            )
+                        )
+                    case _:
+                        raise ValueError(f"Invalid card in {self.virtual_filepath}")
+            if block.name == "guide-card":
+                (card,) = cards
+                return card
+            return rx.el.div(
+                *cards, class_name="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1"
+            )
+        return super().directive(block)

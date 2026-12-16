@@ -9,7 +9,7 @@ def hosting_section() -> rx.Component:
     return rx.el.section(
         section_heading(
             "Deploy",
-            "Learn how to deploy and run your applications on Reflex Cloud.",
+            "Learn how to deploy and run your applications on Reflex.",
         ),
         rx.el.div(
             link_item(
@@ -21,14 +21,14 @@ def hosting_section() -> rx.Component:
             link_item(
                 "LockKeyIcon",
                 "Secret Management",
-                "How to securely manage sensitive environment variables, API keys, and secrets in Reflex Cloud.",
+                "How to securely manage sensitive environment variables, API keys, and secrets in Reflex.",
                 hosting_page.secrets_environment_vars.path,
                 has_padding_left=True,
             ),
             link_item(
                 "EyeIcon",
                 "Observability",
-                "Monitor your application's health, view logs, and gain insights using Reflex Cloud's integrated observability tools.",
+                "Monitor your application's health, view logs, and gain insights using the app’s logs and analytics.",
                 hosting_page.logs.path,
             ),
             link_item(

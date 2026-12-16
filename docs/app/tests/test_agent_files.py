@@ -54,13 +54,13 @@ def test_generate_llms_txt_groups_docs_at_public_root(monkeypatch):
         ),
         MarkdownIndexEntry(
             url_path=Path("ai/overview/best-practices.md"),
-            title="Reflex Build: Best Practices",
-            section="AI Builder",
+            title="Prompting Best Practices",
+            section="Platform",
         ),
         MarkdownIndexEntry(
             url_path=Path("ai/integrations/resend.md"),
             title="Resend Integration",
-            section="AI Builder",
+            section="Platform",
         ),
         MarkdownIndexEntry(
             url_path=Path("ai/integrations/mcp-overview.md"),
@@ -85,7 +85,7 @@ def test_generate_llms_txt_groups_docs_at_public_root(monkeypatch):
         MarkdownIndexEntry(
             url_path=Path("ai/features/editor-modes.md"),
             title="Code and Review",
-            section="AI Builder",
+            section="Platform",
         ),
     ])
 
@@ -106,9 +106,9 @@ def test_generate_llms_txt_groups_docs_at_public_root(monkeypatch):
     )
     assert "### State\n\n" in content
     assert "- [State Overview](https://reflex.dev/docs/state/overview.md)" in content
-    assert "### AI Builder\n\n" in content
+    assert "### Platform\n\n" in content
     assert (
-        "- [Reflex Build: Best Practices](https://reflex.dev/docs/ai/overview/best-practices.md)"
+        "- [Prompting Best Practices](https://reflex.dev/docs/ai/overview/best-practices.md)"
         in content
     )
     assert "Resend Integration" in content
@@ -129,7 +129,7 @@ def test_generate_llms_txt_groups_docs_at_public_root(monkeypatch):
     )
     assert "### Skills\n\n" in content
     assert "- [Skills](https://reflex.dev/docs/ai/integrations/skills.md)" in content
-    assert content.index("### AI Builder") < content.index("### Agent Toolkit")
+    assert content.index("### Platform") < content.index("### Agent Toolkit")
     assert content.index("### Agent Toolkit") < content.index("### MCP")
     assert content.index("### MCP") < content.index("### Skills")
     assert content.index("mcp-overview.md") < content.index("mcp-installation.md")

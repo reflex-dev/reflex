@@ -11,7 +11,9 @@ Open **Data & integrations → Explore → Snowflake** and enter the account hos
 
 1. Enter the Snowflake host in **Host**. If the form shows registration SQL, have a Snowflake admin run it in a worksheet. It registers the connected app and returns its client ID.
 2. Paste the client ID into **Connected app client ID** and select **Use this client ID**.
-3. Select **Login with Snowflake** and sign in with a role that has access to the data. Snowflake blocks `ACCOUNTADMIN`, `SECURITYADMIN`, `ORGADMIN`, and `GLOBALORGADMIN` for OAuth by default. [Snowflake OAuth role restrictions](https://docs.snowflake.com/en/user-guide/oauth-custom#blocking-specific-roles-from-using-the-integration)
+3. Select **Sign in with Snowflake** and sign in with a role that has access to the data. Snowflake blocks `ACCOUNTADMIN`, `SECURITYADMIN`, `ORGADMIN`, and `GLOBALORGADMIN` for OAuth by default. [Snowflake OAuth role restrictions](https://docs.snowflake.com/en/user-guide/oauth-custom#blocking-specific-roles-from-using-the-integration)
+
+4. Choose the warehouse, database and schema if needed, then select **Connect**. For a saved connection, open **Your integrations → Snowflake** and choose the connection to review its **Configuration**.
 
 ## Key Pair
 
@@ -66,6 +68,6 @@ openssl rsa -pubin -in rsa_key.pub -outform DER | openssl dgst -sha256 -binary |
 - **Private key**: paste the full contents of `rsa_key.p8` (mangled newlines from copy/paste are fine)
 - **Private key passphrase**: only if the private key is encrypted. It is stored with the integration secrets and used to decrypt the key at connect time. To strip a passphrase from an existing key instead: `openssl pkcs8 -topk8 -in rsa_key.p8 -nocrypt -out rsa_key_plain.p8`
 
-The warehouse, database, and schema dropdowns populate once the key pair authenticates, which doubles as a connection check. Pick them, then click **Connect**.
+The warehouse, database and schema dropdowns populate once the key pair authenticates. Make your selections and choose **Connect**. Where [Data Explorer](/docs/ai/features/data-explorer/#read-and-change-records) is available, use **SQL editor** to check a small query before building on the data.
 
 If a private key is ever lost or leaked, generate a new pair and re-run the `ALTER USER ... SET RSA_PUBLIC_KEY` — Snowflake also supports `RSA_PUBLIC_KEY_2` for zero-downtime rotation.

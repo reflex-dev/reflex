@@ -378,7 +378,7 @@ def test_editorial_footer_product_links_skip_the_retired_pricing_page():
     from reflex_docs.views.editorial_footer import _FOOTER_LINKS
 
     assert dict(_FOOTER_LINKS)["Product"] == (
-        ("AI Builder", REFLEX_BUILD_URL),
+        ("Platform", REFLEX_BUILD_URL),
         ("Agent Toolkit", "/docs/ai/integrations/agent-toolkit/"),
         ("Enterprise", "/docs/enterprise/overview/"),
         ("App Management", "/hosting/"),

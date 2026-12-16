@@ -26,7 +26,7 @@ _FOOTER_LINKS = (
     (
         "Product",
         (
-            ("AI Builder", REFLEX_BUILD_URL),
+            ("Platform", REFLEX_BUILD_URL),
             ("Agent Toolkit", "/docs/ai/integrations/agent-toolkit/"),
             ("Enterprise", "/docs/enterprise/overview/"),
             ("App Management", "/hosting/"),

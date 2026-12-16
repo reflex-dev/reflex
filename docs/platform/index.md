@@ -1,80 +1,57 @@
 ---
 title: Platform Overview
-description: How the Reflex platform at build.reflex.dev works. Build apps with AI, deploy them to Reflex Cloud or your own cloud, and manage your organization.
+description: Connect company data and knowledge in Reflex. Ask questions in a thread and use the same context to build apps, automate tasks, and schedule agents.
 ---
 
 # Platform Overview
 
-The Reflex platform at [build.reflex.dev](https://build.reflex.dev/) is where you build, deploy, and run Reflex apps. You build an app with Reflex Build, the AI builder in your browser, or with your own coding agent. You deploy it to Reflex Cloud or to a cloud account you control. Members, roles, usage, and billing for all of this live in one organization.
+Reflex connects the systems your business runs on with the knowledge your team uses to make decisions. You can ask a question about your data, then use the same context to build and run apps, automate tasks, or schedule an agent to investigate changes.
 
-Every app on the platform is a standard Reflex project. You can [download](/docs/ai/app-lifecycle/download-app/) its Python source and continue development with the [Reflex framework](/docs/getting-started/introduction/).
+**Which suppliers missed our delivery target?** Your order system records the promised and actual delivery dates. Your purchasing team allows a one-day grace period. Without that rule, a report would flag some on-time deliveries as late.
 
-## How the platform is organized
+In a Reflex thread, ask the agent to show which orders missed the target and how it applied the rule. That answer may be all you need. If buyers check every week, you can turn the same question into a dashboard or a Monday report.
 
-The platform has three levels:
+## Get started
 
-- An **organization** holds your members, teams, roles, billing, and connected cloud accounts. Most companies use one.
-- A **project** groups related apps. It has its own members, secrets, integrations, and deployment approvals.
-- An **app** is one application. It holds the source, the conversations with the agent, the tests, and the deployments.
+Try the supplier example in [Reflex](https://build.reflex.dev/) with four sample orders.
 
-People join the organization first. A project admin then gives each person access to the projects they need. Organization admins can open every project. See [Organizations](/docs/ai/organization/overview/) for which settings live at each level.
+1. [Connect your data and company context](/docs/platform/connect-data/)
+   Upload the orders and save your team’s delivery rule in Knowledge.
+2. [Start your first thread](/docs/platform/first-thread/)
+   Check the agent’s answer against the four orders. Then try changing the rule or building a dashboard.
+3. [Onboard your team](/docs/platform/onboard-team/)
+   Share the dashboard with buyers or invite an analyst to work with the same data and definitions.
 
-## Build an app
+## Where we’re headed
 
-You can build an app in two ways.
+Our goal is for every app, automation, and agent to share one understanding of how your business works. Your team should be able to define a rule once, see what depends on it, and review the impact of a change before it takes effect.
 
-- **Reflex Build** is the AI builder in your browser. Describe the app, and the agent writes the code, runs it, and shows the result in **Preview**. Start with [What Is Reflex Build?](/docs/ai/overview/what-is-reflex-build/) or follow [Your First Reflex Build App](/docs/ai/overview/tutorial/).
-- **Agent Toolkit** gives a coding agent on your own computer, such as Claude Code, Codex, or Cursor, the Reflex documentation, skills, and MCP tools. See [Agent Toolkit](/docs/ai/integrations/agent-toolkit/).
+For example, before removing the one-day grace period, a buyer could see which orders would count as late, which dashboards and reports use the rule, and who needs to approve the change.
 
-Apps connect to databases, authentication providers, AI models, and other APIs through [integrations](/docs/ai/integrations/overview/). Store API keys and other credentials as [secrets](/docs/ai/features/secrets/), not in prompts or source files. Your app reads them as environment variables.
+## Explore the platform
 
-## Deploy an app
+````md guide-cards messages-square database panels-top-left zap cloud-upload building-2
+[Threads](/docs/ai/overview/what-is-reflex-build/)
 
-A deployment publishes an app to a public URL. You can start a deployment in three ways:
+Ask about your data and check the answer.
 
-- Select **Deploy** in Reflex Build. See [Deploy App](/docs/ai/app-lifecycle/deploy-app/).
-- Run `reflex deploy` from your app's directory. See the [deployment quick start](/docs/hosting/deploy-quick-start/).
-- Run `reflex deploy` from a CI job. See [Deploy with GitHub Actions](/docs/hosting/deploy-with-github-actions/).
+[Data & Context](/docs/ai/features/integration-shortcut/)
 
-Each deployment runs with the settings you choose for it:
+Connect systems and define business terms.
 
-- [Machine types](/docs/hosting/machine-types/) set the CPU and memory of each instance.
-- [Regions](/docs/hosting/regions/) set where the instances run.
-- [Secrets and environment variables](/docs/hosting/secrets-environment-vars/) give the app its configuration.
-- [Custom domains](/docs/hosting/custom-domains/) serve the app from a domain you own.
-- A [cloud config file](/docs/hosting/config-file/) keeps these settings in your repository.
+[Apps](/docs/ai/overview/tutorial/)
 
-Before you deploy, run a [security scan](/docs/hosting/security-scan/) to check the app source for security and logic issues.
+Build tools your team can use every day.
 
-When a project requires [deployment approvals](/docs/ai/organization/deployment-approvals/), a deployment waits until a member with approval permission accepts it.
+[Automations](/docs/ai/features/workflows/)
 
-## Run and monitor an app
+Run tasks on a schedule or when an event occurs.
 
-Open **Deployments** in the project sidebar to see each deployed app. [App Management](/docs/hosting/app-management/) describes the status, history, and settings pages. Use [Logs](/docs/hosting/logs/) to investigate errors.
+[Deployments](/docs/ai/app-lifecycle/deploy-app/)
 
-## Choose where your app runs
+Publish an app and share its URL.
 
-By default, an app runs on Reflex Cloud, which Reflex operates for you. The other options run the app on infrastructure you control.
+[Administration](/docs/ai/organization/overview/)
 
-| Option | Where the app runs | Who operates it |
-| --- | --- | --- |
-| Reflex Cloud | Reflex infrastructure | Reflex |
-| [Connected cloud provider](/docs/hosting/cloud-providers/) | Your Google Cloud project | Reflex, with the same deploy command, logs, and history as Reflex Cloud |
-| [Bring your own cloud](/docs/hosting/bring-your-own-cloud/) | Your AWS, Google Cloud, or Azure account | You, with the Reflex CLI and your local cloud credentials |
-| [Self-hosting](/docs/hosting/self-hosting/) | Any server or container platform | You |
-
-An organization admin connects a cloud provider once from **Cloud Providers** in the organization sidebar. See [Connect a Cloud Provider](/docs/ai/organization/cloud-providers/). Connected cloud providers and bring your own cloud are part of the Enterprise plan.
-
-## Manage your organization
-
-Organization admins manage the people and the costs of the platform:
-
-- [Members](/docs/ai/organization/members/), [teams](/docs/ai/organization/teams/), and [roles](/docs/ai/organization/roles-and-permissions/) control who can open each project and what they can do there.
-- [Single sign-on](/docs/ai/organization/sso/) and [provisioning](/docs/ai/organization/provisioning/) connect the organization to your identity provider.
-- [Usage](/docs/ai/organization/usage/) shows the AI credits and Cloud compute that each project uses.
-- [Billing](/docs/hosting/billing/) combines organization seats and app [compute](/docs/hosting/compute/).
-- [Audit logs](/docs/ai/organization/audit-logs/) record changes across the organization and its projects.
-
-## Automate the platform
-
-A [token](/docs/hosting/tokens/) authenticates the Reflex CLI and API requests. For automation that must not depend on one person's account, use a [service account](/docs/ai/organization/service-accounts/). The [CLI reference](/docs/hosting/cli/deploy/) lists the `reflex deploy` and `reflex cloud` commands, and the [Generations API](/docs/ai/generations-api/) runs the Reflex Build agent from your own code.
+Manage projects, people, and access.
+````

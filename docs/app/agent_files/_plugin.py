@@ -167,7 +167,7 @@ def _section_for_path(url_path: Path) -> str:
     if path in SKILLS_DOC_PATHS:
         return "Skills"
     if path.startswith("ai/"):
-        return "AI Builder"
+        return "Platform"
     return _format_title(path.split("/", maxsplit=1)[0].removesuffix(".md"))
 
 
@@ -176,20 +176,18 @@ def _ordered_sections(
 ) -> list[str]:
     """Return sections in display order."""
     ordered_sections = list(sections)
-    if "AI Builder" in sections and "MCP" in sections:
+    if "Platform" in sections and "MCP" in sections:
         ordered_sections.remove("MCP")
-        ordered_sections.insert(ordered_sections.index("AI Builder") + 1, "MCP")
-    if "AI Builder" in sections and "Agent Toolkit" in sections:
+        ordered_sections.insert(ordered_sections.index("Platform") + 1, "MCP")
+    if "Platform" in sections and "Agent Toolkit" in sections:
         ordered_sections.remove("Agent Toolkit")
-        ordered_sections.insert(
-            ordered_sections.index("AI Builder") + 1, "Agent Toolkit"
-        )
+        ordered_sections.insert(ordered_sections.index("Platform") + 1, "Agent Toolkit")
     if "MCP" in sections and "Skills" in sections:
         ordered_sections.remove("Skills")
         ordered_sections.insert(ordered_sections.index("MCP") + 1, "Skills")
-    elif "AI Builder" in sections and "Skills" in sections:
+    elif "Platform" in sections and "Skills" in sections:
         ordered_sections.remove("Skills")
-        ordered_sections.insert(ordered_sections.index("AI Builder") + 1, "Skills")
+        ordered_sections.insert(ordered_sections.index("Platform") + 1, "Skills")
     return ordered_sections
 
 
@@ -274,7 +272,13 @@ def generate_markdown_file_content(entry: MarkdownFileEntry) -> str:
     """
     source = entry.source_path.read_text(encoding="utf-8").lstrip()
     component_reference = _component_api_reference_markdown(entry.source_path)
-    body = source.rstrip()
+    # Keep the guide's content and headings in the plain Markdown download.
+    body = re.sub(
+        r"(?ms)^````md guide-(?:tabs|accordion|frame|callout|cards?|code-group|download)\b[^\n]*\n(.*?)\n````[ \t]*$",
+        r"\1",
+        source.rstrip(),
+    )
+    body = re.sub(r"(?m)^```text prompt(?: copy-only)?$", "```text", body)
     if component_reference:
         body = f"{body}\n\n{component_reference}"
     return f"{_markdown_directive()}\n\n{body.rstrip()}\n"
@@ -684,7 +688,7 @@ def generate_cloud_cli_markdown_files() -> tuple[tuple[Path, str], ...]:
     return tuple(
         (
             Path(f"hosting/cli/{name}.md"),
-            f"{_markdown_directive()}\n\n# {name.title()} · Reflex Cloud CLI\n\n{source.strip()}\n",
+            f"{_markdown_directive()}\n\n# {name.title()} · Reflex CLI\n\n{source.strip()}\n",
         )
         for name, source in modules.items()
     )

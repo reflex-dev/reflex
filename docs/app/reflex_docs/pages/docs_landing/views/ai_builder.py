@@ -3,6 +3,7 @@ import reflex_components_internal as ui
 from reflex_site_shared.integrations import get_integration_logo_url
 
 from reflex_docs.pages.docs import ai_builder as ai_builder_pages
+from reflex_docs.pages.docs import platform
 from reflex_docs.pages.docs_landing.views.artwork import artwork
 from reflex_docs.pages.docs_landing.views.layout import SECTION, section_heading
 from reflex_docs.pages.docs_landing.views.mcp_artwork import mcp_artwork
@@ -105,17 +106,18 @@ def ai_builder_section() -> rx.Component:
     return rx.el.section(
         rx.el.div(
             section_heading(
-                "Reflex Build", "Learn how to build applications with Reflex Build."
+                "Platform",
+                "Ask questions about your data and build apps and automations in a thread.",
             ),
             rx.el.div(
                 card(
                     title="Getting Started",
-                    description="How to plan, prompt, and review work in Reflex Build so each change does what you asked.",
+                    description="Connect your data and company context, ask a question in your first thread, and onboard your team.",
                     content=artwork(
                         "ai_getting_started",
                         "w-full",
                     ),
-                    href=ai_builder_pages.overview.best_practices.path,
+                    href=platform.index.path,
                     tone="blue",
                 ),
                 card(

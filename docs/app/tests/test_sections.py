@@ -58,7 +58,6 @@ def _sidebar_links(items) -> list[str]:
 def test_every_sidebar_page_belongs_to_the_section_that_lists_it():
     """A page in a section's sidebar renders that sidebar and its navbar tab."""
     from reflex_docs.templates.docpage.sidebar.sidebar import (
-        agent_toolkit_items,
         api_reference,
         backend,
         changelog_items,
@@ -68,14 +67,8 @@ def test_every_sidebar_page_belongs_to_the_section_that_lists_it():
         graphing_libs,
         html_lib,
         learn,
-        mcp_items,
-        platform_build_items,
-        platform_deploy_items,
-        platform_get_started_items,
-        platform_integrations_items,
-        platform_organization_items,
+        platform_items,
         recipes,
-        skills_items,
         workflows,
     )
 
@@ -84,16 +77,7 @@ def test_every_sidebar_page_belongs_to_the_section_that_lists_it():
         sections.COMPONENTS: (component_lib, graphing_libs, html_lib),
         sections.API_REFERENCE: (api_reference, changelog_items),
         sections.ENTERPRISE: (enterprise_items,),
-        sections.PLATFORM: (
-            platform_get_started_items,
-            platform_build_items,
-            platform_integrations_items,
-            platform_deploy_items,
-            platform_organization_items,
-            agent_toolkit_items,
-            mcp_items,
-            skills_items,
-        ),
+        sections.PLATFORM: (platform_items,),
     }
     misplaced = {
         link: (expected, sections.docs_section(link))

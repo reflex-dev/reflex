@@ -2,54 +2,39 @@
 
 Templates give you a working starting point that you can adapt with prompts or direct code edits.
 
-```python exec
-import reflex as rx
-```
-
 ## Use a Template
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/ai-builder/platform/templates.webp",
-    alt="Template gallery in Reflex Build",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
-
-1. Open the [template gallery](https://build.reflex.dev/templates).
-2. Review the available templates and select **Use template**.
+1. Select the destination project and open [Templates](https://build.reflex.dev/templates).
+2. Use **Search templates** to find a starting point and select **Use template**.
 3. Open the copied app and prompt the agent to replace the template's sample content and data.
 
-Choose a template whose structure is close to your intended app. It is usually faster to change content, styling, and one or two workflows than to reshape an unrelated template.
+Choose a template whose structure is close to your intended app. Look for the pages and interactions you need, then adapt the content and styling.
 
-Open a template's details to explore related templates without returning to the full gallery. This is useful when the first result has the right use case but the wrong layout or visual style.
+For a supplier report, try a template with a table and filters. Ask the agent to replace the sample data with the [four delivery records](/docs/platform/connect-data/). Select Birch in **Preview** and check that you see only PO-103 and PO-104.
 
 ## Save an App as a Template
 
-If your role allows it, open **+** in the thread workspace, choose **App settings**, and use **Save as template**. Give the template a clear name and description so teammates understand when to use it.
+Remove credentials, personal data, and app-specific records before sharing. Keep sample records that let others test the app.
 
-Before saving, remove credentials, personal data, and app-specific content. Keep representative sample data and instructions that make the starting point easy to understand.
+1. In the app's thread, open **+** → **App settings**.
+2. Under **Copies & exports**, choose **Save as Template**. Enter a **Name** and a **Description** explaining what to replace.
+3. In **Visibility**, choose the project or organization that should be able to use the template. Select **Save as Template**.
+
+````md guide-frame 512
+![Save as Template shows a sample dashboard name and description with visibility set to the Supply Chain project.](/docs/platform-guides/editor-template.png)
+
+Check the template’s visibility to see who can reuse the dashboard.
+````
+
+Open **Templates** in the intended project and search for the name you entered. Check that the template appears for a teammate with access.
 
 ## Team Templates
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/ai-builder/platform/templates_project.webp",
-    alt="Templates shared with a Reflex project",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
+````md guide-frame 620
+![Search for templates to open either Project templates or Organization templates.](/docs/platform-guides/template-search.png)
 
-```python eval
-rx.image(
-    src="https://web.reflex-assets.dev/docs-preview/organization/templates/organization_templates.webp",
-    alt="Templates shared across a Reflex organization",
-    class_name="rounded-md h-auto mb-4",
-    border=f"0.81px solid {rx.color('slate', 5)}",
-)
-```
+Search for templates, then choose the project or organization collection.
+````
 
 Templates can be shared at the project or organization level:
 

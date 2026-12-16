@@ -38,7 +38,14 @@ def test_metadata_preserves_acronyms_and_code_identifiers(title, expected):
         (
             "/ai/integrations/github/",
             "Github",
-            "GitHub · Integrations · AI · Reflex Docs",
+            "GitHub · Integrations · Platform · Reflex Docs",
+        ),
+        ("/hosting/logs/", "Logs", "Logs · Platform · Reflex Docs"),
+        ("/platform/", "Platform Overview", "Platform Overview · Reflex Docs"),
+        (
+            "/workflows/overview/",
+            "Workflows Overview",
+            "Workflows Overview · Workflows · Reflex Docs",
         ),
         ("/ui/overview/", "Overview", "Overview · UI · Reflex Docs"),
     ],
@@ -253,30 +260,24 @@ def test_docs_route_descriptions_fit_search_snippet_length(routes_fixture):
     assert overlong == {}
 
 
-@pytest.mark.parametrize(
-    ("label", "href"),
-    [("Blog", "https://reflex.dev/blog/"), ("FAQ", "https://reflex.dev/faq/")],
-)
-def test_docpage_footer_uses_root_site_anchors(label: str, href: str):
-    """Root-site footer links should not inherit the /docs router basename."""
+def test_docpage_footer_keeps_page_actions_and_utilities():
+    """The article footer keeps page actions without duplicating site navigation."""
     from reflex_docs.templates.docpage.docpage import docpage_footer
 
-    rendered = docpage_footer.__wrapped__(
-        rx.Var.create("/test"), rx.Var.create("https://example.com/edit")
-    ).render()
-
-    def find_link(node: dict) -> dict | None:
-        if any(child.get("contents") == f'"{label}"' for child in node["children"]):
-            return node
-        for child in node["children"]:
-            if "children" in child and (link := find_link(child)) is not None:
-                return link
-        return None
-
-    link = find_link(rendered)
-    assert link is not None
-    assert link["name"] == '"a"'
-    assert f'href:"{href}"' in link["props"]
+    rendered = str(
+        docpage_footer.__wrapped__(
+            rx.Var.create("/test"), rx.Var.create("https://example.com/edit")
+        ).render()
+    )
+    assert "Report an issue" in rendered
+    assert "https://github.com/reflex-dev/reflex/issues/new" in rendered
+    assert "Edit this page" in rendered
+    assert "https://example.com/edit" in rendered
+    assert "data-cookie-settings" in rendered
+    assert "status.reflex.dev" in rendered
+    assert "Toggle system color mode" in rendered
+    assert "Social link for" not in rendered
+    assert "https://reflex.dev/blog/" not in rendered
 
 
 @pytest.mark.parametrize(
@@ -540,7 +541,7 @@ def test_python_block_links_resolve_to_real_routes(routes_fixture):
 
 
 def test_docpage_footer_issue_link_names_the_public_docs_url():
-    """The `Raise an issue` link must report the real page URL, not the app path."""
+    """The `Report an issue` link must report the real page URL, not the app path."""
     from reflex_docs.templates.docpage.docpage import DOCS_PROD_BASE, docpage_footer
 
     rendered = str(
@@ -560,7 +561,7 @@ _MARKDOWN_DOCS_LINK = re.compile(r"\]\((/docs/[^)\s#]*)")
 
 
 def test_markdown_docs_links_resolve_to_real_routes(routes_fixture):
-    """Every `](/docs/...)` link in the docs markdown must hit a registered route.
+    """Every `](/docs/...)` link in the docs markdown must hit a route or a packaged asset.
 
     `test_doc_links.py` checks prose links far more thoroughly, off the markdown
     AST — but only against a sitemap that has to be built first, so it is marked
@@ -572,6 +573,10 @@ def test_markdown_docs_links_resolve_to_real_routes(routes_fixture):
     """
     known = {route.path.rstrip("/") for route in routes_fixture if route.path}
 
+    assets = Path(__file__).parents[1] / "assets/platform-guides"
+    known.update(
+        f"/platform-guides/{file.name}" for file in assets.iterdir() if file.is_file()
+    )
     broken: dict[str, list[str]] = {}
     for virtual, actual in _doc_markdown_files():
         text = Path(actual).read_text(encoding="utf-8")

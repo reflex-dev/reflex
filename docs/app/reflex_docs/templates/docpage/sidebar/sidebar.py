@@ -24,16 +24,7 @@ from .sidebar_items.enterprise import (
     enterprise_usage_items,
 )
 from .sidebar_items.learn import backend, frontend, learn, workflows
-from .sidebar_items.platform import (
-    agent_toolkit_items,
-    mcp_items,
-    platform_build_items,
-    platform_deploy_items,
-    platform_get_started_items,
-    platform_integrations_items,
-    platform_organization_items,
-    skills_items,
-)
+from .sidebar_items.platform import platform_items
 from .sidebar_items.recipes import recipes
 from .sidebar_items.reference import api_reference, changelog_items
 from .state import SideBarBase, SideBarItem, SideBarSection
@@ -187,7 +178,7 @@ def calculate_index(sidebar_items, url: str) -> list[int]:
     url = url.rstrip("/") + "/"
     sub = 0
     for i, item in enumerate(sidebar_items):
-        if not item.children:
+        if isinstance(item, SideBarSection):
             sub += 1
         if item.link == url:
             return [i - sub]
@@ -205,7 +196,7 @@ def append_to_items(items, flat_items):
         append_to_items(item.children, flat_items)
 
 
-flat_items = []
+framework_pages = []
 append_to_items(
     learn
     + frontend
@@ -215,28 +206,28 @@ append_to_items(
     + graphing_libs
     + html_lib
     + recipes
-    + platform_get_started_items
-    + platform_build_items
-    + platform_integrations_items
-    + platform_deploy_items
-    + platform_organization_items
-    + agent_toolkit_items
-    + mcp_items
-    + skills_items
     + api_reference
     + changelog_items
     + enterprise_items,
-    flat_items,
+    framework_pages,
 )
+platform_pages = []
+append_to_items(platform_items, platform_pages)
+flat_items = framework_pages + platform_pages
 
 
 def get_prev_next(url):
     """Get the previous and next links in the sidebar."""
     url = url.strip("/")
-    for i, item in enumerate(flat_items):
+    pages = (
+        platform_pages
+        if sections.docs_section(url) == sections.PLATFORM
+        else framework_pages
+    )
+    for i, item in enumerate(pages):
         if item.link.strip("/") == url:
-            prev_link = flat_items[i - 1] if i > 0 else None
-            next_link = flat_items[i + 1] if i < len(flat_items) - 1 else None
+            prev_link = pages[i - 1] if i > 0 else None
+            next_link = pages[i + 1] if i < len(pages) - 1 else None
             return prev_link, next_link
     return None, None
 
@@ -341,6 +332,69 @@ def normalize_url(url: str | None) -> str:
     return path.rstrip("/") + "/"
 
 
+def _first_link(item: SideBarItem) -> str:
+    """Return the first guide's route for a category or section heading."""
+    while item.children:
+        item = item.children[0]
+    return item.link
+
+
+def platform_breadcrumbs(url: str) -> list[tuple[str, str | None]]:
+    """Use sidebar labels for Platform pages that retain their old URLs.
+
+    Args:
+        url: Normalized app-relative path.
+
+    Returns:
+        Category, optional section and current page, or an empty list if unlisted.
+    """
+    index = calculate_index(platform_items, url)
+    if not index:
+        return []
+    category_idx, section_idx, group_idx, page_idx = index
+    category = platform_items[category_idx]
+    section = category.children[section_idx]
+    page = section.children[group_idx].children[page_idx]
+    landing = _first_link(category)
+    if url == landing:
+        return [(category.names, landing)]
+    items: list[tuple[str, str | None]] = [(category.names, landing)]
+    if _first_link(section) != landing:
+        items.append((section.names, None))
+    items.append((page.names, url))
+    return items
+
+
+def _platform_sections(
+    category: SideBarItem,
+    index: rx.vars.ArrayVar[list[int]],
+    url: rx.vars.StringVar[str],
+) -> rx.Component:
+    """Render the selected Platform category using Framework's section layout.
+
+    Args:
+        category: The category with its sections and collapsible groups.
+        index: Selected section, group and page within the category.
+        url: Normalized route of the current page.
+
+    Returns:
+        The sidebar sections for the category.
+    """
+    return rx.el.ul(
+        *(
+            create_sidebar_section(
+                section.names,
+                _first_link(section),
+                section.children,
+                rx.cond(index[0] == i, index[1:], []).to(list[int]),
+                url,
+            )
+            for i, section in enumerate(category.children)
+        ),
+        class_name="m-0 p-0 flex flex-col items-start gap-8  w-full list-none list-style-none",
+    )
+
+
 @rx.memo
 def sidebar_comp(
     url: rx.vars.StringVar[str],
@@ -357,14 +411,7 @@ def sidebar_comp(
     recipes_index: rx.vars.ArrayVar[list[int]],
     enterprise_usage_index: rx.vars.ArrayVar[list[int]],
     enterprise_component_index: rx.vars.ArrayVar[list[int]],
-    agent_toolkit_index: rx.vars.ArrayVar[list[int]],
-    mcp_index: rx.vars.ArrayVar[list[int]],
-    skills_index: rx.vars.ArrayVar[list[int]],
-    platform_get_started_index: rx.vars.ArrayVar[list[int]],
-    platform_build_index: rx.vars.ArrayVar[list[int]],
-    platform_integrations_index: rx.vars.ArrayVar[list[int]],
-    platform_deploy_index: rx.vars.ArrayVar[list[int]],
-    platform_organization_index: rx.vars.ArrayVar[list[int]],
+    platform_index: rx.vars.ArrayVar[list[int]],
 ) -> rx.Component:
     """Render the docs sidebar.
 
@@ -374,108 +421,43 @@ def sidebar_comp(
     (see ``sidebar`` below), which also computes the route's ``section`` (see
     ``reflex_docs.sections``).
     """
-    from reflex_docs.pages.docs import ai_builder as ai_builder_pages
-    from reflex_docs.pages.docs import (
-        enterprise,
-        getting_started,
-        hosting,
-        platform,
-        state,
-        ui,
-    )
+    from reflex_docs.pages.docs import enterprise, getting_started, state, ui
     from reflex_docs.pages.docs import workflows as workflows_pages
     from reflex_docs.pages.docs.library import library
     from reflex_docs.pages.docs.recipes_overview import overview
 
     is_platform = section == sections.PLATFORM
-    is_agent_toolkit = (
-        url.startswith("/ai/integrations/agent-toolkit/")
-        | url.startswith("/ai/integrations/skills/")
-        | url.startswith("/ai/integrations/agents-md/")
-        | url.startswith("/ai/integrations/mcp")
-    )
-
     is_library = section == sections.COMPONENTS
     is_api_reference = section == sections.API_REFERENCE
     is_enterprise = section == sections.ENTERPRISE
     is_default_docs = section == sections.FRAMEWORK
 
+    category_index = rx.cond(platform_index.length() > 0, platform_index[0], 0)
     platform_categories = rx.el.ul(
-        sidebar_category("Platform", platform.index.path, None, ~is_agent_toolkit),
-        sidebar_category(
-            "Agent Toolkit",
-            ai_builder_pages.integrations.agent_toolkit.path,
-            None,
-            is_agent_toolkit,
+        *(
+            sidebar_category(
+                category.names,
+                _first_link(category),
+                icon,
+                category_index == i,
+            )
+            for i, (category, icon) in enumerate(
+                zip(
+                    platform_items,
+                    ("layers", "plug", "building-2"),
+                    strict=True,
+                )
+            )
         ),
         class_name="flex flex-col items-start gap-2 w-full list-none",
     )
-    agent_toolkit_content = rx.el.ul(
-        create_sidebar_section(
-            "Overview",
-            ai_builder_pages.integrations.agent_toolkit.path,
-            agent_toolkit_items,
-            agent_toolkit_index,
-            url,
+    platform_content = rx.match(
+        category_index,
+        *(
+            (i, _platform_sections(category, platform_index[1:], url))
+            for i, category in enumerate(platform_items)
         ),
-        create_sidebar_section(
-            "MCP",
-            ai_builder_pages.integrations.mcp_overview.path,
-            mcp_items,
-            mcp_index,
-            url,
-            connected_line=True,
-        ),
-        create_sidebar_section(
-            "Skills",
-            ai_builder_pages.integrations.skills.path,
-            skills_items,
-            skills_index,
-            url,
-            connected_line=True,
-        ),
-        class_name="m-0 p-0 flex flex-col items-start gap-8  w-full list-none list-style-none",
-    )
-    platform_guides_content = rx.el.ul(
-        create_sidebar_section(
-            "Get Started",
-            platform.index.path,
-            platform_get_started_items,
-            platform_get_started_index,
-            url,
-        ),
-        create_sidebar_section(
-            "Build",
-            ai_builder_pages.features.editor_modes.path,
-            platform_build_items,
-            platform_build_index,
-            url,
-        ),
-        create_sidebar_section(
-            "Integrations",
-            ai_builder_pages.integrations.overview.path,
-            platform_integrations_items,
-            platform_integrations_index,
-            url,
-        ),
-        create_sidebar_section(
-            "Deploy",
-            hosting.deploy_quick_start.path,
-            platform_deploy_items,
-            platform_deploy_index,
-            url,
-        ),
-        create_sidebar_section(
-            "Organization",
-            ai_builder_pages.organization.overview.path,
-            platform_organization_items,
-            platform_organization_index,
-            url,
-        ),
-        class_name="m-0 p-0 flex flex-col items-start gap-8  w-full list-none list-style-none",
-    )
-    platform_content = rx.cond(
-        is_agent_toolkit, agent_toolkit_content, platform_guides_content
+        rx.fragment(),
     )
 
     docs_categories = rx.el.ul(
@@ -617,12 +599,9 @@ def sidebar_comp(
         ),
     )
 
-    categories = rx.cond(is_platform, platform_categories, docs_categories)
-    content = rx.cond(is_platform, platform_content, docs_content)
-
-    return rx.box(  # pyright: ignore [reportCallIssue]
-        categories,
-        content,
+    return rx.box(
+        rx.cond(is_platform, platform_categories, docs_categories),
+        rx.cond(is_platform, platform_content, docs_content),
         style={
             "&::-webkit-scrollbar-thumb": {
                 "background_color": "transparent",
@@ -663,22 +642,7 @@ def sidebar(url=None, width: str = "100%") -> rx.Component:
             enterprise_component_index=calculate_index(
                 enterprise_component_items, normalized_url
             ),
-            agent_toolkit_index=calculate_index(agent_toolkit_items, normalized_url),
-            mcp_index=calculate_index(mcp_items, normalized_url),
-            skills_index=calculate_index(skills_items, normalized_url),
-            platform_get_started_index=calculate_index(
-                platform_get_started_items, normalized_url
-            ),
-            platform_build_index=calculate_index(platform_build_items, normalized_url),
-            platform_integrations_index=calculate_index(
-                platform_integrations_items, normalized_url
-            ),
-            platform_deploy_index=calculate_index(
-                platform_deploy_items, normalized_url
-            ),
-            platform_organization_index=calculate_index(
-                platform_organization_items, normalized_url
-            ),
+            platform_index=calculate_index(platform_items, normalized_url),
         ),
         on_mount=rx.call_script(Scrollable_SideBar),
         id=rx.Var.create("sidebar-container"),
