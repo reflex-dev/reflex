@@ -26,6 +26,7 @@ from reflex_base.environment import environment
 from reflex_base.plugins import CompileContext, CompilerHooks, PageContext
 from reflex_base.plugins.sitemap import SitemapPlugin
 from reflex_base.registry import RegistrationContext
+from reflex_base.utils import memo_paths
 from reflex_base.utils.console import PoorProgress
 from reflex_base.utils.exceptions import (
     DynamicRouteArgShadowsStateVarError,
@@ -1021,6 +1022,157 @@ def test_compile_document_root_bakes_default_color_mode(mocker: MockerFixture):
     assert "|| 'dark'" in code
 
 
+class _HeadPlugin(rx.plugins.Plugin):
+    def __init__(self, *components: Component):
+        """Add fixed components to the head.
+
+        Args:
+            *components: The components to add.
+        """
+        self.components = components
+
+    def get_head_components(self, **context) -> tuple[Component, ...]:
+        """The fixed components.
+
+        Args:
+            **context: The compile context.
+
+        Returns:
+            The components.
+        """
+        return self.components
+
+
+def test_head_components_of_plugins_follow_the_app_head():
+    app_head = rx.el.meta(name="description", content="app")
+    first = rx.el.script(src="/first.js")
+    second = rx.el.script(src="/second.js")
+    plugins = [_HeadPlugin(first), rx.plugins.Plugin(), _HeadPlugin(second)]
+    assert compiler._head_components([app_head], plugins) == [app_head, first, second]
+
+
+class _HeadMemoPlugin(rx.plugins.Plugin):
+    def get_head_components(self, **context) -> list[Component]:
+        """Define a memo component only when the head is collected.
+
+        Args:
+            **context: The compile context.
+
+        Returns:
+            The memo component.
+        """
+
+        @rx.memo
+        def plugin_head_memo() -> rx.Component:
+            return rx.el.script("window.pluginHead = true")
+
+        return [plugin_head_memo()]
+
+
+def _compile_document(
+    app_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    head_components: list[Component],
+    plugins: list[rx.plugins.Plugin],
+) -> str:
+    """Compile an app and read its document root.
+
+    Args:
+        app_dir: The application directory to compile in.
+        monkeypatch: Fixture for selecting the application directory.
+        mocker: Fixture for avoiding frontend dependency installation.
+        head_components: The app's head components.
+        plugins: The configured plugins.
+
+    Returns:
+        The compiled document root.
+    """
+    app_dir.mkdir()
+    monkeypatch.chdir(app_dir)
+    config = rx.Config(app_name="head_test", plugins=plugins)
+    mocker.patch("reflex_base.config._get_config", return_value=config)
+    with RegistrationContext():
+        app = rx.App(enable_state=False, head_components=head_components)
+        app.add_page(lambda: rx.el.div("hello"), route="index")
+        mocker.patch.object(app, "_get_frontend_packages")
+        compiler.compile_app(app, use_rich=False)
+    return (prerequisites.get_web_dir() / "app" / "_document.js").read_text()
+
+
+def test_compile_document_renders_plugin_head_components_after_the_app_head(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """A plugin's head components land in the document right after the app's own.
+
+    Args:
+        tmp_path: The temporary directory holding both applications.
+        monkeypatch: Fixture for selecting the application directory.
+        mocker: Fixture for avoiding frontend dependency installation.
+    """
+    app_head = rx.el.meta(name="description", content="app")
+    plugin_head = rx.el.script(src="/plugin.js")
+
+    from_plugin = _compile_document(
+        tmp_path / "plugin",
+        monkeypatch,
+        mocker,
+        [app_head],
+        [_HeadPlugin(plugin_head)],
+    )
+    from_app = _compile_document(
+        tmp_path / "app", monkeypatch, mocker, [app_head, plugin_head], []
+    )
+    without_plugin = _compile_document(
+        tmp_path / "bare", monkeypatch, mocker, [app_head], []
+    )
+
+    assert from_plugin == from_app
+    assert from_plugin != without_plugin
+
+
+@pytest.mark.usefixtures("clean_registration_context", "preserve_memo_registries")
+def test_compile_emits_memos_registered_by_plugin_head_components(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """A memo a plugin's head hook registers is compiled with the other memos.
+
+    Args:
+        tmp_path: The temporary application directory.
+        monkeypatch: Fixture for selecting the application directory.
+        mocker: Fixture for avoiding frontend dependency installation.
+    """
+    MEMOS.clear()
+    monkeypatch.chdir(tmp_path)
+    config = rx.Config(app_name="head_memo_test", plugins=[_HeadMemoPlugin()])
+    mocker.patch("reflex_base.config._get_config", return_value=config)
+    app = rx.App(enable_state=False)
+    app.add_page(lambda: rx.el.div("hello"), route="index")
+    mocker.patch.object(app, "_get_frontend_packages")
+
+    compiler.compile_app(app, use_rich=False)
+
+    library, symbol = memo_paths.library_and_symbol(__name__, "PluginHeadMemo")
+    assert library == "$/app_components/tests/units/compiler/test_compiler"
+    module = prerequisites.get_web_dir() / f"{library.removeprefix('$/')}.jsx"
+    assert module.read_text() == (
+        '\nimport {isTrue} from "$/utils/state"\n'
+        'import {jsx} from "@emotion/react"\n'
+        'import {Fragment,memo,useEffect} from "react"\n'
+        "\n\n\n\n\n\n\n\n"
+        f"export const {symbol} = /*#__PURE__*/ (() => {{\n"
+        f"const {symbol} = memo(({{}}) => {{\n"
+        "    \n"
+        "    return(\n"
+        '        jsx("script",{},"window.pluginHead = true")\n'
+        "    )\n"
+        "});\n"
+        f'{symbol}.displayName = "PluginHeadMemo";\n'
+        f"return {symbol};\n"
+        "})();\n"
+    )
+
+
 def test_compile_nonexistent_stylesheet(tmp_path, mocker: MockerFixture):
     """Test that an error is thrown for non-existent stylesheets.
 
@@ -1077,6 +1229,53 @@ def test_create_document_root():
     assert isinstance(root.children[0].children[3], document.Meta)
     assert isinstance(root.children[0].children[4], Link)
     assert isinstance(root.children[0].children[5], Links)
+
+
+def test_document_root_without_scroll_restoration():
+    """An app can leave React Router's ScrollRestoration out of the document."""
+    with_restoration = compiler._compile_document_root(utils.create_document_root())
+    without_restoration = compiler._compile_document_root(
+        utils.create_document_root(scroll_restoration=False)
+    )
+
+    assert without_restoration == with_restoration.replace(
+        'import {Links,Meta,Scripts,ScrollRestoration} from "react-router"',
+        'import {Links,Meta,Scripts} from "react-router"',
+    ).replace("jsx(ScrollRestoration,{},),", "")
+    assert with_restoration.count("jsx(ScrollRestoration,{},),") == 1
+
+
+@pytest.mark.parametrize("scroll_restoration", [True, False])
+def test_compile_app_passes_scroll_restoration(
+    scroll_restoration: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+):
+    """compile_app renders the document with the app's scroll_restoration.
+
+    Args:
+        scroll_restoration: The app's option.
+        tmp_path: Directory for compiler output.
+        monkeypatch: Fixture for changing the app directory.
+        mocker: Pytest mocker object.
+    """
+    monkeypatch.chdir(tmp_path)
+    compile_document_root = mocker.patch(
+        "reflex.compiler.compiler.compile_document_root",
+        side_effect=compiler.compile_document_root,
+    )
+    with RegistrationContext():
+        config = rx.Config(app_name="scroll_test", plugins=[])
+        mocker.patch("reflex_base.config._get_config", return_value=config)
+        app = rx.App(scroll_restoration=scroll_restoration)
+        app.add_page(lambda: rx.el.div("page"), route="/")
+
+        compiler.compile_app(app, dry_run=True, use_rich=False)
+
+    assert compile_document_root.call_args.kwargs["scroll_restoration"] is (
+        scroll_restoration
+    )
 
 
 def test_add_meta_accepts_dynamic_description():
@@ -1835,8 +2034,13 @@ def test_register_plugin_routes_hook_failure_is_atomic():
     assert "first-plugin-page" in app._unevaluated_pages
 
 
-def test_register_plugin_routes_rejects_app_route_conflict_atomically():
-    """An app-owned route cannot be replaced by a plugin contribution."""
+@pytest.mark.parametrize("route", ["/shared", "/Shared"])
+def test_register_plugin_routes_rejects_app_route_conflict_atomically(route):
+    """An app-owned route cannot be replaced by a plugin contribution.
+
+    Args:
+        route: Route claimed by the conflicting plugin.
+    """
 
     class ConflictingPlugin(rx.plugins.Plugin):
         """Plugin claiming an app-owned route."""
@@ -1848,7 +2052,7 @@ def test_register_plugin_routes_rejects_app_route_conflict_atomically():
                 add_page: The staged page-adding capability.
                 _: Additional hook context.
             """
-            add_page(lambda: rx.el.div("plugin"), route="/shared")
+            add_page(lambda: rx.el.div("plugin"), route=route)
 
     app = rx.App()
     app.add_page(lambda: rx.el.div("app"), route="/shared")
@@ -1863,8 +2067,13 @@ def test_register_plugin_routes_rejects_app_route_conflict_atomically():
     assert len(app._unevaluated_pages) == 1
 
 
-def test_register_plugin_routes_rejects_plugin_conflict_atomically():
-    """Two plugins cannot silently claim the same route."""
+@pytest.mark.parametrize("route", ["/shared", "/Shared"])
+def test_register_plugin_routes_rejects_plugin_conflict_atomically(route):
+    """Two plugins cannot silently claim the same route.
+
+    Args:
+        route: Route claimed by the conflicting plugin.
+    """
 
     class FirstPlugin(rx.plugins.Plugin):
         """First owner of the shared route."""
@@ -1888,7 +2097,7 @@ def test_register_plugin_routes_rejects_plugin_conflict_atomically():
                 add_page: The staged page-adding capability.
                 _: Additional hook context.
             """
-            add_page(lambda: rx.el.div("second"), route="/shared")
+            add_page(lambda: rx.el.div("second"), route=route)
 
     app = rx.App()
 
@@ -1974,7 +2183,7 @@ def test_register_plugin_routes_rejects_structural_plugin_conflict_atomically():
 
 def test_register_plugin_routes_has_app_page_excludes_plugin_contributions():
     """The route probe sees app pages but not staged plugin pages."""
-    observed: list[tuple[bool, bool]] = []
+    observed: list[tuple[bool, bool, bool, bool]] = []
 
     class ContributingPlugin(rx.plugins.Plugin):
         """Plugin staging a route before the probing plugin runs."""
@@ -1999,11 +2208,17 @@ def test_register_plugin_routes_has_app_page_excludes_plugin_contributions():
                 _: Additional hook context.
             """
             observed.append((
-                has_app_page("/app-page/"),
-                has_app_page("/plugin-page"),
+                has_app_page("/App-Page/"),
+                has_app_page("/Plugin-Page"),
+                has_app_page("/Posts/[slug]/edit"),
+                has_app_page("/Posts/[slug]/view"),
             ))
 
-    app = rx.App()
+    class ProbeState(BaseState):
+        """Keep the dynamic argument local to this test."""
+
+    app = rx.App(_state=ProbeState)
+    app.add_page(lambda: rx.el.div(), route="/posts/[id]/edit")
     app.add_page(lambda: rx.el.div(), route="/app-page")
 
     compiler._register_plugin_routes(
@@ -2011,7 +2226,7 @@ def test_register_plugin_routes_has_app_page_excludes_plugin_contributions():
         [ContributingPlugin(), ProbingPlugin()],
     )
 
-    assert observed == [(True, False)]
+    assert observed == [(True, False, True, False)]
 
 
 def test_register_plugin_routes_invalidates_router_cache():
@@ -2544,6 +2759,28 @@ def test_no_ssr_dynamic_import_names_the_client_side_wrapper():
     assert Plotly.create()._get_dynamic_imports().endswith(', "Plot")')
 
 
+def test_compile_app_root_sorts_dynamic_imports(mocker: MockerFixture):
+    """The app root emits its dynamic imports sorted, as pages and memos do.
+
+    ``_get_all_dynamic_imports`` returns a set of strings, which iterates in an
+    order that varies with PYTHONHASHSEED.
+
+    Args:
+        mocker: Makes the root's dynamic imports come in reverse order.
+    """
+    chart = 'const Chart = ClientSide(lazy(() => import("chart")));'
+    player = 'const Player = ClientSide(lazy(() => import("player")));'
+    root = rx.el.div()
+    mocker.patch.object(
+        type(root), "_get_all_dynamic_imports", return_value=[player, chart]
+    )
+    template = mocker.spy(compiler.templates, "app_root_template")
+
+    compiler.compile_app_root(root)
+
+    assert template.call_args.kwargs["dynamic_imports"] == [chart, player]
+
+
 def test_compile_app_drops_event_caches_from_earlier_compiles(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
 ):
@@ -2877,3 +3114,39 @@ def test_compile_app_without_state_ignores_unused_stateful_memos(state_label: st
     app.add_page(lambda: static_card(), route="/")
 
     assert compiler.compile_app(app, dry_run=True, use_rich=False) is True
+
+
+def test_into_component_plain_mapping_indexed_with_var():
+    """Indexing a plain mapping with a Var explains the State/Var requirement."""
+    data = {"a": {"b": "hello"}}
+
+    def page() -> Component:
+        return rx.foreach(
+            rx.Var.create(["a"]),
+            lambda key: rx.text(data[key]["b"]),
+        )
+
+    with pytest.raises(TypeError) as err:
+        compiler.into_component(page)
+    assert str(err.value) == (
+        "Cannot index a plain Python mapping with a Var. The Var is only a placeholder at compile time and has no key to look up. Attach the data to a State field, wrap the mapping with rx.Var.create(), or pass the mapping as an rx.Var[...] argument to an @rx.memo function."
+    )
+
+
+def test_into_component_var_mapping_indexed_with_var():
+    """A mapping wrapped in a Var can still be indexed with a Var inside foreach."""
+    data = {"a": {"b": "hello"}}
+
+    def page() -> Component:
+        return rx.foreach(
+            rx.Var.create(["a"]),
+            lambda key: rx.text(rx.Var.create(data)[key]["b"]),
+        )
+
+    component = compiler.into_component(page)
+    rendered = re.sub(r"index_[0-9a-f]{32}", "index_<hash>", str(component))
+    assert rendered == (
+        'Array.prototype.map.call(["a"] ?? [],((key_rx_state_,index_<hash>)=>'
+        '(jsx(RadixThemesText,{as:"p",key:index_<hash>},'
+        '({ ["a"] : ({ ["b"] : "hello" }) })?.[key_rx_state_]?.["b"]))))'
+    )

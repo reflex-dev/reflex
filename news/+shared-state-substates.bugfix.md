@@ -1,0 +1,1 @@
+Substates of a linked `rx.SharedState` now stay in sync: linking shows their shared values, and changing one updates every linked client. The update sent by an event that calls `_unlink()` carries the client's private values, and changes a handler made before a `yield` reach the other linked clients.
