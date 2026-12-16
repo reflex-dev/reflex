@@ -663,10 +663,8 @@ def test_frontend_hooks(mocker: MockerFixture):
     _configure(mocker, backend_path="/api")
     plugin = FeedbackPlugin(max_duration=90, microphone=False)
     assert plugin.get_static_assets() == [
-        (
-            Path("utils/feedback.js"),
-            Path(feedback.__file__).with_name("feedback.js").read_text(),
-        )
+        (Path("utils") / name, Path(feedback.__file__).with_name(name).read_text())
+        for name in ("feedback.js", "feedback_controls.js", "feedback.css")
     ]
     assert plugin.update_env_json() == {
         "FEEDBACK": {
