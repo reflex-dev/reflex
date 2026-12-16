@@ -2248,8 +2248,10 @@ async def test_hydration_corrects_snapshot_to_previous_value(
     name, key = state.get_full_name(), "reading" + FIELD_MARKER
     assert (await state._get_resolved_delta())[name][key] == 1
     state._clean()
-    handler = State.hydrate_and_load if with_load else State.hydrate
-    await handler.fn(state)  # pyright: ignore[reportArgumentType]
+    if with_load:
+        await State.hydrate_and_load.fn(state, None, None)  # pyright: ignore[reportArgumentType]
+    else:
+        await State.hydrate.fn(state)  # pyright: ignore[reportArgumentType]
     state._clean()
     assert emitted_deltas[0][0] == attached_mock_event_context.token
     assert emitted_deltas[0][1][name][key] == 1
