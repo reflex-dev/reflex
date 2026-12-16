@@ -236,29 +236,46 @@ def _reload_roots() -> list[Path]:
     return [Path(p).resolve() for p in exec_utils.get_reload_paths()]
 
 
-def _iter_source_files(root: Path):
+def _iter_source_files(
+    root: Path,
+    directories: set[Path] | None = None,
+    *,
+    assets: Path | None = None,
+    glob_roots: Iterable[Path] = (),
+):
     """Yield watchable source files under ``root`` (skipping build/dep dirs).
 
     Args:
         root: A reload root directory (or file).
+        directories: Collect nonrecursive watch targets during the same walk.
+        assets: Include every file type under this asset directory.
+        glob_roots: Recursive globs also match files in hidden directories.
 
     Yields:
-        Resolved source file paths with a watched suffix.
+        Resolved source or asset file paths.
     """
     if root.is_file():
         if root.suffix in _WATCH_SUFFIXES:
             yield root.resolve()
         return
     for dirpath, dirnames, filenames in os.walk(root):
+        base = Path(dirpath)
+        in_assets = assets is not None and base.is_relative_to(assets)
         dirnames[:] = [
             name
             for name in dirnames
-            if name not in _SKIP_DIRS and not name.startswith(".")
+            if name not in _SKIP_DIRS
+            and (
+                not name.startswith(".")
+                or in_assets
+                or page_cache.under_roots(base, glob_roots)
+            )
         ]
-        base = Path(dirpath)
+        if directories is not None:
+            directories.add(base)
         for name in filenames:
             path = base / name
-            if path.suffix in _WATCH_SUFFIXES:
+            if in_assets or path.suffix in _WATCH_SUFFIXES:
                 yield path.resolve()
 
 
@@ -322,6 +339,7 @@ class _WatchState:
     checkpoint: _Snapshot | None = None
     glob_matches: set[Path] = field(default_factory=set)
     _missing_parents: set[Path] = field(default_factory=set, init=False)
+    _tree_dirs: set[Path] = field(default_factory=set, init=False)
 
     @classmethod
     def build(cls, roots: list[Path], root: Path) -> _WatchState:
@@ -351,31 +369,46 @@ class _WatchState:
         return assets if assets.is_dir() else None
 
     def targets(self) -> list[Path]:
-        """Directories/files handed to the OS watcher.
+        """Collect directories for a single nonrecursive OS subscription.
+
+        Watch files through their parents so atomic replacement, deletion and
+        recreation keep working. Only source, asset and glob trees need nested
+        watches. A file dependency in an external directory needs just its parent.
 
         Returns:
-            The reload roots, the parents of recorded dependencies outside
-            them, the project root's global files and the assets directory.
+            Existing directories, excluding build and dependency subtrees.
         """
-        targets: dict[Path, None] = dict.fromkeys([self.root, *self.roots])
-        targets.update(
-            dict.fromkeys(dependencies.glob_roots(self.globs, self.directories))
-        )
+        if self.checkpoint is None:
+            self.watch_paths()
+        # Reuse the directory walk already done for the watcher's snapshot.
+        targets = self._tree_dirs.copy()
         self._missing_parents.clear()
-        for parent in {dep.parent for dep in self.known}:
-            if page_cache.under_roots(parent, self.roots):
+        parents = {path.parent for path in self.known | self.globals_}
+        parents.update(root.parent for root in self.roots if root not in targets)
+        for path in {self.root, *parents} - targets:
+            if _in_skipped_dir(path, [self.root, *self.roots]):
                 continue
-            # A rename can create the whole subtree in one event.
-            ancestor = parent
-            while ancestor != ancestor.parent and not ancestor.is_dir():
-                self._missing_parents.add(ancestor)
-                ancestor = ancestor.parent
-            targets[ancestor] = None
-        for path in self.globals_:
-            targets[path] = None
-        if (assets := self.assets) is not None:
-            targets[assets] = None
-        return [t for t in targets if t.exists()]
+            # A rename can create a whole missing subtree in one event.
+            while path != path.parent and not path.is_dir():
+                self._missing_parents.add(path)
+                path = path.parent
+            targets.add(path)
+        return list(targets)
+
+    def tree_changed(self, path: Path) -> bool:
+        """Whether a directory was moved into or out of a watched tree.
+
+        Args:
+            path: An added or deleted path.
+
+        Returns:
+            Whether the nonrecursive subscription needs to be refreshed.
+        """
+        return path in self._tree_dirs or (
+            (path.parent in self._tree_dirs or path in self.roots)
+            and path.name not in _SKIP_DIRS
+            and path.is_dir()
+        )
 
     def accepts(self, path: Path, *, include_listings: bool = True) -> bool:
         """Whether a changed path is a compile input worth reacting to.
@@ -410,25 +443,92 @@ class _WatchState:
             path.parent == self.root or page_cache.under_roots(path, self.roots)
         )
 
+    def reconcile(self, changed: set[Path]) -> set[Path]:
+        """Reconcile native file events with the last dependency snapshot.
+
+        Args:
+            changed: Accepted paths from the current batch.
+
+        Returns:
+            Direct file edits, changes in listing membership and missed edits.
+        """
+        previous = self.checkpoint
+        self.checkpoint = _dependency_snapshot(self)
+        if previous is None:
+            return changed
+        if self.directories:
+            # An unread child's content can change without altering a listing.
+            # Keep direct file events even when their metadata did not change.
+            changed = {
+                path for path in changed if self.accepts(path, include_listings=False)
+            }
+        changed.update(_missed_changes(previous, self.checkpoint))
+        return changed
+
+    def _tree_files(self, roots: list[Path], patterns: set[str]) -> Iterator[Path]:
+        """Collect watches for source, asset and glob trees in the same walk.
+
+        Args:
+            roots: Project and reload roots for excluding build directories.
+            patterns: Glob patterns outside skipped directories.
+
+        Yields:
+            Source and asset files for the dependency snapshot.
+        """
+        recursive = {
+            base
+            for pattern in patterns
+            if (base := dependencies._glob_root(pattern)) != Path(pattern).parent
+        }
+        sources = {root for root in self.roots if not _in_skipped_dir(root, roots)}
+        if assets := self.assets:
+            sources.add(assets)
+        self._tree_dirs = set()
+        for root in sorted(sources):
+            if root not in self._tree_dirs:
+                yield from _iter_source_files(
+                    root, self._tree_dirs, assets=assets, glob_roots=recursive
+                )
+        # A glob can reach outside the source trees. Only walk uncovered
+        # directories, including empty ones that can gain their first match.
+        for root in sorted(recursive - self._tree_dirs):
+            for current, children, _ in os.walk(root):
+                base = Path(current)
+                children[:] = [
+                    name
+                    for name in children
+                    if name not in _SKIP_DIRS and base / name not in self._tree_dirs
+                ]
+                self._tree_dirs.add(base)
+
     def watch_paths(self) -> set[Path]:
         """Collect inputs for watch-subscription catch-up snapshots.
 
         Returns:
             The set of paths to stat.
         """
-        paths = self.known | self.directories.keys()
-        self.glob_matches = dependencies.glob_files(self.globs)
-        paths.update(self.glob_matches)
-        for r in self.roots:
-            paths.update(_iter_source_files(r))
+        roots = [self.root, *self.roots]
+        patterns = {p for p in self.globs if not _in_skipped_dir(Path(p), roots)}
+        self.glob_matches = dependencies.glob_files(patterns)
+        paths = {
+            path
+            for path in self.known | self.directories.keys() | self.glob_matches
+            if not _in_skipped_dir(path, roots)
+        }
+        paths.update(self._tree_files(roots, patterns))
+        # An absent glob base or listing is watched through its nearest
+        # existing ancestor. Re-arm as soon as the next directory appears.
+        self._tree_dirs.update(
+            path
+            for path in dependencies.glob_roots(patterns, self.directories)
+            if not _in_skipped_dir(path, roots)
+        )
         paths.update(
             p
             for p in self.root.iterdir()
             if p.is_file() and p.suffix in _WATCH_SUFFIXES
         )
         paths.update(self.globals_)
-        if (assets := self.assets) is not None:
-            paths.update(p.resolve() for p in assets.rglob("*") if p.is_file())
         return paths
 
 
@@ -476,6 +576,46 @@ def _snapshot(
     return snapshot
 
 
+def _watch_batches(state: _WatchState):
+    """Re-arm the watcher when a source tree gains or loses directories.
+
+    Args:
+        state: The live watch state.
+
+    Yields:
+        Whether to reconcile the file snapshot, and the events.
+    """
+    import watchfiles
+
+    while True:
+        events = watchfiles.watch(
+            *state.targets(),
+            recursive=False,
+            # Filtering inside watchfiles can starve timeouts during an install.
+            watch_filter=None,
+            debounce=_DEBOUNCE_MS,
+            step=25,
+            rust_timeout=_WATCH_TIMEOUT_MS,
+            yield_on_timeout=True,
+            raise_interrupt=False,
+        )
+        subscribed = state._tree_dirs
+        with contextlib.closing(events):
+            for index, batch in enumerate(events):
+                reconcile = index == 0 or any(
+                    state.tree_changed(Path(raw_path))
+                    for change, raw_path in batch
+                    if change != watchfiles.Change.modified
+                )
+                yield reconcile, batch
+                # The first snapshot can also discover a directory created
+                # between collecting the targets and arming the native watcher.
+                if reconcile and subscribed != state._tree_dirs:
+                    break
+            else:
+                return
+
+
 def _next_changes(
     state: _WatchState, alive: Callable[[], bool], packages: str | None = None
 ) -> set[Path] | None:
@@ -498,46 +638,24 @@ def _next_changes(
     Returns:
         Changed paths, an empty set for a package change, or None on shutdown.
     """
-    import watchfiles
-
-    def watch_filter(_change: object, raw_path: str) -> bool:
-        return state.accepts(Path(raw_path))
-
-    events = watchfiles.watch(
-        *state.targets(),
-        watch_filter=watch_filter,
-        debounce=_DEBOUNCE_MS,
-        step=25,
-        rust_timeout=_WATCH_TIMEOUT_MS,
-        yield_on_timeout=True,
-        raise_interrupt=False,
-    )
-    checkpoint = state.checkpoint
+    events = _watch_batches(state)
+    next_check = time.monotonic() + _WATCH_TIMEOUT_MS / 1000
     try:
-        for batch in events:
+        for reconcile, batch in events:
             if not alive():
                 return None
-            changed = {Path(raw_path) for _change, raw_path in batch}
-            if changed or checkpoint is not None:
-                current = _dependency_snapshot(state)
-                if state.checkpoint is not None:
-                    # A write to an unread child need not change the listing.
-                    # Trust its snapshot for membership, but keep direct file
-                    # events even when the file metadata is unchanged.
-                    if state.directories:
-                        changed = {
-                            path
-                            for path in changed
-                            if state.accepts(path, include_listings=False)
-                        }
-                    changed.update(_missed_changes(state.checkpoint, current))
-                state.checkpoint = current
-                checkpoint = None
-            # Package installs outside the project produce no watched events.
-            if changed or (
-                packages is not None and page_cache.installed_packages() != packages
-            ):
+            changed = {
+                path for _, raw_path in batch if state.accepts(path := Path(raw_path))
+            }
+            if changed or reconcile:
+                changed = state.reconcile(changed)
+            if changed:
                 return changed
+            # Package installs outside the project produce no watched events.
+            if packages is not None and (not batch or time.monotonic() >= next_check):
+                if page_cache.installed_packages() != packages:
+                    return set()
+                next_check = time.monotonic() + _WATCH_TIMEOUT_MS / 1000
     finally:
         events.close()  # stops the native watcher thread before any fork
     return None
@@ -692,6 +810,50 @@ def _missed_changes(before: _Snapshot, after: _Snapshot) -> set[Path]:
         The paths whose metadata differs (or that appeared/disappeared).
     """
     return {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+
+
+def _edits_during_compile(
+    before: _Snapshot,
+    previous_directories: dependencies.DirectoryInputs,
+    state: _WatchState,
+) -> set[Path]:
+    """Distinguish missed edits from changes to the manifest's dependency set.
+
+    Args:
+        before: Input snapshot taken before compilation.
+        previous_directories: Listing observations used for the earlier snapshot.
+        state: The newly compiled manifest's watch state.
+
+    Returns:
+        Paths that still need to be compiled.
+    """
+    after = (
+        state.checkpoint
+        if state.checkpoint is not None
+        else _dependency_snapshot(state)
+    )
+    pending = _missed_changes(before, after)
+
+    # A cached import can drop a source file from the manifest. Recheck
+    # dropped paths without keeping them in the new watch set.
+    dropped = pending - after.keys()
+    for path, stamp in _snapshot(dropped, previous_directories).items():
+        if stamp == before[path]:
+            pending.remove(path)
+
+    # A newly recorded input needs another build only when its current
+    # contents no longer match the manifest.
+    appeared = pending - before.keys()
+    for path in appeared & state.directories.keys():
+        stamp = after[path]
+        if (
+            isinstance(stamp, _DirectoryStamp)
+            and stamp.listing == state.directories[path]
+        ):
+            pending.remove(path)
+    if files := appeared & state.known:
+        pending -= _built_inputs(files)
+    return pending
 
 
 def _first_party_module_names(roots: list[Path]) -> set[str]:
@@ -1600,6 +1762,7 @@ def _serve() -> int:
             if state.checkpoint is not None
             else _dependency_snapshot(state)
         )
+        previous_directories = state.directories
         state.roots = roots = _reload_roots()
         with _compile_lock():
             ok = _compile_once(roots, prerender_routes, changed)
@@ -1614,20 +1777,7 @@ def _serve() -> int:
         unapplied = set() if ok else changed
         if not ok:
             logger.error("Compile failed; keeping the last good build.")
-        # Catch up on edits made while the watcher was down for the compile. An
-        # input the compile started to read was not watched before it; it
-        # changed unless the compile recorded its current content.
-        pending = _missed_changes(before, state.checkpoint)
-        if appeared := pending - before.keys():
-            for path in appeared & state.directories.keys():
-                stamp = state.checkpoint[path]
-                if (
-                    isinstance(stamp, _DirectoryStamp)
-                    and stamp.listing == state.directories[path]
-                ):
-                    pending.remove(path)
-            if files := appeared & state.known:
-                pending -= _built_inputs(files)
+        pending = _edits_during_compile(before, previous_directories, state)
     return 0
 
 

@@ -129,6 +129,110 @@ def test_watch_targets_include_sibling_markdown(tmp_path, monkeypatch):
     assert watch.accepts(own_module)
 
 
+def test_watch_subscription_prunes_skipped_trees(tmp_path, monkeypatch):
+    """Even a recorded output directory must not subscribe to the build tree."""
+    import watchfiles
+
+    root = tmp_path / "project"
+    source = root / "app" / "pages"
+    source.mkdir(parents=True)
+    assets = root / "assets" / "icons"
+    assets.mkdir(parents=True)
+    external = tmp_path / "external"
+    (external / "unrelated").mkdir(parents=True)
+    web = root / ".web"
+    for name in compile_daemon._SKIP_DIRS:
+        (root / name / "deep").mkdir(parents=True)
+        (source / name / "deep").mkdir(parents=True)
+    (web / "node_modules" / "dep").mkdir(parents=True)
+    state = compile_daemon._WatchState(
+        [root, source, web],
+        root,
+        known={root / "data.txt", web / "generated.json", external / "input.txt"},
+        globs={str(root / "*.json"), str(web / "node_modules" / "*.js")},
+        directories={root: None, web: None},
+    )
+    expected = {root, source.parent, source, assets.parent, assets, external}
+    state.checkpoint = compile_daemon._dependency_snapshot(state)
+    assert set(state.targets()) == expected
+    assert all(web not in path.parents and path != web for path in state.checkpoint)
+
+    def watch(*paths, recursive=True, **kwargs):
+        """Yield a timeout after checking the subscription and recursion flag."""
+        assert not recursive
+        assert set(paths) == expected
+        yield set()
+
+    monkeypatch.setattr(watchfiles, "watch", watch)
+    assert compile_daemon._next_changes(state, lambda: False) is None
+
+
+@pytest.mark.parametrize("during_handoff", [False, True])
+@pytest.mark.parametrize("glob", [False, True])
+def test_watcher_rearms_for_new_directory(tmp_path, monkeypatch, during_handoff, glob):
+    """An empty folder needs a watch before its first matching file is created."""
+    import watchfiles
+
+    app = tmp_path / "app"
+    app.mkdir()
+    folder = app / "nested"
+    if glob:
+        page = folder / "data.csv"
+        state = compile_daemon._WatchState([], tmp_path, globs={str(folder / "*.csv")})
+        new_targets = {tmp_path, folder}
+    else:
+        page = folder / "page.py"
+        state = compile_daemon._WatchState([app], tmp_path)
+        new_targets = {tmp_path, app, folder}
+    state.checkpoint = compile_daemon._dependency_snapshot(state)
+    subscriptions = []
+
+    def watch(*paths, **kwargs):
+        """Yield a directory addition or a timeout if the event was missed."""
+        subscriptions.append(set(paths))
+        if len(subscriptions) == 1:
+            if not during_handoff:
+                yield set()
+            folder.mkdir()
+            yield set() if during_handoff else {(watchfiles.Change.added, str(folder))}
+        else:
+            assert len(subscriptions) == 2
+            assert folder in paths
+            page.touch()
+            yield {(watchfiles.Change.added, str(page))}
+
+    monkeypatch.setattr(watchfiles, "watch", watch)
+    assert compile_daemon._next_changes(state, lambda: True) == {page}
+    assert subscriptions == [{tmp_path, app}, new_targets]
+
+
+def test_recursive_glob_watches_hidden_source_directories(tmp_path, monkeypatch):
+    """An empty dot directory can gain its first match after the watch starts."""
+    import watchfiles
+
+    src = tmp_path / "src"
+    drafts = src / ".drafts"
+    drafts.mkdir(parents=True)
+    (src / ".web" / "node_modules").mkdir(parents=True)
+    post = drafts / "new.md"
+    state = compile_daemon._WatchState(
+        [src], tmp_path, globs={str(src / "**" / "*.md")}
+    )
+    state.checkpoint = compile_daemon._dependency_snapshot(state)
+
+    def watch(*paths, **kwargs):
+        """Yield a timeout, then an event only if the parent has a watch."""
+        assert src / ".web" not in paths
+        yield set()
+        post.touch()
+        if drafts in paths:
+            yield {(watchfiles.Change.added, str(post))}
+
+    monkeypatch.setattr(watchfiles, "watch", watch)
+    assert compile_daemon._next_changes(state, lambda: True) == {post}
+    assert state.glob_matches == {post}
+
+
 def test_watch_targets_without_manifest(tmp_path, monkeypatch):
     monkeypatch.setattr(disk_cache, "load_manifest", lambda: None)
     watch = compile_daemon._WatchState.build([tmp_path], tmp_path)
@@ -1233,11 +1337,14 @@ def test_daemon_stops_when_the_run_scope_exits(tmp_path, monkeypatch, exit_with)
         Returns:
             The spawned process.
         """
+        # The supervisor's startup probe briefly takes this same lock.
+        # Wait out that probe just as the real daemon does.
         holder = (
             "import time\n"
             "from pathlib import Path\n"
-            "from reflex.utils import path_ops\n"
-            f"assert path_ops.try_lock(Path({str(lock)!r})) is not None\n"
+            "from reflex.utils import compile_daemon\n"
+            f"descriptor = compile_daemon._acquire_lock(Path({str(lock)!r}))\n"
+            "assert descriptor is not None\n"
             "print('held', flush=True)\n"
             "time.sleep(60)\n"
         )
@@ -1255,6 +1362,7 @@ def test_daemon_stops_when_the_run_scope_exits(tmp_path, monkeypatch, exit_with)
         [proc] = spawned
         assert proc.stdout is not None
         assert proc.stdout.readline().strip() == "held"
+        assert compile_daemon._daemon_claimed()
         assert compile_daemon.daemon_active()
         if exit_with is not None:
             raise exit_with
@@ -1382,8 +1490,10 @@ def test_daemon_initial_work_holds_lock(tmp_path, monkeypatch, warm_only):
     assert "REFLEX_COMPILE_DAEMON_PRECOMPILED" not in os.environ
 
 
-@pytest.mark.parametrize("idle", [True, False])
-def test_daemon_restarts_when_installed_packages_change(tmp_path, monkeypatch, idle):
+@pytest.mark.parametrize("activity", ["idle", "edit", "filtered"])
+def test_daemon_restarts_when_installed_packages_change(
+    tmp_path, monkeypatch, activity
+):
     """Restart on package changes even without an edit to the project."""
     import watchfiles
 
@@ -1407,15 +1517,29 @@ def test_daemon_restarts_when_installed_packages_change(tmp_path, monkeypatch, i
     digests = iter(["before", "after"])
     monkeypatch.setattr(page_cache, "installed_packages", lambda: next(digests))
 
-    def watch(*args, **kwargs):
-        """Yield one watcher timeout or project edit."""
-        yield (
-            set() if idle else {(watchfiles.Change.modified, str(tmp_path / "page.py"))}
-        )
+    now_ms = 0
+    monkeypatch.setattr(compile_daemon, "time", Mock(monotonic=lambda: now_ms / 1000))
+
+    def watch(*args, watch_filter, rust_timeout, **kwargs):
+        """Yield a timeout, a project edit or a stream of ignored writes."""
+        nonlocal now_ms
+        if activity == "idle":
+            yield set()
+        elif activity == "edit":
+            yield {(watchfiles.Change.modified, str(tmp_path / "page.py"))}
+        else:
+            event = (watchfiles.Change.modified, str(tmp_path / ".venv" / "RECORD"))
+            for tick in range(1, 11):
+                now_ms = tick * rust_timeout // 10
+                # watchfiles suppresses a batch if the filter rejects every event.
+                if watch_filter is None or watch_filter(*event):
+                    yield {event}
 
     monkeypatch.setattr(watchfiles, "watch", watch)
     assert compile_daemon._serve() == compile_daemon._RESTART_EXIT_CODE
     assert compiled == []
+    if activity == "filtered":
+        assert now_ms == compile_daemon._WATCH_TIMEOUT_MS
 
 
 def test_sigterm_during_the_initial_compile_stops_the_daemon(tmp_path, monkeypatch):
@@ -1883,6 +2007,65 @@ def test_built_inputs_include_dependencies_the_compile_added(
     data.write_text('{"edited": true}')
     os.utime(data, ns=(1, 1))
     assert not compile_daemon._built_inputs_current()
+
+
+@pytest.mark.parametrize("change", ["none", "file", "listing", "delete"])
+def test_dropped_dependencies_rebuild_only_for_missed_edits(
+    tmp_path, monkeypatch, change
+):
+    """A cached import can drop a source dependency without deleting its file."""
+    app = tmp_path / "app"
+    app.mkdir()
+    page = app / "page.py"
+    page.touch()
+    module = tmp_path / "external.py"
+    module.write_text("VALUE = 1")
+    directory = tmp_path / "listing"
+    directory.mkdir()
+    key = f"dir:{directory}"
+    entry = {"deps": [str(module)], "observed": {key: page_cache.observation(key)}}
+    manifest = {
+        "files": {str(module): page_cache.file_entry(str(module))},
+        "pages": {"index": entry},
+    }
+    monkeypatch.chdir(app)
+    monkeypatch.setattr("reflex.utils.prerequisites.get_backend_dir", lambda: tmp_path)
+    monkeypatch.setattr(compile_daemon, "_reload_roots", lambda: [app])
+    monkeypatch.setattr(
+        compile_daemon, "_warm_start", lambda *_: page_cache.installed_packages()
+    )
+    monkeypatch.setattr(disk_cache, "load_manifest", lambda: manifest)
+    batches = iter([{page}, None])
+    monkeypatch.setattr(compile_daemon, "_next_changes", lambda *args: next(batches))
+    builds = []
+
+    def compile_once(roots, prerender_routes, changed):
+        """Drop the file and listing from the next build's dependency set.
+
+        Returns:
+            True for a successful build.
+        """
+        builds.append(changed)
+        if entry:
+            entry.clear()
+            if change == "file":
+                module.write_text("VALUE = 200")
+            elif change == "listing":
+                (directory / "late").touch()
+            elif change == "delete":
+                module.unlink()
+                directory.rmdir()
+        return True
+
+    monkeypatch.setattr(compile_daemon, "_compile_once", compile_once)
+    assert compile_daemon._serve() == 0
+    missed = {
+        "none": set(),
+        "file": {module},
+        "listing": {directory},
+        "delete": {module, directory},
+    }[change]
+    assert builds == ([{page}, missed] if missed else [{page}])
 
 
 def test_unbuilt_changes_include_new_lockfile(tmp_path, monkeypatch):

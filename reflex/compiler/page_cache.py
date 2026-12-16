@@ -36,7 +36,7 @@ import tokenize
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from pathlib import Path
-from stat import S_ISDIR
+from stat import S_ISDIR, S_ISREG
 from typing import TYPE_CHECKING, Any
 
 from reflex_base import constants
@@ -76,8 +76,51 @@ _GLOBAL_FILES = (
 STATE_CONTEXT_RE = re.compile(r"reflex___state[A-Za-z0-9_]+")
 
 
+@functools.lru_cache(maxsize=2048)
+def _package_digest(path: str, _key: StatKey) -> str:
+    """Hash a package record once per file identity and modification.
+
+    Args:
+        path: The installed metadata file.
+        _key: Its stat key, used to invalidate cached digests.
+
+    Returns:
+        The digest of the record contents.
+    """
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _package_record(info: str) -> tuple[str, StatKey | None]:
+    """Read a wheel record or fall back to the available installation metadata.
+
+    Args:
+        info: A distribution's dist-info directory or egg-info path.
+
+    Returns:
+        The file digest and, for directories without RECORD, the directory stamp.
+    """
+    names = (
+        ("RECORD", "METADATA")
+        if info.endswith(".dist-info")
+        else ("RECORD", "PKG-INFO", "")
+    )
+    for name in names:
+        # Avoid allocating a Path for every distribution on each watcher timeout.
+        path = os.path.join(info, name) if name else info  # noqa: PTH118
+        try:
+            stat = os.stat(path)  # noqa: PTH116
+            if S_ISREG(stat.st_mode):
+                digest = _package_digest(path, _metadata(stat))
+                if name in ("METADATA", "PKG-INFO"):
+                    return digest, _stat_key(info)
+                return digest, None
+        except OSError:
+            continue
+    return "", _stat_key(info)
+
+
 def installed_packages() -> str:
-    """Fingerprint the distributions installed on ``sys.path``.
+    """Fingerprint the distributions installed on ``sys.path`` in import order.
 
     A wheel reinstall can replace RECORD without changing the version.
     For source edits outside the project use REFLEX_HOT_RELOAD_INCLUDE_PATHS.
@@ -90,20 +133,16 @@ def installed_packages() -> str:
         for entry in dict.fromkeys(sys.path):
             try:
                 with os.scandir(entry or ".") as entries:
-                    for item in entries:
-                        if not item.name.endswith((".dist-info", ".egg-info")):
-                            continue
-                        try:
-                            stamp = _metadata(
-                                # Avoid allocating a Path for every distribution on each watcher timeout.
-                                os.stat(os.path.join(item.path, "RECORD"))  # noqa: PTH116, PTH118
-                            )
-                        except OSError:
-                            stamp = _stat_key(item.path)
-                        records.append((item.path, stamp))
+                    records.extend(
+                        sorted(
+                            (item.path, _package_record(item.path))
+                            for item in entries
+                            if item.name.endswith((".dist-info", ".egg-info"))
+                        )
+                    )
             except OSError:
                 continue
-    return fingerprint(sorted(records))
+    return fingerprint(records)
 
 
 def first_party_roots(root: Path | None = None) -> tuple[Path, ...]:

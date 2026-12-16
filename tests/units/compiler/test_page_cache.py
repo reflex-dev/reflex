@@ -17,6 +17,45 @@ import pytest
 from reflex.compiler import page_cache
 
 
+@pytest.mark.parametrize(
+    "record",
+    [
+        "widgets-1.0.dist-info/RECORD",
+        "widgets-1.0.dist-info/METADATA",
+        "widgets.egg-info/PKG-INFO",
+        "widgets.egg-info",
+    ],
+)
+def test_installed_packages_track_record_contents(tmp_path, monkeypatch, record):
+    """In-place metadata edits matter, but a timestamp change alone does not."""
+    path = tmp_path / record
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("first")
+    monkeypatch.setattr(sys, "path", [str(tmp_path)])
+    original = page_cache.installed_packages()
+
+    path.write_text("second")
+    updated = page_cache.installed_packages()
+    assert updated != original
+
+    touched = path.stat().st_mtime_ns + 2_000_000_000
+    os.utime(path, ns=(touched, touched))
+    assert page_cache.installed_packages() == updated
+
+
+def test_installed_packages_follow_import_precedence(tmp_path, monkeypatch):
+    """Changing which copy of the same package wins changes the build."""
+    paths = [tmp_path / "first", tmp_path / "second"]
+    for site in paths:
+        info = site / "widgets-1.0.dist-info"
+        info.mkdir(parents=True)
+        (info / "RECORD").write_text(f"widgets.py,sha256={site.name},42\n")
+    monkeypatch.setattr(sys, "path", [str(path) for path in paths])
+    original = page_cache.installed_packages()
+    sys.path.reverse()
+    assert page_cache.installed_packages() != original
+
+
 def test_under_roots_matches_only_real_ancestors(tmp_path):
     root = tmp_path / "app"
     roots = [root]
