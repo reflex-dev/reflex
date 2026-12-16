@@ -6,9 +6,10 @@ page. The button records the current tab, with the user's microphone if they
 allow it.
 
 Drag **Feedback** to move it. Choose **Add comment** and drag over an area to
-write a note. **Save** keeps the note and **Esc** cancels the selection. Choose
-**Add comment** again to mark another area. **Pause recording** keeps tab
-sharing connected until you resume. **Stop & send** submits the recording.
+write a note. After **Save** or **Cancel**, drag again to mark another area.
+Press **Esc** or choose **Add comment** again to interact with the page.
+**Pause recording** keeps tab sharing connected until you resume.
+**Stop & send** submits the recording.
 The recording continues across pages and sends automatically when the timer
 runs out (10 minutes by default).
 

@@ -260,6 +260,7 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
     page.get_by_role("textbox", name="Comment 1").fill("The card is too plain")
     # Leaving the note captures its frame.
     page.mouse.click(1100, 600)
+    page.keyboard.press("Escape")
 
     # Signing in shows the name above the card, moving it down: the comment's
     # box follows it.
@@ -285,6 +286,9 @@ def test_record_comment_and_submit(feedback_app: AppHarness, capture_page: Page)
     page.mouse.down()
     page.mouse.move(1000, 550, steps=5)
     page.mouse.up()
+    # Leave selection mode and reopen the pin so the link can take focus.
+    page.get_by_role("button", name="Add comment").click()
+    page.get_by_role("button", name="Edit comment 2").click()
     # Give the captured stream a chance to show the completed box before
     # following the link. A single fill can race the last frame of the drag.
     page.get_by_role("textbox", name="Comment 2").press_sequentially(
@@ -526,7 +530,7 @@ devices.getUserMedia = () =>
 
 
 def test_feedback_pill(feedback_app: AppHarness, capture_page: Page):
-    """Drawing once leaves the toolbar in place and the page interactive.
+    """Drawing across the toolbar keeps it in place and Escape restores the page.
 
     Args:
         feedback_app: The running app.
@@ -575,22 +579,29 @@ def test_feedback_pill(feedback_app: AppHarness, capture_page: Page):
     page.mouse.up()
     note = page.get_by_role("textbox", name="Comment 1")
     expect(note).to_be_focused()
-    expect(draw).to_have_attribute("aria-pressed", "false")
+    expect(hint).to_be_hidden()
     note.fill("Move this")
     note.press("Enter")
     assert toolbar.bounding_box() == bounds
     pin = page.get_by_role("button", name="Edit comment 1")
     expect(pin).to_be_visible()
+    expect(draw).to_have_attribute("aria-pressed", "true")
+    expect(hint).to_be_visible()
+
+    draw.click()
+    expect(page.locator(".rxfb-draw")).to_have_count(0)
     page.get_by_role("button", name="Clear all").click()
     expect(pin).to_have_count(0)
     page.get_by_role("button", name="Undo").click()
     pin.click()
     expect(note).to_have_value("Move this")
     note.fill("Revert this edit")
-    page.get_by_role("button", name="Cancel", exact=True).click()
+    editor = page.locator(".rxfb-comment[data-open]")
+    editor.get_by_role("button", name="Cancel", exact=True).click()
     expect(note).to_have_value("Move this")
     expect(draw).to_have_attribute("aria-pressed", "false")
 
+    draw.click()
     box = page.locator(".rxfb-comment")
     before = box.bounding_box()
     assert before is not None
@@ -602,12 +613,66 @@ def test_feedback_pill(feedback_app: AppHarness, capture_page: Page):
     assert after is not None
     assert after["x"] > before["x"]
     assert after["y"] < before["y"]
+    expect(draw).to_have_attribute("aria-pressed", "true")
+    pin.click()
+    note.fill("Ignore this")
+    note.press("Escape")
+    expect(note).to_have_value("Move this")
+    expect(draw).to_have_attribute("aria-pressed", "false")
+    draw.click()
     page.get_by_role("button", name="Minimize recording toolbar").click()
+    expect(page.locator(".rxfb-draw")).to_have_count(0)
     expect(toolbar).to_be_hidden()
     launcher.click()
     expect(toolbar).to_be_visible()
     pin.click()
     expect(note).to_have_value("Move this")
+
+
+def test_persistent_drawing(feedback_app: AppHarness, capture_page: Page):
+    """Save, cancel and draw again without reactivating the tool.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    _open_app(feedback_app, page)
+    page.get_by_role("button", name="Feedback", exact=True).click()
+    draw = page.get_by_role("button", name="Add comment")
+    draw.click()
+    editor = page.locator(".rxfb-comment[data-open]")
+    comments = page.locator(".rxfb-comment")
+    for number, action in enumerate(("Enter", "Cancel", "Save"), start=1):
+        x = number * 250
+        page.mouse.move(x, 100)
+        page.mouse.down()
+        page.mouse.move(x + 120, 180, steps=4)
+        page.mouse.up()
+        field = editor.get_by_role("textbox", name=f"Comment {number}")
+        expect(field).to_be_focused()
+        field.fill(f"Note {number}")
+        if action == "Enter":
+            field.press("Enter")
+        else:
+            editor.get_by_role("button", name=action, exact=True).click()
+        expect(editor).to_have_count(0)
+        expect(draw).to_have_attribute("aria-pressed", "true")
+        expect(page.locator(".rxfb-draw > div")).to_have_count(0)
+    expect(comments).to_have_count(2)
+    expect(page.get_by_role("button", name="Edit comment 2")).to_have_count(0)
+    page.mouse.click(100, 100)
+    expect(comments).to_have_count(2)
+    expect(page.locator(".rxfb-draw")).to_have_css("cursor", "crosshair")
+    page.get_by_role("button", name="Clear all").click()
+    expect(comments).to_have_count(0)
+    page.get_by_role("button", name="Undo").click()
+    expect(comments).to_have_count(2)
+    expect(draw).to_have_attribute("aria-pressed", "true")
+    page.get_by_role("button", name="Pause recording").click()
+    expect(page.locator(".rxfb-draw")).to_have_count(0)
+    page.get_by_role("button", name="Resume recording").click()
+    expect(draw).to_have_attribute("aria-pressed", "false")
 
 
 def test_feedback_compact_toolbar(feedback_app: AppHarness, capture_page: Page):
@@ -885,7 +950,7 @@ def CustomFeedbackApp():
     def custom_ui():
         return rx.fragment(
             ui.comments(note),
-            ui.drawing_surface(),
+            ui.drawing_surface(class_name="custom-draw"),
             ui.launcher(
                 "Report a problem",
                 background="rgb(1, 2, 3)",
@@ -982,6 +1047,7 @@ def test_custom_ui(custom_feedback_app: AppHarness, capture_page: Page):
     # Cancelling throws the recording away, and a button of the page starts another.
     draw()
     expect(page.locator("#count")).to_have_text("1")
+    expect(page.locator(".custom-draw")).to_have_count(0)
     page.get_by_role("button", name="Cancel").click()
     expect(launcher).to_be_visible()
     expect(page.locator(".note-box")).to_have_count(0)

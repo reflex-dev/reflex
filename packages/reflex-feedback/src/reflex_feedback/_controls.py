@@ -463,7 +463,9 @@ def controls() -> rx.Component:
     return _FeedbackControls.create(
         rx.el.div(
             ui.comments(pin),
-            recorder.drawing_surface(outline(), class_name="rxfb-draw"),
+            recorder.drawing_surface(
+                outline(), class_name="rxfb-draw", persistent=True
+            ),
             rx.cond(recorder.status != "recording", recovery()),
             class_name="rxfb-review",
         ),

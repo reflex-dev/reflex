@@ -444,19 +444,21 @@ export function FeedbackCommentBox({
   );
 }
 
+/** @typedef {import("react").HTMLAttributes<HTMLDivElement> & {persistent?: boolean}} SurfaceProps */
+
 /**
  * Covers the page while the user draws a comment's box over it.
  *
  * Its children fill the box as it is drawn.
- * @param {import("react").HTMLAttributes<HTMLDivElement>} props
+ * @param {SurfaceProps} props
  */
 export function FeedbackDrawingSurface(props) {
   return useFeedback("drawing") ? createElement(Surface, props) : null;
 }
 
-/** @param {import("react").HTMLAttributes<HTMLDivElement>} props */
-function Surface({ children, ...props }) {
-  /** @type {import("react").RefObject<{x: number, y: number} | null>} */
+/** @param {SurfaceProps} props */
+function Surface({ children, persistent = false, ...props }) {
+  /** @type {import("react").RefObject<{x: number, y: number, pointerId: number} | null>} */
   const origin = useRef(null);
   const [rect, setRect] = useState(
     /** @type {ReturnType<typeof rectTo> | null} */ (null),
@@ -471,10 +473,15 @@ function Surface({ children, ...props }) {
       height: Math.abs(event.clientY - y),
     };
   };
+  const reset = () => {
+    origin.current = null;
+    setRect(null);
+  };
   useEffect(() => {
     /** @param {KeyboardEvent} event */
     const key = (event) => {
-      if (event.key === "Escape") publish({ drawing: false });
+      if (event.key === "Escape" && !event.isComposing)
+        publish({ drawing: false });
     };
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
@@ -488,7 +495,13 @@ function Surface({ children, ...props }) {
         /** @type {import("react").PointerEvent<HTMLDivElement>} */ event,
       ) => {
         props.onPointerDown?.(event);
-        origin.current = { x: event.clientX, y: event.clientY };
+        if (origin.current || event.button !== 0 || event.isPrimary === false)
+          return;
+        origin.current = {
+          x: event.clientX,
+          y: event.clientY,
+          pointerId: event.pointerId,
+        };
         event.currentTarget.setPointerCapture(event.pointerId);
         setRect(rectTo(event));
       },
@@ -496,15 +509,25 @@ function Surface({ children, ...props }) {
         /** @type {import("react").PointerEvent<HTMLDivElement>} */ event,
       ) => {
         props.onPointerMove?.(event);
-        if (origin.current) setRect(rectTo(event));
+        if (origin.current && origin.current.pointerId === event.pointerId)
+          setRect(rectTo(event));
+      },
+      onLostPointerCapture: (
+        /** @type {import("react").PointerEvent<HTMLDivElement>} */ event,
+      ) => {
+        props.onLostPointerCapture?.(event);
+        if (origin.current && origin.current.pointerId === event.pointerId)
+          reset();
       },
       onPointerUp: (
         /** @type {import("react").PointerEvent<HTMLDivElement>} */ event,
       ) => {
         props.onPointerUp?.(event);
-        if (!origin.current) return;
+        if (!origin.current || origin.current.pointerId !== event.pointerId)
+          return;
         const drawn = rectTo(event);
-        publish({ drawing: false });
+        reset();
+        if (!persistent) publish({ drawing: false });
         if (
           session?.capture &&
           !session.stopping &&
@@ -1372,7 +1395,7 @@ export function clearFeedbackComments() {
   if (!s?.capture || s.stopping || !s.comments.length) return;
   s.cleared = s.comments;
   s.comments = [];
-  publish({ comments: [], drawing: false });
+  publish({ comments: [] });
   void save(s);
 }
 
@@ -1382,7 +1405,7 @@ export function undoFeedbackClear() {
   if (!s?.capture || s.stopping || !s.cleared.length) return;
   s.comments = [...s.cleared, ...s.comments];
   s.cleared = [];
-  publish({ comments: shownComments(s), drawing: false });
+  publish({ comments: shownComments(s) });
   void save(s);
 }
 

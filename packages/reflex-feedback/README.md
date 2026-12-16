@@ -39,10 +39,11 @@ class FeedbackState(rx.State):
 ```
 
 Drag **Feedback** to reposition it. While recording, use **Add comment** to
-drag over an area and write a note. Choose a color, drag a pin to move it, or
-clear the notes and undo the clear. **Pause recording** pauses the video and
-timer while the browser keeps sharing the tab. **Stop & send** submits the
-recording, notes and available screenshots.
+drag over an area and write a note. After **Save** or **Cancel**, drag again
+to mark another area. Press **Esc** or choose **Add comment** again to stop
+drawing. You can change colors, move pins, clear notes and undo the clear.
+**Pause recording** pauses the video and timer while the browser keeps sharing
+the tab. **Stop & send** submits the recording, notes and available screenshots.
 
 The button, the toolbar and the notes are Reflex components. Pass the plugin
 your own with `ui`, built from the parts in `reflex_feedback.ui` and the state

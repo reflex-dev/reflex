@@ -447,7 +447,7 @@ function bindToolbar(root, panel, on) {
         (!root.contains(e.target) && document.querySelector("dialog[open]")) ||
         e.key !== "Escape" ||
         e.isComposing ||
-        e.target.closest("textarea,input")
+        e.target.closest("textarea,input,.rxfb-comment[data-open]")
       )
         return;
       if (drag) return finish(false);
@@ -601,13 +601,13 @@ function bindPins(root, toolbar, on) {
       if (e.key === "Escape" && moving) {
         e.stopImmediatePropagation();
         drop(false);
+        cancelDrawing(toolbar);
       }
     },
     true,
   );
   function saveNote(box) {
     if (!box.querySelector("textarea").value.trim()) return;
-    cancelDrawing(toolbar);
     if (document.activeElement instanceof HTMLElement)
       document.activeElement.blur();
     box.setAttribute("data-saved-now", "");
@@ -752,7 +752,6 @@ function bindPins(root, toolbar, on) {
     box.setAttribute("data-open", "");
     box.querySelector(".rxfb-pin").setAttribute("aria-expanded", "true");
     place(box);
-    cancelDrawing(toolbar);
   });
   on(root, "focusout", (event) => {
     const box = event.target.closest(".rxfb-comment[data-open]");
@@ -785,6 +784,7 @@ function bindPins(root, toolbar, on) {
     if (!box || event.isComposing) return;
     if (event.key === "Escape") {
       event.stopPropagation();
+      cancelDrawing(toolbar);
       cancel(box);
     }
     if (

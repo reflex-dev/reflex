@@ -187,15 +187,35 @@ test("the drawing surface forwards pointer events while drawing the box", () => 
   });
   const surface = /** @type {HTMLElement} */ (container.firstElementChild);
   surface.setPointerCapture = vi.fn();
-  for (const type of ["pointerdown", "pointermove", "pointerup"]) {
+  /** @param {string} type */
+  const dispatch = (type, pointerId = 1, button = 0) => {
     act(() => {
-      surface.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+      const event = new MouseEvent(type, { bubbles: true, button });
+      surface.dispatchEvent(
+        Object.assign(event, { pointerId, isPrimary: true }),
+      );
     });
-  }
-  expect(surface.setPointerCapture).toHaveBeenCalledTimes(1);
+  };
+  dispatch("pointerdown");
+  dispatch("pointermove");
+  expect(surface.setPointerCapture).toHaveBeenCalledWith(1);
   expect(surface.childElementCount).toBe(1);
+  dispatch("pointerup");
+  expect(surface.childElementCount).toBe(0);
   expect(onPointerDown).toHaveBeenCalledTimes(1);
   expect(onPointerMove).toHaveBeenCalledTimes(1);
   expect(onPointerUp).toHaveBeenCalledTimes(1);
+
+  dispatch("pointerdown", 2, 2);
+  expect(surface.childElementCount).toBe(0);
+  dispatch("pointerdown", 3);
+  dispatch("pointerup", 2);
+  expect(surface.childElementCount).toBe(1);
+  dispatch("lostpointercapture", 3);
+  expect(surface.childElementCount).toBe(0);
+  dispatch("pointerdown", 4);
+  expect(surface.setPointerCapture).toHaveBeenLastCalledWith(4);
+  dispatch("pointerup", 4);
+  expect(surface.childElementCount).toBe(0);
   act(() => root.unmount());
 });

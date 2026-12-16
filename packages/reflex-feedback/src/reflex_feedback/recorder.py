@@ -338,6 +338,8 @@ class _DrawingSurface(Component):
     library = _LIBRARY
     tag = "FeedbackDrawingSurface"
 
+    persistent: BooleanVar = field(doc="Keep drawing enabled after each selection.")
+
 
 def comment_box(
     comment: ObjectVar[DraftComment], *children: Any, **props: Any
@@ -369,7 +371,8 @@ def comment_box(
 def drawing_surface(*children: Any, **props: Any) -> Component:
     """Create the surface that covers the page while ``drawing``, to draw a box on.
 
-    Letting go adds the comment to ``comments``. Escape stops drawing.
+    Letting go adds the comment to ``comments``. Pass ``persistent=True`` to keep
+    drawing until the user presses Escape or toggles drawing off.
 
     Args:
         *children: What fills the box as it is drawn.

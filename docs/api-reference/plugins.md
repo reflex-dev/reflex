@@ -286,7 +286,7 @@ To turn the plugin on for a deployment without editing `rxconfig.py`, set `REFLE
 
 Recording uses `getDisplayMedia` and `MediaRecorder`. In browsers without these APIs, the default button explains that tab sharing requires a supported desktop browser. Chromium browsers offer the current tab first. Firefox and Safari ask the user to pick a window or screen.
 
-You can drag **Feedback** out of the way. The browser remembers its position and your annotation color. While recording, select **Add comment** and drag over an area. Press **Esc** to cancel a selection. Save the note, then drag its numbered pin to reposition it. **Stop & send** submits the recording and shows the result in the same place.
+You can drag **Feedback** out of the way. The browser remembers its position and your annotation color. While recording, select **Add comment** and drag over an area. After **Save** or **Cancel**, drag again to mark another area. Press **Esc** or select **Add comment** again to stop drawing. Drag a saved note’s numbered pin to reposition it. **Stop & send** submits the recording and shows the result in the same place.
 
 #### Customizing the feedback UI
 
@@ -404,7 +404,7 @@ An action that the current `status` does not allow does nothing. Actions run in 
 
 The Vars and actions also work in the app's pages. Without the plugin enabled, using one raises a `ConfigError`. To start a recording from your own menu, leave `ui.launcher()` out of the UI and use `rx.button("Feedback", on_click=recorder.start)` in a page.
 
-`recorder.comment_box` and `recorder.drawing_surface` only work in the plugin's UI. `comment_box` keeps its children over the part of the page the user drew on. It lets clicks through to the page, except on its children, and has the attribute `data-placement="above"` when there are less than `note_height` pixels (120 by default) below the box. The first text field in a new comment's box takes the focus. When the focus leaves the box, the comment's frame is taken. The children of `drawing_surface` fill the box as it is drawn.
+`recorder.comment_box` and `recorder.drawing_surface` only work in the plugin's UI. `comment_box` keeps its children over the part of the page the user drew on. It lets clicks through to the page, except on its children, and has the attribute `data-placement="above"` when there are less than `note_height` pixels (120 by default) below the box. The first text field in a new comment's box takes the focus. When the focus leaves the box, the comment's frame is taken. The children of `drawing_surface` fill the box as it is drawn. Custom drawing surfaces stop after one selection by default. Pass `persistent=True` to `ui.drawing_surface` or `recorder.drawing_surface` to keep drawing until the user presses **Esc** or toggles drawing off.
 
 A UI that starts recordings needs a way to send or discard them in each `status`, as `ui.toolbar` has. Avoid animations in it: they are in the recorded tab, so every frame of them is encoded.
 

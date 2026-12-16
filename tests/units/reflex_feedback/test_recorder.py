@@ -170,6 +170,9 @@ def test_drawing_surface():
         'jsx(FeedbackDrawingSurface,{css:({ ["cursor"] : "crosshair" })},'
         'jsx("div",{},))'
     )
+    assert _props(recorder.drawing_surface(persistent=True)) == (
+        "jsx(FeedbackDrawingSurface,{persistent:true},)"
+    )
 
 
 @pytest.mark.parametrize("name", [*STATE, *ACTIONS])

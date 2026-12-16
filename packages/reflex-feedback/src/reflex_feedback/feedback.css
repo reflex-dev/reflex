@@ -705,7 +705,9 @@
   bottom: auto;
   top: calc(100% + 10px);
 }
-.rxfb-controls .rxfb-tools:is(:not([data-open]), [data-dragging], [data-more]) .tool-draw-hint, .rxfb-controls .rxfb-tools:has(:is(.tool-tip, .rxfb-palette, .tool-notice):not([hidden])) .tool-draw-hint, .rxfb-controls:has(.rxfb-draw > div) .tool-draw-hint {
+.rxfb-controls .rxfb-tools:is(:not([data-open]), [data-dragging], [data-more]) .tool-draw-hint,
+.rxfb-controls .rxfb-tools:has(:is(.tool-tip, .rxfb-palette, .tool-notice):not([hidden])) .tool-draw-hint,
+.rxfb-controls:has(.rxfb-draw > div, .rxfb-comment:is([data-open], [data-moving], [data-settling])) .tool-draw-hint {
   display: none;
 }
 @media (pointer: coarse) {
