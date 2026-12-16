@@ -90,49 +90,30 @@ def test_generate_llms_txt_groups_docs_at_public_root(monkeypatch):
     ])
 
     assert path == Path("llms.txt")
-    assert content.startswith(
+    assert content == (
         "# Reflex Documentation\n\n"
         "> Reflex is a Python framework for building full-stack web apps. "
         "Use this index to find agent-readable Markdown docs, or see "
         "[llms-full.txt](https://reflex.dev/docs/llms-full.txt) for the "
         "complete docs in one file.\n\n"
         "## Docs\n\n"
+        "### Components\n\n"
+        "- [Props](https://reflex.dev/docs/components/props.md)\n"
+        "- [Rendering Iterables](https://reflex.dev/docs/components/rendering-iterables.md)\n\n"
+        "### State\n\n"
+        "- [State Overview](https://reflex.dev/docs/state/overview.md)\n\n"
+        "### Platform\n\n"
+        "- [Prompting Best Practices](https://reflex.dev/docs/ai/overview/best-practices.md)\n"
+        "- [Resend Integration](https://reflex.dev/docs/ai/integrations/resend.md)\n"
+        "- [Code and Review](https://reflex.dev/docs/ai/features/editor-modes.md)\n\n"
+        "### Agent Toolkit\n\n"
+        "- [Agent Toolkit](https://reflex.dev/docs/ai/integrations/agent-toolkit.md)\n\n"
+        "### MCP\n\n"
+        "- [Overview](https://reflex.dev/docs/ai/integrations/mcp-overview.md)\n"
+        "- [Installation](https://reflex.dev/docs/ai/integrations/mcp-installation.md)\n\n"
+        "### Skills\n\n"
+        "- [Skills](https://reflex.dev/docs/ai/integrations/skills.md)\n"
     )
-    assert "### Components\n\n" in content
-    assert "- [Props](https://reflex.dev/docs/components/props.md)" in content
-    assert (
-        "- [Rendering Iterables](https://reflex.dev/docs/components/rendering-iterables.md)"
-        in content
-    )
-    assert "### State\n\n" in content
-    assert "- [State Overview](https://reflex.dev/docs/state/overview.md)" in content
-    assert "### Platform\n\n" in content
-    assert (
-        "- [Prompting Best Practices](https://reflex.dev/docs/ai/overview/best-practices.md)"
-        in content
-    )
-    assert "Resend Integration" in content
-    assert "Code and Review" in content
-    assert "### Agent Toolkit\n\n" in content
-    assert (
-        "- [Agent Toolkit](https://reflex.dev/docs/ai/integrations/agent-toolkit.md)"
-        in content
-    )
-    assert "### MCP\n\n" in content
-    assert (
-        "- [Overview](https://reflex.dev/docs/ai/integrations/mcp-overview.md)"
-        in content
-    )
-    assert (
-        "- [Installation](https://reflex.dev/docs/ai/integrations/mcp-installation.md)"
-        in content
-    )
-    assert "### Skills\n\n" in content
-    assert "- [Skills](https://reflex.dev/docs/ai/integrations/skills.md)" in content
-    assert content.index("### Platform") < content.index("### Agent Toolkit")
-    assert content.index("### Agent Toolkit") < content.index("### MCP")
-    assert content.index("### MCP") < content.index("### Skills")
-    assert content.index("mcp-overview.md") < content.index("mcp-installation.md")
 
 
 def test_generate_markdown_file_content_adds_agent_directive(monkeypatch, tmp_path):

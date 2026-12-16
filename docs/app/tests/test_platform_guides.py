@@ -38,16 +38,11 @@ def test_platform_screenshots_are_packaged():
     for section in ("ai_builder", "hosting", "platform"):
         for page in (DOCS / section).rglob("*.md"):
             contents = page.read_text()
-            names.update(
-                re.findall(
-                    r"!\[[^\]]+\]\(/docs/platform-guides/([^/()]+\.png)\)", contents
-                )
-            )
-            images = re.findall(r'platform_screenshot\("([^"]+)", "([^"]+)"', contents)
-            assert len(images) == contents.count("platform_screenshot("), page
-            for name, alt in images:
+            for alt, filename in re.findall(
+                r"!\[([^\]]*)\]\(/docs/platform-guides/([^/()]+\.png)\)", contents
+            ):
                 assert alt.strip(), page
-                names.add(f"{name}.png")
+                names.add(filename)
     assert names == {image.name for image in ASSETS.glob("*.png")}
 
 
@@ -179,6 +174,20 @@ def test_follow_up_prompt_stays_in_the_current_thread(guide, standalone, total):
     from reflex_docs.components.docpage.guides.renderer import GuideTransformer
 
     source = (DOCS / guide).read_text()
-    rendered = str(GuideTransformer().transform(parse_document(source)))
-    assert rendered.count("https://build.reflex.dev/builder") == standalone
-    assert rendered.count("Copy prompt") == total
+    rendered = GuideTransformer().transform(parse_document(source))
+
+    def actions(node):
+        """Read each action in document order, including inactive tab panels."""
+        attrs = getattr(node, "custom_attrs", {})
+        if "data-prompt-copy" in attrs:
+            yield (node.tag, attrs["aria-label"])
+        if "data-prompt-open" in attrs:
+            yield (node.tag, str(node.to))
+        for child in node.children:
+            yield from actions(child)
+
+    copy = ("button", "Copy prompt")
+    open_thread = ("Link", '"https://build.reflex.dev/builder"')
+    assert list(actions(rendered)) == [copy, open_thread] * standalone + [copy] * (
+        total - standalone
+    )

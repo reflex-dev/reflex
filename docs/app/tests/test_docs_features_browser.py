@@ -663,7 +663,9 @@ def test_platform_organization_example(page: Page, width: int):
     expect(example.get_by_text("deliveries.csv", exact=True)).to_be_visible()
     policy = example.get_by_role("link", name="Renewal policy")
     expect(policy).to_be_hidden()
-    example.locator("summary").filter(has_text="Customer Success").press("Enter")
+    example.locator("summary").filter(
+        has=page.get_by_text("Customer Success", exact=True)
+    ).press("Enter")
     expect(policy).to_be_visible()
     expect(policy).to_have_attribute("href", "/docs/ai/features/knowledge/")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -686,10 +688,21 @@ def test_platform_onboarding_walkthrough(page: Page, width: int):
         assert article.evaluate("el => el.clientWidth <= 720")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         if route == "first-thread":
-            expect(article.locator("[data-prompt-text]").first).to_contain_text(
-                "April 2026"
+            expect(article.locator("[data-prompt-text]").first).to_have_text(
+                "Which suppliers missed our delivery target in April 2026? "
+                "Use deliveries.csv and our Delivery target definition. "
+                "Show the order IDs and explain how you handled open orders. "
+                "Only answer the question. Leave the data unchanged."
             )
-            expect(article.locator("table")).to_contain_text("PO-102")
+            late = article.get_by_role("row").filter(
+                has=page.get_by_role("cell", name="PO-102", exact=True)
+            )
+            expect(late.get_by_role("cell")).to_have_text([
+                "PO-102",
+                "Alder",
+                "Late",
+                "Promised April 3, delivered April 6.",
+            ])
 
 
 @pytest.mark.parametrize("width", [375, 1440])
@@ -712,17 +725,28 @@ def test_platform_first_thread_controls(page: Page, width: int):
     )
     expect(article.get_by_role("tab")).to_have_count(4)
     article.get_by_role("tab", name="Ask a follow-up").press("ArrowRight")
-    expect(article.get_by_role("tabpanel", name="Make an app")).to_contain_text(
-        "supplier filter"
+    app = article.get_by_role("tabpanel", name="Make an app", exact=True)
+    expect(app.locator("[data-prompt-text]")).to_have_text(
+        "Build a dashboard using deliveries.csv and the original one-day allowance. "
+        "Add a supplier filter and separate lists for late and open orders. "
+        "Show the delivery rule beside the results."
     )
-    article.get_by_role("tab", name="Automate a recurring check").click()
-    expect(
-        article.get_by_role("tabpanel", name="Automate a recurring check")
-    ).to_contain_text("Monday report")
+    article.get_by_role("tab", name="Automate a recurring check", exact=True).click()
+    automation = article.get_by_role(
+        "tabpanel", name="Automate a recurring check", exact=True
+    )
+    expect(automation.locator("[data-prompt-text]")).to_have_text(
+        "Create an automation for a Monday report. Use the live orders source and "
+        "our Delivery target rule. For orders promised last week, show on-time, "
+        "late and open counts by supplier. Don’t send the report yet."
+    )
     page.goto(url + "#schedule-an-agent")
     page.reload()
-    expect(article.get_by_role("tabpanel", name="Schedule an agent")).to_contain_text(
-        "last two full weeks"
+    schedule = article.get_by_role("tabpanel", name="Schedule an agent", exact=True)
+    expect(schedule.locator("[data-prompt-text]")).to_have_text(
+        "Compare each supplier’s on-time delivery rate for the last two full weeks. "
+        "Use our Delivery target rule. For each supplier whose rate fell, show "
+        "the orders behind the change and suggest what to investigate."
     )
     question = article.get_by_role("button", name="Why can’t I find the file?")
     question.press("Enter")
@@ -746,7 +770,10 @@ def test_platform_guide_variants(page: Page, width: int):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
     visit("ai/integrations/anthropic/")
-    expect(article.locator("[data-prompt-text]")).to_contain_text("ticket summary")
+    expect(article.locator("[data-prompt-text]")).to_have_text(
+        "Add a ticket summary button that calls Claude on the server. "
+        "Return a one-sentence summary and one follow-up question."
+    )
     visit("ai/features/knowledge/")
     screenshot = article.locator("figure img").first
     screenshot.scroll_into_view_if_needed()
@@ -756,24 +783,27 @@ def test_platform_guide_variants(page: Page, width: int):
     )
     visit("hosting/cloud-providers/")
     article.get_by_role("tab", name="Deploy from the CLI").click()
-    expect(article.get_by_role("tabpanel", name="Deploy from the CLI")).to_contain_text(
-        "reflex cloud providers status"
+    cli = article.get_by_role("tabpanel", name="Deploy from the CLI", exact=True)
+    expect(cli.locator("pre code").first).to_have_text(
+        "reflex cloud providers status\nreflex cloud providers connections"
     )
     visit("ai/generations-api/#404:-anything-you-cannot-read")
     expect(
         article.get_by_role("button", name="404: anything you cannot read")
     ).to_have_attribute("aria-expanded", "true")
     article.get_by_role("tab", name="Python").click()
-    expect(article.get_by_role("tabpanel", name="Python")).to_contain_text("urlopen")
+    python = article.get_by_role("tabpanel", name="Python", exact=True)
+    expect(
+        python.get_by_text("with urlopen(request, timeout=30) as response:", exact=True)
+    ).to_be_visible()
     visit("ai/integrations/mcp-installation/#codex")
     expect(article.get_by_role("button", name="Codex", exact=True)).to_have_attribute(
         "aria-expanded", "true"
     )
     visit("ai/integrations/skills/")
     article.get_by_role("link", name="Setup", exact=True).first.click()
-    expect(article.get_by_role("tabpanel", name="Setup", exact=True)).to_contain_text(
-        "setup-python-env"
-    )
+    setup = article.get_by_role("tabpanel", name="Setup", exact=True)
+    expect(setup.get_by_text("setup-python-env", exact=True).first).to_be_visible()
 
 
 @pytest.mark.parametrize("width", [320, 375, 768, 1440])
@@ -783,12 +813,12 @@ def test_compact_docs_footer(page: Page, width: int):
     page.goto(f"{PREVIEW_URL}/docs/platform/")
     footer = page.locator("footer.docs-page-footer")
     footer.scroll_into_view_if_needed()
-    expect(footer.get_by_text("Was this page helpful?")).to_be_visible()
+    expect(footer.get_by_text("Was this page helpful?", exact=True)).to_be_visible()
     for label in ("Yes", "No"):
         expect(footer.get_by_role("button", name=label, exact=True)).to_be_visible()
     for action in ("Report an issue", "Edit this page"):
-        expect(footer.get_by_role("link", name=action)).to_be_visible()
-    expect(footer.locator('a[href*="status.reflex.dev"]')).to_be_visible()
+        expect(footer.get_by_role("link", name=action, exact=True)).to_be_visible()
+    expect(footer.locator('a[href="https://status.reflex.dev"]')).to_be_visible()
     expect(footer.locator("h4, [aria-label^='Social link']")).to_have_count(0)
     theme = footer.get_by_role("button", name="Toggle dark color mode")
     theme.click()
@@ -850,7 +880,12 @@ def test_sidebar_chevron_contrast(page: Page, width: int, theme: str):
     if width < 1024:
         page.get_by_role("button", name="Open documentation navigation").click()
         sidebar = page.get_by_role("dialog")
-    group = sidebar.locator("summary").filter(has_text="Getting Started").first
+    group = (
+        sidebar
+        .locator("summary")
+        .filter(has=page.get_by_text("Getting Started", exact=True))
+        .first
+    )
     icon = group.locator(":scope > svg:last-child")
     label = group.locator("p")
     expect(icon).to_be_visible()

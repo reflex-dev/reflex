@@ -69,7 +69,7 @@ First check which apps depend on the connection. [Switch those apps to another p
 - To remove one connection, open its **…** menu and select **Remove connection**. If it is the default, make another connection the default first.
 - To remove **all** Google Cloud connections from the organization, choose **Disconnect Google Cloud**. Review the confirmation carefully, especially if you have multiple connections.
 
-If Reflex lists apps that still depend on a connection, follow the message for each app. For unconfirmed cleanup, select **Release** here or **Retry release** in project settings. **Delete app** applies to an app left behind by a deleted project. If provisioning is still settling, wait and retry the removal.
+If Reflex lists apps that still depend on a connection, follow the message for each app. If cleanup is unconfirmed, select **Release** next to the app. You can also select **Retry release** in the app's [Provider row](/docs/hosting/cloud-providers/#switching-providers). **Delete app** applies to an app left behind by a deleted project. If provisioning is still settling, wait and retry the removal.
 
 ## Related
 

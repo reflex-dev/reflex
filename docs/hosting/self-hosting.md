@@ -109,9 +109,10 @@ clear the store (or point the app at a fresh one) when rolling back.
 ````md guide-callout warning
 ### Forward the WebSocket headers
 
-Configure [nginx](https://nginx.org/en/docs/http/websocket.html) or [Apache](https://httpd.apache.org/docs/2.4/mod/mod_proxy.html#protoupgrade) to forward WebSocket upgrades to the backend. For nginx, include both directives in the WebSocket location block.
+Configure [nginx](https://nginx.org/en/docs/http/websocket.html) or [Apache](https://httpd.apache.org/docs/2.4/mod/mod_proxy.html#protoupgrade) to forward WebSocket upgrades to the backend. In the nginx WebSocket location block, set HTTP/1.1 explicitly for compatibility with versions before 1.29.7, then forward the upgrade headers.
 
 ```nginx
+proxy_http_version 1.1;
 proxy_set_header Upgrade $http_upgrade;
 proxy_set_header Connection "upgrade";
 ```

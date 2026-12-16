@@ -264,20 +264,48 @@ def test_docpage_footer_keeps_page_actions_and_utilities():
     """The article footer keeps page actions without duplicating site navigation."""
     from reflex_docs.templates.docpage.docpage import docpage_footer
 
-    rendered = str(
-        docpage_footer.__wrapped__(
-            rx.Var.create("/test"), rx.Var.create("https://example.com/edit")
-        ).render()
+    footer = docpage_footer.__wrapped__(
+        rx.Var.create("/test"), rx.Var.create("https://example.com/edit")
     )
-    assert "Report an issue" in rendered
-    assert "https://github.com/reflex-dev/reflex/issues/new" in rendered
-    assert "Edit this page" in rendered
-    assert "https://example.com/edit" in rendered
-    assert "data-cookie-settings" in rendered
-    assert "status.reflex.dev" in rendered
-    assert "Toggle system color mode" in rendered
-    assert "Social link for" not in rendered
-    assert "https://reflex.dev/blog/" not in rendered
+    pending: list[BaseComponent] = [footer]
+    links = []
+    cookie_buttons = []
+    mode_buttons = []
+    while pending:
+        component = pending.pop()
+        pending.extend(reversed(component.children))
+        if component.tag in {"Link", "a"}:
+            destination = component.to if component.tag == "Link" else component.href
+            labels = [
+                str(child.contents).strip('"')
+                for child in component.children
+                if child.tag is None
+            ]
+            links.append((str(destination).strip('"'), labels))
+        elif component.tag == "button":
+            attrs = component.custom_attrs
+            if "data-cookie-settings" in attrs:
+                cookie_buttons.append(str(component.children[0].contents).strip('"'))
+            if "aria-pressed" in attrs and "aria-label" in attrs:
+                mode_buttons.append(attrs["aria-label"])
+
+    assert links == [
+        (
+            "https://github.com/reflex-dev/reflex/issues/new"
+            "?template=documentation.md&labels=documentation"
+            "&title=Issue%20with%20https://reflex.dev/docs/test"
+            "&body=Path:%20https://reflex.dev/docs/test%0A%0A",
+            ["Report an issue"],
+        ),
+        ("https://example.com/edit", ["Edit this page"]),
+        ("https://status.reflex.dev", []),
+    ]
+    assert cookie_buttons == ["Cookie Preferences"]
+    assert mode_buttons == [
+        "Toggle system color mode",
+        "Toggle light color mode",
+        "Toggle dark color mode",
+    ]
 
 
 @pytest.mark.parametrize(
