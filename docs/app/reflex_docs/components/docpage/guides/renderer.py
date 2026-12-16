@@ -36,27 +36,28 @@ class GuideTransformer(ReflexDocTransformer):
                         label in tones
                     ):
                         cells.append(
-                            rx.table.cell(
+                            rx.el.td(
                                 rx.el.span(
                                     label, custom_attrs={"data-delivery": tones[label]}
                                 )
                             )
                         )
                     case _:
-                        cells.append(self.transform_table_cell(cell))
-            rows.append(rx.table.row(*cells))
-        return rx.table.root(
-            rx.table.header(
-                rx.table.row(
-                    *(
-                        rx.table.column_header_cell(*self.transform_spans(h.children))
-                        for h in headers
+                        cells.append(rx.el.td(*self.transform_spans(cell.children)))
+            rows.append(rx.el.tr(*cells))
+        return rx.el.div(
+            rx.el.table(
+                rx.el.thead(
+                    rx.el.tr(
+                        *(
+                            rx.el.th(*self.transform_spans(h.children), scope="col")
+                            for h in headers
+                        )
                     )
-                )
+                ),
+                rx.el.tbody(*rows),
+                class_name="w-full border-collapse text-left",
             ),
-            rx.table.body(*rows),
-            variant="surface",
-            size="1",
             class_name="docs-markdown-table w-full",
         )
 
