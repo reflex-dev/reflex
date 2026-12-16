@@ -85,7 +85,10 @@ def to_markdown(node: Element | str, page_url: str) -> str:
     if isinstance(node, str):
         return re.sub(r"\s+", " ", node)
     if (
-        node.tag in SKIP_TAGS
+        (
+            node.tag in SKIP_TAGS
+            and not (node.tag == "nav" and node.attrs.get("data-docs-export") == "true")
+        )
         or node.attrs.get("aria-hidden") == "true"
         or "hidden" in node.attrs
         or node.attrs.get("data-slot") == "avatar"

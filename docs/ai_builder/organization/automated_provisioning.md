@@ -5,20 +5,21 @@ description: How to provision Reflex from an identity provider or a script, cove
 
 # Automated Provisioning
 
-This page is the runbook for provisioning Reflex from an external system such as an identity provider, a Terraform run, or a scheduled reconcile script. Each piece has its own page. This one puts them in order and covers what happens when only part of the flow is wired.
+Use directory groups to grant project access automatically. For example, when someone joins the Platform Engineers group in your identity provider, SCIM adds them to the matching team in Reflex. The team gives them Editor access to the Platform project.
 
-A directory group is a team in Reflex, and a team holds a role on a project. You grant that role once per team. Onboarding a person is then a directory add, and there is no separate default-permissions setting to configure.
+If you only need directory sync, start with [Provisioning](/docs/ai/organization/provisioning/) and grant the [team's project role](/docs/ai/organization/teams/#grant-project-access) in Reflex. Follow this guide when a script also manages project grants.
 
-```md alert info
-# Plan availability
+````md guide-callout note
+### Plan availability
+
 Steps 1 to 3 require the Enterprise plan. Service accounts, SCIM, and granting a team a project role are refused on lower plans; if one returns a plan error, [contact sales](https://reflex.dev/pricing/). Step 4 has no plan gate, only the instance-admin requirement described there. On a self-hosted deployment that does not enforce plans, SCIM is governed by a deployment switch instead of a tier.
-```
+````
 
 ## The four steps
 
 | Step | What it establishes | Who can do it | Surface |
 | --- | --- | --- | --- |
-| Credential | The identity your provisioner acts as | Organization admin | Organization settings, then the token API |
+| Credential | The identity your provisioner acts as | Organization admin | Organization settings or the API |
 | Identity | Who exists, and which groups they are in | The SCIM token | `/api/scim/v2` |
 | Permissions | What a group can do on a project | The service account | `/api/v1/project/{id}/teams` |
 | Placement | Which Kubernetes namespace a project's sandboxes run in | Instance admin | `/api/v1/admin/namespace` |
@@ -31,18 +32,21 @@ Placement applies only to Kubernetes installs, so skip step 4 on Reflex-hosted.
 
 ### Create the service account
 
-Run the provisioner as a [service account](/docs/ai/organization/service-accounts/) rather than as a person. A personal token stops working when its owner leaves the organization, which takes the provisioning system down with it.
+Run the provisioner as an organization-owned [service account](/docs/ai/organization/service-accounts/). Its credentials keep working when the person who configured it leaves.
 
-There is no API for creating one. Open **Service Accounts** in the organization sidebar, select **New service account**, and give it the **Member** organization role. Service accounts cannot be organization admins.
+Open **Organization settings → Service accounts**, select **New service account**, and give it the **Member** organization role. Service accounts cannot be organization admins.
+
+For API setup, an authorized organization admin can also use `POST /api/v2/service-accounts` with `org_id`, `name`, and the optional `description` and `role`. Set `role` to `member` (the default) or `manager`. Use `member` for this example. A successful response returns the account with HTTP `201`. Create its credential separately.
 
 ### Grant it project access
 
-In **Manage service account**, grant the account a role on every project it will provision. The role must be **Admin**, because managing a project's members is an admin-tier capability that no lesser role carries.
+Select **Manage** on the service account, then use **Project access** to grant the account a role on every project it will provision. The role must be **Admin**, because managing a project's members is an admin-tier capability that no lesser role carries.
 
-```md alert warning
-# The token carries the service account's permissions, not yours
-A token bound to a service account authenticates as that account. Nothing about the person who minted it is carried along. Scripts developed with your own token work because you are an organization admin; the same scripts return 403 on every call once they use the service account's token, until the account itself holds a role on those projects.
-```
+````md guide-callout warning
+### Check the provisioner's project role
+
+A script tested with an organization admin's token may return `403` when it switches to the service account token. Verify the account's Admin role on each target project and confirm the token grants write access to Projects.
+````
 
 Revoking the account's project role stops the provisioner, regardless of what the operator who created it can still do by hand.
 
@@ -50,7 +54,9 @@ A service account's project access is granted only from organization settings. T
 
 ### Mint its token
 
-An organization admin makes this call once.
+An organization admin can create the credential from **Organization settings → Tokens → Create token**. Set **Owned by** to the service account, choose the projects to provision, and grant **Projects** the **Read & write** permission. Keep other resource permissions at **No access**. Store the token when it appears.
+
+For the API example below, `$ADMIN_TOKEN` must be a personal admin credential issued without an access scope. A scoped token, including one created from the **Full access** template, cannot manage tokens.
 
 ```bash
 curl -X POST "$REFLEX_URL/api/v1/user/token" \
@@ -75,14 +81,15 @@ The response is the token id, and that id is the credential you send in `X-API-T
 
 To convert a personal token you already use instead of issuing a new one, `POST /api/v1/user/token/{token_name}/service-account` with `{"service_account_id": "..."}` re-homes it. The secret value does not change, so a pipeline using it keeps working, and the token moves from your own token list to the service account's.
 
-```md alert warning
-# A scoped token cannot mint tokens
+````md guide-callout warning
+### A scoped token cannot mint tokens
+
 A token restricted with `access` is refused by the token endpoints, as is any service-account credential. Token management stays with a human admin, so a compromised provisioning credential cannot widen itself.
-```
+````
 
 ## Step 2: identity over SCIM
 
-[Directory sync](/docs/ai/organization/provisioning/) creates the people and the groups. Open **Provisioning** in the organization sidebar, create a token, and copy the SCIM base URL, which is your instance origin followed by `/api/scim/v2`.
+[Directory sync](/docs/ai/organization/provisioning/) creates the people and the groups. Open **Organization settings → Provisioning**, create a token, and copy the SCIM base URL, which is your instance origin followed by `/api/scim/v2`.
 
 The SCIM token is separate from the service account token. SCIM authenticates with `Authorization: Bearer`, the rest of the API with `X-API-Token`.
 
@@ -95,7 +102,7 @@ A User is an organization membership.
 - A create adds the person to the organization with the **Member** organization role. An email an admin already added is adopted into directory management rather than rejected, so enabling SCIM on an existing organization does not require emptying it first.
 - A create for a user who is inactive in your directory is refused. There is no member-but-disabled state. Activate the user in the directory and the next sync provisions them.
 - Deactivating a user (`active: false`) or deleting them removes the membership and revokes their tokens and their session in that organization. Re-enabling them in the directory provisions a fresh membership rather than restoring the old one.
-- SCIM deprovisions only the memberships SCIM created. A break-glass admin added by hand is invisible to the directory.
+- SCIM deprovisions only memberships under directory management, including those adopted during sync. Keep emergency admin accounts outside the groups and users provisioned by the directory.
 
 ### `/Groups`
 
@@ -153,10 +160,11 @@ curl "$REFLEX_URL/api/v1/project/$PROJECT_ID/teams" \
 
 Both writes are idempotent. Re-granting a role a team already holds succeeds, and revoking from a team that holds nothing answers `not_granted`.
 
-```md alert warning
-# `pending_approval` is a 200
+````md guide-callout warning
+### Check the status even after HTTP 200
+
 If the project requires approval for member changes, a grant parks as an approval request instead of applying. The response is `{"status": "pending_approval", ...}` with HTTP 200, and nobody has the access yet. Branch on `status`, or you will record access that does not exist.
-```
+````
 
 The gate is the project's [approval policy](/docs/ai/organization/deployment-approvals/) for member additions and role changes, and an organization can enable it by default for every new project, so a project you never configured can behave this way.
 
@@ -177,10 +185,11 @@ Revocations park the same way, and the team keeps its access until an approver a
 
 A project's Kubernetes namespace decides which cluster tenant its sandboxes run in. Both endpoints below are instance-admin only, not part of the organization admin's surface.
 
-```md alert warning
-# A service account can never be an instance admin
+````md guide-callout warning
+### A service account can never be an instance admin
+
 The provisioning token from step 1 does not work here. Instance admin is a property of a user account and a service account can never hold it, so these two endpoints need a token belonging to an operator who is an instance admin. On-premise, that is your own platform team.
-```
+````
 
 A token carrying an `access` map reaches these endpoints only if it grants account-level write, which is already most of an instance admin's power, so narrower scoping is refused here even when the owner is an instance admin. Treat this credential as privileged and keep it out of the provisioning system.
 
@@ -242,8 +251,8 @@ A directory group called `reflex-platform-engineers` should hold `editor` on one
 ### One-time setup in Reflex
 
 1. Create the service account `idp-provisioner` with the Member organization role.
-2. In **Manage service account**, grant it **Admin** on each project it will provision.
-3. Mint its token with `POST /api/v1/user/token` and `service_account_id` set, as in step 1. Store it as `$PROVISIONER_TOKEN`.
+2. In **Manage → Project access**, grant it **Admin** on each project it will provision.
+3. Issue the service account token from **Tokens** or the API as shown above. Store it as `$PROVISIONER_TOKEN`.
 4. On **Provisioning**, create a SCIM token and copy the base URL.
 
 ### One-time setup in the identity provider
@@ -263,7 +272,7 @@ curl -X PUT "$REFLEX_URL/api/v1/project/$PROJECT_ID/teams/$TEAM_ID" \
   -d '{"role": "editor"}'
 ```
 
-Check `status`. If it says `pending_approval`, the grant is parked and an approver has to accept it before anybody has access.
+Check `status`. If it says `pending_approval`, an approver must accept the request in **Approvals → Requests** before the grant takes effect. Verify the team role in **Project settings → Members** and check a test member's effective permissions.
 
 ### Steady state
 
