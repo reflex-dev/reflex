@@ -693,8 +693,7 @@ def _dependency_snapshot(state: _WatchState) -> _Snapshot:
         File metadata, ordered listings and explicit absences for restart inputs.
     """
     snapshot = _snapshot(state.watch_paths(), state.directories)
-    # A lockfile created during a compile must still be absent in the
-    # pre-compile snapshot when it overrides the new snapshot for workers.
+    # Workers must notice a lockfile created after the snapshot.
     for path in state.globals_:
         snapshot.setdefault(path, None)
     return snapshot
@@ -1228,17 +1227,18 @@ def _claim_daemon() -> int | None:
         return descriptor
 
 
-def _record_built_inputs(snapshot: _Snapshot) -> None:
+def _record_built_inputs(snapshot: _Snapshot | None) -> None:
     """Record the compile inputs the frontend build now reflects.
 
     Args:
-        snapshot: ``{path: stat key}`` of the inputs the compile read.
+        snapshot: Built input metadata, or None while another build is pending.
     """
     path = _built_inputs_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
-        tmp.write_text(json.dumps({str(p): m for p, m in snapshot.items()}))
+        record = None if snapshot is None else {str(p): m for p, m in snapshot.items()}
+        tmp.write_text(json.dumps(record))
         for attempt in range(_BUILT_INPUTS_WRITE_ATTEMPTS):
             try:
                 tmp.replace(path)
@@ -1770,14 +1770,15 @@ def _serve() -> int:
             # referenced content file becomes watched.
             state = _WatchState.build(roots, root)
             state.checkpoint = _dependency_snapshot(state)
-            # Also after a failure: workers must not wait on an edit that will
-            # not build; a fix is a newer edit. An input edited during the
-            # compile keeps its earlier time, so workers wait for its compile.
-            _record_built_inputs(_known_snapshot(state, {**state.checkpoint, **before}))
+            pending = _edits_during_compile(before, previous_directories, state)
+            # Invalidate even the previous marker before releasing the lock.
+            # It cannot tell workers about a newly discovered dependency.
+            _record_built_inputs(
+                None if pending else _known_snapshot(state, state.checkpoint)
+            )
         unapplied = set() if ok else changed
         if not ok:
             logger.error("Compile failed; keeping the last good build.")
-        pending = _edits_during_compile(before, previous_directories, state)
     return 0
 
 

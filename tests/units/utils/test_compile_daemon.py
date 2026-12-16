@@ -1990,6 +1990,9 @@ def test_built_inputs_include_dependencies_the_compile_added(
         Returns:
             True.
         """
+        if compiles:
+            # The first build missed the new file. Its marker must not release workers.
+            assert not compile_daemon._built_inputs_current()
         compiles.append(changed)
         known.add(data)
         if not data.exists():
@@ -1999,11 +2002,11 @@ def test_built_inputs_include_dependencies_the_compile_added(
     compiles: list[set[Path] | None] = []
     monkeypatch.setattr(compile_daemon, "_compile_once", compile_once)
     compile_daemon._serve()
+    assert compile_daemon._built_inputs_current()
     if not recorded:
         assert compiles == [{page}, {data}]
         return
     assert compiles == [{page}]
-    assert compile_daemon._built_inputs_current()
     data.write_text('{"edited": true}')
     os.utime(data, ns=(1, 1))
     assert not compile_daemon._built_inputs_current()
