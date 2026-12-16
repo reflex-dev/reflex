@@ -26,6 +26,7 @@ from reflex_base.environment import environment
 from reflex_base.plugins import CompileContext, CompilerHooks, PageContext
 from reflex_base.plugins.sitemap import SitemapPlugin
 from reflex_base.registry import RegistrationContext
+from reflex_base.utils import memo_paths
 from reflex_base.utils.console import PoorProgress
 from reflex_base.utils.exceptions import (
     DynamicRouteArgShadowsStateVarError,
@@ -1048,6 +1049,55 @@ def test_head_components_of_plugins_follow_the_app_head():
     second = rx.el.script(src="/second.js")
     plugins = [_HeadPlugin(first), rx.plugins.Plugin(), _HeadPlugin(second)]
     assert compiler._head_components([app_head], plugins) == [app_head, first, second]
+
+
+class _HeadMemoPlugin(rx.plugins.Plugin):
+    def get_head_components(self, **context) -> list[Component]:
+        """Define a memo component only when the head is collected.
+
+        Args:
+            **context: The compile context.
+
+        Returns:
+            The memo component.
+        """
+
+        @rx.memo
+        def plugin_head_memo() -> rx.Component:
+            return rx.el.script("window.pluginHead = true")
+
+        return [plugin_head_memo()]
+
+
+@pytest.mark.usefixtures("clean_registration_context", "preserve_memo_registries")
+def test_compile_emits_memos_registered_by_plugin_head_components(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """A memo a plugin's head hook registers is compiled with the other memos.
+
+    Args:
+        tmp_path: The temporary application directory.
+        monkeypatch: Fixture for selecting the application directory.
+        mocker: Fixture for avoiding frontend dependency installation.
+    """
+    monkeypatch.chdir(tmp_path)
+    config = rx.Config(app_name="head_memo_test", plugins=[_HeadMemoPlugin()])
+    mocker.patch("reflex_base.config._get_config", return_value=config)
+    app = rx.App(enable_state=False)
+    app.add_page(lambda: rx.el.div("hello"), route="index")
+    mocker.patch.object(app, "_get_frontend_packages")
+
+    compiler.compile_app(app, use_rich=False)
+
+    library, _ = memo_paths.library_and_symbol(__name__, "PluginHeadMemo")
+    assert library == "$/app_components/tests/units/compiler/test_compiler"
+    module = prerequisites.get_web_dir() / f"{library.removeprefix('$/')}.jsx"
+    exports = re.findall(r"^export const (\w+)", module.read_text(), re.MULTILINE)
+    assert exports == [
+        memo_paths.mirrored_symbol(name, __name__)
+        for name, source_module in MEMOS
+        if source_module == __name__
+    ]
 
 
 def test_compile_nonexistent_stylesheet(tmp_path, mocker: MockerFixture):

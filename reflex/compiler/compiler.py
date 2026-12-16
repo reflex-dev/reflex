@@ -1600,6 +1600,9 @@ def compile_app(
             ]
         })
 
+    # Before the memo snapshot: a plugin's head hook may register a memo.
+    head_components = _head_components(app.head_components, config.plugins)
+
     # A snapshot: evaluating a memo body may register another memo.
     memos = [
         scope_memo_body_hooks(memo, compile_ctx)
@@ -1620,7 +1623,7 @@ def compile_app(
 
     compile_results.append(
         compile_document_root(
-            _head_components(app.head_components, config.plugins),
+            head_components,
             html_lang=app.html_lang,
             html_custom_attrs=(
                 {"suppressHydrationWarning": True, **app.html_custom_attrs}
