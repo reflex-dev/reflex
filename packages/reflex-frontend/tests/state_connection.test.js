@@ -290,6 +290,51 @@ test("a mounted event loop reconnects its socket when the page becomes visible",
   await loop.unmount();
 });
 
+test("a redirect to another site stops reconnecting until the page is visible again", async () => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  const location = Object.getOwnPropertyDescriptor(window, "location");
+  Object.defineProperty(window, "location", {
+    configurable: true,
+    value: Object.assign(new URL(window.location.href), { assign: vi.fn() }),
+  });
+  const loop = await mountEventLoop();
+  const { socket } = loop;
+  socket.connected = true;
+  await act(async () => socket.trigger("connect"));
+  socket.connected = false;
+  vi.useFakeTimers();
+  try {
+    // A failed attempt schedules a retry.
+    await act(async () => socket.trigger("connect_error", new Error("down")));
+    socket.connect.mockClear();
+
+    await state.applyEvent(
+      {
+        name: "_redirect",
+        payload: { path: "https://idp.example.com/logout" },
+      },
+      socket,
+      navigate,
+      params,
+    );
+    expect(window.location.assign).toHaveBeenCalledWith(
+      "https://idp.example.com/logout",
+    );
+    expect(socket.disconnect).toHaveBeenCalledTimes(1);
+
+    await act(async () => vi.runAllTimers());
+    expect(socket.connect).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+    Object.defineProperty(window, "location", location);
+  }
+
+  // Still here, so the navigation did not leave the page.
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(socket.connect).toHaveBeenCalledTimes(1);
+  await loop.unmount();
+});
+
 test("a connection that cannot be attempted is a connection error, not a rejection", async () => {
   // What a browser does when the site may not store data.
   const denied = new DOMException(

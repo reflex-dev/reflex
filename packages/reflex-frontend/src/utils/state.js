@@ -1159,6 +1159,23 @@ const dataUrlToBlob = (href) => {
 };
 
 /**
+ * Disconnect the socket of a page that a redirect navigates to another site.
+ *
+ * disconnectTrigger does this on beforeunload, which iOS Safari never fires.
+ * Until the next page loads, an event the backend still sends could redirect
+ * again and cancel the navigation, so no reconnect starts either, including a
+ * retry or one already waiting, until the page becomes visible again.
+ * @param socket The socket to disconnect.
+ */
+const leavePage = (socket) => {
+  console.log("Disconnect websocket on external redirect");
+  socket.leavingPage = true;
+  // Disconnecting also cancels a connection attempt in progress.
+  socket.wait_connect = false;
+  socket.disconnect();
+};
+
+/**
  * Handle frontend event or send the event to the backend via Websocket.
  * @param event The event to send.
  * @param socket The socket object to send the event on.
@@ -1191,15 +1208,8 @@ export const applyEvent = async (event, socket, navigate, params) => {
       if (url.host !== window.location.host) {
         // External URL
         window.location.assign(event.payload.path);
-        if (
-          (url.protocol === "http:" || url.protocol === "https:") &&
-          socket?.connected
-        ) {
-          // Leaving the page, as disconnectTrigger handles on beforeunload,
-          // which iOS Safari never fires: until the next page loads, an event
-          // the backend still sends could redirect again and cancel this one.
-          console.log("Disconnect websocket on external redirect");
-          socket.disconnect();
+        if (socket && (url.protocol === "http:" || url.protocol === "https:")) {
+          leavePage(socket);
         }
         return;
       } else {
@@ -1870,12 +1880,13 @@ export const connect = async (
     if (
       socket.current &&
       !socket.current.connected &&
-      !socket.current.wait_connect
+      !socket.current.wait_connect &&
+      !socket.current.leavingPage
     ) {
       socket.current.wait_connect = true;
       const current = socket.current;
       const start = () => {
-        if (socket.current !== current) {
+        if (socket.current !== current || current.leavingPage) {
           releaseBootstrap();
           return;
         }
@@ -1921,6 +1932,9 @@ export const connect = async (
       return;
     }
     if (document.visibilityState === "visible") {
+      // Shown again: the navigation leavePage disconnected for did not leave
+      // the page (a download, a 204), or the page is back from the bfcache.
+      socket.current.leavingPage = false;
       if (!socket.current.connected) {
         console.log("Socket is disconnected, attempting to reconnect ");
         socket.current.reconnect();
