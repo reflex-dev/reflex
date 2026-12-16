@@ -542,6 +542,24 @@ def test_sidebar_persists_across_navigation(page: Page):
     ]
 
 
+def test_sidebar_reveals_current_page_when_it_becomes_visible(page: Page):
+    """A sidebar that mounted hidden scrolls to the current page once shown.
+
+    Regression test: below the desktop breakpoint the sidebar is hidden, so its
+    route effect had nothing to measure, and widening the window left the
+    current page out of view.
+    """
+    page.set_viewport_size({"width": 800, "height": 700})
+    page.goto(
+        f"{PREVIEW_URL}/docs/changelog/reflex-components-react-player/",
+        wait_until="networkidle",
+    )
+    current = page.locator('#sidebar-container a[aria-current="page"]')
+    expect(current).to_be_hidden()
+    page.set_viewport_size({"width": 1440, "height": 700})
+    expect(current).to_be_in_viewport()
+
+
 def test_hand_opened_sidebar_group_survives_navigation(page: Page):
     """A group the reader expanded stays open after visiting and leaving it."""
     page.set_viewport_size({"width": 1440, "height": 1000})

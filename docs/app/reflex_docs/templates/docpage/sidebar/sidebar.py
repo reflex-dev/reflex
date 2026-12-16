@@ -102,9 +102,10 @@ SIDEBAR_INITIAL_URL: rx.vars.StringVar[str] = rx.Var(
     _js_expr="docsSidebarInitialUrl", _var_type=str, _var_data=_SIDEBAR_VAR_DATA
 ).to(str)
 
-# The drawer copy mounts hidden, so watch its selection and visibility and
-# reveal the current page once it opens. The persistent desktop sidebar
-# scrolls from _SIDEBAR_SCROLL_HOOK instead.
+# Either copy can mount hidden: the drawer until it opens, the desktop sidebar
+# below its breakpoint, where _SIDEBAR_SCROLL_HOOK has nothing to measure.
+# Watch selection and visibility on the mounted rail and reveal the current
+# page once it shows, without targeting the hidden copy.
 _REVEAL_CURRENT_PAGE = rx.vars.FunctionStringVar.create(
     """(rail) => {
         if (!rail) return;
@@ -666,18 +667,17 @@ def sidebar(*, mobile: bool = False) -> rx.Component:
     """Render the sidebar navigation for the current route.
 
     Args:
-        mobile: Whether this is the navbar drawer's copy, which mounts hidden.
+        mobile: Whether this is the navbar drawer's copy.
 
     Returns:
         The sidebar container wrapping the sidebar navigation.
     """
     return rx.el.div(
         sidebar_comp(),
-        custom_attrs=(
-            {"id": "mobile-sidebar-container", "ref": _REVEAL_CURRENT_PAGE}
-            if mobile
-            else {"id": "sidebar-container"}
-        ),
+        custom_attrs={
+            "id": "mobile-sidebar-container" if mobile else "sidebar-container",
+            "ref": _REVEAL_CURRENT_PAGE,
+        },
         class_name="flex justify-end w-full h-full",
     )
 
