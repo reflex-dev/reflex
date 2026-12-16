@@ -1191,6 +1191,16 @@ export const applyEvent = async (event, socket, navigate, params) => {
       if (url.host !== window.location.host) {
         // External URL
         window.location.assign(event.payload.path);
+        if (
+          (url.protocol === "http:" || url.protocol === "https:") &&
+          socket?.connected
+        ) {
+          // Leaving the page, as disconnectTrigger handles on beforeunload,
+          // which iOS Safari never fires: until the next page loads, an event
+          // the backend still sends could redirect again and cancel this one.
+          console.log("Disconnect websocket on external redirect");
+          socket.disconnect();
+        }
         return;
       } else {
         pathname = url.pathname + url.search + url.hash;

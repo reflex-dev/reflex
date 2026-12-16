@@ -917,6 +917,32 @@ describe("_redirect", () => {
     ]);
     expect(errors).not.toHaveBeenCalled();
   });
+
+  test("disconnects the socket only when it navigates the page to another site", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const socket = { connected: true, disconnect: vi.fn() };
+    const redirectOver = (path, external = false) =>
+      applyEvent(
+        { name: "_redirect", payload: { path, external } },
+        socket,
+        navigate,
+        {},
+      );
+    for (const path of [
+      "mailto:team@example.com",
+      "slack://open",
+      `${window.location.origin}/same/origin`,
+      "/dashboard",
+    ]) {
+      await redirectOver(path);
+    }
+    await redirectOver("https://reflex.dev", true);
+    expect(socket.disconnect).not.toHaveBeenCalled();
+
+    await redirectOver("https://reflex.dev/docs");
+    expect(assign).toHaveBeenLastCalledWith("https://reflex.dev/docs");
+    expect(socket.disconnect).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("_download urls", () => {
