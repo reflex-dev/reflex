@@ -31,6 +31,13 @@ import {
 } from "$/utils/event_results";
 import debounce from "$/utils/helpers/debounce";
 import { parseJson } from "$/utils/helpers/json";
+import {
+  EVENT_TOO_LARGE,
+  frameSize,
+  limitEventSize,
+  messageSize,
+} from "$/utils/helpers/message_size";
+import showError from "$/utils/helpers/show_error";
 import throttle from "$/utils/helpers/throttle";
 import { uploadFiles } from "$/utils/helpers/upload";
 
@@ -437,8 +444,8 @@ export const isBackendDisabled = () => {
  * @param transports The configured transports.
  * @returns The disconnected socket.
  */
-const createSocket = (endpoint, transports) =>
-  io(endpoint.href, {
+const createSocket = (endpoint, transports) => {
+  const socket = io(endpoint.href, {
     path: endpoint.pathname,
     transports,
     protocols: [env.REFLEX_VERSION],
@@ -447,20 +454,8 @@ const createSocket = (endpoint, transports) =>
     withCredentials: true,
     reconnection: false,
   });
-
-/**
- * Measure encoded text the way the Engine.IO server limits a frame.
- * @param frame The encoded text.
- * @param transport The transport that carries it.
- * @returns The code points for a websocket text frame, or the UTF-8 bytes for a polling body.
- */
-const frameSize = (frame, transport) => {
-  if (transport !== "websocket") {
-    return new TextEncoder().encode(frame).byteLength;
-  }
-  let size = 0;
-  for (const _ of frame) size++;
-  return size;
+  limitEventSize(socket);
+  return socket;
 };
 
 let warmSocket = null;
@@ -772,73 +767,6 @@ function isBlockedUrl(eventName, string) {
   return false;
 }
 
-// The source text a backend handler sends for an url built on
-// `rx.get_upload_url`: the upload endpoint concatenated with JSON string
-// literals, such as `((getBackendURL(env.UPLOAD)+"/a.txt")+"?v=2")`.
-const UPLOAD_URL_ENDPOINT = "getBackendURL(env.UPLOAD)";
-const UPLOAD_URL_TOKEN =
-  /(getBackendURL\(env\.UPLOAD\))|("(?:[^"\\]|\\.)*")|([()+])/y;
-
-/**
- * Build the url of an uploaded file from the source text a backend handler sent.
- *
- * Parses the concatenation instead of evaluating it, so no payload runs as
- * code. Concatenation is associative, so the parentheses only need to balance.
- * The endpoint must be the first operand and appear once, which keeps the url
- * on the upload origin.
- * @param {string} source The source text, which contains UPLOAD_URL_ENDPOINT.
- *
- * @returns {string | undefined} The upload url, undefined when the source is
- * anything but such a concatenation.
- */
-function uploadUrlFrom(source) {
-  let depth = 0;
-  let afterOperand = false;
-  let hasEndpoint = false;
-  let suffix = "";
-  UPLOAD_URL_TOKEN.lastIndex = 0;
-  while (UPLOAD_URL_TOKEN.lastIndex < source.length) {
-    const token = UPLOAD_URL_TOKEN.exec(source);
-    if (!token) {
-      return undefined;
-    }
-    const [, endpoint, literal, punctuation] = token;
-    if (punctuation === ")") {
-      if (!afterOperand || --depth < 0) {
-        return undefined;
-      }
-    } else if (punctuation === "+") {
-      if (!afterOperand) {
-        return undefined;
-      }
-      afterOperand = false;
-    } else if (afterOperand) {
-      return undefined;
-    } else if (punctuation === "(") {
-      depth++;
-    } else if (endpoint) {
-      if (hasEndpoint) {
-        return undefined;
-      }
-      hasEndpoint = afterOperand = true;
-    } else {
-      if (!hasEndpoint) {
-        return undefined;
-      }
-      try {
-        suffix += JSON.parse(literal);
-      } catch {
-        return undefined;
-      }
-      afterOperand = true;
-    }
-  }
-  if (!afterOperand || depth !== 0) {
-    return undefined;
-  }
-  return `${getBackendURL(env.UPLOAD)}${suffix}`;
-}
-
 /**
  * Run server-provided JavaScript with this module's exports in scope.
  *
@@ -1082,6 +1010,38 @@ const checkResultSize = (outcome, socket) => {
 };
 
 /**
+ * Report an event the socket did not send because it is too large.
+ *
+ * The server would drop the transport without a word to either side, and the
+ * event would be lost. It is logged, shown to the user and, unless it is such
+ * a report itself, reported to the backend instead.
+ * @param event The event as it was sent.
+ * @param size The size of its message, as messageSize measures it.
+ * @param max The limit the server announced.
+ * @returns The error to fail the send with.
+ */
+const reportEventTooLarge = (event, { size, max }) => {
+  const error = new RangeError(
+    `The event ${event.name} is too large to send (${size} of the ${max} bytes the backend accepts in one message). Send less data, upload files with rx.upload, or raise REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE on the backend.`,
+  );
+  console.error(error.message);
+  showError(
+    refs.__toast,
+    "The data is too large to send.",
+    app.isDevMode
+      ? error.message
+      : "Send less data at once, or contact the website administrator.",
+    "event_too_large",
+  );
+  // A report of this error that is itself too large would report itself
+  // again, forever.
+  if (event.name !== `${app.exception_state_name}.handle_frontend_exception`) {
+    window.onerror?.(error.message, null, null, null, error);
+  }
+  return error;
+};
+
+/**
  * Run a script the backend awaits and send its result, or its error, back.
  *
  * The script runs before this returns; its result is awaited and sent after,
@@ -1275,19 +1235,18 @@ export const applyEvent = async (event, socket, navigate, params) => {
   }
 
   if (event.name === "_download") {
+    const url = event.payload.url;
+    // The backend resolves the upload urls it can; one it sends as source
+    // text depends on a frontend value, and that text is no url to click.
+    if (typeof url === "string" && url.includes("getBackendURL(env.")) {
+      console.error(
+        "Blocked _download of an upload url the backend could not resolve.",
+      );
+      return;
+    }
     const a = document.createElement("a");
     a.hidden = true;
-    let href = event.payload.url;
-    if (typeof href === "string" && href.includes(UPLOAD_URL_ENDPOINT)) {
-      href = uploadUrlFrom(href);
-      if (href === undefined) {
-        console.error(
-          "Blocked _download of an upload url that is not a string concatenation.",
-        );
-        return;
-      }
-    }
-    a.href = href;
+    a.href = url;
     if (isBlockedUrl(event.name, a.href)) {
       return;
     }
@@ -1414,14 +1373,24 @@ export const applyEvent = async (event, socket, navigate, params) => {
         : event,
       params,
     );
-    recordSentStorageValues(routed_event);
     const stream = event[RESULT_STREAM];
     if (stream !== undefined) {
       routed_event.id = newRequestId();
     }
     // Instrumentation hook (installed by reflex-otel): may add a traceparent.
     window.__reflex_otel?.onEventSend?.(routed_event);
-    socket.emit("event", encodeFormDataArgs(routed_event));
+    const sent_event = encodeFormDataArgs(routed_event);
+    socket.emit("event", sent_event);
+    const tooLarge = sent_event[EVENT_TOO_LARGE];
+    if (tooLarge !== undefined) {
+      delete sent_event[EVENT_TOO_LARGE];
+      const error = reportEventTooLarge(sent_event, tooLarge);
+      window.__reflex_otel?.onEventRejected?.(routed_event, error);
+      stream?.fail(error);
+      return;
+    }
+    // Only values that left are echoed back.
+    recordSentStorageValues(routed_event);
     if (stream !== undefined) {
       // Sent: from here the backend's result records reach the stream by its
       // id. Registered only now (no record can arrive before), so a send that
@@ -1725,16 +1694,21 @@ export const connect = async (
 
   // Get backend URL object from the endpoint.
   const endpoint = getBackendURL(EVENTURL);
+  // The root of the backend the socket reaches, as an http(s) url.
+  const backendRoot = new URL(".", endpoint);
+  backendRoot.protocol = backendRoot.protocol.replace("ws", "http");
   let bootRoute;
 
   // The hydrate event rides in the socket.io CONNECT packet, so the backend
   // starts loading state as soon as the namespace connects instead of after
   // an extra round trip for the connect acknowledgement. The keys are read by
   // the backend as CompileVars.CONNECT_AUTH_EVENT, CONNECT_AUTH_STATE_SCHEMA,
-  // CONNECT_AUTH_TOKEN and CONNECT_AUTH_PAGE; all go along on every
-  // (re)connect, since a reconnect can land on another backend version or
-  // follow a token change. The token rides here rather than in the URL to stay
-  // out of request logs.
+  // CONNECT_AUTH_TOKEN, CONNECT_AUTH_PAGE and CONNECT_AUTH_BACKEND_URL; all go
+  // along on every (re)connect, since a reconnect can land on another backend
+  // version or follow a token change. The token rides here rather than in the
+  // URL to stay out of request logs. The backend url is the root of the socket
+  // endpoint, which only the browser knows once getBackendURL has swapped in
+  // the page's host.
   const bootAuth = (first) => (callback) => {
     const boot_event = withRouterData(app.initialEvents(first)[0], params);
     bootRoute = currentRouteKey();
@@ -1746,6 +1720,7 @@ export const connect = async (
       state_schema: app.stateSchema,
       token: getToken(),
       page: PAGE_ID,
+      backend_url: backendRoot.href,
     });
   };
 
@@ -1849,8 +1824,7 @@ export const connect = async (
     // socket.io-client is pinned; test_hydration_storage.py covers these internals.
     const { engine } = socket.current.io;
     const transport = engine.transport.name;
-    // The Engine.IO message type ("4") prefixes the encoded packet.
-    const size = 1 + frameSize(encoded[0], transport);
+    const size = messageSize(encoded, transport);
     if (size > engine._maxPayload) {
       const unit = transport === "websocket" ? "characters" : "bytes";
       /** @type {Error & { code?: string }} */
