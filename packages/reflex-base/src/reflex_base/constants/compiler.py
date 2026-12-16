@@ -70,6 +70,9 @@ class CompileVars(SimpleNamespace):
     # The key of the CONNECT auth packet that carries the id of the page load,
     # which tells a reconnect of the page from a reload.
     CONNECT_AUTH_PAGE = "page"
+    # The key of the CONNECT auth packet that carries the backend root url the
+    # page resolved, which only the browser knows behind same-origin detection.
+    CONNECT_AUTH_BACKEND_URL = "backend_url"
     # Payload keys of hydrate_and_load / update_vars_internal; they are passed
     # through as handler kwargs, so they must match those parameter names.
     PAYLOAD_VARS = "vars"

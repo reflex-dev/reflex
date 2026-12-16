@@ -1,0 +1,1 @@
+`EventChain.invocation` is now annotated as `FunctionVar | None` instead of `Var | None`, matching the `FunctionVar` that serialization already required at runtime. Type checkers now accept `.call(...)` on it and flag a non-function `Var` passed as `invocation`.
