@@ -460,6 +460,10 @@ class Plugin:
         """Get Vite plugins to add to the generated vite.config.js."""
         return []
 
+    def get_head_components(self, **context) -> Sequence[Component]:
+        """Get components to add to the head of every page, after the app's head_components."""
+        return []
+
     def register_route(self, **context) -> None:
         """Contribute pages before the app's first compilation."""
         pass

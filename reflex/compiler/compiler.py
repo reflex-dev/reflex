@@ -304,6 +304,28 @@ def _resolve_default_color_mode(theme: Component | None) -> str:
     return config.default_color_mode
 
 
+def _head_components(
+    head_components: Sequence[Component], plugins: Sequence[Plugin]
+) -> list[Component]:
+    """The components of the document head.
+
+    Args:
+        head_components: The app's ``head_components``, which come first.
+        plugins: The configured plugins, asked in order.
+
+    Returns:
+        The app's head components, then those of each plugin.
+    """
+    return [
+        *head_components,
+        *(
+            component
+            for plugin in plugins
+            for component in plugin.get_head_components()
+        ),
+    ]
+
+
 def _compile_contexts(
     state: type[BaseState] | None,
     theme: Component | None,
@@ -1928,6 +1950,9 @@ def compile_app(
             ]
         })
 
+    # Before the memo snapshot: a plugin's head hook may register a memo.
+    head_components = _head_components(app.head_components, config.plugins)
+
     # A snapshot: evaluating a memo body may register another memo.
     memos = [
         scope_memo_body_hooks(memo, compile_ctx)
@@ -1948,7 +1973,7 @@ def compile_app(
 
     compile_results.append(
         compile_document_root(
-            app.head_components,
+            head_components,
             html_lang=app.html_lang,
             html_custom_attrs=(
                 {"suppressHydrationWarning": True, **app.html_custom_attrs}
