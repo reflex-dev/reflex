@@ -4,7 +4,17 @@ meta_description: Build Reflex dashboards and internal tools with MySQL, Postgre
 
 # Database Overview
 
-Connect a Reflex Python app to **MySQL, PostgreSQL, SQL Server, or SQLite** to build database-driven dashboards, admin panels, and internal tools. Define tables as Python classes with [SQLAlchemy](https://docs.sqlalchemy.org/en/20/), query them in the app's Python backend, and load the results into state to render them, without creating a separate API service just for the UI.
+Store records in **MySQL, PostgreSQL, SQL Server, or SQLite** and display them in a Reflex app. Define a [SQLAlchemy](https://docs.sqlalchemy.org/en/20/) model, query it in a Python event handler, then assign the results to state so your components can render them.
+
+````md guide-cards database terminal
+[Define a table](/docs/database/tables/)
+
+Map a Python class to a table of users.
+
+[Query records](/docs/database/queries/)
+
+Read and update rows with an async session.
+````
 
 ## Key takeaways
 

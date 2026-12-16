@@ -270,7 +270,9 @@ def test_generate_markdown_file_content_appends_component_props_table(
     assert "Description" in props_rows[0]
     assert props_rows[1] == "| --- | --- | --- | --- |"
     assert "Literal[...]" not in props_table
-    assert "\\|" not in props_table
+    # Escaped unions retain the displayed Python type without adding table cells.
+    assert r"str \| int \| float" in props_table
+    assert all(len(re.split(r"(?<!\\)\|", row)) == 6 for row in props_rows)
     variant_rows = [row for row in props_rows if row.startswith("| `variant`")]
     assert len(variant_rows) == 1
     assert (
@@ -454,6 +456,32 @@ def test_generate_agent_files_emits_trailing_slash_variants():
         == files[Path("ai/integrations/agent-toolkit.md")]
     )
 
+    low = files[Path("library/forms/input/low.md")]
+    assert low == files[Path("library/forms/input-ll.md")]
+    assert "### rx.input.slot" in low
+    assert "/docs/library/forms/input/low.md" in files[Path("llms.txt")]
+    html = files[Path("library/html/layout.md")]
+    assert html.count("### Shared HTML props") == 1
+    assert "### Other elements" in html
+    assert "| `on_paste_event_actions` |" in files[Path("library/other/clipboard.md")]
+
+    # Compare each public component page to its own section of the full export.
+    full = files[Path("llms-full.txt")]
+    index = files[Path("llms.txt")]
+    assert isinstance(full, str) and isinstance(index, str)
+    for path in markdown_paths:
+        if path.parts[0] != "library" or path.name.endswith("-ll.md"):
+            continue
+        content = files[path]
+        assert isinstance(content, str)
+        _, marker, reference = content.rpartition("\n## API Reference\n")
+        if marker:
+            assert f"/docs/{path.as_posix()}" in index, path
+            _, source, section = full.partition(f"/docs/{path.as_posix()}\n\n")
+            assert source and reference.strip() in section.split("\nSource: ", 1)[0], (
+                path
+            )
+
     for path in markdown_paths:
         twin = markdown_path_for_trailing_slash_url(path)
         assert twin in files, f"missing trailing-slash twin for {path}"
@@ -523,3 +551,45 @@ def test_llms_txt_orders_api_reference_like_the_sidebar(monkeypatch):
     ])
 
     assert re.findall(r"api-reference/([\w-]+)\.md\)", llms_txt) == list(section_order)
+
+
+def test_data_editor_reference_matches_both_agent_exports(monkeypatch):
+    """Preserve the editor's full annotations, boolean props and hidden examples."""
+    _patch_config(monkeypatch, deploy_url="https://reflex.dev")
+    entry = MarkdownFileEntry(
+        url_path=Path("library/tables-and-data-grids/data-editor.md"),
+        source_path=Path(__file__).resolve().parents[2]
+        / "library/tables-and-data-grids/data_editor.md",
+        title="Data Editor",
+        section="Library",
+    )
+    reference = (
+        generate_markdown_file_content(entry).split("## API Reference", 1)[1].strip()
+    )
+    _, full = generate_llms_full_txt([entry])
+    assert reference in full
+    assert "| `rows` | `int` | `len(data)` |" in reference
+    assert "| `data` | `Sequence[Sequence[Any]]` |" in reference
+    assert "| `on_paste` | `bool` | `False` |" in reference
+    assert "| `on_cell_edited` | `(position, cell)` |" in reference
+    assert 'self.data[row][column] = cell["data"]' in reference
+    assert "get_cell_content" not in reference
+    assert "| `custom_renderers` | `Any` | - | Custom cell renderers" in reference
+
+
+def test_select_reference_keeps_defaults_separate_from_usage_notes():
+    """The quoted default belongs in the badge and the rest in the description."""
+    from agent_files._plugin import _component_from_frontmatter_ref
+    from reflex_docs.component_reference import component_reference
+
+    reference = component_reference(
+        "rx.select", _component_from_frontmatter_ref("rx.select")
+    )
+    props = {row.name: row for row in reference.props}
+    assert props["placeholder"].default == '""'
+    assert "automatically hidden" in props["placeholder"].description
+    assert props["disabled"].default == "False"
+    assert "Useful for forms" in props["disabled"].description
+    assert {event.name: event.label for event in reference.events}[
+        "on_change"
+    ] == "(str)"

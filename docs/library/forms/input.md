@@ -21,7 +21,7 @@ import reflex as rx
 
 # Input
 
-The `input` component is an input field that users can type into.
+Use `rx.input` for a single line of text. Choose `on_blur` to read the value when the user leaves the field or `on_change` to update state as they type.
 
 ```md video https://youtube.com/embed/ITOZkzjtjUA?start=1517&end=1869
 # Video: Input
@@ -29,7 +29,7 @@ The `input` component is an input field that users can type into.
 
 ## Basic Example
 
-The `on_blur` event handler is called when focus has left the `input` for example, it’s called when the user clicks outside of a focused text input.
+Type a new message, then press **Tab**. The heading updates when the field loses focus.
 
 ```python demo exec
 class TextfieldBlur(rx.State):
@@ -50,7 +50,7 @@ def blur_example():
     )
 ```
 
-The `on_change` event handler is called when the `value` of `input` has changed.
+To keep the field and heading in sync, bind `value` to a state variable and update it in `on_change`.
 
 ```python demo exec
 class TextfieldControlled(rx.State):

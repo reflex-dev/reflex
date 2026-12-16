@@ -5,9 +5,7 @@ from typing import Any
 
 # Substates
 
-Substates allow you to break up your state into multiple classes to make it more manageable. This is useful as your app
-grows, as it allows you to think about each page as a separate entity. Substates also allow you to share common state
-resources, such as variables or event handlers.
+Split a large state class by page or feature. Start with a separate class that inherits directly from `rx.State` for each feature.
 
 This guide uses **substate** for any application State class below `rx.State` in the runtime State tree. There are two
 important shapes:

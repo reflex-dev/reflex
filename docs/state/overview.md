@@ -27,8 +27,7 @@ def definition(title, *children):
 
 # State
 
-State allows us to create interactive apps that can respond to user input.
-It defines the variables that can change over time, and the functions that can modify them.
+Use state to keep track of values that change as someone uses your app. In the example below, clicking a heading runs a Python handler that changes its color. Reflex sends the update to the browser.
 
 ```md video https://youtube.com/embed/ITOZkzjtjUA?start=1206&end=1869
 # Video: State Overview
@@ -79,9 +78,7 @@ rx.grid(
                 rx.code("@rx.var"),
                 " decorator.",
             ),
-            rx.list.item(
-                "Cannot be set by event handlers, are always recomputed when the state changes."
-            ),
+            rx.list.item("Recomputed when their dependencies change."),
         ),
     ),
     definition(
@@ -153,59 +150,40 @@ def index():
     )
 ```
 
-The base vars are `colors` and `index`. They are the only vars in the app that
-may be directly modified within event handlers.
+Follow one click through the app.
 
-There is a single computed var, `color`, that is a function of the base vars. It
-will be computed automatically whenever the base vars change.
+1. The heading’s `on_click` trigger sends an event to the Python backend.
+2. `next_color` increments `self.index` and wraps back to zero after the last color.
+3. The computed var `color` reads the new index. Reflex updates the heading in the browser.
 
-The heading component links its `on_click` event to the
-`ExampleState.next_color` event handler, which increments the color index.
+````md guide-callout tip
+### Inspect the current value
 
-```md alert success
-# With Reflex, you never have to write an API.
-
-All interactions between the frontend and backend are handled through events.
-```
-
-```md alert info
-# State vs. Instance?
-
-When building the UI of your app, reference vars and event handlers via the state class (`ExampleState`).
-
-When writing backend event handlers, access and set vars via the instance (`self`).
-```
-
-```md alert warning
-# Cannot print a State var.
-
-The code `print(ExampleState.index)` will not work because the State var values are only known at compile time.
-```
+In the UI, `ExampleState.index` represents a value that will be available at runtime. To see the actual number, add `print(self.index)` inside `next_color` and check the backend terminal after each click.
+````
 
 ## Client States
 
-Each user who opens your app has a unique ID and their own copy of the state.
-This means that each user can interact with the app and modify the state
-independently of other users.
+Reflex creates and manages a separate state instance on the server for each browser tab by default. Define the class and let Reflex create the instances. The browser sends events and receives state updates over a WebSocket.
 
-Because Reflex internally creates a new instance of the state for each user, your code should
-never directly initialize a state class.
+````md guide-callout success
+### Check that tabs are independent
 
-```md alert info
-# Try opening an app in multiple tabs to see how the state changes independently.
-```
-
-All user state is stored on the server, and all event handlers are executed on
-the server. Reflex uses websockets to send events to the server, and to send
-state updates back to the client.
+Open this page in two tabs. Click the example heading in one tab. The heading in the other tab should keep its original color.
+````
 
 ## Helper Methods
 
-Similar to backend vars, any method defined in a State class that begins with an
-underscore `_` is considered a helper method. Such methods are not usable as
-event triggers, but may be called from other event handler methods within the
-state.
+Prefix a method with an underscore, such as `_calculate_total`, to keep it out of the public event handlers. Other Python methods can call it through `self`. Check permissions in the handler before performing a restricted action.
 
-Functionality that should only be available on the backend, such as an
-authenticated action, should use helper methods to ensure it is not accidentally
-or maliciously triggered by the client.
+## Choose where state lives
+
+````md guide-cards blocks messages-square
+[Component state](/docs/state-structure/component-state/)
+
+Give each counter on a page its own value.
+
+[Shared state](/docs/state-structure/shared-state/)
+
+Keep a collaborative view in sync across tabs or users.
+````

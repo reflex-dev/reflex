@@ -276,9 +276,11 @@ def show_props(key, props_dict):
     )
 ```
 
-Any [CSS](https://developer.mozilla.org/en-US/docs/Web/CSS) prop can be used in a component in Reflex. This is a short list of the most commonly used props. To see all CSS props that can be used check out this [documentation](https://developer.mozilla.org/en-US/docs/Web/CSS).
+Look up common style and layout props below. See the [CSS reference](https://developer.mozilla.org/en-US/docs/Web/CSS) for the full list of properties.
 
-Hyphens in CSS property names may be replaced by underscores to use as valid python identifiers, i.e. the CSS prop `z-index` would be used as `z_index` in Reflex.
+Replace hyphens with underscores when passing a CSS property as a Python keyword argument. For example, write `z_index=2` for `z-index: 2`.
+
+
 
 ```python eval
 rx.table.root(

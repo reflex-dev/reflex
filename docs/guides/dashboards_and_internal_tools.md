@@ -9,11 +9,19 @@ A Reflex dashboard combines charts, tables, filters, and forms in one web applic
 
 ## Start with a complete workflow
 
-The [dashboard tutorial](/docs/getting-started/dashboard-tutorial/) provides a runnable table, add-record form, and chart. Adding a record updates both views. The [linked charts tutorial](/docs/getting-started/linked-charts-tutorial/) adds a different interaction: selecting points filters a second chart and a table, with explicit reset and empty-result behavior.
+````md guide-cards chart-column mouse-pointer table
+[Build a dashboard](/docs/getting-started/dashboard-tutorial/)
 
-For a file-based analysis app, the [pandas tutorial](/docs/getting-started/pandas-data-app/) adds CSV validation, filtering, aggregation, and summary download. Its preview is bounded independently of the aggregate.
+Submit a form to update a customer table and chart together.
 
-Use the first example for an operational workflow and the second for analytical exploration. Both use shared state, but selecting a chart is not the same operation as changing a stored record.
+[Link charts](/docs/getting-started/linked-charts-tutorial/)
+
+Select points in one chart to filter another chart and a table.
+
+[Analyze a CSV](/docs/getting-started/pandas-data-app/)
+
+Validate a file and aggregate all matching rows, including those outside the preview.
+````
 
 ## Coordinate filters and views
 

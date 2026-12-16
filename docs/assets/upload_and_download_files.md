@@ -4,122 +4,30 @@ import reflex as rx
 
 # Files
 
-In addition to any assets you ship with your app, many web app will often need to receive or send files, whether you want to share media, allow user to import their data, or export some backend data.
-
-In this section, we will cover all you need to know for manipulating files in Reflex.
+Use `rx.download` to send a file to the browser. To receive files from a user, pair `rx.upload` with a Python event handler.
 
 ## Assets vs Upload Directory
 
-Before diving into file uploads and downloads, it's important to understand the difference between assets and the upload directory in Reflex:
+Choose a location based on when the file becomes available.
 
-```python eval
-# Simple table comparing assets vs upload directory
-rx.table.root(
-    rx.table.header(
-        rx.table.row(
-            rx.table.column_header_cell("Feature"),
-            rx.table.column_header_cell("Assets"),
-            rx.table.column_header_cell("Upload Directory"),
-        ),
-    ),
-    rx.table.body(
-        rx.table.row(
-            rx.table.cell(rx.text("Purpose", font_weight="bold")),
-            rx.table.cell(
-                rx.text(
-                    "Static files included with your app (images, stylesheets, scripts)"
-                )
-            ),
-            rx.table.cell(rx.text("Dynamic files uploaded by users during runtime")),
-        ),
-        rx.table.row(
-            rx.table.cell(rx.text("Location", font_weight="bold")),
-            rx.table.cell(
-                rx.hstack(
-                    rx.code(
-                        "assets/",
-                        style={
-                            "color": rx.color("violet", 11),
-                            "border_radius": "0.25rem",
-                            "border": f"1px solid {rx.color('violet', 5)}",
-                            "background": rx.color("violet", 3),
-                        },
-                    ),
-                    rx.text(" folder or next to Python files (shared assets)"),
-                    spacing="2",
-                )
-            ),
-            rx.table.cell(
-                rx.hstack(
-                    rx.code(
-                        "uploaded_files/",
-                        style={
-                            "color": rx.color("violet", 11),
-                            "border_radius": "0.25rem",
-                            "border": f"1px solid {rx.color('violet', 5)}",
-                            "background": rx.color("violet", 3),
-                        },
-                    ),
-                    rx.text(" directory (configurable)"),
-                    spacing="2",
-                )
-            ),
-        ),
-        rx.table.row(
-            rx.table.cell(rx.text("Access Method", font_weight="bold")),
-            rx.table.cell(
-                rx.hstack(
-                    rx.code(
-                        "rx.asset()",
-                        style={
-                            "color": rx.color("violet", 11),
-                            "border_radius": "0.25rem",
-                            "border": f"1px solid {rx.color('violet', 5)}",
-                            "background": rx.color("violet", 3),
-                        },
-                    ),
-                    rx.text(" or direct path reference"),
-                    spacing="2",
-                )
-            ),
-            rx.table.cell(
-                rx.code(
-                    "rx.get_upload_url()",
-                    style={
-                        "color": rx.color("violet", 11),
-                        "border_radius": "0.25rem",
-                        "border": f"1px solid {rx.color('violet', 5)}",
-                        "background": rx.color("violet", 3),
-                    },
-                )
-            ),
-        ),
-        rx.table.row(
-            rx.table.cell(rx.text("When to Use", font_weight="bold")),
-            rx.table.cell(
-                rx.text("For files that are part of your application's codebase")
-            ),
-            rx.table.cell(
-                rx.text(
-                    "For files that users upload or generate through your application"
-                )
-            ),
-        ),
-        rx.table.row(
-            rx.table.cell(rx.text("Availability", font_weight="bold")),
-            rx.table.cell(rx.text("Available at compile time")),
-            rx.table.cell(rx.text("Available at runtime")),
-        ),
-    ),
-    width="100%",
-)
-```
+| | Static assets | User uploads |
+| --- | --- | --- |
+| Example | A logo shipped with your app | A photo selected by a user |
+| Available | At build time | At runtime, after your handler saves the file |
+| Location | `assets/` or next to a component | `rx.get_upload_dir()` (default `uploaded_files/`) |
+| Public URL | `rx.asset("logo.svg")` or `/logo.svg` | `rx.get_upload_url("photo.jpg")` |
 
-For more information about assets, see the [Assets Overview](/docs/assets/overview/).
+See [Assets](/docs/assets/overview/) for shared files and apps served under a URL prefix.
+
+````md guide-callout warning
+### Keep private files out of public directories
+
+Anyone with a file’s public URL can request it. For private uploads, store the file separately and check access before returning it.
+````
 
 ## Download
 
-If you want to let the users of your app download files from your server to their computer, Reflex offer you two way.
+Use a link to open a file or trigger a download from an event.
 
 ### With a regular link
 
@@ -178,18 +86,35 @@ See the [download event reference](/docs/api-reference/special-events/#rx.downlo
 
 ## Upload
 
-Uploading files to your server let your users interact with your app in a different way than just filling forms to provide data.
-
-The component `rx.upload` let your users upload files on the server.
-
-Here is a basic example of how it is used:
+Selecting files in `rx.upload` queues them in the browser. The button sends the selection to an async handler using the same upload ID. This example counts the files without saving them.
 
 ```python
+import reflex as rx
+
+
+class UploadState(rx.State):
+    received: int = 0
+
+    @rx.event
+    async def handle_upload(self, files: list[rx.UploadFile]):
+        self.received = len(files)
+
+
 def index():
-    return rx.fragment(
-        rx.upload(rx.text("Upload files"), rx.icon(tag="upload")),
-        rx.button(on_submit=State.<your_upload_handler>)
+    return rx.vstack(
+        rx.upload(rx.text("Select files"), id="documents"),
+        rx.button(
+            "Upload",
+            on_click=UploadState.handle_upload(rx.upload_files(upload_id="documents")),
+        ),
+        rx.text("Files received: ", UploadState.received),
     )
 ```
+
+````md guide-callout tip
+### Check the upload
+
+Select two small files together. The count stays at zero until you click **Upload**, then changes to **2**. Submitting a surrounding form does not send the files.
+````
 
 For detailed information, see the [upload component reference](/docs/library/forms/upload/).

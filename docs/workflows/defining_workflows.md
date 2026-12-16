@@ -4,7 +4,7 @@ meta_description: Declare reflex-workflow tables in a Reflex app with SQLAlchemy
 
 # Defining Workflows
 
-A workflow is a SQLAlchemy model with the `Workflow` mixin. This page shows how to declare one in a Reflex app, what the mixin adds to your table, and how to change a workflow once runs exist.
+Define a SQLAlchemy model with the `Workflow` mixin. Each row stores one run. Your columns hold application data, and the mixin tracks which step to run next. If you already have active runs, [check what you can safely rename](#change-a-workflow-that-has-runs) before changing your model.
 
 ## Choose a base for workflow tables
 

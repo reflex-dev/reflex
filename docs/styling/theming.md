@@ -14,11 +14,11 @@ cell_style = {
 
 # Theming
 
-As of Reflex `v0.4.0`, you can now theme your Reflex applications. The core of our theming system is directly based on the [Radix Themes](https://www.radix-ui.com) library. This allows you to easily change the theme of your application along with providing a default light and dark theme. Themes cause all the components to have a unified color appearance.
+Set an app-wide accent color, corner radius, and appearance with `rx.theme`. Reflex uses [Radix Themes](https://www.radix-ui.com) to keep these choices consistent across components in light and dark mode.
 
 ## Overview
 
-The `Theme` component is used to change the theme of the application. The `Theme` can be set directly in your rx.App.
+Pass the theme to `rx.App` when you create the app.
 
 ```python
 app = rx.App(

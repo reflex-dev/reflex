@@ -1,17 +1,13 @@
 # Exception handlers
 
-_Added in v0.5.7_
-
-Exceptions handlers are functions that can be assigned to your app to handle exceptions that occur during the application runtime.
-They are useful for customizing the response when an error occurs, logging errors, and performing cleanup tasks.
+Register exception handlers on `rx.App` to log failures and decide what someone should see when an operation fails.
 
 ## Types
 
-Reflex support two type of exception handlers `frontend_exception_handler` and `backend_exception_handler`.
-
-They are used to handle exceptions that occur in the `frontend` and `backend` respectively.
-
-The `frontend` errors are coming from the JavaScript side of the application, while `backend` errors are coming from the event handlers on the Python side.
+| Handler | Receives |
+| --- | --- |
+| `frontend_exception_handler` | Errors reported by JavaScript in the browser. |
+| `backend_exception_handler` | Exceptions raised by Python event handlers. |
 
 ### Frontend and backend state mismatches
 

@@ -4,15 +4,9 @@ import reflex as rx
 
 # State Mixins
 
-State mixins allow you to define reactive functionality that can be reused across multiple State classes. This is useful when several concrete States need the same focused Vars, computed vars, or event handlers.
+Use a mixin when several state classes need the same behavior, such as tracking a loading flag. Each class inherits the implementation and keeps its own values. To synchronize values between clients, use [shared state](/docs/state-structure/shared-state/).
 
-A mixin reuses declarations; it does not create an independent State scope or one shared State instance. Every concrete
-State that inherits the mixin owns its own resulting Vars. If several States need the same value, give that value one
-State owner and access it with `get_var_value` or `get_state`. If reused logic does not need reactive Vars or event
-handlers, prefer a plain helper or service.
-
-See [Scaling State](/docs/state-structure/scaling-state/#mixins-reuse-behavior-not-state-instances) for guidance on
-choosing between a mixin, helper, independent State, and inherited child State.
+If several classes need the same value, give it one owner and read it with `get_var_value` or `get_state`. Use a plain helper for logic that needs no reactive variables or event handlers. See [Scaling State](/docs/state-structure/scaling-state/#mixins-reuse-behavior-not-state-instances) for examples.
 
 ## What are State Mixins?
 

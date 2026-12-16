@@ -4,8 +4,9 @@ import reflex as rx
 
 # Page Load Events
 
-You can also specify a function to run when the page loads. This can be useful for fetching data once vs on every render or state change.
-In this example, we fetch data when the page loads:
+Set `on_load` on a page to run a handler when someone navigates to it. Use this to fetch the page’s data without repeating the request on every state update.
+
+In this example, supply your own `fetch_data` function to load the records.
 
 ```python
 class State(rx.State):
@@ -22,7 +23,7 @@ def index():
     return rx.text("A Beautiful App")
 ```
 
-Another example would be checking if the user is authenticated when the page loads. If the user is not authenticated, we redirect them to the login page. If they are authenticated, we don't do anything, letting them access the page. This `on_load` event would be placed on every page that requires authentication to access.
+You can also redirect visitors to a login page. Apply the handler to each page that requires sign-in and check permissions separately wherever the backend reads or changes protected data.
 
 ```python
 class State(rx.State):

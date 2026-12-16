@@ -4,9 +4,7 @@ import reflex as rx
 
 # Shared State
 
-_New in version 0.8.23_.
-
-Defining a subclass of `rx.SharedState` creates a special type of state that may be shared by multiple clients. Shared State is useful for creating real-time collaborative applications where multiple users need to see and interact with the same data simultaneously.
+Use `rx.SharedState` when people working in the same room or document should see each other’s changes. Keep personal settings and private inputs in ordinary `rx.State` fields outside the shared class.
 
 ## Using SharedState
 

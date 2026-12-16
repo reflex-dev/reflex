@@ -149,6 +149,13 @@
   outline: 2px solid var(--ring);
   outline-offset: 3px;
 }
+/* Reserve the client-only search trigger's space before it mounts.
+   Match the compact breakpoint in AlgoliaSearch.tsx. */
+.docs-navbar-search { width: 10rem; }
+@media (max-width: 80em) {
+  .docs-navbar-search { width: 2rem; }
+}
+
 .docs-reading-column { max-width: 896px; padding-inline: 48px; }
 .docs-reading-column .docs-prose {
   font-family: var(--font-heading);
@@ -174,35 +181,35 @@
 .docs-reading-column h2.docs-heading { font-size: 30px; margin-top: 48px; }
 .docs-reading-column h3.docs-heading { font-size: 23px; margin-top: 32px; }
 .docs-reading-column h4.docs-heading { font-size: 17px; font-weight: 500; }
-/* Platform guides share a reading column and numbered steps. Only onboarding
+/* Platform and Framework guides share a reading column and numbered steps. Only onboarding
    lists use a leading link or strong phrase as a standalone step title. */
-.docs-reading-column.docs-platform-guide { max-width: 816px; }
-.docs-platform-guide h1.docs-heading {
+.docs-reading-column.docs-guide { max-width: 816px; }
+.docs-guide h1.docs-heading {
   font-size: clamp(32px, 3vw, 36px);
   font-weight: 450;
   margin-bottom: 4px;
 }
-.docs-platform-guide h2.docs-heading {
+.docs-guide h2.docs-heading {
   font-size: 24px;
   font-weight: 500;
   margin-top: 24px;
 }
-.docs-platform-guide .docs-article :is(p, li).docs-prose { overflow-wrap: anywhere; }
-.docs-platform-guide .docs-article p.docs-prose,
-.docs-platform-guide .docs-article li.docs-prose {
+.docs-guide .docs-article :is(p, li).docs-prose { overflow-wrap: anywhere; }
+.docs-guide .docs-article p.docs-prose,
+.docs-guide .docs-article li.docs-prose {
   line-height: 1.65;
   color: color-mix(in srgb, var(--foreground) 72%, var(--background));
 }
-.docs-platform-guide .docs-article > p:first-of-type {
+.docs-guide .docs-article > p:first-of-type {
   font-size: 17px;
   line-height: 1.6;
 }
-.docs-platform-guide .docs-article > ol {
+.docs-guide .docs-article > ol {
   list-style: none;
   margin: 20px 0 8px;
   padding: 0;
 }
-.docs-platform-guide .docs-article > ol > li {
+.docs-guide .docs-article > ol > li {
   position: relative;
   margin: 0;
   padding-left: 40px;
@@ -233,9 +240,9 @@
   outline: 2px solid var(--ring);
   outline-offset: 3px;
 }
-.docs-platform-guide .docs-article > ol > li:not(:last-child) { padding-bottom: 16px; }
+.docs-guide .docs-article > ol > li:not(:last-child) { padding-bottom: 16px; }
 .docs-onboarding .docs-article > ol > li:not(:last-child) { padding-bottom: 24px; }
-.docs-platform-guide .docs-article > ol > li::before {
+.docs-guide .docs-article > ol > li::before {
   content: counter(list-item) / '';
   position: absolute;
   inset: 0 auto auto 0;
@@ -250,25 +257,25 @@
   font-size: 13px;
   font-weight: 500;
 }
-.docs-platform-guide .docs-article > ol > li:not(:last-child)::after {
+.docs-guide .docs-article > ol > li:not(:last-child)::after {
   content: '';
   position: absolute;
   inset: 30px auto 5px 12px;
   border-left: 1px solid var(--border);
 }
-.docs-platform-guide .docs-article :is(p, li) a {
+.docs-guide .docs-article :is(p, li) a {
   text-decoration-color: var(--border-strong);
   text-underline-offset: 3px;
 }
-.docs-platform-guide .docs-article :is(p, li) a:hover { text-decoration-color: currentColor; }
+.docs-guide .docs-article :is(p, li) a:hover { text-decoration-color: currentColor; }
 
-.docs-platform-guide h3.docs-heading {
+.docs-guide h3.docs-heading {
   font-size: 18px;
   font-weight: 500;
   margin-top: 16px;
 }
-.docs-platform-guide .docs-article > ol + :is(img, p, div, figure, aside) { margin-top: 20px; }
-.docs-platform-guide .docs-article pre.shiki { white-space: pre-wrap; overflow-wrap: anywhere; }
+.docs-guide .docs-article > ol + :is(img, p, div, figure, aside) { margin-top: 20px; }
+.docs-guide .docs-article pre.shiki { white-space: pre-wrap; overflow-wrap: anywhere; }
 .docs-article .code-block {
   border-color: var(--border);
 }
@@ -378,7 +385,7 @@
   .docs-reading-column { padding-inline: 20px; }
   .docs-reading-column .docs-prose {
   font-family: var(--font-heading); font-size: 15px; }
-  .docs-reading-column:not(.docs-platform-guide) h2.docs-heading { font-size: 26px; }
+  .docs-reading-column:not(.docs-guide) h2.docs-heading { font-size: 26px; }
   .docs-page-navigation > a { padding: 10px 12px; }
   .docs-reading-column .docs-page-navigation { gap: 8px; }
   .docs-landing .marketing-footer > div { padding-inline: 16px; }
@@ -413,48 +420,68 @@
 .docs-markdown-table tbody tr { background: var(--background); }
 .docs-markdown-table tbody tr:last-child td { border-bottom: 0; }
 
-/* Platform reference tables share the article's type and guide borders. */
-.docs-platform-guide .docs-markdown-table {
+/* Guide tables share the article's type and guide borders. */
+.docs-guide .docs-markdown-table {
   border: 1px solid var(--border);
   border-radius: 10px;
   margin-block: 16px 24px;
   font-variant-numeric: tabular-nums;
 }
-.docs-platform-guide .docs-markdown-table :is(th, td) {
+.docs-guide .docs-markdown-table :is(th, td) {
   padding: 11px 16px;
   font-size: 14px;
   line-height: 1.5;
   text-wrap: pretty;
   border-color: var(--border);
 }
-.docs-platform-guide .docs-markdown-table th {
+.docs-guide .docs-markdown-table th {
   font-size: 13px;
   font-weight: 550;
   background: var(--subtle);
 }
-.docs-platform-guide .docs-markdown-table td {
+.docs-guide .docs-markdown-table td {
   color: color-mix(in srgb, var(--foreground) 78%, var(--background));
 }
-.docs-platform-guide .docs-markdown-table td:first-child {
+.docs-guide .docs-markdown-table a {
+  display: inline-block;
+  max-width: 100%;
+  padding: 3px 10px;
+  border-radius: 1rem;
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  overflow-wrap: break-word;
+  text-decoration: none;
+}
+.docs-guide .docs-markdown-table a:is(:hover, :focus-visible) {
+  background: var(--accent-hover);
+}
+.docs-guide .docs-markdown-table a:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.docs-guide .docs-markdown-table td:first-child {
   font-weight: 500;
   color: var(--foreground);
 }
-.docs-platform-guide .docs-markdown-table table:has(:where(th:nth-child(4))) {
+.docs-guide .docs-markdown-table table:has(:where(th:nth-child(4))) {
   min-width: 34rem;
 }
 @media (hover: hover) {
-  .docs-platform-guide .docs-markdown-table tbody tr:hover { background: var(--subtle); }
+  .docs-guide .docs-markdown-table tbody tr:hover { background: var(--subtle); }
 }
 @media (max-width: 639px) {
-  .docs-platform-guide .docs-markdown-table :is(th, td) { padding: 10px 12px; }
+  .docs-guide .docs-markdown-table :is(th, td) { padding: 10px 12px; }
 }
 
 /* Keep each sample order and its explanation visible together on phones. */
-.docs-platform-guide .docs-markdown-table table:has([data-delivery]) td:first-child {
+.docs-guide .docs-markdown-table table:has([data-delivery]) td:first-child {
   white-space: nowrap;
 }
 @media (max-width: 599px) {
-  .docs-platform-guide .docs-markdown-table table:has([data-delivery]) {
+  .docs-guide .docs-markdown-table table:has([data-delivery]) {
     min-width: 0;
     width: 100%;
   }
@@ -463,7 +490,7 @@
     grid-template-columns: 1fr 1fr minmax(6.25rem, 1fr);
     height: auto;
   }
-  .docs-platform-guide table:has([data-delivery]) th:last-child {
+  .docs-guide table:has([data-delivery]) th:last-child {
     position: absolute;
     clip-path: inset(50%);
     width: 1px;
@@ -471,18 +498,18 @@
     padding: 0;
     overflow: hidden;
   }
-  .docs-platform-guide table:has([data-delivery]) td:not(:last-child) {
+  .docs-guide table:has([data-delivery]) td:not(:last-child) {
     border-bottom: 0;
     padding-bottom: 4px;
   }
-  .docs-platform-guide table:has([data-delivery]) td:last-child {
+  .docs-guide table:has([data-delivery]) td:last-child {
     grid-column: 1 / -1;
     padding-top: 0;
     font-size: 13px;
   }
 }
 
-.docs-platform-guide [data-delivery] {
+.docs-guide [data-delivery] {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -494,7 +521,7 @@
   line-height: 17px;
   background: color-mix(in srgb, currentColor 9%, transparent);
 }
-.docs-platform-guide [data-delivery]::before {
+.docs-guide [data-delivery]::before {
   content: "";
   width: 6px;
   height: 6px;
@@ -506,28 +533,28 @@
 [data-delivery="open"] { color: var(--muted-foreground); }
 
 /* The example is the focus. Keep its tools together below the text. */
-.docs-platform-guide [data-docs-prompt] {
+.docs-guide [data-docs-prompt] {
   gap: 12px;
   border-color: var(--border);
   background: var(--subtle);
   padding: 16px 18px 10px;
 }
-.docs-platform-guide [data-prompt-text] {
+.docs-guide [data-prompt-text] {
   font-size: 14px;
   line-height: 1.65;
   color: color-mix(in srgb, var(--foreground) 88%, var(--background));
 }
-.docs-platform-guide [data-docs-prompt] figcaption {
+.docs-guide [data-docs-prompt] figcaption {
   position: relative;
   border-top: 1px solid var(--border);
   padding-top: 8px;
   color: var(--muted-foreground);
 }
-.docs-platform-guide [data-docs-prompt] figcaption > span {
+.docs-guide [data-docs-prompt] figcaption > span {
   font-size: 12px;
   font-weight: 450;
 }
-.docs-platform-guide [data-docs-prompt] :is([data-prompt-copy], [data-prompt-open]) {
+.docs-guide [data-docs-prompt] :is([data-prompt-copy], [data-prompt-open]) {
   min-width: 32px;
   height: auto;
   min-height: 32px;
@@ -536,7 +563,7 @@
   background: transparent;
   color: var(--muted-foreground);
 }
-.docs-platform-guide [data-docs-prompt] [data-prompt-open] {
+.docs-guide [data-docs-prompt] [data-prompt-open] {
   /* Reserve the same space for the fallback and allow enlarged text to reflow. */
   width: 13.5em;
   min-width: 0;
@@ -570,26 +597,26 @@
   pointer-events: none;
 }
 @media (hover: hover) and (pointer: fine) {
-  .docs-platform-guide [data-docs-prompt] :is([data-prompt-copy], [data-prompt-open]):hover {
+  .docs-guide [data-docs-prompt] :is([data-prompt-copy], [data-prompt-open]):hover {
     background: var(--accent-hover);
     color: var(--foreground);
   }
 }
-.docs-platform-guide [data-docs-prompt] :is([data-prompt-copy], [data-prompt-open]):active {
+.docs-guide [data-docs-prompt] :is([data-prompt-copy], [data-prompt-open]):active {
   background: var(--inset);
 }
 @media (any-pointer: coarse) {
-  .docs-platform-guide [data-docs-prompt] :is([data-prompt-copy], [data-prompt-open]) {
+  .docs-guide [data-docs-prompt] :is([data-prompt-copy], [data-prompt-open]) {
     min-height: 44px;
   }
-  .docs-platform-guide [data-docs-prompt] [data-prompt-copy] {
+  .docs-guide [data-docs-prompt] [data-prompt-copy] {
     min-width: 44px;
   }
 }
 @media (max-width: 480px) {
-  .docs-platform-guide [data-docs-prompt] { padding: 14px 14px 8px; }
-  .docs-platform-guide [data-docs-prompt] figcaption:has([data-prompt-open]) { justify-content: flex-end; }
-  .docs-platform-guide [data-docs-prompt] figcaption:has([data-prompt-open]) > span { display: none; }
+  .docs-guide [data-docs-prompt] { padding: 14px 14px 8px; }
+  .docs-guide [data-docs-prompt] figcaption:has([data-prompt-open]) { justify-content: flex-end; }
+  .docs-guide [data-docs-prompt] figcaption:has([data-prompt-open]) > span { display: none; }
 }
 
 .docs-article .code-style { border-color: var(--border); }

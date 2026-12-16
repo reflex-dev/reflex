@@ -6,13 +6,7 @@ import reflex as rx
 
 ## Overview
 
-Decentralized event handlers allow you to define event handlers outside of state classes, providing more flexible code organization. This feature was introduced in Reflex v0.7.10 and enables a more modular approach to event handling.
-
-With decentralized event handlers, you can:
-
-- Organize event handlers by feature rather than by state class
-- Separate UI logic from state management
-- Create more maintainable and scalable applications
+Define a handler outside the state class when you want to keep an entire feature in its own module. The first parameter’s type annotation tells Reflex which state to pass to the function.
 
 ## Basic Usage
 

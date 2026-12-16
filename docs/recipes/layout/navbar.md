@@ -4,11 +4,7 @@ import reflex as rx
 
 # Navigation Bar
 
-A navigation bar, also known as a navbar, is a common UI element found at the top of a webpage or application.
-It typically provides links or buttons to the main sections of a website or application, allowing users to easily navigate and access the different pages.
-
-Navigation bars are useful for web apps because they provide a consistent and intuitive way for users to navigate through the app.
-Having a clear and consistent navigation structure can greatly improve the user experience by making it easy for users to find the information they need and access the different features of the app.
+Use the basic bar for a few routes. Choose the dropdown variant for grouped links or the search variant when users need to find content by name. Replace the sample URLs with [your app’s routes](/docs/pages/overview/).
 
 ```md video https://youtube.com/embed/ITOZkzjtjUA?start=2365&end=2627
 # Video: Example of Using the Navbar Recipe

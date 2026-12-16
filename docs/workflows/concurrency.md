@@ -4,7 +4,14 @@ meta_description: Cap how many reflex-workflow runs execute at once per customer
 
 # Concurrency, Rate Limits, and Lanes
 
-By default, every worker runs any step that is due, up to its own `max_concurrency`. This page shows how to cap how much of one group runs at once, how often a group may start steps, and which workers run which steps.
+Choose a limit based on the resource you need to protect.
+
+| Goal | Setting |
+| --- | --- |
+| Bound work in one worker process | [`max_concurrency`](/docs/workflows/workers/#configure-a-worker) |
+| Limit simultaneous steps per customer | [`Limit(by=..., at_most=...)`](#limit-concurrent-runs-per-group) |
+| Control how often steps start per provider | [`rate` and `per`](#limit-how-often-a-group-starts-steps) |
+| Send GPU tasks to specific workers | [Worker lanes](#route-steps-to-dedicated-workers) |
 
 ## Limit concurrent runs per group
 
@@ -40,9 +47,7 @@ class Charge(Base, Workflow):
     )
 ```
 
-This lets each provider start at most 60 steps a minute, with at most 5 running at once.
-
-The rate is a token bucket that refills continuously and holds one period's worth of tokens. A group that has been quiet can start a burst of up to `rate` steps at once, and a busy group waits for its bucket to refill.
+Each provider can have up to five steps running at once. Its bucket holds up to 60 tokens and refills continuously at one token per second. Each start uses a token. After a quiet period, the group can spend its accumulated tokens in a burst, subject to the five-step concurrency limit.
 
 Rate limits need a table to count in. Map one onto your base, and your migrations create it with the rest of your schema:
 

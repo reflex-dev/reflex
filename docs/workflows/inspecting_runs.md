@@ -4,7 +4,7 @@ meta_description: Tell where a reflex-workflow run is from its row, find failed 
 
 # Inspecting Runs
 
-Every run is a row, so you inspect runs with the same queries you use for the rest of your data. This page shows how to read a run's state from its row, find runs that need attention, keep a history of each run's attempts, and trace each attempt with OpenTelemetry.
+To diagnose a stalled run, query its row first. Check for a pending event or unfinished children before interpreting an empty `next_step`. For past failures, [record an attempt history](#keep-an-attempt-history) or [trace individual attempts](#trace-step-attempts).
 
 ## Read a run's state
 
@@ -21,7 +21,11 @@ The [columns the mixin adds](/docs/workflows/defining-workflows/#columns-the-mix
 | Finished | `next_step` and `waiting_for` are both `NULL`, and `last_error` is `NULL`. |
 | Failed | `next_step` and `waiting_for` are both `NULL`, and `last_error` is set. |
 
-A run that waits for an event with a deadline also has `next_step` set, to its timeout step, so check `waiting_for` before `next_step`.
+````md guide-callout tip
+### Check pending waits first
+
+When `waiting_for` is set, `next_step` may refer to the timeout handler. When `children_left` is positive, the parent is still waiting even if `next_step` is empty.
+````
 
 These columns describe the engine's view of the run. For your app's view, such as "awaiting approval" or "shipped", keep a status column of your own and set it in your steps. It reads better in your UI, and it can tell apart outcomes that look the same to the engine, such as a run that was cancelled and one that finished.
 

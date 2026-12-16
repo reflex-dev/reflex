@@ -4,7 +4,7 @@ import reflex as rx
 
 # Top Banner
 
-Top banners are used to highlight important information or features at the top of a page. They are typically designed to grab the user's attention and can be used for announcements, navigation, or key messages.
+Place an announcement above the page content. Choose the basic banner for a short message or the newsletter variant to collect email addresses.
 
 ## Basic
 

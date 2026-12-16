@@ -5,11 +5,11 @@ from typing import Any
 
 # Complex Example
 
-In this more complex example we will be wrapping `reactflow` a library for building node based applications like flow charts, diagrams, graphs, etc.
+Wrap `reactflow` to render a diagram with nodes and edges. Keep the library configuration on a shared base class so the components use the same package and stylesheet.
 
 ## Import
 
-Let's start by importing the library [reactflow](https://www.npmjs.com/package/reactflow). Let's make a separate file called `reactflow.py` and add the following code:
+Create `reactflow.py` and define a base component for the [reactflow package](https://www.npmjs.com/package/reactflow).
 
 ```python
 import reflex as rx

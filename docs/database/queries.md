@@ -1,10 +1,6 @@
 # Queries
 
-Queries are used to retrieve data from a database.
-
-A query is a request for information from a database table or combination of
-tables. A query can be used to retrieve data from a single table or multiple
-tables. A query can also be used to insert, update, or delete data from a table.
+Use a SQLAlchemy session to read or change rows in a Python event handler. Reuse the engine across requests and open a fresh session for each operation.
 
 ## Session
 
@@ -21,17 +17,15 @@ engine = create_async_engine(rx.config.get_config().async_db_url)
 Session = async_sessionmaker(engine, expire_on_commit=False)
 ```
 
-`async with Session() as session:` closes the session when the code block is
-finished. **If `session.commit()` is not awaited, the changes will be rolled back
-and not persisted to the database.** The code can also explicitly roll back
-without closing the session via `await session.rollback()`.
+````md guide-callout warning
+### Commit changes before leaving the block
 
-Database calls in event handlers are always awaited through the async session.
-A blocking call made with SQLAlchemy's sync `Session` would hold up every other
-event the server is processing until the query returns.
+With `async with Session() as session`, closing the session rolls back any uncommitted writes. Use `await session.commit()` to save changes or `await session.rollback()` to discard them explicitly.
+````
 
-The following example shows how to create a session and query the database.
-First we create a table called `User`.
+Await database operations in async handlers so the event loop can process other requests while the database responds.
+
+The next example defines a `User` model and queries its table.
 
 ```python
 from sqlalchemy.orm import DeclarativeBase, Mapped, MappedAsDataclass, mapped_column

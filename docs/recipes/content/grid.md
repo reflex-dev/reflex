@@ -4,7 +4,7 @@ import reflex as rx
 
 # Grid
 
-A simple responsive grid layout. We specify the number of columns to the `grid_template_columns` property as a list. The grid will automatically adjust the number of columns based on the screen size.
+Arrange cards in a grid that grows from one column to four. Each entry in `grid_template_columns` applies at a different breakpoint.
 
 For details, see the [responsive docs page](/docs/styling/responsive/).
 

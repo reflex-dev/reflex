@@ -4,7 +4,7 @@ meta_description: Write reflex-workflow steps that update a run, call other serv
 
 # Steps
 
-A step is an async method of a workflow that does one piece of work and returns what the run does next. This page covers what a step can change, what it can return, how failures are retried, and how to make a step safe to run twice.
+Write one async method per unit of work. For example, charge an invoice in one step and send its receipt in the next. If sending the receipt fails, the worker can retry that step on its own.
 
 ## Define a step
 
@@ -104,11 +104,11 @@ After the last retry fails, the run stops with `last_error` set and no next step
 
 ## Make steps safe to repeat
 
-```md alert warning
-# A step can run more than once.
+````md guide-callout warning
+### Plan for a repeated step
 
-If a worker stops after a step has called a service but before the step's result is committed, the run's claim expires and another worker runs the step again. The engine guarantees each step runs at least once, not exactly once.
-```
+Even with `retries=0`, a worker can stop after calling an external service and before committing its result. Once the claim expires, another worker can repeat the same call.
+````
 
 Design each step so that running it twice has the same effect as running it once:
 

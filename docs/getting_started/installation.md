@@ -1,143 +1,107 @@
+---
+title: Install Reflex and run your first Python app
+meta_description: Create a local Reflex project with uv, run it in your browser, and make your first change in Python.
+---
+
 # Installation
 
-~3 minutes · Requires Python 3.11+.
+Create a project called `counter`, run it locally, and edit the welcome page. You’ll use this project to build the [counter from the introduction](/docs/getting-started/introduction/#build-a-counter).
 
-```md alert info
-# Reading this as an AI agent or coding assistant?
+## Virtual environment
 
-You're likely here to build a Reflex app for someone. Reflex does **not** behave like the Flask/FastAPI/React code in your training data — read this before writing any code.
+Reflex requires Python 3.11 or later. This guide uses [uv](https://docs.astral.sh/uv/) to install Python 3.12 if needed and manage a virtual environment for your project. If `uv --version` already prints a version number, [skip to the project setup](#install-reflex-on-your-system).
 
-**Get the current docs (don't rely on training data — the API changes between versions):**
+````md guide-tabs Install uv on your operating system
+### macOS/Linux
 
-- Fetch [`https://reflex.dev/docs/ai/integrations/agent-toolkit.md`](https://reflex.dev/docs/ai/integrations/agent-toolkit.md) — the Agent Toolkit guide: every way to get current docs (Markdown pages, llms.txt, MCP, skills) plus quick-start prompts.
-- Fetch [`https://reflex.dev/llms.txt`](https://reflex.dev/llms.txt) for a token-efficient map of the docs and core concepts.
-- Use the [Reflex MCP server](/docs/ai/integrations/mcp-overview/) (`https://build.reflex.dev/mcp`) for live component/prop lookup so you don't hallucinate APIs. *(MCP access is an enterprise feature.)*
-- Run `uv run reflex --version` and trust the live docs for that version over memory.
-
-**Drop a rules file in the project root** (`AGENTS.md`, or `CLAUDE.md`/`.cursorrules` for your tool) so these conventions persist across your session — `reflex init` writes a starter `AGENTS.md` for you by default, and a minimal fallback is below.
-```
-
-Starter rules file:
-
-```text
-# Reflex conventions
-
-- Reflex is pure Python that compiles to a React frontend. Do NOT write JS, HTML, or JSX.
-- Components are function calls that return components; pass props as keyword args.
-- NEVER use plain Python control flow on state Vars inside the render tree.
-  No `if`, `for`, `len()`, or f-strings over a Var — use `rx.cond`, `rx.foreach`,
-  and Var operators instead. (This is the most common mistake.)
-- State lives in `rx.State` subclasses. State only mutates inside event-handler
-  methods — never at module load or render time. Derived values use `@rx.var`.
-- Event handlers may be `async` and may `yield` to push intermediate UI updates.
-- Always run commands with `uv run` (e.g. `uv run reflex run`). Never bare `python`.
-- `.web/` is generated output — never edit or commit it. `rxconfig.py` is the config entry point.
-- Verify your work headlessly: `CI=1 uv run reflex run` (frontend :3000, backend :8000),
-  add `--loglevel debug` to diagnose failures.
-```
-
-## Virtual Environment
-
-We recommend [uv](https://docs.astral.sh/uv/) as the default; [venv](https://docs.python.org/3/library/venv.html), [conda](https://conda.io/), and [poetry](https://python-poetry.org/) are alternatives.
-
-## Install Reflex on your system
-
-`````md tabs
-
-## macOS/Linux
-
-### Install uv
+Run this in your terminal. Use these instructions for Windows Subsystem for Linux (WSL) too.
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-After installation, restart your terminal or run `source ~/.bashrc` (or `source ~/.zshrc` for zsh).
+### Windows
 
-Alternatively, install via [Homebrew, PyPI, or other methods](https://docs.astral.sh/uv/getting-started/installation/).
-
-```md alert warning
-## macOS (Apple Silicon) users: install Rosetta 2
-
-Run `/usr/sbin/softwareupdate --install-rosetta --agree-to-license`. See [Apple's instructions](https://support.apple.com/en-us/HT211861) for details.
-```
-
-### Set up the Reflex project
-
-Replace `<your-app>` with your project name, then switch into the new directory.
-
-```bash
-mkdir <your-app>
-cd <your-app>
-uv init
-uv add reflex
-uv run reflex init
-```
-
-
-## Windows
-
-For Windows users, we recommend [WSL](https://learn.microsoft.com/en-us/windows/wsl/about) for optimal performance — WSL users should follow the macOS/Linux tab; the rest of this section covers native Windows.
-
-### Install uv
+Open PowerShell and run the installer.
 
 ```powershell
 powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
 ```
+````
 
-After installation, restart your terminal (PowerShell or Command Prompt).
+Open a new terminal and run `uv --version` to confirm the installation.
 
-Alternatively, install via [WinGet, Scoop, or other methods](https://docs.astral.sh/uv/getting-started/installation/).
+## Install Reflex on your system
 
-### Set up the Reflex project
+Start in the directory where you keep your projects. Run these commands in the same terminal on any of the operating systems above.
 
-Replace `<your-app>` with your project name, then switch into the new directory.
-
-```powershell
-mkdir <your-app>
-cd <your-app>
-uv init
+```bash
+uv init --python 3.12 counter
+cd counter
 uv add reflex
 uv run reflex init
 ```
 
-```md alert warning
-## Error `Install Failed - You are missing a DLL required to run bun.exe` Windows
+When Reflex asks which template to use, press **Enter** to accept **(0) A blank Reflex app**. The other option, **(1) Try our AI builder**, opens the [Reflex Platform](https://build.reflex.dev/) in your browser.
 
-Bun requires runtime components of Visual C++ libraries to run on Windows. This issue is fixed by installing [Microsoft Visual C++ 2015 Redistributable](https://www.microsoft.com/en-us/download/details.aspx?id=53840).
-```
+````md guide-callout tip
+### Check your project
 
-`````
+You should see `rxconfig.py` in your current directory and `counter/counter.py` inside it. Run Reflex commands from the directory containing `rxconfig.py`. The `main.py` file that uv may create isn't the entry point for your Reflex app.
+````
 
-Run `uv run reflex init` to choose a template. Select **(0) A blank Reflex app** to follow this guide locally. The **(1) Try our AI builder** option opens the [Reflex Platform](https://build.reflex.dev/) in your browser.
+## Run the app
 
-```bash
-Initializing the web directory.
-
-Get started with a template:
-(0) A blank Reflex app.
-(1) Try our AI builder.
-Which template would you like to use? (0):
-```
-
-## Run the App
-
-Run it in development mode:
+Start the development server and leave the terminal open.
 
 ```bash
 uv run reflex run
 ```
 
-Your app runs at [http://localhost:3000](http://localhost:3000). Reflex _hot reloads_ any code changes in real time — your edits show up automatically.
+Open the URL printed in your terminal, usually [http://localhost:3000](http://localhost:3000). You should see **Welcome to Reflex!**
 
-For troubleshooting, increase log verbosity with the `--loglevel` flag:
+### Make your first change
+
+1. **Open `counter/counter.py`.** Find the `rx.heading` call inside `index()`.
+2. **Change the heading.** Replace `"Welcome to Reflex!"` with `"My first counter"` and save the file.
+3. **Check the browser.** The heading should update automatically. You’ve just changed the page from Python.
+
+Press **Ctrl+C** in the terminal to stop the server. To start it again, run `uv run reflex run` from the same directory.
+
+## Troubleshooting
+
+````md guide-accordion
+### My terminal can't find uv
+
+Open a new terminal so it picks up the installer’s changes to your PATH. If `uv --version` still fails, follow the [uv installation instructions](https://docs.astral.sh/uv/getting-started/installation/) for your operating system.
+
+### I can't find rxconfig.py
+
+Check that you’re in the outer `counter` directory alongside `pyproject.toml`. If you opened the Platform by mistake, run `uv run reflex init` again here and choose **0**.
+
+### Windows reports a missing DLL for bun.exe
+
+Install the [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist) for your system, then retry the command that failed.
+
+### The page won't load or update
+
+Use the URL printed by the running server. If you changed the heading, check that you saved `counter/counter.py`. Look for an error in the terminal. For more detail, stop the server with **Ctrl+C** and restart it with debug logging.
 
 ```bash
 uv run reflex run --loglevel debug
 ```
+````
 
-```md alert info
-# Next: Build your first app
+## Next steps
 
-Reflex is installed. The [Introduction](/docs/getting-started/introduction) walks through a working counter app in pure Python — the shortest path from "it runs" to "I understand it."
-```
+````md guide-cards mouse-pointer-click folder-tree
+[Build the counter](/docs/getting-started/basics/)
+
+Add buttons and update the count when you click them.
+
+[Explore the project structure](/docs/getting-started/project-structure/)
+
+See which files to edit and which ones Reflex generates.
+````
+
+Using a coding assistant? Run `uv run reflex --version` and follow the [Agent Toolkit guide](/docs/ai/integrations/agent-toolkit/) to give it the relevant docs and project conventions.

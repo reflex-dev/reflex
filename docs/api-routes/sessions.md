@@ -12,8 +12,11 @@ a tab:
 - The **client token** (`client_token`) identifies one tab of that session. It
   alone does not give access to the tab's state.
 
-A session establishes ownership of state, not a user identity or login.
-Authentication and authorization still belong in your app or AuthPlugin.
+````md guide-callout note
+### Session ownership and login
+
+The session establishes which browser owns the state. Your app or AuthPlugin still needs to authenticate the user and check their permissions.
+````
 
 ## Modes
 

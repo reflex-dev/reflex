@@ -4,16 +4,14 @@ import reflex as rx
 
 # Events Overview
 
-Events are composed of two parts: Event Triggers and Event Handlers.
+Connect an interaction in the browser to a Python function with two pieces.
 
-- **Events Handlers** are how the State of a Reflex application is updated. They are triggered by user interactions with the UI, such as clicking a button or hovering over an element. Events can also be triggered by the page loading or by other events.
-
-- **Event triggers** are component props that create an event to be sent to an event handler.
-  Each component supports a set of events triggers. They are described in each [component's documentation](/docs/library/) in the event trigger section.
+- A **trigger** is a component prop such as `on_click`. Each [component](/docs/library/) lists the triggers it supports.
+- A **handler** is a function that runs in response. It can update state, which tells Reflex what to change on the page.
 
 ## Example
 
-Let's take a look at an example below. Try mousing over the heading to change the word.
+Move the pointer over the heading, move it away, then return. Each time the pointer enters, the heading advances to the next word.
 
 ```python demo exec
 class WordCycleState(rx.State):
@@ -65,4 +63,12 @@ A call such as `State.delete(item.id)` in page code also needs the decorator. Wi
 
 ## What's in this section?
 
-In the event section of the documentation, you will explore the different types of events supported by Reflex, along with the different ways to call them.
+````md guide-cards mouse-pointer-click zap
+[Event arguments](/docs/events/event-arguments/)
+
+Pass the value from a slider or form to a handler.
+
+[Chaining events](/docs/events/chaining-events/)
+
+Run a second handler after the first one finishes.
+````

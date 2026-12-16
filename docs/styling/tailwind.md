@@ -4,11 +4,11 @@ import reflex as rx
 
 # Tailwind
 
-Reflex supports [Tailwind CSS](https://tailwindcss.com/) through a plugin system that provides better control and supports multiple Tailwind versions.
+Configure [Tailwind CSS](https://tailwindcss.com/) in `rxconfig.py`, then use `class_name` to apply utility classes to your components.
 
 ## Plugin-Based Configuration
 
-The recommended way to use Tailwind CSS is through the plugin system:
+Add `TailwindV4Plugin` to your existing `plugins` list. Keep the `app_name` from your project.
 
 ```python
 import reflex as rx

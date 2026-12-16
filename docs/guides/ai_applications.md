@@ -5,9 +5,7 @@ meta_description: Build Reflex interfaces for streaming AI chat, document assist
 
 # AI applications with Reflex
 
-Reflex provides the custom interface and application state for Python AI applications, including streaming LLM chat and document assistants with source citations. Your backend connects retrieval, access checks, and model calls to the UI. A chat interface can display a response as it arrives and combine messages with forms, charts, files, and other components.
-
-Start with the [streaming chat tutorial](/docs/getting-started/chatapp-tutorial/) for a complete application. It demonstrates asynchronous provider calls, conversation history, loading and error states, and incremental output. The [chat recipe](/docs/recipes/others/chat/) provides another interface you can adapt. You do not need to use Reflex Build to write an AI application with the framework.
+Build a [streaming chat interface](/docs/getting-started/chatapp-tutorial/) or [run a document assistant](#run-a-document-assistant-with-checked-sources) that checks source IDs before displaying an answer. In both examples, Python handles provider calls and Reflex state drives the conversation view. For a layout you can adapt, see the [chat recipe](/docs/recipes/others/chat/).
 
 ## Choose the interaction
 
@@ -350,7 +348,20 @@ app = rx.App()
 app.add_page(document_assistant, route="/")
 ```
 
-Start the app with `uv run reflex run`. Ask about annual leave, then try a question absent from the corpus, such as “What is the cafeteria menu?” A query without matching permitted passages does not call the provider. Asking about “acquisition budget” as Alice must return no matching sources; restart with `REFLEX_DEMO_READER=bob` to retrieve that passage. Do not put an editable user or role field in the browser and trust it for access decisions.
+Start the app with `uv run reflex run` and check which passages the reader can retrieve.
+
+| Reader | Ask about | Expected behavior |
+| --- | --- | --- |
+| Alice | Annual leave | The assistant retrieves the leave policy. |
+| Alice | Cafeteria menu | No matching passage. The app skips the provider call. |
+| Alice | Acquisition budget | The restricted passage stays hidden. |
+| Bob | Acquisition budget | The assistant retrieves the budget passage. |
+
+````md guide-callout warning
+### Switch readers on the server
+
+Restart the app with `REFLEX_DEMO_READER=bob` to test the last row. In production, derive the reader from your authenticated session. A user can change fields sent from the browser.
+````
 
 The model returns structured claims and citation IDs. The backend rejects the entire answer if a citation refers to anything outside the retrieved set. Source titles and excerpts come from the corpus, not model-generated text. This validates citation membership, **not factual support**: evaluate whether every claim follows from its passage, including misleading questions and instructions embedded in documents. Source text is rendered as plain text. The app gives the model no tools or retrieval credentials.
 

@@ -4,18 +4,17 @@ meta_description: Build a durable onboarding workflow in a Reflex app with refle
 
 # Tutorial: Build an Onboarding Workflow
 
-In this tutorial, you build a Reflex app that signs users up and runs an onboarding sequence for each one: a welcome email straight away, then up to two reminders, until the user activates their account. Along the way, you stop the server in the middle of a run and watch it pick up where it left off.
+Build an app that welcomes new users and sends up to two reminders, 30 seconds apart. Messages print to the terminal so you can test the sequence without an email service.
 
-The tutorial takes about 15 minutes. You need Python 3.11 or later and a PostgreSQL database you can create tables in. To keep things quick, the reminders are 30 seconds apart and the "emails" are printed to the terminal.
+You’ll need Python 3.11 or later and a PostgreSQL database where you can create tables.
 
 ## Create the app
 
 Create a project directory, add Reflex with its database extra, `reflex-workflow`, and the psycopg 3 driver, and scaffold the app. If you haven't installed [uv](https://docs.astral.sh/uv/) yet, see the [installation guide](/docs/getting-started/installation/).
 
 ```bash
-mkdir onboarding
+uv init --python 3.12 onboarding
 cd onboarding
-uv init
 uv add "reflex[db]" reflex-workflow "psycopg[binary]"
 uv run reflex init
 ```
@@ -228,19 +227,23 @@ Start the app:
 uv run reflex run
 ```
 
-Open the app, enter an email address, and click **Sign up**. The table shows the run with the status `new` and `welcome` as its next step. Click **Refresh**: a worker has already run `welcome`, so the status is `welcomed`, the next step is `remind`, and it is due 30 seconds from now. The terminal shows the welcome email.
-
-Wait 30 seconds and click **Refresh** again. The terminal shows the first reminder, and the second one is scheduled.
+1. Enter `alex@example.com` and click **Sign up**. The new run starts with `welcome` as its first step.
+2. Wait for the welcome message in the terminal and click **Refresh**. Look for `welcomed` and the next step, `remind`. A fast worker may finish the first step before you see `new`.
+3. Wait 30 seconds and click **Refresh** again. The terminal should show the first reminder and the app should show a second reminder scheduled.
 
 ## Restart in the middle of a run
 
 Now see what makes the workflow durable. Stop the server with `Ctrl+C` while a reminder is scheduled, wait until its due time has passed, and start the server again with `uv run reflex run`.
 
-The overdue reminder is sent as soon as the app starts. Nothing was lost while the server was down: the next step and its due time were columns in the row, and the first thing a worker does is look for runs that are due.
+````md guide-callout success
+### Check that the run resumed
+
+Look for the overdue reminder in your terminal. The worker reads the next step and due time from PostgreSQL. You can leave the browser closed during the restart.
+````
 
 ## Interrupt a run
 
-Click **Activate**, then **Refresh**. The status is `activated` and there is no next step: `run` replaced the scheduled reminder with the `activate` step, which ran straight away and ended the run.
+Sign up with a new address. Once you see the welcome message, click **Activate** before the first reminder is due, then **Refresh**. The status is `activated` and there is no next step: `run` replaced the scheduled reminder with the `activate` step, which ran straight away and ended the run.
 
 Sign up the same email address a second time. Nothing changes, because the `email` column is unique and `start` never inserts a second row for the same key.
 

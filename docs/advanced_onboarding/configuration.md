@@ -1,14 +1,17 @@
 
 # Configuration
 
-Reflex apps can be configured using a configuration file, environment variables, and command line arguments.
+Choose where to set an option based on how long it should apply. For example, you can change the frontend port to `3001` in three places.
+
+| Scope | Where to set the port |
+| --- | --- |
+| Shared project default | Add `frontend_port=3001` to [rxconfig.py](#configuration-file). |
+| One environment | Set [`REFLEX_FRONTEND_PORT`](#environment-variables) to `3001`. |
+| One run | Pass [`--frontend-port 3001`](#command-line-arguments) to `uv run reflex run`. |
 
 ## Configuration File
 
-Running `uv run reflex init` will create an `rxconfig.py` file in your root directory.
-You can pass keyword arguments to the `Config` class to configure your app.
-
-For example:
+Open the `rxconfig.py` file created by `uv run reflex init` in the project root. Keep your existing `app_name` and plugins when adding a setting.
 
 ```python
 # rxconfig.py
@@ -16,14 +19,18 @@ import reflex as rx
 
 config = rx.Config(
     app_name="my_app_name",
-    # Connect to your own database.
-    db_url="postgresql://user:password@localhost:5432/my_db",
     # Change the frontend port.
     frontend_port=3001,
 )
 ```
 
-See the [config reference](/docs/api-reference/config/) for all the parameters available.
+````md guide-callout tip
+### Check the active port
+
+Restart the server with `uv run reflex run`. Check the frontend URL printed in the terminal. If the port differs, check your command-line flags and environment variables.
+````
+
+See the [config reference](/docs/api-reference/config/) for all available settings.
 
 ## Event Loop Blocking Detection
 

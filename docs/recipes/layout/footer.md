@@ -4,7 +4,7 @@ import reflex as rx
 
 # Footer Bar
 
-A footer bar is a common UI element located at the bottom of a webpage. It typically contains information about the website, such as contact details and links to other pages or sections of the site.
+Start with a row of links. Use the three-column layout for grouped destinations or the newsletter version for an email signup.
 
 ## Basic
 

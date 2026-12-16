@@ -99,8 +99,7 @@ router_data = [
 
 # State Utility Methods
 
-The state object has several methods and attributes that return information
-about the current page, session, or state.
+Read `self.router` in an event handler to find the current URL, the route that matched it, or the browser session. For example, two posts can have different URLs and share the same `/posts/[id]` route pattern.
 
 ## Router Attributes
 

@@ -4,7 +4,7 @@ import reflex as rx
 
 # Multi-column and row layout
 
-A simple responsive multi-column and row layout. We specify the number of columns/rows to the `flex_direction` property as a list. The layout will automatically adjust the number of columns/rows based on the screen size.
+Stack items vertically on small screens and place them side by side on wider screens. The `flex_direction` list sets the direction at each breakpoint. It does not set a column count.
 
 For details, see the [responsive docs page](/docs/styling/responsive/).
 

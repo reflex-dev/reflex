@@ -13,9 +13,11 @@ import reflex as rx
 
 # Checkbox
 
+Use `rx.checkbox` for an independent choice, such as accepting terms. For several mutually exclusive options, use [Select](/docs/library/forms/select/).
+
 ## Basic Example
 
-The `on_change` trigger is called when the `checkbox` is clicked.
+Toggle the checkbox. The `on_change` handler receives the new boolean value and displays it in the heading.
 
 ```python demo exec
 class CheckboxState(rx.State):
@@ -33,7 +35,7 @@ def checkbox_example():
     )
 ```
 
-The `input` prop is used to set the `checkbox` as a controlled component.
+In a [form](/docs/library/forms/form/), set `name` to identify the checkbox. Submit once with the box checked and once without. The unchecked field is omitted from the submitted dictionary.
 
 ```python demo exec
 class FormCheckboxState(rx.State):

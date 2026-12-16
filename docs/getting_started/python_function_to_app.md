@@ -229,7 +229,13 @@ app = rx.App()
 app.add_page(payment_app)
 ```
 
-Run `uv run reflex run` and submit the form. At zero interest, 12,000 over one year returns 1,000 per month. An invalid input clears the previous result and displays an error. This is a simplified calculation, not a lending quote.
+Run `uv run reflex run` and open the local URL printed in your terminal.
+
+````md guide-callout success
+### Check the calculation
+
+Enter `12000` for the principal, `0` for the annual interest rate, and `1` for the term in years. Submit the form. The monthly payment should be 1,000. This example uses a simplified calculation.
+````
 
 ## What happens on submit
 
@@ -243,6 +249,12 @@ The same pattern can call a data transformation, a loaded model, or an external 
 
 For fast local calculations, a normal handler is sufficient. For a slow API call, use an async SDK and show a loading state. If other events need to run while work is pending, use a [background event](/docs/events/background-events/) and hold the state lock only while reading or updating state. CPU-heavy inference needs a separate execution strategy; marking a function async does not make blocking computation asynchronous.
 
-For a complete data-analysis workflow, try the [pandas data app](/docs/getting-started/pandas-data-app/): upload a CSV, filter records, and download a grouped summary.
+````md guide-cards table flower
+[Analyze a CSV](/docs/getting-started/pandas-data-app/)
 
-Continue with [model and media interfaces](/docs/guides/model-and-media-interfaces/), [streaming chat](/docs/getting-started/chatapp-tutorial/), and [self-hosting](/docs/hosting/self-hosting/).
+Filter uploaded records and download a grouped summary.
+
+[Run a local model](/docs/guides/model-and-media-interfaces/)
+
+Use a form to classify flowers by their measurements.
+````

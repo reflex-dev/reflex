@@ -14,7 +14,9 @@ pytestmark = pytest.mark.skipif(
 @pytest.mark.parametrize("width", [390, 1440])
 def test_spline_preview_waits_for_visibility_and_idle(page: Page, width: int):
     """Load the 3D preview only near the viewport, after the browser becomes idle."""
-    page.set_viewport_size({"width": width, "height": 600})
+    # Keep the example outside the preload margin even with compact guide spacing.
+    height = 480
+    page.set_viewport_size({"width": width, "height": height})
     # Hold only the preview's idle callbacks: code blocks highlight in idle time
     # too, and those go to the native scheduler. Negative ids keep the held
     # callbacks apart from the native ones.
@@ -61,7 +63,7 @@ def test_spline_preview_waits_for_visibility_and_idle(page: Page, width: int):
     page.evaluate("document.fonts.ready")
     pending = "window.previewIdleCallbacks.size"
     # Beyond the viewport and the observer's 200px margin.
-    assert preview.bounding_box()["y"] >= 800
+    assert preview.bounding_box()["y"] >= height + 200
     assert page.evaluate(pending) == 0
 
     preview.scroll_into_view_if_needed()

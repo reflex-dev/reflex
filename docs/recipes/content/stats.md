@@ -4,7 +4,7 @@ import reflex as rx
 
 # Stats
 
-Stats cards are used to display key metrics or data points. They are typically used in dashboards or admin panels.
+Show a metric and its change over time in a compact dashboard card. Replace the sample numbers with your own values and label the comparison period.
 
 ## Variant 1
 

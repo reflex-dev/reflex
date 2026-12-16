@@ -1,10 +1,6 @@
 # Tables
 
-Tables are database objects that contain all the data in a database.
-
-In tables, data is logically organized in a row-and-column format similar to a
-spreadsheet. Each row represents a unique record, and each column represents a
-field in the record.
+Define a Python model for each table you want to work with. In the `User` example, each row represents one user and the columns hold an ID, username, and email address.
 
 ## Creating a Table
 

@@ -4,7 +4,7 @@ meta_description: Run reflex-workflow steps on a fixed interval or a cron expres
 
 # Schedules
 
-A step that returns `every(...)` runs again on a schedule: a fixed interval, a cron expression, or a function of your own. A schedule is an ordinary run, so it survives restarts, retries like any other step, and runs on one worker at a time however many workers you have.
+Return `every(...)` to repeat a step. Choose [an interval](#run-a-step-on-an-interval) for a regular delay, [cron](#run-a-step-on-a-cron-schedule) for a calendar time, or [a custom schedule](#use-your-own-schedule) to calculate the next occurrence in Python. PostgreSQL keeps the schedule across restarts.
 
 ## Run a step on an interval
 

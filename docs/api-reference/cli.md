@@ -1,6 +1,6 @@
 # CLI
 
-The `reflex` command line interface (CLI) is a tool for creating and managing Reflex apps.
+Create an app with [`reflex init`](#init), start it locally with [`reflex run`](#run), or package it for deployment with [`reflex export`](#export).
 
 To see a list of all available commands, run `reflex --help`.
 
@@ -16,79 +16,80 @@ Options:
   --help     Show this message and exit.
 
 Commands:
-  cloud      The Hosting CLI.
-  db         Subcommands for managing the database schema.
-  deploy     Deploy the app to the Reflex hosting service.
-  export     Export the app to a zip file.
-  init       Initialize a new Reflex app in the current directory.
-  login      Authenticate with experimental Reflex hosting service.
-  logout     Log out of access to Reflex hosting service.
-  rename     Rename the app in the current directory.
-  run        Run the app in the current directory.
-  script     Subcommands for running helper scripts.
+  cloud    The Hosting CLI.
+  compile  Compile the app in the current directory.
+  db       Subcommands for managing the database schema.
+  deploy   Deploy the app to the Reflex hosting service.
+  export   Export the app to a zip file.
+  init     Initialize a new Reflex app in the current directory.
+  login    Authenticate with experimental Reflex hosting service.
+  logout   Log out of access to Reflex hosting service.
+  rename   Rename the app in the current directory.
+  run      Run the app in the current directory.
+  script   Subcommands for running helper scripts.
 ```
 
 ## Init
 
 The `reflex init` command creates a new Reflex app in the current directory.
-If an `rxconfig.py` file already exists already, it will re-initialize the app with the latest template.
+If your project already has an `rxconfig.py`, run `reflex init` from that directory to reinitialize the project.
 
 ```bash
 $ reflex init --help
+
 Usage: reflex init [OPTIONS]
 
   Initialize a new Reflex app in the current directory.
 
 Options:
+  --loglevel, --log-level [debug|default|info|warning|error|critical]
+                                  The log level to use.
+  --json                          Output logs as machine-readable JSON
+                                  records.
   --name APP_NAME                 The name of the app to initialize.
-  --template [demo|sidebar|blank]
-                                  The template to initialize the app with.
-  --loglevel [debug|info|warning|error|critical]
-                                  The log level to use.  [default:
-                                  LogLevel.INFO]
+  --template TEXT                 The template to initialize the app with.
+  --ai                            Use AI to create the initial template.
+                                  Cannot be used with existing app or
+                                  `--template` option.
+  --agents / --no-agents          Write an AGENTS.md to guide AI coding agents
+                                  working in the app (enabled by default).
   --help                          Show this message and exit.
 ```
 
 ## Run
 
-The `reflex run` command runs the app in the current directory.
-
-By default it runs your app in development mode.
-This means that the app will automatically reload when you make changes to the code.
-You can also run in production mode which will create an optimized build of your app.
-
-You can configure the mode, as well as other options through flags.
+Run `reflex run` from the directory containing `rxconfig.py`. Development mode reloads the app when you save changes. Use `reflex run --env prod` to test an optimized production build.
 
 ```bash
 $ reflex run --help
+
 Usage: reflex run [OPTIONS]
 
   Run the app in the current directory.
 
 Options:
-  --env [dev|prod]                The environment to run the app in.
-                                  [default: Env.DEV]
+  --loglevel, --log-level [debug|default|info|warning|error|critical]
+                                  The log level to use.
+  --json                          Output logs as machine-readable JSON
+                                  records.
+  --env [dev|preview|prod]        The environment to run the app in. 'preview'
+                                  hot reloads like 'dev' but serves a freshly
+                                  built, un-minified frontend bundle instead
+                                  of the Vite dev server. Defaults to 'dev',
+                                  or 'preview' in GitHub Codespaces.
   --frontend-only                 Execute only frontend.
   --backend-only                  Execute only backend.
-  --frontend-port TEXT            Specify a different frontend port.
-                                  [default: 3000]
-  --backend-port TEXT             Specify a different backend port.  [default:
-                                  8000]
-  --backend-host TEXT             Specify the backend host.  [default:
-                                  0.0.0.0]
-  --loglevel [debug|info|warning|error|critical]
-                                  The log level to use.  [default:
-                                  LogLevel.INFO]
+  --frontend-port INTEGER         Specify a different frontend port.
+  --backend-port INTEGER          Specify a different backend port.
+  --backend-host TEXT             Specify the backend host.
+  --single-port                   Run both frontend and backend on the same
+                                  port.
   --help                          Show this message and exit.
 ```
 
 ## Export
 
-You can export your app's frontend and backend to zip files using the `reflex export` command.
-
-The frontend is a compiled NextJS app, which can be deployed to a static hosting service like Github Pages or Vercel.
-However this is just a static build, so you will need to deploy the backend separately.
-See the self-hosting guide for more information.
+Run `reflex export` to package the frontend and backend in separate zip files. Use `--frontend-only` or `--backend-only` to export one part. Apps that use server-side state need a running backend. See [Self-hosting](/docs/hosting/self-hosting/) for deployment instructions.
 
 ## Rename
 
@@ -96,21 +97,22 @@ The `reflex rename` command allows you to rename your Reflex app. This updates t
 
 ```bash
 $ reflex rename --help
+
 Usage: reflex rename [OPTIONS] NEW_NAME
 
   Rename the app in the current directory.
 
 Options:
-  --loglevel [debug|default|info|warning|error|critical]
+  --loglevel, --log-level [debug|default|info|warning|error|critical]
                                   The log level to use.
+  --json                          Output logs as machine-readable JSON
+                                  records.
   --help                          Show this message and exit.
 ```
 
 ## Cloud
 
-The `reflex cloud` command provides access to the Reflex Cloud hosting service. It includes subcommands for managing apps, projects, secrets, and more.
-
-For detailed documentation on Reflex Cloud and deployment, see the [Cloud Quick Start Guide](https://reflex.dev/docs/hosting/deploy-quick-start/).
+Use `reflex cloud` to manage hosted apps, projects and secrets. To publish your first app, follow the [deployment guide](/docs/hosting/deploy-quick-start/).
 
 ## Script
 
@@ -118,6 +120,7 @@ The `reflex script` command provides access to helper scripts for Reflex develop
 
 ```bash
 $ reflex script --help
+
 Usage: reflex script [OPTIONS] COMMAND [ARGS]...
 
   Subcommands for running helper scripts.

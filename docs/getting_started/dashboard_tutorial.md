@@ -24,20 +24,15 @@ Build a Python analytics dashboard with a live table, an add-data form, and a ch
 
 ## What you'll learn
 
-For chart selections that filter other views, follow the [linked charts and cross-filtering tutorial](/docs/getting-started/linked-charts-tutorial/). For database-backed editing and refresh strategies, see [dashboards and internal tools](/docs/guides/dashboards-and-internal-tools/).
-
-This tutorial is divided into several sections:
-
-- **Setup**: Get your machine ready.
-- **Overview**: Components and props.
-- **Dynamic data with State**: Render data that changes.
-- **Add data with a form**: Forms + event handlers.
-- **Plot a graph**: Reflex's graphing components.
-- **Customize** + **[Full app](#full-app-styled)**: Customize and see the finished code.
+Start with a [static page](#overview), render [records from state](#dynamic-data-with-state), and [add a form](#add-data-with-a-form). Then [plot the counts](#plot-a-graph) and [customize the layout](#customize).
 
 ## What are you building?
 
-An interactive data dashboard: a table of users, a form to add more, and a bar chart that updates as data changes. Want to skip ahead? Jump to the [Full app](#full-app-styled) at the bottom.
+````md guide-callout tip
+### Try the dashboard
+
+Add a customer with a sample name and email. Check that the table gains one row and the corresponding bar increases by one. See the [full app](#full-app-styled) for the complete code.
+````
 
 ```python exec
 import dataclasses
@@ -295,11 +290,16 @@ rx.box(
 
 ## Setup
 
-1. [Install Reflex](/docs/getting-started/installation/) if you haven't already.
-2. Create a folder called `dashboard_tutorial` and `cd` into it.
-3. Run `uv init` and `uv add reflex`.
-4. Run `uv run reflex init` and choose template `0` (the blank template).
-5. Run `uv run reflex run` to start the app and confirm everything works.
+With [uv installed](/docs/getting-started/installation/#virtual-environment), create a new project.
+
+```bash
+uv init --python 3.12 dashboard_tutorial
+cd dashboard_tutorial
+uv add reflex
+uv run reflex init
+```
+
+Choose **0** for a blank app. Run `uv run reflex run` and open the local URL printed in the terminal.
 
 ## Overview
 
@@ -353,6 +353,7 @@ rx.box(
         ),
         variant="surface",
         size="3",
+        width="100%",
     ),
     border=f"1px solid {rx.color('slate', 5)}",
     border_radius="12px",
@@ -384,6 +385,7 @@ def index() -> rx.Component:
         ),
         variant="surface",
         size="3",
+        width="100%",
     )
 ```
 
@@ -438,6 +440,7 @@ def index() -> rx.Component:
         ),
         variant="surface",
         size="3",
+        width="100%",
     )
 ```
 
@@ -491,6 +494,7 @@ rx.box(
         ),
         variant="surface",
         size="3",
+        width="100%",
     ),
     border=f"1px solid {rx.color('slate', 5)}",
     border_radius="12px",
@@ -555,7 +559,7 @@ Now you have probably realised that we have all the form fields, but we have no 
 
 In addition to this we need a way to update the `users` state variable when the form is submitted. All state changes are handled through functions in the state class, called [event handlers](/docs/events/events-overview/).
 
-Components have special props called event triggers, such as `on_submit`, that can be used to make components interactive. Event triggers connect components to event handlers, which update the state. Different event triggers expect the event handler that you hook them up to, to take in different arguments (and some do not take in any arguments).
+An event trigger such as `on_submit` connects a component to a Python handler. The trigger determines which arguments the handler receives.
 
 The `on_submit` event trigger of `rx.form` is hooked up to the `add_user` event handler that is defined in the `State` class. This event trigger expects to pass a `dict`, containing the form data, to the event handler that it is hooked up to. The `add_user` event handler takes in the form data as a dictionary and appends it to the `users` state variable.
 
@@ -666,6 +670,7 @@ rx.vstack(
         ),
         variant="surface",
         size="3",
+        width="100%",
     ),
     spacing="4",
     border=f"1px solid {rx.color('slate', 5)}",
@@ -737,6 +742,7 @@ def index() -> rx.Component:
             ),
             variant="surface",
             size="3",
+            width="100%",
         ),
     )
 ```
@@ -926,6 +932,7 @@ rx.vstack(
         ),
         variant="surface",
         size="3",
+        width="100%",
     ),
     spacing="4",
     border=f"1px solid {rx.color('slate', 5)}",
@@ -1040,6 +1047,7 @@ def index() -> rx.Component:
             ),
             variant="surface",
             size="3",
+            width="100%",
         ),
     )
 ```
@@ -1230,6 +1238,7 @@ rx.vstack(
         ),
         variant="surface",
         size="3",
+        width="100%",
     ),
     graph(),
     spacing="4",
@@ -1367,6 +1376,7 @@ def index() -> rx.Component:
             ),
             variant="surface",
             size="3",
+            width="100%",
         ),
         graph(),
     )
@@ -1402,6 +1412,7 @@ rx.vstack(
         ),
         variant="surface",
         size="3",
+        width="100%",
     ),
     graph(),
     on_mount=State4.transform_data,

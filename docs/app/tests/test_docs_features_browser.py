@@ -26,6 +26,7 @@ def test_context_menu_callout_title_has_room_for_code_chips(
     expect(page.locator("html")).to_have_class(re.compile(rf"\b{color_mode}\b"))
     callout = page.locator(".docs-callout").filter(has_text="DIRECT child")
     trigger = callout.get_by_role("button", name=re.compile("DIRECT child"))
+    page.evaluate("document.fonts.ready")
     trigger.scroll_into_view_if_needed()
     expect(trigger).to_have_attribute("aria-expanded", "false")
     padding = "24px" if width >= 480 else "16px"
@@ -91,7 +92,15 @@ def test_docs_reading_typography_is_consistent(page: Page, width: int):
     )
     expect(paragraph).to_have_css("font-family", re.compile(r"^Geist(?:,|$)"))
     expect(paragraph).to_have_css("font-weight", "400")
-    expect(paragraph).to_have_css("color", "rgb(10, 10, 10)")
+    guide_color = paragraph.evaluate("""el => {
+        const sample = document.createElement("span");
+        sample.style.color = "color-mix(in srgb, var(--foreground) 72%, var(--background))";
+        el.append(sample);
+        const color = getComputedStyle(sample).color;
+        sample.remove();
+        return color;
+    }""")
+    expect(paragraph).to_have_css("color", guide_color)
     link = paragraph.locator("a").first
     for property_name in ("font-size", "font-weight", "line-height", "letter-spacing"):
         expected = link.evaluate(
@@ -101,9 +110,9 @@ def test_docs_reading_typography_is_consistent(page: Page, width: int):
         expect(link).to_have_css(property_name, expected)
     heading_size = "30px" if width >= 640 else "26px"
     heading = page.get_by_role("heading", name="Goals", exact=True)
-    expect(heading).to_have_css("font-size", heading_size)
+    expect(heading).to_have_css("font-size", "24px")
     expect(heading).to_have_css("font-family", re.compile(r"^Geist(?:,|$)"))
-    expect(heading).to_have_css("font-weight", "400")
+    expect(heading).to_have_css("font-weight", "500")
     live_heading = (
         page
         .get_by_role("button", name="Increment", exact=True)
@@ -566,17 +575,35 @@ def test_prop_type_chips_stay_inside_their_column(page: Page, width: int):
         has=page.locator("code", has_text=re.compile(r"^custom_style$"))
     )
     expect(row).to_have_count(1)
-    type_cell = row.locator("td").nth(1)
-    expect(type_cell).to_have_text("Dict[str, str | Var | Color]")
-    # A type name with no break opportunity must still wrap inside the column.
-    expect(type_cell.locator("code")).to_have_css("overflow-wrap", "anywhere")
-    overflow = type_cell.evaluate("""cell => {
-        const bounds = cell.getBoundingClientRect();
-        return [...cell.querySelectorAll('code')]
-            .filter(chip => chip.getBoundingClientRect().right > bounds.right + 0.5)
-            .map(chip => chip.textContent);
+    expected = "dict[str, str | Var | Color]"
+    if width < 640:
+        chip = row.locator("th span")
+        expect(chip).to_have_text(expected)
+    else:
+        chip = row.get_by_role("button", name=expected, exact=True)
+        chip.focus()
+        expect(
+            page.locator("code:visible").filter(has_text=expected).last
+        ).to_be_visible()
+    assert chip.evaluate("""el => {
+        const cell = el.closest('td, th').getBoundingClientRect();
+        const bounds = el.getBoundingClientRect();
+        return bounds.right <= cell.right + 0.5 && el.scrollWidth <= el.clientWidth + 1;
     }""")
-    assert overflow == []
+
+    # Large literal sets must work without hover on both touch and keyboard.
+    languages = (
+        page
+        .locator("tr")
+        .filter(has=page.locator("code", has_text=re.compile(r"^language$")))
+        .locator("details[data-type-details]")
+    )
+    languages.locator("summary").focus()
+    page.keyboard.press("Enter")
+    expect(languages.locator("code")).to_contain_text('"python"')
+    assert languages.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    page.keyboard.press("Enter")
+    expect(languages.locator("code")).to_be_hidden()
 
 
 @pytest.mark.parametrize("focus", ["summary", "link"])
@@ -1073,3 +1100,68 @@ def test_platform_cards_follow_the_delivery_example(page: Page, width: int):
     expect(
         page.get_by_role("heading", name="Choose what happens next")
     ).to_be_in_viewport()
+
+
+@pytest.mark.parametrize("width", [375, 1440])
+def test_framework_counter_walkthrough(page: Page, width: int):
+    """Run the three-page counter lesson using the article navigation."""
+    page.set_viewport_size({"width": width, "height": 960})
+    base = f"{PREVIEW_URL}/docs/getting-started"
+    page.goto(f"{base}/introduction/", wait_until="networkidle")
+    article = page.get_by_role("article")
+    navigation = page.get_by_role("navigation", name="Adjacent documentation pages")
+    navigation.get_by_role("link", name="Next Installation").click()
+    expect(page).to_have_url(f"{base}/installation/")
+    page.wait_for_load_state("networkidle")
+    article.get_by_role("tab", name="Windows", exact=True).click()
+    expect(article.get_by_role("tabpanel", name="Windows")).to_be_visible()
+    navigation.get_by_role("link", name="Next Basics").click()
+    expect(page).to_have_url(f"{base}/basics/")
+    page.wait_for_load_state("networkidle")
+    expect(article.get_by_role("heading", level=1)).to_have_text("Basics")
+    demo = article.locator(".docs-demo-preview").first
+    for label, value in (("+1", "1"), ("+1", "2"), ("\N{MINUS SIGN}1", "1")):
+        demo.get_by_role("button", name=label, exact=True).click()
+        expect(demo.get_by_role("heading")).to_have_text(value)
+    expect(demo.locator(".rt-Badge")).to_have_text(["1", "2", "1"])
+    demo.get_by_role("button", name="Reset").click()
+    expect(demo.get_by_role("heading")).to_have_text("0")
+    expect(demo.get_by_text("No changes yet")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.parametrize(("width", "theme"), [(320, "dark"), (1440, "light")])
+def test_framework_state_guide(page: Page, width: int, theme: str):
+    """Keep the demo interactive and the follow-up guides reachable."""
+    page.set_viewport_size({"width": width, "height": 960})
+    page.add_init_script(f"localStorage.setItem('theme', '{theme}')")
+    page.goto(f"{PREVIEW_URL}/docs/state/overview/", wait_until="networkidle")
+    article = page.get_by_role("article")
+    heading = article.get_by_role("heading", name="Welcome to Reflex!", exact=True)
+    color = heading.evaluate("el => getComputedStyle(el).color")
+    heading.click()
+    expect(heading).not_to_have_css("color", color)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    for name, slug in (
+        ("Component state", "component-state"),
+        ("Shared state", "shared-state"),
+    ):
+        link = article.get_by_role("link", name=re.compile(f"^{name}"))
+        expect(link).to_have_attribute("href", f"/docs/state-structure/{slug}/")
+
+
+@pytest.mark.parametrize(
+    "route",
+    ["getting-started/dashboard-tutorial", "library/tables-and-data-grids/table"],
+)
+def test_table_examples_scroll_inside_the_demo(page: Page, route: str):
+    """Wide tables scroll locally and export actions wrap on narrow screens."""
+    page.set_viewport_size({"width": 320, "height": 900})
+    page.goto(f"{PREVIEW_URL}/docs/{route}/", wait_until="networkidle")
+    column = page.locator(".docs-reading-column")
+    expect(column.get_by_role("table").first).to_be_visible()
+    assert column.evaluate("el => el.scrollWidth <= el.clientWidth")
+    if route.startswith("library/"):
+        export = column.get_by_role("button", name="Download as CSV").first
+        expect(export).to_be_visible()
+        assert export.evaluate("el => el.getBoundingClientRect().right <= innerWidth")

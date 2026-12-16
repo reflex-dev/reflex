@@ -5,9 +5,7 @@ meta_description: Explore Python examples for dashboards, linked charts, streami
 
 # What you can build with Reflex
 
-Reflex is a Python web app framework. Define the interface and backend logic in Python; Reflex compiles the interface to React. Combine forms, tables, interactive charts, and streamed model responses in one application. Start with a working example, then add the data access, authentication, and deployment configuration your application needs.
-
-You can use Reflex for the data-app, dashboard, chat, model-demo, and internal-tool workflows commonly associated with Streamlit, Dash, and Gradio. These patterns can share a custom, multi-page interface: a conversation can sit beside a chart, a model prediction can populate an editable form, and a dashboard selection can update a table. The examples below demonstrate the individual building blocks; the [framework comparisons](https://reflex.dev/compare/frameworks/) explain the different development models.
+Start with the interaction you want to build. A form can run a Python function, a chart selection can filter a table, and a chat window can display a response as it arrives. Each example connects [components](/docs/library/) to [state](/docs/state/overview/) through [events](/docs/events/events-overview/).
 
 ## Choose a starting point
 
@@ -22,7 +20,11 @@ You can use Reflex for the data-app, dashboard, chat, model-demo, and internal-t
 | An AI or document assistant | [AI applications](/docs/guides/ai-applications/) | Extending chat with retrieval, sources, persistence, and tool progress |
 | A model or media interface | [Model and media interfaces](/docs/guides/model-and-media-interfaces/) | Local inference plus image and audio upload, processing, preview, and download workflows |
 
-These are application patterns, not separate Reflex products. The framework's [components](/docs/library/), [state](/docs/state/overview/), and [events](/docs/events/events-overview/) are the building blocks in each case. Reflex Build is a separate way to generate applications; you can write these framework examples directly in Python.
+````md guide-callout tip
+### Start small
+
+The [payment calculator](/docs/getting-started/python-function-to-app/) runs locally with Reflex alone. You can test the calculation separately before connecting it to a form.
+````
 
 ## Customize the whole interface
 
@@ -48,13 +50,19 @@ The [Streamlit and Dash benchmarks](/docs/advanced-onboarding/performance-and-ex
 
 An event handler can call a Python library, query a database, or await an external service. Follow the [database guide](/docs/database/overview/) for database access and the [background events guide](/docs/events/background-events/) for asynchronous work that can run alongside other events. Keep service credentials on the backend, and put access checks in the operation that reads or changes the data.
 
-For an existing React component that is not exposed by the component library, use the [React wrapping guide](/docs/wrapping-react/overview/). Wrapping requires declaring the props and events your application uses; it is distinct from using an already supported component.
-
 ## Grow the example into an application
 
 The tutorials deliberately start small. Before deploying a shared application, decide where records and generated files persist, how users authenticate, which operations each user may perform, and how failures are reported. In-memory session state is not a database or an authorization system.
 
-Read [performance and execution](/docs/advanced-onboarding/performance-and-execution/) to understand browser work, Python events, network round trips, and background tasks. Use the [self-hosting guide](/docs/hosting/self-hosting/) for deployment instructions.
+````md guide-cards database server
+[Store records](/docs/database/overview/)
+
+Save data that needs to outlive a session.
+
+[Host your app](/docs/hosting/self-hosting/)
+
+Configure a production server and route requests to it.
+````
 
 ## Choosing between Python frameworks
 

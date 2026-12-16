@@ -7,17 +7,15 @@ from typing import Literal, get_args
 import pytest
 import reflex as rx
 from reflex_components_core.core.clipboard import Clipboard
-from reflex_components_core.el.elements.tables import Td, Tr
+from reflex_components_core.el.elements.inline import Code as InlineCode
+from reflex_components_core.el.elements.tables import Td, Th, Tr
 from reflex_components_dataeditor.dataeditor import DataEditor
 from reflex_components_radix.themes.typography.code import Code
 from reflex_components_radix.themes.typography.heading import Heading
 from reflex_docgen import generate_documentation
 
-from reflex_docs.pages.docs.component import (
-    api_reference_toc,
-    component_docs,
-    split_props,
-)
+from reflex_docs.component_reference import split_props
+from reflex_docs.pages.docs.component import api_reference_toc, component_docs
 from reflex_docs.pages.docs_landing.views.ai_builder import card
 from reflex_docs.pages.docs_landing.views.link_item import link_item
 from reflex_docs.templates.docpage import h3_comp
@@ -226,9 +224,9 @@ def test_generated_preview_keeps_wide_components_scrollable():
 )
 def test_dict_prop_value_types_use_short_names(type_, label):
     """Dict value types name each member without module paths on every Python."""
-    from reflex_docs.pages.docs.component import _type_label
+    from reflex_docs.utils.component_types import type_label
 
-    assert _type_label(get_args(type_)[1]) == label
+    assert type_label(get_args(type_)[1]) == label
 
 
 BUTTON_OWN_PROPS = [
@@ -283,9 +281,15 @@ def _prop_names(table: rx.Component) -> list[str]:
     pending, names = [table], []
     while pending:
         node = pending.pop(0)
-        if isinstance(node, Tr) and isinstance(node.children[0], Td):
+        if isinstance(node, Tr) and (
+            isinstance(node.children[0], Td)
+            or (
+                isinstance(node.children[0], Th)
+                and str(node.children[0].scope) == '"row"'
+            )
+        ):
             cell = node.children[0]
-            while not isinstance(cell, Code):
+            while not isinstance(cell, (Code, InlineCode)):
                 cell = cell.children[0]
             names.append(str(cell.children[0].contents).strip('"'))
             continue
@@ -314,7 +318,6 @@ DATA_EDITOR_OWN_PROPS = [
     "rows",
     "columns",
     "data",
-    "get_cell_content",
     "get_cells_for_selection",
     "on_paste",
     "draw_focus_ring",

@@ -4,19 +4,15 @@ import reflex as rx
 
 # Styling
 
-Reflex components can be styled using the full power of [CSS](https://developer.mozilla.org/en-US/docs/Web/CSS).
+Use [CSS](https://developer.mozilla.org/en-US/docs/Web/CSS) to style a single element, a type of component, or your entire app. Start with the narrowest scope that fits your change.
 
-There are three main ways to add style to your app and they take precedence in the following order:
+| Change | Where to set it |
+| --- | --- |
+| One heading | Pass props directly to `rx.heading`. |
+| Every heading | Add an `rx.heading` entry to the app’s style dictionary. |
+| App defaults | Set properties such as `font_family` at the top level of the dictionary. |
 
-1. **Inline:** Styles applied to a single component instance.
-2. **Component:** Styles applied to components of a specific type.
-3. **Global:** Styles applied to all components.
-
-```md alert success
-# Style keys can be any valid CSS property name.
-
-To be consistent with Python standards, you can specify keys in `snake_case`.
-```
+Inline values override component defaults. Write CSS names in Python as `snake_case`, such as `font_size` for `font-size`.
 
 ## Global Styles
 
@@ -197,3 +193,13 @@ rx.box(
     rx.text("Hover Me", _hover={"color": "red"}),
 )
 ```
+
+````md guide-cards panels-top-left palette
+[Adapt to screen sizes](/docs/styling/responsive/)
+
+Change a grid’s column count as more space becomes available.
+
+[Set a theme](/docs/styling/theming/)
+
+Choose colors and appearance for the whole app.
+````

@@ -4,13 +4,15 @@ import reflex as rx
 
 # Yielding Updates
 
-A regular event handler will send a `StateUpdate` when it has finished running. This works fine for basic event, but sometimes we need more complex logic. To update the UI multiple times in an event handler, we can `yield` when we want to send an update.
+Use `yield` in an event handler to show progress before the handler finishes. Each `yield` sends the changes so far to the browser.
 
-To do so, we can use the Python keyword `yield`. For every yield inside the function, a `StateUpdate` will be sent to the frontend with the changes up to this point in the execution of the event handler.
+````md guide-callout note
+### If the handler stops early
 
 A foreground event handler that raises an exception or is cancelled keeps the state changes it made, as long as it still holds the state lock. This includes updates already yielded to the frontend before another invocation of an `@rx.event(supersedes=True)` handler cancels it. Changes made after the handler's last `yield` are sent to the frontend when the handler raises or is cancelled.
+````
 
-This example below shows how to yield 100 updates to the UI.
+Select **Start** to increment the counter 100 times. The handler yields after each increment.
 
 ```python demo exec
 class MultiUpdateState(rx.State):

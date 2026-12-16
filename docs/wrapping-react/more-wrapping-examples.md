@@ -2,21 +2,15 @@
 
 ## AG Charts
 
-Here we wrap the AG Charts library from the NPM package [ag-charts-react](https://www.npmjs.com/package/ag-charts-react).
+Find the import and JSX for [AG Charts](https://www.npmjs.com/package/ag-charts-react) in the React example. Translate those pieces into a wrapper.
 
-In the react code below we can see the first `2` lines are importing React and ReactDOM, and this can be ignored when wrapping your component.
+| React | Reflex |
+| --- | --- |
+| The package name | `library = "ag-charts-react"` |
+| The named export | `tag = "AgCharts"` |
+| The chart configuration | `options: rx.Var[dict]` |
 
-We import the `AgCharts` component from the `ag-charts-react` library on line 5. In Reflex this is wrapped by `library = "ag-charts-react"` and `tag = "AgCharts"`.
-
-Line `7` defines a functional React component, which on line `26` returns `AgCharts` which is similar in the Reflex code to using the `chart` component.
-
-Line `9` uses the `useState` hook to create a state variable `chartOptions` and its setter function `setChartOptions`. In Reflex, the equivalent is a base var on a `rx.State` subclass that is mutated by an event handler. The initial state variable is of type dict and has two key value pairs `data` and `series`.
-
-When we see `useState` in React code, it correlates to state variables in your State. As you can see in our Reflex code we have a state variable `chart_options` which is a dictionary, like in our React code.
-
-Moving to line `26` we see that the `AgCharts` has a prop `options`. In order to use this in Reflex we must wrap this prop. We do this with `options: rx.Var[dict]` in the `AgCharts` component.
-
-Lines `31` and `32` are rendering the component inside the root element. This can be ignored when we are wrapping a component as it is done in Reflex by creating an `index` function and adding it to the app.
+Reflex mounts the component for you. Use the wrapper in a page function and leave out the ReactDOM setup.
 
 `````md tabs
 
