@@ -9,7 +9,8 @@ Read the React component’s prop definitions before writing the wrapper. The va
 | React expects | How to expose it |
 | --- | --- |
 | A value such as a string or list | Annotate the prop with `rx.Var` and its Python type. |
-| A callback that returns a value | Provide a JavaScript function that runs in the browser. |
+| A callback that returns a value immediately | Use a [callback prop](#callback-props) with a JavaScript function. |
+| A callback that returns a promise | Use an [async callback prop](#async-callback-props) with an `rx.EventHandler` that returns the data. |
 | A nested component | Pass a component as the prop value. |
 | An event such as a selection change | Define an `rx.EventHandler` and specify the arguments sent to Python. |
 

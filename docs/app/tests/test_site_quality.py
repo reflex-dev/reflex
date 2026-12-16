@@ -380,13 +380,15 @@ def test_component_reference_headings_nest_under_api_reference():
         node = pending.pop(0)
         if node.tag == h3_tag:
             headings.append(("h3", str(node.text)))
+        elif node.tag == "h4":
+            headings.append(("h4", str(node.children[0].contents)))
         elif isinstance(node, Heading):
             headings.append((str(node.as_), str(node.children[0].contents)))
         pending.extend(node.children)
     assert headings == [
         ("h3", '"rx.button"'),
         ('"h4"', '"Props"'),
-        ('"h4"', '"Event Triggers"'),
+        ("h4", '"Event Triggers"'),
     ]
     assert api_reference_toc(["rx.button"], has_shared=False) == [
         (2, "API Reference"),

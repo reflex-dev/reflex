@@ -4,7 +4,7 @@ title: Serializers
 
 # Serializers
 
-Use `@rx.serializer` when a wrapper needs a JSON-compatible representation of a Python object. Annotate the function’s argument with the type Reflex should convert.
+Use `@rx.serializer` when a wrapper needs a JSON-compatible representation of a Python object. Annotate the argument with the Python type to convert and the return value with the serialized type.
 
 For example, the function below takes a Plotly figure and prepares its data for the browser.
 

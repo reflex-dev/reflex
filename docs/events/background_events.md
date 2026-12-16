@@ -4,7 +4,7 @@ import reflex as rx
 
 # Background Tasks
 
-Decorate an async handler with `@rx.event(background=True)` to let other handlers run while it waits for a long operation. Older examples may use `@rx.background`.
+Decorate an async handler with `@rx.event(background=True)` to let other handlers run while it waits for a long operation. Reflex 0.6.5 renamed `@rx.background` to `@rx.event(background=True)`. Update older examples to use the new decorator.
 
 ````md guide-callout warning
 ### Keep the state lock short
