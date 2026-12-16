@@ -20,6 +20,7 @@ from reflex_base import constants
 from reflex_base.compiler.templates import vite_config_template
 from reflex_base.config import Config
 from reflex_base.environment import environment
+from reflex_base.plugins.sitemap import SitemapPlugin
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils import log
 from reflex_base.utils.decorator import cached_procedure
@@ -347,9 +348,10 @@ def test_get_compiled_app_ignores_stale_nocompile_marker(
     `get_compiled_app`.
     """
     app_name = "stale_marker_app"
-    (tmp_working_dir / "rxconfig.py").write_text(
-        "import reflex as rx\n\nconfig = rx.Config(\n"
-        f'    app_name="{app_name}", plugins=[rx.plugins.SitemapPlugin()]\n)\n'
+    # Keep the config local to this test's context. Importing and clearing
+    # rxconfig would modify the module cache shared with background tasks.
+    clean_registration_context._set_config(
+        Config(app_name=app_name, plugins=[SitemapPlugin()])
     )
     (tmp_working_dir / app_name).mkdir()
     (tmp_working_dir / app_name / "__init__.py").touch()
@@ -370,8 +372,8 @@ def test_get_compiled_app_ignores_stale_nocompile_marker(
     compile_app = mocker.spy(compiler, "compile_app")
 
     def forget_app_modules() -> None:
-        """Clear the temporary config and app modules from the import cache."""
-        for name in ("rxconfig", app_name, f"{app_name}.{app_name}"):
+        """Clear the temporary app modules from the import cache."""
+        for name in (app_name, f"{app_name}.{app_name}"):
             sys.modules.pop(name, None)
 
     forget_app_modules()
