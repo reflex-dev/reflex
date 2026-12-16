@@ -1,5 +1,3 @@
-from reflex_docs.pages.docs import cloud_cliref
-
 from .item import create_item
 
 
@@ -210,6 +208,7 @@ def get_sidebar_items_backend():
             children=[
                 utility_methods.router_attributes,
                 utility_methods.lifespan_tasks,
+                utility_methods.exception_handlers,
                 utility_methods.other_methods,
             ],
         ),
@@ -217,70 +216,42 @@ def get_sidebar_items_backend():
     return items
 
 
-def get_sidebar_items_hosting():
-    from reflex_docs.pages.docs import hosting
+def get_sidebar_items_workflows():
+    from reflex_docs.pages.docs import workflows
+    from reflex_docs.templates.docpage.sidebar.state import SideBarSection
 
-    items = [
+    return [
+        SideBarSection(
+            names="Workflows Overview",
+            alt_name_for_next_prev="",
+            link=workflows.overview.path,
+        ),
+        create_item("Tutorial", children=[workflows.tutorial]),
         create_item(
-            "Deploy Quick Start",
+            "Building Workflows",
             children=[
-                hosting.deploy_quick_start,
+                workflows.defining_workflows,
+                workflows.steps,
+                workflows.runs,
+                workflows.events,
+                workflows.schedules,
+                workflows.fan_out,
+                workflows.concurrency,
             ],
         ),
         create_item(
-            "Project",
+            "Running Workflows",
             children=[
-                hosting.project_members,
-                hosting.project_settings,
+                workflows.workers,
+                workflows.inspecting_runs,
             ],
         ),
-        create_item(
-            "App",
-            children=[
-                hosting.app_management,
-                hosting.machine_types,
-                hosting.regions,
-                hosting.logs,
-                hosting.secrets_environment_vars,
-                hosting.custom_domains,
-                hosting.config_file,
-                hosting.tokens,
-                hosting.security_scan,
-                hosting.deploy_with_github_actions,
-            ],
-        ),
-        create_item(
-            "Usage",
-            children=[
-                hosting.billing,
-                hosting.compute,
-            ],
-        ),
-        create_item("CLI Reference", children=cloud_cliref.pages),
-        create_item(
-            "Self Hosting",
-            children=[
-                hosting.self_hosting,
-                hosting.scaling,
-                hosting.databricks,
-                hosting.cloud_providers,
-                hosting.bring_your_own_cloud,
-                hosting.deploy_to_gcp,
-            ],
-        ),
+        create_item("How It Works", children=[workflows.how_it_works]),
+        create_item("API Reference", children=[workflows.reference]),
     ]
-    return items
-
-
-def get_sidebar_items_hosting_cli_ref():
-    items = [
-        create_item("CLI Reference", children=cloud_cliref.pages),
-    ]
-    return items
 
 
 learn = get_sidebar_items_learn()
 frontend = get_sidebar_items_frontend()
 backend = get_sidebar_items_backend()
-hosting = get_sidebar_items_hosting()
-cli_ref = get_sidebar_items_hosting_cli_ref()
+workflows = get_sidebar_items_workflows()

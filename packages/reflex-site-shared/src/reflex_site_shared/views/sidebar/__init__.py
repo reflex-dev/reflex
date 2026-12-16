@@ -481,7 +481,6 @@ def navbar_sidebar_drawer(
                         ),
                         drawer_collapsible("Resources", resources_panel()),
                         drawer_collapsible("Solutions", solutions_panel()),
-                        drawer_link("Pricing", "/pricing/"),
                         drawer_link("Docs", "/docs/"),
                         class_name="flex flex-col flex-1 w-full overflow-y-auto min-h-0",
                     ),
@@ -509,7 +508,7 @@ def docs_sidebar_drawer(sidebar: rx.Component, trigger: rx.Component) -> rx.Comp
         rx.drawer.trigger(trigger, as_child=True),
         rx.drawer.portal(
             rx.drawer.overlay(
-                class_name="!bg-[rgba(0,0,0,0.1)] backdrop-blur-[4px]",
+                class_name="docs-sidebar-overlay !bg-[rgba(0,0,0,0.1)] backdrop-blur-[4px]",
             ),
             rx.drawer.content(
                 rx.el.div(

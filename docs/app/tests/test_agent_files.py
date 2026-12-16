@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from reflex_base.environment import EnvironmentVariables
 
 from agent_files._plugin import (
@@ -53,13 +54,13 @@ def test_generate_llms_txt_groups_docs_at_public_root(monkeypatch):
         ),
         MarkdownIndexEntry(
             url_path=Path("ai/overview/best-practices.md"),
-            title="Reflex Build: Best Practices",
-            section="AI Builder",
+            title="Prompting Best Practices",
+            section="Platform",
         ),
         MarkdownIndexEntry(
             url_path=Path("ai/integrations/resend.md"),
             title="Resend Integration",
-            section="AI Builder",
+            section="Platform",
         ),
         MarkdownIndexEntry(
             url_path=Path("ai/integrations/mcp-overview.md"),
@@ -84,54 +85,60 @@ def test_generate_llms_txt_groups_docs_at_public_root(monkeypatch):
         MarkdownIndexEntry(
             url_path=Path("ai/features/editor-modes.md"),
             title="Code and Review",
-            section="AI Builder",
+            section="Platform",
+        ),
+        MarkdownIndexEntry(
+            url_path=Path("platform/onboard-team.md"),
+            title="Onboard Your Team",
+            section="Platform",
+        ),
+        MarkdownIndexEntry(
+            url_path=Path("platform/first-thread.md"),
+            title="First Thread",
+            section="Platform",
+        ),
+        MarkdownIndexEntry(
+            url_path=Path("platform/connect-data.md"),
+            title="Connect Data",
+            section="Platform",
+        ),
+        MarkdownIndexEntry(
+            url_path=Path("platform.md"),
+            title="Platform Overview",
+            section="Platform",
         ),
     ])
 
     assert path == Path("llms.txt")
-    assert content.startswith(
+    assert content == (
         "# Reflex Documentation\n\n"
-        "> Reflex is a Python framework for building full-stack web apps. "
+        "> Ask questions and build apps and automations with Reflex Platform. "
+        "Build full-stack web apps in Python with Reflex Framework. "
         "Use this index to find agent-readable Markdown docs, or see "
         "[llms-full.txt](https://reflex.dev/docs/llms-full.txt) for the "
         "complete docs in one file.\n\n"
         "## Docs\n\n"
+        "### Components\n\n"
+        "- [Props](https://reflex.dev/docs/components/props.md)\n"
+        "- [Rendering Iterables](https://reflex.dev/docs/components/rendering-iterables.md)\n\n"
+        "### State\n\n"
+        "- [State Overview](https://reflex.dev/docs/state/overview.md)\n\n"
+        "### Platform\n\n"
+        "- [Platform Overview](https://reflex.dev/docs/platform.md)\n"
+        "- [Connect Data](https://reflex.dev/docs/platform/connect-data.md)\n"
+        "- [First Thread](https://reflex.dev/docs/platform/first-thread.md)\n"
+        "- [Onboard Your Team](https://reflex.dev/docs/platform/onboard-team.md)\n"
+        "- [Prompting Best Practices](https://reflex.dev/docs/ai/overview/best-practices.md)\n"
+        "- [Resend Integration](https://reflex.dev/docs/ai/integrations/resend.md)\n"
+        "- [Code and Review](https://reflex.dev/docs/ai/features/editor-modes.md)\n\n"
+        "### Agent Toolkit\n\n"
+        "- [Agent Toolkit](https://reflex.dev/docs/ai/integrations/agent-toolkit.md)\n\n"
+        "### MCP\n\n"
+        "- [Overview](https://reflex.dev/docs/ai/integrations/mcp-overview.md)\n"
+        "- [Installation](https://reflex.dev/docs/ai/integrations/mcp-installation.md)\n\n"
+        "### Skills\n\n"
+        "- [Skills](https://reflex.dev/docs/ai/integrations/skills.md)\n"
     )
-    assert "### Components\n\n" in content
-    assert "- [Props](https://reflex.dev/docs/components/props.md)" in content
-    assert (
-        "- [Rendering Iterables](https://reflex.dev/docs/components/rendering-iterables.md)"
-        in content
-    )
-    assert "### State\n\n" in content
-    assert "- [State Overview](https://reflex.dev/docs/state/overview.md)" in content
-    assert "### AI Builder\n\n" in content
-    assert (
-        "- [Reflex Build: Best Practices](https://reflex.dev/docs/ai/overview/best-practices.md)"
-        in content
-    )
-    assert "Resend Integration" in content
-    assert "Code and Review" in content
-    assert "### Agent Toolkit\n\n" in content
-    assert (
-        "- [Agent Toolkit](https://reflex.dev/docs/ai/integrations/agent-toolkit.md)"
-        in content
-    )
-    assert "### MCP\n\n" in content
-    assert (
-        "- [Overview](https://reflex.dev/docs/ai/integrations/mcp-overview.md)"
-        in content
-    )
-    assert (
-        "- [Installation](https://reflex.dev/docs/ai/integrations/mcp-installation.md)"
-        in content
-    )
-    assert "### Skills\n\n" in content
-    assert "- [Skills](https://reflex.dev/docs/ai/integrations/skills.md)" in content
-    assert content.index("### AI Builder") < content.index("### Agent Toolkit")
-    assert content.index("### Agent Toolkit") < content.index("### MCP")
-    assert content.index("### MCP") < content.index("### Skills")
-    assert content.index("mcp-overview.md") < content.index("mcp-installation.md")
 
 
 def test_generate_markdown_file_content_adds_agent_directive(monkeypatch, tmp_path):
@@ -158,6 +165,51 @@ def test_generate_markdown_file_content_adds_agent_directive(monkeypatch, tmp_pa
         "remove the trailing slash from the page URL and append `.md`. "
         "The docs home is available at [index.md](http://localhost:3000/docs/index.md).\n\n"
         "# Overview"
+    )
+
+
+@pytest.mark.parametrize(
+    ("deploy_url", "frontend_path", "asset_base"),
+    [
+        ("https://example.org", "/guide", "https://example.org/guide"),
+        ("", "/docs", "https://reflex.dev/docs"),
+    ],
+)
+def test_integration_screenshots_use_public_assets_in_both_exports(
+    monkeypatch, tmp_path, deploy_url, frontend_path, asset_base
+):
+    """Individual and combined Markdown exports load packaged integration images."""
+    _patch_config(monkeypatch, deploy_url=deploy_url, frontend_path=frontend_path)
+    base = deploy_url + frontend_path
+    source = tmp_path / "google.md"
+    source.write_text(
+        "# Google\n\n![Clients](https://raw.githubusercontent.com/reflex-dev/"
+        "integrations-docs/refs/heads/main/images/docs/google_1.webp)\n",
+        encoding="utf-8",
+    )
+    entry = MarkdownFileEntry(
+        url_path=Path("ai/integrations/google.md"),
+        source_path=source,
+        title="Google",
+        section="Platform",
+    )
+    image = f"![Clients]({asset_base}/external/integrations_docs/docs/google_1.webp)\n"
+    assert generate_markdown_file_content(entry) == (
+        "> For AI agents: the complete documentation index is at "
+        "[llms.txt](https://reflex.dev/docs/llms.txt). For a Markdown version, "
+        "remove the trailing slash from the page URL and append `.md`. "
+        f"The docs home is available at [index.md]({base}/index.md).\n\n"
+        f"# Google\n\n{image}"
+    )
+    assert generate_llms_full_txt([entry]) == (
+        Path("llms-full.txt"),
+        f"# Reflex Documentation\nSource: {base}/\n\n"
+        "This file stitches together the full Reflex documentation as Markdown "
+        "for AI agents and LLM indexing.\n\n"
+        "For a navigable index with links to individual docs pages, see "
+        f"[llms.txt]({base}/llms.txt).\n\n"
+        f"# Google\nSource: {base}/ai/integrations/google.md\n\n"
+        f"{image}",
     )
 
 
@@ -268,6 +320,23 @@ def test_generate_dynamic_api_reference_files(monkeypatch):
         "[Eventhandler](https://reflex.dev/docs/api-reference/eventhandler.md)"
         in llms_txt
     )
+
+
+@pytest.mark.parametrize(
+    ("segment", "expected"),
+    [
+        ("url", "URL"),
+        ("urls", "URLs"),
+        ("ag_grid", "AG Grid"),
+        ("deploy-with-github-actions", "Deploy With GitHub Actions"),
+        ("deploy-to-gcp", "Deploy To GCP"),
+    ],
+)
+def test_format_title_keeps_acronyms_and_brand_names(segment, expected):
+    """llms.txt titles spell acronyms like the breadcrumbs and sidebar."""
+    from agent_files._plugin import _format_title
+
+    assert _format_title(segment) == expected
 
 
 def test_section_for_root_level_markdown_strips_extension():

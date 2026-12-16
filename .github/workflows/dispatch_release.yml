@@ -143,6 +143,10 @@ on:
         description: "reflex-docgen"
         type: boolean
         default: false
+      reflex_feedback:
+        description: "reflex-feedback"
+        type: boolean
+        default: false
       reflex_hosting_cli:
         description: "reflex-hosting-cli"
         type: boolean
@@ -208,6 +212,7 @@ jobs:
             ${{ inputs.reflex_components_recharts && 'reflex-components-recharts' || '' }}
             ${{ inputs.reflex_components_sonner && 'reflex-components-sonner' || '' }}
             ${{ inputs.reflex_docgen && 'reflex-docgen' || '' }}
+            ${{ inputs.reflex_feedback && 'reflex-feedback' || '' }}
             ${{ inputs.reflex_hosting_cli && 'reflex-hosting-cli' || '' }}
             ${{ inputs.reflex_otel && 'reflex-otel' || '' }}
             ${{ inputs.reflex_release && 'reflex-release' || '' }}

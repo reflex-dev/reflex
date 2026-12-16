@@ -4,7 +4,7 @@ For every .md file under the docs tree, parse it with reflex-docgen's
 markdown parser and verify every ``[text](/docs/...)`` link:
 
 1. The URL path contains no underscores (URLs use hyphens).
-2. After stripping the ``/docs`` prefix, the path exists in sitemap.xml.
+2. After stripping the ``/docs`` prefix, the path exists in sitemap.xml or is a packaged guide asset.
 
 Using the real markdown AST means links inside fenced code blocks are
 correctly ignored, reference-style and multi-line links are caught, and
@@ -36,6 +36,8 @@ from reflex_docgen.markdown import (
     TextBlock,
     parse_document,
 )
+
+from reflex_docs import sections
 
 SITEMAP_NS = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
 SKIP_DIRS = {
@@ -150,6 +152,12 @@ def check(md_root: Path, sitemap_path: Path) -> list[str]:
         return [f"No .md files found under {md_root}."]
     print(f"Scanning {len(md_files)} markdown file(s) under {md_root}")
 
+    # Static downloads are served alongside the site but have no sitemap entry.
+    guide_assets = {
+        f"/platform-guides/{asset.name}"
+        for asset in (md_root / "app/assets/platform-guides").glob("*")
+        if asset.is_file()
+    }
     errors: list[str] = []
     links_checked = 0
     for md_file in md_files:
@@ -166,7 +174,9 @@ def check(md_root: Path, sitemap_path: Path) -> list[str]:
         cursor = 0
         for link in _walk_blocks(doc.blocks):
             target = link.target
-            if not (target == "/docs" or target.startswith("/docs/")):
+            if not (
+                target == "/docs" or target.startswith("/docs/")
+            ) or target.startswith(sections.XY_DOCS_URL):
                 continue
 
             line_no, cursor = _line_for(text, target, cursor)
@@ -175,16 +185,18 @@ def check(md_root: Path, sitemap_path: Path) -> list[str]:
 
             path_only = _normalize(target)
             sitemap_key = _strip_docs_prefix(path_only)
-            has_underscore = "_" in path_only
-            in_sitemap = sitemap_key in valid_paths
-            status = "OK" if (in_sitemap and not has_underscore) else "FAIL"
+            has_underscore = "_" in path_only and not sitemap_key.startswith(
+                "/platform-guides/"
+            )
+            has_target = sitemap_key in valid_paths or sitemap_key in guide_assets
+            status = "OK" if (has_target and not has_underscore) else "FAIL"
             print(f"  [{status:<4}] {location} -> {target}")
 
             if has_underscore:
                 errors.append(
                     f"{location}: link contains an underscore (use hyphens): {target!r}"
                 )
-            if not in_sitemap:
+            if not has_target:
                 errors.append(
                     f"{location}: {target!r} -> {sitemap_key!r} not found in sitemap"
                 )
@@ -308,6 +320,16 @@ def test_check_ignores_docs_prefix_lookalikes(docs_tree):
     assert check(md_root, sitemap) == []
 
 
+def test_check_skips_links_into_the_xy_docs(docs_tree):
+    """XY's docs are a separate app, so its pages are never in this sitemap."""
+    md_root, sitemap = docs_tree
+    page = md_root / "page.md"
+    page.write_text("[xy](/docs/xy/charts/line-chart/)\n\n[bad](/docs/xy-charts/)\n")
+    assert check(md_root, sitemap) == [
+        f"{page}:3: '/docs/xy-charts/' -> '/xy-charts' not found in sitemap"
+    ]
+
+
 def test_check_skips_build_dirs(docs_tree):
     md_root, sitemap = docs_tree
     (md_root / "page.md").write_text("[ok](/docs/getting-started/basics)\n")
@@ -391,3 +413,18 @@ def test_check_works_when_sitemap_has_docs_prefix(tmp_path: Path):
     errors = check(md_root, sitemap)
     assert len(errors) == 1
     assert "no-such-page" in errors[0]
+
+
+def test_platform_download_links_require_a_packaged_file(docs_tree):
+    """Missing downloads must fail even when they use the right asset prefix."""
+    md_root, sitemap = docs_tree
+    assets = md_root / "app/assets/platform-guides"
+    assets.mkdir(parents=True)
+    sample = assets / "sample_orders.csv"
+    sample.write_text("order_id")
+    (md_root / "page.md").write_text(
+        "[Download](/docs/platform-guides/sample_orders.csv)"
+    )
+    assert check(md_root, sitemap) == []
+    sample.unlink()
+    assert len(check(md_root, sitemap)) == 1

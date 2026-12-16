@@ -7,7 +7,9 @@ meta_description: Horizontal scaling for Reflex apps, durable jobs, regional sta
 
 Scale the interactive backend by adding small, replaceable replicas behind a load balancer. Keep UI events quick and give long-running jobs their own workers and durable storage.
 
-This guide uses a report-export application to explain the boundaries: a user requests a report, leaves the page, and later retrieves the result through any healthy backend. Choose capacity and recovery settings from production-mode tests of your exact versions. Managed hosting may expose different controls.
+For a hosted app, start with [machine size](/docs/hosting/machine-types/) and [regions](/docs/hosting/regions/). If the app runs in a connected Google Cloud project, you can also adjust [Cloud Run instance bounds](/docs/hosting/cloud-providers/#what-runs-where). Check CPU and memory in [Usage](/docs/ai/organization/usage/#cloud-usage) before and after changing capacity.
+
+For an architecture you operate yourself, this guide follows a report export from request to download. A user starts a report, leaves the page, and later retrieves the result through any healthy backend. Choose capacity and recovery settings from production-mode tests of your exact versions.
 
 ## Reference production architecture
 
@@ -61,12 +63,15 @@ The labeled arrows distinguish traffic types. On narrow screens, scroll the diag
 
 ## Serve requests with replaceable backends
 
-Host the exported frontend independently, for example on a CDN. Configure its API URL for the WebSocket-capable load balancer in front of the Python backends. Each region's replicas share that region's session Redis; durable records, files and jobs live outside individual processes and local disks.
+Host the exported frontend independently, for example on a CDN. Configure its API URL for the WebSocket-capable load balancer in front of the Python backends, and set `REFLEX_DEPLOY_URL` on the backends to the frontend's public URL so they accept its WebSocket connections. Each region's replicas share that region's session Redis; durable records, files and jobs live outside individual processes and local disks.
+
+Give every replica the same `REFLEX_SECRET_KEY` from your platform's secret store, and keep it across deploys. It signs the browser session cookies. Replicas with different keys reject each other's sessions. Replicas without a key each generate their own key, so they also reject each other's sessions. Reloads then lose their state, and uploads return 403. Keep the replicas' clocks synchronized too, for example with NTP. See [browser sessions](/docs/api-routes/sessions/#signing-keys).
 
 Start with deliberate process counts so adding replicas does not multiply oversized database or Redis connection pools. One Granian process per small instance is a measurement starting point:
 
 ```bash
-GRANIAN_WORKERS=1 reflex run --env prod \
+# REFLEX_SECRET_KEY comes from your secret store, the same on every replica.
+REFLEX_DEPLOY_URL=https://app.example.com GRANIAN_WORKERS=1 reflex run --env prod \
     --backend-only --backend-port 8000
 ```
 

@@ -7,6 +7,11 @@ therefore use the former, and links that already carry a full path (other
 deployments, the marketing site) must use the latter.
 """
 
+import importlib
+import json
+import shutil
+import subprocess
+
 import pytest
 import reflex as rx
 
@@ -73,7 +78,7 @@ def test_internal_menu_items_use_router_links(navbar):
     ``reflex.dev/docs/ai/overview/best-practices/``.
     """
     links = _collect_links(
-        navbar.menu_item("Build with AI", "/ai/overview/best-practices/", "ai")
+        navbar.menu_item("Build with AI", "/ai/overview/best-practices/")
     )
 
     assert links == [("router", "/ai/overview/best-practices/")]
@@ -81,27 +86,20 @@ def test_internal_menu_items_use_router_links(navbar):
 
 def test_external_menu_items_use_plain_anchors(navbar):
     """Cross-app navbar links must stay raw anchors that own their full path."""
-    links = _collect_links(navbar.menu_item("XY", "/docs/xy/", "xy", external=True))
+    links = _collect_links(navbar.menu_item("XY", "/docs/xy/", external=True))
 
     assert links == [("anchor", "/docs/xy/")]
 
 
 def test_navigation_menu_routes_in_app_destinations(navbar):
     """Every in-app navbar destination compiles to a router link."""
-    from reflex_docs.pages.docs import getting_started, hosting
-
     router_targets = {
         dest
         for kind, dest in _collect_links(navbar.navigation_menu())
         if kind == "router"
     }
 
-    for path in (
-        "/",
-        "/ai/",
-        getting_started.introduction.path,
-        hosting.deploy_quick_start.path,
-    ):
+    for path in ("/", "/platform/", "/getting-started/introduction/"):
         assert path in router_targets, f"{path} is not a router link"
 
     # Router links resolve against frontend_path, so a literal /docs prefix
@@ -150,14 +148,100 @@ def test_reflex_el_a_and_elements_a_are_not_interchangeable():
     assert _collect_links(rx.el.elements.a(href="/x/")) == [("anchor", "/x/")]
 
 
-def test_ai_overview_is_in_the_ai_navbar_section(navbar):
-    """The AI landing route remains selected when the router strips its slash."""
-    rendered = str(navbar.menu_item("Build with AI", "/ai/", "ai"))
-    assert '=== "/ai"' in rendered
-    framework = str(
-        navbar.menu_item("Framework", "/getting-started/introduction/", "framework")
+def _current_tabs(menu) -> list[str]:
+    """List the section links a navigation menu marks as the current page.
+
+    A link built for the current tab compiles its ``aria-current`` to a constant
+    ``true`` condition, which server rendering resolves to ``page``.
+
+    Args:
+        menu: The rendered navigation menu.
+
+    Returns:
+        The text of every section link whose ``aria-current`` is ``page``.
+    """
+    links = [item.children[0] for item in menu.children[0].children]
+    return [
+        str(link.children[0].contents).strip('"')
+        for link in links
+        if str(link.custom_attrs["aria-current"]) == '(true ? "page" : null)'
+    ]
+
+
+@pytest.mark.parametrize(
+    ("tab", "expected"),
+    [
+        ("overview", ["Overview"]),
+        ("platform", ["Platform"]),
+        ("framework", ["Framework"]),
+        ("xy", ["XY"]),
+        ("", []),
+    ],
+)
+def test_navigation_menu_marks_only_the_current_tab(navbar, tab, expected):
+    """A literal tab marks its link at build time, so prerendered HTML is correct."""
+    assert _current_tabs(navbar.navigation_menu(tab)) == expected
+
+
+def _navbar_tab_prop(component) -> str:
+    """Find the tab a page passes to the docs navbar.
+
+    Args:
+        component: The page's root component.
+
+    Returns:
+        The ``activeTab`` prop of the page's docs navbar.
+    """
+    navbar = next(
+        child
+        for child in _walk_components(component)
+        if str(getattr(child, "tag", "")).startswith("DocsNavbar")
     )
-    assert '=== "/ai"' in framework
+    return str(navbar.activeTab)
+
+
+@pytest.mark.parametrize(
+    ("path", "tab"),
+    [
+        ("/platform/", "platform"),
+        ("/ai/integrations/okta/", "platform"),
+        ("/getting-started/introduction/", "framework"),
+        ("/wrapping-react/library-and-tags/", "framework"),
+        ("/library/forms/button/", "framework"),
+        ("/api-reference/app/", "framework"),
+        ("/changelog/reflex-hosting-cli/", "framework"),
+        ("/enterprise/overview/", "framework"),
+        ("/hosting/deploy-quick-start/", "platform"),
+    ],
+)
+def test_docpages_pass_their_tab_to_the_navbar(navbar, monkeypatch, path, tab):
+    """Every docs page tells the navbar its tab instead of matching the router path.
+
+    Regression test: the navbar matched the runtime router path, which is unset
+    while prerendering, so every page's HTML marked "Framework"; and it matched
+    substrings, so the reflex-hosting-cli changelog lit "Cloud".
+    """
+    from reflex_docs.templates.docpage import docpage
+
+    # Keep this throwaway page out of the registries other tests read.
+    docpage_module = importlib.import_module("reflex_docs.templates.docpage.docpage")
+    monkeypatch.setattr(docpage_module, "doc_edit_hrefs", {})
+    monkeypatch.setattr(docpage_module, "_REGISTERED_DOC_ROUTES", set())
+
+    def content() -> rx.Component:
+        return rx.text("Content")
+
+    page = docpage(set_path=path, t="Page")(content)
+    assert _navbar_tab_prop(page.component()) == f'"{tab}"'
+
+
+def test_landing_and_missing_pages_pass_their_tab_to_the_navbar(navbar):
+    """The landing page marks Overview, and a missing page marks no tab."""
+    from reflex_docs.pages.docs_landing import docs_landing
+    from reflex_docs.pages.page404 import page404
+
+    assert _navbar_tab_prop(docs_landing.component()) == '"overview"'
+    assert _navbar_tab_prop(page404.component()) == '""'
 
 
 def test_desktop_and_mobile_demo_actions_link_to_marketing(navbar):
@@ -169,7 +253,7 @@ def test_desktop_and_mobile_demo_actions_link_to_marketing(navbar):
 
 def test_section_links_hover_with_text_only(navbar):
     """Keep section navigation free of button hover backgrounds."""
-    item = navbar.menu_item("Framework", "/getting-started/introduction/", "framework")
+    item = navbar.menu_item("Framework", "/getting-started/introduction/")
     link = item.children[0]
     assert all(child.tag != "GradientButton" for child in link.children)
     assert "hover:text-foreground" in str(link.class_name)
@@ -200,15 +284,37 @@ def test_mobile_menu_preserves_primary_docs_destinations(navbar):
         navbar_sidebar_button,
     )
 
-    links = _collect_links(navbar_sidebar_button())
-    for path in (
-        "/docs/",
-        "/docs/ai/",
-        "/docs/getting-started/introduction/",
-        "/docs/hosting/deploy-quick-start/",
-        "/docs/xy/",
-    ):
-        assert ("anchor", path) in links
+    assert _collect_links(navbar_sidebar_button()) == [
+        ("anchor", "/docs/"),
+        ("anchor", "/docs/platform/"),
+        ("anchor", "/docs/getting-started/introduction/"),
+        ("anchor", "/docs/xy/"),
+        ("anchor", "https://reflex.dev/demo/"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("tab", "expected"),
+    [
+        ("overview", ["Overview"]),
+        ("platform", ["Platform"]),
+        ("framework", ["Framework"]),
+        ("xy", ["XY"]),
+        ("", []),
+    ],
+)
+def test_mobile_menu_marks_only_the_current_tab(navbar, tab, expected):
+    """The mobile menu marks the same build-time tab as the desktop links."""
+    from reflex_docs.components.docpage.navbar.buttons.sidebar import (
+        navbar_sidebar_button,
+    )
+
+    panel = navbar_sidebar_button(tab).children[1]
+    assert [
+        str(link.children[0].contents).strip('"')
+        for link in panel.children
+        if str(link.custom_attrs["aria-current"]) == '(true ? "page" : null)'
+    ] == expected
 
 
 def test_docs_announcement_preserves_link_and_dismissal():
@@ -263,3 +369,139 @@ def test_docs_sidebar_drawer_has_a_title_and_keyboard_close(navbar):
     assert (
         close.children[0].custom_attrs["aria-label"] == "Close documentation navigation"
     )
+
+
+def test_editorial_footer_product_links_skip_the_retired_pricing_page():
+    """The footer lists real product destinations; /pricing/ redirects to /demo/."""
+    from reflex_docs.views.editorial_footer import _FOOTER_LINKS
+
+    assert dict(_FOOTER_LINKS)["Product"] == (
+        ("Platform", "/docs/platform/"),
+        ("Agent Toolkit", "/docs/ai/integrations/agent-toolkit/"),
+        ("Enterprise", "/docs/enterprise/overview/"),
+        ("App Management", "/hosting/"),
+    )
+
+
+def test_mobile_menu_marks_only_off_docs_links_as_external(navbar):
+    """Only a link that leaves the docs carries the external-link arrow.
+
+    Regression test: every mobile menu link showed the arrow, so in-docs
+    sections looked like they opened another site.
+    """
+    from reflex_docs.components.docpage.navbar.buttons.sidebar import (
+        navbar_sidebar_button,
+    )
+
+    panel = navbar_sidebar_button().children[1]
+    assert [
+        (
+            str(link.children[0].contents).strip('"'),
+            [child.tag for child in link.children[1:]],
+        )
+        for link in panel.children
+    ] == [
+        ("Overview", []),
+        ("Platform", []),
+        ("Framework", []),
+        ("XY", []),
+        ("Book a Demo", ["HugeiconsIcon"]),
+    ]
+
+
+NODE = shutil.which("node")
+
+
+def _press(menu, key: str, open_: bool) -> dict[str, bool]:
+    """Run the mobile menu's compiled keydown handler against a fake menu.
+
+    Args:
+        menu: The rendered mobile menu.
+        key: The pressed key.
+        open_: Whether the menu is open when the key is pressed.
+
+    Returns:
+        Whether the menu is open afterwards and whether its toggle took focus.
+    """
+    assert NODE is not None
+    script = (
+        "let focused = false;"
+        f"const menu = {{open: {json.dumps(open_)}, "
+        "querySelector: (selector) => selector === 'summary' ? {focus: () => { focused = true; }} : null};"
+        f"({menu.custom_attrs['onKeyDown']!s})({{key: {json.dumps(key)}, currentTarget: menu}});"
+        "process.stdout.write(JSON.stringify({open: menu.open, focused}));"
+    )
+    return json.loads(
+        subprocess.run(
+            [NODE, "-e", script], capture_output=True, text=True, check=True
+        ).stdout
+    )
+
+
+@pytest.mark.skipif(NODE is None, reason="node is required to run the key handler")
+@pytest.mark.parametrize(
+    ("key", "open_", "expected"),
+    [
+        ("Escape", True, {"open": False, "focused": True}),
+        ("Escape", False, {"open": False, "focused": False}),
+        ("Enter", True, {"open": True, "focused": False}),
+    ],
+)
+def test_escape_closes_the_mobile_menu(navbar, key, open_, expected):
+    """Escape closes the open mobile menu and returns focus to its toggle.
+
+    Regression test: a native disclosure ignores Escape, so the menu stayed open.
+    """
+    assert _press(navbar.navbar_sidebar_button(), key, open_) == expected
+
+
+@pytest.mark.skipif(NODE is None, reason="node is required to run the TOC ref")
+def test_toc_highlight_lifecycle():
+    """Only the current article handles encoded fragments and scroll events."""
+    from reflex_site_shared.utils.docpage import right_sidebar_item_highlight
+
+    assert NODE is not None
+    script = (
+        "const mount = "
+        + right_sidebar_item_highlight()
+        + """
+const events = new Set();
+const observers = new Set();
+const listeners = {
+    addEventListener(_, cb) { events.add(cb); },
+    removeEventListener(_, cb) { events.delete(cb); },
+};
+const window = {...listeners, location: {hash: ''}};
+const id = 'where-we’re-headed';
+const heading = {id};
+const document = {getElementById: key => key === id ? heading : null};
+const link = {
+    hash: '#' + encodeURIComponent(id),
+    classList: {add() {}, remove() {}},
+    setAttribute(key, value) { this[key] = value; },
+    removeAttribute(key) { delete this[key]; },
+};
+const toc = {...listeners, querySelector: () => null, querySelectorAll: () => [link]};
+const main = {querySelector: () => toc, contains: node => node === heading};
+class IntersectionObserver {
+    constructor(cb) { this.cb = cb; }
+    observe(target) { this.target = target; observers.add(this); }
+    disconnect() { observers.delete(this); }
+}
+const result = [];
+for (let i = 0; i < 3; i++) {
+    const cleanup = mount(main);
+    for (const observer of observers) {
+        observer.cb([{target: observer.target, isIntersecting: true}]);
+    }
+    result.push([observers.size, events.size, link['aria-current']]);
+    cleanup();
+    result.push([observers.size, events.size]);
+}
+process.stdout.write(JSON.stringify(result));
+"""
+    )
+    actual = subprocess.run(
+        [NODE, "-e", script], capture_output=True, text=True, check=True
+    )
+    assert json.loads(actual.stdout) == [[1, 2, "location"], [0, 0]] * 3

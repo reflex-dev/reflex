@@ -1,0 +1,1 @@
+`ReflexInstrumentor().instrument(workflow_identifiers=True)`, or `OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS=true`, records each reflex-workflow attempt's run, parent and event keys on its span, so a run's history can be assembled from traces. It is off by default; turn it on when your keys are surrogate ids.

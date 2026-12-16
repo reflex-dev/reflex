@@ -37,6 +37,15 @@ Here, `upper_text` is a computed var that always holds the upper case version of
 
 We recommend always using type annotations for computed vars.
 
+A page load computes every frontend computed var of every state, not only those
+the page uses. A cached computed var that raises is left out of the page load,
+and its error goes to the
+[backend exception handler](/docs/utility-methods/exception-handlers/) on every
+page load until its inputs change. An uncached var, or one that reads
+`is_hydrated`, is also computed by the events that finish the page load, so one
+that raises still stops it. Return a fallback value instead, for example
+`self._data.get("user", "")`.
+
 ## Cached Vars
 
 By default, all computed vars are cached (`cache=True`). A cached var is only
@@ -99,6 +108,31 @@ time the state is modified. `last_counter_a_update` is a cached computed var (us
 the default `cache=True`) that only depends on `counter_a`, so it only gets recomputed
 when `counter_a` changes. Similarly `last_counter_b_update` only depends on `counter_b`,
 and thus is updated only when `counter_b` changes.
+
+## Initial Values
+
+When the app is compiled, Reflex runs the getter of every computed var to get the
+value the page shows until it connects to the backend. If a getter cannot run then,
+for example because it queries a database or reads the logged-in user, pass
+`initial_value` and Reflex compiles that value instead.
+
+```python
+class ProfileState(rx.State):
+    @rx.var(initial_value="Loading...")
+    def display_name(self) -> str:
+        return load_user_from_db().name
+
+    @rx.var
+    def greeting(self) -> str:
+        return f"Hello, {self.display_name}"
+```
+
+A computed var that reads one with an initial value, like `greeting`, is compiled
+from that initial value: its compiled value is `"Hello, Loading..."`. This holds
+for async computed vars too, whether they read sync or async computed vars.
+Its getter must accept the initial value, so give the initial value the getter's
+type. With `initial_value=None`, a getter that calls `self.display_name.upper()`
+fails to compile. Once the page connects, every getter runs on the real values.
 
 ## Async Computed Vars
 

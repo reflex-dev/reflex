@@ -50,13 +50,15 @@ html:has(.docs-nav-frame [data-announcement]) { --docs-header-height: 104px; }
   line-height: 24px;
   letter-spacing: 0;
 }
-.docs-sidebar-drawer #sidebar-container { min-height: 0; }
-.docs-sidebar-drawer #sidebar-container > div { padding-left: 16px; padding-right: 20px; }
+.docs-sidebar-drawer #mobile-sidebar-container { min-height: 0; }
+.docs-sidebar-drawer #mobile-sidebar-container > div { padding-left: 16px; padding-right: 20px; }
 .docs-sidebar-drawer a:where(:not([aria-current='page'], [aria-current='true'])) p {
   color: var(--foreground);
 }
 .docs-sidebar-drawer a:hover p { color: var(--foreground); }
 .docs-sidebar-drawer a[aria-current='page'] p { font-weight: 500; }
+.docs-sidebar-drawer summary p,
+.docs-sidebar-drawer .docs-sidebar-group-label { font-weight: 500; }
 .docs-sidebar-drawer a:focus-visible,
 .docs-sidebar-drawer summary:focus-visible {
   outline: 2px solid var(--ring);
@@ -69,7 +71,12 @@ html:has(.docs-nav-frame [data-announcement]) { --docs-header-height: 104px; }
   }
 }
 
-/* The announcement uses one black strip and a coordinated text/arrow shine. */
+/* Keep keyboard and pointer disclosure changes immediate in both rails. */
+:is(.docs-sidebar, .docs-sidebar-drawer) summary > svg:last-child {
+  transition: none;
+}
+
+/* Keep the announcement static while readers scroll. */
 .docs-nav-frame .docs-announcement {
   position: relative;
   height: 40px;
@@ -90,16 +97,6 @@ html:has(.docs-nav-frame [data-announcement]) { --docs-header-height: 104px; }
 .docs-announcement-cta { display: inline-flex; align-items: center; gap: 6px; }
 .docs-announcement-link:is(:hover, :focus-visible) .docs-announcement-cta { text-decoration: underline; text-underline-offset: 3px; }
 .docs-announcement-shine { display: none; color: #fff; pointer-events: none; user-select: none; }
-@supports (mask-image: linear-gradient(black, transparent)) {
-  .docs-announcement-shine {
-    display: flex;
-    mask-image: linear-gradient(90deg, transparent 40%, black 48%, black 52%, transparent 60%);
-    mask-size: 400% 100%;
-    mask-repeat: no-repeat;
-    animation: docs-announcement-row-shimmer 4500ms linear infinite;
-  }
-}
-@keyframes docs-announcement-row-shimmer { from { mask-position: 100% 0; } to { mask-position: 0% 0; } }
 .docs-announcement-dismiss {
   position: absolute;
   top: 6px;
@@ -143,6 +140,13 @@ html:has(.docs-nav-frame [data-announcement]) { --docs-header-height: 104px; }
 @media (prefers-reduced-motion: reduce) {
   .docs-nav-frame > .docs-navbar-header,
   .docs-navbar-mobile-link { transition: none; }
+
+  /* Vaul injects its own slide keyframes and inline drag transitions. */
+  .docs-sidebar-drawer[data-vaul-drawer],
+  .docs-sidebar-overlay[data-vaul-overlay] {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 .docs-navbar-cta, .docs-navbar-cta > div, .docs-navbar-github, .docs-navbar-github > div, .docs-navbar-link, .docs-navbar-menu-trigger { border-radius: var(--docs-control-radius); }

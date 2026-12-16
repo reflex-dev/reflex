@@ -5,6 +5,9 @@ from os.path import commonprefix
 
 from reflex.utils.format import to_snake_case
 
+from reflex_docs.sections import PLATFORM, docs_section
+from reflex_docs.utils.acronyms import uppercase_acronyms
+
 GENERIC_DESCRIPTION_TEMPLATE = "{subject}: documentation, examples, and reference for building Python web applications with Reflex."
 
 # Frontmatter components documented under a different public constructor.
@@ -32,19 +35,19 @@ PAGE_DESCRIPTIONS = {
     "api-reference/state": "Explore the State class API for managing reactive app data, computed values, event handlers, and state updates in Reflex.",
     "api-reference/var": "Explore the Var API for representing frontend expressions and working with typed reactive values in Reflex.",
     "api-reference/environment-variables": "Look up Reflex environment variables, their types, and defaults to configure development, builds, and application runtime behavior.",
-    "hosting/cli/deploy": "Reference the Reflex Cloud deploy command and its options for publishing an application from your terminal.",
-    "hosting/cli/projects": "Reference Reflex Cloud CLI project commands and options for organizing hosted applications into projects.",
-    "hosting/cli/scan": "Run a Reflex-aware security review of your app source with the Cloud CLI scan command. Reference its options and output controls.",
-    "hosting/cli/apps": "Reference Reflex Cloud CLI app commands and options for managing your hosted applications from the terminal.",
-    "hosting/cli/config": "Reference Reflex Cloud CLI configuration commands and options for managing your local hosting configuration.",
-    "hosting/cli/secrets": "Reference Reflex Cloud CLI secret commands and options for managing sensitive values used by hosted applications.",
-    "hosting/cli/regions": "Reference Reflex Cloud CLI region commands to explore available deployment locations for your applications.",
-    "hosting/cli/providers": "Reference Reflex Cloud CLI provider commands and options for working with supported cloud providers.",
-    "hosting/cli/login": "Reference Reflex Cloud CLI login options for authenticating your terminal with your hosting account.",
-    "hosting/cli/vmtypes": "Reference Reflex Cloud CLI VM type commands to explore compute options for hosted applications.",
-    "overview": "Explore Reflex Cloud hosting and find guides for deploying applications, managing secrets, and monitoring your apps.",
-    "ai/figma": "Check the status of the planned Figma integration for Reflex Build. This integration is coming soon.",
-    "ai/integrations/overview": "Browse Reflex Build integrations for databases, AI services, and external tools, and find setup guides for connecting your app.",
+    "hosting/cli/deploy": "Reference the reflex deploy command and its options for publishing an application from your terminal.",
+    "hosting/cli/projects": "Reference Reflex CLI project commands and options for organizing hosted applications into projects.",
+    "hosting/cli/scan": "Run a security review of your app source with the reflex cloud scan command. Reference its options and output controls.",
+    "hosting/cli/apps": "Reference Reflex CLI app commands and options for managing your hosted applications from the terminal.",
+    "hosting/cli/config": "Reference Reflex CLI configuration commands and options for managing your local hosting configuration.",
+    "hosting/cli/secrets": "Reference Reflex CLI secret commands and options for managing sensitive values used by hosted applications.",
+    "hosting/cli/regions": "Reference Reflex CLI region commands to explore available deployment locations for your applications.",
+    "hosting/cli/providers": "Reference Reflex CLI provider commands and options for working with supported cloud providers.",
+    "hosting/cli/login": "Reference Reflex CLI login options for authenticating your terminal with your hosting account.",
+    "hosting/cli/vmtypes": "Reference Reflex CLI VM type commands to explore compute options for hosted applications.",
+    "overview": "Explore hosting on Reflex and find guides for deploying applications, managing secrets, and monitoring your apps.",
+    "ai/figma": "Use exported Figma frames in a thread and turn brand styles into a reusable design system.",
+    "ai/integrations/overview": "Browse Reflex integrations for databases, AI services, and external tools, and find setup guides for connecting your app.",
     "enterprise/components": "Explore enterprise Reflex components for advanced data grids, charts, editors, and interactive workflows, with guides and examples.",
     "library/typography/em": "Add semantic emphasis to inline text with rx.text.em. See a Python example of emphasizing words within a Reflex text component.",
     "library/typography/quote": "Mark short inline quotations with rx.text.quote. See how to include quoted text within a Reflex text component.",
@@ -128,25 +131,18 @@ def docs_metadata(
     Returns:
         The search title and description.
     """
-    acronyms = {
-        "ai": "AI",
-        "api": "API",
-        "cli": "CLI",
-        "html": "HTML",
-        "css": "CSS",
-        "mcp": "MCP",
-        "sdk": "SDK",
-    }
     parents = [
-        " ".join(acronyms.get(word, word.capitalize()) for word in part.split("-"))
+        uppercase_acronyms(" ".join(word.capitalize() for word in part.split("-")))
         for part in path.strip("/").split("/")[:-1]
     ]
+    # Platform guides retain their /ai/ and /hosting/ URLs for existing links.
+    if parents and docs_section(path) == PLATFORM:
+        parents[0] = "Platform"
     if title.lower() == "index" and parents:
         title = " ".join(
-            acronyms.get(word, word.capitalize())
-            for word in path.strip("/").split("/")[-1].split("-")
+            word.capitalize() for word in path.strip("/").split("/")[-1].split("-")
         )
-    title = " ".join(acronyms.get(word.lower(), word) for word in title.split())
+    title = uppercase_acronyms(title)
     context = [
         parent for parent in reversed(parents) if parent.lower() != title.lower()
     ]
