@@ -6,7 +6,12 @@ from collections.abc import Sequence
 
 from reflex_base.components.component import field
 from reflex_base.components.tags.tag import CommonTag
-from reflex_base.event import EventChain, EventHandler, passthrough_event_spec
+from reflex_base.event import (
+    EventChain,
+    EventHandler,
+    EventSpec,
+    passthrough_event_spec,
+)
 from reflex_base.utils.format import format_prop, wrap
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars import get_unique_variable_name
@@ -50,8 +55,20 @@ class Clipboard(Fragment):
                 targets.append(c.id)
 
         if "on_paste" in props:
-            # Capture the event actions for the on_paste handler if not specified.
-            props.setdefault("on_paste_event_actions", props["on_paste"].event_actions)
+            # Convert the trigger first so handler lists and lambdas expose the
+            # event actions to apply to the native paste event.
+            chain = props["on_paste"] = EventChain.create(
+                props["on_paste"],
+                args_spec=cls.get_event_triggers()["on_paste"],
+                key="on_paste",
+            )
+            event_actions = {}
+            if isinstance(chain, EventChain):
+                for event in chain.events:
+                    if isinstance(event, EventSpec):
+                        event_actions.update(event.event_actions)
+                event_actions.update(chain.event_actions)
+            props.setdefault("on_paste_event_actions", event_actions)
 
         return super().create(*children, **props)
 
