@@ -4,8 +4,11 @@ import struct
 from pathlib import Path
 
 import reflex as rx
+from reflex_base import constants
 
-_SCREENSHOTS = Path(__file__).resolve().parents[3] / "assets" / "platform-guides"
+_SCREENSHOTS = (
+    Path(__file__).resolve().parents[3] / constants.Dirs.APP_ASSETS / "platform-guides"
+)
 
 
 def platform_screenshot(name: str, alt: str, max_width: int = 960) -> rx.Component:
