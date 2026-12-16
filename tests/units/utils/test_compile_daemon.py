@@ -337,6 +337,18 @@ def test_missed_changes_catches_edits_during_compile(tmp_path):
     assert compile_daemon._missed_changes(after, after) == set()
 
 
+def _publish_inputs(*files: Path) -> None:
+    """Publish a synthetic build through the daemon's readiness protocol.
+
+    Args:
+        files: Dependencies to include in the watch scope.
+    """
+    root = compile_daemon._built_inputs_path().parent
+    state = compile_daemon._WatchState([], root, known=set(files))
+    state.checkpoint = compile_daemon._dependency_snapshot(state)
+    compile_daemon._record_compile_result(state, success=True, pending=set())
+
+
 def test_wait_for_compile_respects_lock(tmp_path, monkeypatch):
     import time
 
@@ -345,7 +357,7 @@ def test_wait_for_compile_respects_lock(tmp_path, monkeypatch):
     monkeypatch.setattr("reflex.utils.prerequisites.get_backend_dir", lambda: tmp_path)
     monkeypatch.setattr(compile_daemon, "_daemon_claimed", lambda: True)
     # A ready daemon with no compile in progress returns at once.
-    compile_daemon._record_built_inputs({})
+    _publish_inputs()
     start = time.monotonic()
     assert compile_daemon.wait_for_compile(timeout=1)
     assert time.monotonic() - start < 0.2
@@ -380,8 +392,7 @@ def test_record_built_inputs_retries_windows_readers(
     monkeypatch.setattr(compile_daemon.constants, "IS_WINDOWS", True)
     page = tmp_path / "page.py"
     page.write_text("v1")
-    built = compile_daemon._snapshot({page})
-    compile_daemon._record_built_inputs(built)
+    _publish_inputs(page)
     record = compile_daemon._built_inputs_path()
     previous_record = record.read_text()
     mtime = page.stat().st_mtime_ns + 1_000_000_000
@@ -413,7 +424,7 @@ def test_record_built_inputs_retries_windows_readers(
     monkeypatch.setattr(Path, "replace", replace_after_reader_closes)
     sleep = Mock()
     monkeypatch.setattr(compile_daemon.time, "sleep", sleep)
-    compile_daemon._record_built_inputs(compile_daemon._snapshot({page}))
+    _publish_inputs(page)
     assert compile_daemon._built_inputs_current()
     assert sleep.call_count == blocked_attempts
     assert not list(tmp_path.glob("*.tmp"))
@@ -433,7 +444,7 @@ def test_record_built_inputs_propagates_errors(
     """Bound retries, retain the old record, and remove a failed temporary write."""
     monkeypatch.setattr("reflex.utils.prerequisites.get_backend_dir", lambda: tmp_path)
     monkeypatch.setattr(compile_daemon.constants, "IS_WINDOWS", is_windows)
-    compile_daemon._record_built_inputs({})
+    _publish_inputs()
     record = compile_daemon._built_inputs_path()
     previous_record = record.read_text()
     replace = Mock(side_effect=error)
@@ -441,7 +452,7 @@ def test_record_built_inputs_propagates_errors(
     sleep = Mock()
     monkeypatch.setattr(compile_daemon.time, "sleep", sleep)
     with pytest.raises(type(error)) as raised:
-        compile_daemon._record_built_inputs({tmp_path / "page.py": (1, 1, 1, 1)})
+        _publish_inputs(tmp_path / "page.py")
     assert raised.value is error
     assert replace.call_count == attempts
     assert sleep.call_count == attempts - 1
@@ -462,8 +473,7 @@ def test_wait_for_compile_waits_for_unbuilt_edits(tmp_path, monkeypatch):
     monkeypatch.setattr(compile_daemon, "_daemon_claimed", lambda: True)
     page = tmp_path / "page.py"
     page.write_text("v1")
-    built = compile_daemon._snapshot({page})
-    compile_daemon._record_built_inputs(built)
+    _publish_inputs(page)
     start = time.monotonic()
     compile_daemon.wait_for_compile(timeout=1)
     assert time.monotonic() - start < 0.2
@@ -473,9 +483,7 @@ def test_wait_for_compile_waits_for_unbuilt_edits(tmp_path, monkeypatch):
     compile_daemon.wait_for_compile(timeout=0.3)
     assert time.monotonic() - start >= 0.3
     # The daemon builds the edit: the worker proceeds.
-    timer = threading.Timer(
-        0.1, compile_daemon._record_built_inputs, [compile_daemon._snapshot({page})]
-    )
+    timer = threading.Timer(0.1, _publish_inputs, [page])
     timer.start()
     start = time.monotonic()
     try:
@@ -508,6 +516,80 @@ def test_global_edits_block_workers_before_daemon_restart(tmp_path, monkeypatch,
     after = compile_daemon._dependency_snapshot(state)
     assert compile_daemon._missed_changes(before, after) == {path}
     assert not compile_daemon.wait_for_compile(timeout=0.05)
+
+
+@pytest.mark.parametrize(
+    "path", ["app/state.py", "settings.json", "posts/data.csv", "list/new.txt"]
+)
+def test_new_inputs_block_workers_before_watcher_event(tmp_path, monkeypatch, path):
+    """The backend may restart before the daemon sees the new file."""
+    app = tmp_path / "app"
+    posts = tmp_path / "posts"
+    directory = tmp_path / "list"
+    for folder in (app, posts, directory):
+        folder.mkdir()
+    unread = directory / "log.txt"
+    unread.touch()
+    observed = [f"dir:{directory}", f"exists:{tmp_path / 'settings.json'}"]
+    page = {
+        "observed": {key: page_cache.observation(key) for key in observed},
+        "declared": {"digest": "test", "files": [], "globs": [str(posts / "*.csv")]},
+    }
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("reflex.utils.prerequisites.get_backend_dir", lambda: tmp_path)
+    monkeypatch.setattr(disk_cache, "load_manifest", lambda: {"pages": {"index": page}})
+    monkeypatch.setattr(compile_daemon, "_daemon_claimed", lambda: True)
+    state = compile_daemon._WatchState.build([app], tmp_path)
+    state.checkpoint = compile_daemon._dependency_snapshot(state)
+    compile_daemon._record_compile_result(state, success=True, pending=set())
+
+    # The watcher ignores unrelated output and edits to unread listing entries.
+    (app / ".web").mkdir()
+    (app / ".web" / "generated.py").touch()
+    (app / "notes.txt").touch()
+    unread.write_text("a new message")
+    assert compile_daemon.wait_for_compile(timeout=1)
+
+    added = tmp_path / path
+    added.write_text("stateful = True")
+    assert state.accepts(added)
+    assert compile_daemon._built_inputs_current() is None
+
+    # A fresh compile lets the worker proceed even for a previously unknown input.
+    assert state.reconcile({added}) == {
+        directory if added.parent == directory else added
+    }
+    compile_daemon._record_compile_result(state, success=True, pending=set())
+    assert compile_daemon.wait_for_compile(timeout=1)
+
+
+@pytest.mark.parametrize("in_progress", [True, False], ids=["compiling", "published"])
+def test_workers_recheck_publication_after_scanning_inputs(
+    tmp_path, monkeypatch, in_progress
+):
+    """The daemon can start or finish another build while the worker scans."""
+    monkeypatch.setattr("reflex.utils.prerequisites.get_backend_dir", lambda: tmp_path)
+    monkeypatch.setattr(compile_daemon, "_daemon_claimed", lambda: True)
+    state = compile_daemon._WatchState([tmp_path], tmp_path)
+    state.checkpoint = compile_daemon._dependency_snapshot(state)
+    compile_daemon._record_compile_result(state, success=True, pending=set())
+    check = compile_daemon._built_inputs_current
+
+    with contextlib.ExitStack() as stack:
+
+        def during_scan():
+            result = check()
+            if result:
+                if in_progress:
+                    assert stack.enter_context(compile_daemon._compile_lock())
+                else:
+                    compile_daemon._record_compile_result(
+                        state, success=False, pending=set()
+                    )
+            return result
+
+        monkeypatch.setattr(compile_daemon, "_built_inputs_current", during_scan)
+        assert not compile_daemon.wait_for_compile(timeout=0.1)
 
 
 def test_first_party_module_names_caches_file_classification(tmp_path, monkeypatch):
@@ -1025,7 +1107,7 @@ def test_reload_worker_defers_during_restart(tmp_path, monkeypatch, replacement)
     decisions = []
     descriptor = compile_daemon._claim_daemon()
     assert descriptor is not None
-    compile_daemon._record_built_inputs({})
+    _publish_inputs()
 
     def exit_for_restart():
         restart.wait(timeout=5)
@@ -1048,7 +1130,7 @@ def test_reload_worker_defers_during_restart(tmp_path, monkeypatch, replacement)
             assert child is not None
             try:
                 decisions.append(compile_daemon.owns_compilation())
-                compile_daemon._record_built_inputs({})
+                _publish_inputs()
                 decisions.append(compile_daemon.wait_for_compile(timeout=1))
             finally:
                 os.close(child)
@@ -1738,7 +1820,7 @@ def test_daemon_compiles_an_edit_made_before_its_first_snapshot(tmp_path, monkey
     monkeypatch.setattr("reflex.utils.prerequisites.get_backend_dir", lambda: tmp_path)
     # An earlier daemon may have left a valid-looking marker behind.
     assert compile_daemon._built_inputs_current() is None
-    compile_daemon._record_built_inputs({})
+    _publish_inputs()
     startup = []
     monkeypatch.setattr(
         compile_daemon,
@@ -1902,7 +1984,7 @@ def test_claiming_daemon_blocks_readers_of_previous_build(tmp_path, monkeypatch)
 
     monkeypatch.setattr(prerequisites, "get_backend_dir", lambda: tmp_path)
     monkeypatch.setattr(compile_daemon.signal, "signal", Mock())
-    compile_daemon._record_built_inputs({})
+    _publish_inputs()
     ownership = compile_daemon._daemon_lock_path()
     progress = compile_daemon._lock_path()
     acquire = compile_daemon._acquire_lock
@@ -1956,7 +2038,7 @@ def test_daemon_without_its_lock_does_not_serve(tmp_path, monkeypatch, lock):
     monkeypatch.setattr(
         compile_daemon, "_built_inputs_path", lambda: tmp_path / "ready"
     )
-    compile_daemon._record_built_inputs({})
+    _publish_inputs()
     monkeypatch.setattr(compile_daemon, "_daemon_lock_path", lambda: lock_path)
     monkeypatch.setattr(compile_daemon, "_LOCK_ACQUIRE_TIMEOUT", 0.05)
     warning = Mock()
@@ -2181,7 +2263,7 @@ def test_snapshot_detects_replaced_file_with_same_mtime(tmp_path, monkeypatch):
     page = tmp_path / "data.md"
     page.write_text("old")
     before = compile_daemon._snapshot({page})
-    compile_daemon._record_built_inputs(before)
+    _publish_inputs(page)
     replacement = tmp_path / "replacement"
     replacement.write_text("new")
     os.utime(replacement, ns=(1, page.stat().st_mtime_ns))
@@ -2453,7 +2535,7 @@ def test_dangling_link_changes_during_watch_gap(tmp_path, monkeypatch):
     after = compile_daemon._snapshot({link})
     assert compile_daemon._missed_changes(before, after) == {link}
     assert compile_daemon._built_inputs_path().parent == tmp_path
-    compile_daemon._record_built_inputs(after)
+    _publish_inputs(link)
     assert compile_daemon._built_inputs_current()
     link.unlink()
     assert compile_daemon._built_inputs_current() is None

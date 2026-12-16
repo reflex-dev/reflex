@@ -30,6 +30,7 @@ from reflex_base.environment import environment
 from reflex_base.utils import log
 
 from reflex.compiler import dependencies, page_cache
+from reflex.compiler.queries import fingerprint
 from reflex.utils import path_ops
 
 logger = logging.getLogger(__name__)
@@ -699,6 +700,18 @@ def _dependency_snapshot(state: _WatchState) -> _Snapshot:
     return snapshot
 
 
+def _snapshot_digest(snapshot: _Snapshot) -> str:
+    """Fingerprint file metadata, directory observations and explicit absences.
+
+    Args:
+        snapshot: The dependency snapshot to compare across processes.
+
+    Returns:
+        A stable digest independent of set and dictionary iteration order.
+    """
+    return fingerprint(sorted((str(p), stamp) for p, stamp in snapshot.items()))
+
+
 def _record_compile_result(
     state: _WatchState, *, success: bool, pending: set[Path]
 ) -> None:
@@ -710,17 +723,22 @@ def _record_compile_result(
         pending: Edits that still need a follow-up compile.
     """
     if pending or state.checkpoint is None:
-        _record_built_inputs(None)
+        _write_compile_result(None)
         return
-    # A failed attempt may have no manifest. A fix to any watched source
-    # should make workers wait for the next attempt instead of falling back.
-    inputs: _Snapshot = {
-        p: m
-        for p, m in state.checkpoint.items()
-        if (not success or p in state.known or p in state.globals_)
-        and not isinstance(m, _DirectoryStamp)
-    }
-    _record_built_inputs(inputs, success=success)
+    # Save the daemon's actual watch scope. Re-discovering roots in the
+    # worker can include a new top-level tree the daemon does not watch yet.
+    _write_compile_result({
+        "success": success,
+        "snapshot": _snapshot_digest(state.checkpoint),
+        "root": str(state.root),
+        "roots": list(map(str, state.roots)),
+        "known": list(map(str, state.known)),
+        "globals": list(map(str, state.globals_)),
+        "globs": list(state.globs),
+        "directories": {
+            str(path): listing for path, listing in state.directories.items()
+        },
+    })
 
 
 def _recorded_inputs(
@@ -1230,25 +1248,16 @@ def _claim_daemon() -> int | None:
         return descriptor
 
 
-def _record_built_inputs(snapshot: _Snapshot | None, *, success: bool = True) -> None:
+def _write_compile_result(record: dict[str, object] | None) -> None:
     """Atomically record a pending or completed attempt for reload workers.
 
     Args:
-        snapshot: Input metadata, or None while another build is pending.
-        success: Whether the completed attempt produced current outputs.
+        record: Build result with its watch inputs, or None while pending.
     """
     path = _built_inputs_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
-        record = (
-            None
-            if snapshot is None
-            else {
-                "success": success,
-                "inputs": {str(p): m for p, m in snapshot.items()},
-            }
-        )
         tmp.write_text(json.dumps(record))
         for attempt in range(_BUILT_INPUTS_WRITE_ATTEMPTS):
             try:
@@ -1274,15 +1283,26 @@ def _built_inputs_current() -> bool | None:
     """
     try:
         record = json.loads(_built_inputs_path().read_text())
-    except (OSError, ValueError):
+        if not isinstance(record, dict) or not isinstance(record.get("success"), bool):
+            return None
+        state = _WatchState(
+            roots=list(map(Path, record["roots"])),
+            root=Path(record["root"]),
+            known=set(map(Path, record["known"])),
+            globals_=set(map(Path, record["globals"])),
+            globs=set(record["globs"]),
+            directories={
+                Path(p): dependencies.Listing(*entry) if entry else None
+                for p, entry in record["directories"].items()
+            },
+        )
+        # Reuse the same filtered discovery as the watcher. Checking only
+        # previously known files misses new sources, glob matches and listings.
+        if _snapshot_digest(_dependency_snapshot(state)) == record["snapshot"]:
+            return record["success"]
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        # A missing, incompatible or unreadable record cannot authorize a marker.
         return None
-    match record:
-        case {"success": bool() as success, "inputs": dict() as inputs}:
-            if all(
-                _watch_key(Path(path)) == (tuple(key) if isinstance(key, list) else key)
-                for path, key in inputs.items()
-            ):
-                return success
     return None
 
 
@@ -1299,15 +1319,30 @@ def wait_for_compile(timeout: float = _LOCK_WAIT_TIMEOUT) -> bool:
         True for a current build. False on failure, daemon exit or timeout.
     """
     lock = _lock_path()
+    path = _built_inputs_path()
     deadline = time.monotonic() + timeout
     waited = False
-    while time.monotonic() < deadline:
+    rejected = None
+    retry_at = 0.0
+    while (now := time.monotonic()) < deadline:
         if _daemon_claimed():
+            # The record is atomically replaced. Avoid re-walking the same
+            # stale tree every poll, but allow a reverted edit to settle.
+            stamp = page_cache._stat_key(path)
             if (
-                not path_ops.is_locked(lock)
-                and (result := _built_inputs_current()) is not None
+                stamp is not None
+                and (stamp != rejected or now >= retry_at)
+                and not path_ops.is_locked(lock)
             ):
-                return result
+                result = _built_inputs_current()
+                if (
+                    result is not None
+                    and page_cache._stat_key(path) == stamp
+                    and not path_ops.is_locked(lock)
+                ):
+                    return result
+                rejected = stamp
+                retry_at = time.monotonic() + _WATCH_TIMEOUT_MS / 1000
         elif not path_ops.is_locked(
             _daemon_lock_path().with_suffix(_SUPERVISOR_LOCK_SUFFIX)
         ):
