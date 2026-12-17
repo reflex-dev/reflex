@@ -1138,3 +1138,15 @@ def test_serializer_caches_release_classes_past_their_size():
     finally:
         for fn in cached_fns:
             fn.cache_clear()
+
+
+def test_set_serialization_order():
+    """Only unordered collections are reordered, including nested frozensets."""
+    assert json_dumps({10, 2, 1}) == "[1, 2, 10]"
+    assert json_dumps(frozenset({"z", "a"})) == '["a", "z"]'
+    assert json_dumps({1, "two"}) == '["two", 1]'
+    assert (
+        json_dumps({frozenset({"d", "a"}), frozenset({"c", "b"})})
+        == '[["a", "d"], ["b", "c"]]'
+    )
+    assert json_dumps(["z", "a", "z"]) == '["z", "a", "z"]'

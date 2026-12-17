@@ -404,6 +404,23 @@ if find_spec("pydantic"):
         return model.model_dump()
 
 
+def _ordered_set(value: set | frozenset) -> list:
+    """Give compiled state and backend hydration hashes the same element order.
+
+    Args:
+        value: The set to serialize.
+
+    Returns:
+        Elements in a stable order, including mixed and nested sets.
+    """
+    if all(isinstance(item, str) for item in value) or all(
+        isinstance(item, int) for item in value
+    ):
+        return sorted(value)
+    # Mixed types need not compare, and frozensets only define a partial order.
+    return sorted(value, key=lambda item: json.dumps(item, default=serialize))
+
+
 @serializer
 def serialize_set(value: set) -> list:
     """Serialize a set to a JSON serializable list.
@@ -414,7 +431,7 @@ def serialize_set(value: set) -> list:
     Returns:
         The serialized list.
     """
-    return list(value)
+    return _ordered_set(value)
 
 
 @serializer
@@ -427,7 +444,7 @@ def serialize_frozenset(value: frozenset) -> list:
     Returns:
         The serialized list.
     """
-    return list(value)
+    return _ordered_set(value)
 
 
 @serializer
