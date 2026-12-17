@@ -14,6 +14,7 @@ from reflex_base.utils.exceptions import ConfigError
 from reflex_base.vars.base import Var
 from reflex_base.vars.object import ObjectVar
 from reflex_feedback import FeedbackPlugin, recorder
+from reflex_feedback import plugin as feedback
 
 import reflex as rx
 
@@ -22,6 +23,7 @@ STATE = {
     "status": "status",
     "problem": "problem",
     "error": "error",
+    "refusal": "refusal",
     "time_left": "timeLeft",
     "microphone": "microphone",
     "microphone_problem": "microphoneProblem",
@@ -96,6 +98,7 @@ def test_vars_match_the_browser_module():
     [
         ("status", recorder.Status),
         ("problem", recorder.Problem),
+        ("refusal", recorder.Refusal),
         ("microphone", recorder.Microphone),
         ("microphoneProblem", recorder.MicrophoneProblem),
     ],
@@ -103,6 +106,14 @@ def test_vars_match_the_browser_module():
 def test_values_match_the_browser_module(field: str, literal: type):
     """The documented values of a field are the ones the browser module gives it."""
     assert tuple(re.findall(r'"(\w*)"', _state_type()[field])) == get_args(literal)
+
+
+def test_refusals_match_the_endpoint():
+    """The browser takes each refusal the endpoint answers, and only those."""
+    (names,) = re.findall(r"const REFUSALS = new Set\(\[(.*?)\]\);", MODULE, re.DOTALL)
+    refusals = set(get_args(recorder.Refusal)) - {""}
+    assert set(re.findall(r'"(\w+)"', names)) == refusals
+    assert set(feedback._REFUSALS) == refusals
 
 
 def test_actions_run_in_the_event_trigger():

@@ -51,7 +51,8 @@ Status = Literal[
     # The last frames and the end of the video are being saved.
     "finishing",
     "uploading",
-    # The upload failed. The recording is kept until it is sent or discarded.
+    # The upload failed, or the app refused it: see ``refusal``. The recording
+    # is kept until it is sent or discarded.
     "failed",
     # The recording stopped with nothing recorded.
     "empty",
@@ -66,6 +67,19 @@ Problem = Literal[
     "no_source",
     # Any other failure: see ``error``.
     "failed",
+]
+Refusal = Literal[
+    # The upload failed, as the backend or the network did: sending it again
+    # may work.
+    "",
+    # The app is not taking feedback for now, as its owner turned it off.
+    "not_accepting",
+    # The app takes feedback only from its signed-in users.
+    "sign_in_required",
+    # The recording is larger than the app takes.
+    "too_large",
+    # The app refused it for another reason.
+    "refused",
 ]
 Microphone = Literal[
     # The plugin's ``microphone`` option is False.
@@ -150,6 +164,10 @@ status: StringVar
 problem: StringVar
 # The browser's description of the problem, for the user to pass on.
 error: StringVar
+# Why the app refused the last upload: one of the values of ``Refusal``. Empty
+# when it was not refused, which while ``status`` is ``"failed"`` means sending
+# it again may work.
+refusal: StringVar
 # The seconds left until the recording stops and is sent on its own.
 time_left: NumberVar[int]
 # Whether the user is heard: one of the values of ``Microphone``.
@@ -191,6 +209,7 @@ _VARS: dict[str, Var] = {
     "status": _state("status", str),
     "problem": _state("problem", str),
     "error": _state("error", str),
+    "refusal": _state("refusal", str),
     "time_left": _state("time_left", int, "timeLeft"),
     "microphone": _state("microphone", str),
     "microphone_problem": _state("microphone_problem", str, "microphoneProblem"),

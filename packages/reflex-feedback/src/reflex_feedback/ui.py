@@ -238,6 +238,43 @@ def _microphone_button(
     )
 
 
+def _failure(failed: str) -> rx.Var[str]:
+    """Get what to tell the user once the upload failed, or the app refused it.
+
+    Args:
+        failed: What to tell them when it failed, and sending it again may work.
+
+    Returns:
+        The message for ``recorder.refusal``.
+    """
+    return rx.match(
+        recorder.refusal,
+        (
+            "not_accepting",
+            (
+                "This app isn't accepting feedback right now. Your recording "
+                "is saved here, so you can send it later."
+            ),
+        ),
+        (
+            "sign_in_required",
+            "Sign in to send feedback. Your recording is saved here.",
+        ),
+        ("too_large", "This recording is too large to send. Download it to keep it."),
+        ("refused", "This app refused the recording. Your recording is saved here."),
+        failed,
+    ).to(str)
+
+
+def _send_again_label() -> rx.Var[str]:
+    """Get the label of the button that sends a recording again after it failed.
+
+    Returns:
+        "Retry" when sending it again may work, else "Send".
+    """
+    return rx.cond(recorder.refusal == "", "Retry", "Send").to(str)
+
+
 def message() -> rx.Var[str]:
     """Get what the toolbar tells the user while it does not show the clock.
 
@@ -279,7 +316,7 @@ def message() -> rx.Var[str]:
             ),
             ("finishing", "Finishing…"),
             ("uploading", "Uploading…"),
-            ("failed", "Upload failed."),
+            ("failed", _failure("Upload failed.")),
             ("empty", "Nothing was recorded."),
             ("sent", "Thanks! Your feedback was sent."),
             "",
@@ -341,7 +378,7 @@ def _controls() -> rx.Component:
         (
             "failed",
             rx.fragment(
-                button("Retry", on_click=recorder.send),
+                button(_send_again_label(), on_click=recorder.send),
                 button("Save video", on_click=recorder.save_videos),
                 discard,
             ),

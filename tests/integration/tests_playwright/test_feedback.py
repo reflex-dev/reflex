@@ -75,6 +75,7 @@ def FeedbackApp():
     from datetime import datetime
 
     import reflex_feedback
+    from reflex_feedback.plugin import _Refused
 
     import reflex as rx
     from reflex.utils.exceptions import ImmutableStateError
@@ -83,6 +84,9 @@ def FeedbackApp():
     # (times in ISO 8601), each file's name, bytes and type, the tab's client
     # token, the user's name, and whether the state was read-only.
     received: list[tuple] = []
+    # What the handler does with the next submissions instead of taking them:
+    # fail, or return a refusal, as reflex_feedback.reflex_build does.
+    refusals: list[str] = []
 
     class UserState(rx.State):
         name: str = ""
@@ -98,6 +102,12 @@ def FeedbackApp():
             metadata: reflex_feedback.FeedbackMetadata,
             artifacts: Sequence[reflex_feedback.FeedbackArtifact],
         ):
+            if refusals:
+                refusal = refusals.pop(0)
+                if refusal == "fail":
+                    msg = "The store is down."
+                    raise RuntimeError(msg)
+                return _Refused(refusal)  # pyright: ignore[reportArgumentType]
             try:
                 self.submissions = -1
             except ImmutableStateError:
@@ -116,6 +126,7 @@ def FeedbackApp():
             ))
             async with self:
                 self.submissions += 1
+            return None
 
     def index():
         return rx.el.main(
@@ -916,6 +927,64 @@ def test_discard_recording(feedback_app: AppHarness, capture_page: Page):
     assert uploads == []
     launcher.click()
     expect(pause).to_be_visible()
+
+
+# The handler's failure is reported to the app's exception handler, which logs it.
+@pytest.mark.ignore_console_error
+def test_refused_upload_kept(feedback_app: AppHarness, capture_page: Page):
+    """An upload the app refuses says why, and keeps the recording to send later.
+
+    A failure offers to retry. Once the app takes the recording, it is sent.
+
+    Args:
+        feedback_app: The running app.
+        capture_page: A page that may record its tab.
+    """
+    page = capture_page
+    assert feedback_app.app_module is not None
+    received = feedback_app.app_module.received
+    refusals = feedback_app.app_module.refusals
+    sent = len(received)
+    _open_app(feedback_app, page)
+    page.get_by_role("button", name="Feedback", exact=True).click()
+    expect(page.get_by_role("button", name="Pause recording")).to_be_visible()
+    _wait_for_saved(page, chunks=1)
+    # A proxy in front of the backend refuses it as too large.
+    endpoint = "**/_reflex/feedback"
+    page.route(endpoint, lambda route: route.fulfill(status=413, body="Too large"))
+    page.get_by_role("button", name="Stop & send").click()
+    recovery = page.locator(".rxfb-recovery")
+    alert = recovery.get_by_role("alert")
+    expect(alert).to_have_text(
+        "This recording is too large to send. Download it to keep it."
+    )
+    page.unroute(endpoint)
+    refusals.extend(["fail", "not_accepting", "sign_in_required"])
+    # Each time: the button that sends it, then what the user is told and the
+    # button that sends it again.
+    for button, message, again in [
+        ("Send", "Upload failed. Your recording is saved here.", "Retry"),
+        (
+            "Retry",
+            (
+                "This app isn't accepting feedback right now. Your recording "
+                "is saved here, so you can send it later."
+            ),
+            "Send",
+        ),
+        ("Send", "Sign in to send feedback. Your recording is saved here.", "Send"),
+    ]:
+        recovery.get_by_role("button", name=button, exact=True).click()
+        expect(alert).to_have_text(message)
+        expect(recovery.get_by_role("button")).to_have_text([
+            "Download",
+            "Discard",
+            again,
+        ])
+    assert (refusals, len(received)) == ([], sent)
+    recovery.get_by_role("button", name="Send", exact=True).click()
+    expect(page.get_by_text("Thanks, feedback sent!")).to_be_visible(timeout=20_000)
+    assert len(received) == sent + 1
 
 
 def test_feedback_compact_toolbar(feedback_app: AppHarness, capture_page: Page):

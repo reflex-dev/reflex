@@ -37,6 +37,9 @@ import {
  * @property {"" | "no_sound" | "no_source" | "failed"} problem Why the tab
  *   could not be recorded, when it was last asked for.
  * @property {string} error The browser's description of the problem.
+ * @property {"" | "not_accepting" | "sign_in_required" | "too_large" | "refused"} refusal
+ *   Why the app refused the last upload, when it did: sending it again soon
+ *   would not get past that.
  * @property {number} timeLeft Seconds left of the time limit.
  * @property {"disabled" | "off" | "muted" | "on"} microphone
  * @property {"" | "blocked" | "unavailable" | "ended"} microphoneProblem Why
@@ -237,6 +240,13 @@ const STALE_MS = 24 * 60 * 60 * 1000;
 // recording. A tab duplicated from one still making it waits this long too,
 // then leaves the recording to that tab.
 const LOCK_WAIT_MS = 2000;
+// The refusals the backend's 4xx answers name.
+const REFUSALS = new Set([
+  "not_accepting",
+  "sign_in_required",
+  "too_large",
+  "refused",
+]);
 // Too little left of the time limit to continue the recording.
 const MIN_CONTINUE_MS = 1000;
 
@@ -259,6 +269,7 @@ const IDLE = {
   status: "idle",
   problem: "",
   error: "",
+  refusal: "",
   timeLeft: 0,
   microphone: "off",
   microphoneProblem: "",
@@ -1729,12 +1740,18 @@ async function submit(s) {
     return;
   }
   const videos = videosOf(parts);
-  publish({ status: "uploading" });
+  publish({ status: "uploading", refusal: "" });
+  /** @type {FeedbackState["refusal"]} */
+  let refusal;
   try {
-    await send(s, videos, describe(s, parts, videos));
+    refusal = await send(s, videos, describe(s, parts, videos));
   } catch (err) {
     console.error("Feedback upload failed:", err);
     publish({ status: "failed" });
+    return;
+  }
+  if (refusal) {
+    publish({ status: "failed", refusal });
     return;
   }
   s.sent = true;
@@ -1749,6 +1766,9 @@ async function submit(s) {
  * @param {Session} s
  * @param {Blob[]} videos
  * @param {ReturnType<typeof describe>} metadata
+ * @returns {Promise<FeedbackState["refusal"]>} Why the app refused it, or ""
+ *   once it has it.
+ * @throws {Error} When the backend failed, or could not be reached.
  */
 async function send(s, videos, metadata) {
   await waitForSession();
@@ -1769,9 +1789,14 @@ async function send(s, videos, metadata) {
     headers: { "Reflex-Client-Token": getToken() },
     body: form,
   });
-  if (!response.ok) {
+  if (response.ok) return "";
+  if (response.status >= 500) {
     throw new Error(`Feedback endpoint answered ${response.status}`);
   }
+  const body = await response.json().catch(() => null);
+  if (REFUSALS.has(body?.refusal)) return body.refusal;
+  // A proxy in front of the backend may limit the size too.
+  return response.status === 413 ? "too_large" : "refused";
 }
 
 /**

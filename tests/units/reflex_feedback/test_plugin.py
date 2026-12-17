@@ -26,6 +26,8 @@ from reflex_feedback import (
     ui,
 )
 from reflex_feedback import plugin as feedback
+from reflex_feedback.plugin import _Refused
+from reflex_feedback.recorder import Refusal
 from reflex_feedback.reflex_build import ReflexBuildFeedback
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
@@ -222,8 +224,8 @@ class _Backend:
     """The plugin's endpoint, behind a stand-in for the session middleware.
 
     The app's event processor is a stand-in too: it records each event, reading
-    the files while the endpoint keeps them open, and fails the handler when
-    told to.
+    the files while the endpoint keeps them open, and fails the handler or
+    returns its result when told to.
     """
 
     def __init__(self, mocker: MockerFixture, plugin: FeedbackPlugin):
@@ -240,6 +242,7 @@ class _Backend:
             tuple[str, str, type, Any, list[tuple[str, bytes, str]], Any]
         ] = []
         self.handler_error: Exception | None = None
+        self.handler_result: Any = None
         # The events themselves, as enqueued.
         self.events: list[Event] = []
         self.middleware: list[Any] = []
@@ -272,7 +275,8 @@ class _Backend:
             session_token: The session that sent it.
 
         Returns:
-            A future of the handler, failed when ``handler_error`` is set.
+            A future of the handler, failed when ``handler_error`` is set, else
+            resolved with ``handler_result``.
         """
         self.events.append(event)
         metadata = event.payload["metadata"]
@@ -291,7 +295,7 @@ class _Backend:
         ))
         future = asyncio.get_running_loop().create_future()
         if self.handler_error is None:
-            future.set_result(None)
+            future.set_result(self.handler_result)
         else:
             future.set_exception(self.handler_error)
         return future
@@ -395,7 +399,8 @@ def test_submission_requires_session_owning_token(
     response = backend.send(client_token=client_token)
     assert response.status_code == 403
     assert response.json() == {
-        "detail": "Sending feedback requires a session of this app."
+        "detail": "Sending feedback requires a session of this app.",
+        "refusal": "refused",
     }
     assert backend.enqueued == []
 
@@ -424,7 +429,10 @@ def test_submission_rejects_malformed_metadata(backend: _Backend, body: str):
     """Metadata without the shape the backend relies on is refused."""
     response = backend.send(metadata=body)
     assert response.status_code == 400
-    assert response.json() == {"detail": "The feedback metadata is malformed."}
+    assert response.json() == {
+        "detail": "The feedback metadata is malformed.",
+        "refusal": "refused",
+    }
     assert backend.enqueued == []
 
 
@@ -444,7 +452,8 @@ def test_submission_requires_declared_files(
     response = backend.send(files)
     assert response.status_code == 400
     assert response.json() == {
-        "detail": "Expected the files ['frame-1', 'video-1', 'video-2']."
+        "detail": "Expected the files ['frame-1', 'video-1', 'video-2'].",
+        "refusal": "refused",
     }
     assert backend.enqueued == []
 
@@ -484,7 +493,7 @@ def test_submission_rejects_unexpected_types(
     """The video and frames must be of the types the browser records."""
     response = backend.send(files)
     assert response.status_code == 415
-    assert response.json() == {"detail": detail}
+    assert response.json() == {"detail": detail, "refusal": "refused"}
     assert backend.enqueued == []
 
 
@@ -497,7 +506,10 @@ def test_submission_rejects_large_upload(mocker: MockerFixture):
     )
     response = backend.send()
     assert response.status_code == 413
-    assert response.json() == {"detail": "The feedback is too large."}
+    assert response.json() == {
+        "detail": "The feedback is too large.",
+        "refusal": "too_large",
+    }
     assert backend.enqueued == []
 
 
@@ -507,6 +519,25 @@ def test_handler_failure_is_reported(backend: _Backend):
     response = backend.send()
     assert response.status_code == 500
     assert response.json() == {"detail": "The feedback could not be stored."}
+
+
+@pytest.mark.parametrize(
+    ("refusal", "status", "detail"),
+    [
+        ("not_accepting", 409, "The app is not accepting feedback now."),
+        ("sign_in_required", 403, "Sending feedback requires signing in."),
+        ("too_large", 413, "The feedback is too large."),
+        ("refused", 422, "The feedback was refused."),
+    ],
+)
+def test_handler_refusal_is_answered(
+    backend: _Backend, refusal: Refusal, status: int, detail: str
+):
+    """A refusal the handler returns answers a 4xx naming it, which the browser tells the user."""
+    backend.handler_result = _Refused(refusal)
+    response = backend.send()
+    assert response.status_code == status
+    assert response.json() == {"detail": detail, "refusal": refusal}
 
 
 async def test_socket_events_for_the_handler_are_dropped(backend: _Backend):
