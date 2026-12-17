@@ -1,5 +1,0 @@
-TITLE: Tmpl | Index
-BODY:  Intros | Send |  | ReflexGPT may return factually incorrect or misleading responses. Use discretion. |  | Built with
-  did  wait: 2500
-  did  expect_missing: 'text=Error'
-RESULT: clean

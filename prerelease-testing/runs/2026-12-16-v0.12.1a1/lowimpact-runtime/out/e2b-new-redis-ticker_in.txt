@@ -1,1 +1,0 @@
-redis  ticker_in   next event ran after 19.8s; first event done=True exc=LockExpiredError("Lock expired for token tok-ticker_in-1797482330.8559968_reflex___state____state.__main_____s while processing. Consider increasing `app.state_; tick deltas seen by client=42 last=[0]

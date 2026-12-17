@@ -1,6 +1,0 @@
-DeprecationWarning: Passing strings to disable_plugins has been deprecated in 
-version 0.8.28. pass Plugin classes directly instead, e.g. 
-disable_plugins=[SitemapPlugin]. It will be completely removed in 1.0. 
-(rxconfig.py:17)
-REFLEX_SECRET_KEY keys must each be at least 32 bytes. Generate one with:
-python -c "import secrets; print(secrets.token_hex(32))"

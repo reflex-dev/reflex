@@ -1,4 +1,0 @@
-redis  stream                 next event done after 0.00s          stored=(100, [0, 1, 2, 3, 4, 5, 6, 7]) client_last={'chunks': [0, 1, 2, 3, 4, 5, 6, 7], 'n': 100}
-Lock for token tok-stream_one_block_reflex___state____state.__main_____s was held too long time_taken=1.612s, use `@rx.event(background=True)` decorator for long-running tasks.
-redis  stream_one_block       next event done after 1.31s          stored=(100, [0, 1, 2, 3, 4, 5, 6, 7]) client_last={'chunks': [0, 1, 2, 3, 4, 5, 6, 7], 'n': 100}
-redis  stream_yielding_block  next event done after 9.79s          stored=(100, []) client_last={'chunks': [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 'n': 100}

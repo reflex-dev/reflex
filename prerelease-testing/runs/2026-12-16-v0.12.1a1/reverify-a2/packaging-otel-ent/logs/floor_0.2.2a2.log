@@ -1,4 +1,0 @@
-Using Python 3.12.1 environment at: envs/rv-otel-floor-0.2.2a2
-error: No solution found when resolving dependencies
-  cause: Because reflex-otel>=0.2.2a2 depends on opentelemetry-instrumentation>=0.58b0,<1.0 and you require reflex-otel==0.2.2a2, we can conclude that you require opentelemetry-instrumentation>=0.58b0,<1.0.
-         And because you require opentelemetry-instrumentation==0.57b0, we can conclude that your requirements are unsatisfiable.

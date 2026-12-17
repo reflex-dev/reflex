@@ -1,1 +1,0 @@
-[{"expect_text": "Welcome to Reflex"}, {"expect_text": "Count: 0"}, {"goto": "http://localhost:4222/about/"}, {"expect_text": "About page"}, {"goto": "http://localhost:4222/"}, {"click": "#about-link"}, {"expect_text": "About page"}]

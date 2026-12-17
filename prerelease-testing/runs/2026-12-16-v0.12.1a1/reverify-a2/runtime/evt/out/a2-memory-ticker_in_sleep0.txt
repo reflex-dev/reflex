@@ -1,3 +1,0 @@
-reflex 0.12.1a2 memory ticker_in_sleep0   next event ran after 19.7s; first event done=True exc=None; tick deltas=41 last=[40]; task done=True
-  'still waiting' warnings: 1; all WARNING+ records: 1
-  [WARNING] reflex_base.event.context: An event is still waiting after 10 `async with self` blocks of task(s) USER-W, and the client's next event waits for it. A task that enters the state again right after leaving it keeps the event open: wait between the blocks, for example with `await asyncio.sleep(0.01)` (a single `await asyncio.sleep(0)` is not enough), or run long-running work in a background event.

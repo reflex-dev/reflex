@@ -1,6 +1,0 @@
-Warning: Passing None to a Var that is not explicitly marked as Optional (| 
-None) is deprecated. Passed 
-reflex___state____state__gridapp___gridapp___s.fig_rx_state_ of type 
-plotly.graph_objs._figure.Figure | None to <class 
-'plotly.graph_objs._figure.Figure'>.
-Warning: Passing None to a Var that is not explicitly marked as Optional (| 

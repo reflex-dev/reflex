@@ -1,1 +1,0 @@
-memory ticker_yield0 next event ran after 0.0s; first event done=True exc=None; tick deltas seen by client=3931 last=[3930]

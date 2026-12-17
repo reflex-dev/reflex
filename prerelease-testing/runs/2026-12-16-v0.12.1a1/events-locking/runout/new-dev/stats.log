@@ -1,4 +1,0 @@
-{"t": 1797472641.167, "pid": 49616, "tm": "LocalTokenManager", "tok_events": 0, "sid_events": 0, "token_to_socket": 1, "sid_to_token": 1, "tasks": 12}
-{"t": 1797472681.664, "pid": 49616, "tm": "LocalTokenManager", "tok_events": 2, "sid_events": 2, "token_to_socket": 3, "sid_to_token": 3, "tasks": 28}
-{"t": 1797472686.328, "pid": 49616, "tm": "LocalTokenManager", "tok_events": 0, "sid_events": 0, "token_to_socket": 1, "sid_to_token": 1, "tasks": 17}
-{"t": 1797472762.823, "pid": 49616, "tm": "LocalTokenManager", "tok_events": 0, "sid_events": 0, "token_to_socket": 1, "sid_to_token": 1, "tasks": 23}

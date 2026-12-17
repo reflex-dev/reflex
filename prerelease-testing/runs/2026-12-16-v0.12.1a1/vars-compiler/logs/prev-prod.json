@@ -1,741 +1,0 @@
-{
- "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.8195.19 Safari/537.36",
- "console": [],
- "failed": [],
- "mismatch": [
-  {
-   "kind": "L",
-   "case": "title2",
-   "input": "ǆemal ǉubljana",
-   "python": "ǅemal ǈubljana",
-   "browser": "Ǆemal Ǉubljana"
-  },
-  {
-   "kind": "S",
-   "case": "title2",
-   "input": "ǆemal ǉubljana",
-   "python": "ǅemal ǈubljana",
-   "browser": "Ǆemal Ǉubljana"
-  },
-  {
-   "kind": "L",
-   "case": "title3",
-   "input": "ﬁsh ﬂour",
-   "python": "Fish Flour",
-   "browser": "FIsh FLour"
-  },
-  {
-   "kind": "S",
-   "case": "title3",
-   "input": "ﬁsh ﬂour",
-   "python": "Fish Flour",
-   "browser": "FIsh FLour"
-  },
-  {
-   "kind": "L",
-   "case": "title4",
-   "input": "ßa ßb",
-   "python": "Ssa Ssb",
-   "browser": "SSa SSb"
-  },
-  {
-   "kind": "S",
-   "case": "title4",
-   "input": "ßa ßb",
-   "python": "Ssa Ssb",
-   "browser": "SSa SSb"
-  },
-  {
-   "kind": "L",
-   "case": "title7",
-   "input": "ǅ ǈ ǋ",
-   "python": "ǅ ǈ ǋ",
-   "browser": "Ǆ Ǉ Ǌ"
-  },
-  {
-   "kind": "S",
-   "case": "title7",
-   "input": "ǅ ǈ ǋ",
-   "python": "ǅ ǈ ǋ",
-   "browser": "Ǆ Ǉ Ǌ"
-  },
-  {
-   "kind": "L",
-   "case": "title8",
-   "input": "Ǳ ǲ ǳ",
-   "python": "ǲ ǲ ǲ",
-   "browser": "Ǳ Ǳ Ǳ"
-  },
-  {
-   "kind": "S",
-   "case": "title8",
-   "input": "Ǳ ǲ ǳ",
-   "python": "ǲ ǲ ǲ",
-   "browser": "Ǳ Ǳ Ǳ"
-  },
-  {
-   "kind": "L",
-   "case": "title9",
-   "input": "ᾳσ ᾀ",
-   "python": "ᾼσ ᾈ",
-   "browser": "ΑΙσ ἈΙ"
-  },
-  {
-   "kind": "S",
-   "case": "title9",
-   "input": "ᾳσ ᾀ",
-   "python": "ᾼσ ᾈ",
-   "browser": "ΑΙσ ἈΙ"
-  },
-  {
-   "kind": "L",
-   "case": "title18",
-   "input": "ﬀ ﬃ ﬆ",
-   "python": "Ff Ffi St",
-   "browser": "FF FFI ST"
-  },
-  {
-   "kind": "S",
-   "case": "title18",
-   "input": "ﬀ ﬃ ﬆ",
-   "python": "Ff Ffi St",
-   "browser": "FF FFI ST"
-  },
-  {
-   "kind": "L",
-   "case": "title22",
-   "input": "ﬓ",
-   "python": "Մն",
-   "browser": "ՄՆ"
-  },
-  {
-   "kind": "S",
-   "case": "title22",
-   "input": "ﬓ",
-   "python": "Մն",
-   "browser": "ՄՆ"
-  },
-  {
-   "kind": "L",
-   "case": "title23",
-   "input": "և",
-   "python": "Եւ",
-   "browser": "ԵՒ"
-  },
-  {
-   "kind": "S",
-   "case": "title23",
-   "input": "և",
-   "python": "Եւ",
-   "browser": "ԵՒ"
-  },
-  {
-   "kind": "L",
-   "case": "title24",
-   "input": "ა ბ",
-   "python": "ა ბ",
-   "browser": "Ა Ბ"
-  },
-  {
-   "kind": "S",
-   "case": "title24",
-   "input": "ა ბ",
-   "python": "ა ბ",
-   "browser": "Ა Ბ"
-  },
-  {
-   "kind": "L",
-   "case": "title25",
-   "input": "ǆ1ǆ",
-   "python": "ǅ1ǅ",
-   "browser": "Ǆ1Ǆ"
-  },
-  {
-   "kind": "S",
-   "case": "title25",
-   "input": "ǆ1ǆ",
-   "python": "ǅ1ǅ",
-   "browser": "Ǆ1Ǆ"
-  },
-  {
-   "kind": "L",
-   "case": "title27",
-   "input": "ﬁ-ﬁ",
-   "python": "Fi-Fi",
-   "browser": "FI-FI"
-  },
-  {
-   "kind": "S",
-   "case": "title27",
-   "input": "ﬁ-ﬁ",
-   "python": "Fi-Fi",
-   "browser": "FI-FI"
-  },
-  {
-   "kind": "L",
-   "case": "strip0",
-   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "python": "a",
-   "browser": "\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f "
-  },
-  {
-   "kind": "S",
-   "case": "strip0",
-   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "python": "a",
-   "browser": "\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f "
-  },
-  {
-   "kind": "L",
-   "case": "lstrip0",
-   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "python": "a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "browser": "\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　"
-  },
-  {
-   "kind": "S",
-   "case": "lstrip0",
-   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "python": "a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "browser": "\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　"
-  },
-  {
-   "kind": "L",
-   "case": "rstrip0",
-   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "python": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a",
-   "browser": "\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f "
-  },
-  {
-   "kind": "S",
-   "case": "rstrip0",
-   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "python": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a",
-   "browser": "\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f "
-  },
-  {
-   "kind": "L",
-   "case": "stripxy0",
-   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "python": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "browser": "\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　"
-  },
-  {
-   "kind": "S",
-   "case": "stripxy0",
-   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "python": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "browser": "\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　"
-  },
-  {
-   "kind": "L",
-   "case": "stripemoji0",
-   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "python": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "browser": "\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　"
-  },
-  {
-   "kind": "S",
-   "case": "stripemoji0",
-   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "python": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "browser": "\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　"
-  },
-  {
-   "kind": "L",
-   "case": "stripempty0",
-   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "python": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "browser": "\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　"
-  },
-  {
-   "kind": "S",
-   "case": "stripempty0",
-   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "python": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "browser": "\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　"
-  },
-  {
-   "kind": "L",
-   "case": "lstripx0",
-   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "python": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "browser": "\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　"
-  },
-  {
-   "kind": "S",
-   "case": "lstripx0",
-   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "python": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "browser": "\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　"
-  },
-  {
-   "kind": "L",
-   "case": "rstripx0",
-   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "python": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "browser": "\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　"
-  },
-  {
-   "kind": "S",
-   "case": "rstripx0",
-   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "python": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
-   "browser": "\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　"
-  },
-  {
-   "kind": "L",
-   "case": "strip1",
-   "input": "﻿a﻿",
-   "python": "﻿a﻿",
-   "browser": "a"
-  },
-  {
-   "kind": "S",
-   "case": "strip1",
-   "input": "﻿a﻿",
-   "python": "﻿a﻿",
-   "browser": "a"
-  },
-  {
-   "kind": "L",
-   "case": "lstrip1",
-   "input": "﻿a﻿",
-   "python": "﻿a﻿",
-   "browser": "a﻿"
-  },
-  {
-   "kind": "S",
-   "case": "lstrip1",
-   "input": "﻿a﻿",
-   "python": "﻿a﻿",
-   "browser": "a﻿"
-  },
-  {
-   "kind": "L",
-   "case": "rstrip1",
-   "input": "﻿a﻿",
-   "python": "﻿a﻿",
-   "browser": "﻿a"
-  },
-  {
-   "kind": "S",
-   "case": "rstrip1",
-   "input": "﻿a﻿",
-   "python": "﻿a﻿",
-   "browser": "﻿a"
-  },
-  {
-   "kind": "L",
-   "case": "strip3",
-   "input": "a",
-   "python": "a",
-   "browser": "a"
-  },
-  {
-   "kind": "S",
-   "case": "strip3",
-   "input": "a",
-   "python": "a",
-   "browser": "a"
-  },
-  {
-   "kind": "L",
-   "case": "lstrip3",
-   "input": "a",
-   "python": "a",
-   "browser": "a"
-  },
-  {
-   "kind": "S",
-   "case": "lstrip3",
-   "input": "a",
-   "python": "a",
-   "browser": "a"
-  },
-  {
-   "kind": "L",
-   "case": "rstrip3",
-   "input": "a",
-   "python": "a",
-   "browser": "a"
-  },
-  {
-   "kind": "S",
-   "case": "rstrip3",
-   "input": "a",
-   "python": "a",
-   "browser": "a"
-  },
-  {
-   "kind": "L",
-   "case": "strip4",
-   "input": "\u001ca\u001f",
-   "python": "a",
-   "browser": "\u001ca\u001f"
-  },
-  {
-   "kind": "S",
-   "case": "strip4",
-   "input": "\u001ca\u001f",
-   "python": "a",
-   "browser": "\u001ca\u001f"
-  },
-  {
-   "kind": "L",
-   "case": "lstrip4",
-   "input": "\u001ca\u001f",
-   "python": "a\u001f",
-   "browser": "\u001ca\u001f"
-  },
-  {
-   "kind": "S",
-   "case": "lstrip4",
-   "input": "\u001ca\u001f",
-   "python": "a\u001f",
-   "browser": "\u001ca\u001f"
-  },
-  {
-   "kind": "L",
-   "case": "rstrip4",
-   "input": "\u001ca\u001f",
-   "python": "\u001ca",
-   "browser": "\u001ca\u001f"
-  },
-  {
-   "kind": "S",
-   "case": "rstrip4",
-   "input": "\u001ca\u001f",
-   "python": "\u001ca",
-   "browser": "\u001ca\u001f"
-  },
-  {
-   "kind": "L",
-   "case": "lstrip11",
-   "input": "\t\n a \r\n",
-   "python": "a \r\n",
-   "browser": "a \n"
-  },
-  {
-   "kind": "S",
-   "case": "lstrip11",
-   "input": "\t\n a \r\n",
-   "python": "a \r\n",
-   "browser": "a \n"
-  },
-  {
-   "kind": "L",
-   "case": "stripxy11",
-   "input": "\t\n a \r\n",
-   "python": "\t\n a \r\n",
-   "browser": "\t\n a \n"
-  },
-  {
-   "kind": "S",
-   "case": "stripxy11",
-   "input": "\t\n a \r\n",
-   "python": "\t\n a \r\n",
-   "browser": "\t\n a \n"
-  },
-  {
-   "kind": "L",
-   "case": "stripemoji11",
-   "input": "\t\n a \r\n",
-   "python": "\t\n a \r\n",
-   "browser": "\t\n a \n"
-  },
-  {
-   "kind": "S",
-   "case": "stripemoji11",
-   "input": "\t\n a \r\n",
-   "python": "\t\n a \r\n",
-   "browser": "\t\n a \n"
-  },
-  {
-   "kind": "L",
-   "case": "stripempty11",
-   "input": "\t\n a \r\n",
-   "python": "\t\n a \r\n",
-   "browser": "\t\n a \n"
-  },
-  {
-   "kind": "S",
-   "case": "stripempty11",
-   "input": "\t\n a \r\n",
-   "python": "\t\n a \r\n",
-   "browser": "\t\n a \n"
-  },
-  {
-   "kind": "L",
-   "case": "lstripx11",
-   "input": "\t\n a \r\n",
-   "python": "\t\n a \r\n",
-   "browser": "\t\n a \n"
-  },
-  {
-   "kind": "S",
-   "case": "lstripx11",
-   "input": "\t\n a \r\n",
-   "python": "\t\n a \r\n",
-   "browser": "\t\n a \n"
-  },
-  {
-   "kind": "L",
-   "case": "rstripx11",
-   "input": "\t\n a \r\n",
-   "python": "\t\n a \r\n",
-   "browser": "\t\n a \n"
-  },
-  {
-   "kind": "S",
-   "case": "rstripx11",
-   "input": "\t\n a \r\n",
-   "python": "\t\n a \r\n",
-   "browser": "\t\n a \n"
-  },
-  {
-   "kind": "L",
-   "case": "repl2",
-   "input": "a {p} b {p} c",
-   "python": "a $$5 b $$5 c",
-   "browser": "a $5 b $5 c"
-  },
-  {
-   "kind": "S",
-   "case": "repl2",
-   "input": "a {p} b {p} c",
-   "python": "a $$5 b $$5 c",
-   "browser": "a $5 b $5 c"
-  },
-  {
-   "kind": "L",
-   "case": "repl3",
-   "input": "a {p} b {p} c",
-   "python": "a [$&] b [$&] c",
-   "browser": "a [{p}] b [{p}] c"
-  },
-  {
-   "kind": "S",
-   "case": "repl3",
-   "input": "a {p} b {p} c",
-   "python": "a [$&] b [$&] c",
-   "browser": "a [{p}] b [{p}] c"
-  },
-  {
-   "kind": "L",
-   "case": "repl4",
-   "input": "a {p} b {p} c",
-   "python": "a $` b $` c",
-   "browser": "a a  b a {p} b  c"
-  },
-  {
-   "kind": "S",
-   "case": "repl4",
-   "input": "a {p} b {p} c",
-   "python": "a $` b $` c",
-   "browser": "a a  b a {p} b  c"
-  },
-  {
-   "kind": "L",
-   "case": "repl5",
-   "input": "a {p} b {p} c",
-   "python": "a $' b $' c",
-   "browser": "a  b {p} c b  c c"
-  },
-  {
-   "kind": "S",
-   "case": "repl5",
-   "input": "a {p} b {p} c",
-   "python": "a $' b $' c",
-   "browser": "a  b {p} c b  c c"
-  },
-  {
-   "kind": "L",
-   "case": "repl10",
-   "input": "a {p} b {p} c",
-   "python": "a $$$ b $$$ c",
-   "browser": "a $$ b $$ c"
-  },
-  {
-   "kind": "S",
-   "case": "repl10",
-   "input": "a {p} b {p} c",
-   "python": "a $$$ b $$$ c",
-   "browser": "a $$ b $$ c"
-  },
-  {
-   "kind": "L",
-   "case": "repl_emptysearch_dollar",
-   "input": "abc",
-   "python": "$&a$&b$&c$&",
-   "browser": "abc"
-  },
-  {
-   "kind": "S",
-   "case": "repl_emptysearch_dollar",
-   "input": "abc",
-   "python": "$&a$&b$&c$&",
-   "browser": "abc"
-  },
-  {
-   "kind": "L",
-   "case": "repl_dollarsearch",
-   "input": "a$b$c",
-   "python": "a$$b$$c",
-   "browser": "a$b$c"
-  },
-  {
-   "kind": "S",
-   "case": "repl_dollarsearch",
-   "input": "a$b$c",
-   "python": "a$$b$$c",
-   "browser": "a$b$c"
-  },
-  {
-   "kind": "L",
-   "case": "repl_dot",
-   "input": "a.b.c",
-   "python": "a$'b$'c",
-   "browser": "ab.cbcc"
-  },
-  {
-   "kind": "S",
-   "case": "repl_dot",
-   "input": "a.b.c",
-   "python": "a$'b$'c",
-   "browser": "ab.cbcc"
-  },
-  {
-   "kind": "L",
-   "case": "repl_chain",
-   "input": "a-b",
-   "python": "A$$&B",
-   "browser": "A-B"
-  },
-  {
-   "kind": "S",
-   "case": "repl_chain",
-   "input": "a-b",
-   "python": "A$$&B",
-   "browser": "A-B"
-  },
-  {
-   "kind": "L",
-   "case": "repl_emoji",
-   "input": "😀x😀",
-   "python": "$`x$`",
-   "browser": "x😀x"
-  },
-  {
-   "kind": "S",
-   "case": "repl_emoji",
-   "input": "😀x😀",
-   "python": "$`x$`",
-   "browser": "x😀x"
-  },
-  {
-   "kind": "L",
-   "case": "strip_title",
-   "input": "  \u001chello world ",
-   "python": "Hello World",
-   "browser": "\u001cHello World"
-  },
-  {
-   "kind": "S",
-   "case": "strip_title",
-   "input": "  \u001chello world ",
-   "python": "Hello World",
-   "browser": "\u001cHello World"
-  },
-  {
-   "kind": "L",
-   "case": "title_strip_replace",
-   "input": " ﬁsh $ ",
-   "python": "Fish $&",
-   "browser": "FIsh $"
-  },
-  {
-   "kind": "S",
-   "case": "title_strip_replace",
-   "input": " ﬁsh $ ",
-   "python": "Fish $&",
-   "browser": "FIsh $"
-  },
-  {
-   "kind": "V",
-   "case": "replvar2",
-   "python": "a $$5 b $$5 c",
-   "browser": "a $5 b $5 c"
-  },
-  {
-   "kind": "V",
-   "case": "replvar3",
-   "python": "a [$&] b [$&] c",
-   "browser": "a [{p}] b [{p}] c"
-  },
-  {
-   "kind": "V",
-   "case": "replvar4",
-   "python": "a $` b $` c",
-   "browser": "a a  b a {p} b  c"
-  },
-  {
-   "kind": "V",
-   "case": "replvar5",
-   "python": "a $' b $' c",
-   "browser": "a  b {p} c b  c c"
-  },
-  {
-   "kind": "V",
-   "case": "replvar10",
-   "python": "a $$$ b $$$ c",
-   "browser": "a $$ b $$ c"
-  },
-  {
-   "kind": "V-after-click",
-   "case": "replvar2",
-   "python": "a $$5 b $$5 c1",
-   "browser": "a $5 b $5 c1"
-  },
-  {
-   "kind": "V-after-click",
-   "case": "replvar3",
-   "python": "a [$&] b [$&] c1",
-   "browser": "a [{p}] b [{p}] c1"
-  },
-  {
-   "kind": "V-after-click",
-   "case": "replvar4",
-   "python": "a $` b $` c1",
-   "browser": "a a  b a {p} b  c1"
-  },
-  {
-   "kind": "V-after-click",
-   "case": "replvar5",
-   "python": "a $' b $' c1",
-   "browser": "a  b {p} c1 b  c1 c1"
-  },
-  {
-   "kind": "V-after-click",
-   "case": "replvar10",
-   "python": "a $$$ b $$$ c1",
-   "browser": "a $$ b $$ c1"
-  }
- ],
- "n": 707,
- "other": {
-  "regex_groups": "example at alice test at bob",
-  "regex_amp": "<alice@example> <bob@test>",
-  "regex_plain": "X X",
-  "none_strip": "",
-  "none_lstrip": "",
-  "none_title": "",
-  "none_cap": "",
-  "none_upper": "",
-  "none_replace": "",
-  "none_length": "0",
-  "none_reversed": "",
-  "clicks": "0"
- },
- "clicks": "1"
-}

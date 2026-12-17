@@ -1,6 +1,0 @@
-# from __reflex_global_styles-DkzwM_eM.css (  698459 bytes)
-.col-1{flex:none;width:8.33333%}
-.col-5{flex:none;width:41.6667%}
-.offset-1{margin-left:8.33333%}
-.bpc-custom{color:red;padding:.123457rem;transform:rotate(.333333turn)}
-.bpc-unused{color:#00800080}

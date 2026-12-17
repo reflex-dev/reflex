@@ -1,2 +1,0 @@
-0.2.9 archived: ['UPPER.DB', 'app/app.py', 'data/app.db', 'notes.db.txt', 'reflex.db', 'reflex.db-journal', 'reflex.db-wal', 'rxconfig.py', 'store.sqlite', 'store.sqlite3']
-0.2.10 archived: ['UPPER.DB', 'app/app.py', 'notes.db.txt', 'reflex.db-journal', 'reflex.db-wal', 'rxconfig.py', 'store.sqlite', 'store.sqlite3']

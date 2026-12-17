@@ -1,1 +1,0 @@
-memory ticker_out  next event ran after 0.0s; first event done=True exc=None; tick deltas seen by client=2 last=[1]

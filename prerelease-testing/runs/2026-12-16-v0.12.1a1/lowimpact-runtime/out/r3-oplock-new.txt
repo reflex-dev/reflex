@@ -1,7 +1,0 @@
-reflex 0.12.1a1 oplock=True BEFORE restart: m2 waited 0.912s (holder keeps lock 1.0s from t=0, m2 asks at t=0.1 -> ideal ~0.9s)  notify-keyspace-events=['g$sxeK']
-reflex 0.12.1a1 oplock=True BEFORE restart: m2 waited 0.907s (holder keeps lock 1.0s from t=0, m2 asks at t=0.1 -> ideal ~0.9s)  notify-keyspace-events=['g$sxeK']
-reflex 0.12.1a1 oplock=True redis killed -9 and restarted after 1.2s; notify-keyspace-events right after restart=['?']
-reflex 0.12.1a1 oplock=True AFTER restart #0: m2 waited 4.019s  notify-keyspace-events=['?']
-reflex 0.12.1a1 oplock=True AFTER restart #1: m2 waited 4.017s  notify-keyspace-events=['?']
-reflex 0.12.1a1 oplock=True AFTER restart #2: m2 waited 4.016s  notify-keyspace-events=['?']
-reflex 0.12.1a1 oplock=True AFTER restart #3: m2 waited 4.019s  notify-keyspace-events=['?']

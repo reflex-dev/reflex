@@ -25,6 +25,7 @@ item's `NOTES.md` under `notes/<item>.md` (exact rerun commands and per-check ob
 | `2026-12-09-v0.12.0-adversarial` | adversarial probes on a4: uploads/state/events and sessions/proxies | A/B/C and clock skew fixed before the final; docs items |
 | `2026-12-09-v0.12.0a5` | final verification of a5 | ship; N1 (Codespaces `--env dev`) documented |
 | `2026-12-10-v0.12.0` | smoke of the published finals + the cycle summary | pass; docs deploy pending for the guide link |
+| `2026-12-16-v0.12.1` | 0.12.1a1 exploration (12 clusters + verifiers, 2 lower-impact validators), a2 re-verification, final stock-install smoke | FINDING-001…022; 001…011 fixed in a2 (006 in sonner 0.10.2a2), 014 mitigated by a warning (#8339, redesign #8340); 0.12.1 shipped 2026-12-17 |
 
 Paths inside these documents (`a3_hydration/src/...`, `reverify_core/...`, `logs/...`, `shots/...`) refer to each
 campaign's original layout. The reusable inputs among them were consolidated into `../fixtures/` (each fixture README
@@ -41,4 +42,8 @@ branch: the 0.10.1 runs at commit `70a69e60ed27` and every 0.12.0 run at commit 
 whole tree out with `git worktree add /tmp/qa-0.12 d8652f871`. Issues filed from the 0.12 passes link the a1/a2 runs at
 `70a69e60ed27`.
 
-The deduplicated status of every finding across all passes is in `../REGISTRY.md` (the 0.12.0 cycle is its section 10).
+The 0.12.1 run tree (apps, drivers, probes, trimmed evidence) is preserved at commit `82adb1b12` under
+`prerelease-testing/runs/2026-12-16-v0.12.1a1/`. `2026-12-16-v0.12.1/notes/` keeps each cluster's `NOTES.md` and the a2
+re-verification groups' `NOTES.md` and `RESULTS.md`; `reports/` keeps the per-cluster reports.
+
+The deduplicated status of every finding across all passes is in `../REGISTRY.md` (the 0.12.0 cycle is its section 10, the 0.12.1 cycle its section 11).

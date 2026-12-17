@@ -1,9 +1,0 @@
-─────────────────────────────── Initializing bpc ───────────────────────────────
-Info: Initializing the web directory.
-Traceback (most recent call last):
-PermissionError: [Errno 13] Permission denied: '.web/node_modules'
-
-During handling of the above exception, another exception occurred:
-
-Traceback (most recent call last):
-PermissionError: [Errno 13] Permission denied: '.web/node_modules'

@@ -1,4 +1,0 @@
-SUMMARY ctrl-a1-s4 a:
-SUMMARY ctrl-a1-s4 b:
-SUMMARY ctrl-a1-s4 g:
-CVSTORE MATCHES cvstore_ctrl_a1_dev_abg.summary.txt

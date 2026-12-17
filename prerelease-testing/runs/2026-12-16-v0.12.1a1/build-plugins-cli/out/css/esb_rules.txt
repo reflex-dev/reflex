@@ -1,6 +1,0 @@
-# from __reflex_global_styles-BK5BYcx9.css (  714362 bytes)
-.col-1{flex:0 0 auto;width:8.33333333%}
-.col-5{flex:0 0 auto;width:41.66666667%}
-.offset-1{margin-left:8.33333333%}
-.bpc-custom{color:red;padding:.123456789rem;transform:rotate(.333333333turn)}
-.bpc-unused{color:#0080007f}

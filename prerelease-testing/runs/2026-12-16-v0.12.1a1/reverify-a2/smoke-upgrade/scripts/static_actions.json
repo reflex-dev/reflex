@@ -1,1 +1,0 @@
-[{"expect_text": "Welcome to Reflex"}, {"expect_text": "Count: 0"}, {"goto": "PORT/about/"}, {"expect_text": "About page"}, {"goto": "PORT/"}, {"click": "#about-link"}, {"expect_text": "About page"}]

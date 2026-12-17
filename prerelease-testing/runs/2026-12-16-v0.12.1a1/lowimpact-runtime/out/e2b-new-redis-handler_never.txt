@@ -1,1 +1,0 @@
-redis  handler_never next event STALLED > 22s; first event done=False exc=None; tick deltas seen by client=1 last=[0]

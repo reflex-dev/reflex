@@ -1,2 +1,0 @@
-log: Disconnect websocket on page navigation
---- failed/4xx ---

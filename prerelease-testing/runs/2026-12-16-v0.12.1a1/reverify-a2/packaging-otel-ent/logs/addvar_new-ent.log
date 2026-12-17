@@ -1,2 +1,0 @@
-add_var FAIL TypeError _init_cookie_dependencies() takes 1 positional argument but 2 positional arguments (and 1 keyword-only argument) were given
-setup_dynamic_args FAIL TypeError _init_cookie_dependencies() takes 1 positional argument but 2 positional arguments (and 1 keyword-only argument) were given
