@@ -34,9 +34,10 @@ reflex.db
 .env.*
 node_modules
 package-lock.json
-# ...except the javascript packages, which CI installs with `npm ci`.
+# Keep lockfiles for packages CI installs with `npm ci`.
 !packages/reflex-frontend/package-lock.json
 !packages/reflex-components-ui/js/package-lock.json
+!.github/actions/setup_build_env/bun/package-lock.json
 *.pyi
 .pre-commit-config.yaml
 .claude/.worktrees

@@ -18,6 +18,10 @@ inputs:
     description: "Whether to run uv sync on current dir"
     required: false
     default: false
+  install-bun:
+    description: "Install the pinned Bun binary for Linux x64 glibc app harness runners"
+    required: false
+    default: false
   working-directory:
     description: "Directory to run uv sync from. Defaults to the repo root."
     required: false
@@ -48,3 +52,16 @@ runs:
       run: uv sync
       shell: bash
       working-directory: ${{ inputs.working-directory }}
+    # Lock the platform binary directly so npm verifies its integrity without
+    # running the bun wrapper's postinstall or its fallback downloader.
+    - name: Install pinned Bun from npm
+      if: inputs.install-bun == 'true'
+      working-directory: ${{ inputs.working-directory }}
+      shell: bash
+      run: |
+        version=$(uv run --frozen python -c 'from reflex_base.constants import Bun; print(Bun.VERSION)')
+        npm ci --prefix "$GITHUB_ACTION_PATH/bun" --ignore-scripts --no-audit --no-fund
+        bin="$GITHUB_ACTION_PATH/bun/node_modules/@oven/bun-linux-x64/bin"
+        test "$("$bin/bun" --version)" = "$version"
+        echo "$bin" >> "$GITHUB_PATH"
+        echo "REFLEX_USE_SYSTEM_BUN=1" >> "$GITHUB_ENV"

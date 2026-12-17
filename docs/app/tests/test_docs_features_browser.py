@@ -74,9 +74,11 @@ def test_ag_chart_loads_without_visiting_ag_grid(page: Page, width: int):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.set_viewport_size({"width": width, "height": 1000})
-    page.goto(f"{PREVIEW_URL}/docs/enterprise/ag-chart/")
+    page.goto(f"{PREVIEW_URL}/docs/enterprise/ag-chart/", wait_until="domcontentloaded")
     chart = page.locator(".docs-demo-preview canvas").first
     expect(chart).to_be_visible()
+    # Keep collecting script errors through load, even if the canvas appeared early.
+    page.wait_for_load_state("load", timeout=60_000)
     expect(page.get_by_text("Application Error", exact=False)).to_have_count(0)
     assert not errors
 
@@ -445,7 +447,9 @@ def test_sidebar_announces_current_page(page: Page, width: int):
 def test_single_page_sidebar_links_keep_neutral_hover_color(page: Page):
     """Direct sidebar links must not inherit the old purple anchor hover color."""
     page.set_viewport_size({"width": 1440, "height": 1000})
-    page.goto(f"{PREVIEW_URL}/docs/ai/integrations/stripe/")
+    page.goto(
+        f"{PREVIEW_URL}/docs/ai/integrations/stripe/", wait_until="domcontentloaded"
+    )
     page.add_style_tag(content="* { transition: none !important; }")
     sidebar = page.locator("#sidebar-container")
     for label in ("Stripe", "Browse Integrations"):
