@@ -33,7 +33,7 @@ import pytest
 from _pytest.assertion.rewrite import rewrite_asserts
 from playwright.sync_api import Locator, Page, expect
 from reflex_base.environment import environment
-from reflex_docgen.markdown import CodeBlock, parse_document
+from reflex_docgen.markdown import parse_document
 from reflex_enterprise.testing import AppManager, ReflexApp
 from reflex_site_shared.docs.markdown import DEMO_TEST_ATTR, DocDemo, iter_doc_demos
 
@@ -68,8 +68,8 @@ class LocatedDemo:
         demo: The demo and its test blocks.
         index: The demo's index among its document's demos, which the rendered
             demo carries in its ``DEMO_TEST_ATTR``.
-        line: The first line of the demo's code (0 if not found).
-        test_lines: The first line of each test block's code (0 if not found).
+        line: The first line of the demo's code.
+        test_lines: The first line of each test block's code.
     """
 
     route: str
@@ -104,16 +104,6 @@ def _locate_demos(route: str, source_path: Path) -> list[LocatedDemo]:
         The file's demos in document order.
     """
     source = source_path.read_text(encoding="utf-8")
-    cursor = 0
-
-    def locate(block: CodeBlock) -> int:
-        nonlocal cursor
-        index = source.find(block.content, cursor)
-        if index < 0:
-            return 0
-        cursor = index + len(block.content)
-        return source.count("\n", 0, index) + 1
-
     try:
         demos = list(iter_doc_demos(parse_document(source).blocks))
     except ValueError as err:
@@ -121,8 +111,8 @@ def _locate_demos(route: str, source_path: Path) -> list[LocatedDemo]:
         raise
     located = []
     for index, demo in enumerate(demos):
-        line = locate(demo.block)
-        test_lines = tuple(locate(test) for test in demo.tests)
+        line = demo.block.content_line
+        test_lines = tuple(test.content_line for test in demo.tests)
         located.append(LocatedDemo(route, source_path, demo, index, line, test_lines))
     return located
 
@@ -239,9 +229,22 @@ class DemoModule(pytest.Module):
         namespace = vars(module)
         namespace.update(expect=expect, pytest=pytest, re=re)
         rewrite = self.config.getoption("assertmode") == "rewrite"
+        definitions: dict[str, int] = {}
         for test, line in zip(self.demo.demo.tests, self.demo.test_lines, strict=True):
             source = "\n" * (line - 1) + test.content
             tree = ast.parse(source, filename=path)
+            for node in tree.body:
+                if not isinstance(
+                    node, (ast.FunctionDef, ast.AsyncFunctionDef)
+                ) or not node.name.startswith("test"):
+                    continue
+                if node.name in definitions:
+                    msg = (
+                        f"{path}:{node.lineno}: duplicate test {node.name!r} "
+                        f"(first defined on line {definitions[node.name]})"
+                    )
+                    raise self.CollectError(msg)
+                definitions[node.name] = node.lineno
             if rewrite:
                 rewrite_asserts(tree, source.encode(), path, self.config)
             exec(compile(tree, path, "exec"), namespace)

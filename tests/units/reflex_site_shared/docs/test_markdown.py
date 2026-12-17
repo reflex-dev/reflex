@@ -639,3 +639,19 @@ def test_strip_doc_tests_removes_only_test_blocks() -> None:
         '\n> ```python demo\n> rx.text("Quoted")\n> ```\n>\n\n'
         '- ```python demo\n  rx.text("Listed")\n  ```\n\n- Next item\n'
     )
+
+
+@pytest.mark.parametrize(("opening", "closing"), [("~~~", "~~~~"), ("```", "````")])
+def test_strip_doc_tests_accepts_longer_closing_fences(
+    opening: str, closing: str
+) -> None:
+    """Remove tests with either Markdown fence style inside a directive."""
+    source = f"`````md alert\n{opening}python test\nassert False\n{closing}\n`````\n"
+    assert strip_doc_tests(source) == "`````md alert\n`````\n"
+
+
+@pytest.mark.parametrize("language", ["text", "python", "md", ""])
+def test_strip_doc_tests_preserves_literal_examples(language: str) -> None:
+    """Ordinary code blocks can document the test syntax."""
+    source = f"````{language}\n```python test\nassert False\n```\n````\n"
+    assert strip_doc_tests(source) == source

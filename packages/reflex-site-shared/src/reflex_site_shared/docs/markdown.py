@@ -249,8 +249,9 @@ DEMO_TEST_ATTR = "data-docs-demo"
 _DEMO_FLAGS = frozenset({"demo", "demo-only", "eval"})
 # A fenced block, also one indented, quoted (``> ``) or opening a list item.
 _FENCED_BLOCK_RE = re.compile(
-    r"^(?P<open>(?:[ \t>]|[-*+][ \t]|\d+[.)][ \t])*(?P<fence>`{3,})(?P<info>[^\n]*)\n)"
-    r"(?P<body>.*?)(?P<close>^[ \t>]*(?P=fence)[ \t]*(?:\n|\Z))",
+    r"^(?P<open>(?:[ \t>]|[-*+][ \t]|\d+[.)][ \t])*"
+    r"(?P<fence>(?P<marker>[`~])(?P=marker){2,}+)(?P<info>[^\n]*)\n)"
+    r"(?P<body>.*?)(?P<close>^[ \t>]*(?P=fence)(?P=marker)*[ \t]*(?:\n|\Z))",
     re.MULTILINE | re.DOTALL,
 )
 
@@ -408,6 +409,8 @@ def strip_doc_tests(source: str) -> str:
         language, *flags = match["info"].split() or [""]
         if language == "python" and TEST_FLAG in flags:
             return ""
+        if language != "md" or not flags:
+            return match[0]
         return match["open"] + strip_doc_tests(match["body"]) + match["close"]
 
     return _FENCED_BLOCK_RE.sub(replace, source)
