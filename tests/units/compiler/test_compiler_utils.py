@@ -693,6 +693,44 @@ def test_compile_state_hashes_dict_with_mixed_key_types(
     assert len(state_snapshot_hashes(compiled)) == len(compiled) + 1
 
 
+def test_compile_initial_state_serializes_set_defaults_in_stable_order(
+    forked_registration_context: RegistrationContext,
+):
+    """Set-valued defaults compile to sorted arrays, so hashes are stable.
+
+    Args:
+        forked_registration_context: Keeps the test's state out of other tests.
+    """
+
+    class SetDefaultState(State):
+        tags: set[str] = {
+            "banana",
+            "apple",
+            "cherry",
+            "date",
+            "elderberry",
+            "fig",
+            "grape",
+            "honeydew",
+        }
+        ids: frozenset[int] = frozenset({10, 2, 1, 20, 3})
+
+    _initial_state, initial_state_json = utils._compile_initial_state(SetDefaultState)
+    assert json.loads(initial_state_json)[SetDefaultState.get_full_name()] == {
+        f"ids{FIELD_MARKER}": [1, 2, 3, 10, 20],
+        f"tags{FIELD_MARKER}": [
+            "apple",
+            "banana",
+            "cherry",
+            "date",
+            "elderberry",
+            "fig",
+            "grape",
+            "honeydew",
+        ],
+    }
+
+
 @pytest.mark.parametrize(
     "annotation",
     [rx.Cookie, rx.LocalStorage, rx.SessionStorage],
