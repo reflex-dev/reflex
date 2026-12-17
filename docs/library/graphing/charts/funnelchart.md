@@ -157,10 +157,15 @@ def test_clicking_funnel_randomizes_stages(demo):
         "Add to Cart",
         "Purchased",
     ])
-    expect(stages.last).to_have_attribute("d", re.compile(r"\S"))
-    original = stages.last.get_attribute("d")
+    # Two drops of at most 20 leave Clicked at 60–100, never its initial 50.
+    # The last stage, in contrast, can randomly return to its starting value.
+    clicked = stages.nth(2)
+    total = float(stages.first.get_attribute("width"))
+    original = clicked.get_attribute("width")
+    assert float(original) == pytest.approx(total * 0.5)
     stages.first.click()
-    expect(stages.last).not_to_have_attribute("d", original)
+    expect(clicked).not_to_have_attribute("width", original)
+    assert total * 0.6 <= float(clicked.get_attribute("width")) <= total
 ```
 
 ## Changing the Chart Animation

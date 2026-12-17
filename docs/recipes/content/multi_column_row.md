@@ -31,6 +31,9 @@ def test_three_equal_columns(demo):
     expect(row).to_have_css("height", "600px")
     columns = row.locator("> div")
     expect(columns).to_have_count(3)
+    widths = [columns.nth(i).bounding_box()["width"] for i in range(3)]
+    assert min(widths) > 0
+    assert max(widths) - min(widths) <= 1
     for i in range(3):
         expect(columns.nth(i)).to_have_css("height", "568px")
 ```

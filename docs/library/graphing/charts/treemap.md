@@ -86,6 +86,16 @@ def test_treemap_with_square_aspect_ratio(demo):
         "Group D",
         "Group E",
     ])
+    # At 360 × 300, ratio 1 stacks A and B together. The default golden
+    # ratio puts C in that same column, indistinguishable by labels alone.
+    demo.locator(".recharts-responsive-container").evaluate(
+        "container => container.style.width = '360px'"
+    )
+    expect(demo.locator("svg.recharts-surface")).to_have_attribute("width", "360")
+    tiles = demo.locator(".recharts-treemap-depth-1 path")
+    expect(tiles.nth(0)).to_have_attribute("x", "0")
+    expect(tiles.nth(1)).to_have_attribute("x", "0")
+    expect(tiles.nth(2)).to_have_attribute("x", tiles.first.get_attribute("width"))
 ```
 
 ## Related Charts

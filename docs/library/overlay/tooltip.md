@@ -31,7 +31,6 @@ rx.tooltip(
 def test_tooltip_shows_on_hover(demo, page):
     demo.get_by_role("button", name="Hover over me").hover()
     expect(page.get_by_role("tooltip")).to_have_text("This is the tooltip content.")
-    # Leave in steps: the tooltip keeps a hover grace area around its trigger.
     page.mouse.move(0, 0, steps=10)
     expect(page.get_by_role("tooltip")).to_have_count(0)
 ```

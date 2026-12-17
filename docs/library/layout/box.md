@@ -120,13 +120,31 @@ rx.flex(
 def test_box_backgrounds_in_a_row(demo):
     boxes = demo.locator(".rt-Flex > div")
     expect(boxes).to_have_count(4)
-    for i, kind in enumerate([
-        "linear-gradient",
-        "linear-gradient",
-        "radial-gradient",
-        "url",
-    ]):
-        expect(boxes.nth(i)).to_have_css("background-image", re.compile(rf"^{kind}\("))
+    # Resolve theme colors and serialize gradients the same way as the browser.
+    backgrounds = demo.evaluate(
+        """(root, images) => {
+        const probe = document.createElement('span');
+        root.appendChild(probe);
+        try {
+            return images.map(image => {
+                probe.style.backgroundImage = image;
+                return getComputedStyle(probe).backgroundImage;
+            });
+        } finally {
+            probe.remove();
+        }
+    }""",
+        [
+            "linear-gradient(45deg, var(--tomato-9), var(--plum-9))",
+            "linear-gradient(red, yellow, blue, orange)",
+            "radial-gradient(at 0% 30%, red 10px, yellow 30%, #1e90ff 50%)",
+            "url('https://web.reflex-assets.dev/other/reflex_banner.png')",
+        ],
+    )
+    for i, background in enumerate(backgrounds):
+        expect(boxes.nth(i)).to_have_css("background-image", background)
+    expect(boxes.last).to_have_css("background-position", "50% 50%")
+    expect(boxes.last).to_have_css("background-size", "cover")
     rects = [boxes.nth(i).bounding_box() for i in range(4)]
     assert len({rect["y"] for rect in rects}) == 1
     assert [rect["x"] for rect in rects] == sorted(rect["x"] for rect in rects)
