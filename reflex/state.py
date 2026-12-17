@@ -1019,7 +1019,7 @@ class BaseState(StateNode, state_root=True):
         return get_type_hints(cls, localns=localns)
 
     @classmethod
-    def _init_var_dependency_dicts(cls, added_vars: frozenset[str] | None = None):
+    def _init_var_dependency_dicts(cls):
         """Initialize the var dependency tracking dicts.
 
         Allows the state to know which vars each ComputedVar depends on and
@@ -1027,6 +1027,16 @@ class BaseState(StateNode, state_root=True):
 
         Additional updates tracking dicts for vars and substates that always
         need to be recomputed.
+
+        Downstream packages replace this hook to adjust the tracking, so it
+        takes no arguments, and a replacement is called in its place whenever
+        vars are added to the state tree.
+        """
+        cls._analyze_var_dependencies()
+
+    @classmethod
+    def _analyze_var_dependencies(cls, added_vars: frozenset[str] | None = None):
+        """Fill the var dependency tracking dicts.
 
         Args:
             added_vars: Names of vars just added to the state tree. When given,
@@ -1337,7 +1347,11 @@ class BaseState(StateNode, state_root=True):
         pending = [cls.get_root_state()]
         while pending:
             state = pending.pop()
-            state._init_var_dependency_dicts(added_vars)
+            if state._init_var_dependency_dicts.__func__ is _DEFAULT_DEPENDENCY_HOOK:
+                state._analyze_var_dependencies(added_vars)
+            else:
+                # A replaced hook only knows how to analyze the whole state.
+                state._init_var_dependency_dicts()
             pending.extend(state.get_substates())
 
     @classmethod
@@ -2025,6 +2039,10 @@ def _hash_frontend_schema(entries: dict[str, list[Any]]) -> str:
     ordered = [entries[name] for name in sorted(entries)]
     return md5(json.dumps(ordered, separators=(",", ":")).encode("utf-8")).hexdigest()
 
+
+# The hook as BaseState defines it, captured before anything can replace it,
+# BaseState's own attribute included.
+_DEFAULT_DEPENDENCY_HOOK = BaseState.__dict__["_init_var_dependency_dicts"].__func__
 
 T_STATE = TypeVar("T_STATE", bound=BaseState)
 

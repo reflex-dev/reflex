@@ -29,7 +29,7 @@ def test_post_build_exports_missing_pages_and_preserves_authored_markdown(
         page = root / route / "index.html"
         page.parent.mkdir(parents=True, exist_ok=True)
         page.write_text(
-            f"<html><head><title>Docs</title></head><body><nav>Global navigation</nav><main><article>{body}<footer>Copyright</footer></article></main></body></html>"
+            f"<html><head><title>Docs</title><meta name='description' content='Apps &amp; data.'></head><body><nav>Global navigation</nav><main><article>{body}<footer>Copyright</footer></article></main></body></html>"
         )
     authored = '# Guide\n\n```python\nprint("keep original code")\n```\n'
     (root / "ai/guide.md").write_text(authored)
@@ -57,7 +57,11 @@ def test_post_build_exports_missing_pages_and_preserves_authored_markdown(
     assert "python eval" not in generated and "from example" not in generated
     assert (root / "ai/guide.md").read_text() == authored
     assert "https://reflex.dev/docs/index.md" in (root / "llms.txt").read_text()
-    assert "https://reflex.dev/docs/ai.md" in (root / "llms.txt").read_text()
+    assert [
+        line
+        for line in (root / "llms.txt").read_text().splitlines()
+        if line.startswith("- [Build with AI]")
+    ] == ["- [Build with AI](https://reflex.dev/docs/ai.md): Apps & data."]
     combined = (root / "llms-full.txt").read_text()
     assert (
         "Recommended workflow." in combined

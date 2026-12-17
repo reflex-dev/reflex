@@ -62,7 +62,7 @@ def guide_card(title: str, description: str, href: str, icon: str) -> rx.Compone
                 aria_hidden=True,
                 class_name="ml-auto shrink-0 text-muted-foreground",
             ),
-            class_name="flex items-center gap-2 text-base font-medium text-foreground",
+            class_name="flex items-center gap-2 text-base font-medium text-foreground [overflow-wrap:anywhere]",
         ),
         rx.el.span(description, class_name="text-sm leading-5 text-muted-foreground"),
         href=href,

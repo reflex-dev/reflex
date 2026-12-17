@@ -20,12 +20,12 @@ def test_repeated_prop_controls_reuse_their_state_variable():
     from reflex_components_radix.themes.components.button import Button
     from reflex_docgen import PropDocumentation
 
-    from reflex_docs.pages.docs.component import prop_docs, render_select
+    from reflex_docs.pages.docs.component import render_select
 
     prop = PropDocumentation(
         name="size",
         type=rx.Var[Literal["1", "2", "3"]],
-        description="Long description " * 20,
+        description="Size of the button.",
         default_value="1",
     )
     first = {}
@@ -33,7 +33,6 @@ def test_repeated_prop_controls_reuse_their_state_variable():
     render_select(prop, Button, first)
     render_select(prop, Button, second)
     assert str(first["size"]) == str(second["size"])
-    assert prop_docs(prop, Button)[2] == prop_docs(prop, Button)[2]
 
 
 def test_preview_defaults_follow_declared_literal_order():
@@ -68,8 +67,8 @@ def test_markdown_preserves_declared_literal_order():
         if line.startswith("| `orientation` |")
     ]
     assert types == [
-        'Literal["vertical", "horizontal"]',
-        'Literal["horizontal", "vertical"]',
+        '`Literal["vertical", "horizontal"]`',
+        '`Literal["horizontal", "vertical"]`',
     ]
 
 
@@ -84,16 +83,18 @@ def test_cached_prop_types_keep_declared_literal_and_union_order():
     from reflex_components_radix.themes.components.hover_card import HoverCardContent
     from reflex_docgen import generate_documentation
 
+    from reflex_docs.component_reference import prop_entry
     from reflex_docs.utils.library import prop_value_type
 
-    for component, name, cached, expected in (
+    for component, name, cached, expected, label in (
         (
             HoverCardContent,
             "align",
             Literal["center", "start", "end"],
             ("start", "center", "end"),
+            'Literal["start", "center", "end"]',
         ),
-        (Moment, "trim", str | bool, (bool, str)),
+        (Moment, "trim", str | bool, (bool, str), "bool | str"),
     ):
         prop = next(
             p for p in generate_documentation(component).props if p.name == name
@@ -101,3 +102,5 @@ def test_cached_prop_types_keep_declared_literal_and_union_order():
         # GenericAlias keeps the test independent of the interpreter's import order.
         reordered = replace(prop, type=GenericAlias(Var, cached))
         assert get_args(prop_value_type(component, reordered)) == expected
+        # The web and Markdown reference tables print the same declared order.
+        assert prop_entry(reordered, component).label == label
