@@ -349,7 +349,6 @@ def test_every_wait_of_a_hook_shares_one_deadline(
     ctx: Context, monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setattr(hmr, "WAIT_S", 1.0)
-    # Advance the hook's clock in the fake tab, independent of CI scheduling.
     elapsed = 0.0
     monkeypatch.setattr(hmr, "time", SimpleNamespace(monotonic=lambda: elapsed))
     timeouts: list[tuple[str, float]] = []
@@ -358,12 +357,12 @@ def test_every_wait_of_a_hook_shares_one_deadline(
         def wait_quiet(self, seconds: float, timeout: float) -> None:
             nonlocal elapsed
             timeouts.append(("wait_quiet", timeout))
-            elapsed += 0.25
+            elapsed += 0.375
 
         def poll_mark(self, id: str, timeout: float) -> dict[str, Any] | None:
             nonlocal elapsed
             timeouts.append(("poll_mark", timeout))
-            elapsed += 0.25
+            elapsed += 0.125
             return super().poll_mark(id, timeout)
 
     monkeypatch.setattr(FakeBrowser, "tab_class", SlowTab)
@@ -375,7 +374,7 @@ def test_every_wait_of_a_hook_shares_one_deadline(
     bench.conclude(ctx)
     assert timeouts == [
         ("wait_quiet", 1.0),
-        ("poll_mark", min(hmr.POLL_S, 0.75)),
+        ("poll_mark", min(hmr.POLL_S, 0.625)),
         ("wait_quiet", 0.5),
     ]
     bench.cleanup(ctx)

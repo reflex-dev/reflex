@@ -19,6 +19,7 @@ from reflex_docs.changelogs import (
     discover_changelogs,
     normalize_changelog,
 )
+from reflex_docs.components.docpage.guides.renderer import GuideTransformer
 from reflex_docs.docgen_pipeline import (
     get_docgen_toc,
     render_docgen_document,
@@ -32,7 +33,6 @@ from reflex_docs.utils.acronyms import uppercase_acronyms
 from reflex_docs.whitelist import _check_whitelisted_path
 
 from .apiref import pages as apiref_pages
-from .cloud import pages as cloud_pages
 from .cloud_cliref import pages as cloud_cliref_pages
 from .library import library
 from .recipes_overview import overview
@@ -193,9 +193,32 @@ doc_markdown_sources: dict[str, str] = {}
 FAN_OUT_DOC = "docs/workflows/fan_out.md"
 
 manual_titles = {
+    # Keep public links stable when the Platform guide has outgrown its slug.
     "docs/ai_builder/apis.md": "APIs",
+    "docs/ai_builder/figma.md": "Figma References",
     "docs/ai_builder/urls.md": "URLs",
-    "docs/ai_builder/features/workflows.md": "Workflows and Triggers",
+    "docs/ai_builder/overview/what_is_reflex_build.md": "How Threads Work",
+    "docs/ai_builder/overview/best_practices.md": "Prompting Best Practices",
+    "docs/ai_builder/overview/tutorial.md": "Build Your First App",
+    "docs/ai_builder/features/apps_and_threads.md": "Working with Threads",
+    "docs/ai_builder/features/connect_to_git_providers.md": "Project Repositories",
+    "docs/ai_builder/features/connect_to_github.md": "Connect to GitHub",
+    "docs/ai_builder/features/editor_modes.md": "Code and Review",
+    "docs/ai_builder/features/file_tree.md": "Code Workspace",
+    "docs/ai_builder/features/generation_controls.md": "Generation Controls & Collaboration",
+    "docs/ai_builder/features/image_as_prompt.md": "Images and Attachments",
+    "docs/ai_builder/features/integration_shortcut.md": "Connect a Source",
+    "docs/ai_builder/features/workflows.md": "Automations and Triggers",
+    "docs/ai_builder/app_lifecycle/general.md": "General App Settings",
+    "docs/ai_builder/app_lifecycle/deploy_app.md": "Publish an App",
+    "docs/ai_builder/integrations/agents_md.md": "AGENTS.md and CLAUDE.md",
+    "docs/ai_builder/integrations/overview.md": "Browse Integrations",
+    "docs/ai_builder/organization/deployment_approvals.md": "Project Approvals",
+    "docs/ai_builder/organization/provisioning.md": "Directory Sync (SCIM)",
+    "docs/ai_builder/organization/sso.md": "Single Sign-On (SSO)",
+    "docs/hosting/deploy-quick-start.md": "Deploy from the CLI",
+    "docs/hosting/deploy-with-github-actions.md": "Deploy with GitHub Actions",
+    "docs/hosting/tokens.md": "API Tokens",
     "docs/database/overview.md": "Database Overview",
     "docs/workflows/overview.md": "Workflows Overview",
     "docs/workflows/tutorial.md": "Tutorial: Build an Onboarding Workflow",
@@ -237,6 +260,10 @@ manual_titles = {
 # the sidebar and the previous/next links, not the page title.
 nav_titles = {
     FAN_OUT_DOC: "Fan-Out",
+    # The Platform sidebar's Deploy group lists these side by side.
+    "docs/ai_builder/app_lifecycle/deploy_app.md": "Publish an App",
+    "docs/hosting/deploy-quick-start.md": "Deploy from the CLI",
+    "docs/hosting/cloud-providers.md": "Deploy to a Cloud Provider",
 }
 
 
@@ -524,7 +551,9 @@ def get_component_docgen(virtual_doc: str, actual_path: str, title: str):
             else Path(_actual).read_text(encoding="utf-8")
         )
         body, faq_script = render_docgen_document(
-            virtual_filepath=_virtual, actual_filepath=_actual
+            virtual_filepath=_virtual,
+            actual_filepath=_actual,
+            transformer_cls=GuideTransformer,
         )
         if faq_script is not None:
             body = rx.fragment(body, faq_script)
@@ -590,13 +619,7 @@ doc_routes = [
     *components_previews_pages,
     *apiref_pages,
     *cloud_cliref_pages,
-    # * ai_builder_pages,
-    *cloud_pages,
 ]
-
-for cloud_page in cloud_pages:
-    title = rx.utils.format.to_snake_case(cloud_page.title)
-    build_nested_namespace(docs_ns, ["cloud"], title, cloud_page)
 
 for api_route in apiref_pages:
     title = rx.utils.format.to_snake_case(api_route.title)
