@@ -1,0 +1,3 @@
+# sessions-urls (Fable medium) — #8187 no regression, no cross-client exposure (42 hostile values); #8216/#8217/#8221 fixed w/ controls; #8218/#8219/#8265 accurate. SESS-01/06/16 fixed; SESS-09 changed (now warns).
+- S1 (low, new feature): upload without Reflex-Backend-Url: router.session.backend_url (stale) disagrees with resolved download URL.
+- context (both versions): rx.download(f"{get_upload_url(x)}?v=2") from handler raises; call_script/set_clipboard/toast with get_upload_url → "env is not defined"; streaming upload + plain files field → 202; non-upload handler on /_upload → 500 traceback.
