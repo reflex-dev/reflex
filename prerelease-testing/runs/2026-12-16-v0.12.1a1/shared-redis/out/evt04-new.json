@@ -1,0 +1,60 @@
+{
+ "ok": 6,
+ "n": 6,
+ "tabs": [
+  {
+   "tab": 0,
+   "ok": true,
+   "progress": "5",
+   "counter": "100",
+   "pids": "86493",
+   "t": 2.48
+  },
+  {
+   "tab": 1,
+   "ok": true,
+   "progress": "5",
+   "counter": "100",
+   "pids": "86493",
+   "t": 2.48
+  },
+  {
+   "tab": 2,
+   "ok": true,
+   "progress": "5",
+   "counter": "100",
+   "pids": "86489",
+   "t": 2.49
+  },
+  {
+   "tab": 3,
+   "ok": true,
+   "progress": "5",
+   "counter": "100",
+   "pids": "86493",
+   "t": 2.49
+  },
+  {
+   "tab": 4,
+   "ok": true,
+   "progress": "5",
+   "counter": "100",
+   "pids": "86493",
+   "t": 2.49
+  },
+  {
+   "tab": 5,
+   "ok": true,
+   "progress": "5",
+   "counter": "100",
+   "pids": "86488",
+   "t": 2.49
+  }
+ ],
+ "console": [],
+ "distinct_worker_pids": [
+  "86488",
+  "86489",
+  "86493"
+ ]
+}

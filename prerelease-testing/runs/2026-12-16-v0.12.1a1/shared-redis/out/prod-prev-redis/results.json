@@ -1,0 +1,935 @@
+[
+ {
+  "check": "load",
+  "client": "A",
+  "sel": "linked",
+  "want": "no",
+  "got": "no",
+  "ok": true
+ },
+ {
+  "check": "load",
+  "client": "B",
+  "sel": "linked",
+  "want": "no",
+  "got": "no",
+  "ok": true
+ },
+ {
+  "check": "load",
+  "client": "C",
+  "sel": "linked",
+  "want": "no",
+  "got": "no",
+  "ok": true
+ },
+ {
+  "check": "private title",
+  "client": "A",
+  "sel": "title",
+  "want": "A-PRIVTITLE",
+  "got": "A-PRIVTITLE",
+  "ok": true
+ },
+ {
+  "check": "private note",
+  "client": "A",
+  "sel": "note",
+  "want": "A-PRIVNOTE",
+  "got": "A-PRIVNOTE",
+  "ok": true
+ },
+ {
+  "check": "secret",
+  "client": "A",
+  "sel": "secret",
+  "want": "A-SECRET",
+  "got": "A-SECRET",
+  "ok": true
+ },
+ {
+  "check": "private backend",
+  "client": "A",
+  "sel": "backend_view",
+  "want": "bk:A-PRIVBACKEND",
+  "got": "bk:A-PRIVBACKEND",
+  "ok": true
+ },
+ {
+  "check": "private item",
+  "client": "A",
+  "sel": "items",
+  "want": "A-PRIVITEM",
+  "got": "A-PRIVITEM",
+  "ok": true
+ },
+ {
+  "check": "private counter",
+  "client": "A",
+  "sel": "counter",
+  "want": "1",
+  "got": "1",
+  "ok": true
+ },
+ {
+  "check": "private title",
+  "client": "B",
+  "sel": "title",
+  "want": "B-PRIVTITLE",
+  "got": "B-PRIVTITLE",
+  "ok": true
+ },
+ {
+  "check": "private note",
+  "client": "B",
+  "sel": "note",
+  "want": "B-PRIVNOTE",
+  "got": "B-PRIVNOTE",
+  "ok": true
+ },
+ {
+  "check": "secret",
+  "client": "B",
+  "sel": "secret",
+  "want": "B-SECRET",
+  "got": "B-SECRET",
+  "ok": true
+ },
+ {
+  "check": "private backend",
+  "client": "B",
+  "sel": "backend_view",
+  "want": "bk:B-PRIVBACKEND",
+  "got": "bk:B-PRIVBACKEND",
+  "ok": true
+ },
+ {
+  "check": "private item",
+  "client": "B",
+  "sel": "items",
+  "want": "B-PRIVITEM",
+  "got": "B-PRIVITEM",
+  "ok": true
+ },
+ {
+  "check": "private counter",
+  "client": "B",
+  "sel": "counter",
+  "want": "1",
+  "got": "1",
+  "ok": true
+ },
+ {
+  "check": "private title",
+  "client": "C",
+  "sel": "title",
+  "want": "C-PRIVTITLE",
+  "got": "C-PRIVTITLE",
+  "ok": true
+ },
+ {
+  "check": "private note",
+  "client": "C",
+  "sel": "note",
+  "want": "C-PRIVNOTE",
+  "got": "C-PRIVNOTE",
+  "ok": true
+ },
+ {
+  "check": "secret",
+  "client": "C",
+  "sel": "secret",
+  "want": "C-SECRET",
+  "got": "C-SECRET",
+  "ok": true
+ },
+ {
+  "check": "private backend",
+  "client": "C",
+  "sel": "backend_view",
+  "want": "bk:C-PRIVBACKEND",
+  "got": "bk:C-PRIVBACKEND",
+  "ok": true
+ },
+ {
+  "check": "private item",
+  "client": "C",
+  "sel": "items",
+  "want": "C-PRIVITEM",
+  "got": "C-PRIVITEM",
+  "ok": true
+ },
+ {
+  "check": "private counter",
+  "client": "C",
+  "sel": "counter",
+  "want": "1",
+  "got": "1",
+  "ok": true
+ },
+ {
+  "check": "info: worker pid per client",
+  "client": "*",
+  "sel": "pid",
+  "want": "",
+  "got": {
+   "A": "88997",
+   "B": "89001",
+   "C": "88997"
+  },
+  "ok": true
+ },
+ {
+  "check": "A linked",
+  "client": "A",
+  "sel": "linked",
+  "want": "yes",
+  "got": "yes",
+  "ok": true
+ },
+ {
+  "check": "A link shows room title",
+  "client": "A",
+  "sel": "title",
+  "want": "default-title",
+  "got": "default-title",
+  "ok": true
+ },
+ {
+  "check": "A link shows room substate note",
+  "client": "A",
+  "sel": "note",
+  "want": "default-note",
+  "got": "A-PRIVNOTE",
+  "ok": false
+ },
+ {
+  "check": "A link shows room substate note_upper",
+  "client": "A",
+  "sel": "note_upper",
+  "want": "DEFAULT-NOTE",
+  "got": "A-PRIVNOTE",
+  "ok": false
+ },
+ {
+  "check": "A link shows room counter",
+  "client": "A",
+  "sel": "counter",
+  "want": "0",
+  "got": "1",
+  "ok": false
+ },
+ {
+  "check": "A link shows room items",
+  "client": "A",
+  "sel": "items",
+  "want": "",
+  "got": "",
+  "ok": true
+ },
+ {
+  "check": "A link shows room backend view",
+  "client": "A",
+  "sel": "backend_view",
+  "want": "bk:",
+  "got": "bk:",
+  "ok": true
+ },
+ {
+  "check": "A private CV view after link",
+  "client": "A",
+  "sel": "view",
+  "want": "A-SECRET|default-note|0",
+  "got": "A-SECRET|A-PRIVNOTE|1",
+  "ok": false
+ },
+ {
+  "check": "A private CV title_view after link",
+  "client": "A",
+  "sel": "title_view",
+  "want": "T:default-title",
+  "got": "T:default-title",
+  "ok": true
+ },
+ {
+  "check": "A shared title",
+  "client": "A",
+  "sel": "title",
+  "want": "S-T1",
+  "got": "S-T1",
+  "ok": true
+ },
+ {
+  "check": "A shared note",
+  "client": "A",
+  "sel": "note",
+  "want": "S-N1",
+  "got": "S-N1",
+  "ok": true
+ },
+ {
+  "check": "A shared item",
+  "client": "A",
+  "sel": "items",
+  "want": "S-I1",
+  "got": "S-I1",
+  "ok": true
+ },
+ {
+  "check": "B linked",
+  "client": "B",
+  "sel": "linked",
+  "want": "yes",
+  "got": "yes",
+  "ok": true
+ },
+ {
+  "check": "B sees shared title",
+  "client": "B",
+  "sel": "title",
+  "want": "S-T1",
+  "got": "S-T1",
+  "ok": true
+ },
+ {
+  "check": "B sees shared substate note",
+  "client": "B",
+  "sel": "note",
+  "want": "S-N1",
+  "got": "B-PRIVNOTE",
+  "ok": false
+ },
+ {
+  "check": "B sees shared note_upper",
+  "client": "B",
+  "sel": "note_upper",
+  "want": "S-N1",
+  "got": "B-PRIVNOTE",
+  "ok": false
+ },
+ {
+  "check": "B sees shared items",
+  "client": "B",
+  "sel": "items",
+  "want": "S-I1",
+  "got": "S-I1",
+  "ok": true
+ },
+ {
+  "check": "B sees shared counter",
+  "client": "B",
+  "sel": "counter",
+  "want": "0",
+  "got": "1",
+  "ok": false
+ },
+ {
+  "check": "B private CV view",
+  "client": "B",
+  "sel": "view",
+  "want": "B-SECRET|S-N1|0",
+  "got": "B-SECRET|B-PRIVNOTE|1",
+  "ok": false
+ },
+ {
+  "check": "B private CV title_view",
+  "client": "B",
+  "sel": "title_view",
+  "want": "T:S-T1",
+  "got": "T:S-T1",
+  "ok": true
+ },
+ {
+  "check": "B note",
+  "client": "B",
+  "sel": "note",
+  "want": "S-N2",
+  "got": "S-N2",
+  "ok": true
+ },
+ {
+  "check": "A gets substate note from B",
+  "client": "A",
+  "sel": "note",
+  "want": "S-N2",
+  "got": "S-N1",
+  "ok": false
+ },
+ {
+  "check": "A gets substate note_upper from B",
+  "client": "A",
+  "sel": "note_upper",
+  "want": "S-N2",
+  "got": "S-N1",
+  "ok": false
+ },
+ {
+  "check": "A private CV view recomputed",
+  "client": "A",
+  "sel": "view",
+  "want": "A-SECRET|S-N2|0",
+  "got": "A-SECRET|S-N1|0",
+  "ok": false
+ },
+ {
+  "check": "A gets substate counter from B",
+  "client": "A",
+  "sel": "counter",
+  "want": "1",
+  "got": "1",
+  "ok": true
+ },
+ {
+  "check": "B gets substate counter from A",
+  "client": "B",
+  "sel": "counter",
+  "want": "2",
+  "got": "1",
+  "ok": false
+ },
+ {
+  "check": "B gets note written via A's Priv.get_state",
+  "client": "B",
+  "sel": "note",
+  "want": "S-N3",
+  "got": "S-N2",
+  "ok": false
+ },
+ {
+  "check": "B gets title",
+  "client": "B",
+  "sel": "title",
+  "want": "S-T2",
+  "got": "S-T2",
+  "ok": true
+ },
+ {
+  "check": "B title_view recomputed",
+  "client": "B",
+  "sel": "title_view",
+  "want": "T:S-T2",
+  "got": "T:S-T2",
+  "ok": true
+ },
+ {
+  "check": "A secret2",
+  "client": "A",
+  "sel": "secret",
+  "want": "A-SECRET2",
+  "got": "A-SECRET2",
+  "ok": true
+ },
+ {
+  "check": "no fan-out for event changing no shared var",
+  "client": "B",
+  "sel": "frames",
+  "want": 0,
+  "got": 0,
+  "ok": true,
+  "frames": []
+ },
+ {
+  "check": "A sees pre-yield item live",
+  "client": "A",
+  "sel": "items",
+  "want": "S-I1,Y-pre",
+  "got": "S-I1,Y-pre",
+  "ok": true
+ },
+ {
+  "check": "B sees post-yield title",
+  "client": "B",
+  "sel": "title",
+  "want": "Y-post",
+  "got": "Y-post",
+  "ok": true
+ },
+ {
+  "check": "B sees pre-yield item",
+  "client": "B",
+  "sel": "items",
+  "want": "S-I1,Y-pre",
+  "got": "S-I1",
+  "ok": false
+ },
+ {
+  "check": "A post-yield",
+  "client": "A",
+  "sel": "title",
+  "want": "Y-post",
+  "got": "Y-post",
+  "ok": true
+ },
+ {
+  "check": "A sees bg items",
+  "client": "A",
+  "sel": "items",
+  "want": "S-I1,Y-pre,bg0,bg1,bg2",
+  "got": "S-I1,Y-pre,bg0,bg1,bg2",
+  "ok": true
+ },
+ {
+  "check": "B sees bg items",
+  "client": "B",
+  "sel": "items",
+  "want": "S-I1,Y-pre,bg0,bg1,bg2",
+  "got": "S-I1,Y-pre,bg0,bg1,bg2",
+  "ok": true
+ },
+ {
+  "check": "B page2 note",
+  "client": "B",
+  "sel": "note",
+  "want": "S-N3",
+  "got": "S-N2",
+  "ok": false
+ },
+ {
+  "check": "B page2 gets note",
+  "client": "B",
+  "sel": "note",
+  "want": "S-N4",
+  "got": "S-N2",
+  "ok": false
+ },
+ {
+  "check": "B home again title",
+  "client": "B",
+  "sel": "title",
+  "want": "Y-post",
+  "got": "Y-post",
+  "ok": true
+ },
+ {
+  "check": "B after reload linked",
+  "client": "B",
+  "sel": "linked",
+  "want": "yes",
+  "got": "yes",
+  "ok": true
+ },
+ {
+  "check": "B after reload note",
+  "client": "B",
+  "sel": "note",
+  "want": "S-N4",
+  "got": "S-N4",
+  "ok": true
+ },
+ {
+  "check": "B after reload view",
+  "client": "B",
+  "sel": "view",
+  "want": "B-SECRET|S-N4|2",
+  "got": "B-SECRET|S-N2|1",
+  "ok": false
+ },
+ {
+  "check": "A unlinked",
+  "client": "A",
+  "sel": "linked",
+  "want": "no",
+  "got": "no",
+  "ok": true
+ },
+ {
+  "check": "A private title back",
+  "client": "A",
+  "sel": "title",
+  "want": "A-PRIVTITLE",
+  "got": "A-PRIVTITLE",
+  "ok": true
+ },
+ {
+  "check": "A private note back",
+  "client": "A",
+  "sel": "note",
+  "want": "A-PRIVNOTE",
+  "got": "A-PRIVNOTE",
+  "ok": true
+ },
+ {
+  "check": "A private note_upper back",
+  "client": "A",
+  "sel": "note_upper",
+  "want": "A-PRIVNOTE",
+  "got": "A-PRIVNOTE",
+  "ok": true
+ },
+ {
+  "check": "A private items back",
+  "client": "A",
+  "sel": "items",
+  "want": "A-PRIVITEM",
+  "got": "A-PRIVITEM",
+  "ok": true
+ },
+ {
+  "check": "A private counter back",
+  "client": "A",
+  "sel": "counter",
+  "want": "1",
+  "got": "1",
+  "ok": true
+ },
+ {
+  "check": "A private backend back",
+  "client": "A",
+  "sel": "backend_view",
+  "want": "bk:A-PRIVBACKEND",
+  "got": "bk:A-PRIVBACKEND",
+  "ok": true
+ },
+ {
+  "check": "A view back",
+  "client": "A",
+  "sel": "view",
+  "want": "A-SECRET2|A-PRIVNOTE|1",
+  "got": "A-SECRET2|S-N4|2",
+  "ok": false
+ },
+ {
+  "check": "A title_view back",
+  "client": "A",
+  "sel": "title_view",
+  "want": "T:A-PRIVTITLE",
+  "got": "T:A-PRIVTITLE",
+  "ok": true
+ },
+ {
+  "check": "B unaffected by A unlink (title)",
+  "client": "B",
+  "sel": "title",
+  "want": "Y-post",
+  "got": "Y-post",
+  "ok": true
+ },
+ {
+  "check": "B unaffected by A unlink (note)",
+  "client": "B",
+  "sel": "note",
+  "want": "S-N4",
+  "got": "S-N4",
+  "ok": true
+ },
+ {
+  "check": "A private note 2",
+  "client": "A",
+  "sel": "note",
+  "want": "A-PRIVNOTE-2",
+  "got": "A-PRIVNOTE-2",
+  "ok": true
+ },
+ {
+  "check": "B keeps shared note",
+  "client": "B",
+  "sel": "note",
+  "want": "S-N4",
+  "got": "S-N4",
+  "ok": true
+ },
+ {
+  "check": "A keeps private note",
+  "client": "A",
+  "sel": "note",
+  "want": "A-PRIVNOTE-2",
+  "got": "A-PRIVNOTE-2",
+  "ok": true
+ },
+ {
+  "check": "A relinked note",
+  "client": "A",
+  "sel": "note",
+  "want": "S-N5",
+  "got": "A-PRIVNOTE-2",
+  "ok": false
+ },
+ {
+  "check": "A relinked title",
+  "client": "A",
+  "sel": "title",
+  "want": "Y-post",
+  "got": "Y-post",
+  "ok": true
+ },
+ {
+  "check": "B mod_then_unlink -> private title",
+  "client": "B",
+  "sel": "title",
+  "want": "B-PRIVTITLE",
+  "got": "B-PRIVTITLE",
+  "ok": true
+ },
+ {
+  "check": "B mod_then_unlink -> private note",
+  "client": "B",
+  "sel": "note",
+  "want": "B-PRIVNOTE",
+  "got": "B-PRIVNOTE",
+  "ok": true
+ },
+ {
+  "check": "A gets write made before B's unlink",
+  "client": "A",
+  "sel": "title",
+  "want": "S-T-LAST",
+  "got": "S-T-LAST",
+  "ok": true
+ },
+ {
+  "check": "A unlink_then_mod title",
+  "client": "A",
+  "sel": "title",
+  "want": "A-AFTER-UNLINK",
+  "got": "A-PRIVTITLE",
+  "ok": false
+ },
+ {
+  "check": "A unlink_then_mod note kept",
+  "client": "A",
+  "sel": "note",
+  "want": "A-PRIVNOTE-2",
+  "got": "A-PRIVNOTE-2",
+  "ok": true
+ },
+ {
+  "check": "room title not clobbered by A post-unlink write",
+  "client": "B",
+  "sel": "title",
+  "want": "S-T-LAST",
+  "got": "A-AFTER-UNLINK",
+  "ok": false
+ },
+ {
+  "check": "room note",
+  "client": "B",
+  "sel": "note",
+  "want": "S-N5",
+  "got": "B-PRIVNOTE",
+  "ok": false
+ },
+ {
+  "check": "A reload unlinked",
+  "client": "A",
+  "sel": "linked",
+  "want": "no",
+  "got": "no",
+  "ok": true
+ },
+ {
+  "check": "A reload private title",
+  "client": "A",
+  "sel": "title",
+  "want": "A-AFTER-UNLINK",
+  "got": "A-PRIVTITLE",
+  "ok": false
+ },
+ {
+  "check": "A reload private note",
+  "client": "A",
+  "sel": "note",
+  "want": "A-PRIVNOTE-2",
+  "got": "A-PRIVNOTE-2",
+  "ok": true
+ },
+ {
+  "check": "C title private",
+  "client": "C",
+  "sel": "title",
+  "want": "C-PRIVTITLE",
+  "got": "C-PRIVTITLE",
+  "ok": true
+ },
+ {
+  "check": "C note private",
+  "client": "C",
+  "sel": "note",
+  "want": "C-PRIVNOTE",
+  "got": "C-PRIVNOTE",
+  "ok": true
+ },
+ {
+  "check": "C items private",
+  "client": "C",
+  "sel": "items",
+  "want": "C-PRIVITEM",
+  "got": "C-PRIVITEM",
+  "ok": true
+ },
+ {
+  "check": "A relink R1 title",
+  "client": "A",
+  "sel": "title",
+  "want": "S-T-LAST",
+  "got": "A-AFTER-UNLINK",
+  "ok": false
+ },
+ {
+  "check": "A switched to R2 title",
+  "client": "A",
+  "sel": "title",
+  "want": "default-title",
+  "got": "default-title",
+  "ok": true
+ },
+ {
+  "check": "A switched to R2 note",
+  "client": "A",
+  "sel": "note",
+  "want": "default-note",
+  "got": "A-PRIVNOTE-2",
+  "ok": false
+ },
+ {
+  "check": "A switched to R2 items",
+  "client": "A",
+  "sel": "items",
+  "want": "",
+  "got": "",
+  "ok": true
+ },
+ {
+  "check": "B (R1) does not get R2 note",
+  "client": "B",
+  "sel": "note",
+  "want": "S-N5",
+  "got": "B-PRIVNOTE",
+  "ok": false
+ },
+ {
+  "check": "A (R2) does not get R1 note",
+  "client": "A",
+  "sel": "note",
+  "want": "R2-NOTE",
+  "got": "R2-NOTE",
+  "ok": true
+ },
+ {
+  "check": "C linked R2 note",
+  "client": "C",
+  "sel": "note",
+  "want": "R2-NOTE",
+  "got": "C-PRIVNOTE",
+  "ok": false
+ },
+ {
+  "check": "A unlink from R2 -> private title",
+  "client": "A",
+  "sel": "title",
+  "want": "A-AFTER-UNLINK",
+  "got": "A-PRIVTITLE",
+  "ok": false
+ },
+ {
+  "check": "A unlink from R2 -> private note",
+  "client": "A",
+  "sel": "note",
+  "want": "A-PRIVNOTE-2",
+  "got": "A-PRIVNOTE-2",
+  "ok": true
+ },
+ {
+  "check": "A (unlinked) does not get R2 title",
+  "client": "A",
+  "sel": "title",
+  "want": "A-AFTER-UNLINK",
+  "got": "A-PRIVTITLE",
+  "ok": false
+ },
+ {
+  "check": "B still R1",
+  "client": "B",
+  "sel": "title",
+  "want": "S-T-LAST",
+  "got": "A-AFTER-UNLINK",
+  "ok": false
+ },
+ {
+  "check": "C unlink -> private title",
+  "client": "C",
+  "sel": "title",
+  "want": "C-PRIVTITLE",
+  "got": "C-PRIVTITLE",
+  "ok": true
+ },
+ {
+  "check": "C unlink -> private note",
+  "client": "C",
+  "sel": "note",
+  "want": "C-PRIVNOTE",
+  "got": "C-PRIVNOTE",
+  "ok": true
+ },
+ {
+  "check": "C unlink -> private items",
+  "client": "C",
+  "sel": "items",
+  "want": "C-PRIVITEM",
+  "got": "C-PRIVITEM",
+  "ok": true
+ },
+ {
+  "check": "privacy: no other client's private marker in received ws frames",
+  "client": "A",
+  "sel": "frames",
+  "want": 0,
+  "got": 0,
+  "ok": true,
+  "leaks": []
+ },
+ {
+  "check": "backend var name never sent",
+  "client": "A",
+  "sel": "frames",
+  "want": 0,
+  "got": 0,
+  "ok": true
+ },
+ {
+  "check": "privacy: no other client's private marker in received ws frames",
+  "client": "B",
+  "sel": "frames",
+  "want": 0,
+  "got": 3,
+  "ok": false,
+  "leaks": [
+   [
+    "A-AFTER-UNLINK",
+    "42/_event,[\"event\",{\"delta\":{\"reflex___state____state.sharedapp___sharedapp____priv\":{\"title_view_rx_state_\":\"T:A-AFTER-UNLINK\"},\"reflex___state____state.reflex___istate___shared____shared_state_base_internal.sharedapp___sharedapp____room\":{\"n_items_rx_state_\":5,\"items_rx_state_\":[\"S-I1\",\"Y-pre\",\"bg0\",\"bg1\",\"bg2\"],\"is_linked_rx_state_\":true,\"title_rx_state_\":\"A-AFTER-UNLINK\",\"backend_view_rx_state"
+   ],
+   [
+    "A-AFTER-UNLINK",
+    "42/_event,[\"event\",{\"delta\":{\"reflex___state____state.reflex___istate___shared____shared_state_base_internal.sharedapp___sharedapp____room\":{\"title_rx_state_\":\"A-AFTER-UNLINK\",\"backend_view_rx_state_\":\"bk:\",\"is_linked_rx_state_\":true,\"items_rx_state_\":[\"S-I1\",\"Y-pre\",\"bg0\",\"bg1\",\"bg2\"],\"n_items_rx_state_\":5},\"reflex___state____state.sharedapp___sharedapp____priv\":{\"title_view_rx_state_\":\"T:A-AFTER"
+   ],
+   [
+    "A-AFTER-UNLINK",
+    "42/_event,[\"event\",{\"delta\":{\"reflex___state____state.reflex___istate___shared____shared_state_base_internal.sharedapp___sharedapp____room\":{\"title_rx_state_\":\"A-AFTER-UNLINK\",\"backend_view_rx_state_\":\"bk:\",\"is_linked_rx_state_\":true,\"items_rx_state_\":[\"S-I1\",\"Y-pre\",\"bg0\",\"bg1\",\"bg2\"],\"n_items_rx_state_\":5},\"reflex___state____state.sharedapp___sharedapp____priv\":{\"title_view_rx_state_\":\"T:A-AFTER"
+   ]
+  ]
+ },
+ {
+  "check": "backend var name never sent",
+  "client": "B",
+  "sel": "frames",
+  "want": 0,
+  "got": 0,
+  "ok": true
+ },
+ {
+  "check": "privacy: no other client's private marker in received ws frames",
+  "client": "C",
+  "sel": "frames",
+  "want": 0,
+  "got": 0,
+  "ok": true,
+  "leaks": []
+ },
+ {
+  "check": "backend var name never sent",
+  "client": "C",
+  "sel": "frames",
+  "want": 0,
+  "got": 0,
+  "ok": true
+ }
+]

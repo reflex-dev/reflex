@@ -1,0 +1,245 @@
+[
+ {
+  "check": "load",
+  "client": "A",
+  "sel": "linked",
+  "want": "no",
+  "got": "no",
+  "ok": true
+ },
+ {
+  "check": "t",
+  "client": "A",
+  "sel": "title",
+  "want": "A-PRIVTITLE",
+  "got": "A-PRIVTITLE",
+  "ok": true
+ },
+ {
+  "check": "n",
+  "client": "A",
+  "sel": "note",
+  "want": "A-PRIVNOTE",
+  "got": "A-PRIVNOTE",
+  "ok": true
+ },
+ {
+  "check": "i",
+  "client": "A",
+  "sel": "items",
+  "want": "A-PRIVITEM",
+  "got": "A-PRIVITEM",
+  "ok": true
+ },
+ {
+  "check": "load",
+  "client": "B",
+  "sel": "linked",
+  "want": "no",
+  "got": "no",
+  "ok": true
+ },
+ {
+  "check": "t",
+  "client": "B",
+  "sel": "title",
+  "want": "B-PRIVTITLE",
+  "got": "B-PRIVTITLE",
+  "ok": true
+ },
+ {
+  "check": "n",
+  "client": "B",
+  "sel": "note",
+  "want": "B-PRIVNOTE",
+  "got": "B-PRIVNOTE",
+  "ok": true
+ },
+ {
+  "check": "i",
+  "client": "B",
+  "sel": "items",
+  "want": "B-PRIVITEM",
+  "got": "B-PRIVITEM",
+  "ok": true
+ },
+ {
+  "check": "load",
+  "client": "C",
+  "sel": "linked",
+  "want": "no",
+  "got": "no",
+  "ok": true
+ },
+ {
+  "check": "t",
+  "client": "C",
+  "sel": "title",
+  "want": "C-PRIVTITLE",
+  "got": "C-PRIVTITLE",
+  "ok": true
+ },
+ {
+  "check": "n",
+  "client": "C",
+  "sel": "note",
+  "want": "C-PRIVNOTE",
+  "got": "C-PRIVNOTE",
+  "ok": true
+ },
+ {
+  "check": "i",
+  "client": "C",
+  "sel": "items",
+  "want": "C-PRIVITEM",
+  "got": "C-PRIVITEM",
+  "ok": true
+ },
+ {
+  "check": "B linked",
+  "client": "B",
+  "sel": "linked",
+  "want": "yes",
+  "got": "yes",
+  "ok": true
+ },
+ {
+  "check": "C linked",
+  "client": "C",
+  "sel": "linked",
+  "want": "yes",
+  "got": "yes",
+  "ok": true
+ },
+ {
+  "check": "A ends unlinked",
+  "client": "A",
+  "sel": "linked",
+  "want": "no",
+  "got": "no",
+  "ok": true
+ },
+ {
+  "check": "A private title intact",
+  "client": "A",
+  "sel": "title",
+  "want": "A-PRIVTITLE",
+  "got": "A-PRIVTITLE",
+  "ok": true
+ },
+ {
+  "check": "A private note intact",
+  "client": "A",
+  "sel": "note",
+  "want": "A-PRIVNOTE",
+  "got": "A-PRIVNOTE",
+  "ok": true
+ },
+ {
+  "check": "A private items intact",
+  "client": "A",
+  "sel": "items",
+  "want": "A-PRIVITEM",
+  "got": "A-PRIVITEM",
+  "ok": true
+ },
+ {
+  "check": "room items = B's 20",
+  "client": "B",
+  "sel": "items",
+  "want": "B00,B01,B02,B03,B04,B05,B06,B07,B08,B09,B10,B11,B12,B13,B14,B15,B16,B17,B18,B19",
+  "got": "B00,B01,B02,B03,B04,B05,B06,B07,B08,B09,B10,B11,B12,B13,B14,B15,B16,B17,B18,B19",
+  "ok": true
+ },
+ {
+  "check": "C sees room items",
+  "client": "C",
+  "sel": "items",
+  "want": "B00,B01,B02,B03,B04,B05,B06,B07,B08,B09,B10,B11,B12,B13,B14,B15,B16,B17,B18,B19",
+  "got": "B00,B01,B02,B03,B04,B05,B06,B07,B08,B09,B10,B11,B12,B13,B14,B15,B16,B17,B18,B19",
+  "ok": true
+ },
+ {
+  "check": "room note = C's last",
+  "client": "B",
+  "sel": "note",
+  "want": "CN19",
+  "got": "CN19",
+  "ok": true
+ },
+ {
+  "check": "room title untouched",
+  "client": "B",
+  "sel": "title",
+  "want": "default-title",
+  "got": "default-title",
+  "ok": true
+ },
+ {
+  "check": "A reload unlinked",
+  "client": "A",
+  "sel": "linked",
+  "want": "no",
+  "got": "no",
+  "ok": true
+ },
+ {
+  "check": "A reload private note",
+  "client": "A",
+  "sel": "note",
+  "want": "A-PRIVNOTE",
+  "got": "A-PRIVNOTE",
+  "ok": true
+ },
+ {
+  "check": "A relink sees room items",
+  "client": "A",
+  "sel": "items",
+  "want": "B00,B01,B02,B03,B04,B05,B06,B07,B08,B09,B10,B11,B12,B13,B14,B15,B16,B17,B18,B19",
+  "got": "B00,B01,B02,B03,B04,B05,B06,B07,B08,B09,B10,B11,B12,B13,B14,B15,B16,B17,B18,B19",
+  "ok": true
+ },
+ {
+  "check": "A relink sees note",
+  "client": "A",
+  "sel": "note",
+  "want": "CN19",
+  "got": "CN19",
+  "ok": true
+ },
+ {
+  "check": "A unlink again private items",
+  "client": "A",
+  "sel": "items",
+  "want": "A-PRIVITEM",
+  "got": "A-PRIVITEM",
+  "ok": true
+ },
+ {
+  "check": "privacy",
+  "client": "A",
+  "sel": "frames",
+  "want": 0,
+  "got": 0,
+  "ok": true,
+  "leaks": []
+ },
+ {
+  "check": "privacy",
+  "client": "B",
+  "sel": "frames",
+  "want": 0,
+  "got": 0,
+  "ok": true,
+  "leaks": []
+ },
+ {
+  "check": "privacy",
+  "client": "C",
+  "sel": "frames",
+  "want": 0,
+  "got": 0,
+  "ok": true,
+  "leaks": []
+ }
+]

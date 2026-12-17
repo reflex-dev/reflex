@@ -102,6 +102,8 @@ async def main():
             await c.expect("private item", "items", f"{c.name}-PRIVITEM")
             await c.do("inc")
             await c.expect("private counter", "counter", "1")
+        log("worker pids:", {c.name: await c.text("pid") for c in (A, B, C)})
+        results.append({"check": "info: worker pid per client", "client": "*", "sel": "pid", "want": "", "got": {c.name: await c.text("pid") for c in (A, B, C)}, "ok": True})
         # A links: fresh room -> default values, substate included
         await A.do("link", room)
         await A.expect("A linked", "linked", "yes")

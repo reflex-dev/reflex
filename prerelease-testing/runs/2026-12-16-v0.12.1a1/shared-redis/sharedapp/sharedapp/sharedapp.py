@@ -96,10 +96,12 @@ class RoomSub(Room):
 
 class Priv(rx.State):
     secret: str = "nosecret"
+    pid: int = 0
 
     @rx.event
     def set_secret(self, form_data: dict):
         self.secret = form_data["v"]
+        self.pid = os.getpid()
 
     @rx.event
     async def set_note_via_priv(self, form_data: dict):
@@ -140,6 +142,7 @@ def index() -> rx.Component:
         rx.text(RoomSub.note_upper, id="note_upper"),
         rx.text(RoomSub.counter, id="counter"),
         rx.text(Priv.secret, id="secret"),
+        rx.text(Priv.pid, id="pid"),
         rx.text(Priv.view, id="view"),
         rx.text(Priv.title_view, id="title_view"),
         act("link", Room.link),
@@ -167,6 +170,74 @@ def page2() -> rx.Component:
     )
 
 
+class RC(rx.State):
+    n: int = 0
+    ticks: int = 0
+    bg_status: str = "idle"
+
+    @rx.event
+    def inc(self):
+        self.n += 1
+
+    @rx.event(background=True)
+    async def run_bg(self):
+        async with self:
+            self.bg_status = "running"
+        for _ in range(40):
+            async with self:
+                self.ticks += 1
+            await asyncio.sleep(0.5)
+        async with self:
+            self.bg_status = "done"
+
+
+def redis_page() -> rx.Component:
+    return rx.vstack(
+        rx.text(RC.n, id="rc_n"),
+        rx.text(RC.ticks, id="rc_ticks"),
+        rx.text(RC.bg_status, id="rc_bg"),
+        rx.button("inc", id="rc_inc", on_click=RC.inc),
+        rx.button("bg", id="rc_bgbtn", on_click=RC.run_bg),
+    )
+
+
+class Evt(rx.State):
+    progress: int = 0
+    counter: int = 0
+    worker_pids: list[int] = []
+
+    @rx.event(background=True)
+    async def prog(self):
+        for _ in range(5):
+            await asyncio.sleep(0.1)
+            async with self:
+                self.progress += 1
+                if os.getpid() not in self.worker_pids:
+                    self.worker_pids.append(os.getpid())
+
+    @rx.event(background=True)
+    async def count20(self):
+        for _ in range(20):
+            async with self:
+                self.counter += 1
+            await asyncio.sleep(0.01)
+
+    @rx.event
+    def start(self):
+        return [Evt.prog] + [Evt.count20] * 5
+
+
+def evt_page() -> rx.Component:
+    return rx.vstack(
+        rx.text(Evt.progress, id="ev_progress"),
+        rx.text(Evt.counter, id="ev_counter"),
+        rx.text(Evt.worker_pids.join(","), id="ev_pids"),
+        rx.button("start", id="ev_start", on_click=Evt.start),
+    )
+
+
 app = rx.App()
+app.add_page(evt_page, route="/evt")
+app.add_page(redis_page, route="/redis")
 app.add_page(index)
 app.add_page(page2, route="/page2")
