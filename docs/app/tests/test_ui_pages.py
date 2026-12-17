@@ -72,6 +72,21 @@ reason = "Caret."
 """
 
 
+def resolved_ui_pages() -> dict[str, tuple[str, str, list]]:
+    """Resolve the components of every rx.ui page, as evaluating the pages does.
+
+    Returns:
+        The route, the display title and the documented components of each
+        rx.ui page, by its doc's filename-based key.
+    """
+    from reflex_docs.pages.docs import ui_library_pages
+
+    return {
+        key: (route, title, components.load())
+        for key, (route, title, components) in ui_library_pages.items()
+    }
+
+
 @pytest.fixture
 def allowlist(tmp_path) -> Path:
     """Write an allowlist of the parity harness to a temporary file.
@@ -133,7 +148,7 @@ def test_every_allowlisted_component_has_an_rx_ui_page():
     A difference of another name of a component, such as ``radio.root``, is
     on the page of the name the page uses, ``radio_group.root``.
     """
-    from reflex_docs.pages.docs import ui_library_pages
+    ui_library_pages = resolved_ui_pages()
 
     documented = {
         name.removeprefix("rx.ui.")
@@ -181,7 +196,7 @@ def test_every_rx_ui_component_has_a_page():
     """Each name of the rx.ui namespace is documented on a library page."""
     import reflex_components_ui
 
-    from reflex_docs.pages.docs import ui_library_pages
+    ui_library_pages = resolved_ui_pages()
 
     documented = {
         name.removeprefix("rx.ui.").split(".")[0]
@@ -224,7 +239,7 @@ def test_date_and_time_components_are_their_own_library_pages():
         TimeInputSegment,
     )
 
-    from reflex_docs.pages.docs import ui_library_pages
+    ui_library_pages = resolved_ui_pages()
 
     assert (
         ui_library_pages["date_input"],
@@ -294,7 +309,7 @@ def test_rx_ui_pages_resolve_their_components():
     """Every component an rx.ui page lists is an rx.ui component."""
     from reflex_components_ui.base import UIComponent
 
-    from reflex_docs.pages.docs import ui_library_pages
+    ui_library_pages = resolved_ui_pages()
 
     unresolved = [
         name
@@ -525,7 +540,7 @@ def test_every_name_an_rx_ui_page_lists_has_a_reference():
     """The API reference of each rx.ui page is rendered from the reference."""
     from reflex_components_ui._reference import part_references
 
-    from reflex_docs.pages.docs import ui_library_pages
+    ui_library_pages = resolved_ui_pages()
 
     parts = part_references()
     assert [
@@ -564,7 +579,9 @@ def test_rx_ui_only_component_is_its_own_library_page():
         CollapsibleTrigger,
     )
 
-    from reflex_docs.pages.docs import all_docs, ui_library_pages
+    from reflex_docs.pages.docs import all_docs
+
+    ui_library_pages = resolved_ui_pages()
 
     assert ui_library_pages["collapsible"] == (
         "/library/disclosure/collapsible/",
@@ -581,24 +598,23 @@ def test_rx_ui_only_component_is_its_own_library_page():
 
 
 @pytest.mark.parametrize(
-    ("actual_path", "current", "expected"),
+    ("actual_path", "expected"),
     [
-        # A standalone rx.ui page is a main page: its route has no segment.
-        ("docs/library/disclosure/collapsible-ui.md", "", "rx.ui"),
-        ("docs/library/forms/button-ui.md", "ui", "rx.ui"),
-        ("docs/library/forms/button.md", "", "rx"),
-        ("docs/library/forms/button-ll.md", "low", "rx"),
+        # A standalone rx.ui page is a main page, whose file alone says so.
+        ("docs/library/disclosure/collapsible-ui.md", "rx.ui"),
+        ("docs/library/forms/button-ui.md", "rx.ui"),
+        ("docs/library/forms/button.md", "rx"),
+        ("docs/library/forms/button-ll.md", "rx"),
     ],
 )
-def test_library_page_documents_an_rx_ui_page_as_rx_ui(
-    monkeypatch, actual_path, current, expected
+def test_library_reference_documents_an_rx_ui_page_as_rx_ui(
+    monkeypatch, actual_path, expected
 ):
     """Every rx.ui page lists its events and differences and the rx.ui reference.
 
     Args:
         monkeypatch: The pytest monkeypatch fixture.
         actual_path: The page's markdown file.
-        current: The page's route segment.
         expected: Which reference the page renders.
     """
     from reflex_docs.pages.docs import component
@@ -638,9 +654,7 @@ def test_library_page_documents_an_rx_ui_page_as_rx_ui(
     monkeypatch.setattr(component, "api_reference", record("rx", ([], [])))
     components = [(object, "rx.ui.collapsible.root")]
 
-    component.library_page(
-        "/library/x/", "x.md", actual_path, {}, ["x", *components], current, []
-    )
+    component.library_reference(actual_path, components, {})
 
     names = ["rx.ui.collapsible.root"]
     assert calls == (

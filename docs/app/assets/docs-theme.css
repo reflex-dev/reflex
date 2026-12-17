@@ -37,30 +37,59 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-/* Metric-matched fallbacks for the marketing fonts, so the swap to Geist/Inter
-   keeps line widths and wraps (size-adjust measured against Geist/Inter on Arial). */
+/* Metric-matched local fallbacks to reduce layout shift during font swaps. */
 @font-face {
-	font-family: 'Geist Fallback';
-	src: local('Arial'), local('Helvetica');
-	size-adjust: 101.73%;
-	ascent-override: 98.8%;
-	descent-override: 29%;
-	line-gap-override: 0%;
+  font-family: 'Inter Fallback';
+  src: local('Arial'), local('Liberation Sans'), local('Helvetica');
+  size-adjust: 105.64%;
+  ascent-override: 91.71%;
+  descent-override: 22.84%;
+  line-gap-override: 0%;
 }
 
 @font-face {
-	font-family: 'Inter Fallback';
-	src: local('Arial'), local('Helvetica');
-	size-adjust: 105.64%;
-	ascent-override: 91.71%;
-	descent-override: 22.84%;
-	line-gap-override: 0%;
+  font-family: 'Geist Fallback';
+  src: local('Arial'), local('Liberation Sans'), local('Helvetica');
+  size-adjust: 101.73%;
+  ascent-override: 98.8%;
+  descent-override: 29%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono Fallback';
+  src: local('Courier New'), local('Liberation Mono'), local('Courier');
+  size-adjust: 99.98%;
+  ascent-override: 102.02%;
+  descent-override: 30%;
+  line-gap-override: 0%;
+}
+
+/* Match Roboto on Android using average advances in the introduction and
+   the web fonts' hhea metrics divided by each size adjustment. */
+@font-face {
+  font-family: 'Inter Roboto Fallback';
+  src: local('Roboto'), local('Roboto-Regular');
+  size-adjust: 107.71%;
+  ascent-override: 89.94%;
+  descent-override: 22.4%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Geist Roboto Fallback';
+  src: local('Roboto'), local('Roboto-Regular');
+  size-adjust: 105.08%;
+  ascent-override: 95.64%;
+  descent-override: 28.07%;
+  line-gap-override: 0%;
 }
 
 :root {
-  --font-instrument-sans: Inter, 'Inter Fallback', Arial, sans-serif;
-  --font-sans: Inter, 'Inter Fallback', Arial, sans-serif;
-  --font-heading: Geist, 'Geist Fallback', Inter, 'Inter Fallback', Arial, sans-serif;
+  --font-instrument-sans: Inter, 'Inter Fallback', 'Inter Roboto Fallback', Arial, sans-serif;
+  --font-sans: Inter, 'Inter Fallback', 'Inter Roboto Fallback', Arial, sans-serif;
+  --font-heading: Geist, 'Geist Fallback', 'Geist Roboto Fallback', Inter, 'Inter Fallback', 'Inter Roboto Fallback', Arial, sans-serif;
+  --font-jetbrains: 'JetBrains Mono Variable', 'JetBrains Mono Fallback', monospace;
   --font-weight-book: 400;
   --font-weight-normal: 400;
   --radius-control: 8px;
@@ -684,6 +713,12 @@
 
 .docs-breadcrumb :is(a, span) { font-weight: 400; }
 .docs-article .docs-table { box-shadow: none; border-radius: 16px; }
+
+/* The right rail precedes the reading column in the DOM so a progressively
+   painted page already reserves its width; restore the visual order here. */
+.docs-reading-layout > .docs-sidebar { order: 1; }
+.docs-reading-layout > .docs-reading-column { order: 2; }
+.docs-reading-layout > :not(.docs-sidebar):not(.docs-reading-column) { order: 3; }
 
 /* Landing editorial roles exclude live demo internals. */
 .docs-landing .font-heading { font-weight: 400; }

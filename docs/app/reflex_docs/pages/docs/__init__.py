@@ -1,3 +1,4 @@
+import fnmatch
 import os
 import re
 from collections import defaultdict, namedtuple
@@ -31,6 +32,7 @@ from reflex_docs.docgen_pipeline import (
 from reflex_docs.pages.docs.component import (
     LIBRARY_VARIANTS,
     UI_VARIANT,
+    LibraryComponents,
     library_variant_path,
     multi_docs,
 )
@@ -145,20 +147,31 @@ def get_image_from_frontmatter(filepath: str) -> str | None:
     return fm.image if fm is not None else None
 
 
-# ---------------------------------------------------------------------------
-# Discover all docs — single pipeline via reflex_docgen
-# ---------------------------------------------------------------------------
-_app_root = Path(__file__).resolve().parent.parent.parent.parent  # …/app/
-_docs_dir = _app_root.parent  # …/docs/ (parent of app/)
-_pkg_root = _docs_dir / "package"  # …/package/ (reflex-docs-bundle)
+def _markdown_files(root: Path) -> list[Path]:
+    """Discover documentation sources in registration order.
 
-all_docs: dict[str, str] = {}  # virtual_path → actual_path
-for _md_file in sorted(_docs_dir.rglob("*.md")):
-    # Skip anything inside the app/ or package/ subdirectories.
-    if _md_file.is_relative_to(_app_root) or _md_file.is_relative_to(_pkg_root):
-        continue
-    _virtual = "docs/" + str(_md_file.relative_to(_docs_dir)).replace("\\", "/")
-    all_docs[_virtual] = str(_md_file)
+    Args:
+        root: The docs directory containing the app and the Markdown sources.
+
+    Returns:
+        Markdown files outside the app and distribution trees.
+    """
+    sources = []
+    for directory, subdirs, files in os.walk(root):
+        base = Path(directory)
+        if base == root:
+            # Prune before scanning so session writes in app/.states never
+            # become dependencies shared by every page.
+            subdirs[:] = [name for name in subdirs if name not in {"app", "package"}]
+        sources.extend(base / name for name in fnmatch.filter(files, "*.md"))
+    return sorted(sources)
+
+
+_docs_dir = Path(__file__).resolve().parents[4]
+all_docs = {
+    f"docs/{path.relative_to(_docs_dir).as_posix()}": str(path)
+    for path in _markdown_files(_docs_dir)
+}
 
 # Add integration docs from the installed package
 doc_path_mapping: dict[str, str] = {}
@@ -187,8 +200,9 @@ docs_ns = SimpleNamespace()
 library_display_titles: dict[str, str] = {}
 
 # The rx.ui page of each library doc that has one, by the doc's filename-based
-# key: its route, the doc's display title and the components it documents.
-ui_library_pages: dict[str, tuple[str, str, list]] = {}
+# key: its route, the doc's display title and the components it documents,
+# resolved when the page is evaluated.
+ui_library_pages: dict[str, tuple[str, str, LibraryComponents]] = {}
 
 # A component of rx.ui alone has no rx page to sit beside: its rx.ui page is
 # the library page of its name.
@@ -509,6 +523,20 @@ def handle_changelog_doc(doc: str, actual_path: str, resolved: ResolvedDoc):
     return make_docpage(resolved.route, resolved.display_title, doc, comp, actual_path)
 
 
+def _library_components(path: str) -> LibraryComponents:
+    """Capture only the public names needed when registering a library page.
+
+    Args:
+        path: Markdown source of a high- or low-level reference.
+
+    Returns:
+        Reference metadata and its deferred component resolver.
+    """
+    frontmatter = _frontmatter_for(path)
+    names = frontmatter.components if frontmatter is not None else ()
+    return LibraryComponents(path, names, get_components_from_frontmatter)
+
+
 def handle_library_doc(
     doc: str,
     actual_path: str,
@@ -516,19 +544,16 @@ def handle_library_doc(
     resolved: ResolvedDoc,
 ):
     """Handle docs/library/** docs — component API reference via multi_docs."""
-    clist = [title, *get_components_from_frontmatter(actual_path)]
+    components = _library_components(actual_path)
     previews = get_previews_from_frontmatter(actual_path)
     image = get_image_from_frontmatter(actual_path)
-    variant_component_lists: dict[str, list] = {}
+    variants: dict[str, LibraryComponents] = {}
     variant_descriptions: dict[str, str | None] = {}
     for suffix, *_ in LIBRARY_VARIANTS:
         variant_path = library_variant_path(actual_path, suffix)
         if not os.path.exists(variant_path):
             continue
-        variant_component_lists[suffix] = [
-            title,
-            *get_components_from_frontmatter(variant_path),
-        ]
+        variants[suffix] = _library_components(variant_path)
         if suffix == UI_VARIANT:
             # An rx.ui page has prose of its own; a Low Level page shares the
             # main page's description. The description reads its frontmatter
@@ -536,10 +561,13 @@ def handle_library_doc(
             variant_descriptions[suffix] = extract_doc_description(
                 Path(variant_path).read_text(encoding="utf-8")
             )
-    if doc.startswith("docs/library/graphing"):
-        graphing_components[resolved.category].append(clist)
-    else:
-        component_list[resolved.category].append(clist)
+    # Gallery cards and sidebar links only need the filename-based key.
+    gallery = (
+        graphing_components
+        if doc.startswith("docs/library/graphing")
+        else component_list
+    )
+    gallery[resolved.category].append([title])
     # Library docs render via multi_docs (not make_docpage), so without this
     # they'd inherit the generic site-wide meta description and a title-cased
     # filename (e.g. "Barchart"). Derive a page-specific meta description from
@@ -559,29 +587,26 @@ def handle_library_doc(
         else resolved.display_title
     )
     if frontmatter is not None and frontmatter.title:
-        # clist[0] is the filename-based key the sidebar links from; record the
+        # The filename-based key the sidebar links from; record the
         # frontmatter title so the sidebar can show it as the label instead.
-        library_display_titles[clist[0]] = display_title
-    if standalone_ui_base(doc) is not None:
-        # The page is the rx.ui page of its component: there is no other.
-        ui_library_pages[clist[0]] = (resolved.route, display_title, clist[1:])
-    elif UI_VARIANT in variant_component_lists:
-        ui_library_pages[clist[0]] = (
+        library_display_titles[title] = display_title
+    if standalone_ui_base(doc) is not None or actual_path.endswith(f"{UI_VARIANT}.md"):
+        # The page is the rx.ui page of its component, or of a component of
+        # rx.ui alone: there is no other.
+        ui_library_pages[title] = (resolved.route, display_title, components)
+    elif UI_VARIANT in variants:
+        ui_library_pages[title] = (
             resolved.route.rstrip("/") + "/ui/",
             display_title,
-            variant_component_lists[UI_VARIANT][1:],
+            variants[UI_VARIANT],
         )
-    elif actual_path.endswith(f"{UI_VARIANT}.md"):
-        # The page of a component of rx.ui alone.
-        ui_library_pages[clist[0]] = (resolved.route, display_title, clist[1:])
     return multi_docs(
         path=resolved.route,
         virtual_path=doc,
-        actual_path=actual_path,
+        components=components,
         previews=previews,
-        component_list=clist,
         title=display_title,
-        variant_component_lists=variant_component_lists,
+        variants=variants,
         variant_descriptions=variant_descriptions,
         description=description,
         image=image,

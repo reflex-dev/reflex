@@ -1,3 +1,17 @@
+## v0.1.3 (2026-12-17)
+
+### Bug Fixes
+
+- When Reflex Build refuses a recording because the app isn't collecting feedback or the sender must sign in, the browser now says so and keeps the recording to send later. Before, the backend answered 500 and the browser offered a retry that would fail again. Other refusals answer a 4xx with a short message instead of a retry. A custom UI can read why from the new `recorder.refusal` Var. ([#8348](https://github.com/reflex-dev/reflex/issues/8348))
+
+
+## v0.1.2 (2026-12-17)
+
+### Bug Fixes
+
+- `FeedbackPlugin` now imports its feedback handler when the app compiles, not only when the backend starts. A deployed app with the plugin no longer shows "A new version of this app is available" on its first load, or reports its handler's state as unknown. That includes an app on Reflex Build that names no handler. ([#8346](https://github.com/reflex-dev/reflex/issues/8346))
+
+
 ## v0.1.1 (2026-12-16)
 
 ### Features

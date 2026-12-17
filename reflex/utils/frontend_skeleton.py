@@ -733,13 +733,16 @@ def _compile_vite_config(config: Config):
         minify=environment.VITE_MINIFY.get(),
         allowed_hosts=config.vite_allowed_hosts,
         vite_plugins=_get_vite_plugins(config.plugins),
+        react_vendor_chunk=environment.REFLEX_COMPILE_CACHE.get(),
     )
 
 
 def initialize_vite_config():
     """Render and write in .web the vite.config.js file using Reflex config."""
-    vite_config_file_path = get_web_dir() / constants.ReactRouter.VITE_CONFIG_FILE
-    vite_config_file_path.write_text(_compile_vite_config(get_config()))
+    write_file(
+        get_web_dir() / constants.ReactRouter.VITE_CONFIG_FILE,
+        _compile_vite_config(get_config()),
+    )
 
 
 def initialize_bun_config():

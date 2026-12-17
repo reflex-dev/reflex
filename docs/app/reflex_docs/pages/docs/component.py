@@ -1,10 +1,11 @@
 """Utility functions for the component docs page."""
 
 import hashlib
-import os
+import importlib
 import re
 import textwrap
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from types import UnionType
 from typing import Literal, Union, _GenericAlias, get_args, get_origin
@@ -15,6 +16,7 @@ from reflex.components.base.fragment import Fragment
 from reflex.components.component import Component
 from reflex.components.radix.primitives.base import RadixPrimitiveComponent
 from reflex.components.radix.themes.base import RadixThemesComponent
+from reflex_components_core.el.elements.base import BaseHTML
 from reflex_components_ui._agent_docs import events_markdown
 from reflex_components_ui._reference import (
     EventReference,
@@ -54,17 +56,19 @@ from reflex_docs.pages.docs.metadata import (
 )
 from reflex_docs.pages.docs.ui_differences import differences_markdown
 from reflex_docs.templates.docpage import docpage, h2_comp, h3_comp
+from reflex_docs.utils.library import prop_value_type
 
-count = 0
 
+def get_id(identity: str) -> str:
+    """Derive a stable state variable name from a property-control identity.
 
-def get_id(s):
-    global count
-    count += 1
-    s = str(count)
-    hash_object = hashlib.sha256(s.encode())
-    hex_dig = hash_object.hexdigest()
-    return "a_" + hex_dig[:8]
+    Args:
+        identity: Qualified component, property and control kind.
+
+    Returns:
+        A valid state variable name independent of page evaluation order.
+    """
+    return "a_" + hashlib.sha256(identity.encode()).hexdigest()
 
 
 class PropDocsState(rx.State):
@@ -74,6 +78,20 @@ class PropDocsState(rx.State):
 # The components whose styling props a page can preview with live controls. The
 # rx.ui components share the props of these and list them in a compact table.
 INTERACTIVE_BASES = (RadixThemesComponent, RadixPrimitiveComponent)
+
+
+def _ensure_prop_var(name: str, type_: type, default: object) -> None:
+    """Register a property-control variable once, including its setter.
+
+    Args:
+        name: Stable state variable name.
+        type_: Control value type.
+        default: Initial control value.
+    """
+    if name not in PropDocsState.__fields__:
+        PropDocsState.add_var(name, type_, default)
+        PropDocsState._create_setter(name, getattr(PropDocsState, name))
+
 
 EXCLUDED_COMPONENTS = [
     "Theme",
@@ -148,10 +166,9 @@ def render_select(prop: PropDocumentation, component: type[Component], prop_dict
         or component.__name__ in EXCLUDED_COMPONENTS
     ):
         return rx.fragment()
-    try:
-        type_ = get_args(prop.type)[0]
-    except Exception:
+    if not safe_issubclass(get_origin(prop.type), rx.Var):
         return rx.fragment()
+    type_ = prop_value_type(component, prop)
 
     try:
         if issubclass(type_, bool) and prop.name not in [
@@ -161,11 +178,12 @@ def render_select(prop: PropDocumentation, component: type[Component], prop_dict
             "default_open",
             "default_checked",
         ]:
-            name = get_id(f"{component.__qualname__}_{prop.name}")
+            name = get_id(
+                f"{component.__module__}.{component.__qualname__}.{prop.name}"
+            )
             default = prop.name == "loading" and component.__name__ == "Spinner"
-            PropDocsState.add_var(name, bool, default)
+            _ensure_prop_var(name, bool, default)
             var = getattr(PropDocsState, name)
-            PropDocsState._create_setter(name, var)
             setter = getattr(PropDocsState, f"set_{name}")
             prop_dict[prop.name] = var
             return _bool_pills(var, setter)
@@ -194,20 +212,20 @@ def render_select(prop: PropDocumentation, component: type[Component], prop_dict
                 if str(lit_arg) != ""
             ]
             option = literal_values[0]
-            name = get_id(f"{component.__qualname__}_{prop.name}")
-            PropDocsState.add_var(name, str, option)
+            name = get_id(
+                f"{component.__module__}.{component.__qualname__}.{prop.name}"
+            )
+            _ensure_prop_var(name, str, option)
             var = getattr(PropDocsState, name)
-            PropDocsState._create_setter(name, var)
             setter = getattr(PropDocsState, f"set_{name}")
             prop_dict[prop.name] = var
             return _pill_row(literal_values, var, setter)
     # Get the first non-empty option.
     non_empty_args = [a for a in type_.__args__ if str(a) != ""]
     option = non_empty_args[0] if non_empty_args else type_.__args__[0]
-    name = get_id(f"{component.__qualname__}_{prop.name}")
-    PropDocsState.add_var(name, str, option)
+    name = get_id(f"{component.__module__}.{component.__qualname__}.{prop.name}")
+    _ensure_prop_var(name, str, option)
     var = getattr(PropDocsState, name)
-    PropDocsState._create_setter(name, var)
     setter = getattr(PropDocsState, f"set_{name}")
     prop_dict[prop.name] = var
 
@@ -884,7 +902,7 @@ def shared_reference(props: tuple[PropDocumentation, ...]) -> rx.Component:
             class_name="mb-2 text-sm leading-6 text-muted-foreground",
         ),
         html_attributes_disclosure(
-            "Shared HTML attributes", tuple(prop_entry(p) for p in props)
+            "Shared HTML attributes", tuple(prop_entry(p, BaseHTML) for p in props)
         ),
     )
 
@@ -925,6 +943,28 @@ def api_reference(
         shared_reference(shared),
         other_elements_table(plain),
     ]
+
+
+@dataclass(frozen=True)
+class LibraryComponents:
+    """Keep documented classes out of registration and resolve them per page."""
+
+    path: str
+    names: tuple[str, ...]
+    resolve: Callable[[str], list]
+
+    def load(self) -> list:
+        """Resolve and track the documented components during page evaluation.
+
+        Returns:
+            The component and name pairs documented by this page.
+        """
+        items = self.resolve(self.path)
+        # A previous page may already have populated a lazy rx attribute.
+        # Importing the defining module records it even on a warm lookup.
+        for component, _ in items:
+            importlib.import_module(component.__module__)
+        return items
 
 
 def ui_api_reference(
@@ -1088,12 +1128,39 @@ def ui_differences_section(names: Sequence[str]) -> tuple[list, list[tuple[int, 
     ], [(2, UI_DIFFERENCES_HEADING)]
 
 
+def library_reference(
+    actual_path: str, items: list, previews: dict[str, str]
+) -> tuple[list[rx.Component], list[tuple[int, str]]]:
+    """Build the sections a library page lists after its prose.
+
+    Args:
+        actual_path: The page's markdown file.
+        items: The ``(component, name)`` pairs the page documents.
+        previews: Preview factories for interactive examples, by class name.
+
+    Returns:
+        The sections and their table of contents entries.
+    """
+    # A page of a component of rx.ui alone is a main page: only its file says
+    # it documents rx.ui.
+    if not actual_path.endswith(f"{UI_VARIANT}.md"):
+        api_toc, api_ref_section = api_reference(items, previews)
+        return api_ref_section, api_toc
+    names = [name for _, name in items]
+    events, events_toc = ui_events_section(names)
+    differences, differences_toc = ui_differences_section(names)
+    api_toc, api_ref_section = ui_api_reference(items)
+    return (
+        [*events, *differences, *api_ref_section],
+        [*events_toc, *differences_toc, *api_toc],
+    )
+
+
 def library_page(
     path: str,
     virtual_path: str,
-    actual_path: str,
+    components: LibraryComponents,
     previews: dict[str, str],
-    component_list: list,
     current: str,
     variants: Sequence[str],
     source: str | None = None,
@@ -1103,9 +1170,8 @@ def library_page(
     Args:
         path: The main page's route.
         virtual_path: The page's markdown file, as the docs pipeline names it.
-        actual_path: The page's markdown file on disk.
+        components: The page's markdown file and the components it documents.
         previews: Preview factories for interactive examples, by class name.
-        component_list: The doc's key, then the documented components.
         current: The page's route segment, ``""`` for the main page.
         variants: The route segments of the doc's variant pages.
         source: The page's markdown, when the caller has read it.
@@ -1113,16 +1179,7 @@ def library_page(
     Returns:
         A function that renders the page, for ``docpage``.
     """
-    # A page of a component of rx.ui alone is a main page: only its file says
-    # it documents rx.ui.
-    if actual_path.endswith(f"{UI_VARIANT}.md"):
-        names = [name for _, name in component_list[1:]]
-        events, events_toc = ui_events_section(names)
-        differences, differences_toc = ui_differences_section(names)
-        api_toc, api_ref_section = ui_api_reference(component_list[1:])
-    else:
-        events, events_toc, differences, differences_toc = [], [], [], []
-        api_toc, api_ref_section = api_reference(component_list[1:], previews)
+    actual_path = components.path
 
     def page():
         """Render the doc page with its table of contents.
@@ -1130,24 +1187,25 @@ def library_page(
         Returns:
             The table of contents and the markdown, then the page's component.
         """
+        # Build the reference while the page is evaluated, so registering the
+        # page imports none of the components it documents.
+        sections, sections_toc = library_reference(
+            actual_path, components.load(), previews
+        )
         toc = get_docgen_toc(actual_path)
         doc_content = (
             source
             if source is not None
             else Path(actual_path).read_text(encoding="utf-8")
         )
-        toc.extend(events_toc)
-        toc.extend(differences_toc)
-        toc.extend(api_toc)
+        toc.extend(sections_toc)
         body, faq_script = render_docgen_document(
             virtual_filepath=virtual_path, actual_filepath=actual_path
         )
         return (toc, doc_content), rx.box(
             variant_switch(path, current, variants),
             body,
-            *events,
-            *differences,
-            *api_ref_section,
+            *sections,
             *([faq_script] if faq_script is not None else []),
             class_name="flex flex-col w-full",
         )
@@ -1158,13 +1216,12 @@ def library_page(
 def multi_docs(
     path: str,
     virtual_path: str,
-    actual_path: str,
+    components: LibraryComponents,
     previews: dict[str, str],
-    component_list: list,
     title: str,
     description: str | None = None,
     image: str | None = None,
-    variant_component_lists: dict[str, list] | None = None,
+    variants: dict[str, LibraryComponents] | None = None,
     variant_descriptions: dict[str, str | None] | None = None,
     source: str | None = None,
 ):
@@ -1173,15 +1230,13 @@ def multi_docs(
     Args:
         path: The main page's route.
         virtual_path: The main page's markdown file, as the docs pipeline names it.
-        actual_path: The main page's markdown file on disk.
-        previews: The main page's preview factories, by class name.
-        component_list: The doc's key, then the main page's components.
+        components: The main page's markdown file and the components it documents.
+        previews: Preview factories for interactive examples, by class name.
         title: The main page's title.
         description: The main page's meta description.
         image: The doc's social preview image.
-        variant_component_lists: The components of each variant page that has
-            its own, by file suffix; a Low Level page without them documents
-            the main page's.
+        variants: The markdown file and components of each variant page, by
+            file suffix.
         variant_descriptions: The meta description of each variant page that
             has its own prose, by file suffix.
         source: The main page's markdown, when the caller has read it.
@@ -1189,13 +1244,9 @@ def multi_docs(
     Returns:
         The main page, or a tuple of it and its variant pages.
     """
-    variant_component_lists = variant_component_lists or {}
+    variants = variants or {}
     variant_descriptions = variant_descriptions or {}
-    present = [
-        variant
-        for variant in LIBRARY_VARIANTS
-        if os.path.exists(library_variant_path(actual_path, variant[0]))
-    ]
+    present = [variant for variant in LIBRARY_VARIANTS if variant[0] in variants]
     segments = [variant[1] for variant in present]
 
     out = docpage(
@@ -1203,25 +1254,13 @@ def multi_docs(
         t=title,
         description=description,
         image=image,
-        source_path=actual_path,
-        component_name=component_title_name([c[1] for c in component_list[1:]]),
-    )(
-        library_page(
-            path,
-            virtual_path,
-            actual_path,
-            previews,
-            component_list,
-            "",
-            segments,
-            source,
-        )
-    )
+        source_path=components.path,
+        component_name=component_title_name(components.names),
+    )(library_page(path, virtual_path, components, previews, "", segments, source))
 
     pages = [out]
     for suffix, segment, _, title_suffix, description_suffix in present:
-        variant_actual = library_variant_path(actual_path, suffix)
-        variant_list = variant_component_lists.get(suffix, component_list)
+        variant = variants[suffix]
         variant_description = variant_descriptions.get(suffix)
         if variant_description is None and description:
             # Differentiate the page's meta description so search engines don't
@@ -1239,15 +1278,14 @@ def multi_docs(
                 t=title + title_suffix,
                 description=variant_description,
                 image=image,
-                source_path=variant_actual,
-                component_name=component_title_name([c[1] for c in variant_list[1:]]),
+                source_path=variant.path,
+                component_name=component_title_name(variant.names),
             )(
                 library_page(
                     path,
                     library_variant_path(virtual_path, suffix),
-                    variant_actual,
+                    variant,
                     previews,
-                    variant_list,
                     segment,
                     segments,
                 )

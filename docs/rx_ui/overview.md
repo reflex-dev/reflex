@@ -141,7 +141,7 @@ rx.el.ul(
                 class_name="docs-text-link underline underline-offset-4",
             ),
             ": ",
-            ", ".join(name for _, name in components),
+            ", ".join(components.names),
             class_name="mb-1 text-sm leading-6 text-secondary-11",
         )
         for title, (route, components) in sorted(

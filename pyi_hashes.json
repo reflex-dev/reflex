@@ -222,5 +222,5 @@
   "packages/reflex-components-ui/src/reflex_components_ui/typography/text.pyi": "41428a85b59e9b10cf1dd63a2175c277",
   "reflex/__init__.pyi": "9714bd4dd4d2637f3619d1f6a594be5a",
   "reflex/components/__init__.pyi": "9facd05a776d0641432696bbf8e34388",
-  "reflex/experimental/memo.pyi": "0fc8eae24cd0def5ea9d8d66ce87206e"
+  "reflex/experimental/memo.pyi": "7468a9491e05da50365995f5b9c90b4d"
 }

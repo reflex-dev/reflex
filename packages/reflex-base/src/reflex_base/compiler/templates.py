@@ -915,6 +915,7 @@ def vite_config_template(
     react_compiler: bool = False,
     vite_plugins: Sequence[VitePluginEntry] = (),
     css_minifier: Literal["lightningcss", "esbuild"] = "lightningcss",
+    react_vendor_chunk: bool = False,
 ):
     """Template for vite.config.js.
 
@@ -935,12 +936,25 @@ def vite_config_template(
             of ``reactRouter()`` in the order given. An import statement that
             several entries share is written once.
         css_minifier: The minifier for the build's CSS when minifying.
+        react_vendor_chunk: Bundle the React runtime into one chunk, whose
+            boundaries the compile cache's shared memo modules cannot move.
 
     Returns:
         Rendered vite.config.js content as string.
     """
     css_minify = (
         "false" if not minify else '"esbuild"' if css_minifier == "esbuild" else "true"
+    )
+    # Every route needs this runtime. Keep it together as shared memo modules
+    # change the chunk boundaries between routes.
+    react_vendor_group = (
+        """
+            {
+              test: /(?:^|[\\\\/])node_modules[\\\\/](?:react|react-dom|react-router|scheduler)[\\\\/]/,
+              name: "react-vendor",
+            },"""
+        if react_vendor_chunk
+        else ""
     )
     if allowed_hosts is True:
         allowed_hosts_line = "\n    allowedHosts: true,"
@@ -1137,7 +1151,7 @@ export default defineConfig((config) => ({{
       }},
       output: {{
         codeSplitting: {{
-          groups: [
+          groups: [{react_vendor_group}
             {{
               test: /env.json/,
               name: "reflex-env",
