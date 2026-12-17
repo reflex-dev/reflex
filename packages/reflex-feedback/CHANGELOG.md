@@ -1,3 +1,10 @@
+## v0.1.3 (2026-12-17)
+
+### Bug Fixes
+
+- When Reflex Build refuses a recording because the app isn't collecting feedback or the sender must sign in, the browser now says so and keeps the recording to send later. Before, the backend answered 500 and the browser offered a retry that would fail again. Other refusals answer a 4xx with a short message instead of a retry. A custom UI can read why from the new `recorder.refusal` Var. ([#8348](https://github.com/reflex-dev/reflex/issues/8348))
+
+
 ## v0.1.2 (2026-12-17)
 
 ### Bug Fixes
