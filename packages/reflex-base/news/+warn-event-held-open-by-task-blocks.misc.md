@@ -1,0 +1,1 @@
+Reflex now logs a warning when a task started by an event handler keeps the event open by entering `async with self` again right after leaving it, which makes the client's next event wait. Await something between the blocks, or move long-running work to a background event.

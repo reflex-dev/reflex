@@ -99,6 +99,7 @@ state.
 - An awaited handler passes through the app's middleware like any other event. If a middleware blocks it, the handler does not run and the `await` returns `None`.
 - Awaiting several handlers at once with `asyncio.gather` works, but they run concurrently on the same state and interleave at every `await` inside them. Await them one at a time when order matters.
 - A task started from a handler, like `asyncio.ensure_future(State.add(1))`, keeps the state lock held until it finishes when it starts before the handler returns. If the handler returns first, the task's handler is queued like a yielded event and runs under its own lock.
+- A task started from a regular handler can enter `async with self`: it shares the handler's lock, and the event, with the client's next event, waits until the task leaves the block. A task that enters `async with self` again right after leaving it, with nothing awaited in between, keeps the event open for its whole loop, and Reflex logs a warning after ten such blocks. Await something between the blocks, or run long-running work in a [background event](/docs/events/background-events/).
 ```
 
 ## Returning Events From Event Handlers
