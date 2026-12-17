@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import enum
 import gc
+import logging
 import os
 import time
 import uuid
@@ -15,14 +16,18 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 import pytest_asyncio
+from redis.backoff import ConstantBackoff
+from redis.exceptions import ConnectionError as RedisConnectionError
 from reflex_base.constants import Env
 from reflex_base.environment import environment
 from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.exceptions import EnvironmentVarValueError, LockExpiredError
 from reflex_base.vars.base import computed_var
 
+from reflex.istate.manager import redis as redis_manager
 from reflex.istate.manager.redis import (
     _RELEASE_LOCK_SCRIPT,
+    LEASE_CHANGES_LOST_MESSAGE,
     StateManagerRedis,
     _CachedStateLock,
     _default_lock_expiration,
@@ -72,6 +77,33 @@ class RedisAppObjectState(BaseState):
     """A root state holding an instance of an app-defined class."""
 
     _value: Any = None
+
+
+class ResyncRoot(BaseState):
+    """The root of a state tree whose client has to be resynced."""
+
+    count: int = 0
+
+    @computed_var(cache=False)
+    def doubled(self) -> int:
+        """Twice the count, recomputed for every delta.
+
+        Returns:
+            Twice the count.
+        """
+        return self.count * 2
+
+
+class ResyncChild(ResyncRoot):
+    """A substate of the tree to resync."""
+
+    child_count: int = 0
+
+
+class ResyncOtherChild(ResyncRoot):
+    """A substate that the modifications after the loss do not load themselves."""
+
+    other_count: int = 0
 
 
 @pytest.mark.asyncio
@@ -1679,7 +1711,7 @@ async def test_oplock_lease_reports_a_failed_renewal(
     short_lock_expiration: int,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A lock renewal that fails ends the lease with its error.
+    """A lock renewal that fails on anything but a redis error ends the lease with it.
 
     Args:
         state_manager_redis: The StateManagerRedis to test.
@@ -1710,26 +1742,36 @@ async def test_oplock_lease_reports_a_failed_renewal(
         await lease_task
 
 
-@pytest.mark.parametrize("failing", ["set_state", "_release_lock"])
+@pytest.mark.parametrize(
+    ("failing", "lost"),
+    [
+        pytest.param("set_state", True, id="set_state"),
+        pytest.param("_release_lock", False, id="release_lock"),
+    ],
+)
 @pytest.mark.asyncio
 async def test_oplock_lease_reports_its_failure_once(
     state_manager_redis: StateManagerRedis,
     root_state: type[RedisTestState],
     short_lock_expiration: int,
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
     failing: str,
+    lost: bool,
 ):
     """A failed lease is reported once, not again when its unawaited task is collected.
 
-    The flush reports its own failure; a failure after it, releasing the lock,
-    must still be reported.
+    The flush logs the loss of its changes; a failure after it, releasing the
+    lock, must still be reported to the event loop.
 
     Args:
         state_manager_redis: The StateManagerRedis to test.
         root_state: The root state class.
         short_lock_expiration: The lock expiration time in milliseconds.
         monkeypatch: Pytest monkeypatch fixture.
+        caplog: Pytest log capture fixture.
         failing: The state manager method that fails.
+        lost: Whether the failure loses the changes of the lease.
     """
     token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
     state_manager_redis._oplock_enabled = True
@@ -1762,8 +1804,232 @@ async def test_oplock_lease_reports_its_failure_once(
     finally:
         loop.set_exception_handler(previous_handler)
 
-    assert reported == [LeaseError]
+    assert reported == ([] if lost else [LeaseError])
+    errors = [
+        (record.getMessage(), record.exc_info and record.exc_info[0])
+        for record in caplog.records
+        if record.levelno >= logging.ERROR
+    ]
+    assert errors == ([(LEASE_CHANGES_LOST_MESSAGE, LeaseError)] if lost else [])
     assert token.lock_key not in state_manager_redis._cached_states_locks
+
+
+@pytest.mark.parametrize("failing", ["set_state", "_extend_lock"])
+@pytest.mark.asyncio
+async def test_oplock_lease_retries_its_write_back_after_a_redis_error(
+    state_manager_redis: StateManagerRedis,
+    root_state: type[RedisTestState],
+    short_lock_expiration: int,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    failing: str,
+):
+    """A write-back or lock renewal failing on a redis error is retried.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        root_state: The root state class.
+        short_lock_expiration: The lock expiration time in milliseconds.
+        monkeypatch: Pytest monkeypatch fixture.
+        caplog: Pytest log capture fixture.
+        failing: The state manager method that fails once.
+    """
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+    state_manager_redis._oplock_enabled = True
+    state_manager_redis.oplock_hold_time_ms = short_lock_expiration // 10
+    await _subscribed(state_manager_redis)
+    monkeypatch.setattr(redis_manager, "_LEASE_RETRY_BACKOFF", ConstantBackoff(0.01))
+    method = getattr(state_manager_redis, failing)
+    calls = 0
+
+    async def fail_once(*args: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            msg = "failover"
+            raise RedisConnectionError(msg)
+        return await method(*args, **kwargs)
+
+    async with state_manager_redis.modify_state(token):
+        lease_task = await state_manager_redis._get_local_lease(token.lock_key)
+        assert lease_task is not None
+    monkeypatch.setattr(state_manager_redis, failing, fail_once)
+    # In use past the lease break, so the flush renews the lock while it waits.
+    async with state_manager_redis.modify_state(token) as state:
+        assert isinstance(state, root_state)
+        state.count += 1
+        await asyncio.sleep(short_lock_expiration * 0.3 / 1000)
+    await lease_task
+
+    assert calls >= 2
+    monkeypatch.undo()
+    final_state = await state_manager_redis.get_state(token)
+    assert isinstance(final_state, root_state)
+    assert final_state.count == 1
+    assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
+    assert token.lock_key not in state_manager_redis._resync_after_loss
+
+
+@pytest.mark.asyncio
+async def test_oplock_lease_gives_up_its_write_back_when_the_lock_may_expire(
+    state_manager_redis: StateManagerRedis,
+    root_state: type[RedisTestState],
+    short_lock_expiration: int,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """A write-back failing until its lock may expire logs the loss once.
+
+    The log message stays the same for every token and cause, so that error
+    trackers group the losses, and an outage carries no traceback.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        root_state: The root state class.
+        short_lock_expiration: The lock expiration time in milliseconds.
+        monkeypatch: Pytest monkeypatch fixture.
+        caplog: Pytest log capture fixture.
+    """
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+    state_manager_redis._oplock_enabled = True
+    state_manager_redis.oplock_hold_time_ms = short_lock_expiration // 10
+    await _subscribed(state_manager_redis)
+    monkeypatch.setattr(
+        redis_manager,
+        "_LEASE_RETRY_BACKOFF",
+        ConstantBackoff(short_lock_expiration / 10_000),
+    )
+    writes = 0
+
+    async def unreachable(*args: Any, **kwargs: Any) -> None:  # noqa: RUF029
+        msg = "unreachable"
+        raise RedisConnectionError(msg)
+
+    async def unreachable_write(*args: Any, **kwargs: Any) -> None:
+        nonlocal writes
+        writes += 1
+        await unreachable()
+
+    loop = asyncio.get_running_loop()
+    reported: list[str] = []
+
+    def record(_loop: asyncio.AbstractEventLoop, context: dict[str, Any]) -> None:
+        reported.append(context["message"])
+
+    previous_handler = loop.get_exception_handler()
+    loop.set_exception_handler(record)
+    try:
+        async with state_manager_redis.modify_state(token) as state:
+            assert isinstance(state, root_state)
+            state.count += 1
+            lease_task = await state_manager_redis._get_local_lease(token.lock_key)
+            assert lease_task is not None
+            leased_at = time.monotonic()
+            monkeypatch.setattr(state_manager_redis, "set_state", unreachable_write)
+            monkeypatch.setattr(state_manager_redis, "_extend_lock", unreachable)
+        with pytest.raises(RedisConnectionError):
+            await lease_task
+        given_up_after = time.monotonic() - leased_at
+    finally:
+        loop.set_exception_handler(previous_handler)
+
+    assert writes > 1
+    assert given_up_after < short_lock_expiration / 1000
+    assert reported == []
+    errors = [
+        (
+            record.getMessage(),
+            record.exc_info,
+            vars(record).get("token"),
+            vars(record).get("cause"),
+        )
+        for record in caplog.records
+        if record.levelno >= logging.ERROR
+    ]
+    assert errors == [
+        (LEASE_CHANGES_LOST_MESSAGE, None, str(token), "ConnectionError: unreachable")
+    ]
+    assert token.lock_key in state_manager_redis._resync_after_loss
+    monkeypatch.undo()
+    final_state = await state_manager_redis.get_state(token)
+    assert isinstance(final_state, root_state)
+    assert final_state.count == 0
+
+
+@pytest.mark.parametrize(
+    "oplock", [pytest.param(True, id="lease"), pytest.param(False, id="lock")]
+)
+@pytest.mark.asyncio
+async def test_client_resyncs_to_the_stored_state_after_a_lost_change(
+    state_manager_redis: StateManagerRedis,
+    short_lock_expiration: int,
+    monkeypatch: pytest.MonkeyPatch,
+    oplock: bool,
+):
+    """The modification after a lost change sends the client the whole stored tree.
+
+    The client was sent the lost change, so it gets every frontend var of every
+    state, including an uncached computed var whose stored value is recorded as
+    already sent.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        short_lock_expiration: The lock expiration time in milliseconds.
+        monkeypatch: Pytest monkeypatch fixture.
+        oplock: Whether the modifications run in leases.
+    """
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=ResyncChild)
+    state_manager_redis._oplock_enabled = oplock
+    state_manager_redis.oplock_hold_time_ms = short_lock_expiration // 10
+    if oplock:
+        await _subscribed(state_manager_redis)
+
+    # The deltas the client receives, in order.
+    deltas: list[dict[str, Any]] = []
+
+    async def modify(count: int | None = None) -> None:
+        """Run an event that may set the counts of the root and the child state.
+
+        Args:
+            count: The count to set.
+        """
+        async with state_manager_redis.modify_state(token) as root:
+            assert isinstance(root, ResyncRoot)
+            if count is not None:
+                root.count = count
+                child = await root.get_state(ResyncChild)
+                child.child_count = count
+            deltas.append(await root._get_resolved_delta())
+            root._clean()
+            lease_task = await state_manager_redis._get_local_lease(token.lock_key)
+        if lease_task is not None:
+            await lease_task
+
+    async def lock_expired(*args: Any, **kwargs: Any) -> None:  # noqa: RUF029
+        raise LockExpiredError
+
+    await modify()
+    monkeypatch.setattr(state_manager_redis, "set_state", lock_expired)
+    with pytest.raises(LockExpiredError):
+        await modify(count=1)
+    monkeypatch.undo()
+    assert token.lock_key in state_manager_redis._resync_after_loss
+    await modify()
+    assert token.lock_key not in state_manager_redis._resync_after_loss
+    await modify()
+
+    root_name = ResyncRoot.get_full_name()
+    child_name = ResyncChild.get_full_name()
+    assert deltas == [
+        {root_name: {"doubled_rx_state_": 0}},
+        {
+            root_name: {"count_rx_state_": 1, "doubled_rx_state_": 2},
+            child_name: {"child_count_rx_state_": 1},
+        },
+        # The stored tree holds the defaults, which hydrating sends in full.
+        ResyncRoot().dict(),
+        {},
+    ]
 
 
 @pytest.mark.asyncio

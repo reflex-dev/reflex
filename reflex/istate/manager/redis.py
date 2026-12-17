@@ -13,6 +13,8 @@ from typing import Any, TypedDict, cast
 
 from redis import ResponseError
 from redis.asyncio import Redis
+from redis.backoff import EqualJitterBackoff
+from redis.exceptions import RedisError
 from reflex_base.config import get_config
 from reflex_base.environment import environment, oplock_hold_time
 from reflex_base.state.token import TOKEN_TYPE, BaseStateToken, StateToken
@@ -189,6 +191,34 @@ end
 return redis.call('PTTL', KEYS[1])
 """
 
+# Paces a lease's retries of its write-back and lock renewal after redis errors.
+_LEASE_RETRY_BACKOFF = EqualJitterBackoff(cap=1.0, base=0.1)
+
+# Constant, so that error trackers group every loss as one issue; the token and
+# the cause go in the record's extra.
+LEASE_CHANGES_LOST_MESSAGE = (
+    "Could not store the changes of an opportunistic lock lease; the client "
+    "resyncs to the stored state with its next event."
+)
+
+
+def _resend_tree(state: BaseState) -> None:
+    """Make the next delta of a state and its substates carry all their frontend vars.
+
+    Also forgets which values of uncached computed vars the client holds, which
+    may come from changes that were never stored.
+
+    Args:
+        state: The state.
+    """
+    for name in state._always_dirty_computed_vars:
+        with contextlib.suppress(AttributeError):
+            delattr(state, state.computed_vars[name]._last_delta_key_attr)
+    state.dirty_vars.update(state._frontend_var_names)
+    for name, substate in state.substates.items():
+        state.dirty_substates.add(name)
+        _resend_tree(substate)
+
 
 @dataclasses.dataclass(eq=False, slots=True)
 class _CachedStateLock:
@@ -300,6 +330,12 @@ class StateManagerRedis(StateManager):
     )
     # Wakes a flushing lease's lock renewal when its cached state changes hands.
     _cached_state_handoffs: dict[str, asyncio.Event] = dataclasses.field(
+        default_factory=dict, init=False
+    )
+    # Tokens whose changes could not be stored, though their client may show
+    # them (token -> monotonic time of the loss). The next modification of each
+    # sends the client its whole stored state.
+    _resync_after_loss: dict[str, float] = dataclasses.field(
         default_factory=dict, init=False
     )
     # This instance's member in the lock waiter sets. It registers the
@@ -688,16 +724,73 @@ class StateManagerRedis(StateManager):
         Yields:
             The state for the token.
         """
-        state = await self.get_state(token)
+        state = await self._get_state_to_modify(token)
+        self._resync_after_loss.pop(token.lock_key, None)
         try:
             yield state
         except (Exception, asyncio.CancelledError):
             # A handler may already have yielded these writes to the client.
-            await _save_after_failure(
-                self.set_state(token, state, lock_id=lock_id, **context)
+            await self._save_or_resync(
+                token,
+                _save_after_failure(
+                    self.set_state(token, state, lock_id=lock_id, **context)
+                ),
             )
             raise
-        await self.set_state(token, state, lock_id=lock_id, **context)
+        await self._save_or_resync(
+            token, self.set_state(token, state, lock_id=lock_id, **context)
+        )
+
+    async def _get_state_to_modify(self, token: StateToken[TOKEN_TYPE]) -> TOKEN_TYPE:
+        """Get the state a modification under the token's lock starts from.
+
+        After a loss of the token's changes, that is the whole stored tree,
+        marked to be sent to the client in full.
+
+        Args:
+            token: The token to modify the state for.
+
+        Returns:
+            The state for the token.
+        """
+        if token.lock_key not in self._resync_after_loss or not isinstance(
+            token, BaseStateToken
+        ):
+            return await self.get_state(token)
+        root = await self.get_state(token.with_cls(token.cls.get_root_state()))
+        _resend_tree(root)
+        return cast(TOKEN_TYPE, root)
+
+    async def _save_or_resync(
+        self, token: StateToken[Any], save: Awaitable[None]
+    ) -> None:
+        """Save a modified state, or have the next modification resync its client.
+
+        A handler sends its changes to the client before they are saved.
+
+        Args:
+            token: The token of the state.
+            save: The save.
+        """
+        try:
+            await save
+        except BaseException:
+            self._changes_lost(token)
+            raise
+
+    def _changes_lost(self, token: StateToken[Any]) -> None:
+        """Have the next modification of a token send the client its whole stored state.
+
+        Args:
+            token: The token whose changes could not be stored.
+        """
+        now = time.monotonic()
+        # The states of older losses have expired since.
+        expired = now - self.token_expiration
+        for lock_key, lost_at in list(self._resync_after_loss.items()):
+            if lost_at < expired:
+                del self._resync_after_loss[lock_key]
+        self._resync_after_loss[token.lock_key] = now
 
     @contextlib.asynccontextmanager
     async def _try_modify_state(
@@ -938,10 +1031,11 @@ class StateManagerRedis(StateManager):
                 lock_key not in self._local_leases
                 and await self._n_lock_contenders(redis_lock_key) == 0
             ):
-                state = await self.get_state(token)
+                state = await self._get_state_to_modify(token)
                 # The lease may start long after the lock was taken (behind the
                 # previous lease's flush), so it gets a full expiration of its
                 # own, unless the lock already expired.
+                extended_at = time.monotonic()
                 if not await self._extend_lock(
                     redis_lock_key, lock_id, self.lock_expiration
                 ):
@@ -949,8 +1043,15 @@ class StateManagerRedis(StateManager):
                 # The lease owns the lock from here, with no await left that
                 # could fail before it does.
                 self._cached_states[lock_key] = state
+                self._resync_after_loss.pop(lock_key, None)
                 lease = _Lease(
-                    self, token, lock_id, redis_lock_key, cleanup_ctx.pop_all(), context
+                    self,
+                    token,
+                    lock_id,
+                    redis_lock_key,
+                    cleanup_ctx.pop_all(),
+                    context,
+                    lock_deadline=extended_at + self.lock_expiration / 1000,
                 )
                 self._local_leases[lock_key] = task = lease.start_task()
                 return task
@@ -1453,6 +1554,9 @@ class _Lease:
     lease_ctx: contextlib.AsyncExitStack
     # The state modification context of the event that took the lock.
     context: StateModificationContext
+    # The earliest monotonic time the lock may expire at, as far as this
+    # instance knows.
+    lock_deadline: float
     # Whether the task ran; one cancelled before its first step did not.
     started: bool = False
     # When a contention notice broke the lease before its hold time.
@@ -1502,7 +1606,7 @@ class _Lease:
             await self.flush()
 
     async def flush(self) -> None:
-        """Run the write-back to completion and report a failure to the event loop.
+        """Run the write-back to completion and report a failure.
 
         A cancellation of this task waits for the write-back and is re-raised
         once it is done.
@@ -1520,7 +1624,8 @@ class _Lease:
             flushing.result()
         except Exception as e:
             # Report it here: a cancelled lease raises its cancellation instead.
-            self._report(e)
+            if e is not self.reported_error:
+                self._report(e)
             raise
         if cancelled_error is not None:
             raise cancelled_error
@@ -1554,9 +1659,12 @@ class _Lease:
                             logger.debug(
                                 f"{SMR} [{time.monotonic() - start:.3f}] {lock_key} lease breaker {self.lock_id.decode()} flushing state"
                             )
-                        await manager.set_state(
-                            self.token, state, lock_id=self.lock_id, **self.context
-                        )
+                        try:
+                            await self._store(state)
+                        except Exception as e:
+                            manager._changes_lost(self.token)
+                            self._report_lost(e)
+                            raise
                 finally:
                     if (
                         current_lease := manager._local_leases.get(lock_key)
@@ -1571,6 +1679,34 @@ class _Lease:
             # A renewal that failed fails the flush, which reports it.
             with contextlib.suppress(asyncio.CancelledError):
                 await keep_alive
+
+    async def _store(self, state: Any) -> None:
+        """Write the cached state back, again after a redis error while the lock may hold.
+
+        The write only lands while the lease holds the lock, so sending it again
+        is safe whether or not the failed attempt reached redis.
+
+        Args:
+            state: The cached state.
+        """
+        manager = self.manager
+        # Renewals that succeed move the lock deadline, but a write that keeps
+        # failing gives up one lock expiration after it started.
+        give_up_at = time.monotonic() + manager.lock_expiration / 1000
+        failures = 0
+        while True:
+            try:
+                await manager.set_state(
+                    self.token, state, lock_id=self.lock_id, **self.context
+                )
+            except RedisError:
+                failures += 1
+                delay = _LEASE_RETRY_BACKOFF.compute(failures)
+                if time.monotonic() + delay >= min(self.lock_deadline, give_up_at):
+                    raise
+                await asyncio.sleep(delay)
+            else:
+                return
 
     async def keep_lock_alive(self) -> None:
         """Renew the lease's lock for each use of the cached state and for the flush.
@@ -1587,6 +1723,7 @@ class _Lease:
         lock_key = self.token.lock_key
         expiration = manager.lock_expiration / 1000
         handoff = manager._cached_state_handoffs[lock_key] = asyncio.Event()
+        failures = 0
         try:
             while True:
                 handoff.clear()
@@ -1598,10 +1735,24 @@ class _Lease:
                         since if self.broken_at is None else max(since, self.broken_at)
                     ) + expiration
                 ttl_ms = int((deadline - now) * 1000)
-                if ttl_ms <= 0 or not await manager._extend_lock(
-                    self.redis_lock_key, self.lock_id, ttl_ms
-                ):
+                if ttl_ms <= 0:
                     return
+                try:
+                    extended = await manager._extend_lock(
+                        self.redis_lock_key, self.lock_id, ttl_ms
+                    )
+                except RedisError:
+                    # Whether the renewal took effect is unknown, so the lock
+                    # may expire at either deadline.
+                    self.lock_deadline = min(self.lock_deadline, deadline)
+                    failures += 1
+                    await asyncio.sleep(_LEASE_RETRY_BACKOFF.compute(failures))
+                    continue
+                if not extended:
+                    self.lock_deadline = now
+                    return
+                self.lock_deadline = deadline
+                failures = 0
                 # The lock may now expire with the current user's deadline, so
                 # renew it as soon as the next user takes over. Not
                 # `asyncio.wait_for`, which can swallow the cancellation that
@@ -1648,6 +1799,27 @@ class _Lease:
             "message": "Exception in Redis State Manager lease breaker",
             "exception": error,
         })
+
+    def _report_lost(self, error: Exception) -> None:
+        """Log that the changes of the lease could not be stored.
+
+        Args:
+            error: Why the write-back failed.
+        """
+        self.reported_error = error
+        logger.error(
+            LEASE_CHANGES_LOST_MESSAGE,
+            # An outage or an expired lock needs no traceback; anything else is
+            # a bug, which its traceback groups apart.
+            exc_info=None
+            if isinstance(error, (RedisError, LockExpiredError))
+            else error,
+            extra={
+                "token": str(self.token),
+                "lock_id": self.lock_id.decode(),
+                "cause": f"{type(error).__name__}: {error}",
+            },
+        )
 
     def _report_unreported(self, task: asyncio.Task) -> None:
         """Retrieve a finished task's failure and report it, unless the flush did.

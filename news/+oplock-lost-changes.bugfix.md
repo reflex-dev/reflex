@@ -1,0 +1,1 @@
+With the Redis state manager's opportunistic locks, a lease now retries writing its cached state back after a Redis error while its lock may still hold, and a change it loses anyway is logged with one constant error message and sends the client its whole stored state with the next event of that session.
