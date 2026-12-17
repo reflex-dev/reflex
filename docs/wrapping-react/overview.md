@@ -19,7 +19,7 @@ Below we show how to wrap the [Spline](https://github.com/splinetool/react-splin
 
 The 3D preview loads automatically as you scroll to it. The wrapper uses [`rx.NoSSRComponent`](/docs/wrapping-react/library-and-tags/) so Spline is imported only when it mounts in the browser.
 
-```python demo exec defer
+```python demo exec defer notest
 import reflex as rx
 
 
@@ -49,12 +49,6 @@ spline = Spline.create
 # Use the Spline component in your app.
 def index():
     return spline(scene="https://prod.spline.design/joLpOOYbGL-10EJ4/scene.splinecode")
-```
-
-```python test
-@pytest.mark.skip(reason="Loads its 3D scene from prod.spline.design over the network")
-def test_spline_scene_renders(demo):
-    expect(demo.locator("canvas")).to_be_visible()
 ```
 
 ## ColorPicker Example

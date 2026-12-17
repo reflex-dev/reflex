@@ -36,13 +36,21 @@ def slider_intro():
 ```
 
 ```python test
-def test_slider_commits_value(demo):
+def test_slider_commits_value(demo, page, event_count):
     heading = demo.get_by_role("heading")
+    thumb = demo.get_by_role("slider")
     expect(heading).to_have_text("50")
-    demo.get_by_role("slider").press("End")
-    expect(heading).to_have_text("100")
-    demo.get_by_role("slider").press("ArrowLeft")
-    expect(heading).to_have_text("99")
+    thumb.hover()
+    box = thumb.bounding_box()
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] / 2 + 50, box["y"] + box["height"] / 2)
+    expect(thumb).not_to_have_attribute("aria-valuenow", "50")
+    value = thumb.get_attribute("aria-valuenow")
+    assert event_count("set_end") == 0
+    expect(heading).to_have_text("50")
+    page.mouse.up()
+    expect(heading).to_have_text(value)
+    assert event_count("set_end") == 1
 ```
 
 ## Range Slider

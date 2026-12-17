@@ -332,6 +332,7 @@ def ag_grid_simple_row_selection():
 
 ```python test
 @pytest.mark.xfail(
+    raises=KnownDemoError,
     strict=True,
     reason="No selection checkboxes render: AG Grid 36 ignores checkboxSelection"
     " with row_selection={'mode': 'multiple'}",
@@ -339,6 +340,13 @@ def ag_grid_simple_row_selection():
 def test_select_multiple_rows_with_checkboxes(demo):
     albania = demo.get_by_role("row", name=re.compile("Albania"))
     algeria = demo.get_by_role("row", name=re.compile("Algeria"))
+    expect(albania).to_be_visible()
+    expect(algeria).to_be_visible()
+    if (
+        not albania.get_by_role("checkbox").count()
+        and not algeria.get_by_role("checkbox").count()
+    ):
+        raise KnownDemoError("Both rows lack selection checkboxes")
     expect(albania.get_by_role("checkbox")).to_have_count(1)
     albania.get_by_role("checkbox").check()
     algeria.get_by_role("checkbox").check()

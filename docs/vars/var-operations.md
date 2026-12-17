@@ -124,14 +124,16 @@ def test_var_equals(demo, page):
 
 
 @pytest.mark.xfail(
+    raises=KnownDemoError,
     strict=True,
     reason="to_string() JSON-encodes the str var, rendering"
     " '\"Banana\" is my favorite fruit!' with quotes",
 )
 def test_var_to_string(demo):
-    expect(demo.get_by_text("is my favorite fruit!")).to_have_text(
-        "Banana is my favorite fruit!"
-    )
+    fruit = demo.get_by_text("is my favorite fruit!")
+    if fruit.inner_text() == '"Banana" is my favorite fruit!':
+        raise KnownDemoError("String includes JSON quotes")
+    expect(fruit).to_have_text("Banana is my favorite fruit!")
 ```
 
 ### Negate, Absolute and Length

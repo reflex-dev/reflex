@@ -201,9 +201,14 @@ def test_animated_funnel_draws_stages(demo):
 
 
 @pytest.mark.xfail(
-    strict=True, reason="rx.recharts.legend renders no items for a funnel"
+    raises=KnownDemoError,
+    strict=True,
+    reason="rx.recharts.legend renders no items for a funnel",
 )
 def test_animated_funnel_legend_lists_stages(demo):
+    expect(demo.locator(".recharts-funnel-trapezoid path")).to_have_count(4)
+    if not demo.locator(".recharts-legend-item-text").count():
+        raise KnownDemoError("No funnel legend items")
     expect(demo.locator(".recharts-legend-item-text")).to_have_text([
         "Visits",
         "Cart",

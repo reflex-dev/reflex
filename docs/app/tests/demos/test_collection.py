@@ -37,3 +37,32 @@ def test_duplicate_test_names(
     assert str(err.value) == (
         f"{path}:{line}: duplicate test 'test_same' (first defined on line 5)"
     )
+
+
+@pytest.mark.parametrize("body", ["# TODO", "def check_value(demo): pass"])
+def test_empty_demo_module(
+    tmp_path: Path, request: pytest.FixtureRequest, body: str
+) -> None:
+    """A test fence with no pytest items must fail collection."""
+    path = tmp_path / "empty.md"
+    path.write_text(f"```python demo\nrx.text('A')\n```\n```python test\n{body}\n```\n")
+    (demo,) = _locate_demos("/demo/", path)
+    module = DemoModule.from_parent(request.session, path=path, demo=demo)
+    with pytest.raises(pytest.Collector.CollectError) as err:
+        list(module.collect())
+    assert str(err.value) == f"{path}:5: no tests collected for demo on line 2"
+
+
+def test_empty_second_fence(tmp_path: Path, request: pytest.FixtureRequest) -> None:
+    """One valid test cannot mask an uncollected adjacent fence."""
+    path = tmp_path / "adjacent.md"
+    path.write_text(
+        "```python demo\nrx.text('A')\n```\n"
+        "```python test\ndef test_first(): pass\n```\n"
+        "```python test\ndef check_second(): pass\n```\n"
+    )
+    (demo,) = _locate_demos("/demo/", path)
+    module = DemoModule.from_parent(request.session, path=path, demo=demo)
+    with pytest.raises(pytest.Collector.CollectError) as err:
+        list(module.collect())
+    assert str(err.value) == f"{path}:8: no tests collected for demo on line 2"

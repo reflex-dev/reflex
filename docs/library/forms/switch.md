@@ -41,6 +41,9 @@ def test_switch_toggles_badge(demo):
     demo.get_by_role("switch").click()
     expect(badge).to_have_text("true")
     expect(demo.get_by_role("switch")).to_be_checked()
+    demo.get_by_role("switch").click()
+    expect(demo.get_by_role("switch")).not_to_be_checked()
+    expect(badge).to_have_text("false")
 ```
 
 ## Control the value

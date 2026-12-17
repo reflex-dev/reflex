@@ -181,12 +181,19 @@ def throttle_example():
 ```
 
 ```python test
-def test_throttled_scroll_records_time(demo, page):
+def test_throttled_scroll_records_time(demo, page, event_count):
     last = demo.get_by_text("Last Scroll Event:")
     expect(last).to_have_text("Last Scroll Event:")
-    demo.get_by_role("heading", name="Scroll Me").hover()
-    page.mouse.wheel(0, 200)
+    viewport = demo.locator("[data-radix-scroll-area-viewport]")
+    viewport.dispatch_event("scroll")
     expect(last).to_have_text(re.compile(r"^Last Scroll Event: \d\d:\d\d:\d\d\.\d{3}$"))
+    assert event_count("handle_scroll") == 1
+    page.clock.run_for(499)
+    viewport.dispatch_event("scroll")
+    assert event_count("handle_scroll") == 1
+    page.clock.run_for(1)
+    viewport.dispatch_event("scroll")
+    assert event_count("handle_scroll") == 2
 ```
 
 ```md alert info
@@ -244,11 +251,18 @@ def debounce_example():
 ```
 
 ```python test
-def test_debounced_slider_settles(demo):
+def test_debounced_slider_settles(demo, page, event_count):
+    slider = demo.get_by_role("slider")
     expect(demo.get_by_text("Settled Value: 50")).to_be_visible()
-    demo.get_by_role("slider").press("ArrowRight")
-    demo.get_by_role("slider").press("ArrowRight")
+    slider.press("ArrowRight")
+    page.clock.run_for(300)
+    slider.press("ArrowRight")
+    # The second change must restart the entire 500 ms window.
+    page.clock.run_for(499)
+    assert event_count("update_value") == 0
+    page.clock.run_for(1)
     expect(demo.get_by_text("Settled Value: 52")).to_be_visible()
+    assert event_count("update_value") == 1
 ```
 
 ```md alert info
@@ -305,11 +319,21 @@ def temporal_example():
 ```
 
 ```python test
-def test_temporal_event_updates_time(demo):
-    expect(demo.get_by_role("heading").nth(1)).to_have_text(
-        re.compile(r"^\d\d:\d\d:\d\d$")
+def test_temporal_event_updates_time(demo, page, event_count):
+    clock = demo.get_by_role("heading").nth(1)
+    page.clock.run_for(1000)
+    expect(clock).to_have_text(re.compile(r"^\d\d:\d\d:\d\d$"))
+    assert event_count("update_time") == 1
+    # Simulate leaving and restoring a cached page. Missed ticks must not replay.
+    page.evaluate(
+        "window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}))"
     )
-    expect(
-        demo.get_by_text("Time updates will not be queued if the backend is down.")
-    ).to_be_visible()
+    page.clock.run_for(3000)
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    # A round trip after reconnect drains any events ahead of it in the queue.
+    page.get_by_role("link", name="Toggle Value").click()
+    expect(page.get_by_role("heading", name="The value is true")).to_be_visible()
+    assert event_count("update_time") == 1
+    page.clock.run_for(1000)
+    assert event_count("update_time") == 2
 ```

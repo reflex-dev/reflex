@@ -115,6 +115,7 @@ rx.box(
 
 ```python test
 @pytest.mark.xfail(
+    raises=KnownDemoError,
     strict=True,
     reason="rx.button sets its own text color, so Default Button stays white instead of inheriting the parent's blue as the docs claim.",
 )
@@ -122,9 +123,10 @@ def test_children_inherit_inline_color(demo):
     expect(demo.get_by_role("button", name="Red Button")).to_have_css(
         "color", "rgb(255, 0, 0)"
     )
-    expect(demo.get_by_role("button", name="Default Button")).to_have_css(
-        "color", "rgb(0, 0, 255)"
-    )
+    default = demo.get_by_role("button", name="Default Button")
+    if default.evaluate("el => getComputedStyle(el).color") == "rgb(255, 255, 255)":
+        raise KnownDemoError("Default button stays white")
+    expect(default).to_have_css("color", "rgb(0, 0, 255)")
 ```
 
 ### Style Prop

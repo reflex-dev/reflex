@@ -158,6 +158,7 @@ rx.text(
 
 ```python test
 @pytest.mark.xfail(
+    raises=KnownDemoError,
     strict=True,
     reason="The docs app does not load the JetBrains Mono stylesheet the docs tell users to add, so the demo renders in a fallback font.",
 )
@@ -167,6 +168,8 @@ def test_custom_font(demo, page):
     faces = page.evaluate(
         "async () => (await document.fonts.load('16px \"JetBrains Mono\"')).length"
     )
+    if faces == 0:
+        raise KnownDemoError("JetBrains Mono is not loaded")
     assert faces > 0
 ```
 

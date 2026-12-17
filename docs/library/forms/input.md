@@ -51,14 +51,17 @@ def blur_example():
 ```
 
 ```python test
-def test_input_sets_text_on_blur(demo):
+def test_input_sets_text_on_blur(demo, page, event_count):
     heading = demo.get_by_role("heading")
     expect(heading).to_have_text("Hello World!")
     textbox = demo.get_by_placeholder("Search here...")
     textbox.fill("Blurred")
+    page.clock.run_for(1000)
+    assert event_count("set_text") == 0
     expect(heading).to_have_text("Hello World!")
     textbox.blur()
     expect(heading).to_have_text("Blurred")
+    assert event_count("set_text") == 1
 ```
 
 The `on_change` event handler is called when the `value` of `input` has changed.

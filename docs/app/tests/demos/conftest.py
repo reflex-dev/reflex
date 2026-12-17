@@ -11,10 +11,12 @@ or ``python eval`` block holds pytest tests for that demo::
 
 The blocks of every compiled docs page are collected here, grouped by the
 route the page is served at, as one module per demo. Test blocks may use
-``expect``, ``re`` and ``pytest`` without importing them, and these fixtures:
+``expect``, ``re``, ``pytest`` and ``KnownDemoError`` without importing them, and
+these fixtures:
 
 - ``page``: pytest-playwright's page, already at the demo's docs route in the
   app started by reflex-enterprise's ``reflex_app`` fixture, and hydrated.
+- ``event_count``: freezes the browser clock and counts sends by handler name.
 - ``demo``: a locator for what the demo block renders, scrolled into view.
 
 Only the pages under test are compiled, unless ``REFLEX_DOCS_WHITELIST`` is
@@ -26,7 +28,9 @@ import os
 import re
 import socket
 import types
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -58,7 +62,11 @@ window.WebSocket = class extends NativeWebSocket {
 _DEMOS_KEY = pytest.StashKey[list["LocatedDemo"]]()
 
 
-@dataclass(frozen=True)
+class KnownDemoError(AssertionError):
+    """A specific documented failure, distinct from ordinary assertion failures."""
+
+
+@dataclass
 class LocatedDemo:
     """A demo of a docs page with the markdown lines of its blocks.
 
@@ -70,6 +78,7 @@ class LocatedDemo:
             demo carries in its ``DEMO_TEST_ATTR``.
         line: The first line of the demo's code.
         test_lines: The first line of each test block's code.
+        collected: Whether pytest found items in every test block.
     """
 
     route: str
@@ -78,6 +87,7 @@ class LocatedDemo:
     index: int
     line: int
     test_lines: tuple[int, ...]
+    collected: bool = False
 
     @property
     def compiled_route(self) -> str:
@@ -213,6 +223,24 @@ class DemoModule(pytest.Module):
         super().__init__(**kwargs)
         self.demo = demo
 
+    def collect(self):
+        """Check each fence against actual pytest items before -k deselection."""
+        items = list(super().collect())
+        lines = {
+            item.location[1] + 1
+            for item in items
+            if isinstance(item, pytest.Item) and item.location[1] is not None
+        }
+        for test, start in zip(self.demo.demo.tests, self.demo.test_lines, strict=True):
+            if lines.isdisjoint(range(start, start + len(test.content.splitlines()))):
+                msg = (
+                    f"{self.demo.source_path}:{start}: "
+                    f"no tests collected for demo on line {self.demo.line}"
+                )
+                raise self.CollectError(msg)
+        self.demo.collected = True
+        return items
+
     def _getobj(self) -> types.ModuleType:
         """Execute the test blocks into a new module.
 
@@ -227,7 +255,9 @@ class DemoModule(pytest.Module):
         module = types.ModuleType(f"docs_demo_{self.name}")
         module.__file__ = path
         namespace = vars(module)
-        namespace.update(expect=expect, pytest=pytest, re=re)
+        namespace.update(
+            expect=expect, pytest=pytest, re=re, KnownDemoError=KnownDemoError
+        )
         rewrite = self.config.getoption("assertmode") == "rewrite"
         definitions: dict[str, int] = {}
         for test, line in zip(self.demo.demo.tests, self.demo.test_lines, strict=True):
@@ -333,6 +363,9 @@ def page(page: Page, reflex_app: ReflexApp, request: pytest.FixtureRequest) -> P
     Returns:
         The page, hydrated at the demo's route.
     """
+    if "event_count" in request.fixturenames:
+        # Install before the app schedules timers, including periodic moments.
+        page.clock.install()
     page.add_init_script(_HYDRATION_SCRIPT)
     # Hydration, not the load event, marks the page ready: "load" also waits
     # for every external image and script a doc embeds.
@@ -340,6 +373,28 @@ def page(page: Page, reflex_app: ReflexApp, request: pytest.FixtureRequest) -> P
     # Events sent before the backend hydrated the page would be lost.
     page.wait_for_function("() => window.__docsDemoHydrated === true")
     return page
+
+
+@pytest.fixture
+def event_count(page: Page) -> Callable[[str], int]:
+    """Freeze browser timers and count events actually sent to the backend."""
+    now = datetime.fromtimestamp(page.evaluate("Date.now()") / 1000, timezone.utc)
+    page.clock.pause_at(now + timedelta(seconds=2))
+    page.evaluate("""() => {
+        window.sentEvents = [];
+        window.__reflex_otel = {
+            ...window.__reflex_otel,
+            onEventSend: event => window.sentEvents.push(event.name),
+        };
+    }""")
+
+    def count(handler: str) -> int:
+        return page.evaluate(
+            "handler => window.sentEvents.filter(name => name.endsWith('.' + handler)).length",
+            handler,
+        )
+
+    return count
 
 
 @pytest.fixture
@@ -371,12 +426,12 @@ def pytest_terminal_summary(
     demos = config.stash.get(_DEMOS_KEY, [])
     if not demos:
         return
-    tested = sum(1 for demo in demos if demo.demo.tests)
+    tested = sum(demo.collected for demo in demos)
+    notest = sum(not demo.demo.tests and not demo.demo.untested for demo in demos)
     untested = [demo for demo in demos if demo.demo.untested]
     terminalreporter.write_sep("-", "docs demos")
     terminalreporter.write_line(
-        f"{tested} of {len(demos)} docs demos have tests, "
-        f"{len(demos) - tested - len(untested)} are marked notest"
+        f"{tested} of {len(demos)} docs demos have tests, {notest} are marked notest"
     )
     # The option is only registered when this conftest is loaded at startup.
     if config.getoption("docs_demos_untested", default=False):

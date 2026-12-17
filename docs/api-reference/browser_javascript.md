@@ -113,10 +113,19 @@ rx.vstack(
 ```
 
 ```python test
-def test_external_script_buttons(demo):
-    expect(demo.get_by_role("button", name="Start Duststorm")).to_be_visible()
-    expect(demo.get_by_role("button", name="Toggle Duststorm")).to_be_visible()
-    pytest.skip("starting the storm needs the snowstorm script from cdn.jsdelivr.net")
+def test_external_script_buttons(demo, page):
+    # Exercise both call_script bindings without starting an animation from a CDN.
+    page.evaluate("""() => {
+        window.stormCalls = [];
+        window.snowStorm = {
+            start: () => window.stormCalls.push("start"),
+            toggleSnow: () => window.stormCalls.push("toggle"),
+        };
+    }""")
+    demo.get_by_role("button", name="Start Duststorm").click()
+    demo.get_by_role("button", name="Toggle Duststorm").click()
+    page.wait_for_function("window.stormCalls.length >= 2")
+    assert page.evaluate("window.stormCalls") == ["start", "toggle"]
 ```
 
 ## Accessing Client Side Values

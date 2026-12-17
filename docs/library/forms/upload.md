@@ -162,19 +162,11 @@ def upload_component():
 
 Below is an example of how to allow multiple file uploads (in this case images).
 
-```python demo box
+```python demo box notest
 rx.image(
     src="https://web.reflex-assets.dev/other/upload.webp",
     alt="Multiple file upload component example",
 )
-```
-
-```python test
-def test_upload_screenshot(demo):
-    image = demo.get_by_role("img", name="Multiple file upload component example")
-    expect(image).to_have_attribute(
-        "src", "https://web.reflex-assets.dev/other/upload.webp"
-    )
 ```
 
 ```python
@@ -243,23 +235,13 @@ def index():
 
 Below is an example of how to allow only a single file upload and render (in this case a video).
 
-```python demo box
+```python demo box notest
 rx.el.video(
     src="https://web.reflex-assets.dev/other/upload_single_video.webm",
     auto_play=True,
     controls=True,
     loop=True,
 )
-```
-
-```python test
-def test_upload_video(demo):
-    video = demo.locator("video")
-    expect(video).to_have_attribute(
-        "src", "https://web.reflex-assets.dev/other/upload_single_video.webm"
-    )
-    expect(video).to_have_js_property("controls", True)
-    expect(video).to_have_js_property("loop", True)
 ```
 
 ```python

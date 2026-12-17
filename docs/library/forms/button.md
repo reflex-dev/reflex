@@ -78,6 +78,10 @@ rx.flex(
 def test_button_loading_and_disabled(demo):
     expect(demo.get_by_role("button")).to_have_count(3)
     expect(demo.get_by_role("button", name="Regular")).to_be_enabled()
-    expect(demo.get_by_role("button", name="Loading")).to_be_disabled()
-    expect(demo.get_by_role("button", name="Disabled")).to_be_disabled()
+    loading = demo.get_by_role("button", name="Loading")
+    disabled = demo.get_by_role("button", name="Disabled")
+    expect(loading).to_be_disabled()
+    expect(loading.locator(".rt-Spinner")).to_be_visible()
+    expect(disabled).to_be_disabled()
+    expect(disabled.locator(".rt-Spinner")).to_have_count(0)
 ```

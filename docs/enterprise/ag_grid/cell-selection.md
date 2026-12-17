@@ -14,7 +14,7 @@ To enable cell selection in your AG Grid, set the `cell_selection` prop to `True
 
 ### Basic Selection Example
 
-```python demo exec
+```python demo exec notest
 import reflex as rx
 import reflex_enterprise as rxe
 import pandas as pd
@@ -64,16 +64,6 @@ def basic_cell_selection():
         on_mount=CellSelectionState.load_data,
         width="100%",
     )
-```
-
-```python test
-@pytest.mark.skip(reason="Loads its rows from www.ag-grid.com over the network")
-def test_drag_selection_shows_toast(demo, page):
-    first = demo.get_by_role("row", name=re.compile("^Michael Phelps 23 "))
-    first.get_by_role("gridcell").nth(1).drag_to(
-        first.get_by_role("gridcell").nth(2), steps=5
-    )
-    expect(page.get_by_text(re.compile("^Selected ranges: "))).to_be_visible()
 ```
 
 ### Advanced Selection Event Handling
@@ -268,6 +258,7 @@ def fill_handle_example():
 
 ```python test
 @pytest.mark.xfail(
+    raises=KnownDemoError,
     strict=True,
     reason="handle_cell_change reads colId/oldValue, which on_cell_value_changed"
     " does not send: the log reads \"Row 2, : '' → '20'\"",
@@ -280,7 +271,11 @@ def test_cell_change_is_logged(demo, page):
     page.keyboard.press("ControlOrMeta+a")
     page.keyboard.type("20")
     page.keyboard.press("Enter")
-    expect(demo.get_by_text("Row 2, quantity: '15' → '20'")).to_be_visible()
+    log = demo.get_by_text("Row 2,")
+    expect(log).to_be_visible()
+    if log.inner_text() == "Row 2, : '' → '20'":
+        raise KnownDemoError("Missing column and old value")
+    expect(log).to_have_text("Row 2, quantity: '15' → '20'")
 ```
 
 ## Advanced Configuration Options

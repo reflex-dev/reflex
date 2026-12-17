@@ -963,6 +963,7 @@ def test_add_user_dialog_opens_and_cancels(page, demo):
 
 ```python test
 @pytest.mark.xfail(
+    raises=KnownDemoError,
     strict=True,
     reason="The next demo shares DialogState3, so two modal dialogs open and "
     "each hides the other from the accessibility tree.",
@@ -970,7 +971,10 @@ def test_add_user_dialog_opens_and_cancels(page, demo):
 def test_add_user_dialog_is_a_single_accessible_dialog(page, demo):
     demo.get_by_role("button", name="Add User").click()
     expect(page.locator("[role=dialog]").last).to_be_visible()
-    expect(page.get_by_role("dialog", name="Add New User")).to_have_count(1)
+    dialogs = page.get_by_role("dialog", name="Add New User")
+    if page.locator("[role=dialog]:visible").count() == 2 and not dialogs.count():
+        raise KnownDemoError("Two open dialogs hide each other")
+    expect(dialogs).to_have_count(1)
 ```
 
 At this point we have an app that allows you to add users to a table by filling out a form. The form is placed in a dialog that can be opened by clicking the "Add User" button. We change the name of the component from `form` to `add_customer_button` and update this in our `index` component. The full app so far and code are below.

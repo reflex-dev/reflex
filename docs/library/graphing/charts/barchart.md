@@ -50,7 +50,22 @@ def bar_simple():
 
 ```python test
 def test_bar_chart_draws_a_bar_per_page(demo):
-    expect(demo.locator(".recharts-bar-rectangle")).to_have_count(7)
+    bars = demo.locator(".recharts-bar-rectangle path")
+    expect(bars).to_have_count(7)
+    # Read the target height because the animated path starts at zero.
+    expect(bars.first).to_have_attribute("height", re.compile(r"^[1-9]\d+"))
+    # The bars share a zero baseline. Compare their proportions across viewport sizes.
+    heights = bars.evaluate_all(
+        "bars => bars.map(bar => Number(bar.getAttribute('height')))"
+    )
+    assert heights[0] > 0
+    assert heights == pytest.approx(
+        [
+            heights[0] * value / 4000
+            for value in [4000, 3000, 2000, 2780, 1890, 2390, 3490]
+        ],
+        abs=1,
+    )
     expect(demo.locator(".recharts-xAxis-tick-labels text")).to_have_text([
         "Page A",
         "Page B",
@@ -347,10 +362,11 @@ def test_clicking_a_bar_drills_down_and_back(demo):
     ticks = demo.locator(".recharts-xAxis-tick-labels text")
     genres = ["Fiction", "History", "Science", "Biography", "Fantasy"]
     expect(ticks).to_have_text(genres)
-    bars.nth(2).click()
+    # Target the SVG path even while Recharts animates its hit area.
+    bars.nth(2).locator("path").dispatch_event("click")
     expect(ticks).to_have_text(["Science"])
     expect(bars.locator("path")).to_have_attribute("fill", "#1D4ED8")
-    bars.first.click()
+    bars.first.locator("path").dispatch_event("click")
     expect(ticks).to_have_text(genres)
 ```
 
@@ -398,12 +414,15 @@ def bar_features():
 
 ```python test
 @pytest.mark.xfail(
+    raises=KnownDemoError,
     strict=True,
     reason="bar_size and max_bar_size on bar_chart are ignored: bars fill the band",
 )
 def test_bar_props_limit_bar_width(demo):
     bars = demo.locator(".recharts-bar-rectangle path")
     expect(bars).to_have_count(6)
+    if float(bars.first.get_attribute("width")) > 40:
+        raise KnownDemoError("Bar exceeds max_bar_size")
     # max_bar_size=40 caps the requested bar_size of 100.
     expect(bars.first).to_have_attribute("width", "40")
 ```

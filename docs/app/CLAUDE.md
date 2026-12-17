@@ -60,6 +60,14 @@ def test_counter(demo):
   code tabs around it; `page` is already at the doc's route, hydrated.
   Overlays render outside the demo, so find them through `page`.
   `expect`, `re` and `pytest` need no import.
+- Every test block must collect at least one pytest test. A misspelled test
+  name in an otherwise empty block fails collection.
+- Request `event_count` to freeze the browser clock after hydration. Advance
+  timers with `page.clock.run_for(ms)` and use `event_count("handler_name")`
+  to check how many matching events the client actually sent.
+- For a known demo bug, use `@pytest.mark.xfail(strict=True, raises=KnownDemoError,
+  reason=...)`. Raise `KnownDemoError` only for the documented symptom so
+  unrelated assertions and timeouts still fail.
 - Each test gets a fresh browser context, so state starts at its defaults.
 - `uv run pytest tests/demos -k <route>` runs them, compiling only the pages
   under test (set `REFLEX_DOCS_WHITELIST` to override; empty compiles all).
