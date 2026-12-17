@@ -241,6 +241,28 @@ def _resolve_default_color_mode(theme: Component | None) -> str:
     return get_config().default_color_mode
 
 
+def _head_components(
+    head_components: Sequence[Component], plugins: Sequence[Plugin]
+) -> list[Component]:
+    """The components of the document head.
+
+    Args:
+        head_components: The app's ``head_components``, which come first.
+        plugins: The configured plugins, asked in order.
+
+    Returns:
+        The app's head components, then those of each plugin.
+    """
+    return [
+        *head_components,
+        *(
+            component
+            for plugin in plugins
+            for component in plugin.get_head_components()
+        ),
+    ]
+
+
 def _compile_contexts(
     state: type[BaseState] | None,
     theme: Component | None,
@@ -1011,7 +1033,7 @@ def into_component(component: Component | ComponentCallable) -> Component:
         key = e.args[0] if e.args else None
         if key is not None and isinstance(key, Var):
             raise TypeError(
-                "Cannot access a primitive map with a Var. Consider calling rx.Var.create() on the map."
+                "Cannot index a plain Python mapping with a Var. The Var is only a placeholder at compile time and has no key to look up. Attach the data to a State field, wrap the mapping with rx.Var.create(), or pass the mapping as an rx.Var[...] argument to an @rx.memo function."
             ).with_traceback(e.__traceback__) from None
         raise
     except TypeError as e:
@@ -1368,8 +1390,8 @@ def _check_no_state_reads(
             var.tag == "useStateContext" for var in imports.get(_CONTEXT_REGISTRY, ())
         ):
             msg = (
-                "To access rx.State in frontend components, at least one "
-                "subclass of rx.State must be defined in the app."
+                "To access rx.State in frontend components, the app must "
+                "enable state: remove enable_state=False from rx.App()."
             )
             raise ReflexRuntimeError(msg)
         for library, fields in imports.items():
@@ -1581,6 +1603,9 @@ def compile_app(
             ]
         })
 
+    # Before the memo snapshot: a plugin's head hook may register a memo.
+    head_components = _head_components(app.head_components, config.plugins)
+
     # A snapshot: evaluating a memo body may register another memo.
     memos = [
         scope_memo_body_hooks(memo, compile_ctx)
@@ -1601,7 +1626,7 @@ def compile_app(
 
     compile_results.append(
         compile_document_root(
-            app.head_components,
+            head_components,
             html_lang=app.html_lang,
             html_custom_attrs=(
                 {"suppressHydrationWarning": True, **app.html_custom_attrs}

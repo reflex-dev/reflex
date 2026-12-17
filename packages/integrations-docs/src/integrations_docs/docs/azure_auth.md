@@ -1,46 +1,30 @@
 ---
 tags: Authentication
-description: Integrate Azure for secure authentication and access management within your application.
+description: Update the redirect URI, credentials and tenant IDs on an existing Azure Auth connection.
 ---
 # Azure Auth Integration
 
-> **Legacy integration.** New connections use the [Microsoft Entra ID](https://reflex.dev/docs/ai/integrations/microsoft-entra-id/) card instead: selecting Azure Auth in Reflex Build opens it. This page is for projects that already have an Azure Auth connection.
+This guide covers existing **Azure Auth** connections. For a new connection, open **Data & integrations → Explore** and select [Microsoft Entra ID](/docs/ai/integrations/microsoft-entra-id/).
 
-The **Azure Auth Integration** allows your app to authenticate users through Microsoft Entra ID (formerly Azure Active Directory). This integration provides secure OAuth 2.0 authentication and supports multi-tenant applications with customizable tenant access.
+## Check the app registration
 
-## Step 1: Set Up Azure App Registration
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com/), open **Entra ID → App registrations**. Select your app, or choose **New registration** if you need a replacement.
 
-Before connecting, you need to register your app in the Microsoft Entra admin center:
+   ![New registration on the App registrations page](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/azure_auth_1.webp)
 
-1 - Go to the [Microsoft Entra admin center](https://entra.microsoft.com/) → **Entra ID** → **App registrations**
+2. Register a **Web** redirect URI for each address that serves your app. Replace the host in `https://<app-host>/_reflex_oidc_azure/authorization-code/callback` with the preview or deployed hostname. To update an existing registration, open **Manage → Authentication**.
+3. From **Overview**, copy the **Application (client) ID** (`AZURE_CLIENT_ID`) and the **Directory (tenant) ID** (`AZURE_VALID_TENANT_IDS`).
 
-2 - Click **New registration** as shown in the image below:
+   ![Application and directory IDs on the registration overview](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/azure_auth_3.webp)
 
-![Azure App Registration](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/azure_auth_1.webp)
+4. If you need a new secret, go to **Certificates & secrets → Client secrets → New client secret** and select **Add**. Copy the **Value** (`AZURE_CLIENT_SECRET`) immediately. It is shown only once.
 
-3 - Register your app. Ensure that for the Redirect URI you select **Web** and enter the redirect URI shown on the Azure Auth connection in Reflex Build, which has this form:
-   ```
-   https://{your-sandbox}/_reflex_oidc_azure/authorization-code/callback
-   ```
+## Update the connection in Reflex
 
-![Azure App Registration](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/azure_auth_2.webp)
+1. Open **Data & integrations → Your integrations → Azure Auth** and select your connection.
+2. Open **Configuration** and select **Modify**. Enter the application ID in **Azure client ID** and the secret value in **Azure client secret**.
+   - For work or school accounts, enter the allowed tenant IDs in **Azure valid tenant ids**, separated by commas.
+   - For personal Microsoft accounts, use `consumers`. The registration must also allow personal accounts.
+3. Select **Save changes**.
 
-4 - On the next page get your `client_id` (`AZURE_CLIENT_ID`) and `tenant_id` (`AZURE_VALID_TENANT_IDS`) from the **Overview** tab. To accept personal Microsoft accounts instead of a specific directory, use `consumers` as `AZURE_VALID_TENANT_IDS`; that requires registering the app for personal Microsoft accounts.
-
-![Azure App Registration](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/azure_auth_3.webp)
-
-5 - Next go to **Certificates & secrets** → **Client secrets**, click **New client secret**, then **Add**, and copy the generated secret **Value**, not the Secret ID (`AZURE_CLIENT_SECRET`). It is only shown once.
-
-![Azure App Registration](https://raw.githubusercontent.com/reflex-dev/integrations-docs/refs/heads/main/images/docs/azure_auth_4.webp)
-
-
-## Step 2: Configure the Integration
-
-1. Open **Data & integrations → Your integrations**, select your existing **Azure Auth** connection, open **Configuration**, and choose **Modify**.
-2. Fill in the credential fields:
-   - **Azure client ID**: your Application (client) ID
-   - **Azure client secret**: your client secret value
-   - **Azure valid tenant ids**: your tenant IDs (comma-separated), or `consumers`
-3. Click **Save Changes**.
-
-Your app can now authenticate users through Microsoft Entra ID with a secure OAuth 2.0 flow.
+Open the app in a new tab and sign in with an account from an allowed tenant. If sign-in fails after the preview address changes, update the **Web** redirect URI in the app registration.

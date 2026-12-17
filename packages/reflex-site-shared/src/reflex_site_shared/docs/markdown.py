@@ -1202,7 +1202,10 @@ def _extract_faqs_jsonld(source: str) -> tuple[str, rx.Component | None]:
 
 
 def render_docgen_document(
-    virtual_filepath: str | Path, actual_filepath: str | Path
+    virtual_filepath: str | Path,
+    actual_filepath: str | Path,
+    *,
+    transformer_cls: type[ReflexDocTransformer] = ReflexDocTransformer,
 ) -> tuple[rx.Component, rx.Component | None]:
     """Render a doc file as ``(body, faq_jsonld)``.
 
@@ -1215,7 +1218,7 @@ def render_docgen_document(
     source = Path(actual_filepath).read_text(encoding="utf-8")
     source = rewrite_integration_doc_images_in_source(source)
     source, faq_script = _extract_faqs_jsonld(source)
-    transformer = ReflexDocTransformer(
+    transformer = transformer_cls(
         virtual_filepath=str(virtual_filepath), filename=str(actual_filepath)
     )
     return transformer.transform(parse_document(source)), faq_script

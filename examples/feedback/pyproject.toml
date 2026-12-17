@@ -6,4 +6,4 @@ readme = "README.md"
 requires-python = ">=3.11"
 # PyPI rejects uploads carrying this classifier: the example is never published.
 classifiers = ["Private :: Do Not Upload"]
-dependencies = ["reflex>=0.11.0.dev0", "reflex-feedback"]
+dependencies = ["reflex>=0.12.0", "reflex-feedback"]

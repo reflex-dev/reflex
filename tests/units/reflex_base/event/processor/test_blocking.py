@@ -482,16 +482,30 @@ async def test_unregistered_event_is_reported_with_event_name(
 
 
 async def test_blocking_just_over_threshold_is_detected(
-    caplog_blocking: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+    caplog_blocking: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    warned: threading.Event,
 ):
-    """Account for the time between responsiveness probes."""
+    """Count the 4 ms polling gap toward a block just over the 40 ms threshold."""
     probe_pending = _track_pending_probe(asyncio.get_running_loop(), monkeypatch)
+    elapsed = 0.0
+    monkeypatch.setattr(EventLoopBlockingMonitor, "_clock", lambda self: elapsed)
+
+    async def blocking_handler():  # noqa: RUF029
+        """Hold the probe at 37 ms until the monitor samples the handler."""
+        nonlocal elapsed
+        assert probe_pending.wait(timeout=1)
+        elapsed = 0.037
+        assert warned.wait(timeout=5)
 
     await _run_monitored(
-        _blocking(probe_pending, 0.055), f"{EVENT_TASK_PREFIX}state.blocking|token|txid"
+        blocking_handler, f"{EVENT_TASK_PREFIX}state.blocking|token|txid"
     )
 
-    assert "state.blocking" in caplog_blocking.text
+    assert (
+        "Event handler state.blocking blocked the event loop for 0.037s in total."
+        in caplog_blocking.messages
+    )
 
 
 async def test_blocking_outside_event_task_is_reported_with_task_name(
@@ -642,12 +656,25 @@ async def test_hung_event_is_reported_while_still_blocked(
 
     async def hung_handler():  # noqa: RUF029
         """Hold the loop until the monitor warns, like a handler that never returns."""
-        assert warned.wait(timeout=1)
+        assert warned.wait(timeout=5)
 
     await _run_monitored(hung_handler, f"{EVENT_TASK_PREFIX}state.hung|token|txid")
 
-    assert "state.hung is blocking the event loop" in caplog_blocking.text
-    assert "warned.wait(timeout=1)" in caplog_blocking.text
+    warning, total = caplog_blocking.messages
+    # The frames inside Event.wait vary across Python versions.
+    handler_stack, _, _ = warning.partition(f'\n  File "{threading.__file__}",')
+    location = f"{Path(__file__).relative_to(Path.cwd())}:N in hung_handler"
+    assert re.sub(r"(?<=:)\d+(?= in )|(?<=line )\d+", "N", handler_stack) == (
+        f"Event handler state.hung is blocking the event loop at {location} "
+        "(threshold: 0.040s), including state updates such as computed vars. "
+        "Move blocking I/O to a thread pool or use a non-blocking async API.\n"
+        "Stack when the threshold was reached (most recent call last):\n"
+        f'  File "{__file__}", line N, in hung_handler\n'
+        "    assert warned.wait(timeout=5)"
+    )
+    assert re.sub(r"(?<=for )\d+\.\d+(?=s)", "N", total) == (
+        "Event handler state.hung blocked the event loop for Ns in total."
+    )
 
 
 async def test_stop_as_the_loop_responds_still_reports_the_total(
