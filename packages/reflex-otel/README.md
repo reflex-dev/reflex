@@ -16,7 +16,8 @@ install them yourself, 1.37 or later. Each SDK release requires the
 `opentelemetry-api` release of the same version, and upgrading reflex-otel can
 upgrade the API, so upgrade them together:
 `pip install -U reflex-otel opentelemetry-sdk opentelemetry-exporter-otlp`.
-An SDK older than the API it runs against does not work with it; when the SDK
+An SDK older than the API it runs against does not work with it. When an
+`OTEL_*_EXPORTER` variable makes `instrument()` configure the SDK and the SDK
 fails to load, `instrument()` logs a warning with the import error, naming both
 versions when they differ.
 
