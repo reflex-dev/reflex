@@ -1,0 +1,1 @@
+memory ticker_in   next event ran after 19.8s; first event done=True exc=None; tick deltas seen by client=41 last=[40]

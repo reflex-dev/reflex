@@ -170,3 +170,37 @@ keep calling the hook positionally-compatible, or provide `get_skip_vars`-style 
 reflex-enterprise's tracker too, but it blocks the reflex release.
 Note for reproducers: running `reflex compile` with one venv then the other in the same dir leaves a `reflex.lock` from the first;
 Reflex then refuses (`The persisted lockfile is out of sync ... Delete .../reflex.lock`) — delete it between venvs.
+
+## 8. MCP OAuth on Redis (`fixtures/enterprise/auth/src/entauth` + `scripts/check_mcp_oauth_redis.py`), dev 3461/8461, Redis 8469, mock IdP 8468
+Driver venv `enterprise-drv-new` (new-ent freeze + playwright 1.66); the driver only talks HTTP, so the same driver serves both apps.
+Flow: dynamic client registration (valid + invalid scope), partial consent (untick `items:write`), app-consent denial,
+unregistered-scope request, IdP denial, code exchange, MCP tools/resources with the scoped token (whoami, scoped_write,
+private resource, background event 4/30 steps, flow-state reveal, admin computed vars, 2x15 parallel queue_event hammer),
+refresh rotation + replay, revocation, old access token after refresh.
+
+| run | result |
+|---|---|
+| prev-ent, fresh copy, Redis flushed | complete; granted scope `profile:read`; every step as expected |
+| new-ent, fresh copy (`runs/entauth_new2`), Redis flushed, run 1 + run 2 | complete, **identical to prev** after normalizing ids/pids/tokens (`out/auth/mcp-oauth-{new,prev}.json`) |
+| new-ent, long-lived server (`runs/entauth_new`, after ENT-30 runs on same Redis) | 2 earlier attempts failed: (a) code exchange gave no `access_token` (KeyError), (b) after IdP login the `/agent-consent` page bounced back to `/login?redirect_to=/agent-consent…` (server log: `Auth callback succeeded; redirecting to '/agent-consent?…'`, 0 tracebacks). Not reproduced on a clean start (2/2 pass) — recorded as anomaly, most likely leftover Redis/session state from the earlier ENT-30 runs on the same Redis DB; not enough evidence to call it a bug. |
+
+MCP `whoami` router data: url/page/route_id `/_reflex/mcp` only, no client_token/session_id/backend_url, same on both.
+`unregistered_scope` browser step "stuck" on both = harness (callback route not intercepted on a fresh page), raw 302 carries
+`error=invalid_scope` correctly. IdP denial lands on the app's `/callback` error page with an error ID on both.
+
+## 9. Odds and ends
+- rxe's own `oidc` demo (v0.10.0 tarball): new dev 1/1, new prod 1/1, 0 server tracebacks, 0 page errors (`out/demos/oidc_*`).
+- `probes/override_audit.py` (`out/override-{new,prev}-ent.json`): of every rxe method overriding / monkeypatching a reflex
+  base method, the only signature difference new vs prev is `BaseState._init_var_dependency_dicts(cls)` ->
+  `(cls, added_vars=None)` (overridden by rxe's Generic/Snowflake/Databricks OIDC states via the `HTTPCookie.__set_name__`
+  patch -> E-NEW-1); plus new `_rebindable_dep_names` attrs on base classes (additive, unused by rxe).
+- #7882 (case-insensitive duplicate routes): see §7 table, `/Login` / `/LOGOUT` next to rxe's `/login` / `/logout` now raise
+  `RouteValueError` (intended behaviour change; previously silently unreachable).
+
+## NOT_COVERED
+- vauth prod xtab (ENT-30 prod half) — dev only, plus coregd GET_DELTA check in dev+prod.
+- ENT-42 / entgrid on prev (passed on new, nothing to baseline).
+- AG Grid demo failures beyond the known list were not re-investigated individually (identical counts on prev).
+- Snowflake / Databricks OIDC providers (no test IdP) — only the Generic provider was driven; the E-NEW-1 code path is shared.
+- Multi-worker / multi-replica Redis behaviour; Windows/Linux hosts (macOS only this pass).
+- MCP over prod single-port with OAuth (dev only; prod MCP without OAuth covered by parity §5).

@@ -1,0 +1,4549 @@
+[
+ {
+  "rep": 0,
+  "login": true,
+  "tab1_hash_after_login": "6c020828cc067fc9...",
+  "cookies_after_login": [
+   "_oidc_generic_access_token_data_partitioned",
+   "_oidc_generic_granted_scopes_partitioned",
+   "_oidc_generic_id_token_partitioned",
+   "_oidc_generic_refresh_token_partitioned"
+  ],
+  "tab2_logged_in": true,
+  "t_logout_click": 1797481810637.149,
+  "tab2_boot_events": [
+   "hydrate_and_load",
+   "reconcile_tokens_after_sync"
+  ],
+  "tab1_who_before_add": "",
+  "tab1_path_before_add": "/vault",
+  "cookies_after_logout": [],
+  "ls_hash_after_logout": "",
+  "tab1_path_after_add": "/login",
+  "tab1_clicks": [
+   "0",
+   null
+  ],
+  "tab1_entries": [],
+  "add_response": [
+   {
+    "dir": "sent",
+    "events": [
+     "add_entry"
+    ],
+    "delta": null,
+    "chained": null
+   },
+   {
+    "dir": "recv",
+    "events": null,
+    "delta": {},
+    "chained": [
+     "_redirect"
+    ]
+   },
+   {
+    "dir": "sent",
+    "events": [
+     "update_vars_internal"
+    ],
+    "delta": null,
+    "chained": null
+   },
+   {
+    "dir": "sent",
+    "events": [
+     "on_load_internal"
+    ],
+    "delta": null,
+    "chained": null
+   },
+   {
+    "dir": "recv",
+    "events": null,
+    "delta": {
+     "hash": ""
+    },
+    "chained": []
+   },
+   {
+    "dir": "recv",
+    "events": null,
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   }
+  ],
+  "tab1_boot_events_reload": [
+   "hydrate_and_load",
+   "check_if_iframed"
+  ],
+  "tab1_path_after_reload": "/login",
+  "tab1_who_after_reload": null,
+  "tab3_path": "/login",
+  "tab1_event_accepted": false,
+  "tab1_logged_out": true,
+  "timeline": [
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810658.866,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "logout"
+    ]
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810703.403,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "entries": [],
+     "clicks": 0,
+     "user_sub": "",
+     "hash": "",
+     "has_any_token": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ls_set",
+    "t": 1797481810702,
+    "key": "hash",
+    "value": ""
+   },
+   {
+    "tab": "tab1",
+    "kind": "storage_event",
+    "t": 1797481810703,
+    "old": "6c020828cc067fc9b7f9e34b210a682fa9f4635eb5e81f66b58404e1ca61522c",
+    "new": ""
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481810704.5498,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "update_vars_internal"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": ""
+    }
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810704.717,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_script"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481810707.319,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_script"
+    ]
+   },
+   {
+    "tab": "tab2",
+    "kind": "cookie_sync",
+    "t": 1797481810708.537,
+    "status": 200,
+    "pid": null
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810708.649,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "update_access_token_hash_in_browser"
+    ]
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810710.3428,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": ""
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ls_set",
+    "t": 1797481810709,
+    "key": "hash",
+    "value": ""
+   },
+   {
+    "tab": "tab1",
+    "kind": "cookie_sync",
+    "t": 1797481810711.075,
+    "status": 200,
+    "pid": null
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481810711.2163,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "reconcile_tokens_after_sync"
+    ]
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810711.498,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_redirect"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481810714.805,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": "6c020828cc067fc9..."
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ls_set",
+    "t": 1797481810714,
+    "key": "hash",
+    "value": "6c020828cc067fc9b7f9e34b210a682fa9f4635eb5e81f66b58404e1ca61522c"
+   },
+   {
+    "tab": "tab2",
+    "kind": "storage_event",
+    "t": 1797481810714,
+    "old": "",
+    "new": "6c020828cc067fc9b7f9e34b210a682fa9f4635eb5e81f66b58404e1ca61522c"
+   },
+   {
+    "tab": "tab2",
+    "kind": "nav",
+    "t": 1797481810720.4438,
+    "to": "http://localhost:8468/oauth2/end_session?state=W7WuSkFw7p9XPL-gUgugIjrFG8YevisY-IgidoBcZfQrs5PquQb5VtizcR5uAW70cfQwSbWOCpRlRr7JESsl2w&id_token_hint=eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiIsImtpZCI6IlFRQ0JzNzE0eFp6YUd1d0xwdkdiWEVaT3d3UG9fUGZfOGRJZHFENkQzSzQifQ.eyJpc3MiOiJodHRwOi8vbG9jYWxob3N0Ojg0NjgiLCJleHAiOjE3OTc0ODU0MDYsImlhdCI6MTc5NzQ4MTgwNiwiYXV0aF90aW1lIjoxNzk3NDgxODA2LCJhdWQiOlsidmF1dGgtY2xpZW50Il0sImF0X2hhc2giOiJiQUlJS013R2Y4bTMtZU5MSVFwb0x3IiwibmFtZSI6IkFsaWNlIEFkbWluIiwiZW1haWwiOiJhbGljZUBleGFtcGxlLmNvbSIsImdyb3VwcyI6WyJhZG1pbnMiLCJzdGFmZiJdLCJzdWIiOiJhbGljZSJ9.WfAv3gvYTjAjDCWXfA7FE3Is5PhdC89TctJjUpTaZkXupQVdkjH_UDuGR4X-ttoDutm_ypcM5ZnplRStIzlStJpEE-hZSJS7OdCUb2du26ML2-gNX97DvR96Bm64VVi_rWpQ2FU2afBhbjrIvYR-L-OX-5p_eplMUEj7YZ1Etl0l4tdpZ6tdbH_Z7p6RMpW-Ysw-ha9u2zcKUTp8ROhBuKJUyuznya6Ph99mA4AA5FFeqH07Hyn4QMpqXJmh48JMgv4ciqB-T0zuGmBs0xnyFnDOUGY1G6CaDtFfb-VLmJPHjvnLBeCAK3m9anMAm2-2xt1RlPumTrpUm-ho5TwzKg&post_logout_redirect_uri=http%3A%2F%2Flocalhost%3A3461%2F"
+   },
+   {
+    "tab": "tab2",
+    "kind": "nav",
+    "t": 1797481810794.334,
+    "to": "http://localhost:3461/?state=W7WuSkFw7p9XPL-gUgugIjrFG8YevisY-IgidoBcZfQrs5PquQb5VtizcR5uAW70cfQwSbWOCpRlRr7JESsl2w"
+   },
+   {
+    "tab": "tab2",
+    "kind": "nav",
+    "t": 1797481810852.0498,
+    "to": "http://localhost:3461/?state=W7WuSkFw7p9XPL-gUgugIjrFG8YevisY-IgidoBcZfQrs5PquQb5VtizcR5uAW70cfQwSbWOCpRlRr7JESsl2w"
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810855.69,
+    "dir": "sent",
+    "ptype": "40",
+    "events": [
+     "hydrate_and_load"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": "6c020828cc067fc9...",
+     "app_state_rx_state_": "",
+     "code_verifier_rx_state_": ""
+    }
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810860.472,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false,
+     "hash": "6c020828cc067fc9..."
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810861.201,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_script"
+    ]
+   },
+   {
+    "tab": "tab2",
+    "kind": "cookie_sync",
+    "t": 1797481810865.44,
+    "status": 200,
+    "pid": null
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810865.505,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "reconcile_tokens_after_sync"
+    ]
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810868.1929,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "entries": [],
+     "clicks": 0,
+     "user_sub": "",
+     "hash": "",
+     "has_any_token": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ls_set",
+    "t": 1797481810867,
+    "key": "hash",
+    "value": ""
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810868.631,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_script"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "storage_event",
+    "t": 1797481810867,
+    "old": "6c020828cc067fc9b7f9e34b210a682fa9f4635eb5e81f66b58404e1ca61522c",
+    "new": ""
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481810869.015,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "update_vars_internal"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": ""
+    }
+   },
+   {
+    "tab": "tab2",
+    "kind": "cookie_sync",
+    "t": 1797481810871.296,
+    "status": 200,
+    "pid": null
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481810872.785,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_script"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "cookie_sync",
+    "t": 1797481810874.691,
+    "status": 200,
+    "pid": null
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481810874.7441,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "reconcile_tokens_after_sync"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481810877.4001,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "entries": [],
+     "clicks": 0,
+     "user_sub": "",
+     "hash": "",
+     "has_any_token": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481810877.789,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_script"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "cookie_sync",
+    "t": 1797481810880.21,
+    "status": 200,
+    "pid": null
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481818918.911,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "add_entry"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481818931.762,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_redirect"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "nav",
+    "t": 1797481818933.976,
+    "to": "http://localhost:3461/login?redirect_to=%2Fvault"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481818936.584,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "update_vars_internal"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": "",
+     "redirect_to_url_rx_state_": "/vault",
+     "app_state_rx_state_": "DRotIPjhH9Ap4utd...",
+     "code_verifier_rx_state_": "s2qaauMteOsZOrnj...",
+     "pending_event_rx_state_": "{\"name\": \"reflex..."
+    }
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481818936.658,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "on_load_internal"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481818938.4583,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": ""
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "nav",
+    "t": 1797481822958.1099,
+    "to": "http://localhost:3461/login?redirect_to=%2Fvault"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481822983.162,
+    "dir": "sent",
+    "ptype": "40",
+    "events": [
+     "hydrate_and_load"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": "",
+     "redirect_to_url_rx_state_": "/vault",
+     "app_state_rx_state_": "DRotIPjhH9Ap4utd...",
+     "code_verifier_rx_state_": "s2qaauMteOsZOrnj...",
+     "pending_event_rx_state_": "{\"name\": \"reflex..."
+    }
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481822984.363,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "check_if_iframed"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481822984.535,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": ""
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab3",
+    "kind": "nav",
+    "t": 1797481830063.2441,
+    "to": "http://localhost:3461/vault"
+   },
+   {
+    "tab": "tab3",
+    "kind": "nav",
+    "t": 1797481830159.663,
+    "to": "http://localhost:3461/vault"
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830173.4368,
+    "dir": "sent",
+    "ptype": "40",
+    "events": [
+     "hydrate_and_load"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": ""
+    }
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830177.352,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": "",
+     "has_any_token": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830190.134,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_redirect"
+    ]
+   },
+   {
+    "tab": "tab3",
+    "kind": "nav",
+    "t": 1797481830194.2852,
+    "to": "http://localhost:3461/login?redirect_to=%2Fvault"
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830196.9558,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "check_if_iframed"
+    ]
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830197.07,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "update_vars_internal"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": ""
+    }
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830197.1409,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "on_load_internal"
+    ]
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830199.3643,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_function"
+    ]
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830199.441,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "check_if_iframed_cb"
+    ]
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830200.444,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": ""
+    },
+    "chained": []
+   }
+  ],
+  "console_errors": [],
+  "requestfailed": [],
+  "http_errors": [],
+  "cookie_sync_statuses": [
+   [
+    "tab1",
+    200,
+    null
+   ],
+   [
+    "tab2",
+    200,
+    null
+   ],
+   [
+    "tab1",
+    200,
+    null
+   ],
+   [
+    "tab2",
+    200,
+    null
+   ],
+   [
+    "tab2",
+    200,
+    null
+   ],
+   [
+    "tab1",
+    200,
+    null
+   ],
+   [
+    "tab1",
+    200,
+    null
+   ]
+  ],
+  "_full_log": [
+   {
+    "tab": "tab1",
+    "kind": "nav",
+    "t": 1797481805886.642,
+    "to": "http://localhost:3461/vault"
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481805910.6072,
+    "type": "log",
+    "text": "\ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information."
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481805987.3198,
+    "type": "debug",
+    "text": "[vite] connecting..."
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws_open",
+    "t": 1797481806021.6729,
+    "url": "ws://localhost:3461/?token=2nQaozmpFgGV"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806024.654,
+    "dir": "recv",
+    "ptype": "",
+    "raw": "{\"type\":\"connected\"}"
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481806024.8198,
+    "type": "debug",
+    "text": "[vite] connected."
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481806074.927,
+    "type": "info",
+    "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+   },
+   {
+    "tab": "tab1",
+    "kind": "nav",
+    "t": 1797481806082.6711,
+    "to": "http://localhost:3461/vault"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws_open",
+    "t": 1797481806107.915,
+    "url": "ws://localhost:8461/_event/?EIO=4&transport=websocket"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806115.253,
+    "dir": "recv",
+    "ptype": "0",
+    "raw": "0{\"sid\":\"jo5suXvET5dzJUGnAAAE\",\"upgrades\":[],\"pingTimeout\":120000,\"pingInterval\":25000,\"maxPayload\":1000000}"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806115.394,
+    "dir": "sent",
+    "ptype": "40",
+    "events": [
+     "hydrate_and_load"
+    ],
+    "vars": {}
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806134.082,
+    "dir": "recv",
+    "ptype": "42"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806134.2202,
+    "dir": "recv",
+    "ptype": "42"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806136.201,
+    "dir": "recv",
+    "ptype": "40",
+    "raw": "40/_event,{\"sid\":\"FfvIT-rnU3M0L3gIAAAF\"}"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806137.213,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806137.2869,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806137.941,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_redirect"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806138.123,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": true
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "nav",
+    "t": 1797481806143.625,
+    "to": "http://localhost:3461/login?redirect_to=%2Fvault"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806146.7031,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "check_if_iframed"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806146.808,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "on_load_internal"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806150.751,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_function"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806150.856,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "check_if_iframed_cb"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806150.922,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806152.4402,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": true
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806340.071,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "redirect_to_login"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806362.4102,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_redirect"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481806363.4019,
+    "type": "log",
+    "text": "Disconnect websocket on page navigation"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806364.2822,
+    "dir": "sent",
+    "ptype": "41",
+    "raw": "41/_event,"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws_close",
+    "t": 1797481806364.5571
+   },
+   {
+    "tab": "tab1",
+    "kind": "nav",
+    "t": 1797481806374.01,
+    "to": "http://localhost:8468/oauth2/authorize?client_id=vauth-client&redirect_uri=http%3A%2F%2Flocalhost%3A3461%2Fcallback&scope=openid+email+profile&state=DRotIPjhH9Ap4utdHpJxEJQJxstXtbka21WJLxyInKCbhQvt-oqHHAUNoneKvPthRKyVLclzAa-M8azP__8CTw&code_challenge=nIxtZW3BxOg3dNNh8ZGJ6h4SbFbQAQIiyUuwWTGyJpw&code_challenge_method=S256&response_type=code&response_mode=query"
+   },
+   {
+    "tab": "tab1",
+    "kind": "nav",
+    "t": 1797481806646.5762,
+    "to": "http://localhost:3461/callback?code=FUwvSb8U4ftQ4WzHcszlxutUysODDfSRoDr6MkrknQPAjlry&state=DRotIPjhH9Ap4utdHpJxEJQJxstXtbka21WJLxyInKCbhQvt-oqHHAUNoneKvPthRKyVLclzAa-M8azP__8CTw"
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481806679.327,
+    "type": "log",
+    "text": "\ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information."
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481806692.302,
+    "type": "debug",
+    "text": "[vite] connecting..."
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws_open",
+    "t": 1797481806692.3818,
+    "url": "ws://localhost:3461/?token=2nQaozmpFgGV"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws_open",
+    "t": 1797481806709.97,
+    "url": "ws://localhost:8461/_event/?EIO=4&transport=websocket"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806710.1382,
+    "dir": "recv",
+    "ptype": "",
+    "raw": "{\"type\":\"connected\"}"
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481806710.4158,
+    "type": "debug",
+    "text": "[vite] connected."
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806710.523,
+    "dir": "recv",
+    "ptype": "0",
+    "raw": "0{\"sid\":\"UHGlk9W6y5JJI5-6AAAG\",\"upgrades\":[],\"pingTimeout\":120000,\"pingInterval\":25000,\"maxPayload\":1000000}"
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481806711.211,
+    "type": "info",
+    "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+   },
+   {
+    "tab": "tab1",
+    "kind": "nav",
+    "t": 1797481806722.567,
+    "to": "http://localhost:3461/callback?code=FUwvSb8U4ftQ4WzHcszlxutUysODDfSRoDr6MkrknQPAjlry&state=DRotIPjhH9Ap4utdHpJxEJQJxstXtbka21WJLxyInKCbhQvt-oqHHAUNoneKvPthRKyVLclzAa-M8azP__8CTw"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806726.32,
+    "dir": "sent",
+    "ptype": "40",
+    "events": [
+     "hydrate_and_load"
+    ],
+    "vars": {
+     "redirect_to_url_rx_state_": "/vault",
+     "app_state_rx_state_": "DRotIPjhH9Ap4utd...",
+     "code_verifier_rx_state_": "s2qaauMteOsZOrnj..."
+    }
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806727.966,
+    "dir": "recv",
+    "ptype": "40",
+    "raw": "40/_event,{\"sid\":\"TSbYQCCFgF9TDR41AAAH\"}"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806731.278,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806731.463,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806734.564,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": true
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806751.288,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "user_sub": "alice"
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806751.7642,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_script"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806753.882,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "user_sub": "alice"
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "cookie_sync",
+    "t": 1797481806757.0242,
+    "status": 200,
+    "pid": null
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806757.089,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "update_access_token_hash_in_browser"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806758.2158,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": "6c020828cc067fc9..."
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ls_set",
+    "t": 1797481806757,
+    "url": "/callback",
+    "key": "hash",
+    "value": "6c020828cc067fc9b7f9e34b210a682fa9f4635eb5e81f66b58404e1ca61522c"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806759.288,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_redirect"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "nav",
+    "t": 1797481806760.942,
+    "to": "http://localhost:3461/vault"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806762.85,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "update_vars_internal"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": "6c020828cc067fc9...",
+     "redirect_to_url_rx_state_": "/vault",
+     "app_state_rx_state_": "DRotIPjhH9Ap4utd...",
+     "code_verifier_rx_state_": "s2qaauMteOsZOrnj..."
+    }
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806762.936,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "on_load_internal"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806762.9968,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_script"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806764.009,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": "6c020828cc067fc9..."
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806764.91,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806766.9421,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "entries": [],
+     "clicks": 0
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481806767.236,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": true
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "nav",
+    "t": 1797481808483.319,
+    "to": "http://localhost:3461/vault"
+   },
+   {
+    "tab": "tab2",
+    "kind": "console",
+    "t": 1797481808491.458,
+    "type": "log",
+    "text": "\ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information."
+   },
+   {
+    "tab": "tab2",
+    "kind": "console",
+    "t": 1797481808517.161,
+    "type": "debug",
+    "text": "[vite] connecting..."
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws_open",
+    "t": 1797481808538.577,
+    "url": "ws://localhost:3461/?token=2nQaozmpFgGV"
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws_open",
+    "t": 1797481808540.113,
+    "url": "ws://localhost:8461/_event/?EIO=4&transport=websocket"
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481808541.119,
+    "dir": "recv",
+    "ptype": "",
+    "raw": "{\"type\":\"connected\"}"
+   },
+   {
+    "tab": "tab2",
+    "kind": "console",
+    "t": 1797481808541.3499,
+    "type": "debug",
+    "text": "[vite] connected."
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481808541.891,
+    "dir": "recv",
+    "ptype": "0",
+    "raw": "0{\"sid\":\"eD_5Un96aQXahTDPAAAI\",\"upgrades\":[],\"pingTimeout\":120000,\"pingInterval\":25000,\"maxPayload\":1000000}"
+   },
+   {
+    "tab": "tab2",
+    "kind": "console",
+    "t": 1797481808578.666,
+    "type": "info",
+    "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+   },
+   {
+    "tab": "tab2",
+    "kind": "nav",
+    "t": 1797481808582.419,
+    "to": "http://localhost:3461/vault"
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481808595.637,
+    "dir": "sent",
+    "ptype": "40",
+    "events": [
+     "hydrate_and_load"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": "6c020828cc067fc9..."
+    }
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481808596.104,
+    "dir": "recv",
+    "ptype": "42"
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481808597.808,
+    "dir": "recv",
+    "ptype": "40",
+    "raw": "40/_event,{\"sid\":\"47bUfvJMSDr3CtJMAAAJ\"}"
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481808611.3347,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false,
+     "has_any_token": true,
+     "hash": "6c020828cc067fc9...",
+     "user_sub": "alice"
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481808611.411,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": "6c020828cc067fc9..."
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481808611.5852,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "user_sub": "alice"
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481808611.7693,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_script"
+    ]
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481808611.849,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481808611.912,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "entries": [],
+     "clicks": 0
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481808611.957,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": true
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810658.866,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "logout"
+    ]
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810703.403,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "entries": [],
+     "clicks": 0,
+     "user_sub": "",
+     "hash": "",
+     "has_any_token": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ls_set",
+    "t": 1797481810702,
+    "url": "/vault",
+    "key": "hash",
+    "value": ""
+   },
+   {
+    "tab": "tab1",
+    "kind": "storage_event",
+    "t": 1797481810703,
+    "url": "/vault",
+    "old": "6c020828cc067fc9b7f9e34b210a682fa9f4635eb5e81f66b58404e1ca61522c",
+    "new": ""
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481810704.5498,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "update_vars_internal"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": ""
+    }
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810704.717,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_script"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481810707.319,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_script"
+    ]
+   },
+   {
+    "tab": "tab2",
+    "kind": "cookie_sync",
+    "t": 1797481810708.537,
+    "status": 200,
+    "pid": null
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810708.649,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "update_access_token_hash_in_browser"
+    ]
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810710.3428,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": ""
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ls_set",
+    "t": 1797481810709,
+    "url": "/vault",
+    "key": "hash",
+    "value": ""
+   },
+   {
+    "tab": "tab1",
+    "kind": "cookie_sync",
+    "t": 1797481810711.075,
+    "status": 200,
+    "pid": null
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481810711.2163,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "reconcile_tokens_after_sync"
+    ]
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810711.498,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_redirect"
+    ]
+   },
+   {
+    "tab": "tab2",
+    "kind": "console",
+    "t": 1797481810711.6091,
+    "type": "log",
+    "text": "Disconnect websocket on page navigation"
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810712.8398,
+    "dir": "sent",
+    "ptype": "41",
+    "raw": "41/_event,"
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws_close",
+    "t": 1797481810713.208
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481810714.805,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": "6c020828cc067fc9..."
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ls_set",
+    "t": 1797481810714,
+    "url": "/vault",
+    "key": "hash",
+    "value": "6c020828cc067fc9b7f9e34b210a682fa9f4635eb5e81f66b58404e1ca61522c"
+   },
+   {
+    "tab": "tab2",
+    "kind": "storage_event",
+    "t": 1797481810714,
+    "url": "/vault",
+    "old": "",
+    "new": "6c020828cc067fc9b7f9e34b210a682fa9f4635eb5e81f66b58404e1ca61522c"
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws_open",
+    "t": 1797481810716.2913,
+    "url": "ws://localhost:8461/_event/?EIO=4&transport=websocket"
+   },
+   {
+    "tab": "tab2",
+    "kind": "nav",
+    "t": 1797481810720.4438,
+    "to": "http://localhost:8468/oauth2/end_session?state=W7WuSkFw7p9XPL-gUgugIjrFG8YevisY-IgidoBcZfQrs5PquQb5VtizcR5uAW70cfQwSbWOCpRlRr7JESsl2w&id_token_hint=eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiIsImtpZCI6IlFRQ0JzNzE0eFp6YUd1d0xwdkdiWEVaT3d3UG9fUGZfOGRJZHFENkQzSzQifQ.eyJpc3MiOiJodHRwOi8vbG9jYWxob3N0Ojg0NjgiLCJleHAiOjE3OTc0ODU0MDYsImlhdCI6MTc5NzQ4MTgwNiwiYXV0aF90aW1lIjoxNzk3NDgxODA2LCJhdWQiOlsidmF1dGgtY2xpZW50Il0sImF0X2hhc2giOiJiQUlJS013R2Y4bTMtZU5MSVFwb0x3IiwibmFtZSI6IkFsaWNlIEFkbWluIiwiZW1haWwiOiJhbGljZUBleGFtcGxlLmNvbSIsImdyb3VwcyI6WyJhZG1pbnMiLCJzdGFmZiJdLCJzdWIiOiJhbGljZSJ9.WfAv3gvYTjAjDCWXfA7FE3Is5PhdC89TctJjUpTaZkXupQVdkjH_UDuGR4X-ttoDutm_ypcM5ZnplRStIzlStJpEE-hZSJS7OdCUb2du26ML2-gNX97DvR96Bm64VVi_rWpQ2FU2afBhbjrIvYR-L-OX-5p_eplMUEj7YZ1Etl0l4tdpZ6tdbH_Z7p6RMpW-Ysw-ha9u2zcKUTp8ROhBuKJUyuznya6Ph99mA4AA5FFeqH07Hyn4QMpqXJmh48JMgv4ciqB-T0zuGmBs0xnyFnDOUGY1G6CaDtFfb-VLmJPHjvnLBeCAK3m9anMAm2-2xt1RlPumTrpUm-ho5TwzKg&post_logout_redirect_uri=http%3A%2F%2Flocalhost%3A3461%2F"
+   },
+   {
+    "tab": "tab2",
+    "kind": "nav",
+    "t": 1797481810794.334,
+    "to": "http://localhost:3461/?state=W7WuSkFw7p9XPL-gUgugIjrFG8YevisY-IgidoBcZfQrs5PquQb5VtizcR5uAW70cfQwSbWOCpRlRr7JESsl2w"
+   },
+   {
+    "tab": "tab2",
+    "kind": "console",
+    "t": 1797481810807.773,
+    "type": "log",
+    "text": "\ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information."
+   },
+   {
+    "tab": "tab2",
+    "kind": "console",
+    "t": 1797481810822.6362,
+    "type": "debug",
+    "text": "[vite] connecting..."
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws_open",
+    "t": 1797481810822.718,
+    "url": "ws://localhost:3461/?token=2nQaozmpFgGV"
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws_open",
+    "t": 1797481810839.756,
+    "url": "ws://localhost:8461/_event/?EIO=4&transport=websocket"
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810840.0251,
+    "dir": "recv",
+    "ptype": "",
+    "raw": "{\"type\":\"connected\"}"
+   },
+   {
+    "tab": "tab2",
+    "kind": "console",
+    "t": 1797481810840.194,
+    "type": "debug",
+    "text": "[vite] connected."
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810840.301,
+    "dir": "recv",
+    "ptype": "0",
+    "raw": "0{\"sid\":\"V7N1mTc09OtxHb1kAAAM\",\"upgrades\":[],\"pingTimeout\":120000,\"pingInterval\":25000,\"maxPayload\":1000000}"
+   },
+   {
+    "tab": "tab2",
+    "kind": "console",
+    "t": 1797481810841.099,
+    "type": "info",
+    "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+   },
+   {
+    "tab": "tab2",
+    "kind": "nav",
+    "t": 1797481810852.0498,
+    "to": "http://localhost:3461/?state=W7WuSkFw7p9XPL-gUgugIjrFG8YevisY-IgidoBcZfQrs5PquQb5VtizcR5uAW70cfQwSbWOCpRlRr7JESsl2w"
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810855.69,
+    "dir": "sent",
+    "ptype": "40",
+    "events": [
+     "hydrate_and_load"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": "6c020828cc067fc9...",
+     "app_state_rx_state_": "",
+     "code_verifier_rx_state_": ""
+    }
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810857.2412,
+    "dir": "recv",
+    "ptype": "40",
+    "raw": "40/_event,{\"sid\":\"3FfjHxzawjLt0-QuAAAN\"}"
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810860.472,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false,
+     "hash": "6c020828cc067fc9..."
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810861.201,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_script"
+    ]
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810861.325,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810862.127,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": true
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "cookie_sync",
+    "t": 1797481810865.44,
+    "status": 200,
+    "pid": null
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810865.505,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "reconcile_tokens_after_sync"
+    ]
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810868.1929,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "entries": [],
+     "clicks": 0,
+     "user_sub": "",
+     "hash": "",
+     "has_any_token": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ls_set",
+    "t": 1797481810867,
+    "url": "/",
+    "key": "hash",
+    "value": ""
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481810868.631,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_script"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "storage_event",
+    "t": 1797481810867,
+    "url": "/vault",
+    "old": "6c020828cc067fc9b7f9e34b210a682fa9f4635eb5e81f66b58404e1ca61522c",
+    "new": ""
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481810869.015,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "update_vars_internal"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": ""
+    }
+   },
+   {
+    "tab": "tab2",
+    "kind": "cookie_sync",
+    "t": 1797481810871.296,
+    "status": 200,
+    "pid": null
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481810872.785,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_script"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481810874.0388,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "has_any_token": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "cookie_sync",
+    "t": 1797481810874.691,
+    "status": 200,
+    "pid": null
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481810874.7441,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "reconcile_tokens_after_sync"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481810877.4001,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "entries": [],
+     "clicks": 0,
+     "user_sub": "",
+     "hash": "",
+     "has_any_token": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481810877.789,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_script"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "cookie_sync",
+    "t": 1797481810880.21,
+    "status": 200,
+    "pid": null
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481818918.911,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "add_entry"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481818931.762,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_redirect"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "nav",
+    "t": 1797481818933.976,
+    "to": "http://localhost:3461/login?redirect_to=%2Fvault"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481818936.584,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "update_vars_internal"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": "",
+     "redirect_to_url_rx_state_": "/vault",
+     "app_state_rx_state_": "DRotIPjhH9Ap4utd...",
+     "code_verifier_rx_state_": "s2qaauMteOsZOrnj...",
+     "pending_event_rx_state_": "{\"name\": \"reflex..."
+    }
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481818936.658,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "on_load_internal"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481818938.4583,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": ""
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481818939.473,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481818941.969,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": true
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481822948.696,
+    "type": "log",
+    "text": "Disconnect websocket on page navigation"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481822949.0461,
+    "dir": "sent",
+    "ptype": "41",
+    "raw": "41/_event,"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws_close",
+    "t": 1797481822949.2568
+   },
+   {
+    "tab": "tab1",
+    "kind": "nav",
+    "t": 1797481822958.1099,
+    "to": "http://localhost:3461/login?redirect_to=%2Fvault"
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481822962.813,
+    "type": "log",
+    "text": "\ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information."
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481822980.3782,
+    "type": "debug",
+    "text": "[vite] connecting..."
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws_open",
+    "t": 1797481822980.721,
+    "url": "ws://localhost:3461/?token=2nQaozmpFgGV"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws_open",
+    "t": 1797481822982.388,
+    "url": "ws://localhost:8461/_event/?EIO=4&transport=websocket"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481822982.46,
+    "dir": "recv",
+    "ptype": "",
+    "raw": "{\"type\":\"connected\"}"
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481822982.645,
+    "type": "debug",
+    "text": "[vite] connected."
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481822982.948,
+    "type": "info",
+    "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481822983.074,
+    "dir": "recv",
+    "ptype": "0",
+    "raw": "0{\"sid\":\"49NfbDaKL8ZBnK08AAAO\",\"upgrades\":[],\"pingTimeout\":120000,\"pingInterval\":25000,\"maxPayload\":1000000}"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481822983.162,
+    "dir": "sent",
+    "ptype": "40",
+    "events": [
+     "hydrate_and_load"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": "",
+     "redirect_to_url_rx_state_": "/vault",
+     "app_state_rx_state_": "DRotIPjhH9Ap4utd...",
+     "code_verifier_rx_state_": "s2qaauMteOsZOrnj...",
+     "pending_event_rx_state_": "{\"name\": \"reflex..."
+    }
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481822983.844,
+    "dir": "recv",
+    "ptype": "40",
+    "raw": "40/_event,{\"sid\":\"ICgnnGnsWGleMYktAAAP\"}"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481822984.363,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "check_if_iframed"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481822984.482,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481822984.535,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": ""
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481822985.8857,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481822988.5251,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": true
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab3",
+    "kind": "nav",
+    "t": 1797481830063.2441,
+    "to": "http://localhost:3461/vault"
+   },
+   {
+    "tab": "tab3",
+    "kind": "console",
+    "t": 1797481830072.631,
+    "type": "log",
+    "text": "\ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information."
+   },
+   {
+    "tab": "tab3",
+    "kind": "console",
+    "t": 1797481830094.883,
+    "type": "debug",
+    "text": "[vite] connecting..."
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws_open",
+    "t": 1797481830117.358,
+    "url": "ws://localhost:3461/?token=2nQaozmpFgGV"
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws_open",
+    "t": 1797481830118.732,
+    "url": "ws://localhost:8461/_event/?EIO=4&transport=websocket"
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830119.4329,
+    "dir": "recv",
+    "ptype": "",
+    "raw": "{\"type\":\"connected\"}"
+   },
+   {
+    "tab": "tab3",
+    "kind": "console",
+    "t": 1797481830119.644,
+    "type": "debug",
+    "text": "[vite] connected."
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830119.94,
+    "dir": "recv",
+    "ptype": "0",
+    "raw": "0{\"sid\":\"xiQiZHFe5p3RER5VAAAQ\",\"upgrades\":[],\"pingTimeout\":120000,\"pingInterval\":25000,\"maxPayload\":1000000}"
+   },
+   {
+    "tab": "tab3",
+    "kind": "console",
+    "t": 1797481830155.937,
+    "type": "info",
+    "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+   },
+   {
+    "tab": "tab3",
+    "kind": "nav",
+    "t": 1797481830159.663,
+    "to": "http://localhost:3461/vault"
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830173.4368,
+    "dir": "sent",
+    "ptype": "40",
+    "events": [
+     "hydrate_and_load"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": ""
+    }
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830173.9578,
+    "dir": "recv",
+    "ptype": "42"
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830175.7122,
+    "dir": "recv",
+    "ptype": "40",
+    "raw": "40/_event,{\"sid\":\"hOezAo8115vanopNAAAR\"}"
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830177.28,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830177.352,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": "",
+     "has_any_token": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830180.5063,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830190.134,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_redirect"
+    ]
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830190.335,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": true
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab3",
+    "kind": "nav",
+    "t": 1797481830194.2852,
+    "to": "http://localhost:3461/login?redirect_to=%2Fvault"
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830196.9558,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "check_if_iframed"
+    ]
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830197.07,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "update_vars_internal"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": ""
+    }
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830197.1409,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "on_load_internal"
+    ]
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830199.3643,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_function"
+    ]
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830199.441,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "check_if_iframed_cb"
+    ]
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830200.444,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": ""
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830201.324,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481830204.309,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": true
+    },
+    "chained": []
+   }
+  ]
+ },
+ {
+  "rep": 1,
+  "login": true,
+  "tab1_hash_after_login": "0ca771eb072dbcb7...",
+  "cookies_after_login": [
+   "_oidc_generic_access_token_data_partitioned",
+   "_oidc_generic_granted_scopes_partitioned",
+   "_oidc_generic_id_token_partitioned",
+   "_oidc_generic_refresh_token_partitioned"
+  ],
+  "tab2_logged_in": true,
+  "t_logout_click": 1797481838884.516,
+  "tab2_boot_events": [
+   "hydrate_and_load"
+  ],
+  "tab1_who_before_add": "",
+  "tab1_path_before_add": "/vault",
+  "cookies_after_logout": [],
+  "ls_hash_after_logout": "",
+  "tab1_path_after_add": "/login",
+  "tab1_clicks": [
+   "0",
+   null
+  ],
+  "tab1_entries": [],
+  "add_response": [
+   {
+    "dir": "sent",
+    "events": [
+     "add_entry"
+    ],
+    "delta": null,
+    "chained": null
+   },
+   {
+    "dir": "recv",
+    "events": null,
+    "delta": {},
+    "chained": [
+     "_redirect"
+    ]
+   },
+   {
+    "dir": "sent",
+    "events": [
+     "update_vars_internal"
+    ],
+    "delta": null,
+    "chained": null
+   },
+   {
+    "dir": "sent",
+    "events": [
+     "on_load_internal"
+    ],
+    "delta": null,
+    "chained": null
+   },
+   {
+    "dir": "recv",
+    "events": null,
+    "delta": {
+     "hash": ""
+    },
+    "chained": []
+   },
+   {
+    "dir": "recv",
+    "events": null,
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   }
+  ],
+  "tab1_boot_events_reload": [
+   "hydrate_and_load",
+   "check_if_iframed"
+  ],
+  "tab1_path_after_reload": "/login",
+  "tab1_who_after_reload": null,
+  "tab3_path": "/login",
+  "tab1_event_accepted": false,
+  "tab1_logged_out": true,
+  "timeline": [
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481838908.4211,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "logout"
+    ]
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481838949.423,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "entries": [],
+     "clicks": 0,
+     "user_sub": "",
+     "hash": "",
+     "has_any_token": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ls_set",
+    "t": 1797481838948,
+    "key": "hash",
+    "value": ""
+   },
+   {
+    "tab": "tab1",
+    "kind": "storage_event",
+    "t": 1797481838948,
+    "old": "0ca771eb072dbcb79cca1015f7035bb1af0915062e894132b18d81bc65f87418",
+    "new": ""
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481838950.4268,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "update_vars_internal"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": ""
+    }
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481838950.6719,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_script"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481838953.2239,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_script"
+    ]
+   },
+   {
+    "tab": "tab2",
+    "kind": "cookie_sync",
+    "t": 1797481838953.9521,
+    "status": 200,
+    "pid": null
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481838954.026,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "update_access_token_hash_in_browser"
+    ]
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481838955.956,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": ""
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ls_set",
+    "t": 1797481838955,
+    "key": "hash",
+    "value": ""
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481838957.181,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_redirect"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "cookie_sync",
+    "t": 1797481838957.566,
+    "status": 200,
+    "pid": null
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481838957.705,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "reconcile_tokens_after_sync"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481838963.0542,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "entries": [],
+     "clicks": 0,
+     "user_sub": "",
+     "hash": "",
+     "has_any_token": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481838963.421,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_script"
+    ]
+   },
+   {
+    "tab": "tab2",
+    "kind": "nav",
+    "t": 1797481838964.2188,
+    "to": "http://localhost:8468/oauth2/end_session?state=4veMTRuQIjsCCSS4XrQbMVLAFfMrhO2Tjujk5Kw_PJZzk3vbQ5s_0tF2Hoccwjz9b8InkRNI9wowrAdcgVE2xw&id_token_hint=eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiIsImtpZCI6IlFRQ0JzNzE0eFp6YUd1d0xwdkdiWEVaT3d3UG9fUGZfOGRJZHFENkQzSzQifQ.eyJpc3MiOiJodHRwOi8vbG9jYWxob3N0Ojg0NjgiLCJleHAiOjE3OTc0ODU0MzQsImlhdCI6MTc5NzQ4MTgzNCwiYXV0aF90aW1lIjoxNzk3NDgxODM0LCJhdWQiOlsidmF1dGgtY2xpZW50Il0sImF0X2hhc2giOiJES2R4NndjdHZMZWN5aEFWOXdOYnNRIiwibmFtZSI6IkFsaWNlIEFkbWluIiwiZW1haWwiOiJhbGljZUBleGFtcGxlLmNvbSIsImdyb3VwcyI6WyJhZG1pbnMiLCJzdGFmZiJdLCJzdWIiOiJhbGljZSJ9.HHmcD7Rn1ulXaa_JE5jsiGmtaTBtE_i6f516csIdjeLVtZeOexpvyEpB7uPfbFA00nROyXOI0fRPmXbX768uNWmQVZQ9-z5A6rAJH1wa2M1gSNtZQYpPpgEJcsveL4Tm_BWzq1XMcJbRd8lOaTsBS4mqb0kD9533nijl6KF_8sGhLE7nNGpy7727CxkJ5REtaZcRlPVzzXul3k_3zkyxWJUQSI7NSbe0XvMmI_cS-q9PfWFj5H5xROm6KjVlt8VHO3qdhALE1YXNt2Oikws0-noaj9JYcXE8HpK8Ld60IsAMexo_OpqaaP1tKa5PghQqv64lC7Rm3uQyAGFyyTQf7A&post_logout_redirect_uri=http%3A%2F%2Flocalhost%3A3461%2F"
+   },
+   {
+    "tab": "tab1",
+    "kind": "cookie_sync",
+    "t": 1797481838966.067,
+    "status": 200,
+    "pid": null
+   },
+   {
+    "tab": "tab2",
+    "kind": "nav",
+    "t": 1797481839023.4739,
+    "to": "http://localhost:3461/?state=4veMTRuQIjsCCSS4XrQbMVLAFfMrhO2Tjujk5Kw_PJZzk3vbQ5s_0tF2Hoccwjz9b8InkRNI9wowrAdcgVE2xw"
+   },
+   {
+    "tab": "tab2",
+    "kind": "nav",
+    "t": 1797481839070.4683,
+    "to": "http://localhost:3461/?state=4veMTRuQIjsCCSS4XrQbMVLAFfMrhO2Tjujk5Kw_PJZzk3vbQ5s_0tF2Hoccwjz9b8InkRNI9wowrAdcgVE2xw"
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481839074.192,
+    "dir": "sent",
+    "ptype": "40",
+    "events": [
+     "hydrate_and_load"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": "",
+     "app_state_rx_state_": "",
+     "code_verifier_rx_state_": ""
+    }
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481839079.785,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": ""
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481847136.089,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "add_entry"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481847148.538,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_redirect"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "nav",
+    "t": 1797481847150.8423,
+    "to": "http://localhost:3461/login?redirect_to=%2Fvault"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481847154.322,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "update_vars_internal"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": "",
+     "redirect_to_url_rx_state_": "/vault",
+     "app_state_rx_state_": "fUyT2IPq4Wighgt8...",
+     "code_verifier_rx_state_": "JkZs1wZy7dHSleGT...",
+     "pending_event_rx_state_": "{\"name\": \"reflex..."
+    }
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481847154.4167,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "on_load_internal"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481847156.5261,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": ""
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "nav",
+    "t": 1797481851185.193,
+    "to": "http://localhost:3461/login?redirect_to=%2Fvault"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481851210.785,
+    "dir": "sent",
+    "ptype": "40",
+    "events": [
+     "hydrate_and_load"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": "",
+     "redirect_to_url_rx_state_": "/vault",
+     "app_state_rx_state_": "fUyT2IPq4Wighgt8...",
+     "code_verifier_rx_state_": "JkZs1wZy7dHSleGT...",
+     "pending_event_rx_state_": "{\"name\": \"reflex..."
+    }
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481851216.186,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "check_if_iframed"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481851216.3232,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": ""
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab3",
+    "kind": "nav",
+    "t": 1797481858351.9248,
+    "to": "http://localhost:3461/vault"
+   },
+   {
+    "tab": "tab3",
+    "kind": "nav",
+    "t": 1797481858455.442,
+    "to": "http://localhost:3461/vault"
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858469.9143,
+    "dir": "sent",
+    "ptype": "40",
+    "events": [
+     "hydrate_and_load"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": ""
+    }
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858478.136,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": "",
+     "has_any_token": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858491.8242,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_redirect"
+    ]
+   },
+   {
+    "tab": "tab3",
+    "kind": "nav",
+    "t": 1797481858495.325,
+    "to": "http://localhost:3461/login?redirect_to=%2Fvault"
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858499.667,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "check_if_iframed"
+    ]
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858499.807,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "update_vars_internal"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": ""
+    }
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858499.881,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "on_load_internal"
+    ]
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858501.041,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_function"
+    ]
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858501.1233,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "check_if_iframed_cb"
+    ]
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858502.357,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": ""
+    },
+    "chained": []
+   }
+  ],
+  "console_errors": [],
+  "requestfailed": [],
+  "http_errors": [],
+  "cookie_sync_statuses": [
+   [
+    "tab1",
+    200,
+    null
+   ],
+   [
+    "tab2",
+    200,
+    null
+   ],
+   [
+    "tab1",
+    200,
+    null
+   ],
+   [
+    "tab1",
+    200,
+    null
+   ]
+  ],
+  "_full_log": [
+   {
+    "tab": "tab1",
+    "kind": "nav",
+    "t": 1797481834207.811,
+    "to": "http://localhost:3461/vault"
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481834220.756,
+    "type": "log",
+    "text": "\ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information."
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481834278.1748,
+    "type": "debug",
+    "text": "[vite] connecting..."
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws_open",
+    "t": 1797481834297.6538,
+    "url": "ws://localhost:3461/?token=2nQaozmpFgGV"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834298.805,
+    "dir": "recv",
+    "ptype": "",
+    "raw": "{\"type\":\"connected\"}"
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481834298.92,
+    "type": "debug",
+    "text": "[vite] connected."
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481834345.849,
+    "type": "info",
+    "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+   },
+   {
+    "tab": "tab1",
+    "kind": "nav",
+    "t": 1797481834349.4028,
+    "to": "http://localhost:3461/vault"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws_open",
+    "t": 1797481834366.5159,
+    "url": "ws://localhost:8461/_event/?EIO=4&transport=websocket"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834367.4739,
+    "dir": "recv",
+    "ptype": "0",
+    "raw": "0{\"sid\":\"XYo4aZM1bqBzeMGQAAAS\",\"upgrades\":[],\"pingTimeout\":120000,\"pingInterval\":25000,\"maxPayload\":1000000}"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834367.5369,
+    "dir": "sent",
+    "ptype": "40",
+    "events": [
+     "hydrate_and_load"
+    ],
+    "vars": {}
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834370.4587,
+    "dir": "recv",
+    "ptype": "42"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834371.5552,
+    "dir": "recv",
+    "ptype": "42"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834372.264,
+    "dir": "recv",
+    "ptype": "40",
+    "raw": "40/_event,{\"sid\":\"jPZ31sQTTSngfeg5AAAT\"}"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834372.521,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834372.643,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834380.7148,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_redirect"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834381.563,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": true
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "nav",
+    "t": 1797481834385.772,
+    "to": "http://localhost:3461/login?redirect_to=%2Fvault"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834388.608,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "check_if_iframed"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834388.672,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "on_load_internal"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834390.274,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_function"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834390.334,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "check_if_iframed_cb"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834391.3972,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834393.985,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": true
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834605.013,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "redirect_to_login"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834649.159,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_redirect"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481834649.416,
+    "type": "log",
+    "text": "Disconnect websocket on page navigation"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834650.952,
+    "dir": "sent",
+    "ptype": "41",
+    "raw": "41/_event,"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws_close",
+    "t": 1797481834651.0168
+   },
+   {
+    "tab": "tab1",
+    "kind": "nav",
+    "t": 1797481834658.7598,
+    "to": "http://localhost:8468/oauth2/authorize?client_id=vauth-client&redirect_uri=http%3A%2F%2Flocalhost%3A3461%2Fcallback&scope=openid+email+profile&state=fUyT2IPq4Wighgt8YnaB9Jz9Q7KnOwekSq_wCdF0Suc2xPDhcJ1lYera54AS-jTFzlX94ChooBf5MDhrMPnZ_Q&code_challenge=oQyv8qQkDeNMgdMxsNV4iS7_FBrqMpTQiwozf_X2HSU&code_challenge_method=S256&response_type=code&response_mode=query"
+   },
+   {
+    "tab": "tab1",
+    "kind": "nav",
+    "t": 1797481834894.6829,
+    "to": "http://localhost:3461/callback?code=JxfRJpMr4apKC2Wlw1GmWulJWnwJKXTeLxOXOB7wzDeOUXSl&state=fUyT2IPq4Wighgt8YnaB9Jz9Q7KnOwekSq_wCdF0Suc2xPDhcJ1lYera54AS-jTFzlX94ChooBf5MDhrMPnZ_Q"
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481834899.1099,
+    "type": "log",
+    "text": "\ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information."
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481834919.457,
+    "type": "debug",
+    "text": "[vite] connecting..."
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws_open",
+    "t": 1797481834919.549,
+    "url": "ws://localhost:3461/?token=2nQaozmpFgGV"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws_open",
+    "t": 1797481834927.236,
+    "url": "ws://localhost:8461/_event/?EIO=4&transport=websocket"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834927.583,
+    "dir": "recv",
+    "ptype": "",
+    "raw": "{\"type\":\"connected\"}"
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481834927.7593,
+    "type": "debug",
+    "text": "[vite] connected."
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834927.884,
+    "dir": "recv",
+    "ptype": "0",
+    "raw": "0{\"sid\":\"onbq8d0FLiEni7N-AAAU\",\"upgrades\":[],\"pingTimeout\":120000,\"pingInterval\":25000,\"maxPayload\":1000000}"
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481834928.6458,
+    "type": "info",
+    "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+   },
+   {
+    "tab": "tab1",
+    "kind": "nav",
+    "t": 1797481834939.752,
+    "to": "http://localhost:3461/callback?code=JxfRJpMr4apKC2Wlw1GmWulJWnwJKXTeLxOXOB7wzDeOUXSl&state=fUyT2IPq4Wighgt8YnaB9Jz9Q7KnOwekSq_wCdF0Suc2xPDhcJ1lYera54AS-jTFzlX94ChooBf5MDhrMPnZ_Q"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834943.375,
+    "dir": "sent",
+    "ptype": "40",
+    "events": [
+     "hydrate_and_load"
+    ],
+    "vars": {
+     "redirect_to_url_rx_state_": "/vault",
+     "app_state_rx_state_": "fUyT2IPq4Wighgt8...",
+     "code_verifier_rx_state_": "JkZs1wZy7dHSleGT..."
+    }
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834944.993,
+    "dir": "recv",
+    "ptype": "40",
+    "raw": "40/_event,{\"sid\":\"5cu6aWZ-YNFbY4vVAAAV\"}"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834947.9219,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834948.498,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834951.6711,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": true
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834958.3318,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "user_sub": "alice"
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834958.813,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_script"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834960.0881,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "user_sub": "alice"
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "cookie_sync",
+    "t": 1797481834962.313,
+    "status": 200,
+    "pid": null
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834962.38,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "update_access_token_hash_in_browser"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834963.61,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": "0ca771eb072dbcb7..."
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ls_set",
+    "t": 1797481834963,
+    "url": "/callback",
+    "key": "hash",
+    "value": "0ca771eb072dbcb79cca1015f7035bb1af0915062e894132b18d81bc65f87418"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834964.633,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_redirect"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834967.0469,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_script"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "nav",
+    "t": 1797481834967.837,
+    "to": "http://localhost:3461/vault"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834969.5627,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "update_vars_internal"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": "0ca771eb072dbcb7...",
+     "redirect_to_url_rx_state_": "/vault",
+     "app_state_rx_state_": "fUyT2IPq4Wighgt8...",
+     "code_verifier_rx_state_": "JkZs1wZy7dHSleGT..."
+    }
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834969.6191,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "on_load_internal"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834970.966,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": "0ca771eb072dbcb7..."
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834971.956,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834973.376,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "entries": [],
+     "clicks": 0
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481834974.148,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": true
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "nav",
+    "t": 1797481836739.0562,
+    "to": "http://localhost:3461/vault"
+   },
+   {
+    "tab": "tab2",
+    "kind": "console",
+    "t": 1797481836747.042,
+    "type": "log",
+    "text": "\ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information."
+   },
+   {
+    "tab": "tab2",
+    "kind": "console",
+    "t": 1797481836767.9438,
+    "type": "debug",
+    "text": "[vite] connecting..."
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws_open",
+    "t": 1797481836789.0361,
+    "url": "ws://localhost:3461/?token=2nQaozmpFgGV"
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws_open",
+    "t": 1797481836790.293,
+    "url": "ws://localhost:8461/_event/?EIO=4&transport=websocket"
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481836790.936,
+    "dir": "recv",
+    "ptype": "",
+    "raw": "{\"type\":\"connected\"}"
+   },
+   {
+    "tab": "tab2",
+    "kind": "console",
+    "t": 1797481836791.158,
+    "type": "debug",
+    "text": "[vite] connected."
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481836791.5918,
+    "dir": "recv",
+    "ptype": "0",
+    "raw": "0{\"sid\":\"u7LPGqzGgRnSKmsuAAAW\",\"upgrades\":[],\"pingTimeout\":120000,\"pingInterval\":25000,\"maxPayload\":1000000}"
+   },
+   {
+    "tab": "tab2",
+    "kind": "console",
+    "t": 1797481836826.7388,
+    "type": "info",
+    "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+   },
+   {
+    "tab": "tab2",
+    "kind": "nav",
+    "t": 1797481836830.554,
+    "to": "http://localhost:3461/vault"
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481836843.648,
+    "dir": "sent",
+    "ptype": "40",
+    "events": [
+     "hydrate_and_load"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": "0ca771eb072dbcb7..."
+    }
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481836844.446,
+    "dir": "recv",
+    "ptype": "42"
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481836845.928,
+    "dir": "recv",
+    "ptype": "40",
+    "raw": "40/_event,{\"sid\":\"FoNazN_9JjJM0jrFAAAX\"}"
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481836852.528,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false,
+     "has_any_token": true,
+     "hash": "0ca771eb072dbcb7...",
+     "user_sub": "alice"
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481836852.6343,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": "0ca771eb072dbcb7..."
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481836852.697,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "user_sub": "alice"
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481836853.3772,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_script"
+    ]
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481836855.114,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481836856.898,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "entries": [],
+     "clicks": 0
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481836857.738,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": true
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481838908.4211,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "logout"
+    ]
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481838949.423,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "entries": [],
+     "clicks": 0,
+     "user_sub": "",
+     "hash": "",
+     "has_any_token": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ls_set",
+    "t": 1797481838948,
+    "url": "/vault",
+    "key": "hash",
+    "value": ""
+   },
+   {
+    "tab": "tab1",
+    "kind": "storage_event",
+    "t": 1797481838948,
+    "url": "/vault",
+    "old": "0ca771eb072dbcb79cca1015f7035bb1af0915062e894132b18d81bc65f87418",
+    "new": ""
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481838950.4268,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "update_vars_internal"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": ""
+    }
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481838950.6719,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_script"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481838953.2239,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_script"
+    ]
+   },
+   {
+    "tab": "tab2",
+    "kind": "cookie_sync",
+    "t": 1797481838953.9521,
+    "status": 200,
+    "pid": null
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481838954.026,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "update_access_token_hash_in_browser"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481838955.7332,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "has_any_token": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481838955.956,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": ""
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ls_set",
+    "t": 1797481838955,
+    "url": "/vault",
+    "key": "hash",
+    "value": ""
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481838957.181,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_redirect"
+    ]
+   },
+   {
+    "tab": "tab2",
+    "kind": "console",
+    "t": 1797481838957.3381,
+    "type": "log",
+    "text": "Disconnect websocket on page navigation"
+   },
+   {
+    "tab": "tab1",
+    "kind": "cookie_sync",
+    "t": 1797481838957.566,
+    "status": 200,
+    "pid": null
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481838957.705,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "reconcile_tokens_after_sync"
+    ]
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481838958.236,
+    "dir": "sent",
+    "ptype": "41",
+    "raw": "41/_event,"
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws_close",
+    "t": 1797481838958.3518
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481838963.0542,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "entries": [],
+     "clicks": 0,
+     "user_sub": "",
+     "hash": "",
+     "has_any_token": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481838963.421,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_script"
+    ]
+   },
+   {
+    "tab": "tab2",
+    "kind": "nav",
+    "t": 1797481838964.2188,
+    "to": "http://localhost:8468/oauth2/end_session?state=4veMTRuQIjsCCSS4XrQbMVLAFfMrhO2Tjujk5Kw_PJZzk3vbQ5s_0tF2Hoccwjz9b8InkRNI9wowrAdcgVE2xw&id_token_hint=eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiIsImtpZCI6IlFRQ0JzNzE0eFp6YUd1d0xwdkdiWEVaT3d3UG9fUGZfOGRJZHFENkQzSzQifQ.eyJpc3MiOiJodHRwOi8vbG9jYWxob3N0Ojg0NjgiLCJleHAiOjE3OTc0ODU0MzQsImlhdCI6MTc5NzQ4MTgzNCwiYXV0aF90aW1lIjoxNzk3NDgxODM0LCJhdWQiOlsidmF1dGgtY2xpZW50Il0sImF0X2hhc2giOiJES2R4NndjdHZMZWN5aEFWOXdOYnNRIiwibmFtZSI6IkFsaWNlIEFkbWluIiwiZW1haWwiOiJhbGljZUBleGFtcGxlLmNvbSIsImdyb3VwcyI6WyJhZG1pbnMiLCJzdGFmZiJdLCJzdWIiOiJhbGljZSJ9.HHmcD7Rn1ulXaa_JE5jsiGmtaTBtE_i6f516csIdjeLVtZeOexpvyEpB7uPfbFA00nROyXOI0fRPmXbX768uNWmQVZQ9-z5A6rAJH1wa2M1gSNtZQYpPpgEJcsveL4Tm_BWzq1XMcJbRd8lOaTsBS4mqb0kD9533nijl6KF_8sGhLE7nNGpy7727CxkJ5REtaZcRlPVzzXul3k_3zkyxWJUQSI7NSbe0XvMmI_cS-q9PfWFj5H5xROm6KjVlt8VHO3qdhALE1YXNt2Oikws0-noaj9JYcXE8HpK8Ld60IsAMexo_OpqaaP1tKa5PghQqv64lC7Rm3uQyAGFyyTQf7A&post_logout_redirect_uri=http%3A%2F%2Flocalhost%3A3461%2F"
+   },
+   {
+    "tab": "tab1",
+    "kind": "cookie_sync",
+    "t": 1797481838966.067,
+    "status": 200,
+    "pid": null
+   },
+   {
+    "tab": "tab2",
+    "kind": "nav",
+    "t": 1797481839023.4739,
+    "to": "http://localhost:3461/?state=4veMTRuQIjsCCSS4XrQbMVLAFfMrhO2Tjujk5Kw_PJZzk3vbQ5s_0tF2Hoccwjz9b8InkRNI9wowrAdcgVE2xw"
+   },
+   {
+    "tab": "tab2",
+    "kind": "console",
+    "t": 1797481839029.5269,
+    "type": "log",
+    "text": "\ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information."
+   },
+   {
+    "tab": "tab2",
+    "kind": "console",
+    "t": 1797481839041.483,
+    "type": "debug",
+    "text": "[vite] connecting..."
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws_open",
+    "t": 1797481839041.574,
+    "url": "ws://localhost:3461/?token=2nQaozmpFgGV"
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws_open",
+    "t": 1797481839056.8281,
+    "url": "ws://localhost:8461/_event/?EIO=4&transport=websocket"
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481839057.088,
+    "dir": "recv",
+    "ptype": "",
+    "raw": "{\"type\":\"connected\"}"
+   },
+   {
+    "tab": "tab2",
+    "kind": "console",
+    "t": 1797481839057.3079,
+    "type": "debug",
+    "text": "[vite] connected."
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481839057.5,
+    "dir": "recv",
+    "ptype": "0",
+    "raw": "0{\"sid\":\"RSpQc2--ojFtJqBhAAAY\",\"upgrades\":[],\"pingTimeout\":120000,\"pingInterval\":25000,\"maxPayload\":1000000}"
+   },
+   {
+    "tab": "tab2",
+    "kind": "console",
+    "t": 1797481839059.583,
+    "type": "info",
+    "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+   },
+   {
+    "tab": "tab2",
+    "kind": "nav",
+    "t": 1797481839070.4683,
+    "to": "http://localhost:3461/?state=4veMTRuQIjsCCSS4XrQbMVLAFfMrhO2Tjujk5Kw_PJZzk3vbQ5s_0tF2Hoccwjz9b8InkRNI9wowrAdcgVE2xw"
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481839074.192,
+    "dir": "sent",
+    "ptype": "40",
+    "events": [
+     "hydrate_and_load"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": "",
+     "app_state_rx_state_": "",
+     "code_verifier_rx_state_": ""
+    }
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481839079.3228,
+    "dir": "recv",
+    "ptype": "40",
+    "raw": "40/_event,{\"sid\":\"JtPMMN4TRVD_X6h7AAAZ\"}"
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481839079.736,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481839079.785,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": ""
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481839080.1548,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab2",
+    "kind": "ws",
+    "t": 1797481839082.905,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": true
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481847136.089,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "add_entry"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481847148.538,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_redirect"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "nav",
+    "t": 1797481847150.8423,
+    "to": "http://localhost:3461/login?redirect_to=%2Fvault"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481847154.322,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "update_vars_internal"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": "",
+     "redirect_to_url_rx_state_": "/vault",
+     "app_state_rx_state_": "fUyT2IPq4Wighgt8...",
+     "code_verifier_rx_state_": "JkZs1wZy7dHSleGT...",
+     "pending_event_rx_state_": "{\"name\": \"reflex..."
+    }
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481847154.4167,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "on_load_internal"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481847156.5261,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": ""
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481847158.003,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481847161.782,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": true
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481851171.714,
+    "type": "log",
+    "text": "Disconnect websocket on page navigation"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481851172.427,
+    "dir": "sent",
+    "ptype": "41",
+    "raw": "41/_event,"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws_close",
+    "t": 1797481851172.774
+   },
+   {
+    "tab": "tab1",
+    "kind": "nav",
+    "t": 1797481851185.193,
+    "to": "http://localhost:3461/login?redirect_to=%2Fvault"
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481851192.231,
+    "type": "log",
+    "text": "\ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information."
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481851208.959,
+    "type": "debug",
+    "text": "[vite] connecting..."
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws_open",
+    "t": 1797481851209.054,
+    "url": "ws://localhost:3461/?token=2nQaozmpFgGV"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws_open",
+    "t": 1797481851209.8958,
+    "url": "ws://localhost:8461/_event/?EIO=4&transport=websocket"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481851209.983,
+    "dir": "recv",
+    "ptype": "",
+    "raw": "{\"type\":\"connected\"}"
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481851210.093,
+    "type": "debug",
+    "text": "[vite] connected."
+   },
+   {
+    "tab": "tab1",
+    "kind": "console",
+    "t": 1797481851210.294,
+    "type": "info",
+    "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481851210.3623,
+    "dir": "recv",
+    "ptype": "0",
+    "raw": "0{\"sid\":\"5qqCZk7MhxzLxp-wAAAa\",\"upgrades\":[],\"pingTimeout\":120000,\"pingInterval\":25000,\"maxPayload\":1000000}"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481851210.785,
+    "dir": "sent",
+    "ptype": "40",
+    "events": [
+     "hydrate_and_load"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": "",
+     "redirect_to_url_rx_state_": "/vault",
+     "app_state_rx_state_": "fUyT2IPq4Wighgt8...",
+     "code_verifier_rx_state_": "JkZs1wZy7dHSleGT...",
+     "pending_event_rx_state_": "{\"name\": \"reflex..."
+    }
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481851212.972,
+    "dir": "recv",
+    "ptype": "40",
+    "raw": "40/_event,{\"sid\":\"TCV5ZkihzuuxObs8AAAb\"}"
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481851215.2432,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481851216.186,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "check_if_iframed"
+    ]
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481851216.3232,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": ""
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481851216.8809,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab1",
+    "kind": "ws",
+    "t": 1797481851219.425,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": true
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab3",
+    "kind": "nav",
+    "t": 1797481858351.9248,
+    "to": "http://localhost:3461/vault"
+   },
+   {
+    "tab": "tab3",
+    "kind": "console",
+    "t": 1797481858362.482,
+    "type": "log",
+    "text": "\ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information."
+   },
+   {
+    "tab": "tab3",
+    "kind": "console",
+    "t": 1797481858388.628,
+    "type": "debug",
+    "text": "[vite] connecting..."
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws_open",
+    "t": 1797481858412.3872,
+    "url": "ws://localhost:3461/?token=2nQaozmpFgGV"
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws_open",
+    "t": 1797481858413.516,
+    "url": "ws://localhost:8461/_event/?EIO=4&transport=websocket"
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858414.712,
+    "dir": "recv",
+    "ptype": "",
+    "raw": "{\"type\":\"connected\"}"
+   },
+   {
+    "tab": "tab3",
+    "kind": "console",
+    "t": 1797481858414.837,
+    "type": "debug",
+    "text": "[vite] connected."
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858417.3281,
+    "dir": "recv",
+    "ptype": "0",
+    "raw": "0{\"sid\":\"XM6YxhGovbFoJ0qPAAAc\",\"upgrades\":[],\"pingTimeout\":120000,\"pingInterval\":25000,\"maxPayload\":1000000}"
+   },
+   {
+    "tab": "tab3",
+    "kind": "console",
+    "t": 1797481858451.277,
+    "type": "info",
+    "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+   },
+   {
+    "tab": "tab3",
+    "kind": "nav",
+    "t": 1797481858455.442,
+    "to": "http://localhost:3461/vault"
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858469.9143,
+    "dir": "sent",
+    "ptype": "40",
+    "events": [
+     "hydrate_and_load"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": ""
+    }
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858471.988,
+    "dir": "recv",
+    "ptype": "42"
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858475.848,
+    "dir": "recv",
+    "ptype": "40",
+    "raw": "40/_event,{\"sid\":\"47yLLv6trRV9aTxgAAAd\"}"
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858477.783,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858478.136,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": "",
+     "has_any_token": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858490.2122,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858491.8242,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_redirect"
+    ]
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858491.903,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": true
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab3",
+    "kind": "nav",
+    "t": 1797481858495.325,
+    "to": "http://localhost:3461/login?redirect_to=%2Fvault"
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858499.667,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "check_if_iframed"
+    ]
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858499.807,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "update_vars_internal"
+    ],
+    "vars": {
+     "latest_access_token_hash_ls_rx_state_": ""
+    }
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858499.881,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "on_load_internal"
+    ]
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858501.041,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {},
+    "chained": [
+     "_call_function"
+    ]
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858501.1233,
+    "dir": "sent",
+    "ptype": "42",
+    "events": [
+     "check_if_iframed_cb"
+    ]
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858502.357,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "hash": ""
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858503.4702,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": false
+    },
+    "chained": []
+   },
+   {
+    "tab": "tab3",
+    "kind": "ws",
+    "t": 1797481858507.157,
+    "dir": "recv",
+    "ptype": "42",
+    "delta": {
+     "is_hydrated": true
+    },
+    "chained": []
+   }
+  ]
+ }
+]

@@ -1,0 +1,26 @@
+{
+ "inc": {
+  "n": "0",
+  "seconds_until_applied": null,
+  "log": ""
+ },
+ "frames": [
+  [
+   "sent",
+   "42/_event,[\"event\",{\"name\":\"reflex___state____state.evlock___evlock____lock_state.inc\",\"router_data\":{\"pathname\":\"/lock/\",\"asPath\":\"/lock/\"},\"id\":\"sf50xkv0:1\"}]"
+  ]
+ ],
+ "other tab inc": [
+  "1",
+  0.05
+ ],
+ "after reload inc": [
+  "1",
+  0.05
+ ],
+ "_capture": {
+  "console_err_warn": [],
+  "pageerrors": [],
+  "bad_requests": []
+ }
+}

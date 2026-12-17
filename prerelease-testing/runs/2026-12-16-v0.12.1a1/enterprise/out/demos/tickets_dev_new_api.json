@@ -1,0 +1,516 @@
+{
+ "token": {
+  "status": 200,
+  "body": {
+   "access_token": "z0tpZweduXQlWr1C6JE_mCH8PuPX2cSSVcgZQX0MqBw",
+   "token_type": "Bearer",
+   "expires_in": 3600,
+   "session": "anonymous"
+  }
+ },
+ "api-catalog": {
+  "status": 200,
+  "body": {
+   "linkset": [
+    {
+     "anchor": "http://localhost:8461/",
+     "service-desc": [
+      {
+       "href": "http://localhost:8461/_reflex/events/openapi.yaml",
+       "type": "application/vnd.oai.openapi"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "openapi.yaml": {
+  "status": 200,
+  "body": "components:\n  responses:\n    RateLimited:\n      description: Rate limit exceeded for this session token; retry after the `Retry-After`\n        header.\n    StreamedDelta:\n      content:\n        application/x-ndjson:\n          schema:\n            type: object\n      description: Streamed state deltas as newline-delimited JSON.\n    Unauthorized:\n      description: Missing, invalid, or expired Bearer token.\n  securitySchemes:\n    BearerToken:\n      description: 'An app-issued token identifying the session: an anonymous grant\n        from `POST /_reflex/auth/token`, or an OAuth 2.1 access token.'\n  "
+ },
+ "openapi mentions create_ticket": true,
+ "retrieve_state (no token)": {
+  "status": 401,
+  "body": {
+   "error": "Unauthorized: Provide an app-issued token as `Authorization: Bearer <token>`. Obtain an anonymous session token from `POST /_reflex/auth/token`, or an authenticated one through the app's OAuth flow (when available)."
+  }
+ },
+ "retrieve_state": {
+  "status": 200,
+  "body": {
+   "reflex___state____state": {
+    "is_hydrated": false,
+    "rx_router_headers": {
+     "host": "",
+     "origin": "",
+     "upgrade": "",
+     "connection": "",
+     "pragma": "",
+     "cache_control": "",
+     "user_agent": "",
+     "sec_websocket_version": "",
+     "sec_websocket_key": "",
+     "sec_websocket_extensions": "",
+     "accept_encoding": "",
+     "accept_language": "",
+     "raw_headers": {}
+    },
+    "rx_router_page": {
+     "host": "",
+     "path": "",
+     "raw_path": "",
+     "full_path": "",
+     "full_raw_path": "",
+     "params": {}
+    },
+    "rx_router_route_id": "",
+    "rx_router_session": {
+     "client_token": "",
+     "client_ip": "0.0.0.0",
+     "session_id": "",
+     "backend_url": ""
+    },
+    "rx_router_url": {
+     "scheme": "",
+     "netloc": "",
+     "origin": "://",
+     "path": "",
+     "query": "",
+     "query_parameters": {},
+     "fragment": "",
+     "href": ""
+    }
+   },
+   "reflex___state____state.tickets___tickets____ticket_state": {
+    "current_ticket_id": "",
+    "detail_error": "",
+    "detail_loading": false,
+    "draft_assignee": "",
+    "draft_description": "",
+    "draft_priority": "medium",
+    "draft_title": "",
+    "edit_assignee": "",
+    "edit_description": "",
+    "edit_priority": "medium",
+    "edit_status": "open",
+    "edit_title": "",
+    "has_active_filters": false,
+    "has_next_page": false,
+    "has_prev_page": false,
+    "open_count": 0,
+    "page": 1,
+    "page_count": 1,
+    "page_size": 20,
+    "priority_filter": "all",
+    "q": "",
+    "show_new_ticket_form": false,
+    "sort_by": "created_at",
+    "sort_dir": "desc",
+    "status_filter": "all",
+    "tickets": [],
+    "total_count": 0
+   }
+  }
+ },
+ "create_ticket": {
+  "status": 200,
+  "body": {
+   "reflex___state____state": {
+    "rx_router_headers": {
+     "host": "localhost:8461",
+     "origin": "",
+     "upgrade": "",
+     "connection": "keep-alive",
+     "pragma": "",
+     "cache_control": "",
+     "user_agent": "python-httpx/0.29.0",
+     "sec_websocket_version": "",
+     "sec_websocket_key": "",
+     "sec_websocket_extensions": "",
+     "accept_encoding": "gzip, deflate",
+     "accept_language": "",
+     "raw_headers": {
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "asgi-scope-client": "127.0.0.1",
+      "connection": "keep-alive",
+      "content-length": "57",
+      "content-type": "application/json",
+      "host": "localhost:8461",
+      "user-agent": "python-httpx/0.29.0"
+     }
+    },
+    "rx_router_route_id": "/_reflex/event/tickets___tickets____ticket_state/create_ticket",
+    "rx_router_session": {
+     "client_token": "",
+     "client_ip": "127.0.0.1",
+     "session_id": "",
+     "backend_url": ""
+    },
+    "rx_router_url": {
+     "scheme": "",
+     "netloc": "",
+     "origin": "://",
+     "path": "/_reflex/event/tickets___tickets____ticket_state/create_ticket",
+     "query": "",
+     "query_parameters": {},
+     "fragment": "",
+     "href": "/_reflex/event/tickets___tickets____ticket_state/create_ticket"
+    },
+    "rx_router_page": {
+     "host": "",
+     "path": "/_reflex/event/tickets___tickets____ticket_state/create_ticket",
+     "raw_path": "/_reflex/event/tickets___tickets____ticket_state/create_ticket",
+     "full_path": "/_reflex/event/tickets___tickets____ticket_state/create_ticket",
+     "full_raw_path": "/_reflex/event/tickets___tickets____ticket_state/create_ticket",
+     "params": {}
+    }
+   },
+   "reflex___state____state.tickets___tickets____ticket_state": {
+    "total_count": 1,
+    "tickets": [
+     {
+      "ticket_id": "8f957cdb-092c-42c7-8a05-0a244ef9cc9f",
+      "description": "",
+      "id": 1,
+      "priority": "high",
+      "created_at": "2026-12-17T04:21:45.916879+00:00",
+      "title": "API ticket",
+      "status": "open",
+      "assignee": "api",
+      "updated_at": "2026-12-17T04:21:45.916879+00:00"
+     }
+    ],
+    "page_count": 1,
+    "current_ticket_id": "",
+    "open_count": 1,
+    "has_next_page": false
+   }
+  }
+ },
+ "create_ticket (no token)": {
+  "status": 401,
+  "body": {
+   "error": "Unauthorized: Provide an app-issued token as `Authorization: Bearer <token>`. Obtain an anonymous session token from `POST /_reflex/auth/token`, or an authenticated one through the app's OAuth flow (when available)."
+  }
+ },
+ "create_ticket (bad token)": {
+  "status": 401,
+  "body": {
+   "error": "Unauthorized: Provide an app-issued token as `Authorization: Bearer <token>`. Obtain an anonymous session token from `POST /_reflex/auth/token`, or an authenticated one through the app's OAuth flow (when available)."
+  }
+ },
+ "create_ticket (missing title)": {
+  "status": 200,
+  "body": "{\"reflex___state____state\": {\"rx_router_headers\": {\"host\": \"localhost:8461\", \"origin\": \"\", \"upgrade\": \"\", \"connection\": \"keep-alive\", \"pragma\": \"\", \"cache_control\": \"\", \"user_agent\": \"python-httpx/0.29.0\", \"sec_websocket_version\": \"\", \"sec_websocket_key\": \"\", \"sec_websocket_extensions\": \"\", \"accept_encoding\": \"gzip, deflate\", \"accept_language\": \"\", \"raw_headers\": {\"accept\": \"*/*\", \"accept-encoding\": \"gzip, deflate\", \"asgi-scope-client\": \"127.0.0.1\", \"connection\": \"keep-alive\", \"content-length\": \"18\", \"content-type\": \"application/json\", \"host\": \"localhost:8461\", \"user-agent\": \"python-httpx/0.29"
+ },
+ "create_ticket (title wrong type)": {
+  "status": 200,
+  "body": "{\"reflex___state____state\": {\"rx_router_headers\": {\"host\": \"localhost:8461\", \"origin\": \"\", \"upgrade\": \"\", \"connection\": \"keep-alive\", \"pragma\": \"\", \"cache_control\": \"\", \"user_agent\": \"python-httpx/0.29.0\", \"sec_websocket_version\": \"\", \"sec_websocket_key\": \"\", \"sec_websocket_extensions\": \"\", \"accept_encoding\": \"gzip, deflate\", \"accept_language\": \"\", \"raw_headers\": {\"accept\": \"*/*\", \"accept-encoding\": \"gzip, deflate\", \"asgi-scope-client\": \"127.0.0.1\", \"connection\": \"keep-alive\", \"content-length\": \"13\", \"content-type\": \"application/json\", \"host\": \"localhost:8461\", \"user-agent\": \"python-httpx/0.29"
+ },
+ "create_ticket (unknown arg)": {
+  "status": 200,
+  "body": {
+   "error": "Error processing event: Event handler create_ticket received extra argument bogus.. Check server logs for more details."
+  }
+ },
+ "create_ticket (non-JSON body)": {
+  "status": 500,
+  "body": "Internal Server Error"
+ },
+ "retrieve_state after create": {
+  "status": 200,
+  "body": {
+   "reflex___state____state": {
+    "is_hydrated": false,
+    "rx_router_headers": {
+     "host": "localhost:8461",
+     "origin": "",
+     "upgrade": "",
+     "connection": "keep-alive",
+     "pragma": "",
+     "cache_control": "",
+     "user_agent": "python-httpx/0.29.0",
+     "sec_websocket_version": "",
+     "sec_websocket_key": "",
+     "sec_websocket_extensions": "",
+     "accept_encoding": "gzip, deflate",
+     "accept_language": "",
+     "raw_headers": {
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "asgi-scope-client": "127.0.0.1",
+      "connection": "keep-alive",
+      "content-length": "13",
+      "content-type": "application/json",
+      "host": "localhost:8461",
+      "user-agent": "python-httpx/0.29.0"
+     }
+    },
+    "rx_router_page": {
+     "host": "",
+     "path": "/_reflex/event/tickets___tickets____ticket_state/create_ticket",
+     "raw_path": "/_reflex/event/tickets___tickets____ticket_state/create_ticket",
+     "full_path": "/_reflex/event/tickets___tickets____ticket_state/create_ticket",
+     "full_raw_path": "/_reflex/event/tickets___tickets____ticket_state/create_ticket",
+     "params": {}
+    },
+    "rx_router_route_id": "/_reflex/event/tickets___tickets____ticket_state/create_ticket",
+    "rx_router_session": {
+     "client_token": "",
+     "client_ip": "127.0.0.1",
+     "session_id": "",
+     "backend_url": ""
+    },
+    "rx_router_url": {
+     "scheme": "",
+     "netloc": "",
+     "origin": "://",
+     "path": "/_reflex/event/tickets___tickets____ticket_state/create_ticket",
+     "query": "",
+     "query_parameters": {},
+     "fragment": "",
+     "href": "/_reflex/event/tickets___tickets____ticket_state/create_ticket"
+    }
+   },
+   "reflex___state____state.tickets___tickets____ticket_state": {
+    "current_ticket_id": "",
+    "detail_error": "",
+    "detail_loading": false,
+    "draft_assignee": "",
+    "draft_description": "",
+    "draft_priority": "medium",
+    "draft_title": "",
+    "edit_assignee": "",
+    "edit_description": "",
+    "edit_priority": "medium",
+    "edit_status": "open",
+    "edit_title": "",
+    "has_active_filters": false,
+    "has_next_page": false,
+    "has_prev_page": false,
+    "open_count": 1,
+    "page": 1,
+    "page_count": 1,
+    "page_size": 20,
+    "priority_filter": "all",
+    "q": "",
+    "show_new_ticket_form": false,
+    "sort_by": "created_at",
+    "sort_dir": "desc",
+    "status_filter": "all",
+    "tickets": [
+     {
+      "ticket_id": "8f957cdb-092c-42c7-8a05-0a244ef9cc9f",
+      "description": "",
+      "id": 1,
+      "priority": "high",
+      "created_at": "2026-12-17T04:21:45.916879+00:00",
+      "title": "API ticket",
+      "status": "open",
+      "assignee": "api",
+      "updated_at": "2026-12-17T04:21:45.916879+00:00"
+     }
+    ],
+    "total_count": 1
+   }
+  }
+ },
+ "tickets in token1 state": [
+  "API ticket"
+ ],
+ "set_status closed": {
+  "status": 200,
+  "body": {
+   "reflex___state____state": {
+    "rx_router_url": {
+     "scheme": "",
+     "netloc": "",
+     "origin": "://",
+     "path": "/_reflex/event/tickets___tickets____ticket_state/set_status",
+     "query": "",
+     "query_parameters": {},
+     "fragment": "",
+     "href": "/_reflex/event/tickets___tickets____ticket_state/set_status"
+    },
+    "rx_router_headers": {
+     "host": "localhost:8461",
+     "origin": "",
+     "upgrade": "",
+     "connection": "keep-alive",
+     "pragma": "",
+     "cache_control": "",
+     "user_agent": "python-httpx/0.29.0",
+     "sec_websocket_version": "",
+     "sec_websocket_key": "",
+     "sec_websocket_extensions": "",
+     "accept_encoding": "gzip, deflate",
+     "accept_language": "",
+     "raw_headers": {
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "asgi-scope-client": "127.0.0.1",
+      "connection": "keep-alive",
+      "content-length": "70",
+      "content-type": "application/json",
+      "host": "localhost:8461",
+      "user-agent": "python-httpx/0.29.0"
+     }
+    },
+    "rx_router_page": {
+     "host": "",
+     "path": "/_reflex/event/tickets___tickets____ticket_state/set_status",
+     "raw_path": "/_reflex/event/tickets___tickets____ticket_state/set_status",
+     "full_path": "/_reflex/event/tickets___tickets____ticket_state/set_status",
+     "full_raw_path": "/_reflex/event/tickets___tickets____ticket_state/set_status",
+     "params": {}
+    },
+    "rx_router_route_id": "/_reflex/event/tickets___tickets____ticket_state/set_status"
+   },
+   "reflex___state____state.tickets___tickets____ticket_state": {
+    "total_count": 1,
+    "tickets": [
+     {
+      "ticket_id": "8f957cdb-092c-42c7-8a05-0a244ef9cc9f",
+      "description": "",
+      "id": 1,
+      "priority": "high",
+      "created_at": "2026-12-17T04:21:45.916879+00:00",
+      "title": "API ticket",
+      "status": "closed",
+      "assignee": "api",
+      "updated_at": "2026-12-17T04:21:46.286207+00:00"
+     }
+    ],
+    "page_count": 1,
+    "current_ticket_id": "",
+    "open_count": 0,
+    "has_next_page": false
+   }
+  }
+ },
+ "set_status invalid": {
+  "status": 200,
+  "body": {
+   "reflex___state____state": {
+    "rx_router_headers": {
+     "host": "localhost:8461",
+     "origin": "",
+     "upgrade": "",
+     "connection": "keep-alive",
+     "pragma": "",
+     "cache_control": "",
+     "user_agent": "python-httpx/0.29.0",
+     "sec_websocket_version": "",
+     "sec_websocket_key": "",
+     "sec_websocket_extensions": "",
+     "accept_encoding": "gzip, deflate",
+     "accept_language": "",
+     "raw_headers": {
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "asgi-scope-client": "127.0.0.1",
+      "connection": "keep-alive",
+      "content-length": "69",
+      "content-type": "application/json",
+      "host": "localhost:8461",
+      "user-agent": "python-httpx/0.29.0"
+     }
+    }
+   },
+   "reflex___state____state.tickets___tickets____ticket_state": {
+    "current_ticket_id": ""
+   }
+  }
+ },
+ "unknown handler": {
+  "status": 404,
+  "body": "Not Found"
+ },
+ "private helper _reload_from_db": {
+  "status": 404,
+  "body": "Not Found"
+ },
+ "GET on POST endpoint": {
+  "status": 405,
+  "body": "Method Not Allowed"
+ },
+ "retrieve_state token2": {
+  "status": 200,
+  "body": {
+   "reflex___state____state": {
+    "is_hydrated": false,
+    "rx_router_headers": {
+     "host": "",
+     "origin": "",
+     "upgrade": "",
+     "connection": "",
+     "pragma": "",
+     "cache_control": "",
+     "user_agent": "",
+     "sec_websocket_version": "",
+     "sec_websocket_key": "",
+     "sec_websocket_extensions": "",
+     "accept_encoding": "",
+     "accept_language": "",
+     "raw_headers": {}
+    },
+    "rx_router_page": {
+     "host": "",
+     "path": "",
+     "raw_path": "",
+     "full_path": "",
+     "full_raw_path": "",
+     "params": {}
+    },
+    "rx_router_route_id": "",
+    "rx_router_session": {
+     "client_token": "",
+     "client_ip": "0.0.0.0",
+     "session_id": "",
+     "backend_url": ""
+    },
+    "rx_router_url": {
+     "scheme": "",
+     "netloc": "",
+     "origin": "://",
+     "path": "",
+     "query": "",
+     "query_parameters": {},
+     "fragment": "",
+     "href": ""
+    }
+   },
+   "reflex___state____state.tickets___tickets____ticket_state": {
+    "current_ticket_id": "",
+    "detail_error": "",
+    "detail_loading": false,
+    "draft_assignee": "",
+    "draft_description": "",
+    "draft_priority": "medium",
+    "draft_title": "",
+    "edit_assignee": "",
+    "edit_description": "",
+    "edit_priority": "medium",
+    "edit_status": "open",
+    "edit_title": "",
+    "has_active_filters": false,
+    "has_next_page": false,
+    "has_prev_page": false,
+    "open_count": 0,
+    "page": 1,
+    "page_count": 1,
+    "page_size": 20,
+    "priority_filter": "all",
+    "q": "",
+    "show_new_ticket_form": false,
+    "sort_by": "created_at",
+    "sort_dir": "desc",
+    "status_filter": "all",
+    "tickets": [],
+    "total_count": 0
+   }
+  }
+ },
+ "token2 sees token1's q/filters?": "n/a"
+}

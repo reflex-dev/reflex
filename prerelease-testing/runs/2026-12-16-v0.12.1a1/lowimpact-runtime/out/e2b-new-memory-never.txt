@@ -1,0 +1,1 @@
+memory never       next event STALLED > 25s; first event done=False exc=None; tick deltas seen by client=2 last=[100]
