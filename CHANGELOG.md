@@ -1,3 +1,14 @@
+## v0.12.1a2 (2026-12-17)
+
+### Bug Fixes
+
+- Fixed premature timeouts in `reflex init --template` when a remote host takes more than five seconds to prepare an archive. ([#8314](https://github.com/reflex-dev/reflex/issues/8314))
+- Redis authentication and authorization errors, such as a wrong password, are raised at once instead of being retried with the backoff that connection errors get. ([#8327](https://github.com/reflex-dev/reflex/issues/8327))
+- The compile error for a state read in an app created with `rx.App(enable_state=False)` now says to remove `enable_state=False`, instead of asking for an `rx.State` subclass the app already defines. ([#8332](https://github.com/reflex-dev/reflex/issues/8332))
+- `reflex run --env prod` exits with code 0 again, without logging `Unexpected exit from worker-1`, when it is stopped by a signal sent to its whole process group, such as a terminal Ctrl-C or systemd's `KillMode=control-group`. ([#8334](https://github.com/reflex-dev/reflex/issues/8334))
+- Adding a dynamic route or calling `add_var` no longer raises `TypeError` when a state replaces `BaseState._init_var_dependency_dicts` with an argument-free hook, as reflex-enterprise's `HTTPCookie` does. This fixes the startup crash of apps using reflex-enterprise's `AuthPlugin` with a dynamic route on 0.12.1a1. ([#8336](https://github.com/reflex-dev/reflex/issues/8336))
+
+
 ## v0.12.1a1 (2026-12-16)
 
 ### Breaking Changes
