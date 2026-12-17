@@ -72,8 +72,7 @@ _MAX_FILES = 1000
 # priority of the one that holds the pages, and come after them.
 _WRAP_KEY = (0, "FeedbackUI")
 # The browser module, written into each app's .web directory.
-_BROWSER_MODULE = Path("utils/feedback.js")
-_BROWSER_MODULE_SOURCE = Path(__file__).with_name("feedback.js")
+_BROWSER_ASSETS = ("feedback.js", "feedback_controls.js", "feedback.css")
 
 
 def _import_path(path: str) -> Any:
@@ -198,15 +197,18 @@ class FeedbackPlugin(Plugin):
     def get_static_assets(
         self, **context: Unpack[CommonContext]
     ) -> list[tuple[Path, str]]:
-        """Get the browser module that records feedback.
+        """Get the recorder and the default controls.
 
         Args:
             context: The context for the plugin.
 
         Returns:
-            The module's path in ``.web`` and its source.
+            Each asset's path in ``.web`` and its source.
         """
-        return [(_BROWSER_MODULE, _BROWSER_MODULE_SOURCE.read_text())]
+        return [
+            (Path("utils") / name, Path(__file__).with_name(name).read_text())
+            for name in _BROWSER_ASSETS
+        ]
 
     def compile_page(self, page_ctx: PageContext, /, **kwargs: Any) -> None:
         """Render the feedback UI beside the pages, so it survives navigation.
