@@ -1172,9 +1172,10 @@ def test_table_examples_scroll_inside_the_demo(page: Page, route: str):
         assert export.evaluate("el => el.getBoundingClientRect().right <= innerWidth")
 
 
-def test_installation_copy_clears_windows_command(page: Page):
-    """Reserve the first line for Copy even on narrow screens with a mouse."""
-    page.set_viewport_size({"width": 320, "height": 800})
+@pytest.mark.parametrize("width", [320, 481, 768, 1440])
+def test_installation_copy_clears_windows_command(page: Page, width: int):
+    """Keep Copy above the Windows command on hover at every viewport width."""
+    page.set_viewport_size({"width": width, "height": 800})
     page.goto(
         f"{PREVIEW_URL}/docs/getting-started/installation/", wait_until="networkidle"
     )
