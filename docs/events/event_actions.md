@@ -329,10 +329,12 @@ def test_temporal_event_updates_time(demo, page, event_count):
         "window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}))"
     )
     page.clock.run_for(3000)
-    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
-    # A round trip after reconnect drains any events ahead of it in the queue.
-    page.get_by_role("link", name="Toggle Value").click()
-    expect(page.get_by_role("heading", name="The value is true")).to_be_visible()
+    # Wait for the socket to reconnect before advancing to the next live tick.
+    page.evaluate("""() => {
+        window.__reflex_otel.onSocketConnect = () => { window.reconnected = true; };
+        document.dispatchEvent(new Event('visibilitychange'));
+    }""")
+    page.wait_for_function("window.reconnected === true", timeout=5000)
     assert event_count("update_time") == 1
     page.clock.run_for(1000)
     assert event_count("update_time") == 2

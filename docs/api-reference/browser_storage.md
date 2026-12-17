@@ -341,7 +341,11 @@ def test_settings_persist_in_local_storage(demo, page):
     try:
         expect(theme).to_have_value("light")
     except AssertionError:
-        if any("FormLabel" in error and "FormField" in error for error in errors):
+        known = "`FormLabel` must be used within `FormField` or specify the `name` prop"
+        if any(
+            error.partition("\n")[0].removeprefix("Error: ") == known
+            for error in errors
+        ):
             raise KnownDemoError("FormLabel outside FormField") from None
         raise
     expect(dialog.get_by_role("switch", name="Sidebar Visible")).to_be_checked()
@@ -352,7 +356,9 @@ def test_settings_persist_in_local_storage(demo, page):
     expect(theme).to_have_value("dark")
     dialog.get_by_role("button", name="Save").click()
     expect(dialog).to_be_hidden()
-
+    page.wait_for_function("""() => Object.keys(localStorage).some(key =>
+        key.endsWith('.data_raw') && JSON.parse(localStorage.getItem(key)).theme === 'dark'
+    )""")
     page.reload()
     demo.get_by_role("button", name="App Settings").click()
     expect(
