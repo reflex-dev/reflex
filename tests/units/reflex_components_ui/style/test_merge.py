@@ -865,13 +865,13 @@ def test_over_drops_the_longhands_of_the_parent_a_whole_shorthand_of_the_child_r
     )
 
 
-def test_over_keeps_the_whole_style_of_the_child_over_that_of_its_parent():
-    """A whole style bound to state is a Var: it is chosen without its truth."""
+def test_over_spreads_the_whole_style_of_the_child_over_that_of_its_parent():
+    """A whole style bound to state is a Var: it is spread without its truth."""
     parent = merge("rx.ui.flex", {"base": {"color": "red"}}, {}, SIZE)
     other = Var(_js_expr="other", _var_type=dict)
     child = merge("rx.ui.text", {"base": {"top": "2px"}}, {}, other)
-    assert over(parent, child).style.inline is other
-    assert over(child, parent).style.inline is SIZE
+    assert str(over(parent, child).style.inline) == f"({{...{SIZE!s}, ...other}})"
+    assert str(over(child, parent).style.inline) == f"({{...other, ...{SIZE!s}}})"
     plain = merge("rx.ui.text", {"base": {"top": "2px"}})
     assert over(parent, plain).style.inline is SIZE
     assert over(plain, child).style.inline is other

@@ -865,7 +865,9 @@ def over(under: Merged, top: Merged) -> Merged:
     props = dict(under.style.style)
     apply_layer(props, layer)
     # A whole style bound to state is a Var, which has no truth value.
-    inline = top.style.inline if top.style.inline is not None else under.style.inline
+    inline = under.style.inline
+    if top.style.inline is not None:
+        inline = spread(inline, top.style.inline)
     dynamic = under.dynamic
     if layer[0] and dynamic:
         laid = [
