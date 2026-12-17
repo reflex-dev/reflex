@@ -38,7 +38,7 @@
 - Compiling the same app twice now writes the same files: the `clientStorage` entries in `.web/utils/context.js` are ordered by state name, and the dynamic imports of client-only components are sorted in `.web/app/root.jsx` and in components serialized into a state's initial value. ([#8285](https://github.com/reflex-dev/reflex/issues/8285))
 - `reflex run` no longer crashes with `FileNotFoundError: .web/package.json` when `reflex init` rebuilds `.web` while the app is running. ([#8307](https://github.com/reflex-dev/reflex/issues/8307))
 - `reflex init --template <url>` no longer times out when the template's host takes more than five seconds to prepare the archive. ([#8314](https://github.com/reflex-dev/reflex/issues/8314))
-- Require reflex-hosting-cli 0.2.10 or later, so upgrading reflex also brings in the `reflex cloud scan` fix that leaves `.db` files out of the upload. ([#8349](https://github.com/reflex-dev/reflex/issues/8349))
+- Require reflex-hosting-cli 0.2.10 or later, so upgrading reflex also brings in the `reflex cloud scan` fix that leaves `.db` files out of the upload. ([#8333](https://github.com/reflex-dev/reflex/issues/8333))
 
 ### Performance
 
