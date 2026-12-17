@@ -1,6 +1,7 @@
-// The refs of the elements that have an id, by name. Apart from
-// utils/state.js, which re-exports its names, so that a page whose only need
-// is to register a ref bundles none of the event runtime.
+// The refs of the elements that have an id, by name, and the callback refs
+// that attach one element to several. Apart from utils/state.js, which
+// re-exports its names, so that a page whose only need is to register or join
+// a ref bundles none of the event runtime.
 import { useRef } from "react";
 
 // Dictionary holding component references. Internal: not covered by any
@@ -35,4 +36,62 @@ export const useRegisteredRef = (name) => {
   const ref = useRef(null);
   refs[name] = ref;
   return ref;
+};
+
+/**
+ * Merge refs into a single callback ref, attaching the node to all of them.
+ *
+ * Handles ref objects and callback refs, including React 19 callback refs
+ * that return a cleanup function.
+ * @param refsToMerge The refs to merge.
+ * @returns The merged callback ref.
+ */
+export const mergeRefs =
+  (...refsToMerge) =>
+  (node) => {
+    const cleanups = refsToMerge.map((ref) => {
+      if (ref == null) {
+        return null;
+      }
+      if (typeof ref === "function") {
+        const cleanup = ref(node);
+        return typeof cleanup === "function" ? cleanup : () => ref(null);
+      }
+      ref.current = node;
+      return () => {
+        ref.current = null;
+      };
+    });
+    return () => {
+      for (const cleanup of cleanups) {
+        cleanup?.();
+      }
+    };
+  };
+
+// The callback refs joinRefs made, by the pair of refs they attach a node to.
+// Both levels are weak, so an entry dies with either ref.
+const joinedRefs = new WeakMap();
+
+/**
+ * Attach a node to two refs, as an element two components render as one is.
+ *
+ * The callback ref stays the same for as long as the refs do, so a render
+ * neither detaches the node nor sets a ref to null for a moment.
+ * @param {object | Function} first The first ref to attach the node to.
+ * @param {object | Function} second The second ref.
+ * @returns {(node: any) => () => void} The callback ref.
+ */
+export const joinRefs = (first, second) => {
+  let bySecond = joinedRefs.get(first);
+  if (bySecond === undefined) {
+    bySecond = new WeakMap();
+    joinedRefs.set(first, bySecond);
+  }
+  let joined = bySecond.get(second);
+  if (joined === undefined) {
+    joined = mergeRefs(first, second);
+    bySecond.set(second, joined);
+  }
+  return joined;
 };

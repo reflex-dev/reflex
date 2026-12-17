@@ -26,7 +26,12 @@ import debounce from "$/utils/helpers/debounce";
 import throttle from "$/utils/helpers/throttle";
 import { localStore, sessionStore } from "$/utils/helpers/storage";
 import { uploadFiles } from "$/utils/helpers/upload";
-import { getRegisteredRef, refs, useRegisteredRef } from "$/utils/refs";
+import {
+  getRegisteredRef,
+  mergeRefs,
+  refs,
+  useRegisteredRef,
+} from "$/utils/refs";
 
 // What `ClientStateVar.global_value` and `global_set` compile to, exported so
 // the server-provided scripts runScript evaluates can call them too.
@@ -40,7 +45,7 @@ const SAME_DOMAIN_HOSTNAMES = ["localhost", "0.0.0.0", "[::]"];
 // The registry of refs lives in utils/refs.js, which a page registering a ref
 // imports alone; exported here too, for the pages and scripts that reach it
 // through this module.
-export { getRegisteredRef, refs, useRegisteredRef };
+export { getRegisteredRef, mergeRefs, refs, useRegisteredRef };
 
 /**
  * Find the ref an event names. A component with a literal id registers its ref
@@ -1398,37 +1403,6 @@ export const pyFlatMap = (arr, fn) =>
     if (value === Object(value)) return Object.keys(value);
     throw new TypeError(`flat_map value is not iterable: ${value}`);
   });
-
-/**
- * Merge refs into a single callback ref, attaching the node to all of them.
- *
- * Handles ref objects and callback refs, including React 19 callback refs
- * that return a cleanup function.
- * @param refsToMerge The refs to merge.
- * @returns The merged callback ref.
- */
-export const mergeRefs =
-  (...refsToMerge) =>
-  (node) => {
-    const cleanups = refsToMerge.map((ref) => {
-      if (ref == null) {
-        return null;
-      }
-      if (typeof ref === "function") {
-        const cleanup = ref(node);
-        return typeof cleanup === "function" ? cleanup : () => ref(null);
-      }
-      ref.current = node;
-      return () => {
-        ref.current = null;
-      };
-    });
-    return () => {
-      for (const cleanup of cleanups) {
-        cleanup?.();
-      }
-    };
-  };
 
 // Composed refs and event handlers, keyed by the identity of the (own,
 // injected) pair they were built from. A mounted wrapper rerendering with

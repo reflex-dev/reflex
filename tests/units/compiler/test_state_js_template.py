@@ -12,6 +12,9 @@ STATE_JS_TEMPLATE = Templates.Dirs.WEB_TEMPLATE / "utils" / "state.js"
 # The connection to the backend, split from state.js so that an app without
 # state does not bundle it.
 SOCKET_JS_TEMPLATE = Templates.Dirs.WEB_TEMPLATE / "utils" / "socket.js"
+# The registry of refs and the callback refs that join them, which a page that
+# only registers a ref imports without state.js.
+REFS_JS_TEMPLATE = Templates.Dirs.WEB_TEMPLATE / "utils" / "refs.js"
 
 ADD_EVENTS_ALIAS = "const addEvents = (...args) => eventLoop.addEvents(...args);"
 
@@ -159,11 +162,20 @@ assert.equal(getRefValue({current: {type: 'checkbox', checked: false}}), false);
 def test_merge_slot_props_handles_conditional_event_handlers() -> None:
     """Falsy handlers, direct object merges and DOM-ref routing behave per contract."""
     content = STATE_JS_TEMPLATE.read_text()
-    helpers = content[
-        content.index("export const mergeRefs =") : content.index(
-            "export const getRefValue ="
-        )
-    ]
+    refs = REFS_JS_TEMPLATE.read_text()
+    # mergeRefs is in refs.js, which state.js imports it from.
+    helpers = (
+        refs[
+            refs.index("export const mergeRefs =") : refs.index(
+                "// The callback refs joinRefs made"
+            )
+        ]
+        + content[
+            content.index("// Composed refs and event handlers") : content.index(
+                "export const getRefValue ="
+            )
+        ]
+    )
     subprocess.run(
         [
             "node",

@@ -89,7 +89,13 @@ const PUBLIC_API = {
   // What a page imports to register the ref of an element with an id: apart
   // from utils/state.js, which re-exports both, so that such a page bundles
   // none of the event runtime.
-  "$/utils/refs": ["getRegisteredRef", "refs", "useRegisteredRef"],
+  "$/utils/refs": [
+    "getRegisteredRef",
+    "joinRefs",
+    "mergeRefs",
+    "refs",
+    "useRegisteredRef",
+  ],
   "$/utils/client_state": [
     "CLIENT_STATE_REF",
     "ClientStateProvider",

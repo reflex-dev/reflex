@@ -13,6 +13,7 @@ from reflex_base.event import EventHandler, passthrough_event_spec
 from reflex_base.plugins import CompileContext
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils.exceptions import ConfigError
+from reflex_base.utils.imports import ImportVar
 from reflex_base.utils.serializers import serialize
 from reflex_base.vars.base import LiteralVar, Var
 from reflex_components_core.base.bare import Bare
@@ -1173,6 +1174,30 @@ class AsChildState(rx.State):
     @rx.event
     def track(self):
         """Track, the element's handler."""
+
+
+def test_as_child_attaches_the_element_to_the_refs_of_both(ui_plugin: UIPlugin):
+    """An element both give an id keeps the child's id and is the target of both refs."""
+    component = Tag.create(
+        rx.el.input(id="inner"), as_child=True, id="target", size="1"
+    )
+    assert component.render() == {
+        "name": '"input"',
+        "props": [
+            "className:sx_df8e5c49fb_c",
+            'id:"inner"',
+            "ref:joinRefs(ref_inner, ref_target)",
+        ],
+        "children": [],
+    }
+    assert component._get_all_imports()["$/utils/refs"] == [
+        ImportVar(tag="useRegisteredRef"),
+        ImportVar(tag="joinRefs"),
+    ]
+    assert list(component._get_all_hooks()) == [
+        'const ref_target = useRegisteredRef("ref_target");',
+        'const ref_inner = useRegisteredRef("ref_inner");',
+    ]
 
 
 def test_as_child_runs_the_handlers_of_both_the_child_first(ui_plugin: UIPlugin):

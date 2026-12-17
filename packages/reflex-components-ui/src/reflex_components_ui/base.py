@@ -19,6 +19,7 @@ from reflex_base.components.component import (
 )
 from reflex_base.components.dynamic import is_rendering_dynamic_component
 from reflex_base.components.tags import CommonTag
+from reflex_base.constants.base import Dirs
 from reflex_base.constants.compiler import SPECIAL_ATTRS
 from reflex_base.plugins import get_plugin
 from reflex_base.style import media_query
@@ -917,15 +918,19 @@ class UIComponent(Component):
         return super()._get_imports()
 
     def add_imports(self) -> ImportDict | list[ImportDict]:
-        """Import StyleX, which the build compiles away, the CSS of tokens, and the scope the element reads.
+        """Import StyleX, which the build compiles away, the CSS of tokens, the scope the element reads, and what joins refs.
 
         Returns:
-            The imports, or nothing for code that never reaches the build.
+            The imports, or only the one that joins the refs of an element with
+            the id of a child, for code that never reaches the build.
         """
-        if is_rendering_dynamic_component():
-            return {}
-        emitted = self._emit()
         imports: ImportDict = {}
+        if self._slot is not None and self.get_ref() is not None:
+            # For a child with an id of its own: see _render_styled.
+            imports[f"$/{Dirs.REFS_PATH}"] = ImportVar(tag="joinRefs")
+        if is_rendering_dynamic_component():
+            return imports
+        emitted = self._emit()
         if (
             self._scoped_ids
             or self._owns_scope
@@ -1113,8 +1118,9 @@ class UIComponent(Component):
         slot = self._slot
         if slot is not None:
             # The child is the element: its props win, its class names and
-            # the ones of this component stand together, and a handler both
-            # give runs the child's, then this component's.
+            # the ones of this component stand together, a handler both give
+            # runs the child's, then this component's, and a ref both give is
+            # attached to it too.
             child = slot._render()
             own_props, child_props = tag.props, child.props
             handlers = {
@@ -1123,6 +1129,11 @@ class UIComponent(Component):
                 if (name := format.to_camel_case(trigger)) in own_props
                 and name in child_props
             }
+            if "ref" in own_props and "ref" in child_props:
+                # The element is the target of the refs of both ids.
+                handlers["ref"] = Var(
+                    f"joinRefs({child_props['ref']!s}, {own_props['ref']!s})"
+                )
             tag = child.set(
                 props={
                     **own_props,
