@@ -671,6 +671,11 @@ def _cluster_options(parsed: ClusterUrl, kwargs: dict[str, Any]) -> dict[str, An
         # once every node it resolved to is replaced, so it stays. Addresses
         # are replaced: the discovered nodes outlast them.
         "dynamic_startup_nodes": all(_is_ip_address(host) for host, _ in parsed.nodes),
+        # A topology with slots that no node serves, as while a lost shard is
+        # replaced, still routes the other slots. A session's keys share one
+        # hash tag, so the other sessions keep working if the servers serve
+        # the slots they still have (cluster-require-full-coverage no).
+        "require_full_coverage": False,
         **kwargs,
         **parsed.connection_kwargs,
     }

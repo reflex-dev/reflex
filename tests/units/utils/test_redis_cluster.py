@@ -263,6 +263,7 @@ def test_create_cluster_client():
     assert kwargs["socket_connect_timeout"] == DEFAULT_CLUSTER_CONNECT_TIMEOUT
     # redis-py's default of 100 per node fails commands beyond it.
     assert kwargs["max_connections"] == redis_cluster._UNBOUNDED_CONNECTIONS
+    assert not client.nodes_manager.require_full_coverage
 
 
 def test_create_cluster_client_url_options_win():
@@ -300,6 +301,7 @@ def test_create_cluster_client_sync(monkeypatch: pytest.MonkeyPatch):
         "ssl": True,
         "socket_connect_timeout": DEFAULT_CLUSTER_CONNECT_TIMEOUT,
         "dynamic_startup_nodes": False,
+        "require_full_coverage": False,
     }
 
 
