@@ -1,3 +1,55 @@
+## v0.12.1a1 (2026-12-16)
+
+### Breaking Changes
+
+- Removed `reflex.utils.path_ops.ln`. Use `Path.symlink_to()` to create symbolic links. ([#7704](https://github.com/reflex-dev/reflex/issues/7704))
+
+### Features
+
+- Background events can use `rx.get_token_manager().when_token_disconnects(client_token)` or `when_session_disconnects(sid)` to stop work when the client disconnects. ([#6126](https://github.com/reflex-dev/reflex/issues/6126))
+- `rx.Config(frontend_css_minifier="esbuild")` minifies the production CSS with esbuild, which Reflex then installs, instead of Vite's default Lightning CSS. Lightning CSS rounds numbers to six significant digits, so Bootstrap's `8.33333333%` becomes `8.33333%` and a layout can shift by a fraction of a pixel; esbuild keeps numbers as written. ([#8015](https://github.com/reflex-dev/reflex/issues/8015))
+- `rx.App(scroll_restoration=False)` leaves React Router's `ScrollRestoration` out of the document, for a site whose links all load a new document and whose scroll positions the browser restores itself. ([#8016](https://github.com/reflex-dev/reflex/issues/8016))
+- `reflex.plugins` re-exports `PostCompileContext`, `PostBuildContext`, `PostFrontendCompileContext` and `PageDefinition`, the types of the `post_compile`, `post_build`, `post_frontend_compile` and compiler hooks, so a plugin no longer imports them from `reflex_base`. ([#8049](https://github.com/reflex-dev/reflex/issues/8049))
+- Add `router.session.backend_url`, the backend root URL the browser connected to, such as `https://app.example.com/` for a frontend exported with the default `localhost` `api_url`. The browser reports it, so use it only to answer that client; it is empty when the frontend reported none or an invalid URL. ([#8187](https://github.com/reflex-dev/reflex/issues/8187))
+- The document head renders the components of each plugin's `get_head_components` after the app's `head_components`. ([#8296](https://github.com/reflex-dev/reflex/issues/8296))
+
+### Bug Fixes
+
+- Compiling an app with `enable_state=False` now raises the "at least one subclass of `rx.State` must be defined" error for state reads that end up in memoized components, `rx.memo` functions, app wraps or the hydrate fallback, not just those left in the page. A registered `rx.memo` the app never renders, such as one from an imported library, does not count. ([#7630](https://github.com/reflex-dev/reflex/issues/7630))
+- `AppHarness.stop()` can now be called more than once, a harness whose `start()` fails (for example, the frontend never comes up) stops the backend it already started instead of leaking it, and a restarted harness waits for its new frontend instead of reusing the previous URL. ([#7780](https://github.com/reflex-dev/reflex/issues/7780))
+- Fail database metadata merging with a clear error when multiple model bases define the same table. ([#7874](https://github.com/reflex-dev/reflex/issues/7874))
+- Reject app and plugin pages whose route matches the same URLs as an already registered route (letter case and dynamic segment names are ignored by the router), since one of the pages would be unreachable. ([#7882](https://github.com/reflex-dev/reflex/issues/7882))
+- Log a warning with the traceback when an ASGI transformer raises before acknowledging lifespan startup, so you can diagnose skipped startup hooks while Reflex continues serving requests. ([#7886](https://github.com/reflex-dev/reflex/issues/7886))
+- A failing hand-edited `alembic/env.py` is now reported with the "move it aside and run `reflex db init`" hint instead of a full traceback when `alembic.ini` sets a relative `script_location`. ([#7891](https://github.com/reflex-dev/reflex/issues/7891))
+- `reflex run --env prod` with the granian backend (the default) now forces the exit on a repeated Ctrl-C (or SIGTERM) while a lifespan task's cleanup is stuck, as `reflex run` in dev already did: a repeat more than a second after the first stop kills the workers and prints "Forced exit: the cleanup did not finish." The gunicorn/uvicorn backend (`REFLEX_USE_GRANIAN=false`) is unchanged. ([#7906](https://github.com/reflex-dev/reflex/issues/7906))
+- A frontend computed var that raises no longer breaks page loads for every page in the browser tab: hydration leaves that var out, reports the error once to the backend exception handler, and still runs the page's `on_load` handlers. An uncached var, or one that reads `is_hydrated`, still stops the page load when it raises. ([#8011](https://github.com/reflex-dev/reflex/issues/8011))
+- Persist `StateManagerDisk` `.pkl` files atomically via a sibling temporary file and `os.replace()` so interrupted writes cannot corrupt or wipe committed state. ([#8085](https://github.com/reflex-dev/reflex/issues/8085))
+- With oplocks enabled, Redis lock contention no longer waits the full oplock hold time when a state token ident contains `:`. ([#8105](https://github.com/reflex-dev/reflex/issues/8105))
+- Reflex's redis clients now retry connection, timeout and `READONLY` errors for a few seconds with a backoff, so events outlast a Sentinel failover or a server restart that ends within that window; other redis errors are raised at once instead of being retried once. ([#8138](https://github.com/reflex-dev/reflex/issues/8138))
+- A prerendered page requested without its trailing slash now redirects with a relative URL, so a reverse proxy that rewrites the `Host` header (such as GitHub Codespaces) no longer sends the browser to `localhost`. ([#8216](https://github.com/reflex-dev/reflex/issues/8216))
+- `reflex run` now reports a `REFLEX_SECRET_KEY` entry shorter than 32 bytes as a one-line error with the command to generate a key, instead of a traceback. ([#8221](https://github.com/reflex-dev/reflex/issues/8221))
+- Substates of a linked `rx.SharedState` now stay in sync: linking shows their shared values, and changing one updates every linked client. The update sent by an event that calls `_unlink()` carries the client's private values, and changes a handler made before a `yield` reach the other linked clients. ([#8224](https://github.com/reflex-dev/reflex/issues/8224))
+- Clear stale `stateful_pages.json` marker files on backend-only startup when stateful pages are no longer present. ([#8237](https://github.com/reflex-dev/reflex/issues/8237))
+- On Windows, `reflex run` now stops promptly when a frontend task fails (for example the Node.js version check) while the backend blocks the main thread, instead of waiting until the backend returns on its own. ([#8246](https://github.com/reflex-dev/reflex/issues/8246))
+- `reflex db makemigrations` no longer fails with a bare `AttributeError` when an added column's default takes the INSERT's context, like `default=lambda context: context.get_current_parameters()["name"]`: a NOT NULL column is refused with a message naming it and suggesting `server_default=...`, and a nullable one is added without a server default. The fix is in `alembic/env.py`, which `reflex db init` writes once; to pick it up in an existing app, move that file aside, run `reflex db init` and copy back your own changes. ([#8268](https://github.com/reflex-dev/reflex/issues/8268))
+- A computed var that reads a dynamic route arg through another state, such as a helper method on a state fetched with `get_state`, now always updates when the arg changes. Before, the link could be missed depending on the order states were visited, most often for the last route arg an app registered. ([#8269](https://github.com/reflex-dev/reflex/issues/8269))
+- `repr()` of a state, as when a state is logged or an error reporter captures it, and a `dict()` of a state that raises no longer leave the coroutines of async computed vars to warn "coroutine ... was never awaited". ([#8276](https://github.com/reflex-dev/reflex/issues/8276))
+- Indexing a plain Python mapping with a Var now raises a clearer error that explains the data must be attached to a State, wrapped with `rx.Var.create()`, or passed as an `rx.Var[...]` argument to an `@rx.memo` function. ([#8284](https://github.com/reflex-dev/reflex/issues/8284))
+- The `clientStorage` entries compiled into `.web/utils/context.js` are now ordered by state name, so compiling the same app twice writes the same file. ([#8285](https://github.com/reflex-dev/reflex/issues/8285))
+- The dynamic imports of client-only components in the app root (`.web/app/root.jsx`) are now emitted in sorted order, as they already were for pages and memos, so compiling the same app twice writes the same file. ([#8285](https://github.com/reflex-dev/reflex/issues/8285))
+- `reflex run` no longer crashes with `FileNotFoundError: .web/package.json` when `reflex init` rebuilds `.web` while the app is running. ([#8307](https://github.com/reflex-dev/reflex/issues/8307))
+
+### Performance
+
+- An event that changes no var of a linked `rx.SharedState` no longer starts an update of the other linked clients. ([#8224](https://github.com/reflex-dev/reflex/issues/8224))
+- Adding pages with dynamic route args, or adding vars to a state at runtime, no longer re-analyzes every computed var of the app each time, which cut seconds from the startup of apps with many states and routes. ([#8269](https://github.com/reflex-dev/reflex/issues/8269))
+- `AppHarness` freezes the heap once the app has started, so a full garbage collection during an integration test no longer walks the whole compiled app and stalls the backend's event loop. It freezes only when nothing else is frozen (so never on Python 3.12, which starts with objects frozen), and `stop()` unfreezes only after a `start()` that froze; since `gc.unfreeze()` thaws every frozen object, that includes any freeze made while the harness was running. ([#8292](https://github.com/reflex-dev/reflex/issues/8292))
+
+### Documentation
+
+- The [self-hosting guide](https://reflex.dev/docs/hosting/self-hosting/) now covers the `Sec-WebSocket-Protocol` header a custom proxy must forward, and setting `api_url` when HTTPS is served on a port other than 443. ([#8220](https://github.com/reflex-dev/reflex/issues/8220))
+
+
 ## v0.12.0 (2026-12-10)
 
 ### Breaking Changes
