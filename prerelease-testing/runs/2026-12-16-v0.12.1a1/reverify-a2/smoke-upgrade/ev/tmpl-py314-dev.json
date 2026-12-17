@@ -1,0 +1,19 @@
+{
+  "url": "http://localhost:4220/",
+  "title": "Tmpl | Index",
+  "clean": true,
+  "load_error": null,
+  "actions_performed": [
+    "wait: 2500",
+    "expect_missing: 'text=Error'"
+  ],
+  "action_error": null,
+  "screenshot_error": null,
+  "read_error": null,
+  "empty_page": false,
+  "console": [],
+  "page_errors": [],
+  "failed_requests": [],
+  "http_4xx_5xx": [],
+  "body_text": "Intros\nSend\n\nReflexGPT may return factually incorrect or misleading responses. Use discretion.\n\nBuilt with"
+}

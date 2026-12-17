@@ -188,7 +188,7 @@ Index:
 ## FINDING-014: back-to-back `async with self` blocks keep the event open (LOW, regression)
 - Cluster: lower-impact validation (runtime) | Regression: yes, a narrow pattern
 - A fire-and-forget task loops `async with self` with no `await` between blocks. The next event waits 19.8 s on 0.12.1a1 and 0.3 s on 0.12.0; with Redis it ends in `LockExpiredError`.
-- One `await asyncio.sleep(0)` between blocks avoids it.
+- A real wait between blocks avoids it: `await asyncio.sleep(0.01)` ends the event after the first block. A single `await asyncio.sleep(0)` does not (corrected after re-verification on 0.12.1a2; the release resumes two scheduler hops after a block exits).
 - Root cause: `_finish_inline_tasks` (`reflex_base/event/context.py` ~535) never sees an empty sharer set.
 - Deferred: the fix touches the drain loop.
 
@@ -276,3 +276,33 @@ All 7 changes pass in dev with memory and in prod with Redis. STATE-46/47, EVT-0
 The `.pyi` audit is 22/22. Leaf sdist rebuilds match. Mixed sibling graphs run. Stock pip/uv installs work on 3.11, 3.12 and 3.14. Findings: 002, 010, 011, plus PKG-16.
 ### `otel-workflow` (Opus medium): 1 medium regression, fixed
 #8111, #8115, #8117, #8118 and the #8234 span pass in dev, prod and prod+Redis with 3 workers. Findings: 005, 011.
+
+## Re-verification on 0.12.1a2 (2026-12-17)
+
+Packages: reflex and reflex-base 0.12.1a2, reflex-components-radix 0.12.1a2, reflex-otel 0.2.2a2 (train branch @ `5edb16ac4`, all of main merged in), with reflex-components-core 0.12.1a1, sonner 0.10.2a1, dataeditor 0.10.3a1, plotly 0.11.1a1, reflex-hosting-cli 0.2.10, reflex-enterprise 0.10.0. Every original failing repro was re-run first on 0.12.1a1 as the positive control, then on a2, from PyPI-installed venvs only. Details, commands and evidence: `reverify-a2/<group>/RESULTS.md` and `NOTES.md`.
+
+| finding | fix | a2 result | verdict | group |
+|---|---|---|---|---|
+| FINDING-001 rxe AuthPlugin dynamic route | #8336 | dynroute and vauthd compile, addvar probe passes, `/post/123` serves clean; 4 other rxe demos match a1 | FIXED | packaging-otel-ent |
+| FINDING-002 leaf floors | #8329 | `pip install -U --pre reflex` from 0.12.0 upgrades radix/sonner/dataeditor/plotly; `pip check` clean | FIXED | packaging-otel-ent, smoke-upgrade |
+| FINDING-003 prod group signal exit | #8334 | group INT/TERM exit 0 with 1 and 2 workers; forced exit still 130/143 with nothing left | FIXED | runtime |
+| FINDING-004 dialog untyped submit | #8328 | 13 a1-broken cases submit again (click and Enter, dev and prod, both motion settings); dev warning once per page, none in prod; untyped Cancel on an invalid form closes without submitting | FIXED | components |
+| FINDING-005 otel older SDK | #8330 | diagnosis names both versions and the import error with correct advice; export works after following it, also with reflex-workflow 0.2.1 | FIXED | packaging-otel-ent |
+| FINDING-006 inline toast theme tokens | #8326 | **not published**: sonner was not re-released in a2 (its only change edited an a1-consumed fragment). Fragment re-added on the train (`90af260b8`), sonner 0.10.2a2 cut (`d341f58dd`); re-verify pending | PENDING | components |
+| FINDING-007 Redis auth retried | #8327 | wrong password / NOAUTH / ACL user fail in 0.00 s, sync and async; refused connection still retried | FIXED | runtime |
+| FINDING-008 PostCSS pin | #8331 | one postcss 8.5.35, no nested copy under vite | FIXED | packaging-otel-ent, smoke-upgrade |
+| FINDING-009 `enable_state=False` message | #8332 | "To access rx.State in frontend components, the app must enable state: remove enable_state=False from rx.App()." | FIXED | runtime |
+| FINDING-010 `reflex cloud scan` uploads `.db` | #8333 (hosting-cli 0.2.10) | offline file-collection probe skips `reflex.db` and nested `*.db` | FIXED | packaging-otel-ent |
+| FINDING-011 otel instrumentation floors | #8330 | API 1.37 / instrumentation 0.58b0 floors resolve and import (exact pins and `--resolution lowest`) | FIXED | packaging-otel-ent |
+| FINDING-012 / 013 release notes | train hand-edits | `StringVar.replace` under Breaking with migration; #8252 entry carries the `LockExpiredError` sentence | DONE | orchestrator |
+| FINDING-014 back-to-back blocks | #8339 (warning) | exactly one warning after 10 rounds, memory and Redis; `sleep(0.01)` workaround ends the event in 0.2 s; event still held open (deferred to #8340) | WARNING SHIPS | runtime |
+| FINDING-013 / 015 | deferred | unchanged, as expected | UNCHANGED | runtime |
+| PKG-16 / `.pyi` audit | — | a2 wheels and sdists of reflex, radix, core pass | OK | packaging-otel-ent |
+| General smoke and upgrade | — | blank init dev/prod/export, reflex-chat template, py3.11/3.14; 6 reflex-examples upgraded in place match a1; routing/prerender probe identical to a1 | OK | smoke-upgrade |
+
+Informational, not blocking:
+- reflex 0.12.1a2 floors the leaves at their a1 versions (`radix>=0.12.1a1`), so pip keeps radix a1 in an environment that already has it; uv and fresh installs take a2. Final materialization lifts prerelease floors to finals.
+- reflex still allows `reflex-hosting-cli>=0.2.3`, so upgrading reflex alone does not bring in the 0.2.10 scan fix.
+- The scan's `.db` rule is a suffix match shared with `reflex deploy`: `-wal`, `-journal` and `.sqlite` files are still included by both.
+- An `AuthorizationError` injected into redis-py's async connect is still retried, because redis-py re-wraps it; no real server path raises it on the async client.
+

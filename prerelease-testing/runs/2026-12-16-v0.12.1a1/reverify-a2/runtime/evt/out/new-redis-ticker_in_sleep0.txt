@@ -1,0 +1,36 @@
+reflex 0.12.1a1 redis  ticker_in_sleep0   next event ran after 19.8s; first event done=True exc=LockExpiredError("Lock expired for token tok-ticker_in_sleep0-1797534072.811105_reflex___state____state.__main_____s while processing. Consider increasing `app.state_manager.lock_expiration` (currentl; tick deltas=42 last=[0]; task done=True
+  'still waiting' warnings: 0; all WARNING+ records: 1
+  [ERROR] reflex.app: [Reflex Backend Exception]
+ Traceback (most recent call last):
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/new/lib/python3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1343, in _resolve_future
+    result = task.result()
+             ^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/new/lib/python3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1011, in _process_event_queue_entry
+    return await run(entry=entry, registered_handler=registered_handler)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/new/lib/python3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 1200, in _execute_event
+    async with ctx.modify_state(
+  File "/Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py", line 217, in __aexit__
+    await anext(self.gen)
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/new/lib/python3.12/site-packages/reflex_base/event/context.py", line 397, in modify_state
+    async with modify(token, **context) as root:
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/new/lib/python3.12/site-packages/reflex/istate/manager/__init__.py", line 342, in __aexit__
+    return await self._state_context.__aexit__(exc_type, exc, tb) or suppressed
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py", line 217, in __aexit__
+    await anext(self.gen)
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/new/lib/python3.12/site-packages/reflex/istate/manager/redis.py", line 822, in modify_state
+    async with self._try_modify_state(token, **context) as state_instance:
+  File "/Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py", line 217, in __aexit__
+    await anext(self.gen)
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/new/lib/python3.12/site-packages/reflex/istate/manager/redis.py", line 718, in _try_modify_state
+    async with (
+  File "/Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py", line 217, in __aexit__
+    await anext(self.gen)
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/new/lib/python3.12/site-packages/reflex/istate/manager/redis.py", line 700, in _modify_state_with_lock
+    await self.set_state(token, state, lock_id=lock_id, **context)
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/new/lib/python3.12/site-packages/reflex/istate/manager/redis.py", line 634, in set_state
+    raise LockExpiredError(msg)
+reflex_base.utils.exceptions.LockExpiredError: Lock expired for token tok-ticker_in_sleep0-1797534072.811105_reflex___state____state.__main_____s while processing. Consider increasing `app.state_manager.lock_expiration` (currently 10000) or use `@rx.event(background=True)` decorator for long-running tasks. Current lock id: None, expected lock id: b'reflex___state____state.__main_____s.ticker_in_sleep0:4ea0afd984ef45aebff5f15f01db705d'. Happened in event: reflex___state____state.__main_____s.ticker_in_sleep0
+
+

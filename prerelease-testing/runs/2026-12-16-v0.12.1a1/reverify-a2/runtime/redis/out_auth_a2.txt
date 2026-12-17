@@ -1,0 +1,16 @@
+reflex 0.12.1a2 refused (nothing on port)    sync    4.21s  redis.exceptions.ConnectionError: Error 61 connecting to 127.0.0.1:6449. Connection refused.
+reflex 0.12.1a2 refused (nothing on port)    async   4.24s  redis.exceptions.ConnectionError: Error 61 connecting to 127.0.0.1:6449. Connect call failed ('127.0.0.1', 6449).
+reflex 0.12.1a2 wrong password               sync    0.00s  redis.exceptions.AuthenticationError: invalid username-password pair or user is disabled.
+reflex 0.12.1a2 wrong password               async   0.00s  redis.exceptions.AuthenticationError: invalid username-password pair or user is disabled.
+reflex 0.12.1a2 no password (NOAUTH)         sync    0.00s  redis.exceptions.AuthenticationError: HELLO must be called with the client already authenticated, otherwise the HELLO <proto> AU
+reflex 0.12.1a2 no password (NOAUTH)         async   0.00s  redis.exceptions.AuthenticationError: HELLO must be called with the client already authenticated, otherwise the HELLO <proto> AU
+reflex 0.12.1a2 unknown ACL user             sync    0.00s  redis.exceptions.AuthenticationError: invalid username-password pair or user is disabled.
+reflex 0.12.1a2 unknown ACL user             async   0.00s  redis.exceptions.AuthenticationError: invalid username-password pair or user is disabled.
+reflex 0.12.1a2 disabled ACL user            sync    0.00s  redis.exceptions.AuthenticationError: invalid username-password pair or user is disabled.
+reflex 0.12.1a2 disabled ACL user            async   0.00s  redis.exceptions.AuthenticationError: invalid username-password pair or user is disabled.
+reflex 0.12.1a2 ACL user w/o perms (NOPERM)  sync    0.00s  redis.exceptions.NoPermissionError: User noperm has no permissions to run the 'ping' command
+reflex 0.12.1a2 ACL user w/o perms (NOPERM)  async   0.00s  redis.exceptions.NoPermissionError: User noperm has no permissions to run the 'ping' command
+reflex 0.12.1a2 right pw, WRONGTYPE on GET   sync    0.00s  redis.exceptions.ResponseError: WRONGTYPE Operation against a key holding the wrong kind of value
+reflex 0.12.1a2 right pw, WRONGTYPE on GET   async   0.00s  redis.exceptions.ResponseError: WRONGTYPE Operation against a key holding the wrong kind of value
+reflex 0.12.1a2 INJECTED AuthorizationError  sync    0.00s  redis.exceptions.AuthorizationError: injected AuthorizationError at _connect
+reflex 0.12.1a2 INJECTED AuthorizationError  async   5.08s  redis.exceptions.ConnectionError: injected AuthorizationError at _connect

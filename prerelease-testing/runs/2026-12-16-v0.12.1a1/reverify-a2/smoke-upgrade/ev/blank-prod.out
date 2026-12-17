@@ -1,0 +1,16 @@
+TITLE: Blank | About
+BODY:  About page |  | Count is 2 |  | Home | Built with Reflex
+  did  expect_text: 'Welcome to Reflex'
+  did  click: '#inc'
+  did  expect_text: 'Count: 1'
+  did  click: '#inc'
+  did  expect_text: 'Count: 2'
+  did  expect_text: 'two!'
+  did  click: '#about-link'
+  did  expect_text: 'Count is 2'
+  did  click: 'text=Home'
+  did  expect_text: 'Count: 2'
+  did  goto: 'http://localhost:4221/about'
+  did  expect_text: 'Count is 2'
+  [log] Disconnect websocket on page navigation
+RESULT: clean

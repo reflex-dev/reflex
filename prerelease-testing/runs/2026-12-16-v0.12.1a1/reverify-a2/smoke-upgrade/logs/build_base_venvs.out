@@ -1,0 +1,5 @@
+dv (data_visualisation): greenlet==3.5.6 pydantic==2.14.4 reflex==0.12.0 reflex-base==0.12.0 sqlalchemy==2.1.10 sqlmodel==0.0.51 
+reflexle (reflexle): reflex==0.12.0 reflex-base==0.12.0 
+upload (upload): reflex==0.12.0 reflex-base==0.12.0 
+local-component (local-component): reflex==0.12.0 reflex-base==0.12.0 
+nba (nba): reflex==0.12.0 reflex-base==0.12.0 

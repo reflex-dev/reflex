@@ -1,0 +1,106 @@
+== t-plain-1
+   prevorig-radix [None] T='plain message' D=None top=True parent=DIV#themed-container.rt-Box css-e4qyj3 bg=rgb(230, 244, 254) color=rgb(13, 116, 206) theme=light
+   a1orig-radix   [None] T='plain message' D=None top=True parent=BODY bg=rgba(0, 0, 0, 0) color=rgb(0, 0, 0) theme=light
+   a2-inline1     [None] T='plain message' D=None top=True parent=BODY bg=rgba(0, 0, 0, 0) color=rgb(0, 0, 0) theme=light
+== t-same-1
+   prevorig-radix [error] T='Test Title' D='Test Description'
+   a1orig-radix   [error] T='Test Title' D='Test Description'
+   a2-inline1     [error] T='Test Title' D='Test Description'
+== t-same-2
+   prevorig-radix [error] T='' D='Test Description'
+   a1orig-radix   [error] T='Test Title' D='Test Description'
+   a2-inline1     [error] T='Test Title' D='Test Description'
+== t-be-same-1
+   prevorig-radix [error] T='Backend Title' D='Backend Description'
+   a1orig-radix   [error] T='Backend Title' D='Backend Description'
+   a2-inline1     [error] T='Backend Title' D='Backend Description'
+== t-be-same-2
+   prevorig-radix [error] T='' D='Backend Description'
+   a1orig-radix   [error] T='Backend Title' D='Backend Description'
+   a2-inline1     [error] T='Backend Title' D='Backend Description'
+== t-be-plain-1
+   prevorig-radix [None] T='backend plain message' D=None
+   a1orig-radix   [None] T='backend plain message' D=None
+   a2-inline1     [None] T='backend plain message' D=None
+== t-be-plain-2
+   prevorig-radix [None] T='backend plain message' D=None
+   a1orig-radix   [None] T='backend plain message' D=None
+   a2-inline1     [None] T='backend plain message' D=None
+== t-var-1
+   prevorig-radix [None] T='var message' D=None
+   a1orig-radix   [None] T='var message' D=None
+   a2-inline1     [None] T='var message' D=None
+== t-var-2
+   prevorig-radix [None] T='' D=None
+   a1orig-radix   [None] T='var message 1' D=None
+   a2-inline1     [None] T='var message 1' D=None
+== t-var-none-1
+   prevorig-radix [None] T='' D=None
+   a1orig-radix   [None] T='var message 2' D=None
+   a2-inline1     [None] T='var message 2' D=None
+== t-var-none-2
+   prevorig-radix [None] T='' D=None
+   a1orig-radix   [None] T='var message 2' D=None
+   a2-inline1     [None] T='var message 2' D=None
+== t-var-desc-1
+   prevorig-radix [None] T='var message 2' D='desc here'
+   a1orig-radix   [None] T='var message 2' D='desc here'
+   a2-inline1     [None] T='var message 2' D='desc here'
+== t-var-desc-2
+   prevorig-radix [None] T='' D='desc here'
+   a1orig-radix   [None] T='var message 2' D='desc here'
+   a2-inline1     [None] T='var message 2' D='desc here'
+== t-var-desc-none-1
+   prevorig-radix [None] T='' D='desc2'
+   a1orig-radix   [None] T='var message 2' D='desc2'
+   a2-inline1     [None] T='var message 2' D='desc2'
+== t-var-desc-none-2
+   prevorig-radix [None] T='' D='desc2'
+   a1orig-radix   [None] T='var message 2' D='desc2'
+   a2-inline1     [None] T='var message 2' D='desc2'
+== t-str-title-1
+   prevorig-radix [None] T='The Title' D=None
+   a1orig-radix   [None] T='The Title' D=None
+   a2-inline1     [None] T='The Title' D=None
+== t-str-title-2
+   prevorig-radix [None] T='the message' D=None
+   a1orig-radix   [None] T='The Title' D=None
+   a2-inline1     [None] T='The Title' D=None
+== t-desc-only-1
+   prevorig-radix [None] T='' D='only description'
+   a1orig-radix   [None] T='' D='only description'
+   a2-inline1     [None] T='' D='only description'
+== t-desc-only-2
+   prevorig-radix [None] T='' D='only description'
+   a1orig-radix   [None] T='' D='only description'
+   a2-inline1     [None] T='' D='only description'
+== dialog
+   prevorig-radix [None] T='from dialog' D=None top=False parent=DIV#themed-container.rt-Box css-e4qyj3 bg=rgb(230, 244, 254) color=rgb(13, 116, 206) theme=light
+   a1orig-radix   [None] T='from dialog' D=None top=False parent=BODY bg=rgba(0, 0, 0, 0) color=rgb(0, 0, 0) theme=light
+   a2-inline1     [None] T='from dialog' D=None top=False parent=BODY bg=rgba(0, 0, 0, 0) color=rgb(0, 0, 0) theme=light
+== alert
+   prevorig-radix [warning] T='from alert' D=None top=False parent=DIV#themed-container.rt-Box css-e4qyj3 bg=rgb(230, 244, 254) color=rgb(13, 116, 206) theme=light
+   a1orig-radix   [warning] T='from alert' D=None top=False parent=BODY bg=rgba(0, 0, 0, 0) color=rgb(0, 0, 0) theme=light
+   a2-inline1     [warning] T='from alert' D=None top=False parent=BODY bg=rgba(0, 0, 0, 0) color=rgb(0, 0, 0) theme=light
+== alert-action
+   prevorig-radix [success] T='confirmed' D=None top=True parent=DIV#themed-container.rt-Box css-e4qyj3 bg=rgb(230, 244, 254) color=rgb(13, 116, 206) theme=light; [warning] T='from alert' D=None top=True parent=DIV#themed-container.rt-Box css-e4qyj3 bg=rgb(230, 244, 254) color=rgb(13, 116, 206) theme=light
+   a1orig-radix   [success] T='confirmed' D=None top=True parent=BODY bg=rgba(0, 0, 0, 0) color=rgb(0, 0, 0) theme=light; [warning] T='from alert' D=None top=True parent=BODY bg=rgba(0, 0, 0, 0) color=rgb(0, 0, 0) theme=light
+   a2-inline1     [success] T='confirmed' D=None top=True parent=BODY bg=rgba(0, 0, 0, 0) color=rgb(0, 0, 0) theme=light; [warning] T='from alert' D=None top=True parent=BODY bg=rgba(0, 0, 0, 0) color=rgb(0, 0, 0) theme=light
+== light-mode
+   prevorig-radix [None] T='plain message' D=None top=True parent=DIV#themed-container.rt-Box css-e4qyj3 bg=rgb(230, 244, 254) color=rgb(13, 116, 206) theme=light
+   a1orig-radix   [None] T='plain message' D=None top=True parent=BODY bg=rgba(0, 0, 0, 0) color=rgb(0, 0, 0) theme=light
+   a2-inline1     [None] T='plain message' D=None top=True parent=BODY bg=rgba(0, 0, 0, 0) color=rgb(0, 0, 0) theme=light
+== dark-mode
+   prevorig-radix [error] T='Test Title' D='Test Description' top=True parent=DIV#themed-container.rt-Box css-e4qyj3 bg=rgb(13, 40, 71) color=rgb(112, 184, 255) theme=dark; [None] T='plain message' D=None top=True parent=DIV#themed-container.rt-Box css-e4qyj3 bg=rgb(13, 40, 71) color=rgb(112, 184, 255) theme=dark
+   a1orig-radix   [error] T='Test Title' D='Test Description' top=True parent=BODY bg=rgba(0, 0, 0, 0) color=rgb(255, 255, 255) theme=dark; [None] T='plain message' D=None top=True parent=BODY bg=rgba(0, 0, 0, 0) color=rgb(255, 255, 255) theme=dark
+   a2-inline1     [error] T='Test Title' D='Test Description' top=True parent=BODY bg=rgba(0, 0, 0, 0) color=rgb(255, 255, 255) theme=dark; [None] T='plain message' D=None top=True parent=BODY bg=rgba(0, 0, 0, 0) color=rgb(255, 255, 255) theme=dark
+== noprovider
+   prevorig-radix (none)
+   a1orig-radix   (none)
+   a2-inline1     (none)
+prevorig-radix ALERTS ['FT']
+prevorig-radix CONSOLE ['log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', "log: _call_function TypeError: Cannot read properties of null (reading 'replaceAll')\n    at function (http://localhost:3304/app_components/toastapp/toastapp.jsx:308:97)\n    at runEventScript (http://localhost:3304/utils/state.js:889:10)\n    at applyEvent (http://localhost:3304/utils/state.js:1336:9)\n    at http://localhost:3304/utils/state.js:1545:11\n    at applySettlingStream (http://localhost:3304/utils/state.js:1474:11)\n    at processEvent (http://localhost:3304/utils/state.js:1542:11)\n    at queueEvents (http://localhost:3304/utils/state.js:1517:9)\n    at http://localhost:3304/utils/state.js:2545:9\n    at invokeTarget (http://localhost:3304/utils/state.js:2256:30)\n    at applyEventActions (http://localhost:3304/utils/state.js:2272:7)", 'log: Disconnect websocket on page navigation']
+a1orig-radix ALERTS ['var message 2', 'FT']
+a1orig-radix CONSOLE ['log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation']
+a2-inline1 ALERTS ['var message 2', 'FT']
+a2-inline1 CONSOLE ['log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation']

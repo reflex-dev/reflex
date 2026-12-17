@@ -1,0 +1,150 @@
+Debug: Checking if Fullstack port: 4221 is in use.
+Debug: Checking if Fullstack port: 4221 is in use for families: 
+[<AddressFamily.AF_INET: 2>, <AddressFamily.AF_INET6: 30>].
+Debug: Fullstack port: 4221 is not in use.
+Debug: Registered lifespan task: _setup_event_processor
+DeprecationWarning: Implicit Radix Themes enablement has been deprecated in 
+version 0.9.0. a Radix Themes component was detected, which enables the full 
+Radix CSS bundle. Configure `rx.plugins.RadixThemesPlugin()` in `rxconfig.py` to
+make this explicit, or remove Radix components to avoid loading the stylesheet. 
+It will be completely removed in 1.0. 
+(/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/a2/bin/reflex:1
+2)
+Debug: [timing] Compile pages: 0.06s
+Debug: [timing] Copy assets: 0.00s
+DeprecationWarning: RouterData.page has been deprecated in version 0.8.1. Use 
+RouterData.url instead. It will be completely removed in 1.0. 
+(routing/routing.py:15)
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 20/20 0:00:00
+Debug: Using cached value for _install_frontend_packages with payload: 
+['@radix-ui/themes@3.3.0', 'lucide-react@1.26.0', 'react-error-boundary@6.1.6', 
+'sonner@2.0.8'],[],True,['/Users/masenf/Library/Application 
+Support/reflex/bun/bin/bun', 
+'/Users/masenf/.reflex/.nvm/versions/node/v22.22.3/bin/npm'],[('@react-router/no
+de', '8.5.5'), ('isbot', '5.2.2'), ('mergician', 'v2.0.2'), ('react', '19.3.1'),
+('react-dom', '19.3.1'), ('react-helmet', '6.1.0'), ('react-router', '8.5.5'), 
+('socket.io-client', '4.8.4'), ('universal-cookie', 
+'8.1.2')],[('@emotion/react', '11.14.0'), ('@react-router/dev', '8.5.5'), 
+('@react-router/fs-routes', '8.5.5'), ('autoprefixer', '10.6.1'), ('postcss', 
+'8.5.35'), ('postcss-import', '17.0.1'), ('vite', '8.3.8')],[('ws', '8.23.0')]
+Debug: Copying .web/bun.lock to 
+/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063
+179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/rv/smoke/routing/refl
+ex.lock/bun.lock
+Debug: Copying .web/package.json to 
+/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063
+179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/rv/smoke/routing/refl
+ex.lock/package.json
+Debug: [timing] Install Frontend Packages: 0.00s
+Debug: [timing] Write to Disk: 0.00s
+Debug: Running command: ['/Users/masenf/Library/Application 
+Support/reflex/bun/bin/bun', 'run', 'export']
+Debug: Creating Production Build
+Debug: $ react-router build
+Debug: Using Vite Environment API
+Debug: vite v8.3.8 building client environment for production...
+Debug: transforming...
+Debug: ✓ 445 modules transformed.
+Debug: rendering chunks...
+Debug: computing gzip size...
+Debug: build/client/.vite/manifest.json                             4.23 kB │ 
+gzip:  0.72 kB
+Debug: build/client/assets/__reflex_global_styles-NccINl-w.css    698.26 kB │ 
+gzip: 84.10 kB
+Debug: build/client/assets/reflex-env-CMMo67J3.js                   0.23 kB │ 
+gzip:  0.17 kB
+Debug: build/client/assets/_404_._index-CGv8Fpcj.js                 0.36 kB │ 
+gzip:  0.27 kB
+Debug: build/client/assets/routing-Dt-3rhQI.js                      0.99 kB │ 
+gzip:  0.42 kB
+Debug: build/client/assets/_about_._index-_mZKmkvl.js               1.52 kB │ 
+gzip:  0.62 kB
+Debug: build/client/assets/_index-D3LBiiX5.js                       1.52 kB │ 
+gzip:  0.62 kB
+Debug: build/client/assets/_files_._-CQY-9hNF.js                    1.54 kB │ 
+gzip:  0.63 kB
+Debug: build/client/assets/_post_.__pid_._index-DZWM84zB.js         1.59 kB │ 
+gzip:  0.64 kB
+Debug: build/client/assets/react-dom-0mqAPb2F.js                    3.86 kB │ 
+gzip:  1.39 kB
+Debug: build/client/assets/emotion-react.browser.esm-DVweUvAj.js   20.71 kB │ 
+gzip:  8.12 kB
+Debug: build/client/assets/link-DrVtCMM9.js                       125.42 kB │ 
+gzip: 41.84 kB
+Debug: build/client/assets/components-CI4-GiTS.js                 125.48 kB │ 
+gzip: 41.12 kB
+Debug: build/client/assets/entry.client-BO4de0Gr.js               219.48 kB │ 
+gzip: 68.91 kB
+Debug: build/client/assets/root-BTUUcrdW.js                       318.38 kB │ 
+gzip: 90.33 kB
+Debug: 
+Debug: ✓ built in 618ms
+Debug: vite v8.3.8 building ssr environment for production...
+Debug: transforming...
+Debug: ⚠️ Paths with dynamic/splat params cannot be prerendered when using 
+`prerender: true`. You may want to use the `prerender()` API to prerender the 
+following paths:
+Debug: ✓ 32 modules transformed.
+Debug: rendering chunks...
+Debug: 
+Debug: ✓ 1 asset cleaned from React Router server build.
+Debug: build/client/assets/__reflex_global_styles-NccINl-w.css
+Debug: 
+Debug: computing gzip size...
+Debug: build/server/.vite/manifest.json                           0.87 kB │ 
+gzip:  0.34 kB
+Debug: build/server/assets/__reflex_global_styles-NccINl-w.css  698.26 kB │ 
+gzip: 84.10 kB
+Debug: build/server/assets/reflex-env-CMMo67J3.js                 0.23 kB │ 
+gzip:  0.17 kB
+Debug: build/server/index.js                                     65.04 kB │ 
+gzip: 22.40 kB
+Debug: 
+Debug: ✓ built in 202ms
+Debug: Prerender (html): / -> build/client/index.html
+Debug: Prerender (html): /about -> build/client/about/index.html
+Debug: Prerender (html): SPA Fallback -> build/client/__spa-fallback.html
+Creating Production Build:  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 4/4 0:00:01
+Debug: Copying .web/build/client/about/index.html to 
+.web/build/client/about.html
+Debug: Running command: 
+[PosixPath('/Users/masenf/.reflex/.nvm/versions/node/v22.22.3/bin/node'), 
+PosixPath('/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb
+4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/rv/smoke/r
+outing/.web/compress-static.js'), 
+PosixPath('/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb
+4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/rv/smoke/r
+outing/.web/build/client'), 'gzip']
+───────────────────────────────── App Running ──────────────────────────────────
+App running at: http://0.0.0.0:4221/
+Debug: Using Granian for backend
+[INFO] Starting granian (main PID: 15005)
+[INFO] Listening at: http://0.0.0.0:4221
+[INFO] Spawning worker-1 with PID: 15020
+Debug: Overriding config value loglevel with env var LOGLEVEL=debug
+Debug: Overriding config value frontend_port with env var FRONTEND_PORT=4221
+Debug: Overriding config value backend_port with env var BACKEND_PORT=4221
+Debug: Overriding config value api_url with env var 
+API_URL=http://localhost:4221
+Debug: Overriding config value telemetry_enabled with env var 
+TELEMETRY_ENABLED=false
+Debug: Registered lifespan task: _setup_event_processor
+DeprecationWarning: RouterData.page has been deprecated in version 0.8.1. Use 
+RouterData.url instead. It will be completely removed in 1.0. 
+(routing/routing.py:15)
+Debug: Started lifespan task: _setup_event_processor as asynccontextmanager
+[INFO] Started worker-1
+DeprecationWarning: RouterData.page has been deprecated in version 0.8.1. Use 
+RouterData.url instead. It will be completely removed in 1.0. 
+(routing/routing.py:23)
+DeprecationWarning: RouterData.page has been deprecated in version 0.8.1. Use 
+RouterData.url instead. It will be completely removed in 1.0. 
+(routing/routing.py:27)
+[INFO] Stopping worker-1
+Debug: StateManagerDisk._flush_write_queue: writing 2 remaining items to disk
+Debug: StateManagerDisk._flush_write_queue: Finished writing 2 items
+[INFO] Shutting down granian
+[INFO] Stopped worker-1
+[INFO] Granian shutdown completed, see ya!
+Info: Reflex app stopped.

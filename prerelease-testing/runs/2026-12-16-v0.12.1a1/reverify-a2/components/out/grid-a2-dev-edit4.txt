@@ -1,0 +1,5 @@
+int open: 1 '0'
+int typed: '42'
+int overlay still open: 0 | edits: 1,0=42:int
+after str edit: 1,0=42:int ; 2,1='TXT':str | data: [[0,42,"x"],[false,1,"TXT"],[null,2,"z"],["a",3,"w"],[1,4,""],[true,5,"t"]]
+

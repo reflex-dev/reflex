@@ -1,0 +1,3 @@
+archived: ['app/app.py', 'assets/logo.svg', 'env/lib/site.py', 'id_rsa.pem', 'link_to_outside.txt', 'rxconfig.py', 'secrets.json']
+dotfiles archived: []
+symlink content: b'OUTSIDE-SECRET'

@@ -1,0 +1,172 @@
+{
+ "label": "a2-dev-once",
+ "motion": "no-preference",
+ "once": true,
+ "results": [
+  {
+   "case": "Q2-untyped-save-with-onclick",
+   "submitted": true,
+   "dialog_open_after": false,
+   "log": [
+    "click:Q2",
+    "",
+    "submit:Q2:name=quin2"
+   ],
+   "validation": null,
+   "value_if_open": null,
+   "dom": {
+    "attrType": null,
+    "effType": "submit",
+    "wrapper": "DIV[type=button]"
+   },
+   "deprecation_warns": 1,
+   "msgs": [
+    "warning: DeprecationWarning: A button without a type inside rx.dialog.close or rx.alert_dialog.action submitted its form. This has been deprecated in version 0.12.1: in 0.13.0 the button must have type=\"submit\" to submit its form. Set type=\"button\" on a button that should only close the dialog."
+   ],
+   "load": 0
+  },
+  {
+   "case": "I2-onclick+untyped",
+   "submitted": true,
+   "dialog_open_after": false,
+   "log": [
+    "click:I2",
+    "",
+    "submit:I2:name=ivy2"
+   ],
+   "validation": null,
+   "value_if_open": null,
+   "dom": {
+    "attrType": null,
+    "effType": "submit",
+    "wrapper": "DIV[type=button]"
+   },
+   "deprecation_warns": 0,
+   "msgs": [],
+   "load": 0
+  },
+  {
+   "case": "V-alert-untyped-nested-hstack",
+   "submitted": true,
+   "dialog_open_after": false,
+   "log": [
+    "submit:V:name=vic"
+   ],
+   "validation": null,
+   "value_if_open": null,
+   "dom": {
+    "attrType": null,
+    "effType": "submit",
+    "wrapper": "DIV[type=button]"
+   },
+   "deprecation_warns": 0,
+   "msgs": [],
+   "load": 0
+  },
+  {
+   "case": "Q-untyped-nested-in-hstack",
+   "submitted": true,
+   "dialog_open_after": false,
+   "log": [
+    "submit:Q:name=quinn"
+   ],
+   "validation": null,
+   "value_if_open": null,
+   "dom": {
+    "attrType": null,
+    "effType": "submit",
+    "wrapper": "DIV[type=button]"
+   },
+   "deprecation_warns": 0,
+   "msgs": [],
+   "load": 0
+  },
+  {
+   "case": "Q2-untyped-save-with-onclick",
+   "submitted": true,
+   "dialog_open_after": false,
+   "log": [
+    "click:Q2",
+    "",
+    "submit:Q2:name=quin2"
+   ],
+   "validation": null,
+   "value_if_open": null,
+   "dom": {
+    "attrType": null,
+    "effType": "submit",
+    "wrapper": "DIV[type=button]"
+   },
+   "deprecation_warns": 1,
+   "msgs": [
+    "warning: DeprecationWarning: A button without a type inside rx.dialog.close or rx.alert_dialog.action submitted its form. This has been deprecated in version 0.12.1: in 0.13.0 the button must have type=\"submit\" to submit its form. Set type=\"button\" on a button that should only close the dialog."
+   ],
+   "load": 1
+  },
+  {
+   "case": "I2-onclick+untyped",
+   "submitted": true,
+   "dialog_open_after": false,
+   "log": [
+    "click:I2",
+    "",
+    "submit:I2:name=ivy2"
+   ],
+   "validation": null,
+   "value_if_open": null,
+   "dom": {
+    "attrType": null,
+    "effType": "submit",
+    "wrapper": "DIV[type=button]"
+   },
+   "deprecation_warns": 0,
+   "msgs": [],
+   "load": 1
+  },
+  {
+   "case": "V-alert-untyped-nested-hstack",
+   "submitted": true,
+   "dialog_open_after": false,
+   "log": [
+    "submit:V:name=vic"
+   ],
+   "validation": null,
+   "value_if_open": null,
+   "dom": {
+    "attrType": null,
+    "effType": "submit",
+    "wrapper": "DIV[type=button]"
+   },
+   "deprecation_warns": 0,
+   "msgs": [],
+   "load": 1
+  },
+  {
+   "case": "Q-untyped-nested-in-hstack",
+   "submitted": true,
+   "dialog_open_after": false,
+   "log": [
+    "submit:Q:name=quinn"
+   ],
+   "validation": null,
+   "value_if_open": null,
+   "dom": {
+    "attrType": null,
+    "effType": "submit",
+    "wrapper": "DIV[type=button]"
+   },
+   "deprecation_warns": 0,
+   "msgs": [],
+   "load": 1
+  }
+ ],
+ "console": [
+  "log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "warning: DeprecationWarning: A button without a type inside rx.dialog.close or rx.alert_dialog.action submitted its form. This has been deprecated in version 0.12.1: in 0.13.0 the button must have type=\"submit\" to submit its form. Set type=\"button\" on a button that should only close the dialog.",
+  "log: Disconnect websocket on page navigation",
+  "log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "warning: DeprecationWarning: A button without a type inside rx.dialog.close or rx.alert_dialog.action submitted its form. This has been deprecated in version 0.12.1: in 0.13.0 the button must have type=\"submit\" to submit its form. Set type=\"button\" on a button that should only close the dialog."
+ ]
+}

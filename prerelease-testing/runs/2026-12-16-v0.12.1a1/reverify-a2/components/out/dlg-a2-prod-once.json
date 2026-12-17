@@ -1,0 +1,162 @@
+{
+ "label": "a2-prod-once",
+ "motion": "no-preference",
+ "once": true,
+ "results": [
+  {
+   "case": "Q2-untyped-save-with-onclick",
+   "submitted": true,
+   "dialog_open_after": false,
+   "log": [
+    "click:Q2",
+    "",
+    "submit:Q2:name=quin2"
+   ],
+   "validation": null,
+   "value_if_open": null,
+   "dom": {
+    "attrType": null,
+    "effType": "submit",
+    "wrapper": "DIV[type=button]"
+   },
+   "deprecation_warns": 0,
+   "msgs": [],
+   "load": 0
+  },
+  {
+   "case": "I2-onclick+untyped",
+   "submitted": true,
+   "dialog_open_after": false,
+   "log": [
+    "click:I2",
+    "",
+    "submit:I2:name=ivy2"
+   ],
+   "validation": null,
+   "value_if_open": null,
+   "dom": {
+    "attrType": null,
+    "effType": "submit",
+    "wrapper": "DIV[type=button]"
+   },
+   "deprecation_warns": 0,
+   "msgs": [],
+   "load": 0
+  },
+  {
+   "case": "V-alert-untyped-nested-hstack",
+   "submitted": true,
+   "dialog_open_after": false,
+   "log": [
+    "submit:V:name=vic"
+   ],
+   "validation": null,
+   "value_if_open": null,
+   "dom": {
+    "attrType": null,
+    "effType": "submit",
+    "wrapper": "DIV[type=button]"
+   },
+   "deprecation_warns": 0,
+   "msgs": [],
+   "load": 0
+  },
+  {
+   "case": "Q-untyped-nested-in-hstack",
+   "submitted": true,
+   "dialog_open_after": false,
+   "log": [
+    "submit:Q:name=quinn"
+   ],
+   "validation": null,
+   "value_if_open": null,
+   "dom": {
+    "attrType": null,
+    "effType": "submit",
+    "wrapper": "DIV[type=button]"
+   },
+   "deprecation_warns": 0,
+   "msgs": [],
+   "load": 0
+  },
+  {
+   "case": "Q2-untyped-save-with-onclick",
+   "submitted": true,
+   "dialog_open_after": false,
+   "log": [
+    "click:Q2",
+    "",
+    "submit:Q2:name=quin2"
+   ],
+   "validation": null,
+   "value_if_open": null,
+   "dom": {
+    "attrType": null,
+    "effType": "submit",
+    "wrapper": "DIV[type=button]"
+   },
+   "deprecation_warns": 0,
+   "msgs": [],
+   "load": 1
+  },
+  {
+   "case": "I2-onclick+untyped",
+   "submitted": true,
+   "dialog_open_after": false,
+   "log": [
+    "click:I2",
+    "",
+    "submit:I2:name=ivy2"
+   ],
+   "validation": null,
+   "value_if_open": null,
+   "dom": {
+    "attrType": null,
+    "effType": "submit",
+    "wrapper": "DIV[type=button]"
+   },
+   "deprecation_warns": 0,
+   "msgs": [],
+   "load": 1
+  },
+  {
+   "case": "V-alert-untyped-nested-hstack",
+   "submitted": true,
+   "dialog_open_after": false,
+   "log": [
+    "submit:V:name=vic"
+   ],
+   "validation": null,
+   "value_if_open": null,
+   "dom": {
+    "attrType": null,
+    "effType": "submit",
+    "wrapper": "DIV[type=button]"
+   },
+   "deprecation_warns": 0,
+   "msgs": [],
+   "load": 1
+  },
+  {
+   "case": "Q-untyped-nested-in-hstack",
+   "submitted": true,
+   "dialog_open_after": false,
+   "log": [
+    "submit:Q:name=quinn"
+   ],
+   "validation": null,
+   "value_if_open": null,
+   "dom": {
+    "attrType": null,
+    "effType": "submit",
+    "wrapper": "DIV[type=button]"
+   },
+   "deprecation_warns": 0,
+   "msgs": [],
+   "load": 1
+  }
+ ],
+ "console": [
+  "log: Disconnect websocket on page navigation"
+ ]
+}

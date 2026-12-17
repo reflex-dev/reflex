@@ -1,0 +1,2 @@
+reflex 0.12.1a1 redis  ticker_in_sleep001 next event ran after 0.2s; first event done=True exc=None; tick deltas=41 last=[40]; task done=True
+  'still waiting' warnings: 0; all WARNING+ records: 0

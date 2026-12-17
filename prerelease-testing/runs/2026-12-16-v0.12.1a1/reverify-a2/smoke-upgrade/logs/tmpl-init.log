@@ -1,0 +1,9 @@
+────────────────────────────── Initializing tmpl ───────────────────────────────
+Info: Initializing the web directory.
+Info: Initializing the app directory.
+Info: Run `uv pip install -r requirements.txt` to install the required Python 
+packages for this template.
+Success: Initialized tmpl using the https://github.com/reflex-dev/reflex-chat 
+template. Install dependencies from `requirements.txt` with `uv pip install -r 
+requirements.txt` (or your preferred installer) before running `uv run reflex 
+run`.

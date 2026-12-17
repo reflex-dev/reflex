@@ -1,0 +1,9 @@
+Warning: REFLEX_SECRET_KEY is not set, so Reflex generated a temporary key: 
+browser sessions reset when the backend restarts, and backend processes that do 
+not share the key reject each other's sessions.
+───────────────────────────── Starting Reflex App ──────────────────────────────
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 18/18 0:00:00
+───────────────────────────────── App Running ──────────────────────────────────
+App running at: http://localhost:4184/
+Backend running at: http://0.0.0.0:9184
+Info: Reflex app stopped.

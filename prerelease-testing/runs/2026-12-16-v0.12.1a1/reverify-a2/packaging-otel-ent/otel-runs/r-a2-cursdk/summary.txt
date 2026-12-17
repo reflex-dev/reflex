@@ -1,0 +1,86 @@
+== TRACES ==
+1 ('otelwf-backend', 'opentelemetry.instrumentation.asgi', 'HTTP /_event/', 'SPAN_KIND_SERVER', 'UNSET')
+1 ('otelwf-backend', 'opentelemetry.instrumentation.asgi', 'OPTIONS /_reflex/session', 'SPAN_KIND_SERVER', 'UNSET')
+1 ('otelwf-backend', 'opentelemetry.instrumentation.asgi', 'POST /_reflex/session', 'SPAN_KIND_SERVER', 'UNSET')
+2 ('otelwf-backend', 'reflex', 'reflex.compile', 'SPAN_KIND_INTERNAL', 'UNSET')
+1 ('otelwf-backend', 'reflex', 'reflex.compile.copy_assets', 'SPAN_KIND_INTERNAL', 'UNSET')
+1 ('otelwf-backend', 'reflex', 'reflex.compile.install_frontend_packages', 'SPAN_KIND_INTERNAL', 'UNSET')
+1 ('otelwf-backend', 'reflex', 'reflex.compile.pages', 'SPAN_KIND_INTERNAL', 'UNSET')
+1 ('otelwf-backend', 'reflex', 'reflex.compile.write', 'SPAN_KIND_INTERNAL', 'UNSET')
+1 ('otelwf-backend', 'reflex', 'reflex___state____state.hydrate_and_load', 'SPAN_KIND_CONSUMER', 'UNSET')
+1 ('otelwf-backend', 'reflex', 'reflex___state____state.otelwf___otelwf____state.boom', 'SPAN_KIND_CONSUMER', 'STATUS_CODE_ERROR')
+1 ('otelwf-backend', 'reflex', 'reflex___state____state.otelwf___otelwf____state.deliver', 'SPAN_KIND_CONSUMER', 'UNSET')
+1 ('otelwf-backend', 'reflex', 'reflex___state____state.otelwf___otelwf____state.ping', 'SPAN_KIND_CONSUMER', 'UNSET')
+1 ('otelwf-backend', 'reflex', 'reflex___state____state.otelwf___otelwf____state.small', 'SPAN_KIND_CONSUMER', 'UNSET')
+1 ('otelwf-backend', 'reflex', 'reflex___state____state.otelwf___otelwf____state.start_doomed', 'SPAN_KIND_CONSUMER', 'UNSET')
+1 ('otelwf-backend', 'reflex', 'reflex___state____state.otelwf___otelwf____state.start_job', 'SPAN_KIND_CONSUMER', 'UNSET')
+1 ('otelwf-backend', 'reflex', 'reflex___state____state.otelwf___otelwf____state.start_split', 'SPAN_KIND_CONSUMER', 'UNSET')
+1 ('otelwf-backend', 'reflex', 'reflex___state____state.otelwf___otelwf____state.warn_twice', 'SPAN_KIND_CONSUMER', 'UNSET')
+1 ('otelwf-backend', 'reflex', 'reflex___state____state.reflex___state____frontend_event_exception_state.handle_frontend_exception', 'SPAN_KIND_CONSUMER', 'UNSET')
+1 ('otelwf-backend', 'reflex_workflow', 'deliver qa_job', 'SPAN_KIND_PRODUCER', 'UNSET')
+3 ('otelwf-backend', 'reflex_workflow', 'qa_job.approve', 'SPAN_KIND_CONSUMER', 'UNSET')
+1 ('otelwf-backend', 'reflex_workflow', 'qa_job.begin', 'SPAN_KIND_CONSUMER', 'UNSET')
+1 ('otelwf-backend', 'reflex_workflow', 'qa_job.doomed', 'SPAN_KIND_CONSUMER', 'STATUS_CODE_ERROR')
+1 ('otelwf-backend', 'reflex_workflow', 'qa_job.joined', 'SPAN_KIND_CONSUMER', 'UNSET')
+2 ('otelwf-backend', 'reflex_workflow', 'qa_job.leaf', 'SPAN_KIND_CONSUMER', 'UNSET')
+1 ('otelwf-backend', 'reflex_workflow', 'qa_job.split', 'SPAN_KIND_CONSUMER', 'UNSET')
+1 ('otelwf-backend', 'reflex_workflow', 'qa_job.work', 'SPAN_KIND_CONSUMER', 'STATUS_CODE_ERROR')
+1 ('otelwf-backend', 'reflex_workflow', 'qa_job.work', 'SPAN_KIND_CONSUMER', 'UNSET')
+3 ('otelwf-backend', 'reflex_workflow', 'start qa_job', 'SPAN_KIND_PRODUCER', 'UNSET')
+1 ('otelwf-frontend', 'reflex', 'reflex___state____state.hydrate_and_load', 'SPAN_KIND_PRODUCER', 'UNSET')
+1 ('otelwf-frontend', 'reflex', 'reflex___state____state.otelwf___otelwf____state.big', 'SPAN_KIND_PRODUCER', 'STATUS_CODE_ERROR')
+1 ('otelwf-frontend', 'reflex', 'reflex___state____state.otelwf___otelwf____state.boom', 'SPAN_KIND_PRODUCER', 'UNSET')
+1 ('otelwf-frontend', 'reflex', 'reflex___state____state.otelwf___otelwf____state.deliver', 'SPAN_KIND_PRODUCER', 'UNSET')
+1 ('otelwf-frontend', 'reflex', 'reflex___state____state.otelwf___otelwf____state.ping', 'SPAN_KIND_PRODUCER', 'UNSET')
+1 ('otelwf-frontend', 'reflex', 'reflex___state____state.otelwf___otelwf____state.small', 'SPAN_KIND_PRODUCER', 'UNSET')
+1 ('otelwf-frontend', 'reflex', 'reflex___state____state.otelwf___otelwf____state.start_doomed', 'SPAN_KIND_PRODUCER', 'UNSET')
+1 ('otelwf-frontend', 'reflex', 'reflex___state____state.otelwf___otelwf____state.start_job', 'SPAN_KIND_PRODUCER', 'UNSET')
+1 ('otelwf-frontend', 'reflex', 'reflex___state____state.otelwf___otelwf____state.start_split', 'SPAN_KIND_PRODUCER', 'UNSET')
+1 ('otelwf-frontend', 'reflex', 'reflex___state____state.otelwf___otelwf____state.warn_twice', 'SPAN_KIND_PRODUCER', 'UNSET')
+1 ('otelwf-frontend', 'reflex', 'reflex___state____state.reflex___state____frontend_event_exception_state.handle_frontend_exception', 'SPAN_KIND_PRODUCER', 'UNSET')
+1 ('otelwf-frontend', 'reflex', 'socket.connect', 'SPAN_KIND_INTERNAL', 'UNSET')
+1 ('otelwf-frontend', 'reflex', 'web_vital.FCP', 'SPAN_KIND_INTERNAL', 'UNSET')
+1 ('otelwf-frontend', 'reflex', 'web_vital.LCP', 'SPAN_KIND_INTERNAL', 'UNSET')
+1 ('otelwf-frontend', 'reflex', 'web_vital.TTFB', 'SPAN_KIND_INTERNAL', 'UNSET')
+== METRICS ==
+14 ('otelwf-backend', 'opentelemetry.instrumentation.asgi', 'http.server.active_requests')
+14 ('otelwf-backend', 'opentelemetry.instrumentation.asgi', 'http.server.request.body.size')
+14 ('otelwf-backend', 'opentelemetry.instrumentation.asgi', 'http.server.request.duration')
+14 ('otelwf-backend', 'opentelemetry.instrumentation.asgi', 'http.server.response.body.size')
+14 ('otelwf-backend', 'reflex', 'reflex.event.duration')
+14 ('otelwf-backend', 'reflex', 'reflex.state.acquire.duration')
+14 ('otelwf-backend', 'reflex', 'reflex.websocket.connections')
+14 ('otelwf-backend', 'reflex', 'reflex.websocket.message.size')
+11 ('otelwf-backend', 'reflex_workflow', 'reflex.workflow.claim.delay')
+11 ('otelwf-backend', 'reflex_workflow', 'reflex.workflow.claims')
+6 ('otelwf-backend', 'reflex_workflow', 'reflex.workflow.next_due')
+11 ('otelwf-backend', 'reflex_workflow', 'reflex.workflow.operations')
+13 ('otelwf-backend', 'reflex_workflow', 'reflex.workflow.run.count')
+11 ('otelwf-backend', 'reflex_workflow', 'reflex.workflow.step.active')
+11 ('otelwf-backend', 'reflex_workflow', 'reflex.workflow.step.duration')
+== LOGS ==
+1797533887.45 otelwf-backend reflex.model WARN None - 'Database is not initialized, run reflex db init first.' 
+1797533887.45 otelwf-backend reflex.deprecation WARN None trace 'Implicit Radix Themes enablement has been deprecated in version 0.9.0. a Radix Themes component was detected, which enables the full Radix CSS bundle. Configur 
+1797533887.79 otelwf-backend reflex.qa WARN None - 'atexit-after-instrument pid=97075' 
+1797533889.72 otelwf-backend reflex.model WARN None - 'Database is not initialized, run reflex db init first.' 
+1797533889.72 otelwf-backend reflex.qa WARN None - 'lifespan startup pid=97156' 
+1797533894.76 otelwf-backend reflex.qa INFO None trace 'ping 1' 
+1797533896.27 otelwf-backend reflex.qa WARN None trace 'deduped warning' 
+1797533896.27 otelwf-backend reflex.qa WARN qa.custom_event trace 'plain warning' 
+1797533897.78 otelwf-backend reflex.app ERROR None trace '[Reflex Backend Exception]\n Traceback (most recent call last):\n  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17 
+1797533899.30 otelwf-backend reflex.qa INFO None trace 'job job1-97156-1797533899 begin' 
+1797533899.30 otelwf-backend reflex_workflow.attempts INFO reflex.workflow.attempt trace 'qa_job.begin attempt 1: ok' 
+1797533899.30 otelwf-backend reflex_workflow.attempts INFO reflex.workflow.attempt trace 'qa_job.work attempt 1: retry' 
+1797533899.81 otelwf-backend reflex_workflow.attempts INFO reflex.workflow.attempt trace 'qa_job.work attempt 2: ok' 
+1797533903.33 otelwf-backend reflex_workflow.engine.handles WARN None trace 'Job.by(...) looks up runs by status, which no index on qa_job leads with, so every call reads the whole table. Give status index=True (or unique=True) and migr 
+1797533903.33 otelwf-backend reflex_workflow.attempts INFO reflex.workflow.attempt trace 'qa_job.approve attempt 1: ok' 
+1797533903.33 otelwf-backend reflex_workflow.attempts INFO reflex.workflow.attempt trace 'qa_job.approve attempt 1: ok' 
+1797533903.33 otelwf-backend reflex_workflow.attempts INFO reflex.workflow.attempt trace 'qa_job.approve attempt 1: ok' 
+1797533904.85 otelwf-backend reflex_workflow.attempts INFO reflex.workflow.attempt trace 'qa_job.split attempt 1: ok' 
+1797533904.85 otelwf-backend reflex_workflow.attempts INFO reflex.workflow.attempt trace 'qa_job.leaf attempt 1: ok' 
+1797533904.85 otelwf-backend reflex_workflow.attempts INFO reflex.workflow.attempt trace 'qa_job.leaf attempt 1: ok' 
+1797533904.85 otelwf-backend reflex_workflow.attempts INFO reflex.workflow.attempt trace 'qa_job.joined attempt 1: ok' 
+1797533906.36 otelwf-backend reflex_workflow.attempts INFO reflex.workflow.attempt trace 'qa_job.doomed attempt 1: failed' 
+1797533909.39 otelwf-backend reflex.app ERROR None trace '[Reflex Frontend Exception]\n RangeError: The event reflex___state____state.otelwf___otelwf____state.big is too large to send (1100239 of the 1000000 bytes the 
+1797533916.72 otelwf-backend reflex.qa WARN None - 'lifespan teardown pid=97156' 
+1797533916.72 otelwf-backend reflex.qa WARN None - 'atexit-after-instrument pid=97156' 

@@ -1,0 +1,6 @@
+[{"expect_text": "Welcome to Reflex"},
+ {"click": "#inc"}, {"expect_text": "Count: 1"},
+ {"click": "#inc"}, {"expect_text": "Count: 2"}, {"expect_text": "two!"},
+ {"click": "#about-link"}, {"expect_text": "Count is 2"},
+ {"click": "text=Home"}, {"expect_text": "Count: 2"},
+ {"goto": "http://localhost:4221/about"}, {"expect_text": "Count is 2"}]

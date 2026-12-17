@@ -1,0 +1,14 @@
+[new] reflex 0.12.1a1
+  package.json postcss: "postcss": "8.5.30" vite: "vite": "8.3.8"
+  top node_modules/postcss: 8.5.30
+  node_modules/vite: 8.3.8 requires postcss ^8.5.32
+  nested vite/node_modules/postcss: 8.5.35
+  all postcss copies: postcss vite/node_modules/postcss
+  bun.lock nested postcss entries: 2
+[a2] reflex 0.12.1a2
+  package.json postcss: "postcss": "8.5.35" vite: "vite": "8.3.8"
+  top node_modules/postcss: 8.5.35
+  node_modules/vite: 8.3.8 requires postcss ^8.5.32
+  nested vite/node_modules/postcss: ABSENT
+  all postcss copies: postcss
+  bun.lock nested postcss entries: 1

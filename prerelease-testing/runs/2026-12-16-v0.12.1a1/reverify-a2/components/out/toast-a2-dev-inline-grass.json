@@ -1,0 +1,78 @@
+[
+ {
+  "label": "a2-dev-inline-grass",
+  "scheme": "light",
+  "probe_accent3": "rgb(233, 246, 233)",
+  "t-plain": {
+   "bg": "rgba(0, 0, 0, 0)",
+   "color": "rgb(0, 0, 0)",
+   "in_radix_root": false,
+   "section_parent": "BODY.",
+   "accent3_var_here": ""
+  },
+  "t-percall": {
+   "bg": "rgba(0, 0, 0, 0)",
+   "color": "rgb(0, 0, 0)",
+   "in_radix_root": false,
+   "section_parent": "BODY.",
+   "accent3_var_here": ""
+  },
+  "portal": {
+   "portal_el": null,
+   "section_chain": [
+    "SECTION",
+    "BODY"
+   ],
+   "nearest_theme": {
+    "data-is-root-theme": "true",
+    "data-accent-color": "grass",
+    "data-gray-color": "olive",
+    "data-has-background": "true",
+    "data-panel-background": "translucent",
+    "data-radius": "medium",
+    "data-scaling": "100%",
+    "class": "radix-themes css-0 light"
+   },
+   "template_anchors": 0
+  },
+  "console": []
+ },
+ {
+  "label": "a2-dev-inline-grass",
+  "scheme": "dark",
+  "probe_accent3": "rgb(27, 42, 30)",
+  "t-plain": {
+   "bg": "rgba(0, 0, 0, 0)",
+   "color": "rgb(255, 255, 255)",
+   "in_radix_root": false,
+   "section_parent": "BODY.",
+   "accent3_var_here": ""
+  },
+  "t-percall": {
+   "bg": "rgba(0, 0, 0, 0)",
+   "color": "rgb(255, 255, 255)",
+   "in_radix_root": false,
+   "section_parent": "BODY.",
+   "accent3_var_here": ""
+  },
+  "portal": {
+   "portal_el": null,
+   "section_chain": [
+    "SECTION",
+    "BODY"
+   ],
+   "nearest_theme": {
+    "data-is-root-theme": "true",
+    "data-accent-color": "grass",
+    "data-gray-color": "olive",
+    "data-has-background": "true",
+    "data-panel-background": "translucent",
+    "data-radius": "medium",
+    "data-scaling": "100%",
+    "class": "radix-themes css-0 dark"
+   },
+   "template_anchors": 0
+  },
+  "console": []
+ }
+]

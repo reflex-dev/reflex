@@ -1,0 +1,154 @@
+DeprecationWarning: Passing strings to disable_plugins has been deprecated in 
+version 0.8.28. pass Plugin classes directly instead, e.g. 
+disable_plugins=[SitemapPlugin]. It will be completely removed in 1.0. 
+(rxconfig.py:4)
+Warning: REFLEX_SECRET_KEY is not set. Reflex generated a temporary key.
+ALL BROWSER SESSIONS RESET ON EVERY RESTART, and servers that do not share this 
+key reject each other's sessions.
+Set REFLEX_SECRET_KEY to a random value of at least 32 bytes, for example the 
+output of: python -c "import secrets; print(secrets.token_hex(32))"
+────────────────────────────── Initializing ev14 ───────────────────────────────
+Info: Initializing the web directory.
+Success: Initialized ev14. Install dependencies from `requirements.txt` with `uv
+pip install -r requirements.txt` (or your preferred installer) before running 
+`uv run reflex run`.
+───────────────────────────── Starting Reflex App ──────────────────────────────
+DeprecationWarning: Implicit Radix Themes enablement has been deprecated in 
+version 0.9.0. a Radix Themes component was detected, which enables the full 
+Radix CSS bundle. Configure `rx.plugins.RadixThemesPlugin()` in `rxconfig.py` to
+make this explicit, or remove Radix components to avoid loading the stylesheet. 
+It will be completely removed in 1.0. 
+(/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/new/bin/reflex:
+12)
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 12/12 0:00:00
+Creating Production Build:  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 4/4 0:00:01
+───────────────────────────────── App Running ──────────────────────────────────
+App running at: http://0.0.0.0:4143/
+DeprecationWarning: Passing strings to disable_plugins has been deprecated in 
+version 0.8.28. pass Plugin classes directly instead, e.g. 
+disable_plugins=[SitemapPlugin]. It will be completely removed in 1.0. 
+(rxconfig.py:4)
+DeprecationWarning: Passing strings to disable_plugins has been deprecated in 
+version 0.8.28. pass Plugin classes directly instead, e.g. 
+disable_plugins=[SitemapPlugin]. It will be completely removed in 1.0. 
+(rxconfig.py:4)
+DeprecationWarning: Passing strings to disable_plugins has been deprecated in 
+version 0.8.28. pass Plugin classes directly instead, e.g. 
+disable_plugins=[SitemapPlugin]. It will be completely removed in 1.0. 
+(rxconfig.py:4)
+DeprecationWarning: Passing strings to disable_plugins has been deprecated in 
+version 0.8.28. pass Plugin classes directly instead, e.g. 
+disable_plugins=[SitemapPlugin]. It will be completely removed in 1.0. 
+(rxconfig.py:4)
+DeprecationWarning: Passing strings to disable_plugins has been deprecated in 
+version 0.8.28. pass Plugin classes directly instead, e.g. 
+disable_plugins=[SitemapPlugin]. It will be completely removed in 1.0. 
+(rxconfig.py:4)
+DeprecationWarning: Passing strings to disable_plugins has been deprecated in 
+version 0.8.28. pass Plugin classes directly instead, e.g. 
+disable_plugins=[SitemapPlugin]. It will be completely removed in 1.0. 
+(rxconfig.py:4)
+DeprecationWarning: Passing strings to disable_plugins has been deprecated in 
+version 0.8.28. pass Plugin classes directly instead, e.g. 
+disable_plugins=[SitemapPlugin]. It will be completely removed in 1.0. 
+(rxconfig.py:4)
+DeprecationWarning: Passing strings to disable_plugins has been deprecated in 
+version 0.8.28. pass Plugin classes directly instead, e.g. 
+disable_plugins=[SitemapPlugin]. It will be completely removed in 1.0. 
+(rxconfig.py:4)
+[Reflex Backend Exception]
+ Traceback (most recent call last):
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/new/lib/python3
+.12/site-packages/reflex_base/event/processor/event_processor.py", line 1343, in
+_resolve_future
+    result = task.result()
+             ^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/new/lib/python3
+.12/site-packages/reflex_base/event/processor/event_processor.py", line 1011, in
+_process_event_queue_entry
+    return await run(entry=entry, registered_handler=registered_handler)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/new/lib/python3
+.12/site-packages/reflex_base/event/processor/event_processor.py", line 1037, in
+_execute_reporting_result
+    result = await self._execute_event(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/new/lib/python3
+.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 
+1200, in _execute_event
+    async with ctx.modify_state(
+  File 
+"/Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py
+", line 217, in __aexit__
+    await anext(self.gen)
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/new/lib/python3
+.12/site-packages/reflex_base/event/context.py", line 397, in modify_state
+    async with modify(token, **context) as root:
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/new/lib/python3
+.12/site-packages/reflex/istate/manager/__init__.py", line 342, in __aexit__
+    return await self._state_context.__aexit__(exc_type, exc, tb) or suppressed
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py
+", line 217, in __aexit__
+    await anext(self.gen)
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/new/lib/python3
+.12/site-packages/reflex/istate/manager/redis.py", line 822, in modify_state
+    async with self._try_modify_state(token, **context) as state_instance:
+  File 
+"/Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py
+", line 217, in __aexit__
+    await anext(self.gen)
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/new/lib/python3
+.12/site-packages/reflex/istate/manager/redis.py", line 718, in 
+_try_modify_state
+    async with (
+  File 
+"/Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py
+", line 217, in __aexit__
+    await anext(self.gen)
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/new/lib/python3
+.12/site-packages/reflex/istate/manager/redis.py", line 700, in 
+_modify_state_with_lock
+    await self.set_state(token, state, lock_id=lock_id, **context)
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/new/lib/python3
+.12/site-packages/reflex/istate/manager/redis.py", line 634, in set_state
+    raise LockExpiredError(msg)
+reflex_base.utils.exceptions.LockExpiredError: Lock expired for token 
+5177776a412929e31a1391ce9766471d.aee1c36498924f952e142c109e864f30_reflex___state
+____state.ev14___ev14___s while processing. Consider increasing 
+`app.state_manager.lock_expiration` (currently 10000) or use 
+`@rx.event(background=True)` decorator for long-running tasks. Current lock id: 
+None, expected lock id: 
+b'reflex___state____state.ev14___ev14___s.start:21cff1ecae2945e9a7075d0a49d3321c
+'. Happened in event: reflex___state____state.ev14___ev14___s.start
+
+
+[ERROR] Unexpected exit from worker-2
+[ERROR] Unexpected exit from worker-6
+[ERROR] Unexpected exit from worker-8
+[ERROR] Unexpected exit from worker-1
+[ERROR] Unexpected exit from worker-7
+[ERROR] Unexpected exit from worker-4
+Info: Reflex app stopped.

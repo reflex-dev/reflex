@@ -1,0 +1,69 @@
+{
+  "url": "http://localhost:4222/",
+  "title": "Blank | About",
+  "clean": false,
+  "load_error": null,
+  "actions_performed": [
+    "expect_text: 'Welcome to Reflex'",
+    "expect_text: 'Count: 0'",
+    "goto: 'http://localhost:4222/about/'",
+    "expect_text: 'About page'",
+    "goto: 'http://localhost:4222/'",
+    "click: '#about-link'",
+    "expect_text: 'About page'"
+  ],
+  "action_error": null,
+  "screenshot_error": null,
+  "read_error": null,
+  "empty_page": false,
+  "console": [
+    {
+      "type": "error",
+      "text": "WebSocket connection to 'ws://localhost:8000/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED"
+    },
+    {
+      "type": "error",
+      "text": "WebSocket connection to 'ws://localhost:8000/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED"
+    },
+    {
+      "type": "error",
+      "text": "WebSocket connection to 'ws://localhost:8000/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED"
+    },
+    {
+      "type": "error",
+      "text": "WebSocket connection to 'ws://localhost:8000/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED"
+    },
+    {
+      "type": "error",
+      "text": "WebSocket connection to 'ws://localhost:8000/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED"
+    },
+    {
+      "type": "error",
+      "text": "WebSocket connection to 'ws://localhost:8000/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED"
+    },
+    {
+      "type": "error",
+      "text": "WebSocket connection to 'ws://localhost:8000/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED"
+    },
+    {
+      "type": "error",
+      "text": "WebSocket connection to 'ws://localhost:8000/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED"
+    },
+    {
+      "type": "error",
+      "text": "WebSocket connection to 'ws://localhost:8000/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED"
+    },
+    {
+      "type": "error",
+      "text": "WebSocket connection to 'ws://localhost:8000/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED"
+    },
+    {
+      "type": "error",
+      "text": "WebSocket connection to 'ws://localhost:8000/_event/?EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED"
+    }
+  ],
+  "page_errors": [],
+  "failed_requests": [],
+  "http_4xx_5xx": [],
+  "body_text": "About page\n\nCount is 0\n\nHome\nBuilt with Reflex\nCannot connect to server: websocket error.\nCheck if server is reachable at ws://localhost:8000/_event"
+}

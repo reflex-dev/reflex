@@ -1,0 +1,15 @@
+PGID=14431
+UP after 2s: http://localhost:9220/ping
+dev drive rc=0
+stopped 14431
+PGID=15005
+UP after 3s: http://localhost:4221/ping
+curl / 200
+curl /about 307
+curl /post/1 200
+curl /files/a/b 200
+curl /missing/page 404
+curl /post/ 404
+404.html 404.html.gz __spa-fallback.html __spa-fallback.html.gz about about.html about.html.gz assets index.html index.html.gz sitemap.xml 
+prod drive rc=0
+stopped 15005

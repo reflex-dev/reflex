@@ -1,0 +1,58 @@
+Requirement already satisfied: opentelemetry-sdk in /private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/rv-otel-sdk136-a2/lib/python3.12/site-packages (1.36.0)
+Collecting opentelemetry-sdk
+  Downloading opentelemetry_sdk-1.46.2-py3-none-any.whl.metadata (1.7 kB)
+Collecting opentelemetry-exporter-otlp
+  Downloading opentelemetry_exporter_otlp-1.46.2-py3-none-any.whl.metadata (2.4 kB)
+Requirement already satisfied: opentelemetry-api==1.46.2 in /private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/rv-otel-sdk136-a2/lib/python3.12/site-packages (from opentelemetry-sdk) (1.46.2)
+Requirement already satisfied: opentelemetry-semantic-conventions==0.67b2 in /private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/rv-otel-sdk136-a2/lib/python3.12/site-packages (from opentelemetry-sdk) (0.67b2)
+Requirement already satisfied: typing-extensions>=4.5.0 in /private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/rv-otel-sdk136-a2/lib/python3.12/site-packages (from opentelemetry-sdk) (4.16.0)
+Collecting opentelemetry-exporter-otlp-proto-grpc==1.46.2 (from opentelemetry-exporter-otlp)
+  Downloading opentelemetry_exporter_otlp_proto_grpc-1.46.2-py3-none-any.whl.metadata (2.7 kB)
+Collecting opentelemetry-exporter-otlp-proto-http==1.46.2 (from opentelemetry-exporter-otlp)
+  Downloading opentelemetry_exporter_otlp_proto_http-1.46.2-py3-none-any.whl.metadata (3.1 kB)
+Requirement already satisfied: googleapis-common-protos~=1.57 in /private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/rv-otel-sdk136-a2/lib/python3.12/site-packages (from opentelemetry-exporter-otlp-proto-grpc==1.46.2->opentelemetry-exporter-otlp) (1.76.0)
+Collecting grpcio<2.0.0,>=1.63.2 (from opentelemetry-exporter-otlp-proto-grpc==1.46.2->opentelemetry-exporter-otlp)
+  Downloading grpcio-1.86.1-cp312-cp312-macosx_11_0_universal2.whl.metadata (3.8 kB)
+Collecting opentelemetry-exporter-otlp-common==0.67b2 (from opentelemetry-exporter-otlp-proto-grpc==1.46.2->opentelemetry-exporter-otlp)
+  Downloading opentelemetry_exporter_otlp_common-0.67b2-py3-none-any.whl.metadata (2.0 kB)
+Collecting opentelemetry-exporter-otlp-proto-common==1.46.2 (from opentelemetry-exporter-otlp-proto-grpc==1.46.2->opentelemetry-exporter-otlp)
+  Downloading opentelemetry_exporter_otlp_proto_common-1.46.2-py3-none-any.whl.metadata (1.9 kB)
+Collecting opentelemetry-proto==1.46.2 (from opentelemetry-exporter-otlp-proto-grpc==1.46.2->opentelemetry-exporter-otlp)
+  Downloading opentelemetry_proto-1.46.2-py3-none-any.whl.metadata (2.4 kB)
+Collecting opentelemetry-exporter-http-transport==0.67b2 (from opentelemetry-exporter-http-transport[requests]==0.67b2->opentelemetry-exporter-otlp-proto-http==1.46.2->opentelemetry-exporter-otlp)
+  Downloading opentelemetry_exporter_http_transport-0.67b2-py3-none-any.whl.metadata (2.9 kB)
+Requirement already satisfied: requests~=2.7 in /private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/rv-otel-sdk136-a2/lib/python3.12/site-packages (from opentelemetry-exporter-otlp-proto-http==1.46.2->opentelemetry-exporter-otlp) (2.34.2)
+Requirement already satisfied: protobuf<8.0,>=5.0 in /private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/rv-otel-sdk136-a2/lib/python3.12/site-packages (from opentelemetry-proto==1.46.2->opentelemetry-exporter-otlp-proto-grpc==1.46.2->opentelemetry-exporter-otlp) (6.33.6)
+Requirement already satisfied: charset_normalizer<4,>=2 in /private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/rv-otel-sdk136-a2/lib/python3.12/site-packages (from requests~=2.7->opentelemetry-exporter-otlp-proto-http==1.46.2->opentelemetry-exporter-otlp) (3.5.3)
+Requirement already satisfied: idna<4,>=2.5 in /private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/rv-otel-sdk136-a2/lib/python3.12/site-packages (from requests~=2.7->opentelemetry-exporter-otlp-proto-http==1.46.2->opentelemetry-exporter-otlp) (3.22)
+Requirement already satisfied: urllib3<3,>=1.26 in /private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/rv-otel-sdk136-a2/lib/python3.12/site-packages (from requests~=2.7->opentelemetry-exporter-otlp-proto-http==1.46.2->opentelemetry-exporter-otlp) (2.8.1)
+Requirement already satisfied: certifi>=2023.5.7 in /private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/rv-otel-sdk136-a2/lib/python3.12/site-packages (from requests~=2.7->opentelemetry-exporter-otlp-proto-http==1.46.2->opentelemetry-exporter-otlp) (2026.11.20)
+Downloading opentelemetry_sdk-1.46.2-py3-none-any.whl (143 kB)
+Downloading opentelemetry_exporter_otlp-1.46.2-py3-none-any.whl (6.7 kB)
+Downloading opentelemetry_exporter_otlp_proto_grpc-1.46.2-py3-none-any.whl (20 kB)
+Downloading opentelemetry_exporter_otlp_common-0.67b2-py3-none-any.whl (12 kB)
+Downloading opentelemetry_exporter_otlp_proto_common-1.46.2-py3-none-any.whl (15 kB)
+Downloading opentelemetry_exporter_otlp_proto_http-1.46.2-py3-none-any.whl (22 kB)
+Downloading opentelemetry_exporter_http_transport-0.67b2-py3-none-any.whl (14 kB)
+Downloading opentelemetry_proto-1.46.2-py3-none-any.whl (72 kB)
+Downloading grpcio-1.86.1-cp312-cp312-macosx_11_0_universal2.whl (12.6 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 12.6/12.6 MB 47.5 MB/s  0:00:00
+Installing collected packages: opentelemetry-proto, grpcio, opentelemetry-exporter-otlp-proto-common, opentelemetry-exporter-http-transport, opentelemetry-sdk, opentelemetry-exporter-otlp-common, opentelemetry-exporter-otlp-proto-http, opentelemetry-exporter-otlp-proto-grpc, opentelemetry-exporter-otlp
+  Attempting uninstall: opentelemetry-proto
+    Found existing installation: opentelemetry-proto 1.36.0
+    Uninstalling opentelemetry-proto-1.36.0:
+      Successfully uninstalled opentelemetry-proto-1.36.0
+  Attempting uninstall: opentelemetry-exporter-otlp-proto-common
+    Found existing installation: opentelemetry-exporter-otlp-proto-common 1.36.0
+    Uninstalling opentelemetry-exporter-otlp-proto-common-1.36.0:
+      Successfully uninstalled opentelemetry-exporter-otlp-proto-common-1.36.0
+  Attempting uninstall: opentelemetry-sdk
+    Found existing installation: opentelemetry-sdk 1.36.0
+    Uninstalling opentelemetry-sdk-1.36.0:
+      Successfully uninstalled opentelemetry-sdk-1.36.0
+  Attempting uninstall: opentelemetry-exporter-otlp-proto-http
+    Found existing installation: opentelemetry-exporter-otlp-proto-http 1.36.0
+    Uninstalling opentelemetry-exporter-otlp-proto-http-1.36.0:
+      Successfully uninstalled opentelemetry-exporter-otlp-proto-http-1.36.0
+
+Successfully installed grpcio-1.86.1 opentelemetry-exporter-http-transport-0.67b2 opentelemetry-exporter-otlp-1.46.2 opentelemetry-exporter-otlp-common-0.67b2 opentelemetry-exporter-otlp-proto-common-1.46.2 opentelemetry-exporter-otlp-proto-grpc-1.46.2 opentelemetry-exporter-otlp-proto-http-1.46.2 opentelemetry-proto-1.46.2 opentelemetry-sdk-1.46.2
