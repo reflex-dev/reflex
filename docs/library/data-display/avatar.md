@@ -271,7 +271,9 @@ rx.flex(
 def test_avatar_profile_card(demo):
     avatar = demo.locator("img")
     expect(avatar).to_have_attribute("alt", "")
-    expect(avatar).to_have_attribute("src", "https://web.reflex-assets.dev/other/logo.jpg")
+    expect(avatar).to_have_attribute(
+        "src", "https://web.reflex-assets.dev/other/logo.jpg"
+    )
     expect(demo.get_by_text("Reflex User")).to_be_visible()
     expect(demo.get_by_text("@reflexuser")).to_be_visible()
     expect(demo.get_by_role("button", name="Edit Profile")).to_be_visible()
