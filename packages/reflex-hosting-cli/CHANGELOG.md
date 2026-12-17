@@ -1,3 +1,14 @@
+## v0.2.9 (2026-12-16)
+
+### Bug Fixes
+
+- `--watch` on a deployment no longer stops following it on a brief connection drop that comes after an earlier outage it already recovered from; each outage now gets its own grace period. ([#7778](https://github.com/reflex-dev/reflex/issues/7778))
+
+### Documentation
+
+- Clarify how the `reflex deploy --provider` options differ from standalone Google Cloud deployments. ([#8308](https://github.com/reflex-dev/reflex/issues/8308))
+
+
 ## v0.2.8 (2026-12-15)
 
 ### Features
