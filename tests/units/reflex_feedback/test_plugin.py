@@ -26,6 +26,7 @@ from reflex_feedback import (
     ui,
 )
 from reflex_feedback import plugin as feedback
+from reflex_feedback.reflex_build import ReflexBuildFeedback
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
@@ -175,12 +176,13 @@ EVENT_NAME = f"{FeedbackTestState.get_full_name()}.receive"
 
 @pytest.fixture(autouse=True)
 def no_handler_env(monkeypatch: pytest.MonkeyPatch):
-    """Configure no feedback handler in the environment.
+    """Configure no feedback handler in the environment, and no Reflex Build app.
 
     Args:
         monkeypatch: The pytest monkeypatch fixture.
     """
-    monkeypatch.delenv("REFLEX_FEEDBACK_HANDLER", raising=False)
+    for name in ("REFLEX_FEEDBACK_HANDLER", "REFLEX_APP_ID", "REFLEX_ACCESS_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
 
 
 def _configure(mocker: MockerFixture, **kwargs: Any) -> Config:
@@ -544,6 +546,41 @@ def test_handler_resolved_from_path_and_environment(
     assert [call.args[1:3] for call in endpoint.call_args_list] == [
         (EVENT_NAME, FeedbackMetadata)
     ] * 3
+
+
+def test_reflex_build_handler_by_default_in_its_apps(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+):
+    """An app Reflex Build runs sends its feedback there, unless it names a handler."""
+    _configure(mocker)
+    endpoint = mocker.spy(feedback, "_endpoint")
+    app = _app(Starlette())
+    monkeypatch.setenv("REFLEX_APP_ID", "5f0c5e0e-8f6a-4d57-9a55-3c1c1d7b6a01")
+    monkeypatch.setenv("REFLEX_ACCESS_TOKEN", "app-token")
+    FeedbackPlugin().post_compile(app=app)
+    FeedbackPlugin(on_feedback_received=HANDLER_PATH).post_compile(app=app)
+    monkeypatch.setenv("REFLEX_FEEDBACK_HANDLER", HANDLER_PATH)
+    FeedbackPlugin().post_compile(app=app)
+    assert [call.args[1:3] for call in endpoint.call_args_list] == [
+        (f"{ReflexBuildFeedback.get_full_name()}.receive", FeedbackMetadata),
+        (EVENT_NAME, FeedbackMetadata),
+        (EVENT_NAME, FeedbackMetadata),
+    ]
+
+
+@pytest.mark.parametrize("variable", ["REFLEX_APP_ID", "REFLEX_ACCESS_TOKEN"])
+def test_reflex_build_handler_needs_app_and_token(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, variable: str
+):
+    """Without both the app's id and its token, the plugin has no handler."""
+    _configure(mocker)
+    monkeypatch.setenv(variable, "set")
+    with pytest.raises(ConfigError) as error:
+        FeedbackPlugin().post_compile(app=_app(Starlette()))
+    assert str(error.value) == (
+        "FeedbackPlugin needs an event handler to send feedback to: pass "
+        "on_feedback_received or set REFLEX_FEEDBACK_HANDLER."
+    )
 
 
 def test_submission_built_as_handlers_metadata_class(mocker: MockerFixture):

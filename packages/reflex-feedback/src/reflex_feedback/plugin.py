@@ -61,6 +61,13 @@ if TYPE_CHECKING:
 FEEDBACK_ENDPOINT = "/_reflex/feedback"
 # The environment variable naming the handler when the plugin is given none.
 HANDLER_ENV_VAR = "REFLEX_FEEDBACK_HANDLER"
+# The environment variables Reflex Build sets in every app it deploys or
+# previews: the app's id and its own access token.
+APP_ID_ENV_VAR = "REFLEX_APP_ID"
+ACCESS_TOKEN_ENV_VAR = "REFLEX_ACCESS_TOKEN"
+# The handler of an app Reflex Build runs that names none, which sends the
+# feedback to the app's owner on Reflex Build.
+REFLEX_BUILD_HANDLER = "reflex_feedback.reflex_build.ReflexBuildFeedback.receive"
 MAX_METADATA_SIZE = 1 << 20
 # The form fields: the metadata, each video, and each comment's frame.
 METADATA_FIELD = "metadata"
@@ -159,8 +166,9 @@ class FeedbackPlugin(Plugin):
 
     # The background event handler each submission is dispatched to, as an
     # event of the tab that sent it. When unset, REFLEX_FEEDBACK_HANDLER names
-    # it. A string is an import path, read when the backend starts, so the
-    # handler may live in the app's own module.
+    # it, else an app Reflex Build runs sends it to the app's owner there
+    # (``reflex_build``). A string is an import path, read when the backend
+    # starts, so the handler may live in the app's own module.
     on_feedback_received: EventHandler | EventCallback | str | None = None
     # Seconds after which a recording stops and is submitted on its own.
     max_duration: int = 600
@@ -252,6 +260,27 @@ class FeedbackPlugin(Plugin):
             }
         }
 
+    def _handler(self) -> EventHandler | EventCallback | str:
+        """Get the handler to dispatch submissions to, or its import path.
+
+        Returns:
+            ``on_feedback_received``, else the one ``REFLEX_FEEDBACK_HANDLER``
+            names, else Reflex Build's in an app Reflex Build runs.
+
+        Raises:
+            ConfigError: When there is none.
+        """
+        handler = self.on_feedback_received or os.environ.get(HANDLER_ENV_VAR)
+        if handler:
+            return handler
+        if os.environ.get(APP_ID_ENV_VAR) and os.environ.get(ACCESS_TOKEN_ENV_VAR):
+            return REFLEX_BUILD_HANDLER
+        msg = (
+            "FeedbackPlugin needs an event handler to send feedback to: pass "
+            f"on_feedback_received or set {HANDLER_ENV_VAR}."
+        )
+        raise ConfigError(msg)
+
     def post_compile(self, **context: Unpack[PostCompileContext]) -> None:
         """Add the feedback endpoint to the backend.
 
@@ -268,14 +297,7 @@ class FeedbackPlugin(Plugin):
         if app._api is None:
             return
         _ = self._root
-        handler = self.on_feedback_received or os.environ.get(HANDLER_ENV_VAR)
-        if not handler:
-            msg = (
-                "FeedbackPlugin needs an event handler to send feedback to: pass "
-                f"on_feedback_received or set {HANDLER_ENV_VAR}."
-            )
-            raise ConfigError(msg)
-        resolved, metadata_type = _resolve_handler(handler)
+        resolved, metadata_type = _resolve_handler(self._handler())
         event_name = format_event_handler(resolved)
         app._api.add_route(
             get_config().prepend_backend_path(FEEDBACK_ENDPOINT),

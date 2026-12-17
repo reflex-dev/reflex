@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import threading
 from pathlib import Path
 
@@ -13,6 +14,8 @@ from reflex_build_sdk._deploy import (
     UploadTarget,
     _Progress,
     _UploadAbandonedError,
+    async_file_size,
+    async_read_chunk,
     report_outcome,
     status_message_outcome,
 )
@@ -185,3 +188,38 @@ async def test_async_upload_cancels_other_archives_after_a_failure(tmp_path: Pat
     with pytest.raises(InternalServerError):
         await AsyncArchiveUploader(Storage(), None, None).upload(_archives(tmp_path))
     assert backend_cancelled.is_set()
+
+
+class _ThreadRecordingFile(io.BytesIO):
+    """A file that records the thread of each operation on it."""
+
+    def __init__(self, content: bytes) -> None:
+        super().__init__(content)
+        self.threads: set[threading.Thread] = set()
+
+    def seek(self, offset: int, whence: int = 0) -> int:
+        self.threads.add(threading.current_thread())
+        return super().seek(offset, whence)
+
+    def read(self, size: int | None = -1) -> bytes:
+        self.threads.add(threading.current_thread())
+        return super().read(size)
+
+
+async def test_async_file_io_runs_off_the_event_loop():
+    """Measuring and reading a file to upload never blocks the event loop.
+
+    Any operation on a file on a network file system can block for long.
+    """
+    content = b"x" * (UPLOAD_CHUNK_SIZE + 1)
+    file = _ThreadRecordingFile(content)
+    file.seek(5)
+    file.threads.clear()
+    assert await async_file_size(file) == len(content)
+    assert [
+        await async_read_chunk(file),
+        await async_read_chunk(file),
+        await async_read_chunk(file),
+    ] == [content[:UPLOAD_CHUNK_SIZE], content[UPLOAD_CHUNK_SIZE:], b""]
+    assert file.threads
+    assert threading.current_thread() not in file.threads
