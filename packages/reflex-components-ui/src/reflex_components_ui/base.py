@@ -183,6 +183,27 @@ def _join_class_names(first: Any, second: Any) -> Any:
     )
 
 
+def _chain_handlers(first: Any, second: Any) -> Var:
+    """Run two handlers of one event of two elements that render as one.
+
+    As Radix's Slot does, the first runs before the second, and its result is
+    the result of both.
+
+    Args:
+        first: The handler that runs first.
+        second: The handler that runs after it.
+
+    Returns:
+        A handler that runs both.
+    """
+    first, second = LiteralVar.create(first), LiteralVar.create(second)
+    return Var(
+        f"((...args) => {{ const result = ({first!s})(...args); "
+        f"({second!s})(...args); return result; }})",
+        _var_data=VarData.merge(first._get_all_var_data(), second._get_all_var_data()),
+    )
+
+
 def _responsive(style: breakpoints.Breakpoints) -> dict[str, Any]:
     """Read a whole style given per breakpoint as blocks under media queries.
 
@@ -299,7 +320,7 @@ class UIComponent(Component):
     ``reflex_components_core.el`` after this one, which gives it the
     attributes of its tag as props. Two fields change the element itself:
     ``as_`` names the tag, and ``as_child`` renders the only child in place of
-    the element, with the styles and attributes of both.
+    the element, with the styles, attributes and event handlers of both.
     """
 
     tag = "div"
@@ -1092,13 +1113,21 @@ class UIComponent(Component):
         slot = self._slot
         if slot is not None:
             # The child is the element: its props win, its class names and
-            # the ones of this component stand together.
+            # the ones of this component stand together, and a handler both
+            # give runs the child's, then this component's.
             child = slot._render()
             own_props, child_props = tag.props, child.props
+            handlers = {
+                name: _chain_handlers(child_props[name], own_props[name])
+                for trigger in self.event_triggers.keys() & slot.event_triggers.keys()
+                if (name := format.to_camel_case(trigger)) in own_props
+                and name in child_props
+            }
             tag = child.set(
                 props={
                     **own_props,
                     **child_props,
+                    **handlers,
                     "className": _join_class_names(
                         own_props.get("className"), child_props.get("className")
                     ),

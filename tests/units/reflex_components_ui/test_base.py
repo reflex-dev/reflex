@@ -1163,6 +1163,61 @@ def test_as_child_renders_the_child_with_the_props_and_styles_of_both(
     }
 
 
+class AsChildState(rx.State):
+    """The handlers an element and the child it renders as both give."""
+
+    @rx.event
+    def save(self):
+        """Save, the child's handler."""
+
+    @rx.event
+    def track(self):
+        """Track, the element's handler."""
+
+
+def test_as_child_runs_the_handlers_of_both_the_child_first(ui_plugin: UIPlugin):
+    """A handler both give runs the child's, then the element's, as Radix's Slot does."""
+    state = AsChildState.get_full_name()
+
+    def handler(name: str, params: str, args: str) -> str:
+        """Render the handler of an event of the state.
+
+        Args:
+            name: The event.
+            params: The parameters of the handler.
+            args: The arguments it hands the event.
+
+        Returns:
+            The handler's code.
+        """
+        return (
+            f'(({params}) => (addEvents([(ReflexEvent("{state}.{name}", ({{  }}), '
+            f"({{  }})))], {args}, ({{  }}))))"
+        )
+
+    component = Tag.create(
+        rx.el.button("Save", on_click=AsChildState.save, on_blur=AsChildState.save),
+        as_child=True,
+        on_click=AsChildState.track,
+        on_focus=AsChildState.track,
+        size="1",
+    )
+    save, track = handler("save", "_e", "[_e]"), handler("track", "_e", "[_e]")
+    assert component.render() == {
+        "name": '"button"',
+        "props": [
+            "className:sx_df8e5c49fb_c",
+            f"onBlur:{handler('save', '...args', 'args')}",
+            (
+                f"onClick:((...args) => {{ const result = ({save})(...args); "
+                f"({track})(...args); return result; }})"
+            ),
+            f"onFocus:{handler('track', '...args', 'args')}",
+        ],
+        "children": [{"contents": '"Save"'}],
+    }
+
+
 def test_as_child_merges_the_styles_of_an_rx_ui_child_over_its_own(
     ui_plugin: UIPlugin, declared_styles: Callable[[Any], list[dict[str, Any]]]
 ):
