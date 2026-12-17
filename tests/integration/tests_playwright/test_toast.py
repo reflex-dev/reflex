@@ -616,12 +616,12 @@ def test_inline_toast_follows_inherited_appearance(
     """
     assert inline_toast_app.frontend_url is not None
     page.goto(inline_toast_app.frontend_url)
-    # Only the theme's own element carries its attributes; the portal copies none else.
-    expect(page.get_by_test_id("provider-theme")).to_have_count(1)
     dark = accent_background(page)
     page.get_by_role("button", name="Show Page Toast").click()
     toast = page.locator("[data-sonner-toast]").filter(has_text="Toast from the page")
     expect(toast).to_have_css("background-color", dark)
+    # Only the theme's own element carries its attributes; the portal copies none else.
+    expect(page.get_by_test_id("provider-theme")).to_have_count(1)
 
     page.get_by_role("button", name="Toggle Appearance").click()
     expect(page.locator("#accent-swatch")).not_to_have_css("background-color", dark)
