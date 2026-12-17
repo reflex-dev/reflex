@@ -61,6 +61,11 @@ def FormSubmitName(
 
         @rx.event
         def click(self, label: str):
+            """Record a button's click handler running.
+
+            Args:
+                label: The name of the button that was clicked.
+            """
             self.clicked.append(label)
 
     def dialog_form(namespace, close_component):
@@ -324,6 +329,11 @@ def capture_console_warnings(page: Page) -> list[str]:
     warnings: list[str] = []
 
     def on_console(message: ConsoleMessage):
+        """Keep the text of each console warning.
+
+        Args:
+            message: The console message the page logged.
+        """
         if message.type == "warning":
             warnings.append(message.text)
 
@@ -366,6 +376,7 @@ def test_untyped_submit_from_dialog_close(
         json.dumps(clicked, separators=(",", ":"))
     )
     expect(page.locator("#dialog-data")).to_have_text("{}")
+    assert warnings == []
 
     dialog_input.fill("first")
     submit.click()

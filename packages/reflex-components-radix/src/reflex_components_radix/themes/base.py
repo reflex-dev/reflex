@@ -167,16 +167,11 @@ class RadixThemesTriggerComponent(RadixThemesComponent):
 
 
 SUBMIT_BEFORE_CLOSE_JS = """
-let warnedUntypedSubmit = false;
 const submitFormBeforeClose = (onClick) => (event) => {
     onClick?.(event);
     const submitter = event.target.closest("button, input");
     if (event.nativeEvent.defaultPrevented || submitter?.type !== "submit" || !submitter.form) {
         return;
-    }
-    if (isDevMode && !warnedUntypedSubmit && submitter.getAttribute("type")?.toLowerCase() !== "submit") {
-        warnedUntypedSubmit = true;
-        console.warn('DeprecationWarning: A button without a type inside rx.dialog.close or rx.alert_dialog.action submitted its form. This has been deprecated in version 0.12.1: in 0.13.0 the button must have type="submit" to submit its form. Set type="button" on a button that should only close the dialog.');
     }
     let submitted = false;
     const onSubmit = () => {
@@ -191,6 +186,11 @@ const submitFormBeforeClose = (onClick) => (event) => {
         EventTarget.prototype.removeEventListener.call(form, "submit", onSubmit);
     }
     if (submitted) {
+        // Warn only for a submission that went through, once per page.
+        if (isDevMode && !globalThis.__reflexWarnedUntypedSubmit && submitter.getAttribute("type")?.toLowerCase() !== "submit") {
+            globalThis.__reflexWarnedUntypedSubmit = true;
+            console.warn('DeprecationWarning: A button without a type inside rx.dialog.close or rx.alert_dialog.action submitted its form. This has been deprecated in version 0.12.1: in 0.13.0 the button must have type="submit" to submit its form. Set type="button" on a button that should only close the dialog.');
+        }
         // Cancel only the browser's own submission, which would find the form
         // already unmounted. React's event keeps defaultPrevented false, so
         // Radix still closes the overlay.
