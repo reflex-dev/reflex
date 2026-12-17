@@ -1,3 +1,10 @@
+## v0.2.4 (2026-12-17)
+
+### Miscellaneous
+
+- Update generated release workflows to use the latest stable SHA-pinned checkout, uv setup and artifact actions. ([#7427](https://github.com/reflex-dev/reflex/issues/7427))
+
+
 ## v0.2.3 (2026-12-09)
 
 ### Features
