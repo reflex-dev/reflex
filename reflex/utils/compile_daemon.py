@@ -1794,7 +1794,8 @@ def _serve() -> int:
             break
         if not changed or page_cache.installed_packages() != packages:
             # Workers cannot see package changes in the filesystem snapshot.
-            _write_compile_result(None)
+            with _compile_lock():
+                _write_compile_result(None)
             logger.info("Installed packages changed; restarting compile daemon.")
             return _RESTART_EXIT_CODE
         changed = changed | unapplied

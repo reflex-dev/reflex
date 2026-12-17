@@ -1601,6 +1601,20 @@ def test_daemon_restarts_when_installed_packages_change(
     digests = iter(["before", "after"])
     monkeypatch.setattr(page_cache, "installed_packages", lambda: next(digests))
 
+    write_result = compile_daemon._write_compile_result
+    monkeypatch.setattr(compile_daemon, "_daemon_claimed", lambda: True)
+
+    def publish(record):
+        """Probe the old success record just before the atomic replacement."""
+        if record is None:
+            import time
+
+            with monkeypatch.context() as patch:
+                patch.setattr(compile_daemon, "time", time)
+                assert not compile_daemon.wait_for_compile(timeout=0.05)
+        write_result(record)
+
+    monkeypatch.setattr(compile_daemon, "_write_compile_result", publish)
     now_ms = 0
     monkeypatch.setattr(compile_daemon, "time", Mock(monotonic=lambda: now_ms / 1000))
 
