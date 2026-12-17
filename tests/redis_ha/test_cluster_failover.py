@@ -24,12 +24,15 @@ import pytest
 from redis import Redis as SyncRedis
 from redis.asyncio.retry import Retry
 from redis.crc import key_slot
+from redis.exceptions import RedisClusterException
 
 from reflex.istate.manager.redis import StateManagerRedis
 from reflex.istate.manager.token import BaseStateToken
 from reflex.utils import prerequisites
 from reflex.utils.redis_cluster import (
     PRIMARY_CHECK_INTERVAL,
+    check_cluster,
+    close_client,
     create_cluster_client,
     hash_tag,
 )
@@ -479,3 +482,31 @@ async def _change_under_load(
     assert lock_wake < LOCK_WAKE_LIMIT
     if keyspace_events is not None:
         assert set(keyspace_events) >= set("K$sgxe")
+
+
+async def test_cluster_check_follows_a_failover(shards: list[Shard]):
+    """The health check fails while a primary is down and passes once its replica took over.
+
+    Args:
+        shards: The cluster's shards.
+    """
+    shard = shards[0]
+    cluster = create_cluster_client(URL, {})
+    restart = None
+    try:
+        await check_cluster(cluster)
+        await asyncio.to_thread(_wait_for_replica, shard)
+        restart = await _stop_node(_container(shard.primary), kill=True)
+        with pytest.raises(RedisClusterException):
+            await check_cluster(cluster)
+        async with asyncio.timeout(30):
+            while True:
+                with contextlib.suppress(RedisClusterException):
+                    await check_cluster(cluster)
+                    break
+                await asyncio.sleep(0.2)
+        assert await asyncio.to_thread(_role, shard.replica) == "master"
+    finally:
+        if restart is not None:
+            await restart()
+        await close_client(cluster)
