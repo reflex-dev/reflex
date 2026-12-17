@@ -11,7 +11,7 @@ dependencies = [
     "python-frontmatter",
     "reflex[db,ui]",
     "reflex-docgen",
-    "reflex-enterprise>=0.9.9",
+    "reflex-enterprise>=0.10.0",
     "reflex-hosting-cli",
     "reflex-pyplot",
     "reflex-integrations-docs",
