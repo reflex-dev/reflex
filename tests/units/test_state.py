@@ -9192,6 +9192,52 @@ def test_dynamic_route_arg_calls_an_overridden_dependency_hook_without_arguments
     }
 
 
+def test_dynamic_route_arg_calls_a_dependency_hook_replaced_on_base_state(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A hook replaced on ``BaseState`` itself is called for every state.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+
+    class BaseHookRoot(BaseState):
+        pass
+
+    class BaseHookChild(BaseHookRoot):
+        @rx.var
+        def item(self) -> str:
+            return self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+
+    hooked = []
+
+    def recording_init(
+        cls: type[BaseState], *, original: Callable[[type[BaseState]], None]
+    ):
+        hooked.append(cls.__name__)
+        original(cls)
+
+    monkeypatch.setattr(
+        BaseState,
+        "_init_var_dependency_dicts",
+        classmethod(
+            functools.partial(
+                recording_init,
+                original=BaseState._init_var_dependency_dicts.__func__,  # pyright: ignore[reportFunctionMemberAccess]
+            )
+        ),
+    )
+
+    BaseHookRoot.setup_dynamic_args({"item_id": constants.RouteArgType.SINGLE})
+
+    assert sorted(hooked) == ["BaseHookChild", "BaseHookRoot"]
+    root = BaseHookRoot.get_full_name()
+    assert BaseHookRoot._var_dependencies == {
+        "rx_router_page": {(root, "item_id")},
+        "item_id": {(BaseHookChild.get_full_name(), "item")},
+    }
+
+
 @pytest.mark.parametrize("auto_deps", [True, False])
 @pytest.mark.usefixtures("forked_registration_context")
 def test_dynamic_route_arg_static_dep_is_tracked_on_the_arg_owner(auto_deps: bool):

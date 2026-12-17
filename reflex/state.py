@@ -1344,11 +1344,10 @@ class BaseState(StateNode, state_root=True):
         """
         cls._inherit_substate_vars(vars_to_add)
         added_vars = frozenset(vars_to_add)
-        default_hook = BaseState._init_var_dependency_dicts.__func__
         pending = [cls.get_root_state()]
         while pending:
             state = pending.pop()
-            if state._init_var_dependency_dicts.__func__ is default_hook:
+            if state._init_var_dependency_dicts.__func__ is _DEFAULT_DEPENDENCY_HOOK:
                 state._analyze_var_dependencies(added_vars)
             else:
                 # A replaced hook only knows how to analyze the whole state.
@@ -2003,6 +2002,10 @@ def _frontend_schema(root: type[BaseState], context: RegistrationContext) -> str
     entries.sort(key=operator.itemgetter(0))
     return md5(json.dumps(entries, separators=(",", ":")).encode("utf-8")).hexdigest()
 
+
+# The hook as BaseState defines it, captured before anything can replace it,
+# BaseState's own attribute included.
+_DEFAULT_DEPENDENCY_HOOK = BaseState.__dict__["_init_var_dependency_dicts"].__func__
 
 T_STATE = TypeVar("T_STATE", bound=BaseState)
 
