@@ -1,0 +1,1 @@
+Adding a dynamic route or calling `add_var` no longer raises `TypeError` when a state replaces `BaseState._init_var_dependency_dicts` with an argument-free hook, as reflex-enterprise's `HTTPCookie` does. This fixes the startup crash of apps using reflex-enterprise's `AuthPlugin` with a dynamic route on 0.12.1a1.

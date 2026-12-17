@@ -1019,7 +1019,7 @@ class BaseState(StateNode, state_root=True):
         return get_type_hints(cls, localns=localns)
 
     @classmethod
-    def _init_var_dependency_dicts(cls, added_vars: frozenset[str] | None = None):
+    def _init_var_dependency_dicts(cls):
         """Initialize the var dependency tracking dicts.
 
         Allows the state to know which vars each ComputedVar depends on and
@@ -1027,6 +1027,16 @@ class BaseState(StateNode, state_root=True):
 
         Additional updates tracking dicts for vars and substates that always
         need to be recomputed.
+
+        Downstream packages replace this hook to adjust the tracking, so it
+        takes no arguments, and a replacement is called in its place whenever
+        vars are added to the state tree.
+        """
+        cls._analyze_var_dependencies()
+
+    @classmethod
+    def _analyze_var_dependencies(cls, added_vars: frozenset[str] | None = None):
+        """Fill the var dependency tracking dicts.
 
         Args:
             added_vars: Names of vars just added to the state tree. When given,
@@ -1334,10 +1344,15 @@ class BaseState(StateNode, state_root=True):
         """
         cls._inherit_substate_vars(vars_to_add)
         added_vars = frozenset(vars_to_add)
+        default_hook = BaseState._init_var_dependency_dicts.__func__
         pending = [cls.get_root_state()]
         while pending:
             state = pending.pop()
-            state._init_var_dependency_dicts(added_vars)
+            if state._init_var_dependency_dicts.__func__ is default_hook:
+                state._analyze_var_dependencies(added_vars)
+            else:
+                # A replaced hook only knows how to analyze the whole state.
+                state._init_var_dependency_dicts()
             pending.extend(state.get_substates())
 
     @classmethod
