@@ -13,18 +13,18 @@
   )  # only closes
   ```
 
-  An untyped button that is the direct child of the close control and has no `on_click` already only closes the dialog. A button with `type="submit"` now keeps the dialog open when the form fails validation, while an untyped button closes it without submitting, as in 0.12.0. The submission runs before click handlers on the close control's ancestors, so an ancestor's `rx.prevent_default` no longer cancels it. ([#8328](https://github.com/reflex-dev/reflex/issues/8328))
+  An untyped button that is the direct child of the close control and has no `on_click` only closes the dialog, as before. When the form fails validation, an untyped button closes the dialog without submitting, as in 0.12.0. ([#8328](https://github.com/reflex-dev/reflex/issues/8328))
 
 
 ## v0.12.1a1 (2026-12-16)
 
 ### Bug Fixes
 
-- A button with `type="submit"` wrapped in `rx.dialog.close` or `rx.alert_dialog.action` now submits its form before the dialog closes, so `on_submit` runs reliably, including when the OS reduces motion. If the form fails validation, the dialog stays open. ([#8233](https://github.com/reflex-dev/reflex/issues/8233))
+- A button with `type="submit"` inside `rx.dialog.close` or `rx.alert_dialog.action` now submits its form before the dialog closes, so `on_submit` runs reliably, including when the OS reduces motion. If the form fails validation, the dialog stays open. The form is submitted before click handlers on the close control's ancestors run, so an ancestor's `rx.prevent_default` no longer cancels it. ([#8233](https://github.com/reflex-dev/reflex/issues/8233))
 
 ### Performance
 
-- Speed up compiling stateful pages with many Radix Themes components by reusing one color mode provider instead of building one per use. ([#8175](https://github.com/reflex-dev/reflex/issues/8175))
+- Stateful pages with many Radix Themes components compile faster, because they share one color mode provider instead of building one per component. ([#8175](https://github.com/reflex-dev/reflex/issues/8175))
 
 
 ## v0.12.0 (2026-12-09)
