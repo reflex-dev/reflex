@@ -5,3 +5,4 @@
 - ISSUE P3 (low, pre-existing in hosting-cli 0.2.8/0.2.9): `reflex cloud scan` zips reflex.db, symlink targets outside tree, venvs not named venv.
 - ISSUE P4 (low): reflex-otel instrumentation floors >=0.49b0 unsatisfiable with api>=1.37 (real floor 0.58b0).
 Artifacts: ../packaging/
+- PKG-05 fix: PR #8329

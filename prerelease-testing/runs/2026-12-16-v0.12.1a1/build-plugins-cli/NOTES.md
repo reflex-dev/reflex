@@ -1,0 +1,87 @@
+# build-plugins-cli — reflex 0.12.1a1 (macOS host)
+
+Working dir: `$SB/apps/build-plugins-cli/` (`SB=.../scratchpad/qa`). Ports: dev 3340/8340, prod single port 3341.
+Shell env for every reflex command: `source scripts/env.sh` (node 22 first on PATH, telemetry off).
+App: `app/` (copied here from `$W/bpc`): `rxconfig.py` (plugins HeadPluginA/HeadPluginB/Sitemap; `BPC_MINIFIER`,
+`BPC_STATEFUL_PLUGIN` env switches), `bpc_plugins.py`, `bpc/bpc.py` (`BPC_SCROLL=0` → scroll_restoration=False,
+`BPC_HANG=async|sync` → lifespan task with hanging cleanup, `BPC_TRANSFORMER_RAISE=1` → raising api_transformer),
+`assets/runtime-config.js` (blocking script recording execution order), `assets/grid.css` (Bootstrap-like percentages).
+
+Start/stop: `$SB/bin/srv_start.sh $SB/envs/<venv> <appdir> <log> <url> 400 -- run ...` / `$SB/bin/srv_stop.sh <pgid>`.
+
+## #8296 plugin get_head_components
+- dev (`run --frontend-port 3340 --backend-port 8340`), `scripts/head_probe.py http://localhost:3340 dev_new out/head`:
+  PASS. Executed order `app-inline, runtime-config.js, pluginA-inline, pluginB-inline`; blocking scripts run before any
+  `script[type=module]` exists (`modulesSeen: 0`); the `/runtime-config.js` script executes; console clean (benign
+  only), no failed requests. React 19 hoists `<meta>/<link>` above the scripts (app-head, plugin-a, preconnect,
+  plugin-b — still app before plugins, plugin A before B). rx.page(meta=...) `page-meta` lands after title.
+- client navigation (`scripts/nav_probe.py`): scripts not re-executed (order length stays 4), one `runtime-config.js`
+  tag, page meta added/removed on nav. PASS dev and prod.
+- prod (`run --env prod --frontend-port 3341 --backend-port 3341`, `REFLEX_API_URL=http://localhost:3341`):
+  prerendered `/metapage/` HTML (out/head/prod_new_lcss_metapage.html) has app meta → plugin A meta/link → plugin B
+  meta → title → page-meta → modulepreloads → app script → runtime-config.js → pluginA → pluginB. PASS.
+- `reflex export --frontend-only --no-zip`: same order in `.web/build/client/metapage/index.html`
+  (out/export/metapage_esb.html); `runtime-config.js` and sitemap.xml exported. PASS.
+- State-dependent plugin head component (`BPC_STATEFUL_PLUGIN=1 reflex export --frontend-only --no-zip`): compile
+  fails with `ValueError: You cannot use stateful components or hooks in the document root. Check your head
+  components.` (full traceback, logs/export_stateful_new.log). Reasonable (same guard as app head_components) but the
+  message does not say the component came from a plugin → anomaly/low (new feature, no baseline).
+
+## #8015 frontend_css_minifier
+- default (lightningcss) prod: `.col-1{flex:none;width:8.33333%}`, `.col-5{...41.6667%}`, `padding:.123457rem`,
+  `rotate(.333333turn)`; Chromium measures `#c1` 99.984375px in a 1200px flex row (out/css/lcss_measure.json).
+  `esbuild` absent from package.json and node_modules.
+- `BPC_MINIFIER=esbuild` on the SAME .web: reflex installed `esbuild@0.28.2` into devDependencies, vite.config
+  `cssMinify: "esbuild"`, CSS keeps `8.33333333%`, `41.66666667%`, `.123456789rem`; `#c1` = 100px. CSS 714 KB vs
+  698 KB. esbuild serialises `rgb(0 128 0 / 50%)` as `#0080007f` (lightningcss `#00800080`) — upstream rounding, noted.
+- switching back to default on the same .web: esbuild removed from package.json and node_modules, `cssMinify: true`,
+  output rounded again. PASS (no stale dependency).
+- `REFLEX_FRONTEND_CSS_MINIFIER=esbuild reflex export`: env var honoured (`Overriding config value
+  frontend_css_minifier with env var`), esbuild installed, CSS unrounded. PASS.
+- env var `REFLEX_FRONTEND_CSS_MINIFIER=bogus`: `EnvironmentVarValueError: Invalid literal value: 'bogus' for
+  frontend_css_minifier, expected one of ('lightningcss', 'esbuild')` (traceback). OK.
+- `rx.Config(frontend_css_minifier="bogus")` in rxconfig.py: ACCEPTED silently, export rc=0, builds with
+  lightningcss (`scripts/literal_probe.py`). Same for `transport="bogus"`/`state_manager_mode="bogus"` on new AND prev
+  → pre-existing pattern of unvalidated Literal config fields; low, not a regression.
+
+## #8016 scroll_restoration (prod, `scripts/scroll_probe.py` / `scroll_probe2.py`, out/scroll.jsonl)
+Navigation clicks are done with `element.click()` in JS (a Playwright click on a top nav link scrolls the page to the
+link first and fakes a lost position — the first runs in scroll.jsonl show that artefact on both versions).
+- default, new == prev 0.12.0 (bpc_prev copy): `history.scrollRestoration=manual`, RR scroll script present,
+  long1@3000 → nav long2 = 0 → Back long1 = 3000 → Forward long2 = 1500, reload = 0 (both versions).
+- `rx.App(scroll_restoration=False)` (BPC_SCROLL=0): no RR scroll script in prerendered HTML
+  (`grep -c react-router-scroll-positions .web/build/client/long1/index.html` = 0 vs 1),
+  `history.scrollRestoration=auto`, client nav keeps the scroll offset (long2 = 3000 — documented: meant for sites
+  whose links load new documents), Back/Forward restored by the browser (3000 / 1500). Console clean. PASS.
+
+## #8049 re-exports (`scripts/reexport_probe.py`)
+new: `PostCompileContext`, `PostBuildContext`, `PostFrontendCompileContext`, `PageDefinition` importable from
+`reflex.plugins`, identical objects to `reflex_base.plugins`, in `__all__`; every name in `reflex_base.plugins.__all__`
+is re-exported. prev: ImportError (expected). PASS.
+
+## #8317 Vite 8.3.8
+- fresh .web on new: `"vite": "8.3.8"`. Existing 0.12.0 .web (bpc_prev built by prev: vite 8.3.4 in package.json,
+  node_modules, `.web/bun.lock` AND `reflex.lock/bun.lock`) run with new `reflex run`: package.json, node_modules,
+  both lockfiles → 8.3.8 without deleting .web (frozen_lockfile=True default). PASS.
+- Exposure (context, both versions identical): `bun run dev` = `react-router dev --host` → node listens on `*:3340`
+  and the LAN address answers 200; `/@fs/etc/passwd` → 403. Same on prev. Not a regression.
+
+## #8307 reflex init while reflex run (dev)
+`scripts/init_race.sh <venv> <app> <run pgid> <N> <tag>` hammers the dev frontend with curl while running
+`reflex init` N times.
+- prev (positive control): run DIED after init #4 with `FileNotFoundError: [Errno 2] No such file or directory:
+  '.web/package.json'` (logs/dev_prev_init.log). Reproduced.
+- new: run stayed alive through 12 inits, no FileNotFoundError/Traceback in logs/dev_new_init_race.log. FIXED.
+- After any init next to a running dev app the frontend serves 500 until `reflex run` is restarted (both versions):
+  init wipes `.web`; a hot reload recompiles routes but not `$/env.json`
+  (`Cannot find module '$/env.json' imported from .web/utils/state.js`). PR notes this race as out of scope. Context.
+- NEW FINDING (pre-existing): inits #3..#12 on new failed with `PermissionError: [Errno 13] Permission denied:
+  '.web/node_modules'`, and every later `reflex init` fails the same way. `.web/node_modules` was left with mode
+  `d-w-------`: `path_ops.rm` passes `onerror=lambda ...: chmod_rm(path)` to `shutil.rmtree`, and `chmod_rm` does
+  `path.chmod(stat.S_IWRITE)` (0o200) on the TOP directory, stripping r/x so it can never be listed again.
+  Deterministic repro without a server: `scripts/rm_chmod_probe.py <tmpdir>` (a subdir with mode 0500 makes the first
+  removal fail) → `rm raised PermissionError`, `mode: 0o200`, `listdir: PermissionError` on new AND prev. Recovery
+  needs `chmod -R u+rwx .web`. Not a regression.
+- `reflex init` in an existing app writes `AGENTS.md` (fetched from
+  `https://raw.githubusercontent.com/reflex-dev/agent-skills/aditya/agentsmd/AGENTS...` — a personal branch) and
+  `CLAUDE.md` (`@AGENTS.md`) into the app root on new AND prev. Context, not in this cluster's changelog.

@@ -43,3 +43,52 @@ Name-by-name grep (`grep -rn --include='*.py' -E '<pat>' reflex_enterprise/`):
 
 Notable: `reflex_enterprise/vars.py:42` falls back to `dynamic.bundled_libraries` only when `RegistrationContext.bundled_libraries`
 is missing (never on 0.12.x) — no deprecation warning at runtime.
+
+## 2. entgrid (ENT-42, ENT-29 dev half) — `fixtures/release_smoke/downstream/entgrid` + `drivers/drive_entgrid.py`
+
+Runner (ports in my range, account stub for prod): `bin/run.sh start <venv> <appdir> <label> dev|prod [VAR=val]` / `bin/run.sh stop`
+(copied here as `bin/run.sh`; dev 3461/8461, prod single port 3460).
+Run: `$W/bin/run.sh start enterprise-demo-new $W/runs/entgrid_new entgrid-dev-new dev; cd $W/drivers && NO_PROXY=localhost,127.0.0.1 $SB/envs/driver/bin/python -I drive_entgrid.py http://localhost:3461 dev-new`
+- dev new: **7/7** (ws bump, bg ticker 5 ticks, state grid headers `Make, Price`, `/model` 20 rows, `/ssrm` 20 rows,
+  `/coldefs` direct + reload headers). Every `GET :8461/abstract-wrapper-data?...` 200 with rows; 0 page errors; console only
+  the AG Grid trial banner + HydrateFallback. Server log: 0 tracebacks; deprecations = 0.12.0 set (implicit Radix Themes,
+  `rx.Model`, `ArrayVar.foreach`) plus `console.debug ... reflex_enterprise/plugins/api_tokens.py:119` (rxe calls the
+  deprecated `console.debug`; the same on prev — ENT-08 family, known). Cookies: `__Host-reflex_session_*` + `reflex_session_*` HttpOnly.
+
+## 5. Parity: same handler over websocket / rxe REST / MCP (ENT-16, DOC-14, #8187 backend_url)
+
+App `src/parity` (rxe.App + `MCPPlugin(pending_updates="queue")` + `EventHandlerAPIPlugin`); `ParityState.probe(tag)` records
+`router.session` (token/sid lengths, client_ip, backend_url), `router.url`, raw header keys. Driver `drivers/drive_parity.py
+<page> <backend> <label>` (+ `drivers/mcp_part.py`, run with new-ent/prev-ent python for the `mcp` SDK). The REST call sends
+`Cookie: probe_cookie=SHOULD_NOT_LEAK`, `reflex-backend-url: http://user:pw@evil.example/`, `X-Forwarded-For: 203.0.113.9`.
+`FORGE_BACKEND_URL=<url>` rewrites the socket.io CONNECT packet's `backend_url` in the browser (WebSocket.send hook) = a raw client.
+Run: `$W/bin/run.sh start new-ent $W/runs/parity_new parity-dev-new dev QA_EXPECT_VENV=new-ent; cd $W/drivers && NO_PROXY=localhost,127.0.0.1 $SB/envs/driver/bin/python -I drive_parity.py http://localhost:3461 http://localhost:8461 dev-new`
+(prev: `prev-ent`, `MCP_VENV=prev-ent`).
+
+| what the handler saw (dev) | websocket | REST | MCP |
+|---|---|---|---|
+| new: client_token / session_id (server-side) | 65 / 20 chars | 65 / 0 | 65 / 0 |
+| new: client_ip | 127.0.0.1 | 127.0.0.1 (XFF ignored, hops=0) | **0.0.0.0** |
+| new: backend_url | `http://localhost:8461/` | `""` (forged `reflex-backend-url` header ignored) | `""` |
+| new: router.url | `http://localhost:3461/` | `/_reflex/event/<state>/probe` (scheme "", origin "://") | `/_reflex/mcp` |
+| new: `cookie` in router.headers.raw_headers | no | **yes (caller's Cookie header)** | no (no headers at all) |
+| prev (0.12.0): same | same (backend_url absent) | same (cookie yes) | same (0.0.0.0) |
+
+- **ENT-16 still fixed**: every REST body (probe ndjson, dl ndjson, retrieve_state) and every MCP result (queue_event delta,
+  `reflex://state/vars/...seen`, root state) carries `"client_token": ""`, `"session_id": ""`; no bearer, no SHOULD_NOT_LEAK
+  value in any body; new `backend_url` key appears in `rx_router_session` (`""` on REST/MCP).
+- **DOC-14 still fixed** (websocket side): no session-cookie value and no `"cookie":` key in any of 14 websocket frames,
+  the prerendered HTML (`curl /`) or the DOM; handler's raw headers have no cookie/authorization.
+- #8187 on the websocket: `_download` of `rx.get_upload_url("f.txt")` arrives resolved by the backend:
+  `{"name":"_download","payload":{"url":"http://localhost:8461/_upload/f.txt"}}` (prev: the unresolved JS expression
+  `(getBackendURL(env.UPLOAD)+"/f.txt")`). Forged CONNECT `backend_url`: `http://user:pw@evil.example/` -> `""` (download
+  falls back to `http://localhost:8461/_upload/f.txt`); `javascript:alert(1)//` -> `""`; `https://evil.example/x/` -> kept,
+  and that client's own download points at `https://evil.example/x/_upload/f.txt` (documented: client-reported, only
+  answers that client). Out/ `parity-dev-new*.json`, `parity-dev-prev.json`.
+- Anomaly (pre-existing, rxe): REST handlers see the caller's `Cookie` request header in `self.router.headers.raw_headers`
+  (`headers = dict(request.headers)`, only `authorization` popped, event_handler_api.py:1396), while core's websocket path
+  removes it (#7360). A browser calling the REST API same-origin sends its HttpOnly cookies (reflex session, rxe OIDC token
+  cookies) along -> handler code can read them. Not echoed in REST bodies (the `SHOULD_NOT_LEAK` value never appears in any
+  response). Same on prev-ent -> not a regression. -> reflex-enterprise tracker.
+- Anomaly (pre-existing, rxe): MCP sessions see `client_ip = "0.0.0.0"` and no headers (`router_data_for_token(token)`
+  defaults), unlike REST; same on prev.
