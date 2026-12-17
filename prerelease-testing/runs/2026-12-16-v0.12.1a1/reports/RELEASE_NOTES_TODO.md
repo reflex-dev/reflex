@@ -8,3 +8,5 @@ Fragments already materialized into the v0.12.1a1 sections on r/pre-2026.12.16-4
 - Merging main into the train branch will hit modify/delete conflicts on edited fragments (deleted by materialization, modified on main): resolve by deleting the fragment and editing the CHANGELOG section instead.
 - Add a migration sentence for StringVar.replace regex $1/$& (vars-compiler V1).
 - PKG-05: fixed by #8329 (reflex floors on radix/sonner/dataeditor/plotly → train .dev0). Release base + the 4 leaves before core/reflex.
+- V1 (StringVar.replace) should be listed under Breaking Changes, not only Bug Fixes, with this sentence: "`StringVar.replace` now inserts its replacement literally, so `$1`, `$&` and other `$` patterns are no longer expanded, even with a regex search value; to keep JavaScript's substitution patterns, write the call as a raw Var, e.g. `rx.Var(f"{State.text}.replace(/(\w+)@(\w+)/g, '$2 at $1')").to(str)`, or compute the value in a backend computed var with `re.sub`." (raw-Var workaround verified on 0.12.1a1)
+- #8332 (enable_state message) and #8333 (hosting-cli scan skips .db) add new fragments only.

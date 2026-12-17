@@ -92,3 +92,81 @@ Run: `$W/bin/run.sh start new-ent $W/runs/parity_new parity-dev-new dev QA_EXPEC
   response). Same on prev-ent -> not a regression. -> reflex-enterprise tracker.
 - Anomaly (pre-existing, rxe): MCP sessions see `client_ip = "0.0.0.0"` and no headers (`router_data_for_token(token)`
   defaults), unlike REST; same on prev.
+
+## 2b. entgrid prod (single port 3460, account stub) — new: **7/7** (ENT-42 prod rows, ENT-29 `/coldefs` direct+reload `Make, Price`), 0 tracebacks.
+
+## 3. ENT-29 — `fixtures/enterprise/grid/src/entv` (prod, prerendered)
+Run: copy `fx/grid/src/entv` + `src/probe.py` to `$W/runs/entv_new`, `$W/bin/run.sh start new-ent $W/runs/entv_new entv-prod-new prod VERIFY_VENV=new-ent VERIFY_BACKEND_PORT=3460`,
+`cd $W/fx/grid && NO_PROXY=localhost,127.0.0.1 $SB/envs/driver/bin/python drivers/drive.py --app entv --url http://localhost:3460 --out out/entv_new_prod --server-venv new-ent`
+(drive.py / qa_common.py patched for macOS: `ps` instead of `/proc`, bundled Chromium). Result = the 0.10.0 record exactly:
+s1-s10/s13 `w_state` and `w_literal` 2h/6c (full load, reload, events, client nav, memo, on_load, second context, dynamic route),
+**s11 detail grids `Count, Value` x2 (state-valued `detail_cell_renderer_params`)**, s12 3 badges; boot = 1 `hydrate_and_load`
+in the socket.io CONNECT auth (auth keys now include `backend_url`), deltas root-only; 0 page errors, 0 tracebacks.
+`out/entv_new_prod.txt`, `out/entv_SUMMARY.md`.
+
+## 4. rxe 0.10.0 demos (copied from the v0.10.0 tarball + fixture QA overlays), `bin/demo.sh <venv> <demo> dev|prod <label>`
+| demo | new prod | new dev | prev prod | notes |
+|---|---|---|---|---|
+| ag_grid (20-route smoke / state coldefs probe / features / ModelWrapper+SSRM model) | 20/20, 7/7, 46/47, 24/29 | not run (dev features driver is the slow "patient" one; ENT-42 dev covered by entgrid) | 20/20, 7/7, 46/47, 24/29 (identical fails) | features fail = clipboard driver assumption (known); model 5 fails = known (SSRM/infinite text filter blank rows, SSRM reload right after generate, add dialog `met` str -> SQLite DateTime `TypeError` = ENT-32: the form DOES submit, so not #8233). Console: only AG Grid warning #129 on `/model-auth` (both). Server warnings identical (diffed). 2 tracebacks = the DateTime TypeError (both) |
+| dnd kanban | 27/27 | 27/27 | — | 0 console/page/http errors |
+| flow | 20/22 | 22/22 | — | prod fails = driver expectation "6 demos" + ENT-31/N-026 reload revert (known) |
+| mantine (+ /qa-mantine) | 23/23 (x2) | 23/23 | **22/23 (x2)** | prev fails `JsonInput on_change -> State` (typed value reverted to State value); passes on new both runs -> changed in new's favour. CMP-51 page error not observed on either |
+| map (4 routes) | 4/4 | 4/4 | — | |
+| highcharts (+ /qa) | 13/13 | 13/13 | — | |
+| tickets (UI + REST API) | 18/18 + API | 18/18 + API | — | API = known record: token/catalog/openapi 200, no/bad token 401, missing/wrong-type arg -> HTTP 200 + traceback (ENT-15, 3 tracebacks), non-JSON 500, unknown handler 405 |
+
+## 6. ENT-30 — OIDC cross-tab logout (`fixtures/enterprise/auth/src/vauth` + `drivers/vdrv.py`), dev + Redis 8469, mock IdP 8468
+Infra: `redis-server --port 8469`, IdP `IDP_VENV=prev-ent MOCK_OIDC_PORT=8468 $SB/envs/prev-ent/bin/python -I fx/auth/scripts/mock_oidc.py`
+(drivers patched 8638 -> 8468). App env: `AUTHLIB_INSECURE_TRANSPORT=1 OIDC_ISSUER_URI=http://localhost:8468 OIDC_CLIENT_ID=vauth-client OIDC_CLIENT_SECRET=vauth-client-secret REFLEX_REDIS_URL=redis://localhost:8469 QA_EXPECT_VENV=<venv>`.
+- Infra (not a reflex/rxe defect, same as the 0.12.0a1 note): the mock IdP run from `new-ent` (authlib **1.10.0b3**) 500s on
+  `POST /oauth2/authorize` (`AttributeError: 'FlaskOAuth2Request' object has no attribute 'redirect_uri'`); run it from prev-ent.
+- Harness slip (mine, resolved): the first new run got one malformed env var (zsh does not word-split `$VAR`), so rxe logged
+  `Building authorization request failed: OIDC client ID not configured`; with the env passed correctly it never recurs.
+- new: `xtab` **2/2 logged out, 0 accepted-after-logout**; `away` **2/2** (boot events `hydrate_and_load`, `reconcile_tokens_after_sync`);
+  `stale` P1 2/2, P2 2/2, P3 2/2, **P4 0/2**. prev: `xtab` 2/2, 0 accepted; `stale` identical (P4 0/2). 0 tracebacks.
+  P4 (synthetic control: helper tab clears ALL cookies incl. the 0.12 HttpOnly session cookie and writes hash "" while tab1
+  stays on /vault) leaves tab1 signed in (`who=alice`, protected `add` accepted) on BOTH 0.12.0 and 0.12.1a1 — differs from the
+  0.10.0-era record (3/3) but is not a regression of this train; the real logout paths (xtab/away) pass.
+- Core half (`fixtures/enterprise/auth/src/coregd`, core-only `State.get_delta` override): new dev/prod and prev dev/prod all
+  print `GET_DELTA_SAW theme='bogus-boot'` + `'bogus-nav'` -> boot-time storage values still routed through get_delta.
+- **ENT-30: still fixed.**
+
+## 7. **E-NEW-1 (HIGH, regression): rxe AuthPlugin app + any dynamic route (or runtime `add_var`) crashes at startup on reflex 0.12.1a1**
+
+Found by the #7882 duplicate-route probe (`src/routes`, `ROUTES_CASE=/[slug]`), minimized to `src/dynroute`.
+
+Cause: reflex-enterprise 0.10.0 `auth/cookie.py:186-195` — `HTTPCookie.__set_name__` (used by the OIDC provider states that
+AuthPlugin registers) replaces the owner's `_init_var_dependency_dicts` with
+`classmethod(partial(_init_cookie_dependencies, original=original))`, where `_init_cookie_dependencies(cls, *, original)` takes
+only `cls` (guarded by `if not hasattr(BaseState, "get_skip_vars")`, true on 0.12.x). reflex 0.12.1a1 (#8269, perf of dynamic
+routes) changed `BaseState._init_var_dependency_dicts(cls)` -> `(cls, added_vars=None)` and `_update_substate_vars` now calls
+`state._init_var_dependency_dicts(added_vars)` for every state in the tree. `_update_substate_vars` runs from
+`setup_dynamic_args` (every `add_page` with a `[arg]` route) and `add_var`. Result:
+`TypeError: _init_cookie_dependencies() takes 1 positional argument but 2 positional arguments (and 1 keyword-only argument) were given`
+from `app.add_page(...)` while importing the app module -> `reflex run` (dev and prod) exits before serving; `reflex compile` fails.
+
+| | reflex 0.12.1a1 + rxe 0.10.0 (new-ent) | reflex 0.12.0 + rxe 0.10.0 (prev-ent) |
+|---|---|---|
+| `src/dynroute` (AuthPlugin + `/post/[pid]`) `reflex compile --dry` | TypeError | Success |
+| same, `reflex run` dev / `--env prod` | server exits (TypeError), connection refused | serves `/post/7` (direct + client nav), 0 tracebacks |
+| same with `DYN_AUTH=0` (no AuthPlugin) | serves `post 7` | serves `post 7` |
+| fixture `fx/auth/src/vauthd` (`/item/[item]`, the #7360 deep-link fixture) compile | TypeError | Success |
+| `probes/addvar_probe.py` (AuthPlugin() then `S.add_var` / `rx.State.setup_dynamic_args`) | both TypeError | both OK |
+| `src/routes` with static extra routes (`/Login`, `/LOGOUT`, `/forbidden`) | `/Login`,`/LOGOUT` rejected: `RouteValueError: Route \`Login\` conflicts with route \`login\`; routes are matched case-insensitively.` (#7882, intended); `/forbidden` duplicate error | `/Login`,`/LOGOUT` accepted (silently unreachable); `/forbidden` same duplicate error |
+
+Repro (stranger-proof; needs only the two PyPI venvs):
+```
+SB=<scratch root>; D=<DEST>/src/dynroute            # rxconfig.py + dynroute/dynroute.py, 25 lines total
+cp -R $D /tmp/dynroute && cd /tmp/dynroute
+CI=true REFLEX_TELEMETRY_ENABLED=false $SB/envs/new-ent/bin/reflex compile --dry    # -> TypeError (traceback: dynroute-dev-new-traceback.txt)
+rm -rf .web reflex.lock; CI=true REFLEX_TELEMETRY_ENABLED=false $SB/envs/prev-ent/bin/reflex compile --dry  # -> Success
+# runtime: bin/run.sh start new-ent <copy> dynroute-dev-new dev  -> START FAILED; drivers/drive_dynroute.py on prev renders the page
+```
+Who is hit: every reflex-enterprise app that enables `AuthPlugin` (OIDC) and has at least one dynamic route page, or adds a
+state var at runtime — i.e. typical authenticated apps with `/item/[id]` pages cannot start after `pip install -U reflex`
+(rxe 0.10.0 pins no upper bound on reflex). It is a private-API break (`_init_var_dependency_dicts` signature) that the
+downstream monkeypatch depends on; fix either side (rxe: forward `*args, **kwargs` through `_init_cookie_dependencies`; reflex:
+keep calling the hook positionally-compatible, or provide `get_skip_vars`-style hook). Downstream issue -> belongs to
+reflex-enterprise's tracker too, but it blocks the reflex release.
+Note for reproducers: running `reflex compile` with one venv then the other in the same dir leaves a `reflex.lock` from the first;
+Reflex then refuses (`The persisted lockfile is out of sync ... Delete .../reflex.lock`) — delete it between venvs.
