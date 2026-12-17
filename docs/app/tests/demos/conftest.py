@@ -389,6 +389,14 @@ def event_count(page: Page) -> Callable[[str], int]:
     }""")
 
     def count(handler: str) -> int:
+        """Count events sent since the browser clock was paused.
+
+        Args:
+            handler: The handler name without its state prefix.
+
+        Returns:
+            The number of events sent to that handler.
+        """
         return page.evaluate(
             "handler => window.sentEvents.filter(name => name.endsWith('.' + handler)).length",
             handler,

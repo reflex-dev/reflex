@@ -235,13 +235,25 @@ def index():
 
 Below is an example of how to allow only a single file upload and render (in this case a video).
 
-```python demo box notest
+```python demo box
 rx.el.video(
     src="https://web.reflex-assets.dev/other/upload_single_video.webm",
     auto_play=True,
     controls=True,
     loop=True,
 )
+```
+
+```python test
+def test_upload_video(demo):
+    video = demo.locator("video")
+    expect(video).to_be_visible()
+    expect(video).to_have_attribute(
+        "src", "https://web.reflex-assets.dev/other/upload_single_video.webm"
+    )
+    expect(video).to_have_js_property("autoplay", True)
+    expect(video).to_have_js_property("controls", True)
+    expect(video).to_have_js_property("loop", True)
 ```
 
 ```python
