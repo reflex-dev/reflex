@@ -1,0 +1,205 @@
+{
+ "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.8195.19 Safari/537.36",
+ "console": [],
+ "failed": [],
+ "mismatch": [
+  {
+   "kind": "L",
+   "case": "lstrip0",
+   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "python": "a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "browser": "a\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　"
+  },
+  {
+   "kind": "S",
+   "case": "lstrip0",
+   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "python": "a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "browser": "a\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　"
+  },
+  {
+   "kind": "L",
+   "case": "rstrip0",
+   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "python": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a",
+   "browser": "\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　a"
+  },
+  {
+   "kind": "S",
+   "case": "rstrip0",
+   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "python": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a",
+   "browser": "\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　a"
+  },
+  {
+   "kind": "L",
+   "case": "stripxy0",
+   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "python": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "browser": "\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　"
+  },
+  {
+   "kind": "S",
+   "case": "stripxy0",
+   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "python": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "browser": "\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　"
+  },
+  {
+   "kind": "L",
+   "case": "stripemoji0",
+   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "python": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "browser": "\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　"
+  },
+  {
+   "kind": "S",
+   "case": "stripemoji0",
+   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "python": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "browser": "\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　"
+  },
+  {
+   "kind": "L",
+   "case": "stripempty0",
+   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "python": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "browser": "\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　"
+  },
+  {
+   "kind": "S",
+   "case": "stripempty0",
+   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "python": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "browser": "\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　"
+  },
+  {
+   "kind": "L",
+   "case": "lstripx0",
+   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "python": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "browser": "\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　"
+  },
+  {
+   "kind": "S",
+   "case": "lstripx0",
+   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "python": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "browser": "\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　"
+  },
+  {
+   "kind": "L",
+   "case": "rstripx0",
+   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "python": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "browser": "\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　"
+  },
+  {
+   "kind": "S",
+   "case": "rstripx0",
+   "input": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "python": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\r\u001c\u001d\u001e\u001f                  　",
+   "browser": "\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　a\t\n\u000b\f\n\u001c\u001d\u001e\u001f                  　"
+  },
+  {
+   "kind": "L",
+   "case": "lstrip11",
+   "input": "\t\n a \r\n",
+   "python": "a \r\n",
+   "browser": "a \n"
+  },
+  {
+   "kind": "S",
+   "case": "lstrip11",
+   "input": "\t\n a \r\n",
+   "python": "a \r\n",
+   "browser": "a \n"
+  },
+  {
+   "kind": "L",
+   "case": "stripxy11",
+   "input": "\t\n a \r\n",
+   "python": "\t\n a \r\n",
+   "browser": "\t\n a \n"
+  },
+  {
+   "kind": "S",
+   "case": "stripxy11",
+   "input": "\t\n a \r\n",
+   "python": "\t\n a \r\n",
+   "browser": "\t\n a \n"
+  },
+  {
+   "kind": "L",
+   "case": "stripemoji11",
+   "input": "\t\n a \r\n",
+   "python": "\t\n a \r\n",
+   "browser": "\t\n a \n"
+  },
+  {
+   "kind": "S",
+   "case": "stripemoji11",
+   "input": "\t\n a \r\n",
+   "python": "\t\n a \r\n",
+   "browser": "\t\n a \n"
+  },
+  {
+   "kind": "L",
+   "case": "stripempty11",
+   "input": "\t\n a \r\n",
+   "python": "\t\n a \r\n",
+   "browser": "\t\n a \n"
+  },
+  {
+   "kind": "S",
+   "case": "stripempty11",
+   "input": "\t\n a \r\n",
+   "python": "\t\n a \r\n",
+   "browser": "\t\n a \n"
+  },
+  {
+   "kind": "L",
+   "case": "lstripx11",
+   "input": "\t\n a \r\n",
+   "python": "\t\n a \r\n",
+   "browser": "\t\n a \n"
+  },
+  {
+   "kind": "S",
+   "case": "lstripx11",
+   "input": "\t\n a \r\n",
+   "python": "\t\n a \r\n",
+   "browser": "\t\n a \n"
+  },
+  {
+   "kind": "L",
+   "case": "rstripx11",
+   "input": "\t\n a \r\n",
+   "python": "\t\n a \r\n",
+   "browser": "\t\n a \n"
+  },
+  {
+   "kind": "S",
+   "case": "rstripx11",
+   "input": "\t\n a \r\n",
+   "python": "\t\n a \r\n",
+   "browser": "\t\n a \n"
+  }
+ ],
+ "n": 707,
+ "other": {
+  "regex_groups": "$2 at $1 $2 at $1",
+  "regex_amp": "<$&> <$&>",
+  "regex_plain": "X X",
+  "none_strip": "",
+  "none_lstrip": "",
+  "none_title": "",
+  "none_cap": "",
+  "none_upper": "",
+  "none_replace": "",
+  "none_length": "0",
+  "none_reversed": "",
+  "clicks": "0"
+ },
+ "clicks": "1"
+}
