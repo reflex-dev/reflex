@@ -1,0 +1,14 @@
+uv-allow reflex-components-core==0.12.1a1 rc=0 built_pyi=35 wheel_pyi=36 built_files=85 wheel_files=86 installed_ver=0.12.1a1
+  file list DIFF:
+50d49
+< reflex_components_core/core/upload.pyi
+uv-allow reflex-components-radix==0.12.1a1 rc=0 built_pyi=65 wheel_pyi=65 built_files=134 wheel_files=134 installed_ver=0.12.1a1
+  file list identical
+uv-allow reflex-components-sonner==0.10.2a1 rc=0 built_pyi=1 wheel_pyi=1 built_files=4 wheel_files=4 installed_ver=0.10.2a1
+  file list identical
+uv-allow reflex-components-dataeditor==0.10.3a1 rc=0 built_pyi=1 wheel_pyi=1 built_files=4 wheel_files=4 installed_ver=0.10.3a1
+  file list identical
+uv-allow reflex-components-plotly==0.11.1a1 rc=0 built_pyi=1 wheel_pyi=1 built_files=4 wheel_files=4 installed_ver=0.11.1a1
+  file list identical
+uv-allow reflex-base==0.12.1a1 rc=0 built_pyi=0 wheel_pyi=0 built_files=129 wheel_files=129 installed_ver=0.12.1a1
+  file list identical
