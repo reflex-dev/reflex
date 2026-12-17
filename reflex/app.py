@@ -882,6 +882,7 @@ class App(MiddlewareMixin, LifespanMixin):
         sio: The Socket.IO AsyncServer instance.
         html_lang: The language to add to the html root tag of every page.
         html_custom_attrs: Attributes to add to the html root tag of every page.
+        scroll_restoration: Whether React Router restores the scroll position of pages revisited through the history and resets it on navigation. Turn it off for a site whose links all load a new document, where the browser restores scroll positions itself.
         enable_state: Whether to enable [state](https://reflex.dev/docs/state/overview/) for the app. If False, the app will not use state.
         admin_dash: Removed. rx.AdminDash raises with a link to the migration guide.
         frontend_exception_handler: Frontend [error handler](https://reflex.dev/docs/utility-methods/exception-handlers/) function.
@@ -925,6 +926,8 @@ class App(MiddlewareMixin, LifespanMixin):
     html_lang: str | None = None
 
     html_custom_attrs: dict[str, str] | None = None
+
+    scroll_restoration: bool = dataclasses.field(default=True, kw_only=True)
 
     # A map from a route to an unevaluated page.
     _unevaluated_pages: dict[str, UnevaluatedPage] = dataclasses.field(
@@ -1312,7 +1315,9 @@ class App(MiddlewareMixin, LifespanMixin):
 
         # Lifespan events go to the outermost app, which may forward them, and to
         # each app a Starlette transformer mounts, as Starlette does not forward them.
-        lifespan_apps: list[ASGIApp] = []
+        # Each app is paired with the innermost Starlette transformer it wraps, whose
+        # lifespan only runs if that app forwards the events.
+        lifespan_apps: list[tuple[ASGIApp, Starlette | None]] = []
         if self.api_transformer is not None:
             api_transformers: Sequence[Starlette | Callable[[ASGIApp], ASGIApp]] = (
                 [self.api_transformer]
@@ -1320,6 +1325,7 @@ class App(MiddlewareMixin, LifespanMixin):
                 else self.api_transformer
             )
 
+            wrapped_transformer: Starlette | None = None
             for api_transformer in api_transformers:
                 if isinstance(api_transformer, Starlette):
                     if api_transformer.router.lifespan_context in self._lifespan_tasks:
@@ -1330,7 +1336,7 @@ class App(MiddlewareMixin, LifespanMixin):
                             "Remove the register_lifespan_task call."
                         )
                     if asgi_app is not api:
-                        lifespan_apps.append(asgi_app)
+                        lifespan_apps.append((asgi_app, wrapped_transformer))
                     # Mount the api to the starlette app.
                     api_transformer.add_exception_handler(
                         exceptions.SessionAuthorizationError,
@@ -1338,12 +1344,13 @@ class App(MiddlewareMixin, LifespanMixin):
                     )
                     api_transformer.mount("", asgi_app)
                     asgi_app = api_transformer
+                    wrapped_transformer = api_transformer
                 else:
                     # Transform the asgi app.
                     asgi_app = api_transformer(asgi_app)
 
             if asgi_app is not api:
-                lifespan_apps.append(asgi_app)
+                lifespan_apps.append((asgi_app, wrapped_transformer))
 
         cors_options = App._cors_options()
         asgi_app = SessionMiddleware(
@@ -1726,7 +1733,12 @@ class App(MiddlewareMixin, LifespanMixin):
             Returns:
                 Whether the route belongs to the app rather than a plugin.
             """
-            return format.format_route(route) in app_routes
+            route = format.format_route(route)
+            return (
+                route in app_routes
+                or self._find_route_conflict(app_routes, route, match_only=True)
+                is not None
+            )
 
         def make_add_page(plugin_name: str) -> AddPageProtocol:
             """Create a staged page registrar bound to one plugin.
@@ -1777,7 +1789,7 @@ class App(MiddlewareMixin, LifespanMixin):
 
                 existing_routes = app_routes.keys() | route_owners.keys()
                 if conflict := self._find_route_conflict(existing_routes, route_key):
-                    existing_route, existing_segment, new_segment = conflict
+                    existing_route, reason = conflict
                     existing_owner = (
                         "the app"
                         if existing_route in app_routes
@@ -1787,8 +1799,7 @@ class App(MiddlewareMixin, LifespanMixin):
                         f"Plugin {plugin_name} tried to register route "
                         f"`{route_key}`, but it conflicts with route "
                         f"`{existing_route}` defined by {existing_owner}; "
-                        "dynamic segment names must match "
-                        f"(`{existing_segment}` != `{new_segment}`)."
+                        f"{reason}."
                     )
                     raise exceptions.RouteValueError(msg)
 
@@ -1891,7 +1902,6 @@ class App(MiddlewareMixin, LifespanMixin):
         self._evaluated_pages.add(route)
 
         # Add the page.
-        self._check_routes_conflict(route)
         if save_page:
             self._pages[route] = component
         return component
@@ -1942,43 +1952,42 @@ class App(MiddlewareMixin, LifespanMixin):
             four_oh_four_load_events,
         )
 
-    def _check_routes_conflict(self, new_route: str):
-        """Verify if there is any conflict between the new route and any existing route.
-
-        Based on conflicts that React Router would throw if not intercepted.
-
-        Args:
-            new_route: the route being newly added.
+    def _check_routes_conflict(self) -> None:
+        """Check app routes once before evaluating pages.
 
         Raises:
-            RouteValueError: exception showing which conflict exist with the route to be added
+            RouteValueError: Two routes collide or disagree on a dynamic name.
         """
-        from reflex_base.utils.exceptions import RouteValueError
-
-        conflict = self._find_route_conflict(self._pages, new_route)
-        if conflict is not None:
-            route, existing_segment, new_segment = conflict
-            msg = (
-                "You cannot use different slug names for the same dynamic path "
-                f"in  {route} and {new_route} "
-                f"('{existing_segment}' != '{new_segment}')"
-            )
-            raise RouteValueError(msg)
+        # Only routes sharing the literal prefix before the first argument
+        # (or internal segment marker) can conflict. Static routes group by
+        # their entire path, so unrelated pages never need pairwise checks.
+        groups: dict[str, list[str]] = {}
+        for route in self._unevaluated_pages:
+            prefix = route.partition("[")[0].partition("__")[0].lower()
+            candidates = groups.setdefault(prefix, [])
+            if conflict := self._find_route_conflict(candidates, route):
+                existing, reason = conflict
+                msg = f"Route `{route}` conflicts with route `{existing}`; {reason}."
+                raise exceptions.RouteValueError(msg)
+            candidates.append(route)
 
     @staticmethod
     def _find_route_conflict(
-        existing_routes: Collection[str], new_route: str
-    ) -> tuple[str, str, str] | None:
-        """Find an existing route with incompatible dynamic segment names.
+        existing_routes: Collection[str], new_route: str, *, match_only: bool = False
+    ) -> tuple[str, str] | None:
+        """Find a duplicate path or incompatible dynamic segment names.
 
         Args:
             existing_routes: Routes already occupying the router tree.
             new_route: The route being added.
+            match_only: For plugin probes, require a full path match, not just
+                a conflicting dynamic segment in a shared prefix.
 
         Returns:
-            The conflicting route and differing segment names, or ``None``.
+            The conflicting route and reason, or ``None``.
         """
-        if "[" not in new_route:
+        # Only the exact index route serves the root.
+        if not existing_routes or new_route == constants.PageNames.INDEX_ROUTE:
             return None
 
         segments = (
@@ -1986,29 +1995,27 @@ class App(MiddlewareMixin, LifespanMixin):
             constants.RouteRegex.DOUBLE_SEGMENT,
             constants.RouteRegex.DOUBLE_CATCHALL_SEGMENT,
         )
-        replaced_new_route = replace_brackets_with_keywords(new_route)
+        new_parts = replace_brackets_with_keywords(new_route).split("/")
         for route in existing_routes:
-            replaced_route = replace_brackets_with_keywords(route)
+            if route == constants.PageNames.INDEX_ROUTE:
+                continue
+            parts = replace_brackets_with_keywords(route).split("/")
             for rw, nrw, r, nr in zip(
-                replaced_route.split("/"),
-                replaced_new_route.split("/"),
-                route.split("/"),
-                new_route.split("/"),
-                strict=False,
+                parts, new_parts, route.split("/"), new_route.split("/"), strict=False
             ):
-                if r == nr:
+                if r == nr or (match_only and rw == nrw):
                     continue
-                if rw in segments and nrw in segments:
-                    # Two dynamic segments with different names cannot share
-                    # the same position in the route tree.
-                    return route, r, nr
-                # A static segment differing from the other route's segment
-                # (static or dynamic) splits into its own subtree, so the rest
-                # of the route cannot conflict. e.g. /posts/[id]/info/[slug1]
-                # and /posts/[id]/info1/[slug1] is always going to be valid
-                # since info1 will break away into its own tree; likewise
-                # /posts/all is a legal static sibling of /posts/[id].
-                break
+                if rw in segments or nrw in segments:
+                    if not match_only and rw in segments and nrw in segments:
+                        reason = f"dynamic segment names must match (`{r}` != `{nr}`)"
+                        return route, reason
+                    # A static sibling of a dynamic segment starts its own subtree.
+                    break
+                if rw.lower() != nrw.lower():
+                    break
+            else:
+                if len(parts) == len(new_parts):
+                    return route, "routes are matched case-insensitively"
         return None
 
     def _get_frontend_packages(
@@ -2738,7 +2745,7 @@ class EventNamespace(AsyncNamespace):
             # Make sure this instance is watching for updates from other instances.
             await self._token_manager.ensure_lost_and_found_subscribed(self.emit_update)
         boot_event = frontend_schema = None
-        token = ""
+        token = backend_url = ""
         page = PageId("")
         if isinstance(auth, dict):
             boot_event = auth.get(constants.CompileVars.CONNECT_AUTH_EVENT)
@@ -2748,6 +2755,9 @@ class EventNamespace(AsyncNamespace):
             ):
                 token = client_token
             page = PageId(auth.get(constants.CompileVars.CONNECT_AUTH_PAGE, ""))
+            backend_url = format.reported_backend_url(
+                auth.get(constants.CompileVars.CONNECT_AUTH_BACKEND_URL)
+            )
         # A frontend compiled for another state tree is told so before it
         # hydrates; an older frontend sends no hash and is left alone. The
         # backend hash is cached on the state class, so this is one lookup.
@@ -2824,9 +2834,12 @@ class EventNamespace(AsyncNamespace):
             if otel.enabled:
                 otel.record_connection(1)
 
-            # Headers, client IP, and session id cannot change for the lifetime of
-            # the connection; compute them once instead of on every event.
-            self._static_router_data[sid] = self._build_static_router_data(sid, environ)
+            # Headers, client IP, session id and backend url cannot change for the
+            # lifetime of the connection; compute them once instead of on every
+            # event.
+            self._static_router_data[sid] = self._build_static_router_data(
+                sid, environ, backend_url
+            )
             self._sid_pages[sid] = page
 
             if boot_event is not None:
@@ -2895,12 +2908,16 @@ class EventNamespace(AsyncNamespace):
         socket_session.refresh_at = renewed.issued_at + manager.refresh_interval
         await self.emit("session_token", manager.encode(renewed, exchange=True), to=sid)
 
-    def _build_static_router_data(self, sid: str, environ: dict) -> dict[str, Any]:
+    def _build_static_router_data(
+        self, sid: str, environ: dict, backend_url: str = ""
+    ) -> dict[str, Any]:
         """Build the connection-scoped router_data entries for a socket.
 
         Args:
             sid: The Socket.IO session id.
             environ: The request information, including HTTP headers.
+            backend_url: The validated backend url the browser reported at
+                connect, or "" for none.
 
         Returns:
             The router_data entries that are constant for the connection.
@@ -2934,6 +2951,7 @@ class EventNamespace(AsyncNamespace):
             constants.RouteVar.SESSION_ID: sid,
             constants.RouteVar.HEADERS: headers,
             constants.RouteVar.CLIENT_IP: client_ip,
+            constants.RouteVar.BACKEND_URL: backend_url,
         }
 
     def on_disconnect(self, sid: str) -> asyncio.Task | None:

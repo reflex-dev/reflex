@@ -16,6 +16,7 @@ from reflex_base.utils import console
 from reflex_base.utils.exceptions import InvalidLifespanTaskTypeError
 from reflex_base.utils.types import ASGIApp, Message, Scope
 from starlette.applications import Starlette
+from starlette.routing import _DefaultLifespan
 
 from reflex.utils import prerequisites
 
@@ -92,17 +93,47 @@ async def _receive_message(
     return None
 
 
+def _skipped_lifespan_hint(transformer: Starlette | None) -> str:
+    """Describe the lifespan of a transformer that a failing wrapper skipped.
+
+    Args:
+        transformer: The Starlette transformer under the wrapper, if any.
+
+    Returns:
+        A sentence to append to the warning, or an empty string when the
+        transformer has no lifespan to skip.
+    """
+    if transformer is None:
+        return ""
+    context = transformer.router.lifespan_context
+    if getattr(context, "__module__", None) == "fastapi.routing":
+        # FastAPI's own context can wrap zero or more user hooks.
+        return (
+            f" Wrapped api_transformer: {transformer!r}. "
+            "Any startup or shutdown hooks configured on this app "
+            "or its routers may have been skipped."
+        )
+    if isinstance(context, _DefaultLifespan):
+        return ""
+    return (
+        f" The lifespan of api_transformer {transformer!r} "
+        f"({context!r}) may have been skipped."
+    )
+
+
 @contextlib.asynccontextmanager
-async def _run_asgi_lifespan(app: ASGIApp, server_scope: Scope):
+async def _run_asgi_lifespan(
+    app: ASGIApp, server_scope: Scope, wrapped_transformer: Starlette | None
+):
     """Send ASGI lifespan events to an app around the body of the context.
 
-    Like an ASGI server's "auto" lifespan mode, an app that raises, returns or
-    sends another message instead of answering the startup event is taken not
-    to support the protocol.
+    Continue without lifespan when an app does not acknowledge startup. Log a
+    warning with the traceback if the app raises before acknowledging startup.
 
     Args:
         app: The ASGI app.
         server_scope: The server's lifespan scope, whose ``state`` the app shares.
+        wrapped_transformer: The Starlette transformer the app wraps, if any.
 
     Yields:
         None once the app has started.
@@ -119,8 +150,18 @@ async def _run_asgi_lifespan(app: ASGIApp, server_scope: Scope):
         await received.put({"type": "lifespan.startup"})
         try:
             message = await _receive_message(app_task, sent) or {"type": "no answer"}
-        except Exception as err:
-            message = {"type": repr(err)}
+        except Exception:
+            logger.warning(
+                "ASGI app %r raised during lifespan startup. "
+                "Continuing without its lifespan. If this is HTTP middleware, "
+                "pass non-HTTP scopes through "
+                "(check scope['type'] before reading scope['path']).%s",
+                app,
+                _skipped_lifespan_hint(wrapped_transformer),
+                exc_info=True,
+            )
+            yield
+            return
         if message["type"] == "lifespan.startup.failed":
             msg = f"Lifespan startup of {app!r} failed: {message.get('message', '')}"
             raise RuntimeError(msg)
@@ -269,7 +310,10 @@ class LifespanMixin(AppMixin):
 
     @contextlib.asynccontextmanager
     async def _run_lifespan(
-        self, starlette_app: Starlette, asgi_apps: Sequence[ASGIApp], scope: Scope
+        self,
+        starlette_app: Starlette,
+        asgi_apps: Sequence[tuple[ASGIApp, Starlette | None]],
+        scope: Scope,
     ):
         """Run the lifespan tasks, then the ASGI lifespan protocol of each app.
 
@@ -277,7 +321,8 @@ class LifespanMixin(AppMixin):
 
         Args:
             starlette_app: The Starlette app passed to tasks accepting ``starlette_app``.
-            asgi_apps: The apps to send lifespan events to, in startup order.
+            asgi_apps: The apps to send lifespan events to, in startup order, each
+                with the Starlette transformer it wraps, if any.
             scope: The server's lifespan scope, whose ``state`` the apps share.
 
         Yields:
@@ -285,8 +330,10 @@ class LifespanMixin(AppMixin):
         """
         async with contextlib.AsyncExitStack() as stack:
             await stack.enter_async_context(self._run_lifespan_tasks(starlette_app))
-            for asgi_app in asgi_apps:
-                await stack.enter_async_context(_run_asgi_lifespan(asgi_app, scope))
+            for asgi_app, wrapped_transformer in asgi_apps:
+                await stack.enter_async_context(
+                    _run_asgi_lifespan(asgi_app, scope, wrapped_transformer)
+                )
             yield
 
     @overload

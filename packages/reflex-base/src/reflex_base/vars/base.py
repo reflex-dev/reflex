@@ -3233,36 +3233,58 @@ class ComputedVar(Var[RETURN_TYPE]):
             A dictionary mapping state names to the set of variable names
             accessed by the given obj.
         """
+        return self._dep_analysis(objclass, obj)[0]
+
+    def _dep_analysis(
+        self,
+        objclass: type[BaseState],
+        obj: FunctionType | CodeType | None = None,
+    ) -> tuple[dict[str, set[str]], frozenset[str] | None]:
+        """Determine var dependencies, and the names a new var could change them by.
+
+        Args:
+            objclass: the class obj this ComputedVar is attached to.
+            obj: the object to disassemble (defaults to the fget function).
+
+        Returns:
+            The dependencies as ``_deps`` returns them, and the names a new var
+            could rebind, including explicit dependencies and lookups that
+            found nothing, a property or a method. None indicates analysis failed.
+        """
         from .dep_tracking import DependencyTracker
 
         d = {}
         if self._static_deps:
-            d.update(self._static_deps)
+            # The tracker adds inferred dependencies to these sets in place.
+            d.update(
+                (state, names.copy()) for state, names in self._static_deps.items()
+            )
             # None is a placeholder for the current state class.
             if None in d:
                 d[objclass.get_full_name()] = d.pop(None)
 
+        # A new inherited var can change which state owns an explicit dependency.
+        static_names = frozenset[str]().union(*d.values())
         if not self._auto_deps:
-            return d
+            return d, static_names
 
         if obj is None:
             fget = self._fget
             if fget is not None:
                 obj = cast(FunctionType, fget)
             else:
-                return d
+                return d, static_names
 
         try:
-            return DependencyTracker(
-                func=obj, state_cls=objclass, dependencies=d
-            ).dependencies
+            tracker = DependencyTracker(func=obj, state_cls=objclass, dependencies=d)
         except Exception as e:
             logger.warning(
                 "Failed to automatically determine dependencies for computed var "
                 f"{objclass.__name__}.{self._name}: {e}. "
                 "Set auto_deps=False and provide accurate deps=['var1', 'var2'] to suppress this warning."
             )
-            return d
+            return d, None
+        return tracker.dependencies, static_names.union(tracker.rebindable)
 
     def mark_dirty(self, instance: StateNode) -> None:
         """Mark this ComputedVar as dirty.
@@ -4824,9 +4846,12 @@ class Field(Generic[FIELD_TYPE]):
 
     @overload
     def __get__(
-        self: Field[list[V]] | Field[list[V] | None],
-        instance: None,
-        owner: Any,
+        self: Field[list[V]], instance: None, owner: Any
+    ) -> ArrayVar[Sequence[V]]: ...
+
+    @overload
+    def __get__(
+        self: Field[list[V] | None], instance: None, owner: Any
     ) -> ArrayVar[Sequence[V]]: ...
 
     @overload
@@ -5224,7 +5249,7 @@ def _warn_restated_type(
     # A registered state's module is rewritten; name the one it was declared in.
     module = getattr(owner, "__original_module__", owner.__module__)
     declared_type = _type_name(declared.annotated_type)
-    console.warn(
+    logger.warning(
         f"The var `{key}` in {class_name} is declared as {declared_type} by "
         f"{module}.{owner.__name__}, but the mixin "
         f"{mixin.__module__}.{mixin.__name__} types it as "

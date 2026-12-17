@@ -314,6 +314,12 @@ def test_default_app(app: App):
     assert app.admin_dash is None
 
 
+def test_scroll_restoration_is_keyword_only():
+    """scroll_restoration keeps the positions of App's older positional fields."""
+    field = next(f for f in dataclasses.fields(App) if f.name == "scroll_restoration")
+    assert field.kw_only is True
+
+
 def test_multiple_states_error(
     monkeypatch: pytest.MonkeyPatch,
     test_state: BaseState,
@@ -500,6 +506,48 @@ def test_add_page_set_route_nested(app: App, index_page: ComponentCallable):
     assert app._unevaluated_pages == {}
     app.add_page(index_page, route=route)
     assert app._unevaluated_pages.keys() == {route}
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "reason"),
+    [
+        ("Foo", "foo", "routes are matched case-insensitively"),
+        ("Docs/start", "docs/Start", "routes are matched case-insensitively"),
+        ("users/[id]/Edit", "users/[id]/edit", "routes are matched case-insensitively"),
+        (
+            "Item/[id]",
+            "item/[slug]",
+            "dynamic segment names must match (`[id]` != `[slug]`)",
+        ),
+        (
+            "item/[id]",
+            "item/[[slug]]",
+            "dynamic segment names must match (`[id]` != `[[slug]]`)",
+        ),
+        (
+            "posts/__SINGLE_SEGMENT__",
+            "posts/[id]",
+            "dynamic segment names must match (`__SINGLE_SEGMENT__` != `[id]`)",
+        ),
+    ],
+)
+def test_compile_rejects_route_conflicts(index_page, about_page, first, second, reason):
+    """Reject conflicting routes before evaluating either page.
+
+    Args:
+        index_page: The first page.
+        about_page: The second page.
+        first: Initial route.
+        second: Conflicting route.
+        reason: Expected conflict explanation.
+    """
+    app = App(_state=EmptyState)
+    app.add_page(index_page, route=first)
+    app.add_page(about_page, route=second)
+    expected = f"Route `{second}` conflicts with route `{first}`; {reason}."
+    with pytest.raises(exceptions.RouteValueError, match=f"^{re.escape(expected)}$"):
+        app._compile(dry_run=True)
+    assert app._evaluated_pages == set()
 
 
 def test_add_page_on_load_tuple(app: App, index_page: ComponentCallable):
@@ -707,6 +755,103 @@ def test_api_transformer_lifespan_also_registered_warns(
     with caplog.at_level(logging.WARNING, logger="reflex.app"):
         app()
     assert ("runs twice" in caplog.text) is also_registered
+
+
+@pytest.mark.parametrize(
+    ("inner_kind", "with_outer"),
+    [("fastapi", False), ("starlette", True), ("empty", False)],
+    ids=["fastapi-then-middleware", "middleware-between-apps", "default-lifespan"],
+)
+def test_api_transformer_lifespan_warning_names_wrapped_transformer(
+    mocker: MockerFixture,
+    caplog: pytest.LogCaptureFixture,
+    inner_kind: str,
+    with_outer: bool,
+):
+    """Identify the custom lifespan behind middleware that raises on startup.
+
+    Args:
+        mocker: The mock fixture for skipping frontend compilation.
+        caplog: The log capture fixture.
+        inner_kind: Wrapped app and lifespan configuration.
+        with_outer: Whether another Starlette app mounts the wrapper.
+    """
+    events: list[str] = []
+
+    @contextlib.asynccontextmanager
+    async def inner_lifespan(app: Starlette):
+        """Record whether the wrapped startup hook is reached."""
+        events.append("inner startup")
+        yield
+
+    @contextlib.asynccontextmanager
+    async def outer_lifespan(app: Starlette):
+        """Record startup of a transformer with a separate lifespan target."""
+        events.append("outer startup")
+        yield
+
+    wrappers: list[ASGIApp] = []
+
+    def wrap(app: ASGIApp) -> ASGIApp:
+        """Wrap an app with middleware that assumes every scope has a path.
+
+        Args:
+            app: The ASGI app to wrap.
+
+        Returns:
+            The middleware wrapping the app.
+        """
+
+        async def middleware(scope: Scope, receive: Receive, send: Send) -> None:
+            """Read the HTTP path before calling the wrapped app."""
+            _ = scope["path"]
+            await app(scope, receive, send)
+
+        wrappers.append(middleware)
+        return middleware
+
+    if inner_kind == "fastapi":
+        inner = pytest.importorskip("fastapi").FastAPI(lifespan=inner_lifespan)
+    else:
+        inner = Starlette(lifespan=None if inner_kind == "empty" else inner_lifespan)
+    app = App(
+        api_transformer=[inner, wrap, Starlette(lifespan=outer_lifespan)]
+        if with_outer
+        else [inner, wrap]
+    )
+    mocker.patch.object(app, "_compile")
+
+    with TestClient(app()):
+        assert events == (["outer startup"] if with_outer else [])
+
+    (wrapper,) = wrappers
+    affected = (
+        f" The lifespan of api_transformer {inner!r} ({inner_lifespan!r}) "
+        "may have been skipped."
+        if inner_kind != "empty"
+        else ""
+    )
+    records = [
+        record
+        for record in caplog.records
+        if record.name == "reflex.app_mixins.lifespan"
+    ]
+    assert [(record.levelno, record.getMessage()) for record in records] == [
+        (
+            logging.WARNING,
+            (
+                f"ASGI app {wrapper!r} raised during lifespan startup. "
+                "Continuing without its lifespan. If this is HTTP middleware, "
+                "pass non-HTTP scopes through "
+                f"(check scope['type'] before reading scope['path']).{affected}"
+            ),
+        )
+    ]
+    exc_info = records[0].exc_info
+    assert exc_info is not None
+    error = exc_info[1]
+    assert isinstance(error, KeyError)
+    assert error.args == ("path",)
 
 
 def test_api_transformer_lifespan_startup_failure_stops_the_app(
@@ -2276,6 +2421,83 @@ async def test_upload_empty_chunk_request_dispatches_alias_handler(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "handler",
+    [
+        f"{FileUploadState.get_full_name()}.upload_alias_handler",
+        f"{ChunkUploadState.get_full_name()}.chunk_handle_upload_alias",
+    ],
+)
+@pytest.mark.parametrize(
+    ("reported", "router_data"),
+    [
+        (
+            "https://app.example.com/api/",
+            {constants.RouteVar.BACKEND_URL: "https://app.example.com/api/"},
+        ),
+        (None, {}),
+        ("javascript:alert(1)//", {}),
+        ("https://user:pw@app.example.com/", {}),
+    ],
+)
+async def test_upload_records_reported_backend_url(
+    token: str,
+    mocker: MockerFixture,
+    attached_mock_base_state_event_processor: BaseStateEventProcessor,
+    mock_root_event_context: EventContext,
+    handler: str,
+    reported: str | None,
+    router_data: dict[str, str],
+):
+    """An upload handler sees the backend url its request was sent to.
+
+    Uploads bypass the websocket, so the browser reports the url in a header,
+    kept only when it is shaped like the one a connect reports.
+
+    Args:
+        token: A token.
+        mocker: pytest mocker object.
+        attached_mock_base_state_event_processor: The event processor.
+        mock_root_event_context: The root event context, for the state manager.
+        handler: The buffered or streaming upload handler.
+        reported: The reflex-backend-url header, None for none.
+        router_data: The router data the upload event carries.
+    """
+    app = Mock(event_processor=attached_mock_base_state_event_processor)
+    enqueue = mocker.spy(attached_mock_base_state_event_processor, "enqueue")
+    boundary = "upload-backend-url-boundary"
+    request = _make_chunk_upload_request(
+        token,
+        handler,
+        _build_chunk_upload_multipart_body(boundary, []),
+        content_type=f"multipart/form-data; boundary={boundary}",
+    )
+    if reported is not None:
+        request.headers = Headers({**request.headers, "reflex-backend-url": reported})
+
+    async def form():  # noqa: RUF029
+        return FormData()
+
+    request.form = form
+
+    response = await upload(app)(request)
+    assert isinstance(response, StreamingResponse)
+    async for _ in response.body_iterator:
+        pass
+    await attached_mock_base_state_event_processor.join()
+
+    _, event = enqueue.call_args[0]
+    assert event.router_data == router_data
+
+    if environment.REFLEX_OPLOCK_ENABLED.get():
+        await mock_root_event_context.state_manager.close()
+    state = await mock_root_event_context.state_manager.get_state(
+        BaseStateToken(ident=token, cls=State)
+    )
+    assert state.router.session.backend_url == (reported if router_data else "")
+
+
+@pytest.mark.asyncio
 async def test_upload_chunk_invalid_offset_returns_400(
     token: str,
     mocker: MockerFixture,
@@ -2322,43 +2544,49 @@ async def test_upload_chunk_invalid_offset_returns_400(
     assert substate.completed_files == []
 
 
-class DynamicState(State):
-    """State class for testing dynamic route var.
+# Its computed var reads a route var that only the tests below add, so it is
+# registered in a context of its own: in the shared one, any other test that
+# compiles every registered state would fail on it.
+with RegistrationContext.ensure_context().fork() as _dynamic_state_context:
 
-    This is defined at module level because event handlers cannot be addressed
-    correctly when the class is defined as a local.
+    class DynamicState(State):
+        """State class for testing dynamic route var.
 
-    There are several counters:
-      * loaded: counts how many times `on_load` was triggered by the hydrate middleware
-      * counter: counts how many times `on_counter` was triggered by a non-navigational event
-          -> these events should NOT trigger reload or recalculation of router_data dependent vars
-      * side_effect_counter: counts how many times a computed var was
-        recalculated when the dynamic route var was dirty
-    """
+        This is defined at module level because event handlers cannot be addressed
+        correctly when the class is defined as a local.
 
-    loaded: int = 0
-    counter: int = 0
-
-    @rx.event
-    def on_load(self):
-        """Event handler for page on_load, should trigger for all navigation events."""
-        self.loaded = self.loaded + 1
-
-    @rx.event
-    def on_counter(self):
-        """Increment the counter var."""
-        self.counter = self.counter + 1
-
-    @computed_var
-    def comp_dynamic(self) -> str:
-        """A computed var that depends on the dynamic var.
-
-        Returns:
-            same as self.dynamic
+        There are several counters:
+          * loaded: counts how many times `on_load` was triggered by the hydrate middleware
+          * counter: counts how many times `on_counter` was triggered by a non-navigational event
+              -> these events should NOT trigger reload or recalculation of router_data dependent vars
+          * side_effect_counter: counts how many times a computed var was
+            recalculated when the dynamic route var was dirty
         """
-        return self.dynamic  # pyright: ignore[reportAttributeAccessIssue]
+
+        loaded: int = 0
+        counter: int = 0
+
+        @rx.event
+        def on_load(self):
+            """Event handler for page on_load, should trigger for all navigation events."""
+            self.loaded = self.loaded + 1
+
+        @rx.event
+        def on_counter(self):
+            """Increment the counter var."""
+            self.counter = self.counter + 1
+
+        @computed_var
+        def comp_dynamic(self) -> str:
+            """A computed var that depends on the dynamic var.
+
+            Returns:
+                same as self.dynamic
+            """
+            return self.dynamic  # pyright: ignore[reportAttributeAccessIssue]
 
 
+@pytest.mark.usefixtures("dynamic_state_context")
 def test_dynamic_arg_shadow(
     index_page: ComponentCallable,
     token: str,
@@ -2404,21 +2632,31 @@ def test_multiple_dynamic_args(
 
 
 @pytest.fixture
-def cleanup_dynamic_arg():
-    """Fixture to reset DynamicState class vars after each test."""
-    yield
+def dynamic_state_context() -> Generator[RegistrationContext, None, None]:
+    """Attach a fork of the context DynamicState is registered in, then restore State.
+
+    The route var a test adds lands on State, along with the dependency tracking
+    it brings, so both are put back as they were for the tests after it.
+
+    Yields:
+        The attached context.
+    """
+    var_dependencies = {var: set(deps) for var, deps in State._var_dependencies.items()}
+    potentially_dirty = set(State._potentially_dirty_states)
+    always_dirty = set(State._always_dirty_computed_vars)
+    with _dynamic_state_context.fork() as context:
+        yield context
     with contextlib.suppress(AttributeError):
         del State.dynamic  # pyright: ignore[reportAttributeAccessIssue]
-
     State.computed_vars.pop("dynamic", None)
     State.vars.pop("dynamic", None)
-    State._var_dependencies = {}
-    State._potentially_dirty_states = set()
-    State._always_dirty_computed_vars = set()
-    reload_state_module(__name__)
+    State._var_dependencies = var_dependencies
+    State._potentially_dirty_states = potentially_dirty
+    State._always_dirty_computed_vars = always_dirty
+    State.get_class_substate.cache_clear()
 
 
-@pytest.mark.usefixtures("cleanup_dynamic_arg")
+@pytest.mark.usefixtures("dynamic_state_context")
 @pytest.mark.asyncio
 async def test_dynamic_route_var_route_change_completed_on_load(
     index_page: ComponentCallable,
@@ -6147,7 +6385,9 @@ async def event_namespace_with_processor_mock(
     # state manager, as it does when the event processor creates the context.
     app._state_manager = attached_mock_event_context.state_manager
     app._event_processor = Mock(
-        enqueue=AsyncMock(),
+        # Resolves to the event's future, whose methods `on_event` calls without
+        # awaiting: an AsyncMock's would return coroutines nothing awaits.
+        enqueue=AsyncMock(return_value=Mock(spec=asyncio.Future)),
         _root_context=EventContext(
             token="", state_manager=app.state_manager, enqueue_impl=AsyncMock()
         ),
@@ -6205,6 +6445,72 @@ def _connect_environ() -> dict[str, Any]:
             "client": ("127.0.0.1", 1234),
         },
     }
+
+
+_LONGEST_BACKEND_URL = "https://app.example.com/" + "a" * 2023 + "/"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("reported", "recorded"),
+    [
+        ("https://app.example.com/", "https://app.example.com/"),
+        ("http://10.0.0.5:8000/api/", "http://10.0.0.5:8000/api/"),
+        ("http://[::1]:8000/", "http://[::1]:8000/"),
+        (_LONGEST_BACKEND_URL, _LONGEST_BACKEND_URL),
+        (_LONGEST_BACKEND_URL + "a/", ""),
+        ("https://app.example.com", ""),
+        ("https://app.example.com/api", ""),
+        ("https://app.example.com/?next=1", ""),
+        ("https://app.example.com/#top", ""),
+        ("https://app.example.com/?", ""),
+        (None, ""),
+        (8000, ""),
+        ("", ""),
+        ("/api/", ""),
+        ("javascript:alert(1)//", ""),
+        ("ws://app.example.com/", ""),
+        ("https://user:pw@app.example.com/", ""),
+        ("https:///api/", ""),
+        ("http://[::1/", ""),
+        ("http://app.example.com:65536/", ""),
+        ("https://@app.example.com/", ""),
+        ("https://app.example.com/\nforged log line", ""),
+        ("https://app.example.com/a b", ""),
+        ("https://app.ex\u00e4mple.com/", ""),
+    ],
+)
+async def test_on_connect_records_reported_backend_url(
+    token: str,
+    event_namespace_with_processor_mock: EventNamespace,
+    reported: Any,
+    recorded: str,
+):
+    """The backend url the browser reports at connect reaches every event.
+
+    Only an absolute http(s) url without credentials, as `URL.href` gives it,
+    is kept; anything else records no url. An event's own router data cannot
+    replace the url its connection reported.
+
+    Args:
+        token: A token.
+        event_namespace_with_processor_mock: The event namespace fixture.
+        reported: The backend url in the CONNECT auth packet, None for none.
+        recorded: The backend url the events' router data carries.
+    """
+    event_namespace = event_namespace_with_processor_mock
+    auth: dict[str, Any] = {"token": token}
+    if reported is not None:
+        auth[constants.CompileVars.CONNECT_AUTH_BACKEND_URL] = reported
+    await event_namespace.on_connect("sid1", _connect_environ(), auth)
+
+    payload = _client_event_payload()
+    payload["router_data"][constants.RouteVar.BACKEND_URL] = "https://forged.example/"
+    await event_namespace.on_event("sid1", payload)
+
+    enqueue_mock = cast(AsyncMock, event_namespace.app.event_processor.enqueue)
+    _, event = enqueue_mock.call_args[0]
+    assert event.router_data[constants.RouteVar.BACKEND_URL] == recorded
 
 
 def _client_event_payload() -> dict[str, Any]:
@@ -8189,8 +8495,12 @@ def test_write_stateful_pages_marker_concurrent_readers_see_valid_json(
             writers = [pool.submit(writer) for _ in range(4)]
             for future in writers:
                 future.result()
-        finally:
+        except BaseException:
+            # Frees the readers at once instead of after the barrier's timeout.
+            # Only on failure: once the last round is released, a reader can
+            # still be waking up in wait(), and an abort then breaks it.
             round_started.abort()
+            raise
         for future in readers:
             future.result()
     assert json.loads(marker.read_text()) == routes
