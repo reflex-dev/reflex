@@ -1583,6 +1583,7 @@ def test_daemon_restarts_when_installed_packages_change(
     from reflex.utils import prerequisites
 
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(prerequisites, "get_backend_dir", lambda: tmp_path)
     monkeypatch.setattr(compile_daemon, "_lock_path", lambda: tmp_path / "c.lock")
     monkeypatch.setattr(compile_daemon, "_reload_roots", lambda: [tmp_path])
     monkeypatch.setattr(compile_daemon, "_prepare_fork_parent", lambda roots: None)
@@ -1606,6 +1607,7 @@ def test_daemon_restarts_when_installed_packages_change(
     def watch(*args, watch_filter, rust_timeout, **kwargs):
         """Yield a timeout, a project edit or a stream of ignored writes."""
         nonlocal now_ms
+        assert compile_daemon._built_inputs_current() is True
         if activity == "idle":
             yield set()
         elif activity == "edit":
@@ -1620,6 +1622,7 @@ def test_daemon_restarts_when_installed_packages_change(
 
     monkeypatch.setattr(watchfiles, "watch", watch)
     assert compile_daemon._serve() == compile_daemon._RESTART_EXIT_CODE
+    assert compile_daemon._built_inputs_current() is None
     assert compiled == []
     if activity == "filtered":
         assert now_ms == compile_daemon._WATCH_TIMEOUT_MS
