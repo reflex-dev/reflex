@@ -807,9 +807,16 @@ class StateNode(EvenMoreBasicBaseState):
 
         Takes the lock and reloads the tree, unless this task holds it already
         or the event shares it, like a regular handler with the tasks it
-        starts, which it may be waiting for. Once the handler returned and
-        nothing else uses the tree, nothing holding the lock waits for a task,
-        so the block waits for the lock rather than keep the event open.
+        starts, which it may be waiting for.
+
+        Once the task that took a shared lock only waits to release it, with
+        no block and no inline handler run left using the tree, the block is
+        held back instead of sharing it, or a task entering the state again
+        and again would keep the lock held, and its client's next event
+        waiting. It shares the lock after all if a run starts on the tree
+        first, as that run may be waiting for its task. Otherwise the lock is
+        released, and taken again for the blocks held back, which share it
+        then (see ``EventContext._continue_lock``).
 
         Args:
             ctx: The event context to lock the tree for.
@@ -827,14 +834,22 @@ class StateNode(EvenMoreBasicBaseState):
         from reflex.state import State
 
         async with contextlib.AsyncExitStack() as stack:
-            # Only a task of the event holding the lock shares it, and once
-            # the lock is being released only while the tree is still in use.
-            if (
-                not activate
-                and held is not None
-                and (sharers := locks.sharers) is not None
-                and (not locks.releasing or sharers or ctx.inline_tasks)
-            ):
+            # Only a task of the event holding the lock shares it.
+            sharers = None
+            while not activate:
+                # A lock being taken again to be shared is waited for.
+                if locks.continuing is None and (
+                    (sharers := locks.sharers) is None
+                    or sharers
+                    or ctx.inline_tasks
+                    or not locks.releasing
+                ):
+                    break
+                # Else nothing uses the tree anymore: the lock is released as
+                # soon as the task that took it runs, whatever this task does.
+                await locks.wait_to_share()
+                held = locks.held.get(ctx.token)
+            if held is not None and sharers is not None:
                 # The lock is released only once the state is exited.
                 exited = asyncio.get_running_loop().create_future()
                 sharers[exited] = asyncio.current_task()
