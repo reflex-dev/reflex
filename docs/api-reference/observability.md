@@ -177,10 +177,14 @@ does the export, `otel.event.name` (the attempt record's, or your own
 name; outside the CLI it stays an ordinary attribute.
 
 Your application's own loggers go through the root logger, where the SDK
-installs no handler by default: set
-`OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED=true` or use
-[`opentelemetry-instrumentation-logging`](https://opentelemetry-python-contrib.readthedocs.io/en/latest/instrumentation/logging/logging.html).
-Two things to know when you do:
+installs no handler by default: install
+[`opentelemetry-instrumentation-logging`](https://opentelemetry-python-contrib.readthedocs.io/en/latest/instrumentation/logging/logging.html)
+0.61b0 or later, which adds one when it is instrumented, by
+`opentelemetry-instrument` or by `LoggingInstrumentor().instrument()` after
+`ReflexInstrumentor().instrument()`. Leave
+`OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED` unset: opentelemetry-sdk
+1.46 ignores it, and while it is `true` the instrumentation adds no handler
+either, so the root logger gets none. Two things to know once it has one:
 
 - The root logger's level defaults to `WARNING`, so `INFO` and `DEBUG`
   records of your loggers are dropped before any handler sees them. Lower it
