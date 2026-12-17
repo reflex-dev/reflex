@@ -94,7 +94,8 @@ def posts():
 
 - `files` accepts individual paths and glob patterns. Relative paths start at the project root. A new matching file, a removal, or a content change invalidates the page. Use a glob to track files in a directory.
 - `env` lists environment variable names. Reflex compares a digest on each compile. Restart a running development server to pick up changes in its parent shell. Keep secrets out of rendered output.
-- `volatile=True` re-evaluates the page on every compile. You can also call `rx._x.mark_volatile()` during page evaluation, for example inside a helper that reads the clock or calls an external service.
+- Use `@rx._x.compile_dependencies(volatile=True)` on a page function to re-evaluate only that page on every compile.
+- Call `rx._x.mark_volatile()` in a shared helper when its output depends on the clock or an external service. Once the call runs, Reflex can recompile every page that imports the helper’s module, even pages that never call the helper. This covers helpers that cache a result and return it to later pages without running the call again.
 
 Use these options for inputs read while building the frontend. Volatile pages still need a compile to update. These declarations do not trigger a compile on a timer or update the page on each visit.
 

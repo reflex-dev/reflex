@@ -469,9 +469,12 @@ def _record_read(path: object) -> None:
 def mark_volatile() -> None:
     """Make the page being evaluated recompile on every compile.
 
-    For a page whose output depends on an input the cache cannot see: a read
-    made by a C extension or on another thread, the clock, a subprocess. A no-op outside a compile that
-    records dependencies.
+    Use for inputs the cache cannot see, such as the clock or a subprocess.
+    A helper may cache its result, so this also marks pages that depend on
+    the calling module. To limit recompilation to one page, decorate its
+    function with ``@rx._x.compile_dependencies(volatile=True)``.
+
+    This has no effect outside a compile that records dependencies.
     """
     if (target := _active_reads.get()) is not None:
         target.add(VOLATILE_DEP)
