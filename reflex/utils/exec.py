@@ -1245,6 +1245,11 @@ def run_granian_backend_prod(
             Args:
                 exit_code: The exit code to terminate with.
             """
+            # A signal sent to the process group stops the workers directly.
+            # Granian counts a worker that exits before it terminates it as a
+            # crash, which the time on_shutdown takes would otherwise allow.
+            for wrk in self.wrks:
+                wrk.interrupt_by_parent = True
             if on_shutdown is not None:
                 on_shutdown()
             super().shutdown(exit_code)

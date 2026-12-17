@@ -3059,8 +3059,8 @@ def test_compile_app_without_state_rejects_state_reads(
     with pytest.raises(ReflexRuntimeError) as err:
         compiler.compile_app(app, dry_run=True, use_rich=False)
     assert str(err.value) == (
-        "To access rx.State in frontend components, at least one subclass of "
-        "rx.State must be defined in the app."
+        "To access rx.State in frontend components, the app must enable state: "
+        "remove enable_state=False from rx.App()."
     )
 
 

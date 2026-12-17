@@ -30,7 +30,7 @@ from reflex_base.config import get_config
 from reflex_base.constants import CompileVars, RouteVar
 from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.environment import environment
-from reflex_base.event.context import EventContext
+from reflex_base.event.context import SHARER_ROUNDS_WARNING, EventContext
 from reflex_base.event.processor import BaseStateEventProcessor
 from reflex_base.event.processor.base_state_processor import (
     _check_valid_yield,
@@ -6146,6 +6146,144 @@ async def test_lock_of_a_regular_handler_is_shared_by_its_own_tasks_only(
     assert sorted(order[len(held) :]) == ["next", "outside"]
 
 
+@pytest.mark.parametrize(
+    ("blocks", "warned"),
+    [(SHARER_ROUNDS_WARNING - 1, False), (SHARER_ROUNDS_WARNING + 5, True)],
+)
+async def test_back_to_back_blocks_of_a_task_warn_that_the_event_stays_open(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+    caplog: pytest.LogCaptureFixture,
+    blocks: int,
+    warned: bool,
+):
+    """A task entering the state again right after leaving it is reported once.
+
+    Each block shares the handler's lock, so the event waits for the whole
+    loop and the client's next event with it. Past ``SHARER_ROUNDS_WARNING``
+    blocks in a row, the release logs one warning naming the task.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        token: The client token.
+        caplog: Fixture capturing log records.
+        blocks: How many blocks the task enters back to back.
+        warned: Whether the warning is expected.
+    """
+    entered = asyncio.Event()
+    detached: list[asyncio.Task] = []
+
+    class TickerState(State):
+        n: int = 0
+
+        async def _tick(self):
+            """Enter the state ``blocks`` times with nothing awaited between."""
+            for _ in range(blocks):
+                async with self:
+                    entered.set()
+                    await asyncio.sleep(0.001)
+                    self.n += 1
+
+        @event
+        async def run(self):
+            """Start the ticker and return once it shares the lock."""
+            detached.append(asyncio.create_task(self._tick(), name="ticker"))
+            await entered.wait()
+
+    with caplog.at_level(logging.WARNING, logger="reflex_base.event.context"):
+        async with real_base_state_processor as processor:
+            future = await processor.enqueue(
+                token, Event.from_event_type(TickerState.run())[0]
+            )
+            await asyncio.wait_for(future.wait_all(), timeout=5)
+            await asyncio.wait_for(asyncio.gather(*detached), timeout=5)
+
+    messages = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "reflex_base.event.context"
+    ]
+    assert messages == (
+        [
+            (
+                f"An event is still waiting after {SHARER_ROUNDS_WARNING} "
+                "`async with self` blocks of task(s) ticker, and the client's next "
+                "event waits for it. A task that enters the state again right after "
+                "leaving it keeps the event open: wait between the blocks, for "
+                "example with `await asyncio.sleep(0.01)` (a single "
+                "`await asyncio.sleep(0)` is not enough), or run long-running "
+                "work in a background event."
+            )
+        ]
+        if warned
+        else []
+    )
+
+
+async def test_waiting_between_blocks_of_a_task_lets_its_event_end(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+    caplog: pytest.LogCaptureFixture,
+):
+    """A task that waits between its blocks lets its event end after the first one.
+
+    The event waits only for the block in progress when the handler returns.
+    Once the task waits between blocks, the release finds none sharing the
+    lock and ends the event, and later blocks take the lock on their own, so
+    nothing is reported.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        token: The client token.
+        caplog: Fixture capturing log records.
+    """
+    entered = asyncio.Event()
+    detached: list[asyncio.Task] = []
+    blocks_done: list[int] = []
+
+    class WaitingTickerState(State):
+        n: int = 0
+
+        async def _tick(self):
+            """Enter the state repeatedly, waiting between the blocks."""
+            for _ in range(SHARER_ROUNDS_WARNING + 5):
+                async with self:
+                    entered.set()
+                    await asyncio.sleep(0.001)
+                    self.n += 1
+                blocks_done.append(self.n)
+                # Long enough, even with Windows' coarse timers, for the event
+                # to end before the next block starts.
+                await asyncio.sleep(0.05)
+
+        @event
+        async def run(self):
+            """Start the ticker and return once it shares the lock."""
+            detached.append(asyncio.create_task(self._tick(), name="ticker"))
+            await entered.wait()
+
+    with caplog.at_level(logging.WARNING, logger="reflex_base.event.context"):
+        async with real_base_state_processor as processor:
+            future = await processor.enqueue(
+                token, Event.from_event_type(WaitingTickerState.run())[0]
+            )
+            await asyncio.wait_for(future.wait_all(), timeout=5)
+            ended_after = len(blocks_done)
+            await asyncio.wait_for(asyncio.gather(*detached), timeout=5)
+
+    assert ended_after == 1
+    assert blocks_done == list(range(1, SHARER_ROUNDS_WARNING + 6))
+    assert [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "reflex_base.event.context"
+    ] == []
+
+
 async def test_task_of_a_background_handler_waits_for_its_final_flush(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
@@ -6434,6 +6572,7 @@ async def test_release_lock_waits_for_nested_and_late_inline_runs(
         caplog: The log capture fixture.
     """
     release = asyncio.Event()
+    outer_done = asyncio.Event()
 
     class NestedState(State):
         log: list[str] = []
@@ -6449,7 +6588,6 @@ async def test_release_lock_waits_for_nested_and_late_inline_runs(
 
         @event
         async def failing(self):
-            # Still running when the release drains, so it is gathered there.
             await release.wait()
             msg = "inline boom"
             raise ValueError(msg)
@@ -6467,7 +6605,8 @@ async def test_release_lock_waits_for_nested_and_late_inline_runs(
 
         @event
         async def parent(self):
-            asyncio.ensure_future(NestedState.outer())  # noqa: RUF006
+            outer = asyncio.ensure_future(NestedState.outer())
+            outer.add_done_callback(lambda _: outer_done.set())
             await asyncio.sleep(0)
             self.log = [*self.log, "parent"]
 
@@ -6483,7 +6622,9 @@ async def test_release_lock_waits_for_nested_and_late_inline_runs(
             next_future = await processor.enqueue(
                 token, Event.from_event_type(NestedState.next_event())[0]
             )
-            await asyncio.sleep(0.05)
+            # Let the first drain finish waiting for outer before its two
+            # children can complete and unregister themselves.
+            await asyncio.wait_for(outer_done.wait(), 5)
             assert not next_future.done()
             release.set()
             await asyncio.wait_for(next_future, 5)

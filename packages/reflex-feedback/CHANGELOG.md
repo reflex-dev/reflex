@@ -1,3 +1,14 @@
+## v0.1.1 (2026-12-16)
+
+### Features
+
+- In an app Reflex Build deploys or previews (`REFLEX_APP_ID` and `REFLEX_ACCESS_TOKEN` are set), `FeedbackPlugin` with no `on_feedback_received` or `REFLEX_FEEDBACK_HANDLER` now sends feedback to the app's owner on Reflex Build, so enabling the plugin is all such an app needs: ([#8324](https://github.com/reflex-dev/reflex/issues/8324))
+
+  ```bash
+  REFLEX_EXTRA_PLUGINS=reflex_feedback.FeedbackPlugin
+  ```
+
+
 ## v0.1.0 (2026-12-16)
 
 ### Features
