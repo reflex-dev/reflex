@@ -82,3 +82,60 @@ Open rows, as recorded on 0.12.0:
 Harness change from the a4 pass: `h.py` used to build the Redis manager on `Redis.from_url`, redis-py's own pool
 (capped at 100 connections on redis-py 8), which made `t13` fail on Redis with "Too many connections" on 0.12.0. It now
 uses `prerequisites.get_redis()`, the client an app gets, so the Redis results describe a real app on each version.
+
+## 0.12.1 additions: Redis failure modes and `async with self` hand-off (1210/F-007, F-013, F-014, F-015, F-017)
+
+Ports: Redis 8911 (shared with `run.sh`), password Redis **8912**, self-owned Redis **8913** (the probe starts and
+kills it), refused port **8914** (must stay empty), prod server **3830**. Needs `redis-server` and `redis-cli` on
+`PATH`; every password is a dummy (`rightpw`, `offpw`, `nopw`).
+
+| file | what | IDs |
+|---|---|---|
+| `run_redis_events.sh [auth dead restart b2b open]` | stages `statemgr/` into `$W`, runs the in-process probes below with `$SB/envs/${VENV:-new}`, one output file per case in `$W/out/`, prints the result lines | |
+| `statemgr/r_auth.py` | time until `get_redis_sync()` / `get_redis()` raise, for a refused port, wrong password, NOAUTH, unknown and disabled ACL users, NOPERM, WRONGTYPE, and an AuthorizationError injected into the connect | 1210/F-007 (#8327) |
+| `statemgr/r_dead_modify.py` | one `modify_state` after its own Redis (8913) is killed | 1210/F-015 (open) |
+| `statemgr/r_restart_notify.py` | a lock waiter across a Redis kill + restart (`OPLOCK=0/1`): poll interval and `notify-keyspace-events` after the restart | 1210/F-017 (open) |
+| `statemgr/e_back_to_back.py <case>` | a fire-and-forget task doing 40 `async with self` blocks (0.5 s inside) back to back; `ticker_in` (no gap), `ticker_in_sleep001` (`await asyncio.sleep(0.01)` between blocks), `ticker_in_sleep0` (one `sleep(0)`): time until the next client event runs, count of "still waiting" warnings | 1210/F-014 (#8339) |
+| `statemgr/e_open_block.py never` | a block that never exits: does the next event stall? | 1210/F-013 |
+| `ev14/run_ev14.sh [venv]` | F-014 on a real prod server (`ev14/app`, Chromium through `$SB/envs/driver`): memory and Redis, with and without `EV14_GAP=0.01`, Redis 40 rounds + reload; then `authfail`: `reflex run --env prod` against a wrong password, an unknown user and a refused port | 1210/F-014, F-007 |
+
+```bash
+SB=<scratch> bash run_redis_events.sh                 # all groups, VENV=new; ~3 min
+SB=<scratch> bash run_redis_events.sh auth b2b        # a subset
+SB=<scratch> bash ev14/run_ev14.sh new                # ~4 min; needs $SB/envs/driver (playwright)
+```
+
+Expected. All recorded on **0.12.1a2** (redis-py 8.2.1) unless marked; the final carries the same state-manager and
+Redis code, but these were not re-run on it:
+
+- `auth`: refused still retried, about 4.2–4.8 s sync and async. Wrong password, NOAUTH, unknown ACL user, disabled
+  ACL user: **0.00 s** sync and async, `AuthenticationError` (`invalid username-password pair or user is disabled.`;
+  NOAUTH: `HELLO must be called with the client already authenticated, ...`). NOPERM (`NoPermissionError`) and
+  WRONGTYPE (`ResponseError`) 0.00 s. Injected AuthorizationError: sync 0.00 s, async ~5.1 s as `ConnectionError`.
+  That is informational: redis-py's async `connect_check_health` re-wraps it, and no real server raises it. Positive
+  control 0.12.1a1: the four auth cases take 4.2–5.3 s (retried).
+- `dead` (F-015, **open**): one `modify_state` takes 9.52 s / 8.99 s and raises `ConnectionError` chained on
+  `ConnectionError` (0.12.1a1 9.19 s; 0.12.0 0.01 s). A fix shows a time near 0.
+- `restart` (F-017, **open**, recorded on 0.12.1a1, same on 0.12.0): after the restart `notify-keyspace-events` is
+  empty, so a waiter falls back to polling (1.0 s instead of 0.9 s); with `OPLOCK=1` it waits the full 4.0 s.
+- `b2b` (F-014): `ticker_in` (memory and Redis): the next event runs after ~19.8 s with **exactly 1** warning; Redis
+  also logs a `LockExpiredError`. The warning (logger `reflex_base.event.context`):
+  > An event is still waiting after 10 `async with self` blocks of task(s) USER-W, and the client's next event waits
+  > for it. A task that enters the state again right after leaving it keeps the event open: wait between the blocks,
+  > for example with `await asyncio.sleep(0.01)` (a single `await asyncio.sleep(0)` is not enough), or run
+  > long-running work in a background event.
+
+  `ticker_in_sleep001`: 0.2 s, 0 warnings, all 40 ticks written. `ticker_in_sleep0`: 19.7–19.8 s, 1 warning (one
+  `sleep(0)` does not help a block that awaits inside). Positive control 0.12.1a1: same times, **0** warnings. The
+  hold itself is by design (deferred), only the warning was added.
+- `open` (F-013): `next event STALLED > 25s; first event done=False`, memory and Redis (unchanged, by design).
+- `ev14` (prod server): memory no gap: `inc` after 14.8 s, 1 warning (`task(s) EV14-WORKER`); memory gap 0.01: 0.2 s,
+  0 warnings; Redis no gap: 14.7 s, 1 warning, 1 LockExpiredError; Redis gap: 0.2 s, 0 warnings, no errors; Redis
+  40 rounds + reload: 19.8 s, live ticks 40, **ticks 0 after reload** (the task's writes are lost when its lock
+  expires: known, by design), 1 warning, 1 LockExpiredError, no toast. 0.12.1a1: identical numbers, 0 warnings.
+- `authfail`: wrong password and unknown user exit **rc=1 after about 2.0–2.4 s**, refused after about 7 s, each with
+  `Unable to connect to Redis: invalid username-password pair or user is disabled.` (refused: `Unable to connect to Redis: Error 61 connecting to 127.0.0.1:8914. Connection refused.`; the errno and its text differ on Linux).
+  0.12.1a1: rc 1 after 7.6 s for the auth cases.
+
+Known: the first `reflex run` of `ev14` on a fresh copy installs `node_modules` (~1 min); the ACL `noperm` user
+exists only for `auth`.

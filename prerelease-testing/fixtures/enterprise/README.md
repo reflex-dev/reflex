@@ -24,6 +24,7 @@ grid/  bin/            start/stop/run (own apps), demo.sh / ag_demo.sh (enterpri
                        drive_dnd, drive_flow, probe_flow_reload, drive_mantine, drive_highcharts, drive_tickets, api_tickets, drive_rxeapp, probe_aggrid_min)
        demo_overlay/   OUR QA pages for enterprise demos (ag_grid/qa_extras.py, mantine/qa_mantine.py, highcharts/qa_highcharts.py)
 azure/ bin/ src/azapp drivers/drive_az.py   reflex-azure-auth against the mock IdP
+dynroute/              0.12.1: AuthPlugin + dynamic route startup (1210/F-001), add_var probe, route-arg render (F-021); see the end of this file
 ```
 
 - Scripts run in place from the repo and never write into it: app copies (with `.web`), logs, shots and driver outputs go to
@@ -50,6 +51,7 @@ azure/ bin/ src/azapp drivers/drive_az.py   reflex-azure-auth against the mock I
 | AG Grid demo (`ag_demo.sh`) | prod 3606, dev 3607/8607 |
 | other demos (`demo.sh`) | prod 3608, dev 3609/8609 |
 | azure | dev 3630/8630, prod 8631 |
+| dynroute (0.12.1, `dynroute/run.sh`) | dev 3610/8610 |
 
 `auth/bin/stop_app.sh` also kills any leftover listener on 3620-3639, 8620-8628, 8630-8637; `grid/bin/start.sh` refuses
 ports outside 3600-3619/8600-8619.
@@ -164,3 +166,34 @@ Fixture fixes made while curating (test code): `a4auth/apps/components` replaced
 needed `AgentState.bump(1)`: a bare `on_click=AgentState.bump` with an `amount: int` arg is rejected at compile with
 `EventHandlerArgTypeMismatchError`, correct framework behaviour); `ENT_DRV` needs `pytest` (the upstream test module imports it);
 background launches no longer use `cd ... && setsid ... &` (the subshell held the caller's stdout pipe open).
+
+## 0.12.1 addition: `dynroute/` (1210/F-001, F-021; re-verify row 28)
+
+From the 0.12.1 pass (`enterprise/` and `reverify-a2/packaging-otel-ent/` at `82adb1b12`). reflex 0.12.1a1 changed
+`BaseState._init_var_dependency_dicts` to take `added_vars`, and reflex-enterprise 0.10.0's `HTTPCookie.__set_name__`
+replaces that hook with a one-argument partial, so every rxe app with AuthPlugin and a dynamic route crashed at startup.
+
+| file | what |
+|---|---|
+| `dynroute/src/dynroute` | 25 lines: `rxe.Config` with AuthPlugin (`DYN_AUTH=0` drops it), pages `/` (a link to `/post/7`) and `/post/[pid]` rendering a computed var `PostState.title = f"post {self.pid}"` in `#title` |
+| `dynroute/probes/addvar_probe.py <venv>` | instantiates AuthPlugin (registers the OIDC states and their HTTPCookie descriptors), then `State.add_var` and `setup_dynamic_args`, which both reach `_update_substate_vars` |
+| `dynroute/drivers/drive_dynroute.py <base> <label> <pid> <shots>` | loads `/post/<pid>` directly, then clicks `/post/7` from `/`; records `#title`, console, page errors, HTTP >= 400; ends with a `RESULT` line |
+| `dynroute/run.sh [venv ...]` | per venv (default `$ENT_NEW`): `reflex compile --dry` of dynroute and of `auth/src/vauthd`, the add_var probe, dynroute in dev with and without AuthPlugin (3610/8610), driven; outputs in `$WORK/dynroute/` |
+
+Run (dev only, so `CI=true` is enough for the PyPI wheel; no account stub): `$F/dynroute/run.sh new-ent prev-ent`.
+
+Expected, recorded on **0.12.1a2** + reflex-enterprise 0.10.0 (the final 0.12.1 ships the same `reflex/state.py`
+fix, #8336; not re-run on the final):
+- compile `--dry`: dynroute `Success` (27/27), vauthd `Success` (31/31); `add_var OK`, `setup_dynamic_args OK`.
+- AuthPlugin (`auth=1`): the server starts with 0 tracebacks; `direct='post' nav7='post'`, 0 page errors, 0 HTTP >= 400.
+  The missing route arg is **1210/F-021** (open, pre-existing: 0.12.0 also renders `post`); the root delta carries
+  `pid: "7"` but no `PostState.title` delta follows.
+- No AuthPlugin (`auth=0`): `direct='post 123' nav7='post 7'`.
+- `prev-ent` (0.12.0 + rxe 0.10.0): compile `Success`, both probe lines OK, `post` / `post` with AuthPlugin.
+- Positive control (`reflex==0.12.1a1` + `reflex-enterprise==0.10.0`): both compiles and both probe lines fail with
+  `TypeError: _init_cookie_dependencies() takes 1 positional argument but 2 positional arguments (and 1 keyword-only argument) were given`.
+- Pin `reflex-enterprise==0.10.0` in the control venv: the rxe follow-up of #8336 (forward `*args, **kwargs`, or stop
+  patching the private hook) would remove the crash on the rxe side too (not tested; no such rxe release existed).
+
+Quirks: the dev console holds only React Router / DevTools / vite noise; the 0.12.1a2 run also ran the other rxe 0.10.0
+demos in dev (dnd 27/27, mantine 23/23, map 4/4, highcharts 13/13) with `grid/bin/demo.sh`.

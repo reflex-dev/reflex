@@ -578,31 +578,33 @@ cycles used the same numbers.
 
 **Campaign key.** `1210` is the 0.12.1a1 pass, its a2 re-verification and the final smoke (`history/2026-12-16-v0.12.1/`).
 Repro paths are relative to the run directory, preserved at commit `82adb1b12` of this branch under
-`prerelease-testing/runs/2026-12-16-v0.12.1a1/` (`git show 82adb1b12:prerelease-testing/runs/2026-12-16-v0.12.1a1/<path>`).
+`prerelease-testing/runs/2026-12-16-v0.12.1a1/` (`git show 82adb1b12:prerelease-testing/runs/2026-12-16-v0.12.1a1/<path>`). A repro that starts with `fixtures/`
+is a maintained copy under `prerelease-testing/fixtures/`, made portable, with its run command and the expected result
+in that area's README; the run-directory path follows it for the original logs.
 
 | ID | Title | Sev | Regression vs 0.12.0 | Status @ 0.12.1 | Repro |
 |---|---|---|---|---|---|
-| 1210/F-001 | rxe 0.10.0 AuthPlugin app with a dynamic route crashes at startup (`_init_cookie_dependencies()` TypeError) | HIGH | yes (#8269) | **fixed** (#8336); rxe needs no change | `enterprise/src/dynroute`, `enterprise/probes/addvar_probe.py` |
-| 1210/F-002 | reflex floors the re-released leaf packages at their old finals, so upgrades keep the old leaves | MEDIUM | yes (PKG-05) | **fixed** (#8329) | `packaging/NOTES.md` |
-| 1210/F-003 | `reflex run --env prod` stopped by a signal to its process group exits 1 | MEDIUM | yes (#7906) | **fixed** (#8334) | `build-plugins-cli/scripts/sig_matrix.sh` |
-| 1210/F-004 | untyped submit buttons in `rx.dialog.close` / `alert_dialog.action` stop submitting | MEDIUM | yes (#8233) | **fixed** (#8328): they submit again, with a dev deprecation warning; the break moves to 0.13 | `components/apps/dlgapp`, `reverify-a2/components/` |
-| 1210/F-005 | an older opentelemetry-sdk is reported as "not installed", no telemetry | MEDIUM | yes (#8115) | **fixed** (#8330) | `otel-workflow/NOTES.md` |
-| 1210/F-006 | inline `rx.toast.provider` loses the Radix theme tokens | LOW | yes (#8279) | **fixed** (#8326, sonner 0.10.2) | `components/apps/vcapp`, `reverify-a2/components/drivers/drive_toast2.py` |
-| 1210/F-007 | Redis authentication errors are retried for about 5 s | LOW | yes (#8138) | **fixed** (#8327) | `shared-redis/NOTES.md` |
-| 1210/F-008 | PostCSS pin below Vite 8.3.8's range, a second PostCSS nested under vite | LOW | yes (#8317) | **fixed** (#8331) | `upgrade/NOTES.md` |
+| 1210/F-001 | rxe 0.10.0 AuthPlugin app with a dynamic route crashes at startup (`_init_cookie_dependencies()` TypeError) | HIGH | yes (#8269) | **fixed** (#8336); rxe needs no change | `fixtures/enterprise/dynroute/` (run `enterprise/src/dynroute`, `enterprise/probes/addvar_probe.py`) |
+| 1210/F-002 | reflex floors the re-released leaf packages at their old finals, so upgrades keep the old leaves | MEDIUM | yes (PKG-05) | **fixed** (#8329) | `fixtures/upgrade/packaging/pip_upgrades.sh` (run `packaging/NOTES.md`) |
+| 1210/F-003 | `reflex run --env prod` stopped by a signal to its process group exits 1 | MEDIUM | yes (#7906) | **fixed** (#8334) | `fixtures/upgrade/lifecycle/bin/sig_matrix.sh` (run `build-plugins-cli/scripts/sig_matrix.sh`, `reverify-a2/runtime/sig/`) |
+| 1210/F-004 | untyped submit buttons in `rx.dialog.close` / `alert_dialog.action` stop submitting | MEDIUM | yes (#8233) | **fixed** (#8328): they submit again, with a dev deprecation warning; the break moves to 0.13 | `fixtures/components/` `run.sh dialog` (run `components/apps/dlgapp`, `reverify-a2/components/`) |
+| 1210/F-005 | an older opentelemetry-sdk is reported as "not installed", no telemetry | MEDIUM | yes (#8115) | **fixed** (#8330) | `fixtures/otel/sdk136.sh` (run `otel-workflow/NOTES.md`) |
+| 1210/F-006 | inline `rx.toast.provider` loses the Radix theme tokens | LOW | yes (#8279) | **fixed** (#8326, sonner 0.10.2) | `fixtures/components/` `run.sh toast` (run `components/apps/vcapp`, `reverify-a2/components/drivers/drive_toast2.py`) |
+| 1210/F-007 | Redis authentication errors are retried for about 5 s | LOW | yes (#8138) | **fixed** (#8327) | `fixtures/state_managers/` `run_redis_events.sh auth`, `ev14/run_ev14.sh` (authfail) (run `shared-redis/NOTES.md`) |
+| 1210/F-008 | PostCSS pin below Vite 8.3.8's range, a second PostCSS nested under vite | LOW | yes (#8317) | **fixed** (#8331) | `fixtures/upgrade/packaging/postcss_check.sh` (run `upgrade/NOTES.md`) |
 | 1210/F-009 | `enable_state=False` compile error asks for an `rx.State` subclass | LOW | newly reachable (#7630) | **fixed** (#8332) | `vars-compiler/NOTES.md` |
-| 1210/F-010 | `reflex cloud scan` uploads `reflex.db` | LOW (privacy) | no | **fixed** (#8333, hosting-cli 0.2.10; reflex 0.12.1 requires it) | `packaging/NOTES.md` |
-| 1210/F-011 | reflex-otel instrumentation floors unsatisfiable with api>=1.37 | LOW | yes (#8115) | **fixed** (#8330) | `packaging/NOTES.md` |
+| 1210/F-010 | `reflex cloud scan` uploads `reflex.db` | LOW (privacy) | no | **fixed** (#8333, hosting-cli 0.2.10; reflex 0.12.1 requires it) | `fixtures/upgrade/packaging/scan.sh` (offline; run `packaging/NOTES.md`) |
+| 1210/F-011 | reflex-otel instrumentation floors unsatisfiable with api>=1.37 | LOW | yes (#8115) | **fixed** (#8330) | `fixtures/otel/floors.sh` (run `packaging/NOTES.md`) |
 | 1210/F-012 | `StringVar.replace` no longer expands `$1`/`$&` | LOW | intended (#8136) | **documented**: Breaking entry with migration | `vars-compiler/NOTES.md` |
-| 1210/F-013 | a block that never leaves `async with self` stalls the tab; with Redis it ends in `LockExpiredError` | LOW | intended (#8252) | **documented** in the #8252 entry | `events-locking/NOTES.md` |
-| 1210/F-014 | back-to-back `async with self` blocks in a task keep the event open | LOW | yes (#8252) | **mitigated**: warning after 10 rounds (#8339); redesign is #8340; #8338 parked | `LOW_IMPACT_VALIDATION.md`, `reverify-a2/runtime/` |
-| 1210/F-015 | about 10 s to fail an event during a Redis outage | LOW | yes (#8138) | **open**, not filed | `shared-redis/NOTES.md` |
+| 1210/F-013 | a block that never leaves `async with self` stalls the tab; with Redis it ends in `LockExpiredError` | LOW | intended (#8252) | **documented** in the #8252 entry | `fixtures/state_managers/statemgr/e_open_block.py` (run `events-locking/NOTES.md`) |
+| 1210/F-014 | back-to-back `async with self` blocks in a task keep the event open | LOW | yes (#8252) | **mitigated**: warning after 10 rounds (#8339); redesign is #8340; #8338 parked | `fixtures/state_managers/` `run_redis_events.sh b2b`, `ev14/` (run `LOW_IMPACT_VALIDATION.md`, `reverify-a2/runtime/`) |
+| 1210/F-015 | about 10 s to fail an event during a Redis outage | LOW | yes (#8138) | **open**, not filed | `fixtures/state_managers/statemgr/r_dead_modify.py` (run `shared-redis/NOTES.md`) |
 | 1210/F-016 | keyword-partial trigger arguments move to the unbound parameters | LOW | intended (#8078) | **documented** | `events-locking/NOTES.md` |
-| 1210/F-017 | keyspace notifications are not re-enabled after a Redis restart | LOW (MEDIUM with oplock) | no | **open**, not filed; workaround: `notify-keyspace-events` in the server config | `shared-redis/drive_redis_restart.py` |
+| 1210/F-017 | keyspace notifications are not re-enabled after a Redis restart | LOW (MEDIUM with oplock) | no | **open**, not filed; workaround: `notify-keyspace-events` in the server config | `fixtures/state_managers/statemgr/r_restart_notify.py` (run `shared-redis/drive_redis_restart.py`) |
 | 1210/F-018 | the esbuild CSS minifier still loses precision with TailwindV4Plugin | LOW | new setting (#8015) | **open**, docs fix not filed | `build-plugins-cli/NOTES.md` |
-| 1210/F-019 | `path_ops.rm` can leave `.web/node_modules` unreadable | LOW | no | **open**, not filed | `build-plugins-cli/scripts/rm_chmod_probe.py` |
+| 1210/F-019 | `path_ops.rm` can leave `.web/node_modules` unreadable | LOW | no | **open**, not filed | `fixtures/upgrade/inst/scripts/rm_chmod_probe.py` (run `build-plugins-cli/scripts/rm_chmod_probe.py`) |
 | 1210/F-020 | `reflex init` fetches AGENTS.md from a feature-branch URL | LOW | no | **open**, not filed | `reports/lowimpact-compiler-cli.md` |
-| 1210/F-021 | rxe AuthPlugin dynamic route renders without the route arg | LOW | no | **open**; deferred to the AuthPlugin move into this repo | `enterprise/NOTES.md` |
+| 1210/F-021 | rxe AuthPlugin dynamic route renders without the route arg | LOW | no | **open**; deferred to the AuthPlugin move into this repo | `fixtures/enterprise/dynroute/` (run `enterprise/NOTES.md`) |
 | 1210/F-022 | pre-existing lows: `rx.memo` param named `key`, env.py tracebacks, namespace arity tracebacks, gunicorn orphans, stale Tailwind postcss config, oversize-toast "bytes", plugin head ValueError, unvalidated `frontend_css_minifier`, rxe REST/MCP anomalies | LOW | no | **open**, not filed | `FINDINGS.md` FINDING-022 |
 
 Informational, from the a2 re-verification: an alpha reflex floors its leaves at their alphas, so pip keeps an older
@@ -761,8 +763,8 @@ as a positive control first.
 | 11 | CLI-16 | Dev backend refuses fast while the app module is broken and after shutdown; stays bound across hot reload | Granian supervisor socket handling (#7114, #7217) | — |
 | 12 | EVT-04 | Prod + Redis + default workers: 6/6 backend-initiated deltas delivered | Worker identity assignment at fork (#7108) | — |
 | 13 | HYD-15, CMP-05 | Backend-only / prebuilt-frontend workers serialize state referencing bundled libraries; module-scope `bundle_library()` survives compile | Bundled-library registry lifecycle (#7096, #7109) | enterprise |
-| 14 | CMP-31 | Prod with the default badge: `#portal` and every lower-priority app wrap reach the DOM; data_editor overlay opens | App-wrap nesting (#7218; general form still open as CMP-32) | — |
-| 15 | CMP-11 | Moment pages: un-localed siblings stay English next to a `locale="fr"` moment; `locale="en"` builds in prod | Component bumps (react-moment) | — |
+| 14 | CMP-31 | Prod with the default badge: `#portal` and every lower-priority app wrap reach the DOM; data_editor overlay opens | App-wrap nesting (#7218; general form still open as CMP-32) | components (`run.sh grid`) |
+| 15 | CMP-11 | Moment pages: un-localed siblings stay English next to a `locale="fr"` moment; `locale="en"` builds in prod | Component bumps (react-moment) | components (`run.sh grid`) |
 | 16 | ENT-01, ENT-02, CLI-03 | `dynamic.bundled_libraries`, `reflex.page.DECORATED_PAGES`, `get_config(reload=True)` still work with a DeprecationWarning | Deprecated shims are scheduled for removal in 1.0; rxe still reading them would break | enterprise |
 | 17 | CMP-01, EVT-02 | Hostile upload filenames stay inside the upload dir; `client_error` with no payload is ignored without a traceback | Security fixes in network-facing handlers | — |
 | 18 | SESS-01, SESS-09 | Cookie matrix, dev and prod single port, pages on localhost / 127.0.0.1 / a LAN address over plain HTTP: exact `Set-Cookie` strings, state across reload / nav / back, upload 200, a new tab starts fresh | Cookie attributes and the plain-HTTP path (#8132, #8147, #8197) | sessions |
@@ -775,6 +777,6 @@ as a positive control first.
 | 25 | HYD-17, SESS-10 | Safari and Firefox session matrix on a Mac, first party and in same-site / cross-site iframes, plain HTTP and HTTPS, behind the Host-rewriting proxy; storage denied | Browser cookie partitioning and storage policies change with browser releases | webkit |
 | 26 | PKG-05, PKG-17 | After the final: stock pip (no `--pre`) fresh install, `-U` from the previous final and from the last alpha (`--uploaded-prior-to`), `reflex==<previous final>` today, `reflex[db]`: all finals, `pip check` clean, app 9/9 in dev, prod and export | Sibling floors written by the release waves | release_smoke |
 | 27 | ENT-42, TP-10 | Current reflex-enterprise (AG Grid state grid, ModelWrapper and SSRM rows) and xy (`xy[reflex]` prod charts) on the new reflex. ENT-43 (the Add dialog) has no fixture yet: re-check it by hand with the repro in its row | Downstream packages depend on session cookies and router data | release_smoke |
-| 28 | 1210/F-001 | reflex-enterprise AuthPlugin with a dynamic route, and the `add_var` probe, compile and serve on the new reflex | Changes to `_init_var_dependency_dicts` or `_update_substate_vars` (#8269, #8336) | — (`82adb1b12` enterprise/) |
-| 29 | 1210/F-004 | Dialog submit matrix: untyped, `type="submit"` and `type="button"` buttons in `rx.dialog.close` and `alert_dialog.action`, valid and invalid forms, Cancel on an invalid form, dev and prod, both motion settings | `submitFormBeforeClose` (#8233, #8328); the 0.13 break | — (`82adb1b12` reverify-a2/components/) |
-| 30 | 1210/F-003 | `reflex run --env prod` stopped by group SIGINT/SIGTERM exits 0 with 1 and 2 workers; a second signal forces 130/143 | granian shutdown override (#7906, #8334) | — (`82adb1b12` build-plugins-cli/scripts/) |
+| 28 | 1210/F-001 | reflex-enterprise AuthPlugin with a dynamic route, and the `add_var` probe, compile and serve on the new reflex | Changes to `_init_var_dependency_dicts` or `_update_substate_vars` (#8269, #8336) | enterprise (`dynroute/run.sh`) |
+| 29 | 1210/F-004 | Dialog submit matrix: untyped, `type="submit"` and `type="button"` buttons in `rx.dialog.close` and `alert_dialog.action`, valid and invalid forms, Cancel on an invalid form, dev and prod, both motion settings | `submitFormBeforeClose` (#8233, #8328); the 0.13 break | components (`run.sh dialog`) |
+| 30 | 1210/F-003 | `reflex run --env prod` stopped by group SIGINT/SIGTERM exits 0 with 1 and 2 workers; a second signal forces 130/143 | granian shutdown override (#7906, #8334) | upgrade (`lifecycle/bin/sig_matrix.sh`) |
