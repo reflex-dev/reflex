@@ -1768,7 +1768,8 @@ async function submit(s) {
  * @param {ReturnType<typeof describe>} metadata
  * @returns {Promise<FeedbackState["refusal"]>} Why the app refused it, or ""
  *   once it has it.
- * @throws {Error} When the backend failed, or could not be reached.
+ * @throws {Error} When the backend failed or could not be reached, or a proxy
+ *   in front of it refused the upload for another reason than its size.
  */
 async function send(s, videos, metadata) {
   await waitForSession();
@@ -1795,8 +1796,10 @@ async function send(s, videos, metadata) {
   }
   const body = await response.json().catch(() => null);
   if (REFUSALS.has(body?.refusal)) return body.refusal;
-  // A proxy in front of the backend may limit the size too.
-  return response.status === 413 ? "too_large" : "refused";
+  // A 4xx naming no refusal is not the backend's, but a proxy's in front of
+  // it: sending again may get past it, unless it limits the size.
+  if (response.status === 413) return "too_large";
+  throw new Error(`Feedback endpoint answered ${response.status}`);
 }
 
 /**

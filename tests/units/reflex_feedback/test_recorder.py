@@ -94,24 +94,24 @@ def test_vars_match_the_browser_module():
 
 
 @pytest.mark.parametrize(
-    ("field", "literal"),
+    ("field", "values"),
     [
-        ("status", recorder.Status),
-        ("problem", recorder.Problem),
-        ("refusal", recorder.Refusal),
-        ("microphone", recorder.Microphone),
-        ("microphoneProblem", recorder.MicrophoneProblem),
+        ("status", get_args(recorder.Status)),
+        ("problem", get_args(recorder.Problem)),
+        ("refusal", ("", *get_args(recorder.Refusal))),
+        ("microphone", get_args(recorder.Microphone)),
+        ("microphoneProblem", get_args(recorder.MicrophoneProblem)),
     ],
 )
-def test_values_match_the_browser_module(field: str, literal: type):
+def test_values_match_the_browser_module(field: str, values: tuple[str, ...]):
     """The documented values of a field are the ones the browser module gives it."""
-    assert tuple(re.findall(r'"(\w*)"', _state_type()[field])) == get_args(literal)
+    assert tuple(re.findall(r'"(\w*)"', _state_type()[field])) == values
 
 
 def test_refusals_match_the_endpoint():
     """The browser takes each refusal the endpoint answers, and only those."""
     (names,) = re.findall(r"const REFUSALS = new Set\(\[(.*?)\]\);", MODULE, re.DOTALL)
-    refusals = set(get_args(recorder.Refusal)) - {""}
+    refusals = set(get_args(recorder.Refusal))
     assert set(re.findall(r'"(\w+)"', names)) == refusals
     assert set(feedback._REFUSALS) == refusals
 

@@ -34,7 +34,8 @@ _SENDER_CLAIMS = ("sub", "email", "name")
 # The longest claim Reflex Build keeps: an email address's longest form.
 _MAX_CLAIM = 320
 # What the browser tells the user for each refusal Reflex Build names by its
-# code. Any other code of a 4xx is "refused".
+# code. Any other code of a 4xx is "refused". A full app's storage answers a
+# 507, which is a refusal: sending again fails until its owner deletes some.
 _REFUSALS: dict[str, Refusal] = {
     "feedback_off": "not_accepting",
     "feedback_storage_full": "not_accepting",
@@ -124,9 +125,9 @@ class ReflexBuildFeedback(rx.State):
         except APIStatusError as error:
             refusal = _REFUSALS.get(error.code)
             if refusal is None:
-                # Only Reflex Build's own refusals carry a code. A 5xx, or an
-                # answer from storage or a proxy, is a failure the browser may
-                # get past by sending the recording again.
+                # Only Reflex Build's own refusals carry a code. Any other 5xx,
+                # or an answer from storage or a proxy, is a failure the browser
+                # may get past by sending the recording again.
                 if not error.code or error.status_code >= 500:
                     raise
                 refusal = "refused"

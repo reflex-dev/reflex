@@ -269,6 +269,8 @@ def _failure(failed: str) -> rx.Var[str]:
 def _send_again_label() -> rx.Var[str]:
     """Get the label of the button that sends a recording again after it failed.
 
+    The button is left out for a recording too large to send.
+
     Returns:
         "Retry" when sending it again may work, else "Send".
     """
@@ -378,7 +380,10 @@ def _controls() -> rx.Component:
         (
             "failed",
             rx.fragment(
-                button(_send_again_label(), on_click=recorder.send),
+                rx.cond(
+                    recorder.refusal != "too_large",
+                    button(_send_again_label(), on_click=recorder.send),
+                ),
                 button("Save video", on_click=recorder.save_videos),
                 discard,
             ),

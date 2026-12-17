@@ -69,9 +69,6 @@ Problem = Literal[
     "failed",
 ]
 Refusal = Literal[
-    # The upload failed, as the backend or the network did: sending it again
-    # may work.
-    "",
     # The app is not taking feedback for now, as its owner turned it off.
     "not_accepting",
     # The app takes feedback only from its signed-in users.
@@ -165,8 +162,8 @@ problem: StringVar
 # The browser's description of the problem, for the user to pass on.
 error: StringVar
 # Why the app refused the last upload: one of the values of ``Refusal``. Empty
-# when it was not refused, which while ``status`` is ``"failed"`` means sending
-# it again may work.
+# when it was not refused, which while ``status`` is ``"failed"`` means the
+# backend or the network failed, and sending it again may work.
 refusal: StringVar
 # The seconds left until the recording stops and is sent on its own.
 time_left: NumberVar[int]

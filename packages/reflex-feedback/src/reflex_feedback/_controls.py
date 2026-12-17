@@ -221,8 +221,21 @@ def recovery() -> rx.Component:
                 role="alert",
             ),
             rx.el.button("Download", type="button", on_click=recorder.save_videos),
-            rx.el.button("Discard", type="button", on_click=recorder.discard),
-            rx.el.button(ui._send_again_label(), type="button", on_click=recorder.send),
+            rx.el.button(
+                "Discard",
+                type="button",
+                on_click=recorder.discard,
+                class_name="rxfb-discard",
+            ),
+            rx.cond(
+                recorder.refusal != "too_large",
+                rx.el.button(
+                    ui._send_again_label(),
+                    type="button",
+                    on_click=recorder.send,
+                    class_name="rxfb-send",
+                ),
+            ),
             class_name="rxfb-recovery",
         ),
         rx.cond(~_show_progress(), ui.toolbar()),

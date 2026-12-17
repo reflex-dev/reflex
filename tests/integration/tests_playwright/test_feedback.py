@@ -84,8 +84,8 @@ def FeedbackApp():
     # (times in ISO 8601), each file's name, bytes and type, the tab's client
     # token, the user's name, and whether the state was read-only.
     received: list[tuple] = []
-    # What the handler does with the next submissions instead of taking them:
-    # fail, or return a refusal, as reflex_feedback.reflex_build does.
+    # The refusals the handler returns for the next submissions instead of
+    # taking them, as reflex_feedback.reflex_build does.
     refusals: list[str] = []
 
     class UserState(rx.State):
@@ -103,11 +103,7 @@ def FeedbackApp():
             artifacts: Sequence[reflex_feedback.FeedbackArtifact],
         ):
             if refusals:
-                refusal = refusals.pop(0)
-                if refusal == "fail":
-                    msg = "The store is down."
-                    raise RuntimeError(msg)
-                return _Refused(refusal)  # pyright: ignore[reportArgumentType]
+                return _Refused(refusals.pop(0))  # pyright: ignore[reportArgumentType]
             try:
                 self.submissions = -1
             except ImmutableStateError:
@@ -929,12 +925,31 @@ def test_discard_recording(feedback_app: AppHarness, capture_page: Page):
     expect(pause).to_be_visible()
 
 
-# The handler's failure is reported to the app's exception handler, which logs it.
-@pytest.mark.ignore_console_error
+def _record_and_send(page: Page, status: int | None = None):
+    """Record the tab, then stop and send the recording.
+
+    Args:
+        page: The app's page.
+        status: The status a proxy in front of the backend answers the upload
+            with, without a body, or None to let it through.
+    """
+    page.get_by_role("button", name="Feedback", exact=True).click()
+    expect(page.get_by_role("button", name="Pause recording")).to_be_visible()
+    _wait_for_saved(page, chunks=1)
+    if status is not None:
+        page.route(
+            "**/_reflex/feedback",
+            lambda route: route.fulfill(status=status, body="Proxy"),
+            times=1,
+        )
+    page.get_by_role("button", name="Stop & send").click()
+
+
 def test_refused_upload_kept(feedback_app: AppHarness, capture_page: Page):
     """An upload the app refuses says why, and keeps the recording to send later.
 
-    A failure offers to retry. Once the app takes the recording, it is sent.
+    A failure, or a proxy's refusal, offers to retry. Once the app takes the
+    recording, it is sent. One too large to send can only be kept or discarded.
 
     Args:
         feedback_app: The running app.
@@ -946,44 +961,48 @@ def test_refused_upload_kept(feedback_app: AppHarness, capture_page: Page):
     refusals = feedback_app.app_module.refusals
     sent = len(received)
     _open_app(feedback_app, page)
-    page.get_by_role("button", name="Feedback", exact=True).click()
-    expect(page.get_by_role("button", name="Pause recording")).to_be_visible()
-    _wait_for_saved(page, chunks=1)
-    # A proxy in front of the backend refuses it as too large.
-    endpoint = "**/_reflex/feedback"
-    page.route(endpoint, lambda route: route.fulfill(status=413, body="Too large"))
-    page.get_by_role("button", name="Stop & send").click()
     recovery = page.locator(".rxfb-recovery")
     alert = recovery.get_by_role("alert")
-    expect(alert).to_have_text(
-        "This recording is too large to send. Download it to keep it."
-    )
-    page.unroute(endpoint)
-    refusals.extend(["fail", "not_accepting", "sign_in_required"])
-    # Each time: the button that sends it, then what the user is told and the
-    # button that sends it again.
-    for button, message, again in [
-        ("Send", "Upload failed. Your recording is saved here.", "Retry"),
+    _record_and_send(page, 404)
+    expect(alert).to_have_text("Upload failed. Your recording is saved here.")
+    expect(recovery.get_by_role("button")).to_have_text([
+        "Download",
+        "Discard",
+        "Retry",
+    ])
+    refusals.extend(["not_accepting", "sign_in_required"])
+    # Each time: the button that sends it, then what the user is told.
+    for button, message in [
         (
             "Retry",
             (
                 "This app isn't accepting feedback right now. Your recording "
                 "is saved here, so you can send it later."
             ),
-            "Send",
         ),
-        ("Send", "Sign in to send feedback. Your recording is saved here.", "Send"),
+        ("Send", "Sign in to send feedback. Your recording is saved here."),
     ]:
         recovery.get_by_role("button", name=button, exact=True).click()
         expect(alert).to_have_text(message)
         expect(recovery.get_by_role("button")).to_have_text([
             "Download",
             "Discard",
-            again,
+            "Send",
         ])
     assert (refusals, len(received)) == ([], sent)
     recovery.get_by_role("button", name="Send", exact=True).click()
     expect(page.get_by_text("Thanks, feedback sent!")).to_be_visible(timeout=20_000)
+    assert len(received) == sent + 1
+
+    launcher = page.get_by_role("button", name="Feedback", exact=True)
+    expect(launcher).to_be_visible(timeout=10_000)
+    _record_and_send(page, 413)
+    expect(alert).to_have_text(
+        "This recording is too large to send. Download it to keep it."
+    )
+    expect(recovery.get_by_role("button")).to_have_text(["Download", "Discard"])
+    recovery.get_by_role("button", name="Discard", exact=True).click()
+    expect(launcher).to_be_visible()
     assert len(received) == sent + 1
 
 
