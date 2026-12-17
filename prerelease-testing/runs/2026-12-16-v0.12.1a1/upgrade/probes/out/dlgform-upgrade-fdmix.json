@@ -1,0 +1,94 @@
+{
+ "label": "upgrade-fdmix",
+ "cases": [
+  {
+   "reduced_motion": "no-preference",
+   "case": "A-cancel",
+   "log": "A:open:True|A:open:False",
+   "dialog_still_open": false
+  },
+  {
+   "reduced_motion": "no-preference",
+   "case": "A-submit",
+   "log": "A:open:True|A:open:False|A:submit:nA",
+   "dialog_still_open": false
+  },
+  {
+   "reduced_motion": "no-preference",
+   "case": "B-save",
+   "log": "B:open:True|B:open:False",
+   "dialog_still_open": false
+  },
+  {
+   "reduced_motion": "no-preference",
+   "case": "C-confirm",
+   "log": "C:open:True|C:open:False",
+   "dialog_still_open": false
+  },
+  {
+   "reduced_motion": "no-preference",
+   "case": "C-cancel",
+   "log": "C:open:True|C:open:False",
+   "dialog_still_open": false
+  },
+  {
+   "reduced_motion": "no-preference",
+   "case": "D-save",
+   "log": "D:open:True|D:click|D:open:False|D:submit:nD",
+   "dialog_still_open": false
+  },
+  {
+   "reduced_motion": "no-preference",
+   "case": "E-item",
+   "log": "E:click",
+   "dialog_still_open": false
+  },
+  {
+   "reduced_motion": "reduce",
+   "case": "A-cancel",
+   "log": "A:open:True|A:open:False",
+   "dialog_still_open": false
+  },
+  {
+   "reduced_motion": "reduce",
+   "case": "A-submit",
+   "log": "A:open:True|A:open:False",
+   "dialog_still_open": false
+  },
+  {
+   "reduced_motion": "reduce",
+   "case": "B-save",
+   "log": "B:open:True|B:open:False",
+   "dialog_still_open": false
+  },
+  {
+   "reduced_motion": "reduce",
+   "case": "C-confirm",
+   "log": "C:open:True|C:open:False",
+   "dialog_still_open": false
+  },
+  {
+   "reduced_motion": "reduce",
+   "case": "C-cancel",
+   "log": "C:open:True|C:open:False",
+   "dialog_still_open": false
+  },
+  {
+   "reduced_motion": "reduce",
+   "case": "D-save",
+   "log": "D:open:True|D:click|D:open:False",
+   "dialog_still_open": false
+  },
+  {
+   "reduced_motion": "reduce",
+   "case": "E-item",
+   "log": "E:click",
+   "dialog_still_open": false
+  }
+ ],
+ "console": [
+  "warning: Form submission canceled because the form is not connected",
+  "warning: Form submission canceled because the form is not connected"
+ ],
+ "page_errors": []
+}

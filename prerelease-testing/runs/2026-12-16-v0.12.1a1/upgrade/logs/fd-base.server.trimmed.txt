@@ -1,0 +1,20 @@
+4:Warning: REFLEX_SECRET_KEY is not set; browser sessions reset when `reflex run` 
+23:redis_lock_warning_threshold=1000, redis_token_expiration=3600, 
+75:redis_lock_warning_threshold=1000, redis_token_expiration=3600, 
+193:'react-debounce-input@3.3.0', 'rehype-raw@7.0.0', 'react-error-boundary@6.1.6', 
+220:Debug: installed react-error-boundary@6.1.6
+297:Warning: Event handler RegistrationState.handle_registration (from package 
+319:Warning: Event handler RegistrationState.handle_registration (from package 
+321:Warning: Event handler LoginState.on_submit (from package reflex_local_auth) is 
+336:Warning: Event handler LoginState.on_submit (from package reflex_local_auth) 
+338:/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/upgrade-fd/lib/python3.12/site-packages/pydantic/main.py:520: UserWarning: Pydantic serializer warnings:
+341:/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/upgrade-fd/lib/python3.12/site-packages/pydantic/main.py:520: UserWarning: Pydantic serializer warnings:
+345:/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/upgrade-fd/lib/python3.12/site-packages/pydantic/main.py:520: UserWarning: Pydantic serializer warnings:
+349:/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/upgrade-fd/lib/python3.12/site-packages/pydantic/main.py:520: UserWarning: Pydantic serializer warnings:
+352:/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/upgrade-fd/lib/python3.12/site-packages/pydantic/main.py:520: UserWarning: Pydantic serializer warnings:
+355:Warning: Attempting to send delta to disconnected client 
+357:Debug: 7:46:26 PM [vite] (client) [console.error] Received `true` for a 
+362:Debug: 7:46:26 PM [vite] (client) [console.error] In HTML, <button> cannot be a 
+364:Debug: This will cause a hydration error.
+447:Debug: 7:46:26 PM [vite] (client) [console.error] <button> cannot contain a 
+456:Debug: error: script "dev" exited with code 143

@@ -1,0 +1,11 @@
+4:Warning: `reflex_base.plugins.sitemap.SitemapPlugin` plugin is enabled by 
+8:Warning: REFLEX_SECRET_KEY is not set, so Reflex generated a temporary key: 
+29:redis_lock_warning_threshold=1000, redis_token_expiration=3600, 
+82:redis_lock_warning_threshold=1000, redis_token_expiration=3600, 
+174:Warning: `reflex_base.plugins.sitemap.SitemapPlugin` plugin is enabled by 
+203:Debug: + react-error-boundary@6.1.6
+244:'universal-cookie@8.1.2', 'rehype-raw@7.0.0', 'react-error-boundary@6.1.6', 
+263:Debug: installed react-error-boundary@6.1.6
+289:Warning: `reflex_base.plugins.sitemap.SitemapPlugin` plugin is enabled by 
+331:Warning: `reflex_base.plugins.sitemap.SitemapPlugin` plugin is enabled by 
+350:Debug: error: script "dev" exited with code 143

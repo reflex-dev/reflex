@@ -1,0 +1,45 @@
+### crud base 0.12.0 19:55:58
+reflex db init rc=1 (      39 lines) versions=0
+reflex db migrate rc=1 (       5 lines) versions=0
+started reflex pid=29743 (19:56:00) log=/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/upgrade/up/logs/crud-base.server.log
+SERVER DIED after 3s
+Debug: Received response from https://pypi.org/pypi/reflex/json in 0.081 seconds
+Debug: Latest version of reflex: 0.12.0
+Debug: .gitignore already up to date.
+Debug: requirements.txt already has reflex as dependency.
+Success: Initialized basic_crud. Install dependencies from `requirements.txt` 
+with `uv pip install -r requirements.txt` (or your preferred installer) before 
+running `uv run reflex run`.
+Debug: Resetting disk state manager.
+───────────────────────────── Starting Reflex App ──────────────────────────────
+Debug: Checking if Frontend port: 3420 is in use.
+Debug: Checking if Frontend port: 3420 is in use for families: 
+[<AddressFamily.AF_INET: 2>, <AddressFamily.AF_INET6: 30>].
+Debug: Frontend port: 3420 is not in use.
+Debug: Checking if Backend port: 8420 is in use.
+Debug: Checking if Backend port: 8420 is in use for families: 
+[<AddressFamily.AF_INET: 2>, <AddressFamily.AF_INET6: 30>].
+Debug: Backend port: 8420 is not in use.
+Debug: Overriding config value loglevel with env var LOGLEVEL=debug
+Debug: Overriding config value frontend_port with env var FRONTEND_PORT=3420
+Debug: Overriding config value backend_port with env var BACKEND_PORT=8420
+Debug: Overriding config value telemetry_enabled with env var 
+TELEMETRY_ENABLED=false
+Warning: `reflex_base.plugins.sitemap.SitemapPlugin` plugin is enabled by 
+default, but not explicitly added to the config. If you want to use it, please 
+add it to the `plugins` list in your config inside of `rxconfig.py`. To disable 
+this plugin, add `SitemapPlugin` to the `disable_plugins` list.
+Traceback (most recent call last):
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/upgrade-crud/lib/python3.12/site-packages/reflex/utils/prerequisites.py", line 433, in compile_or_validate_app
+    get_compiled_app(
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/upgrade-crud/lib/python3.12/site-packages/reflex/utils/prerequisites.py", line 338, in get_compiled_app
+    app, app_module = get_and_validate_app(reload=reload)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/upgrade-crud/lib/python3.12/site-packages/reflex/utils/prerequisites.py", line 305, in get_and_validate_app
+    app_module = get_app(reload=reload)
+                 ^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/upgrade-crud/lib/python3.12/site-packages/reflex/utils/prerequisites.py", line 265, in get_app
+    __import__(module, fromlist=(constants.CompileVars.APP,))
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/upgrade/up/apps/basic_crud/basic_crud/basic_crud.py", line 7, in <module>
+    import httpx
+ModuleNotFoundError: No module named 'httpx'

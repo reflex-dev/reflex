@@ -1,0 +1,155 @@
+{
+ "tag": "dv-up",
+ "results": [
+  {
+   "name": "load: on_load populates table, Total == rows",
+   "status": "pass",
+   "detail": "total=1 rows=1",
+   "t": 0.851
+  },
+  {
+   "name": "load: seed data from covid_data.xlsx present (>0 rows)",
+   "status": "pass",
+   "detail": "1",
+   "t": 0.851
+  },
+  {
+   "name": "add: form Submit (type=submit) resets inputs (reset_on_submit) and keeps dialog open",
+   "status": "pass",
+   "detail": "visible=True vals=['', '']",
+   "t": 2.092
+  },
+  {
+   "name": "add: Submit Item (dialog.close, on_click=add_item) closes dialog + adds row + window_alert",
+   "status": "pass",
+   "detail": "total=2 dialog_visible=False alerts=['Item has been added.']",
+   "t": 2.874
+  },
+  {
+   "name": "add: new row content",
+   "status": "pass",
+   "detail": "['DA', 'QA-Upgrade-State', 'zone-1', 'total_cases-1', 'active-1', 'discharged-1', 'deaths-1', 'active_ratio-1', 'discharge_ratio-1', 'discharge_avg-1', 'death_ratio-1', 'death_avg-1', 'population-1', '', 'Delete']",
+   "t": 2.888
+  },
+  {
+   "name": "add-enter: Enter in input submits form (inputs reset), dialog stays open",
+   "status": "pass",
+   "detail": "",
+   "t": 3.771
+  },
+  {
+   "name": "add-cancel: Cancel (untyped button in dialog.close, outside form) closes, no row, no alert",
+   "status": "pass",
+   "detail": "dialog_visible=False total=2 alerts=[]",
+   "t": 4.808
+  },
+  {
+   "name": "edit: dialog inputs prefilled from current_item (get_item via trigger on_click lambda)",
+   "status": "pass",
+   "detail": "zone-1",
+   "t": 5.357
+  },
+  {
+   "name": "edit: Submit + Submit Item updates the row in DB/table",
+   "status": "fail",
+   "detail": "['DA', 'QA-Upgrade-State', 'zone-1', 'total_cases-1', 'active-1', 'discharged-1', 'deaths-1', 'active_ratio-1', 'discharge_ratio-1', 'discharge_avg-1', 'death_ratio-1', 'death_avg-1', 'population-1', '', 'Delete']",
+   "t": 16.29
+  },
+  {
+   "name": "delete: Delete button (on_click lambda with arg) removes row",
+   "status": "pass",
+   "detail": "3 -> 2",
+   "t": 17.819
+  },
+  {
+   "name": "sort: select 'state' sorts rows by state",
+   "status": "pass",
+   "detail": "['QA-Upgrade-State', 'QA-Upgrade-State']",
+   "t": 19.408
+  },
+  {
+   "name": "reload: edited QA row persisted in sqlite",
+   "status": "fail",
+   "detail": "['DA', 'QA-Upgrade-State', 'zone-1', 'total_cases-1', 'active-1', 'discharged-1', 'deaths-1', 'active_ratio-1', 'discharge_ratio-1', 'discharge_avg-1', 'death_ratio-1', 'death_avg-1', 'population-1', '', 'Delete']",
+   "t": 49.614
+  },
+  {
+   "name": "console: no unexpected errors/warnings + no page errors",
+   "status": "pass",
+   "detail": "[]",
+   "t": 49.68
+  },
+  {
+   "name": "network: no unexpected failed/4xx/5xx requests",
+   "status": "pass",
+   "detail": "[]",
+   "t": 49.68
+  }
+ ],
+ "console": [
+  {
+   "page": "main",
+   "t": 0.487,
+   "type": "log",
+   "text": "\ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information."
+  },
+  {
+   "page": "main",
+   "t": 0.543,
+   "type": "debug",
+   "text": "[vite] connecting..."
+  },
+  {
+   "page": "main",
+   "t": 0.573,
+   "type": "debug",
+   "text": "[vite] connected."
+  },
+  {
+   "page": "main",
+   "t": 0.842,
+   "type": "info",
+   "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  },
+  {
+   "page": "main",
+   "t": 19.414,
+   "type": "log",
+   "text": "Disconnect websocket on page navigation"
+  },
+  {
+   "page": "main",
+   "t": 19.448,
+   "type": "log",
+   "text": "\ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information."
+  },
+  {
+   "page": "main",
+   "t": 19.465,
+   "type": "debug",
+   "text": "[vite] connecting..."
+  },
+  {
+   "page": "main",
+   "t": 19.491,
+   "type": "debug",
+   "text": "[vite] connected."
+  },
+  {
+   "page": "main",
+   "t": 19.492,
+   "type": "info",
+   "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  }
+ ],
+ "page_errors": [],
+ "bad_requests": [],
+ "ws_frames": 46,
+ "notes": {
+  "initial_total": 1,
+  "alerts": [
+   "Item has been added.",
+   "Item has been added."
+  ]
+ }
+}

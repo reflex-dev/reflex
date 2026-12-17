@@ -1,0 +1,18 @@
+4:Warning: REFLEX_SECRET_KEY is not set, so Reflex generated a temporary key: 
+25:redis_lock_warning_threshold=1000, redis_token_expiration=3600, 
+78:redis_lock_warning_threshold=1000, redis_token_expiration=3600, 
+199:Debug: + react-error-boundary@6.1.6
+238:'react-error-boundary@6.1.6', 'remark-gfm@4.0.1', 'react-router@8.5.3', 
+251:Debug: installed react-error-boundary@6.1.6
+345:Warning: Unrecognized session signing key. Backend instances may be using 
+347:/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/upgrade-fdmix/lib/python3.12/site-packages/pydantic/main.py:520: UserWarning: Pydantic serializer warnings:
+350:/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/upgrade-fdmix/lib/python3.12/site-packages/pydantic/main.py:520: UserWarning: Pydantic serializer warnings:
+354:Warning: Attempting to send delta to disconnected client 
+356:[INFO] Failed to close websocket with error Io(Os { code: 32, kind: BrokenPipe, message: "Broken pipe" })
+357:Warning: Event handler LoginState.on_submit (from package reflex_local_auth) is 
+372:Warning: Event handler LoginState.on_submit (from package reflex_local_auth) 
+374:Debug: 8:13:05 PM [vite] (client) [console.error] Received `true` for a 
+379:Debug: 8:13:05 PM [vite] (client) [console.error] In HTML, <button> cannot be a 
+381:Debug: This will cause a hydration error.
+464:Debug: 8:13:05 PM [vite] (client) [console.error] <button> cannot contain a 
+473:Debug: error: script "dev" exited with code 143

@@ -85,3 +85,37 @@ is re-exported. prev: ImportError (expected). PASS.
 - `reflex init` in an existing app writes `AGENTS.md` (fetched from
   `https://raw.githubusercontent.com/reflex-dev/agent-skills/aditya/agentsmd/AGENTS...` — a personal branch) and
   `CLAUDE.md` (`@AGENTS.md`) into the app root on new AND prev. Context, not in this cluster's changelog.
+
+## #7906 prod forced exit on a stuck lifespan cleanup
+Driver: `scripts/sig_matrix.sh <venv-name> <appdir> <port> <BPC_HANG> "<tag> <group|pid> <SIG@delay,...> [k=v]"` →
+`scripts/sig_probe.py` starts `reflex run --env prod` (single port, own process group), waits for /ping 200, sends the
+plan, samples (reflex exit code, # processes left in the group, port bound) at +1/3/6/10/15/25 s, then SIGKILLs the
+group. Results: logs/sig_results.jsonl, per-run logs logs/sig_<tag>.log. granian 2.8.10 in both venvs.
+| tag | new 0.12.1a1 | prev 0.12.0 |
+|---|---|---|
+| async hang, INT ×1 to group | hangs (expected), port released, 3 procs | — |
+| async hang, INT, INT +0.3 s (group) | 2nd ignored (by design, <1 s), hangs | — |
+| async hang, INT ×3 within 0.4 s | all repeats ignored, hangs | — |
+| async hang, INT, INT +2 s (group) | `Forced exit: the cleanup did not finish.`, exit 130, 0 procs left | hangs forever (3 procs) |
+| async hang, INT, INT +2 s (pid only) | forced exit 130, 0 left | hangs forever |
+| async hang, TERM, TERM +2 s (group) | forced exit 143, 0 left | hangs forever |
+| sync (`time.sleep`) hang, INT, INT +2 s | forced exit 130, 0 left | — |
+| gunicorn (`REFLEX_USE_GRANIAN=false`, venv build-plugins-cli-guni), hang, INT ×1 or ×2 group | reflex exits 1 ("Aborted!") at once, 1 process (stuck worker) left orphaned | identical (venv build-plugins-cli-prevguni) |
+| gunicorn, hang, TERM, TERM +2 s to pid | reflex killed (-15), 2 procs (gunicorn master+worker) survive, PORT STILL BOUND | identical |
+#7906 fix: PASS. Gunicorn orphaning: pre-existing (changelog says unchanged), reported as low.
+
+### REGRESSION: clean prod shutdown via terminal Ctrl-C now exits 1 and logs `[ERROR] Unexpected exit from worker-1`
+No lifespan task, plain app (`BPC_HANG=""`), granian, `reflex run --env prod --frontend-port 3343 --backend-port 3343`:
+| signal | new | prev |
+|---|---|---|
+| SIGINT to process group (what a terminal Ctrl-C does), run a | exit 1, 1× "Unexpected exit from worker-1" | exit 0, no error |
+| SIGINT to process group, run b | exit 1, 1× | exit 0, none |
+| SIGTERM to process group (systemd KillMode=control-group, `kill -- -PGID`) | exit 1, 1× | exit 0, none |
+| SIGINT to reflex pid only | exit 0, none | exit 0, none |
+Also with the (non-hanging) lifespan task: new exit 1 + `[ERROR] Unexpected exit`, prev exit 0
+(logs/sig_new_nohang_group_INTx1.log vs logs/sig_prev_nohang_group_INTx1.log).
+Mechanism (hypothesis from reading granian 2.8.10 `server/common.py`): the worker gets the group signal itself and
+exits; granian logs "Unexpected exit" and later `sys.exit(1)` whenever that happens before `shutdown()` has marked the
+worker `interrupt_by_parent`. 0.12.1a1's `Granian.shutdown` override runs `on_shutdown` → `begin_cleanup()` →
+`descendant_pids(os.getpid())` (a process-tree walk) BEFORE `super().shutdown()`, widening that window so the worker
+always wins. CLI-09 (the log line, filed reflex#7266) did not show in prod on prev here; the exit code is new.

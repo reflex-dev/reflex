@@ -1,0 +1,84 @@
+{
+ "tag": "dv-up-persist",
+ "results": [
+  {
+   "name": "load: on_load populates table, Total == rows",
+   "status": "pass",
+   "detail": "total=1 rows=1",
+   "t": 1.117
+  },
+  {
+   "name": "load: seed data from covid_data.xlsx present (>0 rows)",
+   "status": "pass",
+   "detail": "1",
+   "t": 1.117
+  },
+  {
+   "name": "persist: QA row written by the base run is still listed",
+   "status": "pass",
+   "detail": "['DA', 'QA-Upgrade-State', 'zone-1', 'total_cases-1', 'active-1', 'discharged-1', 'deaths-1', 'active_ratio-1', 'discharge_ratio-1', 'discharge_avg-1', 'death_ratio-1', 'death_avg-1', 'population-1', '', 'Delete']",
+   "t": 1.149
+  },
+  {
+   "name": "console: no unexpected errors/warnings + no page errors",
+   "status": "pass",
+   "detail": "[]",
+   "t": 1.166
+  },
+  {
+   "name": "network: no unexpected failed/4xx/5xx requests",
+   "status": "pass",
+   "detail": "[]",
+   "t": 1.166
+  }
+ ],
+ "console": [
+  {
+   "page": "main",
+   "t": 0.745,
+   "type": "log",
+   "text": "\ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information."
+  },
+  {
+   "page": "main",
+   "t": 0.807,
+   "type": "debug",
+   "text": "[vite] connecting..."
+  },
+  {
+   "page": "main",
+   "t": 0.84,
+   "type": "debug",
+   "text": "[vite] connected."
+  },
+  {
+   "page": "main",
+   "t": 1.109,
+   "type": "info",
+   "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  }
+ ],
+ "page_errors": [],
+ "bad_requests": [],
+ "ws_frames": 10,
+ "notes": {
+  "initial_total": 1,
+  "qa_row": [
+   "DA",
+   "QA-Upgrade-State",
+   "zone-1",
+   "total_cases-1",
+   "active-1",
+   "discharged-1",
+   "deaths-1",
+   "active_ratio-1",
+   "discharge_ratio-1",
+   "discharge_avg-1",
+   "death_ratio-1",
+   "death_avg-1",
+   "population-1",
+   "",
+   "Delete"
+  ]
+ }
+}

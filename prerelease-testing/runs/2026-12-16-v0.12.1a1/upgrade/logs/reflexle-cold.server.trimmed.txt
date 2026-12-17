@@ -1,0 +1,19 @@
+4:Warning: `reflex_base.plugins.sitemap.SitemapPlugin` plugin is enabled by 
+8:Warning: REFLEX_SECRET_KEY is not set, so Reflex generated a temporary key: 
+29:redis_lock_warning_threshold=1000, redis_token_expiration=3600, 
+81:redis_lock_warning_threshold=1000, redis_token_expiration=3600, 
+172:Warning: `reflex_base.plugins.sitemap.SitemapPlugin` plugin is enabled by 
+176:DeprecationWarning: `@rx.memo` on `character_box` without explicit annotations 
+177:has been deprecated in version 0.9.3. Add a return annotation `-> rx.Component` 
+182:DeprecationWarning: `@rx.memo` on `keyboard_button` without explicit annotations
+183:has been deprecated in version 0.9.3. Add a return annotation `-> rx.Component` 
+211:Debug: + react-error-boundary@6.1.6
+243:'universal-cookie@8.1.2', 'react-error-boundary@6.1.6', 'react@19.3.1']
+258:Debug: installed react-error-boundary@6.1.6
+275:Warning: `reflex_base.plugins.sitemap.SitemapPlugin` plugin is enabled by 
+305:Warning: `reflex_base.plugins.sitemap.SitemapPlugin` plugin is enabled by 
+309:DeprecationWarning: `@rx.memo` on `character_box` without explicit annotations 
+310:has been deprecated in version 0.9.3. Add a return annotation `-> rx.Component` 
+315:DeprecationWarning: `@rx.memo` on `keyboard_button` without explicit annotations
+316:has been deprecated in version 0.9.3. Add a return annotation `-> rx.Component` 
+335:Debug: error: script "dev" exited with code 143

@@ -1,0 +1,203 @@
+{
+ "tag": "reflexle-cold",
+ "results": [
+  {
+   "name": "load: grid renders 6x5",
+   "status": "pass",
+   "detail": "rows=6",
+   "t": 0.887
+  },
+  {
+   "name": "load: grid initially blank",
+   "status": "pass",
+   "detail": "",
+   "t": 0.887
+  },
+  {
+   "name": "hotkey: keydown reaches backend state",
+   "status": "pass",
+   "detail": "",
+   "t": 1.585
+  },
+  {
+   "name": "type 'crane': tiles echo letters",
+   "status": "pass",
+   "detail": "crane",
+   "t": 3.42
+  },
+  {
+   "name": "submit guess: row0 coloured",
+   "status": "pass",
+   "detail": "[[\"c\", \"INCORRECT\"], [\"r\", \"CORRECT\"], [\"a\", \"INCORRECT\"], [\"n\", \"INCORRECT\"], [\"e\", \"CORRECT\"]]",
+   "t": 5.0
+  },
+  {
+   "name": "on-screen keyboard recoloured after guess",
+   "status": "pass",
+   "detail": "",
+   "t": 5.09
+  },
+  {
+   "name": "short guess: rx.toast shown",
+   "status": "pass",
+   "detail": "",
+   "t": 5.427
+  },
+  {
+   "name": "invalid word: background task auto-clears row",
+   "status": "pass",
+   "detail": "seen-before-clear=True row1='     '",
+   "t": 7.06
+  },
+  {
+   "name": "Backspace removes last letter",
+   "status": "pass",
+   "detail": "a    ",
+   "t": 7.623
+  },
+  {
+   "name": "on-screen key click types letter (@rx.memo keyboard_button)",
+   "status": "pass",
+   "detail": "q    ",
+   "t": 8.297
+  },
+  {
+   "name": "on-screen backspace click",
+   "status": "pass",
+   "detail": "",
+   "t": 8.557
+  },
+  {
+   "name": "high-contrast toggle recolours tiles",
+   "status": "pass",
+   "detail": "",
+   "t": 9.428
+  },
+  {
+   "name": "colour-mode toggle flips theme",
+   "status": "pass",
+   "detail": "'light' -> 'dark'",
+   "t": 9.847
+  },
+  {
+   "name": "reload: guess 'crane' survives (same session token, on_load keeps game)",
+   "status": "pass",
+   "detail": "crane",
+   "t": 10.352
+  },
+  {
+   "name": "second context: independent blank game",
+   "status": "pass",
+   "detail": "     ",
+   "t": 10.718
+  },
+  {
+   "name": "play-again resets grid",
+   "status": "pass",
+   "detail": "",
+   "t": 11.004
+  },
+  {
+   "name": "post-reset guess coloured",
+   "status": "pass",
+   "detail": "[[\"s\", \"INCORRECT\"], [\"l\", \"INCORRECT\"], [\"a\", \"WRONG_POSITION\"], [\"t\", \"WRONG_POSITION\"], [\"e\", \"INCORRECT\"]]",
+   "t": 13.587
+  },
+  {
+   "name": "console: no unexpected errors/warnings + no page errors",
+   "status": "pass",
+   "detail": "[]",
+   "t": 13.641
+  },
+  {
+   "name": "network: no unexpected failed/4xx/5xx requests",
+   "status": "pass",
+   "detail": "[]",
+   "t": 13.641
+  }
+ ],
+ "console": [
+  {
+   "page": "main",
+   "t": 0.672,
+   "type": "log",
+   "text": "\ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information."
+  },
+  {
+   "page": "main",
+   "t": 0.739,
+   "type": "debug",
+   "text": "[vite] connecting..."
+  },
+  {
+   "page": "main",
+   "t": 0.764,
+   "type": "debug",
+   "text": "[vite] connected."
+  },
+  {
+   "page": "main",
+   "t": 0.812,
+   "type": "info",
+   "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  },
+  {
+   "page": "main",
+   "t": 10.193,
+   "type": "log",
+   "text": "Disconnect websocket on page navigation"
+  },
+  {
+   "page": "main",
+   "t": 10.229,
+   "type": "log",
+   "text": "\ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information."
+  },
+  {
+   "page": "main",
+   "t": 10.244,
+   "type": "debug",
+   "text": "[vite] connecting..."
+  },
+  {
+   "page": "main",
+   "t": 10.262,
+   "type": "debug",
+   "text": "[vite] connected."
+  },
+  {
+   "page": "main",
+   "t": 10.263,
+   "type": "info",
+   "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  },
+  {
+   "page": "ctx2",
+   "t": 10.499,
+   "type": "log",
+   "text": "\ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information."
+  },
+  {
+   "page": "ctx2",
+   "t": 10.568,
+   "type": "debug",
+   "text": "[vite] connecting..."
+  },
+  {
+   "page": "ctx2",
+   "t": 10.591,
+   "type": "debug",
+   "text": "[vite] connected."
+  },
+  {
+   "page": "ctx2",
+   "t": 10.642,
+   "type": "info",
+   "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  }
+ ],
+ "page_errors": [],
+ "bad_requests": [],
+ "ws_frames": 110,
+ "notes": {}
+}

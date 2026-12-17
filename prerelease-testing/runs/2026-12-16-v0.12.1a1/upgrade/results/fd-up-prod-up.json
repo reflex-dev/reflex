@@ -1,0 +1,172 @@
+{
+ "tag": "fd-up-prod-up",
+ "results": [
+  {
+   "name": "home: renders link + README markdown",
+   "status": "pass",
+   "detail": "version shown=0.12.1a1",
+   "t": 0.404
+  },
+  {
+   "name": "home: importlib version text matches installed reflex",
+   "status": "pass",
+   "detail": "0.12.1a1 vs 0.12.1a1",
+   "t": 0.404
+  },
+  {
+   "name": "auth survives (LocalStorage token): /edit/form/ renders WITHOUT login",
+   "status": "pass",
+   "detail": "",
+   "t": 0.53
+  },
+  {
+   "name": "existing form listed in 'Existing Forms' select (on_mount load)",
+   "status": "pass",
+   "detail": "",
+   "t": 0.6
+  },
+  {
+   "name": "persisted form name",
+   "status": "pass",
+   "detail": "Upgrade Survey",
+   "t": 0.913
+  },
+  {
+   "name": "persisted fields listed",
+   "status": "pass",
+   "detail": "['What is your favorite food? (favorite_food)', 'How old are you? (age)', 'Favorite color (color)', 'Shirt size (size)', 'Your email (fd-up-up) (email_fd-up-up)']",
+   "t": 2.435
+  },
+  {
+   "name": "add another field (email) after upgrade",
+   "status": "pass",
+   "detail": "",
+   "t": 3.627
+  },
+  {
+   "name": "entry page /form/<id>: renders (pre-existing FormMessage crash unless FD_FIX)",
+   "status": "pass",
+   "detail": "rendered",
+   "t": 6.782
+  },
+  {
+   "name": "logout: protected page bounces to /login",
+   "status": "pass",
+   "detail": "http://localhost:3420/login",
+   "t": 8.868
+  },
+  {
+   "name": "re-login: auto-redirects away from /login (pre-existing FAIL on 0.9.x)",
+   "status": "anomaly",
+   "detail": "http://localhost:3420/login/",
+   "t": 12.096
+  },
+  {
+   "name": "re-login works (left logged in for next run)",
+   "status": "pass",
+   "detail": "",
+   "t": 12.208
+  },
+  {
+   "name": "console: no unexpected errors/warnings + no page errors",
+   "status": "pass",
+   "detail": "[]",
+   "t": 12.269
+  },
+  {
+   "name": "network: no unexpected failed/4xx/5xx requests",
+   "status": "pass",
+   "detail": "[]",
+   "t": 12.269
+  }
+ ],
+ "console": [
+  {
+   "page": "main",
+   "t": 0.453,
+   "type": "log",
+   "text": "Disconnect websocket on page navigation"
+  },
+  {
+   "page": "main",
+   "t": 3.631,
+   "type": "log",
+   "text": "Disconnect websocket on page navigation"
+  },
+  {
+   "page": "main",
+   "t": 6.787,
+   "type": "log",
+   "text": "Disconnect websocket on page navigation"
+  },
+  {
+   "page": "main",
+   "t": 8.723,
+   "type": "log",
+   "text": "Disconnect websocket on page navigation"
+  },
+  {
+   "page": "main",
+   "t": 8.875,
+   "type": "log",
+   "text": "Disconnect websocket on page navigation"
+  },
+  {
+   "page": "main",
+   "t": 12.111,
+   "type": "log",
+   "text": "Disconnect websocket on page navigation"
+  }
+ ],
+ "page_errors": [],
+ "bad_requests": [],
+ "ws_frames": 131,
+ "notes": {
+  "mode": "up",
+  "url": "http://localhost:3420/",
+  "md_h1": [
+   "Form Designer",
+   "form-designer"
+  ],
+  "auth_token": "c48b1cac4f7f074ee4063d42a8261c69.f6f3d2c9871cf81899dbdf2695da4291",
+  "fields_listed": [
+   "What is your favorite food? (favorite_food)",
+   "How old are you? (age)",
+   "Favorite color (color)",
+   "Shirt size (size)",
+   "Your email (fd-up-up) (email_fd-up-up)"
+  ],
+  "form_id": "1",
+  "final_local_storage": {
+   "theme": "system",
+   "reflex:ws://localhost:8420/_event:expires_at": "1797781615111",
+   "reflex:ws://localhost:3420/_event:expires_at": "1797781662216",
+   "last_compiled_theme": "system",
+   "_auth_token": "c48b1cac4f7f074ee4063d42a8261c69.f6f3d2c9871cf81899dbdf2695da4291"
+  },
+  "final_cookies": [
+   {
+    "name": "__Host-reflex_session_4d9c2e1a1470",
+    "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6IjdkZDM3ZjI0NWFlYmU3MjkifQ.eyJ2IjoxLCJhdWQiOiJmb3JtX2Rlc2lnbmVyIiwic2lkIjoiNGQ3ZDNlN2UzNmM4M2FlYTdlMzU2YjU3NWYwOTYzZjMiLCJpYXQiOjE3OTc0NzkyNjIsImV4cCI6MTc5ODA4NDA2Miwib2F0IjoxNzk3NDc5MjYyfQ.D2EV74sNiUK-KvMrJMFC2NACjcOlnv-IO_iOICRC3Ks",
+    "domain": "localhost",
+    "path": "/",
+    "expires": 1798084062.215736,
+    "httpOnly": true,
+    "secure": true,
+    "sameSite": "None",
+    "partitionKey": "http://localhost",
+    "_crHasCrossSiteAncestor": false
+   },
+   {
+    "name": "reflex_session_4d9c2e1a1470",
+    "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6IjdkZDM3ZjI0NWFlYmU3MjkifQ.eyJ2IjoxLCJhdWQiOiJmb3JtX2Rlc2lnbmVyIiwic2lkIjoiNGQ3ZDNlN2UzNmM4M2FlYTdlMzU2YjU3NWYwOTYzZjMiLCJpYXQiOjE3OTc0NzkyNjIsImV4cCI6MTc5ODA4NDA2Miwib2F0IjoxNzk3NDc5MjYyfQ.D2EV74sNiUK-KvMrJMFC2NACjcOlnv-IO_iOICRC3Ks",
+    "domain": "localhost",
+    "path": "/",
+    "expires": 1798084062.215848,
+    "httpOnly": true,
+    "secure": false,
+    "sameSite": "Lax"
+   }
+  ]
+ }
+}

@@ -1,0 +1,135 @@
+{
+ "tag": "crud-prod",
+ "results": [
+  {
+   "name": "load: '<N> products found' heading (on_load + yield bg task)",
+   "status": "pass",
+   "detail": "0",
+   "t": 0.448
+  },
+  {
+   "name": "POST via UI: status 200, response \"OK\"",
+   "status": "pass",
+   "detail": "status=200 resp=\"OK\"",
+   "t": 12.0
+  },
+  {
+   "name": "POST via UI: background reload task re-lists the new product (_db_updated computed var)",
+   "status": "fail",
+   "detail": "found=3",
+   "t": 24.092
+  },
+  {
+   "name": "GET list via UI: JSON list includes the product",
+   "status": "pass",
+   "detail": "status=200 n=3",
+   "t": 35.576
+  },
+  {
+   "name": "PUT via UI: status 200",
+   "status": "pass",
+   "detail": "status=200 resp=null",
+   "t": 47.05
+  },
+  {
+   "name": "PUT via UI: list shows edited label",
+   "status": "pass",
+   "detail": "",
+   "t": 47.051
+  },
+  {
+   "name": "GET one via UI: edited label",
+   "status": "pass",
+   "detail": "status=200 resp={\n  \"updated\": \"2026-12-17T04:04:05.531563\",\n  \"code\": \"QA-crud-prod\",\n  \"label\": \"QA edited\",\n  \"quantity\": 3,\n  \"seller\": \"s\",\n  \"created\": \"2026-12-17T04:03:30.501449\",\n  \"id\": 3,\n  \"image\": \"/favi",
+   "t": 58.517
+  },
+  {
+   "name": "direct GET /products on backend: 200 JSON list",
+   "status": "pass",
+   "detail": "200 application/json",
+   "t": 58.575
+  },
+  {
+   "name": "direct GET /products/{id}: 200 + code",
+   "status": "pass",
+   "detail": "{\"updated\":\"2026-12-17T04:04:05.531563\",\"code\":\"QA-crud-prod\",\"label\":\"QA edited\",\"quantity\":3,\"seller\":\"s\",\"created\":\"2026-12-17T04:03:30.501449\",\"id\":3,\"image\":\"/favicon.ico\",\"category\":\"qa\",\"sender",
+   "t": 58.578
+  },
+  {
+   "name": "direct GET /openapi.json lists the product routes",
+   "status": "pass",
+   "detail": "['/products', '/products/{spec_id}']",
+   "t": 58.585
+  },
+  {
+   "name": "direct GET /ping: 200",
+   "status": "pass",
+   "detail": "200 \"pong\"",
+   "t": 58.587
+  },
+  {
+   "name": "DELETE via UI: status 200",
+   "status": "pass",
+   "detail": "status=200",
+   "t": 70.036
+  },
+  {
+   "name": "DELETE via UI: list no longer shows product",
+   "status": "fail",
+   "detail": "2",
+   "t": 82.158
+  },
+  {
+   "name": "reload: kept product listed after reload",
+   "status": "pass",
+   "detail": "3",
+   "t": 94.034
+  },
+  {
+   "name": "console: no unexpected errors/warnings + no page errors",
+   "status": "pass",
+   "detail": "[]",
+   "t": 94.093
+  },
+  {
+   "name": "network: no unexpected failed/4xx/5xx requests",
+   "status": "pass",
+   "detail": "[]",
+   "t": 94.093
+  }
+ ],
+ "console": [
+  {
+   "page": "main",
+   "t": 93.697,
+   "type": "log",
+   "text": "Disconnect websocket on page navigation"
+  }
+ ],
+ "page_errors": [],
+ "bad_requests": [],
+ "ws_frames": 66,
+ "notes": {
+  "product": {
+   "updated": "2026-12-17T04:03:30.501449",
+   "code": "QA-crud-prod",
+   "label": "QA label",
+   "quantity": 3,
+   "seller": "s",
+   "created": "2026-12-17T04:03:30.501449",
+   "id": 3,
+   "image": "/favicon.ico",
+   "category": "qa",
+   "sender": "t"
+  },
+  "openapi_paths": [
+   "/products",
+   "/products/{spec_id}"
+  ],
+  "listed_codes": [
+   "KEEP-crud-base",
+   "KEEP-crud-up",
+   "KEEP-crud-prod"
+  ]
+ }
+}

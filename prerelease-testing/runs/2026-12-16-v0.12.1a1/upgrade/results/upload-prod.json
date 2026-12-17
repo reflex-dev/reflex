@@ -1,0 +1,307 @@
+{
+ "tag": "upload-prod",
+ "results": [
+  {
+   "name": "initial: 'No files selected', QA extras rendered",
+   "status": "pass",
+   "detail": "selected=['No files selected'] disk=['after cancel.txt', 'big12mb.bin', 'dropped two.txt', 'dropped_one.txt', 'h\u00e9llo w\u00f6rld \u6d4b\u8bd5 \u0444\u0430\u0439\u043b (1).txt', 'nested.txt', 'root_abs.txt', 'win_traversal.txt', 'x_traversal.txt']",
+   "t": 0.372
+  },
+  {
+   "name": "select 2 files -> names rendered (rx.selected_files)",
+   "status": "pass",
+   "detail": "['hello.txt', 'h\u00e9llo w\u00f6rld \u6d4b\u8bd5 \u0444\u0430\u0439\u043b (1).txt']",
+   "t": 0.404
+  },
+  {
+   "name": "re-select replaces the selection",
+   "status": "pass",
+   "detail": "['after cancel.txt']",
+   "t": 0.411
+  },
+  {
+   "name": "Clear (rx.clear_selected_files) empties the selection",
+   "status": "pass",
+   "detail": "['No files selected']",
+   "t": 0.446
+  },
+  {
+   "name": "drag & drop onto the dropzone selects files",
+   "status": "pass",
+   "detail": "['dropped_one.txt', 'dropped two.txt']",
+   "t": 0.651
+  },
+  {
+   "name": "dropped files upload and land on disk (this run's bytes)",
+   "status": "pass",
+   "detail": "['after cancel.txt', 'big12mb.bin', 'dropped two.txt', 'dropped_one.txt', 'h\u00e9llo w\u00f6rld \u6d4b\u8bd5 \u0444\u0430\u0439\u043b (1).txt', 'nested.txt', 'root_abs.txt', 'win_traversal.txt', 'x_traversal.txt']",
+   "t": 0.912
+  },
+  {
+   "name": "hostile names sanitized into the upload dir (no traversal), content intact",
+   "status": "pass",
+   "detail": "{\"saved\": {\"../x_traversal.txt\": true, \"..\\\\..\\\\win_traversal.txt\": true, \"/abs/root_abs.txt\": true, \"sub/dir/nested.txt\": true}, \"escaped_outside\": [], \"disk\": [\"after cancel.txt\", \"big12mb.bin\", \"dropped two.txt\", \"dropped_one.txt\", \"h\u00e9llo w\u00f6rld \u6d4b\u8bd5 \u0444\u0430\u0439\u043b (1).txt\", \"nested.txt\", \"root_abs.txt\", \"win_traversal.txt\", \"x_traversal.txt\"]}",
+   "t": 1.169
+  },
+  {
+   "name": "unicode+spaces+parens filename roundtrip",
+   "status": "pass",
+   "detail": "h\u00e9llo w\u00f6rld \u6d4b\u8bd5 \u0444\u0430\u0439\u043b (1).txt",
+   "t": 1.169
+  },
+  {
+   "name": "12 MB binary upload: sha256 matches",
+   "status": "pass",
+   "detail": "0.75s size=12582912",
+   "t": 1.931
+  },
+  {
+   "name": "progress bar at 100 after a completed upload",
+   "status": "pass",
+   "detail": "aria-valuenow=100 uploading_text=0",
+   "t": 1.938
+  },
+  {
+   "name": "throttled upload shows 'Uploading... cancel'",
+   "status": "pass",
+   "detail": "",
+   "t": 2.176
+  },
+  {
+   "name": "progress advances during the throttled upload",
+   "status": "pass",
+   "detail": "['10', '20']",
+   "t": 5.183
+  },
+  {
+   "name": "event sent DURING an in-flight upload is processed before the upload ends (#7357)",
+   "status": "pass",
+   "detail": "pings 0->1 latency=0.24s upload_still_in_flight=True",
+   "t": 5.463
+  },
+  {
+   "name": "cancel hides 'Uploading...' and no file is saved",
+   "status": "fail",
+   "detail": "uploading_hidden=False slow6mb_on_disk=False progress=22",
+   "t": 15.675
+  },
+  {
+   "name": "upload after cancel works",
+   "status": "pass",
+   "detail": "['after cancel.txt', 'big12mb.bin', 'dropped two.txt', 'dropped_one.txt', 'h\u00e9llo w\u00f6rld \u6d4b\u8bd5 \u0444\u0430\u0439\u043b (1).txt', 'nested.txt', 'root_abs.txt', 'win_traversal.txt', 'x_traversal.txt']",
+   "t": 15.925
+  },
+  {
+   "name": "events still processed after cancel",
+   "status": "pass",
+   "detail": "2",
+   "t": 16.153
+  },
+  {
+   "name": "reload: state kept (pings counter survives)",
+   "status": "pass",
+   "detail": "2",
+   "t": 19.216
+  },
+  {
+   "name": "fresh context lists every uploaded file",
+   "status": "pass",
+   "detail": "['after cancel.txt', 'big12mb.bin', 'dropped two.txt', 'dropped_one.txt', 'h\u00e9llo w\u00f6rld \u6d4b\u8bd5 \u0444\u0430\u0439\u043b (1).txt', 'nested.txt', 'root_abs.txt', 'win_traversal.txt', 'x_traversal.txt']",
+   "t": 19.408
+  },
+  {
+   "name": "rendered /_upload links serve the exact bytes (spaces, unicode, nested, 12 MB)",
+   "status": "pass",
+   "detail": "{\"nested.txt\": [200, \"http://localhost:3421/_upload/nested.txt\", true], \"dropped two.txt\": [200, \"http://localhost:3421/_upload/dropped two.txt\", true], \"big12mb.bin\": [200, \"http://localhost:3421/_upload/big12mb.bin\", true], \"h\u00e9llo w\u00f6rld \u6d4b\u8bd5 \u0444\u0430\u0439\u043b (1).txt\": [200, \"http://localhost:3421/_upload/h\u00e9llo w\u00f6rld \u6d4b\u8bd5 \u0444\u0430\u0439\u043b (1).txt\", true]}",
+   "t": 19.55
+  },
+  {
+   "name": "console: no unexpected errors/warnings + no page errors",
+   "status": "pass",
+   "detail": "[]",
+   "t": 19.577
+  },
+  {
+   "name": "network: no unexpected failed/4xx/5xx requests",
+   "status": "pass",
+   "detail": "[]",
+   "t": 19.577
+  }
+ ],
+ "console": [
+  {
+   "page": "main",
+   "t": 5.489,
+   "type": "log",
+   "text": "Upload error: Upload aborted"
+  },
+  {
+   "page": "main",
+   "t": 17.165,
+   "type": "log",
+   "text": "Disconnect websocket on page navigation"
+  }
+ ],
+ "page_errors": [],
+ "bad_requests": [
+  {
+   "page": "main",
+   "t": 5.489,
+   "url": "http://localhost:3421/_upload",
+   "failure": "net::ERR_ABORTED"
+  }
+ ],
+ "ws_frames": 109,
+ "notes": {
+  "disk_at_start": [
+   "after cancel.txt",
+   "big12mb.bin",
+   "dropped two.txt",
+   "dropped_one.txt",
+   "h\u00e9llo w\u00f6rld \u6d4b\u8bd5 \u0444\u0430\u0439\u043b (1).txt",
+   "nested.txt",
+   "root_abs.txt",
+   "win_traversal.txt",
+   "x_traversal.txt"
+  ],
+  "files_list_initial": [
+   [
+    "after cancel.txt",
+    "http://localhost:3421/_upload/after cancel.txt"
+   ],
+   [
+    "root_abs.txt",
+    "http://localhost:3421/_upload/root_abs.txt"
+   ],
+   [
+    "nested.txt",
+    "http://localhost:3421/_upload/nested.txt"
+   ],
+   [
+    "win_traversal.txt",
+    "http://localhost:3421/_upload/win_traversal.txt"
+   ],
+   [
+    "dropped two.txt",
+    "http://localhost:3421/_upload/dropped two.txt"
+   ],
+   [
+    "big12mb.bin",
+    "http://localhost:3421/_upload/big12mb.bin"
+   ],
+   [
+    "x_traversal.txt",
+    "http://localhost:3421/_upload/x_traversal.txt"
+   ],
+   [
+    "dropped_one.txt",
+    "http://localhost:3421/_upload/dropped_one.txt"
+   ],
+   [
+    "h\u00e9llo w\u00f6rld \u6d4b\u8bd5 \u0444\u0430\u0439\u043b (1).txt",
+    "http://localhost:3421/_upload/h\u00e9llo w\u00f6rld \u6d4b\u8bd5 \u0444\u0430\u0439\u043b (1).txt"
+   ]
+  ],
+  "selected_after_upload": [
+   "dropped_one.txt",
+   "dropped two.txt"
+  ],
+  "selected_hostile": [
+   "../x_traversal.txt",
+   "..\\..\\win_traversal.txt",
+   "/abs/root_abs.txt",
+   "sub/dir/nested.txt",
+   "h\u00e9llo w\u00f6rld \u6d4b\u8bd5 \u0444\u0430\u0439\u043b (1).txt"
+  ],
+  "progress_after_big": "100",
+  "ping_latency_during_upload_s": 0.24,
+  "files_list_same_session": [
+   [
+    "after cancel.txt",
+    "http://localhost:3421/_upload/after cancel.txt"
+   ],
+   [
+    "root_abs.txt",
+    "http://localhost:3421/_upload/root_abs.txt"
+   ],
+   [
+    "nested.txt",
+    "http://localhost:3421/_upload/nested.txt"
+   ],
+   [
+    "win_traversal.txt",
+    "http://localhost:3421/_upload/win_traversal.txt"
+   ],
+   [
+    "dropped two.txt",
+    "http://localhost:3421/_upload/dropped two.txt"
+   ],
+   [
+    "big12mb.bin",
+    "http://localhost:3421/_upload/big12mb.bin"
+   ],
+   [
+    "x_traversal.txt",
+    "http://localhost:3421/_upload/x_traversal.txt"
+   ],
+   [
+    "dropped_one.txt",
+    "http://localhost:3421/_upload/dropped_one.txt"
+   ],
+   [
+    "h\u00e9llo w\u00f6rld \u6d4b\u8bd5 \u0444\u0430\u0439\u043b (1).txt",
+    "http://localhost:3421/_upload/h\u00e9llo w\u00f6rld \u6d4b\u8bd5 \u0444\u0430\u0439\u043b (1).txt"
+   ]
+  ],
+  "files_list_after_reload": [
+   [
+    "after cancel.txt",
+    "http://localhost:3421/_upload/after cancel.txt"
+   ],
+   [
+    "root_abs.txt",
+    "http://localhost:3421/_upload/root_abs.txt"
+   ],
+   [
+    "nested.txt",
+    "http://localhost:3421/_upload/nested.txt"
+   ],
+   [
+    "win_traversal.txt",
+    "http://localhost:3421/_upload/win_traversal.txt"
+   ],
+   [
+    "dropped two.txt",
+    "http://localhost:3421/_upload/dropped two.txt"
+   ],
+   [
+    "big12mb.bin",
+    "http://localhost:3421/_upload/big12mb.bin"
+   ],
+   [
+    "x_traversal.txt",
+    "http://localhost:3421/_upload/x_traversal.txt"
+   ],
+   [
+    "dropped_one.txt",
+    "http://localhost:3421/_upload/dropped_one.txt"
+   ],
+   [
+    "h\u00e9llo w\u00f6rld \u6d4b\u8bd5 \u0444\u0430\u0439\u043b (1).txt",
+    "http://localhost:3421/_upload/h\u00e9llo w\u00f6rld \u6d4b\u8bd5 \u0444\u0430\u0439\u043b (1).txt"
+   ]
+  ],
+  "pings_after_reload": 2,
+  "disk_final": [
+   "after cancel.txt",
+   "big12mb.bin",
+   "dropped two.txt",
+   "dropped_one.txt",
+   "h\u00e9llo w\u00f6rld \u6d4b\u8bd5 \u0444\u0430\u0439\u043b (1).txt",
+   "nested.txt",
+   "root_abs.txt",
+   "win_traversal.txt",
+   "x_traversal.txt"
+  ]
+ }
+}

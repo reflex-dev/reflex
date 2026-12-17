@@ -1,0 +1,24 @@
+0a1
+> Using Python 3.12.1 environment at: envs/upgrade-crud
+32,33c33,34
+< reflex==0.12.0
+< reflex-base==0.12.0
+---
+> reflex==0.12.1a1
+> reflex-base==0.12.1a1
+36,37c37,38
+< reflex-components-core==0.12.0
+< reflex-components-dataeditor==0.10.2
+---
+> reflex-components-core==0.12.1a1
+> reflex-components-dataeditor==0.10.3a1
+42,43c43,44
+< reflex-components-plotly==0.11.0
+< reflex-components-radix==0.12.0
+---
+> reflex-components-plotly==0.11.1a1
+> reflex-components-radix==0.12.1a1
+46c47
+< reflex-components-sonner==0.10.1
+---
+> reflex-components-sonner==0.10.2a1

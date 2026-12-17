@@ -1,0 +1,93 @@
+### dv base 0.12.0 19:51:27
+reflex db init rc=0 (       7 lines) versions=1
+reflex db migrate rc=0 (       4 lines) versions=1
+started reflex pid=23250 (19:51:35) log=/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/upgrade/up/logs/dv-base.server.log
+UP after 6s (frontend 200, backend /ping 200)
+[ANOMALY] load: seed data from covid_data.xlsx present (>0 rows): 0
+[FAIL   ] edit: Submit + Submit Item updates the row in DB/table: ['DA', 'QA-Upgrade-State', 'zone-1', 'total_cases-1', 'active-1', 'discharged-1', 'deaths-1', 'active_ratio-1', 'discharge_ratio-1', 'discharge_avg-1', 'death_ratio-1', 'death_avg-1', 'populatio
+[FAIL   ] sort: select 'state' sorts rows by state: ['QA-Upgrade-State']
+[FAIL   ] reload: edited QA row persisted in sqlite: ['DA', 'QA-Upgrade-State', 'zone-1', 'total_cases-1', 'active-1', 'discharged-1', 'deaths-1', 'active_ratio-1', 'discharge_ratio-1', 'discharge_avg-1', 'death_ratio-1', 'death_avg-1', 'population-1', '', 'De
+== dv-base: {'pass': 10, 'fail': 3, 'anomaly': 1, 'skipped': 0}  console_total=9 unexpected_console=0 page_errors=0 bad_requests=0 (unexpected 0) ws_frames=46
+reflex.lock/package.json == .web/package.json
+SHUTDOWN: main pid 23250 exited after SIGTERM in ~1s
+SHUTDOWN: all ports free after SIGTERM of main pid
+### dv upgrade -> 0.12.1a1 19:52:35
+freeze diff dv: < reflex==0.12.0 < reflex-base==0.12.0 > reflex==0.12.1a1 > reflex-base==0.12.1a1 < reflex-components-core==0.12.0 < reflex-components-dataeditor==0.10.2 > reflex-components-core==0.12.1a1 > reflex-components-dataeditor==0.10.3a1 < reflex-components-plotly==0.11.0 < reflex-components-radix==0.12.0 > reflex-components-plotly==0.11.1a1 > reflex-components-radix==0.12.1a1 < reflex-components-sonner==0.10.1 > reflex-components-sonner==0.10.2a1 
+Checked 57 packages in 0.77ms
+All installed packages are compatible
+reflex db status rc=0 (       5 lines) versions=1
+reflex db makemigrations --message qa_probe rc=0 (       5 lines) versions=1
+reflex db migrate rc=0 (       4 lines) versions=1
+### dv up 19:52:39
+started reflex pid=23856 (19:52:39) log=/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/upgrade/up/logs/dv-up.server.log
+UP after 7s (frontend 200, backend /ping 200)
+reflex.lock/package.json == .web/package.json
+package.json dv-base -> dv-up: < "vite": "8.3.4" > "vite": "8.3.8" 
+.web file list differs:
+42a43
+> .web/utils/helpers/message_size.js
+45a47
+> .web/utils/helpers/show_error.js
+== dv-up-persist: {'pass': 5, 'fail': 0, 'anomaly': 0, 'skipped': 0}  console_total=4 unexpected_console=0 page_errors=0 bad_requests=0 (unexpected 0) ws_frames=10
+[FAIL   ] edit: Submit + Submit Item updates the row in DB/table: ['DA', 'QA-Upgrade-State', 'zone-1', 'total_cases-1', 'active-1', 'discharged-1', 'deaths-1', 'active_ratio-1', 'discharge_ratio-1', 'discharge_avg-1', 'death_ratio-1', 'death_avg-1', 'populatio
+[FAIL   ] reload: edited QA row persisted in sqlite: ['DA', 'QA-Upgrade-State', 'zone-1', 'total_cases-1', 'active-1', 'discharged-1', 'deaths-1', 'active_ratio-1', 'discharge_ratio-1', 'discharge_avg-1', 'death_ratio-1', 'death_avg-1', 'population-1', '', 'De
+== dv-up: {'pass': 12, 'fail': 2, 'anomaly': 0, 'skipped': 0}  console_total=9 unexpected_console=0 page_errors=0 bad_requests=0 (unexpected 0) ws_frames=46
+SHUTDOWN: main pid 23856 exited after SIGTERM in ~1s
+SHUTDOWN: all ports free after SIGTERM of main pid
+### dv prod 19:53:40
+started reflex pid=25051 (19:53:40) log=/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/upgrade/up/logs/dv-prod.server.log
+UP after 4s (frontend 200, backend /ping 200)
+[FAIL   ] edit: Submit + Submit Item updates the row in DB/table: ['DA', 'QA-Upgrade-State', 'zone-1', 'total_cases-1', 'active-1', 'discharged-1', 'deaths-1', 'active_ratio-1', 'discharge_ratio-1', 'discharge_avg-1', 'death_ratio-1', 'death_avg-1', 'populatio
+[FAIL   ] reload: edited QA row persisted in sqlite: ['DA', 'QA-Upgrade-State', 'zone-1', 'total_cases-1', 'active-1', 'discharged-1', 'deaths-1', 'active_ratio-1', 'discharge_ratio-1', 'discharge_avg-1', 'death_ratio-1', 'death_avg-1', 'population-1', '', 'De
+== dv-prod: {'pass': 12, 'fail': 2, 'anomaly': 0, 'skipped': 0}  console_total=1 unexpected_console=0 page_errors=0 bad_requests=0 (unexpected 0) ws_frames=46
+SHUTDOWN: main pid 25051 exited after SIGTERM in ~1s
+SHUTDOWN: all ports free after SIGTERM of main pid
+### dv cold 19:54:35
+started reflex pid=27708 (19:54:37) log=/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/upgrade/up/logs/dv-cold.server.log
+UP after 7s (frontend 200, backend /ping 200)
+reflex.lock/package.json == .web/package.json
+package.json dv-up -> dv-cold: 
+package.json identical
+.web file list identical
+[FAIL   ] edit: Submit + Submit Item updates the row in DB/table: ['DA', 'QA-Upgrade-State', 'zone-1', 'total_cases-1', 'active-1', 'discharged-1', 'deaths-1', 'active_ratio-1', 'discharge_ratio-1', 'discharge_avg-1', 'death_ratio-1', 'death_avg-1', 'populatio
+[FAIL   ] reload: edited QA row persisted in sqlite: ['DA', 'QA-Upgrade-State', 'zone-1', 'total_cases-1', 'active-1', 'discharged-1', 'deaths-1', 'active_ratio-1', 'discharge_ratio-1', 'discharge_avg-1', 'death_ratio-1', 'death_avg-1', 'population-1', '', 'De
+== dv-cold: {'pass': 12, 'fail': 2, 'anomaly': 0, 'skipped': 0}  console_total=9 unexpected_console=0 page_errors=0 bad_requests=0 (unexpected 0) ws_frames=46
+SHUTDOWN: main pid 27708 exited after SIGTERM in ~1s
+SHUTDOWN: all ports free after SIGTERM of main pid
+--- dv-base server-log warnings:
+   2 [Reflex Backend Exception]
+   2  Traceback (most recent call last):
+   1 Warning: The rx.foreach over `items` on page `index` renders a TableRow with 
+   1 Warning: REFLEX_SECRET_KEY is not set; browser sessions reset when `reflex run` 
+   1 TypeError: 'Covid' object is not subscriptable
+   1 Debug: error: script "dev" exited with code 143
+   1 AttributeError: 'Covid' object has no attribute 'update'
+   1 An error occurred! You might have the wrong datafile for your Model. Here is the error: `Import openpyxl` failed.  Use pip, conda, or your preferred package management tool to install the openpyxl pac
+   1     raise AttributeError(f'{type(self).__name__!r} object has no attribute 
+--- dv-up server-log warnings:
+   2 [Reflex Backend Exception]
+   2  Traceback (most recent call last):
+   1 Warning: The rx.foreach over `items` on page `index` renders a TableRow with 
+   1 Warning: REFLEX_SECRET_KEY is not set, so Reflex generated a temporary key: 
+   1 TypeError: 'Covid' object is not subscriptable
+   1 Debug: error: script "dev" exited with code 143
+   1 AttributeError: 'Covid' object has no attribute 'update'
+   1     raise AttributeError(f'{type(self).__name__!r} object has no attribute 
+--- dv-prod server-log warnings:
+   2 [Reflex Backend Exception]
+   2  Traceback (most recent call last):
+   1 Warning: The rx.foreach over `items` on page `index` renders a TableRow with 
+   1 Warning: REFLEX_SECRET_KEY is not set. Reflex generated a temporary key.
+   1 TypeError: 'Covid' object is not subscriptable
+   1 AttributeError: 'Covid' object has no attribute 'update'
+   1     raise AttributeError(f'{type(self).__name__!r} object has no attribute 
+--- dv-cold server-log warnings:
+   2 [Reflex Backend Exception]
+   2  Traceback (most recent call last):
+   1 Warning: The rx.foreach over `items` on page `index` renders a TableRow with 
+   1 Warning: REFLEX_SECRET_KEY is not set, so Reflex generated a temporary key: 
+   1 TypeError: 'Covid' object is not subscriptable
+   1 Debug: error: script "dev" exited with code 143
+   1 AttributeError: 'Covid' object has no attribute 'update'
+   1     raise AttributeError(f'{type(self).__name__!r} object has no attribute 
+### dv done 19:55:36

@@ -1,0 +1,118 @@
+### fd base 0.12.0 19:45:38
+migrate rc=0
+started reflex pid=12550 (19:45:42) log=/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/upgrade/up/logs/fd-base.server.log
+UP after 6s (frontend 200, backend /ping 200)
+[ANOMALY] login: auto-redirects away from /login (pre-existing FAIL on 0.9.x): http://localhost:3420/login
+[ANOMALY] re-login: auto-redirects away from /login (pre-existing FAIL on 0.9.x): http://localhost:3420/login
+== fd-base-full: {'pass': 18, 'fail': 0, 'anomaly': 2, 'skipped': 0}  console_total=49 unexpected_console=0 page_errors=0 bad_requests=0 (unexpected 0) ws_frames=327
+[ANOMALY] console: no unexpected errors/warnings + no page errors: [{"page": "main", "t": 10.58, "type": "error", "text": "Received `%s` for a non-boolean attribute `%s`.\n\nIf you want to write it to the DOM, pass a string instead: %s=\"%s\" or %s={value.toSt
+== fd-base-entry: {'pass': 14, 'fail': 0, 'anomaly': 1, 'skipped': 0}  console_total=22 unexpected_console=3 page_errors=0 bad_requests=0 (unexpected 0) ws_frames=68
+  UNEXPECTED CONSOLE: error Received `%s` for a non-boolean attribute `%s`.
+  UNEXPECTED CONSOLE: error In HTML, %s cannot be a descendant of <%s>.
+  UNEXPECTED CONSOLE: error <%s> cannot contain a nested %s.
+PASS text visible: 'Existing Forms' | Form Designer | Existing Forms | New Form | Form Name | Built with
+FAIL no CHANGING app storage/cookie writes during first load (framework keys token/theme/last_compiled_theme/debug ignored) | [('setItem', 'reflex:ws://localhost:8420/_event:token', '1a96fc869b5b8c9c9ea9f329030cefda.af8f735ea9590613341b3af76c2')]
+ "n_changing_app": 1,
+CHANGING WRITE: removeItem debug prev= None new= None
+CHANGING WRITE: setItem reflex:ws://localhost:8420/_event:token prev= None new= '1a96fc869b5b8c9c9ea9f329030cefda.af8f735ea9590613341b3af76c227425'
+idempotent write x1: setItem _auth_token
+reflex.lock/package.json == .web/package.json
+SHUTDOWN: main pid 12550 exited after SIGTERM in ~1s
+SHUTDOWN: all ports free after SIGTERM of main pid
+### fd upgrade -> 0.12.1a1 19:46:42
+freeze diff fd: < reflex==0.12.0 < reflex-base==0.12.0 > reflex==0.12.1a1 > reflex-base==0.12.1a1 < reflex-components-core==0.12.0 < reflex-components-dataeditor==0.10.2 > reflex-components-core==0.12.1a1 > reflex-components-dataeditor==0.10.3a1 < reflex-components-plotly==0.11.0 < reflex-components-radix==0.12.0 > reflex-components-plotly==0.11.1a1 > reflex-components-radix==0.12.1a1 < reflex-components-sonner==0.10.1 > reflex-components-sonner==0.10.2a1 
+Checked 54 packages in 0.95ms
+All installed packages are compatible
+### fd up 19:46:43
+started reflex pid=13848 (19:46:43) log=/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/upgrade/up/logs/fd-up.server.log
+UP after 10s (frontend 200, backend /ping 200)
+reflex.lock/package.json == .web/package.json
+package.json fd-base -> fd-up: < "vite": "8.3.4" > "vite": "8.3.8" 
+.web file list differs:
+55a56
+> .web/utils/helpers/message_size.js
+58a60
+> .web/utils/helpers/show_error.js
+auth token from base snapshot: c48b1cac4f7f...
+PASS text visible: 'Existing Forms' | Form Designer | Existing Forms | New Form | Form Name | Built with
+PASS kept _auth_token | start='c48b1cac4f7f074ee4063d42a8261c69.f6f3d2c9871cf81899dbdf2695da4291' end='c48b1cac4f7f074ee4063d42a8261c69.f6f3d2c9871cf81899dbdf2695da4291'
+FAIL no CHANGING app storage/cookie writes during first load (framework keys token/theme/last_compiled_theme/debug ignored) | [('setItem', 'reflex:ws://localhost:8420/_event:token', '82edfcd65ccf42ef41fc8362a366dbcd.974b7224d4b755b4217fa492a88'), ('setItem', 'reflex:ws://localhost:8420/_event:expires_at', '1797781615111')]
+ "n_changing_app": 2,
+CHANGING WRITE: removeItem debug prev= None new= None
+CHANGING WRITE: setItem reflex:ws://localhost:8420/_event:token prev= None new= '82edfcd65ccf42ef41fc8362a366dbcd.974b7224d4b755b4217fa492a88674af'
+CHANGING WRITE: setItem reflex:ws://localhost:8420/_event:expires_at prev= '1797781550437' new= '1797781615111'
+idempotent write x1: setItem _auth_token
+idempotent write x1: setItem reflex:ws://localhost:8420/_event:token
+[ANOMALY] re-login: auto-redirects away from /login (pre-existing FAIL on 0.9.x): http://localhost:3420/login
+== fd-up-up: {'pass': 12, 'fail': 0, 'anomaly': 1, 'skipped': 0}  console_total=34 unexpected_console=0 page_errors=0 bad_requests=0 (unexpected 0) ws_frames=146
+[ANOMALY] console: no unexpected errors/warnings + no page errors: [{"page": "main", "t": 9.713, "type": "error", "text": "Received `%s` for a non-boolean attribute `%s`.\n\nIf you want to write it to the DOM, pass a string instead: %s=\"%s\" or %s={value.toSt
+== fd-up-entry: {'pass': 14, 'fail': 0, 'anomaly': 1, 'skipped': 0}  console_total=22 unexpected_console=3 page_errors=0 bad_requests=0 (unexpected 0) ws_frames=68
+  UNEXPECTED CONSOLE: error Received `%s` for a non-boolean attribute `%s`.
+  UNEXPECTED CONSOLE: error In HTML, %s cannot be a descendant of <%s>.
+  UNEXPECTED CONSOLE: error <%s> cannot contain a nested %s.
+SHUTDOWN: main pid 13848 exited after SIGTERM in ~3s
+SHUTDOWN: all ports free after SIGTERM of main pid
+makemigrations rc=0 version files: 2 (expected 2: no new revision)
+### fd prod 19:47:35
+started reflex pid=16066 (19:47:35) log=/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/upgrade/up/logs/fd-up-prod.server.log
+UP after 6s (frontend 200, backend /ping 200)
+prod /edit/form/1 -> 200
+prod /form/1 -> 200
+prod /responses/1 -> 200
+prod /nope -> 404
+prod /login -> 307
+[ANOMALY] re-login: auto-redirects away from /login (pre-existing FAIL on 0.9.x): http://localhost:3420/login/
+== fd-up-prod-up: {'pass': 12, 'fail': 0, 'anomaly': 1, 'skipped': 0}  console_total=6 unexpected_console=0 page_errors=0 bad_requests=0 (unexpected 0) ws_frames=131
+== fd-up-prod-entry: {'pass': 15, 'fail': 0, 'anomaly': 0, 'skipped': 0}  console_total=3 unexpected_console=0 page_errors=0 bad_requests=0 (unexpected 0) ws_frames=66
+SHUTDOWN: main pid 16066 exited after SIGTERM in ~1s
+SHUTDOWN: all ports free after SIGTERM of main pid
+### fd cold 19:48:09
+started reflex pid=17808 (19:48:12) log=/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/upgrade/up/logs/fd-cold.server.log
+UP after 7s (frontend 200, backend /ping 200)
+reflex.lock/package.json == .web/package.json
+package.json fd-up -> fd-cold: 
+package.json identical
+.web file list identical
+[ANOMALY] re-login: auto-redirects away from /login (pre-existing FAIL on 0.9.x): http://localhost:3420/login
+== fd-cold-up: {'pass': 12, 'fail': 0, 'anomaly': 1, 'skipped': 0}  console_total=34 unexpected_console=0 page_errors=0 bad_requests=0 (unexpected 0) ws_frames=161
+SHUTDOWN: main pid 17808 exited after SIGTERM in ~1s
+SHUTDOWN: all ports free after SIGTERM of main pid
+--- fd-base server-log warnings:
+   5 /private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/<tok>/scratchpad/qa/envs/upgrade-fd/lib/python3.12/site-packages/pydantic/main.py:520: UserWarning: Pydantic ser
+   2 Warning: Event handler RegistrationState.handle_registration (from package 
+   1 Warning: REFLEX_SECRET_KEY is not set; browser sessions reset when `reflex run` 
+   1 Warning: Event handler LoginState.on_submit (from package reflex_local_auth) is 
+   1 Warning: Event handler LoginState.on_submit (from package reflex_local_auth) 
+   1 Warning: Attempting to send delta to disconnected client 
+   1 Debug: error: script "dev" exited with code 143
+   1 Debug: This will cause a hydration error.
+   1 Debug: 7:46:26 PM [vite] (client) [console.error] Received `true` for a 
+   1 Debug: 7:46:26 PM [vite] (client) [console.error] In HTML, <button> cannot be a 
+   1 Debug: 7:46:26 PM [vite] (client) [console.error] <button> cannot contain a 
+--- fd-up server-log warnings:
+   2 /private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/<tok>/scratchpad/qa/envs/upgrade-fd/lib/python3.12/site-packages/pydantic/main.py:520: UserWarning: Pydantic ser
+   1 Warning: Unrecognized session signing key. Backend instances may be using 
+   1 Warning: REFLEX_SECRET_KEY is not set, so Reflex generated a temporary key: 
+   1 Warning: Event handler LoginState.on_submit (from package reflex_local_auth) is 
+   1 Warning: Event handler LoginState.on_submit (from package reflex_local_auth) 
+   1 Warning: Attempting to send delta to disconnected client 
+   1 Debug: error: script "dev" exited with code 143
+   1 Debug: This will cause a hydration error.
+   1 Debug: 7:47:21 PM [vite] (client) [console.error] Received `true` for a 
+   1 Debug: 7:47:21 PM [vite] (client) [console.error] In HTML, <button> cannot be a 
+   1 Debug: 7:47:21 PM [vite] (client) [console.error] <button> cannot contain a 
+--- fd-up-prod server-log warnings:
+   2 /private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/<tok>/scratchpad/qa/envs/upgrade-fd/lib/python3.12/site-packages/pydantic/main.py:520: UserWarning: Pydantic ser
+   1 build.chunkSizeWarningLimit.
+   1 Warning: Unrecognized session signing key. Backend instances may be using 
+   1 Warning: REFLEX_SECRET_KEY is not set. Reflex generated a temporary key.
+   1 Warning: Attempting to send delta to disconnected client 
+   1 Debug: - Adjust chunk size limit for this warning via 
+--- fd-cold server-log warnings:
+   2 /private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/<tok>/scratchpad/qa/envs/upgrade-fd/lib/python3.12/site-packages/pydantic/main.py:520: UserWarning: Pydantic ser
+   1 Warning: Unrecognized session signing key. Backend instances may be using 
+   1 Warning: REFLEX_SECRET_KEY is not set, so Reflex generated a temporary key: 
+   1 Warning: Event handler LoginState.on_submit (from package reflex_local_auth) is 
+   1 Warning: Event handler LoginState.on_submit (from package reflex_local_auth) 
+   1 Debug: error: script "dev" exited with code 143
+### fd done 19:48:39

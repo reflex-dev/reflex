@@ -6,7 +6,7 @@ Agent: cluster `upgrade` (item 8). Ports 3420-3439 / 8420-8439 (dev FP=3420 BP=8
 - `SB=/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa`, `W=$SB/apps/upgrade`.
 - reflex-examples cloned at `$SB/downloads/reflex-examples` = **ebe19ff00dfee36f9d67a9a584840c6745950b05** (HEAD of main on 2026-12-16; same commit the fixtures pin).
 - Staged with the curated fixtures: `cd $SB && EXAMPLES="form-designer data_visualisation basic_crud reflexle upload local-component nba github-stats twitter" bash prerelease-testing/fixtures/upgrade/bin/stage.sh`.
-- macOS adaptations applied to the STAGED copy only (copied into `fixture-patches/` here):
+- macOS adaptations applied to the STAGED copy only (copied into `scripts/` here, mirroring the staged layout: `scripts/up/bin`, `scripts/up/scripts`, `scripts/bin`):
   `up/bin/run_app.sh` (python `os.setsid()` instead of `setsid`), `up/bin/stop_app.sh` (`ps` instead of `/proc`),
   `bin/web_pkg.sh` (`ls -laT`; also snapshots `.web/bun.lock` and the `reflex.lock/` listing), `bin/env.sh` (node 22 first on PATH),
   `up/scripts/harness*.py`, `storage_probe.py`, `drive_examples_legacy.py` (bundled Chromium when `/opt/pw-browsers/chromium` is absent).
@@ -66,3 +66,39 @@ Rerun: `cd $SB && uv --no-config pip install --python $SB/envs/upgrade-crud/bin/
 - API routes (`/products`, `/products/{spec_id}`, `/openapi.json`) and `/ping` work on dev + prod single port; `reflex db status/makemigrations/migrate` after upgrade: no new revision.
 - package.json base->up vite only; `.web` + package.json + **bun.lock identical up -> cold**.
 - Observed on every version: each `send_query` (state handler -> `httpx.AsyncClient().get("http://localhost:<backend_port>/products")`) takes 10.6 s (base 0.12.0 too: `[10.65, 10.65, 10.67, …]`), while the same route answers instantly from outside. Pre-existing; not investigated further (timebox).
+
+### 6. upload (rx.upload / react-dropzone, hostile file names, 12 MB sha256 round trip, throttled upload progress + cancel, rx.toast)
+Rerun: `cd $SB && bash $W/up/bin/build_base_venvs.sh upload:upload && FP=3420 BP=8420 bash $W/up/bin/seq_app.sh upload`
+(fixture fix: `drive_upload.py` now imports `harness_b` — the curated driver used `run.expected_bad`, which only `harness_b.Run` has; the first attempt crashed on every version, `logs/attempt1/seq_upload.out`).
+- base 20/1/0, up 20/1/0, prod 20/1/0, cold 20/1/0. The single FAIL is the same on 0.12.0 ("cancel hides 'Uploading...'": `uploading_hidden=False`, cancelled file correctly not saved) — app behaviour, not a regression. 1 expected aborted `/_upload` request (the cancel). package.json base->up vite only; up->cold identical.
+
+### 7. nba (pandas -> `rx.data_table` (gridjs), plotly express figures from computed vars, radix selects + range sliders)
+Rerun: `curl -sSL -o $W/up/apps/nba/nba_local.csv https://media.geeksforgeeks.org/wp-content/uploads/nba.csv` (the fixture patch reads this local copy; this host has no egress block), then `FP=3420 BP=8420 bash $W/up/bin/seq_app.sh nba`.
+- base 13/1/0, up 12/1/1, prod 13/1/0, cold 13/1/0. The FAIL everywhere is the driver's hard-coded `of 320` row count for the old stub dataset (real CSV = 458 rows). Plots, #7226 titles, filters, sliders, reload all pass.
+- The up-only ANOMALY `[Grid.js] [ERROR]: TypeError: Cannot read properties of undefined (reading 'length')` (x2, right after `page.reload()`) is a **pre-existing flaky race**: `bash $W/up/bin/nba_repeat.sh nba new-cold 4` -> 1/4 runs on 0.12.1a1 cold; same loop on a 0.12.0 venv (`upgrade-nba0`, `NBA_DIR=nba0`) -> 2/6 runs. Not a regression.
+
+### 8. pip upgrade path / sibling floors (PKG-05)
+- `pip install -U --pre reflex` in a pip-built 0.12.0 venv moves ONLY reflex, reflex-base, reflex-components-core (`freeze/pipsem-*` was the first check; `logs/seq_fdmix.out` repeats it on form-designer):
+  `reflex==0.12.1a1 reflex-base==0.12.1a1 reflex-components-core==0.12.1a1` but `reflex-components-radix==0.12.0 reflex-components-sonner==0.10.1 reflex-components-dataeditor==0.10.2 reflex-components-plotly==0.11.0` stay; `pip check` clean. Cause: the published reflex 0.12.1a1 floors (`radix >=0.12.0`, `sonner >=0.10.1`, `dataeditor >=0.10.2`, `plotly >=0.11.0`; root `pyproject.toml` at v0.12.1a1) were not raised to this train's alphas the way #8130 did for 0.12.0a2. **PKG-05 regressed again.** `uv pip install -U` (the path used for every app above) does pick up all four.
+- form-designer on that pip mixed graph (`bash $W/up/bin/seq_fdmix.sh`): base 18/0/2 -> up 12/0/1, entry 14/0/1, fresh full 18/0/2. It runs, but without the sibling fixes (see 9).
+
+### 9. Probe: 0.12.0-era dialog + form patterns (#8233), `probes/dlgform` + `probes/drive_dlgform.py`
+Rerun: `cd $SB && bash $W/probes/run_dlgform.sh prev new upgrade-fdmix` (out: `probes/out/dlgform-<venv>.json`). Sections: A = the 0.12.0 docs dialog example verbatim (untyped Cancel + `type="submit"` Submit, both in `dialog.close`), B = untyped Save in `dialog.close` in a form, C = untyped button in `alert_dialog.action` in a form, D = `type="submit"` + `on_click` in `dialog.close`, E = `dialog.close` outside the form with on_click.
+| case | 0.12.0 (prev) | 0.12.1a1 (new, uv graph) | reflex 0.12.1a1 + radix 0.12.0 (pip graph) |
+|---|---|---|---|
+| A Submit, normal motion | `open:False` then `submit` | `submit` then `open:False` | as 0.12.0 |
+| A Submit, **reduced motion** | **no submit** (console: "Form submission canceled because the form is not connected") | submit | **no submit** |
+| D Save, reduced motion | click, no submit | click, submit, close | click, no submit |
+| B / C untyped in a form | close, no submit (both motions) | close, no submit | same |
+| A Cancel / E | close only / click only | same | same |
+- So in Chromium the "breaking" part of #8233 (untyped buttons no longer submit) changes nothing observable for B/C: they did not submit on 0.12.0 either. Visible changes after upgrading: the reduced-motion data-loss fix and the **order of `on_submit` vs `on_open_change(False)`** (submit now runs first). The fix does not reach users on the pip graph (radix stays 0.12.0).
+
+### 10. Probe: toast styling after #8279 (toaster portaled to `<body>`), `probes/toaststyle` + `probes/drive_toaststyle.py`
+Rerun: `cd $SB && bash $W/probes/run_toaststyle.sh prev new`.
+- Computed styles **identical** on 0.12.0 and 0.12.1a1 for every toast (plain, `rx.color("gray",3)`, `rx.color("accent",9)`, `var(--color-panel-solid)`, `var(--radius-4)`, backend `rx.toast.success(style=…)`, toast fired from inside a dialog). The default toaster already lived outside `.radix-themes` on 0.12.0 (`toaster_parent=BODY`), so theme-scoped tokens (`--accent-*`, `--color-panel-solid`, `--radius-*`) resolve to nothing in toasts on both versions (accent toast background `rgba(0,0,0,0)`; white-on-white text for the backend example). Pre-existing, not a regression. Toasts render above the dialog overlay on both (`shots/toaststyle-new-dialog.png`).
+
+## Cross-app summary
+- 7 apps x (base 0.12.0 -> in-place uv upgrade -> dev -> prod -> cold): **no check changed status between base and upgraded runs** apart from driver/data artefacts explained above; console signatures and websocket event sequences identical (compare_runs.py / frame diffs).
+- In-place `.web` migration on the first upgraded run: package.json gets exactly `vite 8.3.4 -> 8.3.8` (installed in node_modules too), two new helper modules appear, `reflex.lock/package.json == .web/package.json` every time, and cold rebuilds are byte-identical in package.json, file list and bun.lock (basic_crud). The only extra lockfile change is the nested `vite/postcss@8.5.35` (postcss pin 8.5.30 < vite's `^8.5.32`).
+- `reflex db status/makemigrations/migrate` after upgrade: no spurious revisions (form-designer with checked-in alembic, data_visualisation/basic_crud with `db init`-generated alembic).
+- Every run's servers exited 1-3 s after SIGTERM, all ports free; `lsof` on 3420-3439/8420-8439 empty at the end; `.web`, `.states`, node_modules deleted from every app dir. Venvs kept: `$SB/envs/upgrade-{fd,dv,crud,reflexle,upload,local-component,nba,fdmix}` (all upgraded to 0.12.1a1 now, fdmix = pip mixed graph).

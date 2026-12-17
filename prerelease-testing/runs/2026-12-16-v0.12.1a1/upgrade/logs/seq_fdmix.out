@@ -1,0 +1,68 @@
+migrate rc=0
+started reflex pid=60170 (20:11:23) log=/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/upgrade/up/logs/fdmix-base.server.log
+UP after 14s (frontend 200, backend /ping 200)
+[ANOMALY] login: auto-redirects away from /login (pre-existing FAIL on 0.9.x): http://localhost:3420/login
+[ANOMALY] re-login: auto-redirects away from /login (pre-existing FAIL on 0.9.x): http://localhost:3420/login
+== fdmix-base-full: {'pass': 18, 'fail': 0, 'anomaly': 2, 'skipped': 0}  console_total=49 unexpected_console=0 page_errors=0 bad_requests=0 (unexpected 0) ws_frames=326
+reflex.lock/package.json == .web/package.json
+SHUTDOWN: main pid 60170 exited after SIGTERM in ~2s
+SHUTDOWN: all ports free after SIGTERM of main pid
+### pip install -U --pre reflex
+rc=0
+< reflex==0.12.0 < reflex-base==0.12.0 > reflex==0.12.1a1 > reflex-base==0.12.1a1 < reflex-components-core==0.12.0 > reflex-components-core==0.12.1a1 
+No broken requirements found.
+reflex==0.12.1a1 reflex-base==0.12.1a1 reflex-build-sdk==0.1.8 reflex-components-code==0.11.1 reflex-components-core==0.12.1a1 reflex-components-dataeditor==0.10.2 reflex-components-gridjs==0.10.1 reflex-components-lucide==1.1.3 reflex-components-markdown==0.12.0 reflex-components-moment==0.10.2 reflex-components-plotly==0.11.0 reflex-components-radix==0.12.0 reflex-components-react-player==0.10.1 reflex-components-recharts==0.10.1 reflex-components-sonner==0.10.1 reflex-hosting-cli==0.2.9 reflex-local-auth==0.5.0 
+started reflex pid=61630 (20:12:21) log=/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/upgrade/up/logs/fdmix-up.server.log
+UP after 17s (frontend 200, backend /ping 200)
+reflex.lock/package.json == .web/package.json
+package.json fdmix-base -> fdmix-up: < "vite": "8.3.4" > "vite": "8.3.8" 
+.web file list differs:
+55a56
+> .web/utils/helpers/message_size.js
+58a60
+> .web/utils/helpers/show_error.js
+[ANOMALY] re-login: auto-redirects away from /login (pre-existing FAIL on 0.9.x): http://localhost:3420/login
+== fdmix-up-up: {'pass': 12, 'fail': 0, 'anomaly': 1, 'skipped': 0}  console_total=34 unexpected_console=0 page_errors=0 bad_requests=0 (unexpected 0) ws_frames=150
+[ANOMALY] console: no unexpected errors/warnings + no page errors: [{"page": "main", "t": 11.296, "type": "error", "text": "Received `%s` for a non-boolean attribute `%s`.\n\nIf you want to write it to the DOM, pass a string instead: %s=\"%s\" or %s={value.toS
+== fdmix-up-entry: {'pass': 14, 'fail': 0, 'anomaly': 1, 'skipped': 0}  console_total=22 unexpected_console=3 page_errors=0 bad_requests=0 (unexpected 0) ws_frames=70
+  UNEXPECTED CONSOLE: error Received `%s` for a non-boolean attribute `%s`.
+  UNEXPECTED CONSOLE: error In HTML, %s cannot be a descendant of <%s>.
+  UNEXPECTED CONSOLE: error <%s> cannot contain a nested %s.
+SHUTDOWN: main pid 61630 exited after SIGTERM in ~1s
+SHUTDOWN: all ports free after SIGTERM of main pid
+started reflex pid=63066 (20:13:16) log=/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/upgrade/up/logs/fdmix-fresh.server.log
+UP after 8s (frontend 200, backend /ping 200)
+[ANOMALY] login: auto-redirects away from /login (pre-existing FAIL on 0.9.x): http://localhost:3420/login
+[ANOMALY] re-login: auto-redirects away from /login (pre-existing FAIL on 0.9.x): http://localhost:3420/login
+== fdmix-fresh-full: {'pass': 18, 'fail': 0, 'anomaly': 2, 'skipped': 0}  console_total=49 unexpected_console=0 page_errors=0 bad_requests=0 (unexpected 0) ws_frames=327
+SHUTDOWN: main pid 63066 exited after SIGTERM in ~1s
+SHUTDOWN: all ports free after SIGTERM of main pid
+--- fdmix-base:
+   5 /private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/<tok>/scratchpad/qa/envs/upgrade-fdmix/lib/python3.12/site-packages/pydantic/main.py:520: UserWarning: Pydantic 
+   2 Warning: Event handler RegistrationState.handle_registration (from package 
+   1 [INFO] Failed to close websocket with error Io(Os { code: 32, kind: BrokenPipe, message: "Broken pipe" })
+   1 Warning: REFLEX_SECRET_KEY is not set; browser sessions reset when `reflex run` 
+   1 Warning: Event handler LoginState.on_submit (from package reflex_local_auth) is 
+   1 Warning: Event handler LoginState.on_submit (from package reflex_local_auth) 
+   1 Debug: error: script "dev" was terminated by signal SIGTERM (Polite quit 
+--- fdmix-up:
+   2 /private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/<tok>/scratchpad/qa/envs/upgrade-fdmix/lib/python3.12/site-packages/pydantic/main.py:520: UserWarning: Pydantic 
+   1 [INFO] Failed to close websocket with error Io(Os { code: 32, kind: BrokenPipe, message: "Broken pipe" })
+   1 Warning: Unrecognized session signing key. Backend instances may be using 
+   1 Warning: REFLEX_SECRET_KEY is not set, so Reflex generated a temporary key: 
+   1 Warning: Event handler LoginState.on_submit (from package reflex_local_auth) is 
+   1 Warning: Event handler LoginState.on_submit (from package reflex_local_auth) 
+   1 Warning: Attempting to send delta to disconnected client 
+   1 Debug: error: script "dev" exited with code 143
+   1 Debug: This will cause a hydration error.
+   1 Debug: 8:13:05 PM [vite] (client) [console.error] Received `true` for a 
+   1 Debug: 8:13:05 PM [vite] (client) [console.error] In HTML, <button> cannot be a 
+   1 Debug: 8:13:05 PM [vite] (client) [console.error] <button> cannot contain a 
+--- fdmix-fresh:
+   5 /private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/<tok>/scratchpad/qa/envs/upgrade-fdmix/lib/python3.12/site-packages/pydantic/main.py:520: UserWarning: Pydantic 
+   2 Warning: Event handler RegistrationState.handle_registration (from package 
+   1 Warning: REFLEX_SECRET_KEY is not set, so Reflex generated a temporary key: 
+   1 Warning: Event handler LoginState.on_submit (from package reflex_local_auth) is 
+   1 Warning: Event handler LoginState.on_submit (from package reflex_local_auth) 
+   1 Warning: Attempting to send delta to disconnected client 
+   1 Debug: error: script "dev" was terminated by signal SIGTERM (Polite quit 

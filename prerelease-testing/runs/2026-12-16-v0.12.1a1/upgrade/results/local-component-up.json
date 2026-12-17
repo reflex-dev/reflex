@@ -1,0 +1,171 @@
+{
+ "tag": "local-component-up",
+ "results": [
+  {
+   "name": "1: local Hello component renders 'Hello world!'",
+   "status": "pass",
+   "detail": "Hello world!",
+   "t": 0.884
+  },
+  {
+   "name": "2: id reaches the DOM node through forwardRef (single #greeting div)",
+   "status": "pass",
+   "detail": "1",
+   "t": 0.895
+  },
+  {
+   "name": "3: title passes through",
+   "status": "pass",
+   "detail": "Click to change name. Right-click to toggle caps.",
+   "t": 0.897
+  },
+  {
+   "name": "4: background_color (rx.color_mode_cond) light",
+   "status": "pass",
+   "detail": "rgb(255, 239, 213)",
+   "t": 0.902
+  },
+  {
+   "name": "5: right-click toggles useState caps AND fires rx.console_log passthrough",
+   "status": "pass",
+   "detail": "text=HELLO WORLD! logged=True",
+   "t": 1.261
+  },
+  {
+   "name": "6: second right-click toggles back",
+   "status": "pass",
+   "detail": "Hello world!",
+   "t": 1.283
+  },
+  {
+   "name": "7: left-click opens the popover (State.open)",
+   "status": "pass",
+   "detail": "1",
+   "t": 1.471
+  },
+  {
+   "name": "8: typing live-updates the greeting (State.who -> name prop)",
+   "status": "pass",
+   "detail": "Hello Reflex QA!",
+   "t": 1.884
+  },
+  {
+   "name": "9: Enter submits the form, popover closes, value kept",
+   "status": "pass",
+   "detail": "Hello Reflex QA!",
+   "t": 2.545
+  },
+  {
+   "name": "10: reopen + type + Escape reverts to the saved value",
+   "status": "pass",
+   "detail": "Hello THROWAWAY! -> Hello Reflex QA!",
+   "t": 3.167
+  },
+  {
+   "name": "11: rx.scroll_to('greeting') scrolls back up",
+   "status": "pass",
+   "detail": "scrollY 1335 -> 429",
+   "t": 4.384
+  },
+  {
+   "name": "12: color-mode button flips rx.color_mode_cond background to dark",
+   "status": "pass",
+   "detail": "rgb(102, 51, 153)",
+   "t": 4.806
+  },
+  {
+   "name": "13: reload keeps State.who (saved) and the color mode",
+   "status": "pass",
+   "detail": "text=Hello Reflex QA! bg=rgb(102, 51, 153)",
+   "t": 4.931
+  },
+  {
+   "name": "console: no unexpected errors/warnings + no page errors",
+   "status": "pass",
+   "detail": "[]",
+   "t": 4.976
+  },
+  {
+   "name": "network: no unexpected failed/4xx/5xx requests",
+   "status": "pass",
+   "detail": "[]",
+   "t": 4.976
+  }
+ ],
+ "console": [
+  {
+   "page": "main",
+   "t": 0.67,
+   "type": "log",
+   "text": "\ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information."
+  },
+  {
+   "page": "main",
+   "t": 0.747,
+   "type": "debug",
+   "text": "[vite] connecting..."
+  },
+  {
+   "page": "main",
+   "t": 0.781,
+   "type": "debug",
+   "text": "[vite] connected."
+  },
+  {
+   "page": "main",
+   "t": 0.827,
+   "type": "info",
+   "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  },
+  {
+   "page": "main",
+   "t": 0.957,
+   "type": "log",
+   "text": "Yes we pass events through"
+  },
+  {
+   "page": "main",
+   "t": 1.281,
+   "type": "log",
+   "text": "Yes we pass events through"
+  },
+  {
+   "page": "main",
+   "t": 4.821,
+   "type": "log",
+   "text": "Disconnect websocket on page navigation"
+  },
+  {
+   "page": "main",
+   "t": 4.835,
+   "type": "log",
+   "text": "\ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information."
+  },
+  {
+   "page": "main",
+   "t": 4.856,
+   "type": "debug",
+   "text": "[vite] connecting..."
+  },
+  {
+   "page": "main",
+   "t": 4.884,
+   "type": "debug",
+   "text": "[vite] connected."
+  },
+  {
+   "page": "main",
+   "t": 4.884,
+   "type": "info",
+   "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  }
+ ],
+ "page_errors": [],
+ "bad_requests": [],
+ "ws_frames": 60,
+ "notes": {
+  "hello_resources": [
+   "http://localhost:3420/public/external/local_component/hello/hello.jsx?v=0ebba69a"
+  ]
+ }
+}

@@ -1,0 +1,13 @@
+4:Warning: `reflex_base.plugins.sitemap.SitemapPlugin` plugin is enabled by 
+8:Warning: REFLEX_SECRET_KEY is not set, so Reflex generated a temporary key: 
+29:redis_lock_warning_threshold=1000, redis_token_expiration=3600, 
+82:redis_lock_warning_threshold=1000, redis_token_expiration=3600, 
+174:Warning: `reflex_base.plugins.sitemap.SitemapPlugin` plugin is enabled by 
+205:Debug: + react-error-boundary@6.1.6
+243:'react-error-boundary@6.1.6', 'socket.io-client@4.8.4', 'lucide-react@1.26.0']
+261:Debug: installed react-error-boundary@6.1.6
+279:Warning: `reflex_base.plugins.sitemap.SitemapPlugin` plugin is enabled by 
+312:Warning: `reflex_base.plugins.sitemap.SitemapPlugin` plugin is enabled by 
+325:Debug: 8:09:33 PM [vite] (client) [console.error] [Grid.js] [ERROR]: TypeError: 
+327:Debug: 8:09:33 PM [vite] (client) [console.error] [Grid.js] [ERROR]: TypeError: 
+335:Debug: error: script "dev" exited with code 143

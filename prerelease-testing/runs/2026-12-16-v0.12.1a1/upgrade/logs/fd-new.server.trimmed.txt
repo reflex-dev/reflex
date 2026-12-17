@@ -1,0 +1,17 @@
+4:Warning: REFLEX_SECRET_KEY is not set, so Reflex generated a temporary key: 
+25:redis_lock_warning_threshold=1000, redis_token_expiration=3600, 
+83:'react-debounce-input@3.3.0', 'react-error-boundary@6.1.6', 
+164:Warning: Event handler RegistrationState.handle_registration (from package 
+186:Warning: Event handler RegistrationState.handle_registration (from package 
+188:Warning: Event handler LoginState.on_submit (from package reflex_local_auth) is 
+203:Warning: Event handler LoginState.on_submit (from package reflex_local_auth) 
+205:/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/upgrade-fd/lib/python3.12/site-packages/pydantic/main.py:520: UserWarning: Pydantic serializer warnings:
+208:/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/upgrade-fd/lib/python3.12/site-packages/pydantic/main.py:520: UserWarning: Pydantic serializer warnings:
+212:/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/upgrade-fd/lib/python3.12/site-packages/pydantic/main.py:520: UserWarning: Pydantic serializer warnings:
+216:/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/upgrade-fd/lib/python3.12/site-packages/pydantic/main.py:520: UserWarning: Pydantic serializer warnings:
+219:/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/upgrade-fd/lib/python3.12/site-packages/pydantic/main.py:520: UserWarning: Pydantic serializer warnings:
+222:Debug: 7:50:57 PM [vite] (client) [console.error] Received `true` for a 
+227:Debug: 7:50:57 PM [vite] (client) [console.error] In HTML, <button> cannot be a 
+229:Debug: This will cause a hydration error.
+312:Debug: 7:50:57 PM [vite] (client) [console.error] <button> cannot contain a 
+321:Debug: error: script "dev" exited with code 143
