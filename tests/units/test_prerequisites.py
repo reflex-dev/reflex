@@ -3163,9 +3163,12 @@ class _FakeRedis:
     """A redis server that answers +OK and fails SET commands with queued faults.
 
     A fault is an error reply, or None to close the connection unanswered.
+    An auth_error, if set, is the reply to every AUTH and HELLO command.
     """
 
     faults: list[bytes | None]
+    port: int = 0
+    auth_error: bytes | None = None
     connections: int = 0
     sets: int = 0
 
@@ -3186,7 +3189,9 @@ class _FakeRedis:
                     length = int((await reader.readline())[1:])
                     args.append((await reader.readexactly(length + 2))[:-2])
                 reply = b"+OK\r\n"
-                if args[0].upper() == b"HELLO":
+                if self.auth_error and args[0].upper() in (b"AUTH", b"HELLO"):
+                    reply = self.auth_error
+                elif args[0].upper() == b"HELLO":
                     # redis-py 8 opens each connection with HELLO 3.
                     reply = b"%1\r\n+proto\r\n:3\r\n"
                 elif args[0].upper() == b"SET":
@@ -3215,7 +3220,7 @@ async def fake_redis(monkeypatch: pytest.MonkeyPatch) -> AsyncGenerator[_FakeRed
     """
     fake = _FakeRedis(faults=[])
     server = await asyncio.start_server(fake.serve, "127.0.0.1", 0)
-    port = server.sockets[0].getsockname()[1]
+    fake.port = port = server.sockets[0].getsockname()[1]
     monkeypatch.setattr(
         prerequisites, "parse_redis_url", lambda: f"redis://127.0.0.1:{port}"
     )
@@ -3338,6 +3343,38 @@ async def test_redis_clients_raise_other_errors_at_once(fake_redis: _FakeRedis):
 
     assert fake_redis.sets == 2
     assert fake_redis.connections == 2
+
+
+async def test_redis_clients_raise_authentication_errors_at_once(
+    fake_redis: _FakeRedis, monkeypatch: pytest.MonkeyPatch
+):
+    """A wrong password is raised on the first connection instead of retried."""
+    from redis.exceptions import AuthenticationError
+
+    fake_redis.auth_error = b"-WRONGPASS invalid username-password pair\r\n"
+    monkeypatch.setattr(
+        prerequisites,
+        "parse_redis_url",
+        lambda: f"redis://:wrong@127.0.0.1:{fake_redis.port}",
+    )
+    client = prerequisites.get_redis()
+    sync_client = prerequisites.get_redis_sync()
+    assert client is not None
+    assert sync_client is not None
+    try:
+        with pytest.raises(AuthenticationError) as excinfo:
+            await client.set("key", "value")
+        assert str(excinfo.value) == "invalid username-password pair"
+        assert fake_redis.connections == 1
+        with pytest.raises(AuthenticationError) as excinfo:
+            await asyncio.to_thread(sync_client.set, "key", "value")
+        assert str(excinfo.value) == "invalid username-password pair"
+        assert fake_redis.connections == 2
+    finally:
+        await client.aclose()
+        sync_client.close()
+
+    assert fake_redis.sets == 0
 
 
 async def test_redis_client_cancel_mid_send_always_ends_task():
