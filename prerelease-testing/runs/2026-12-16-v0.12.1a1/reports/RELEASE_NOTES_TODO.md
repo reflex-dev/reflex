@@ -12,3 +12,4 @@ Fragments already materialized into the v0.12.1a1 sections on r/pre-2026.12.16-4
 - #8332 (enable_state message) and #8333 (hosting-cli scan skips .db) add new fragments only.
 - E2 (runtime validator): extend the #8252 entry (root CHANGELOG v0.12.1a1 section, hand-edit) with: "With Redis, an event kept open past `redis_lock_expiration` (for example by a task that never leaves `async with self`) fails with `LockExpiredError` and its changes are not stored."
 - R3 (optional docs): recommend setting `notify-keyspace-events` in the Redis server config, since the runtime `CONFIG SET` is lost on a Redis restart.
+- FINDING-014: #8339 adds its own fragment (warning for back-to-back `async with self` blocks). Optionally also mention in the #8252 entry: await something between back-to-back blocks, or use a background event.

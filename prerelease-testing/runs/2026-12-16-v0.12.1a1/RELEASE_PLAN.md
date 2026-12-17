@@ -58,7 +58,7 @@ All fix PRs carry the `release-train` label. Finding numbers refer to `FINDINGS.
    - `StringVar.replace` is FINDING-012, if it is listed as breaking as recommended.
 
    **Decided (maintainer, 2026-12-16): keep all three in 0.12.1**, with `StringVar.replace` listed under breaking changes.
-2. **FINDING-014**: a narrow regression. **Decided: fix it, but it does not block 0.12.1.** A fix is in progress and will be labelled `release-train`.
+2. **FINDING-014**: a narrow regression. **Decided: keep #8252 in 0.12.1, ship a warning plus docs (#8339), and defer the real fix to a lock-ownership redesign (#8340).** #8338 is parked: both of its designs failed adversarial review.
 3. **FINDING-016**: the keyword-partial binding change (#8078) is documented. Confirm that it is intended for a patch release.
 
 ## Changelog work on the train branch (before the final)
