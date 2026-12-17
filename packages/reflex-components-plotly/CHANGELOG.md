@@ -1,3 +1,10 @@
+## v0.11.1a1 (2026-12-16)
+
+### Bug Fixes
+
+- Stop logging the "Passing None to a Var that is not explicitly marked as Optional" warning when `rx.plotly` gets an optional figure from state, such as `go.Figure | None`. ([#8253](https://github.com/reflex-dev/reflex/issues/8253))
+
+
 ## v0.11.0 (2026-12-09)
 
 ### Breaking Changes

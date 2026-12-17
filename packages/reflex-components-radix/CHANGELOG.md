@@ -1,3 +1,18 @@
+## v0.12.1a1 (2026-12-16)
+
+### Breaking Changes
+
+- Buttons inside `rx.dialog.close` or `rx.alert_dialog.action` now require `type="submit"` to submit a form. ([#8233](https://github.com/reflex-dev/reflex/issues/8233))
+
+### Bug Fixes
+
+- A button with `type="submit"` wrapped in `rx.dialog.close` or `rx.alert_dialog.action` now submits its form before the dialog closes, so `on_submit` runs reliably, including when the OS reduces motion. If the form fails validation, the dialog stays open. ([#8233](https://github.com/reflex-dev/reflex/issues/8233))
+
+### Performance
+
+- Speed up compiling stateful pages with many Radix Themes components by reusing one color mode provider instead of building one per use. ([#8175](https://github.com/reflex-dev/reflex/issues/8175))
+
+
 ## v0.12.0 (2026-12-09)
 
 ### Features

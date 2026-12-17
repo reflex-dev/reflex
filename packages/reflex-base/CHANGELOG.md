@@ -1,3 +1,52 @@
+## v0.12.1a1 (2026-12-16)
+
+### Features
+
+- Add `rx.vars.ref()` for accessing a component's registered React ref from custom Vars and hooks. ([#7897](https://github.com/reflex-dev/reflex/issues/7897))
+- `Config.frontend_css_minifier` and `vite_config_template(css_minifier=...)` select `build.cssMinify`: `"lightningcss"` (default) or `"esbuild"`. ([#8015](https://github.com/reflex-dev/reflex/issues/8015))
+- The frontend reports the backend root URL it resolved in the websocket connect packet, under the new `CompileVars.CONNECT_AUTH_BACKEND_URL` key, and in a `Reflex-Backend-Url` header on uploads, so the backend can expose it as `router.session.backend_url`. ([#8187](https://github.com/reflex-dev/reflex/issues/8187))
+- Add `BackendEndpointVar`, a `getBackendURL(env.<endpoint>)` var the backend can resolve. When an event handler returns `rx.download` or `rx.redirect` with a URL built from such vars and string literals, the backend resolves it against the browser's reported backend URL. The frontend's `_download` no longer parses upload URLs out of handler payloads. ([#8187](https://github.com/reflex-dev/reflex/issues/8187))
+- Pointer event handlers (`on_click`, `on_double_click`, ...) now also receive the event's `detail`, the click count, so a handler can tell the second click of a double click from a single click. ([#8271](https://github.com/reflex-dev/reflex/issues/8271))
+- `Plugin.get_head_components` returns components a plugin adds to the head of every page, after the app's `head_components`, e.g. a blocking script that must run before the page's modules. ([#8296](https://github.com/reflex-dev/reflex/issues/8296))
+
+### Bug Fixes
+
+- A frontend computed var that raises while hydration builds its state snapshot is left out of that snapshot instead of failing it, so the rest of the page still loads. ([#8011](https://github.com/reflex-dev/reflex/issues/8011))
+- DataEditor dropdown cells now preserve falsy non-null values such as `0` and `false` instead of rendering them as empty. ([#8059](https://github.com/reflex-dev/reflex/issues/8059))
+- An event handler can be passed to another state event as an argument, called or uncalled. Annotate the receiving parameter with `rx.event.EventCallback[...]` to receive it as an event with its bound arguments, ready to forward to another event or to `rx.call_script(..., callback=callback)`. An event partially applied by keyword now receives trigger arguments in its unbound parameters. ([#8078](https://github.com/reflex-dev/reflex/issues/8078))
+- `StringVar.replace` now inserts the new value literally, like Python's `str.replace`. Before, the browser expanded `$$`, `$&`, `` $` `` and `$'` in it, so `State.template.replace("{price}", "$$5")` rendered `$5`. Group references such as `$1` are no longer expanded either, also when the search value is a JavaScript regex Var. ([#8136](https://github.com/reflex-dev/reflex/issues/8136))
+- `StringVar.title()` now starts each word in its titlecase form, as Python's `str.title()` does, so `"ǆemal"` renders as `ǅemal` and `"ßa"` as `Ssa` instead of `Ǆemal` and `SSa`, a ligature such as `ﬁ` becomes `Fi`, and Georgian letters keep their form. ([#8205](https://github.com/reflex-dev/reflex/issues/8205))
+- Warn when a development app opened over HTTP cannot keep its session cookie across sites, and show the frontend URL to open instead. ([#8218](https://github.com/reflex-dev/reflex/issues/8218))
+- When `REFLEX_SECRET_KEY` is unset outside production, the startup warning now explains that Reflex generated a temporary key and that backend processes must share it to accept each other's sessions. ([#8219](https://github.com/reflex-dev/reflex/issues/8219))
+- An event larger than the backend accepts in one message (`REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE`, 1 MB by default), such as a large image pasted into `rx.clipboard` or a form with a big file or text field, is no longer dropped without a word: the browser does not send it, logs it to the console, shows an error toast (or an alert) and reports it to the backend as a frontend exception. ([#8234](https://github.com/reflex-dev/reflex/issues/8234))
+- Keep `on_mount` state when two tabs open concurrently and the browser does not grant a Web Lock. ([#8242](https://github.com/reflex-dev/reflex/issues/8242))
+- A task started by a regular event handler can use `async with self` again while the handler holds the state lock, as on 0.11, instead of deadlocking when the handler awaits that task. The event's result and the client's next event now wait until every such task has left its `async with self` block, even one the handler did not wait for: use a background event for long-running work. ([#8252](https://github.com/reflex-dev/reflex/issues/8252))
+- Stop printing a `console.warn` deprecation notice, attributed to your state class, before the warning about a mixin typing an inherited var differently. The warning itself now goes through the `reflex_base.vars.base` logger. ([#8260](https://github.com/reflex-dev/reflex/issues/8260))
+- `StringVar.strip()`, `lstrip()` and `rstrip()` with no argument now remove the characters Python's `str.strip()` removes, including the file, group, record and unit separators and NEL, and keep a leading or trailing zero width no-break space. ([#8264](https://github.com/reflex-dev/reflex/issues/8264))
+- When an upload returns 403 in an embedded app over HTTP, the error now suggests opening the app directly or using HTTPS if reloading fails. ([#8265](https://github.com/reflex-dev/reflex/issues/8265))
+- `EnvVar.type_` is annotated as `TypeForm[T]`, the type its values are read as, instead of a value of that type. `EnvVar[str](..., type_=str)` and an `EnvVar` subclass passing `type_=str` now type-check, and `EnvVar("NAME", "", str)` infers `EnvVar[str]` instead of `EnvVar[type[str]]`. ([#8270](https://github.com/reflex-dev/reflex/issues/8270))
+- Fix a `KeyError` from deprecation warnings on Python 3.13+ when a zip archive, such as a Windows console-script launcher like `reflex.exe`, is on `sys.path` and `importlib.invalidate_caches()` has run. ([#8272](https://github.com/reflex-dev/reflex/issues/8272))
+- An event handler that returns or yields a coroutine it forgot to await still raises `TypeError`, but the coroutine is now closed: Reflex no longer adds a process-wide warnings filter that hid every later "coroutine ... was never awaited" warning for coroutines of the same name. ([#8276](https://github.com/reflex-dev/reflex/issues/8276))
+- When a computed var raises while a delta is built, the coroutines already made for async computed vars are closed instead of each warning "coroutine ... was never awaited"; when one raises while the delta resolves, the async computed vars still running are cancelled instead of running on after the event. ([#8276](https://github.com/reflex-dev/reflex/issues/8276))
+- A component serialized for the frontend, such as one in a state's initial value, now lists the dynamic imports of its client-only components in sorted order, so compiling the same app twice writes the same `context.js`. ([#8285](https://github.com/reflex-dev/reflex/issues/8285))
+- Update generated apps to Vite 8.3.8, fixing GHSA-p4f5-76q4-ffq7, which let a network-exposed Vite dev server be used for remote code execution. ([#8317](https://github.com/reflex-dev/reflex/issues/8317))
+
+### Performance
+
+- A component that only sets a client state var, such as `on_click=cs.set(1)`, no longer subscribes to its value, so it does not re-render when the var changes. ([#8029](https://github.com/reflex-dev/reflex/issues/8029))
+- Apps with many states and dynamic routes start faster because adding a route argument now rechecks only the computed vars it could affect. ([#8269](https://github.com/reflex-dev/reflex/issues/8269))
+
+### Documentation
+
+- Clarified why `cors_allowed_origins=["*"]` does not grant [browser sessions](https://reflex.dev/docs/api-routes/sessions/#origins,-cookies,-and-embedding) to embedded apps and how to allow their host origins. ([#8220](https://github.com/reflex-dev/reflex/issues/8220))
+- Document that `StringVar.split()` with no separator splits into individual characters, unlike Python's `str.split()`, and fix the split examples in the docs to pass a separator. ([#8255](https://github.com/reflex-dev/reflex/issues/8255))
+- Drop the `StringVar.title()` docstring note that a character whose title case differs from its upper case gets its upper case, which stopped being true when `title()` started using titlecase. ([#8264](https://github.com/reflex-dev/reflex/issues/8264))
+
+### Miscellaneous
+
+- `EventChain.invocation` is now annotated as `FunctionVar | None` instead of `Var | None`, matching the `FunctionVar` that serialization already required at runtime. Type checkers now accept `.call(...)` on it and flag a non-function `Var` passed as `invocation`. ([#6722](https://github.com/reflex-dev/reflex/issues/6722))
+
+
 ## v0.12.0 (2026-12-09)
 
 ### Breaking Changes

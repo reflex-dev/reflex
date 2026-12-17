@@ -1,3 +1,10 @@
+## v0.10.3a1 (2026-12-16)
+
+### Features
+
+- Allow `rx.data_editor` to control vertical borders per column with a mapping or callback. ([#8040](https://github.com/reflex-dev/reflex/issues/8040))
+
+
 ## v0.10.2 (2026-12-09)
 
 ### Bug Fixes

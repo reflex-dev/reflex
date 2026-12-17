@@ -2,6 +2,24 @@
 
 <!-- towncrier release notes start -->
 
+## v0.2.2a1 (2026-12-16)
+
+### Breaking Changes
+
+- `opentelemetry-api` 1.37 is now the minimum, which also requires `opentelemetry-sdk` 1.37 (September 2025): earlier SDKs fail to export the records the `reflex` logger bridge emits. ([#8115](https://github.com/reflex-dev/reflex/issues/8115))
+
+### Features
+
+- `ReflexInstrumentor` passes its `meter_provider` on to reflex-workflow, so the workflow engine's metrics go through the same provider as Reflex's own. ([#8111](https://github.com/reflex-dev/reflex/issues/8111))
+- Reflex's own log records, including those of `reflex-workflow`, now reach an OpenTelemetry logs pipeline under the reflex CLI: `ReflexInstrumentor().instrument()` attaches a handler to the `reflex` logger when `OTEL_LOGS_EXPORTER` names an exporter or a `logger_provider` is passed, and `OTEL_LOGS_EXPORTER` on its own now configures the SDK. It exports `INFO` and above whatever the CLI log level (`OTEL_PYTHON_REFLEX_LOG_LEVEL` or `log_level=` sets another level, which the CLI lowers the `reflex` logger to while the terminal keeps its own), deduplicates as the terminal does, warns when `OTEL_LOGS_EXPORTER` is set but `instrument()` was given another provider and no logger provider, and detaches at exit before the SDK shuts down. It needs reflex-base 0.11.1 or later, whose `reflex` logger passes the lowest level its handlers set. ([#8115](https://github.com/reflex-dev/reflex/issues/8115))
+- The `reflex` log bridge exports a record's `otel.event.name` extra as the OTLP event name, as well as an attribute. ([#8117](https://github.com/reflex-dev/reflex/issues/8117))
+- `ReflexInstrumentor().instrument(workflow_identifiers=True)`, or `OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS=true`, records each reflex-workflow attempt's run, parent and event keys on its span, so a run's history can be assembled from traces. It is off by default; turn it on when your keys are surrogate ids. ([#8118](https://github.com/reflex-dev/reflex/issues/8118))
+
+### Bug Fixes
+
+- An event the browser refuses to send because it is larger than `REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE` is now traced as an error span, not as a successful send. ([#8234](https://github.com/reflex-dev/reflex/issues/8234))
+
+
 ## v0.2.1 (2026-11-11)
 
 ### Features
