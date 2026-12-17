@@ -1,0 +1,5 @@
+# enterprise (Opus high) — details in ../enterprise/NOTES.md
+PASS: static import audit (1833 names), rxe demos dev/prod same as prev, mantine (better than prev), WS/REST/MCP session parity (no credentials leak), MCP OAuth on Redis (clean start), #7882 route-case collisions now raise (intended). Re-verified fixed: ENT-16/DOC-14, ENT-29, ENT-30, ENT-42.
+- X1 (HIGH, regression, RELEASE BLOCKER): rxe 0.10.0 AuthPlugin app with any dynamic route (or runtime add_var) crashes at startup: TypeError from rxe's HTTPCookie partial override of BaseState._init_var_dependency_dicts, which #8269 now calls with added_vars (reflex/state.py _update_substate_vars). rxe has no reflex upper bound. → reflex-side compat fix delegated (Fable medium). rxe should also forward *args/**kwargs (file in rxe tracker).
+- anomalies (pre-existing): REST handlers see raw Cookie header in router.headers; MCP client_ip 0.0.0.0; ENT-26 POST /_reflex/mcp without slash → 405; MCP OAuth flake on a long-lived server with stale Redis session state (not reproduced clean).
+- infra: oidc-provider-mock with --prerelease=allow pulls authlib 1.10.0b3, which crashes (harness only).
