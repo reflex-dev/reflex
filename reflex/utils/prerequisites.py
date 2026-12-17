@@ -667,7 +667,8 @@ async def close_health_redis() -> None:
 async def get_redis_status() -> dict[str, bool | None]:
     """Checks the status of the Redis connection.
 
-    Sends a ping command over the cached health-check client to verify connectivity.
+    Pings Redis over the cached health-check client. For a cluster, every
+    primary must answer and see all slots served instead.
 
     Returns:
         The status of the Redis connection.
@@ -675,12 +676,19 @@ async def get_redis_status() -> dict[str, bool | None]:
     try:
         status = True
         redis_client = _get_health_redis()
-        if redis_client is not None:
-            ping_command = redis_client.ping()
-            if inspect.isawaitable(ping_command):
-                await ping_command
-        else:
+        if redis_client is None:
             status = None
+        else:
+            from redis.asyncio import RedisCluster
+
+            if isinstance(redis_client, RedisCluster):
+                from reflex.utils.redis_cluster import check_cluster
+
+                await check_cluster(redis_client)
+            else:
+                ping_command = redis_client.ping()
+                if inspect.isawaitable(ping_command):
+                    await ping_command
     except Exception:
         status = False
         # Constant, so that error trackers group every failed check into one issue.

@@ -26,6 +26,7 @@ from reflex.utils.redis_cluster import (
     ClusterTopology,
     ClusterUrl,
     _RedisCluster,
+    check_cluster,
     close_client,
     create_cluster_client,
     create_cluster_client_sync,
@@ -456,6 +457,129 @@ async def test_discover_topology_raises_without_an_answer(
         "No cluster node described the cluster: a:1 - ConnectionError: refused, "
         "b:2 - no slots assigned"
     )
+
+
+def _info(state: str = "ok", slots_ok: int = 16384) -> dict[str, str]:
+    """Build a parsed CLUSTER INFO reply.
+
+    Args:
+        state: The cluster_state.
+        slots_ok: The cluster_slots_ok.
+
+    Returns:
+        The reply.
+    """
+    return {"cluster_state": state, "cluster_slots_ok": str(slots_ok)}
+
+
+def _checked_cluster(
+    monkeypatch: pytest.MonkeyPatch,
+    slots: list[Any],
+    infos: dict[str, Any],
+    known: list[str] | None = None,
+) -> RedisCluster:
+    """Create a cluster client for check_cluster.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+        slots: Every node's reply to CLUSTER SLOTS.
+        infos: Each node's reply to CLUSTER INFO by host:port, or the error it
+            raises, or None to hang.
+        known: The nodes the client knows, by default those of infos.
+
+    Returns:
+        The client.
+    """
+
+    async def execute_command(node: ClusterNode, *args: Any) -> Any:
+        if args == ("CLUSTER SLOTS",):
+            return slots
+        assert args == ("CLUSTER INFO",)
+        reply = infos[node.name]
+        if reply is None:
+            await asyncio.Event().wait()
+        if isinstance(reply, BaseException):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(ClusterNode, "execute_command", execute_command)
+    nodes = [ClusterNode(*name.split(":")) for name in known or infos]
+    cluster = RedisCluster(startup_nodes=nodes)
+    cluster.nodes_manager.nodes_cache = {node.name: node for node in nodes}
+    monkeypatch.setattr(cluster, "initialize", mock.AsyncMock())
+    return cluster
+
+
+async def test_check_cluster(monkeypatch: pytest.MonkeyPatch):
+    """A cluster whose primaries all see every slot served passes."""
+    cluster = _checked_cluster(
+        monkeypatch,
+        _slots((0, 8191, [("a", 1), ("b", 2)]), (8192, 16383, [("c", 3)])),
+        {"a:1": _info(), "b:2": RedisConnectionError("refused"), "c:3": _info()},
+    )
+
+    initialize = mock.AsyncMock()
+    monkeypatch.setattr(cluster, "initialize", initialize)
+
+    await check_cluster(cluster)
+
+    initialize.assert_awaited_once_with()
+
+
+async def test_check_cluster_reports_the_primaries_that_fail(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A primary that fails, hangs, or sees slots unserved fails the check."""
+    monkeypatch.setattr(redis_cluster, "TOPOLOGY_QUERY_TIMEOUT", 0.05)
+    cluster = _checked_cluster(
+        monkeypatch,
+        _slots(
+            (0, 3999, [("a", 1)]),
+            (4000, 7999, [("b", 2)]),
+            (8000, 11999, [("c", 3)]),
+            (12000, 16383, [("d", 4)]),
+        ),
+        {
+            "a:1": RedisConnectionError("refused"),
+            "b:2": None,
+            "c:3": _info(state="fail", slots_ok=12384),
+            "d:4": _info(slots_ok=12000),
+        },
+    )
+
+    with pytest.raises(RedisClusterException) as error:
+        await check_cluster(cluster)
+
+    assert str(error.value) == (
+        "Not every cluster slot is served: a:1 - ConnectionError: refused, "
+        "b:2 - no answer within 0.05s, c:3 - cluster_state fail, 12384 slots ok, "
+        "d:4 - cluster_state ok, 12000 slots ok"
+    )
+
+
+async def test_check_cluster_asks_a_new_primary_over_its_own_connection(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A primary the client does not know yet is asked over a node of its own."""
+    cluster = _checked_cluster(
+        monkeypatch,
+        _slots((0, 8191, [("a", 1)]), (8192, 16383, [("new", 9)])),
+        {"a:1": _info(), "new:9": _info()},
+        known=["a:1"],
+    )
+    cluster._initialize = False
+    disconnected = []
+
+    async def disconnect(node: ClusterNode) -> None:  # noqa: RUF029
+        disconnected.append(node.name)
+
+    monkeypatch.setattr(ClusterNode, "disconnect", disconnect)
+
+    await check_cluster(cluster)
+
+    assert disconnected == ["new:9"]
+    # The client's next refresh adds the new primary.
+    assert cluster._initialize
 
 
 DEMOTED = ("10.0.0.1", 1)

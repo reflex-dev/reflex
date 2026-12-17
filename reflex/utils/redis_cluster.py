@@ -27,6 +27,7 @@ from redis.backoff import NoBackoff
 from redis.cluster import ClusterNode as SyncClusterNode
 from redis.cluster import RedisCluster as SyncRedisCluster
 from redis.connection import parse_url
+from redis.crc import REDIS_CLUSTER_HASH_SLOTS
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import RedisClusterException, RedisError
 from redis.utils import str_if_bytes
@@ -802,6 +803,72 @@ async def discover_topology(
     details = f": {', '.join(errors)}" if errors else ""
     msg = f"No cluster node described the cluster{details}"
     raise RedisConnectionError(msg)
+
+
+async def check_cluster(cluster: RedisCluster) -> None:
+    """Check that every primary of a cluster answers and sees all slots served.
+
+    The primaries are the ones a node names now, so a failover the client has
+    not noticed yet does not fail the check. Each node gets
+    TOPOLOGY_QUERY_TIMEOUT to answer, and nothing is retried.
+
+    Args:
+        cluster: The cluster client.
+
+    Raises:
+        RedisClusterException: If a primary did not answer or sees a slot unserved.
+    """
+    await cluster.initialize()
+    topology = await discover_topology(cluster)
+    problems = [
+        problem
+        for problem in await asyncio.gather(
+            *(
+                _primary_problem(cluster, address)
+                for address in sorted(topology.primaries)
+            )
+        )
+        if problem is not None
+    ]
+    if problems:
+        msg = f"Not every cluster slot is served: {', '.join(problems)}"
+        raise RedisClusterException(msg)
+
+
+async def _primary_problem(cluster: RedisCluster, address: Address) -> str | None:
+    """Ask a primary whether it sees every slot of the cluster served.
+
+    Args:
+        cluster: The cluster client.
+        address: The primary's host and port.
+
+    Returns:
+        What is wrong, or None if the primary sees every slot served.
+    """
+    host, port = address
+    node = cluster.get_node(host=host, port=port)
+    known = node is not None
+    if node is None:
+        # A primary the client does not know yet is asked over a connection of
+        # its own; the client's next refresh adds it, with connections to reuse.
+        cluster._initialize = True
+        kwargs: dict[str, Any] = dict(cluster.get_connection_kwargs())
+        node = ClusterNode(host, port, **kwargs)
+    try:
+        async with asyncio.timeout(TOPOLOGY_QUERY_TIMEOUT):
+            info = await node.execute_command("CLUSTER INFO")
+    except TimeoutError:
+        return f"{host}:{port} - no answer within {TOPOLOGY_QUERY_TIMEOUT}s"
+    except (RedisError, OSError) as err:
+        return f"{host}:{port} - {type(err).__name__}: {err}"
+    finally:
+        if not known:
+            await node.disconnect()
+    state = info.get("cluster_state")
+    served = int(info.get("cluster_slots_ok", 0))
+    if state == "ok" and served == REDIS_CLUSTER_HASH_SLOTS:
+        return None
+    return f"{host}:{port} - cluster_state {state}, {served} slots ok"
 
 
 def node_client(cluster: RedisCluster, host: str, port: int) -> Redis:

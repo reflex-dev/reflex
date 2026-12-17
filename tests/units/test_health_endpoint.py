@@ -5,7 +5,8 @@ from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
 from pytest_mock import MockerFixture
-from redis.exceptions import RedisError
+from redis.asyncio import RedisCluster
+from redis.exceptions import RedisClusterException, RedisError
 
 from reflex.app import health
 from reflex.model import get_db_status
@@ -61,6 +62,23 @@ async def test_get_redis_status(
     # Verify the result
     assert status == expected_status
     mock_get_redis.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_get_redis_status_checks_a_cluster(mocker: MockerFixture):
+    """A cluster client is checked for slots it does not serve instead of pinged."""
+    client = mocker.Mock(spec=RedisCluster)
+    mocker.patch("reflex.utils.prerequisites.get_redis", return_value=client)
+    check = mocker.patch(
+        "reflex.utils.redis_cluster.check_cluster",
+        side_effect=[None, RedisClusterException("slots not served")],
+    )
+
+    assert await get_redis_status() == {"redis": True}
+    assert await get_redis_status() == {"redis": False}
+
+    assert check.await_args_list == [mocker.call(client), mocker.call(client)]
+    client.ping.assert_not_called()
 
 
 @pytest.mark.asyncio
