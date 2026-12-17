@@ -126,7 +126,7 @@ def test_spline_preview_loads_automatically(page: Page, idle_callback: bool):
 def test_editorial_header_stays_in_viewport(page: Page, width: int, route: str):
     """Centered page containers must not offset or clip the fixed navigation."""
     page.set_viewport_size({"width": width, "height": 1000})
-    response = page.goto(f"{PREVIEW_URL}{route}", wait_until="networkidle")
+    response = page.goto(f"{PREVIEW_URL}{route}", wait_until="domcontentloaded")
     assert response.status == 200
     header = page.locator("header")
     expect(header).to_be_visible()
