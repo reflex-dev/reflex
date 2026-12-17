@@ -306,3 +306,7 @@ Informational, not blocking:
 - The scan's `.db` rule is a suffix match shared with `reflex deploy`: `-wal`, `-journal` and `.sqlite` files are still included by both.
 - An `AuthorizationError` injected into redis-py's async connect is still retried, because redis-py re-wraps it; no real server path raises it on the async client.
 
+
+## Final release smoke: reflex 0.12.1 (2026-12-17)
+
+`pip install reflex==0.12.1` with no prerelease flag, Python 3.13 and 3.15: resolves reflex and reflex-base 0.12.1, reflex-components-core and radix 0.12.1, sonner 0.10.2, dataeditor 0.10.3, plotly 0.11.1 and reflex-hosting-cli 0.2.10, with no prerelease anywhere in the environment; `pip check` is clean. A blank `reflex init` app with a counter event, a toast and a second page passes in Chromium in dev and prod (`--env prod`, single port): state updates, the toast shows, client navigation and a full reload of `/about` work, no console errors, no server log errors, and Ctrl-C to the process group exits 0.
