@@ -96,6 +96,9 @@ const submitFormBeforeClose = (onClick) => (event) => {
         // already unmounted. React's event keeps defaultPrevented false, so
         // Radix still closes the overlay.
         event.nativeEvent.preventDefault();
+    } else if (submitter.getAttribute("type")?.toLowerCase() !== "submit") {
+        // An untyped button may be a Cancel: close without submitting, as in 0.12.0.
+        event.nativeEvent.preventDefault();
     } else {
         // Keep an invalid form open with its validation message.
         event.preventDefault();

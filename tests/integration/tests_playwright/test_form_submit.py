@@ -349,6 +349,8 @@ def test_untyped_submit_from_dialog_close(
 ):
     """An untyped submit button in a close control still submits, with a warning.
 
+    On an invalid form it closes the dialog without submitting, as in 0.12.0.
+
     Args:
         page: Playwright page.
         form_submit: Running form app.
@@ -368,16 +370,18 @@ def test_untyped_submit_from_dialog_close(
     submit = dialog.get_by_role("button", name=f"{button} {close_component}")
     clicked = ["save"] if button == "Save" else []
 
-    # An invalid form is not submitted and keeps the dialog open.
+    # An invalid form is not submitted, and the untyped button still closes the
+    # dialog as in 0.12.0: it may be a Cancel without a type.
     page.get_by_role("button", name=f"Open {close_component}").click()
     submit.click()
-    expect(dialog_input).to_be_focused()
+    expect(dialog).not_to_be_attached()
     expect(page.locator("#clicked")).to_have_text(
         json.dumps(clicked, separators=(",", ":"))
     )
     expect(page.locator("#dialog-data")).to_have_text("{}")
     assert warnings == []
 
+    page.get_by_role("button", name=f"Open {close_component}").click()
     dialog_input.fill("first")
     submit.click()
     expect(dialog).not_to_be_attached()

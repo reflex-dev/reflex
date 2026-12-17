@@ -195,6 +195,9 @@ const submitFormBeforeClose = (onClick) => (event) => {
         // already unmounted. React's event keeps defaultPrevented false, so
         // Radix still closes the overlay.
         event.nativeEvent.preventDefault();
+    } else if (submitter.getAttribute("type")?.toLowerCase() !== "submit") {
+        // An untyped button may be a Cancel: close without submitting, as in 0.12.0.
+        event.nativeEvent.preventDefault();
     } else {
         // Keep an invalid form open with its validation message.
         event.preventDefault();
@@ -211,11 +214,12 @@ class RadixThemesCloseComponent(RadixThemesTriggerComponent):
     The control closes its overlay from its click handler, which unmounts the
     overlay content before the browser submits a form in it, unless an exit
     animation delays the unmount. A submit button inside the control therefore
-    submits its form from the click handler, before the close, and the overlay
-    closes only when the form was submitted.
+    submits its form from the click handler, before the close. A button with
+    ``type="submit"`` keeps the overlay open when the form fails validation.
 
     A button with no type attribute is a submit button too. Submitting from one
-    is deprecated: in development mode the handler warns about it once.
+    is deprecated: in development mode the handler warns about it once. When its
+    form fails validation, it closes the overlay without submitting, as in 0.12.0.
     """
 
     def add_imports(self) -> ImportDict:

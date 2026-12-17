@@ -9,4 +9,4 @@ rx.dialog.close(
 )  # only closes
 ```
 
-An untyped button that is the direct child of the close control and has no `on_click` already only closes the dialog. A form that fails validation now keeps the dialog open, and the submission runs before click handlers on the close control's ancestors, so an ancestor's `rx.prevent_default` no longer cancels it.
+An untyped button that is the direct child of the close control and has no `on_click` already only closes the dialog. A button with `type="submit"` now keeps the dialog open when the form fails validation, while an untyped button closes it without submitting, as in 0.12.0. The submission runs before click handlers on the close control's ancestors, so an ancestor's `rx.prevent_default` no longer cancels it.
