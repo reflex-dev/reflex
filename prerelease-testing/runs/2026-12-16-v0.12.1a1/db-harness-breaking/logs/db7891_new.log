@@ -1,0 +1,180 @@
+=== new loc=%(here)s/alembic kind=runtime cwd=/private/tmp
+--- db makemigrations [exit 1] lines=17 traceback=0
+Warning: alembic/env.py is not the Reflex template, so what the template adds 
+may be missing: the database URL from rxconfig.py, the models of the whole app, 
+server defaults for added columns and warnings for dropped tables. Move it aside
+and run reflex db init to adopt the template; existing revisions are kept.
+Alembic failed with RuntimeError: boom from custom env
+alembic/env.py is not the Reflex template: move it aside and run reflex db init 
+--- db migrate [exit 1] lines=11 traceback=0
+Warning: alembic/env.py is not the Reflex template, so what the template adds 
+may be missing: the database URL from rxconfig.py, the models of the whole app, 
+server defaults for added columns and warnings for dropped tables. Move it aside
+and run reflex db init to adopt the template; existing revisions are kept.
+Alembic failed with RuntimeError: boom from custom env
+alembic/env.py is not the Reflex template: move it aside and run reflex db init 
+=== new loc=%(here)s/alembic kind=runtime cwd=/tmp/claude-
+--- db makemigrations [exit 1] lines=17 traceback=0
+Warning: alembic/env.py is not the Reflex template, so what the template adds 
+may be missing: the database URL from rxconfig.py, the models of the whole app, 
+server defaults for added columns and warnings for dropped tables. Move it aside
+and run reflex db init to adopt the template; existing revisions are kept.
+Alembic failed with RuntimeError: boom from custom env
+alembic/env.py is not the Reflex template: move it aside and run reflex db init 
+--- db migrate [exit 1] lines=11 traceback=0
+Warning: alembic/env.py is not the Reflex template, so what the template adds 
+may be missing: the database URL from rxconfig.py, the models of the whole app, 
+server defaults for added columns and warnings for dropped tables. Move it aside
+and run reflex db init to adopt the template; existing revisions are kept.
+Alembic failed with RuntimeError: boom from custom env
+alembic/env.py is not the Reflex template: move it aside and run reflex db init 
+=== new loc=%(here)s/alembic kind=syntax cwd=/private/tmp
+--- db makemigrations [exit 1] lines=17 traceback=0
+Warning: alembic/env.py is not the Reflex template, so what the template adds 
+may be missing: the database URL from rxconfig.py, the models of the whole app, 
+server defaults for added columns and warnings for dropped tables. Move it aside
+and run reflex db init to adopt the template; existing revisions are kept.
+Alembic failed with SyntaxError: invalid syntax (env.py, line 2)
+alembic/env.py is not the Reflex template: move it aside and run reflex db init 
+--- db migrate [exit 1] lines=11 traceback=0
+Warning: alembic/env.py is not the Reflex template, so what the template adds 
+may be missing: the database URL from rxconfig.py, the models of the whole app, 
+server defaults for added columns and warnings for dropped tables. Move it aside
+and run reflex db init to adopt the template; existing revisions are kept.
+Alembic failed with SyntaxError: invalid syntax (env.py, line 2)
+alembic/env.py is not the Reflex template: move it aside and run reflex db init 
+=== new loc=%(here)s/alembic kind=syntax cwd=/tmp/claude-
+--- db makemigrations [exit 1] lines=17 traceback=0
+Warning: alembic/env.py is not the Reflex template, so what the template adds 
+may be missing: the database URL from rxconfig.py, the models of the whole app, 
+server defaults for added columns and warnings for dropped tables. Move it aside
+and run reflex db init to adopt the template; existing revisions are kept.
+Alembic failed with SyntaxError: invalid syntax (env.py, line 2)
+alembic/env.py is not the Reflex template: move it aside and run reflex db init 
+--- db migrate [exit 1] lines=11 traceback=0
+Warning: alembic/env.py is not the Reflex template, so what the template adds 
+may be missing: the database URL from rxconfig.py, the models of the whole app, 
+server defaults for added columns and warnings for dropped tables. Move it aside
+and run reflex db init to adopt the template; existing revisions are kept.
+Alembic failed with SyntaxError: invalid syntax (env.py, line 2)
+alembic/env.py is not the Reflex template: move it aside and run reflex db init 
+=== new loc=alembic kind=runtime cwd=/private/tmp
+--- db makemigrations [exit 1] lines=17 traceback=0
+Warning: alembic/env.py is not the Reflex template, so what the template adds 
+may be missing: the database URL from rxconfig.py, the models of the whole app, 
+server defaults for added columns and warnings for dropped tables. Move it aside
+and run reflex db init to adopt the template; existing revisions are kept.
+Alembic failed with RuntimeError: boom from custom env
+alembic/env.py is not the Reflex template: move it aside and run reflex db init 
+--- db migrate [exit 1] lines=11 traceback=0
+Warning: alembic/env.py is not the Reflex template, so what the template adds 
+may be missing: the database URL from rxconfig.py, the models of the whole app, 
+server defaults for added columns and warnings for dropped tables. Move it aside
+and run reflex db init to adopt the template; existing revisions are kept.
+Alembic failed with RuntimeError: boom from custom env
+alembic/env.py is not the Reflex template: move it aside and run reflex db init 
+=== new loc=alembic kind=runtime cwd=/tmp/claude-
+--- db makemigrations [exit 1] lines=17 traceback=0
+Warning: alembic/env.py is not the Reflex template, so what the template adds 
+may be missing: the database URL from rxconfig.py, the models of the whole app, 
+server defaults for added columns and warnings for dropped tables. Move it aside
+and run reflex db init to adopt the template; existing revisions are kept.
+Alembic failed with RuntimeError: boom from custom env
+alembic/env.py is not the Reflex template: move it aside and run reflex db init 
+--- db migrate [exit 1] lines=11 traceback=0
+Warning: alembic/env.py is not the Reflex template, so what the template adds 
+may be missing: the database URL from rxconfig.py, the models of the whole app, 
+server defaults for added columns and warnings for dropped tables. Move it aside
+and run reflex db init to adopt the template; existing revisions are kept.
+Alembic failed with RuntimeError: boom from custom env
+alembic/env.py is not the Reflex template: move it aside and run reflex db init 
+=== new loc=alembic kind=syntax cwd=/private/tmp
+--- db makemigrations [exit 1] lines=17 traceback=0
+Warning: alembic/env.py is not the Reflex template, so what the template adds 
+may be missing: the database URL from rxconfig.py, the models of the whole app, 
+server defaults for added columns and warnings for dropped tables. Move it aside
+and run reflex db init to adopt the template; existing revisions are kept.
+Alembic failed with SyntaxError: invalid syntax (env.py, line 2)
+alembic/env.py is not the Reflex template: move it aside and run reflex db init 
+--- db migrate [exit 1] lines=11 traceback=0
+Warning: alembic/env.py is not the Reflex template, so what the template adds 
+may be missing: the database URL from rxconfig.py, the models of the whole app, 
+server defaults for added columns and warnings for dropped tables. Move it aside
+and run reflex db init to adopt the template; existing revisions are kept.
+Alembic failed with SyntaxError: invalid syntax (env.py, line 2)
+alembic/env.py is not the Reflex template: move it aside and run reflex db init 
+=== new loc=alembic kind=syntax cwd=/tmp/claude-
+--- db makemigrations [exit 1] lines=17 traceback=0
+Warning: alembic/env.py is not the Reflex template, so what the template adds 
+may be missing: the database URL from rxconfig.py, the models of the whole app, 
+server defaults for added columns and warnings for dropped tables. Move it aside
+and run reflex db init to adopt the template; existing revisions are kept.
+Alembic failed with SyntaxError: invalid syntax (env.py, line 2)
+alembic/env.py is not the Reflex template: move it aside and run reflex db init 
+--- db migrate [exit 1] lines=11 traceback=0
+Warning: alembic/env.py is not the Reflex template, so what the template adds 
+may be missing: the database URL from rxconfig.py, the models of the whole app, 
+server defaults for added columns and warnings for dropped tables. Move it aside
+and run reflex db init to adopt the template; existing revisions are kept.
+Alembic failed with SyntaxError: invalid syntax (env.py, line 2)
+alembic/env.py is not the Reflex template: move it aside and run reflex db init 
+=== new loc=./alembic kind=runtime cwd=/private/tmp
+--- db makemigrations [exit 1] lines=17 traceback=0
+Warning: alembic/env.py is not the Reflex template, so what the template adds 
+may be missing: the database URL from rxconfig.py, the models of the whole app, 
+server defaults for added columns and warnings for dropped tables. Move it aside
+and run reflex db init to adopt the template; existing revisions are kept.
+Alembic failed with RuntimeError: boom from custom env
+alembic/env.py is not the Reflex template: move it aside and run reflex db init 
+--- db migrate [exit 1] lines=11 traceback=0
+Warning: alembic/env.py is not the Reflex template, so what the template adds 
+may be missing: the database URL from rxconfig.py, the models of the whole app, 
+server defaults for added columns and warnings for dropped tables. Move it aside
+and run reflex db init to adopt the template; existing revisions are kept.
+Alembic failed with RuntimeError: boom from custom env
+alembic/env.py is not the Reflex template: move it aside and run reflex db init 
+=== new loc=./alembic kind=runtime cwd=/tmp/claude-
+--- db makemigrations [exit 1] lines=17 traceback=0
+Warning: alembic/env.py is not the Reflex template, so what the template adds 
+may be missing: the database URL from rxconfig.py, the models of the whole app, 
+server defaults for added columns and warnings for dropped tables. Move it aside
+and run reflex db init to adopt the template; existing revisions are kept.
+Alembic failed with RuntimeError: boom from custom env
+alembic/env.py is not the Reflex template: move it aside and run reflex db init 
+--- db migrate [exit 1] lines=11 traceback=0
+Warning: alembic/env.py is not the Reflex template, so what the template adds 
+may be missing: the database URL from rxconfig.py, the models of the whole app, 
+server defaults for added columns and warnings for dropped tables. Move it aside
+and run reflex db init to adopt the template; existing revisions are kept.
+Alembic failed with RuntimeError: boom from custom env
+alembic/env.py is not the Reflex template: move it aside and run reflex db init 
+=== new loc=./alembic kind=syntax cwd=/private/tmp
+--- db makemigrations [exit 1] lines=17 traceback=0
+Warning: alembic/env.py is not the Reflex template, so what the template adds 
+may be missing: the database URL from rxconfig.py, the models of the whole app, 
+server defaults for added columns and warnings for dropped tables. Move it aside
+and run reflex db init to adopt the template; existing revisions are kept.
+Alembic failed with SyntaxError: invalid syntax (env.py, line 2)
+alembic/env.py is not the Reflex template: move it aside and run reflex db init 
+--- db migrate [exit 1] lines=11 traceback=0
+Warning: alembic/env.py is not the Reflex template, so what the template adds 
+may be missing: the database URL from rxconfig.py, the models of the whole app, 
+server defaults for added columns and warnings for dropped tables. Move it aside
+and run reflex db init to adopt the template; existing revisions are kept.
+Alembic failed with SyntaxError: invalid syntax (env.py, line 2)
+alembic/env.py is not the Reflex template: move it aside and run reflex db init 
+=== new loc=./alembic kind=syntax cwd=/tmp/claude-
+--- db makemigrations [exit 1] lines=17 traceback=0
+Warning: alembic/env.py is not the Reflex template, so what the template adds 
+may be missing: the database URL from rxconfig.py, the models of the whole app, 
+server defaults for added columns and warnings for dropped tables. Move it aside
+and run reflex db init to adopt the template; existing revisions are kept.
+Alembic failed with SyntaxError: invalid syntax (env.py, line 2)
+alembic/env.py is not the Reflex template: move it aside and run reflex db init 
+--- db migrate [exit 1] lines=11 traceback=0
+Warning: alembic/env.py is not the Reflex template, so what the template adds 
+may be missing: the database URL from rxconfig.py, the models of the whole app, 
+server defaults for added columns and warnings for dropped tables. Move it aside
+and run reflex db init to adopt the template; existing revisions are kept.
+Alembic failed with SyntaxError: invalid syntax (env.py, line 2)
+alembic/env.py is not the Reflex template: move it aside and run reflex db init 

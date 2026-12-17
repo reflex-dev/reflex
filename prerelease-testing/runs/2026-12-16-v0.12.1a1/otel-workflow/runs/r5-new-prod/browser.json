@@ -1,0 +1,56 @@
+{
+ "console": [
+  [
+   1797479546.22,
+   "error",
+   "The event reflex___state____state.otelwf___otelwf____state.big is too large to send (1100239 of the 1000000 bytes the backend accepts in one message). Send less data, upload files with rx.upload, or raise REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE on the backend."
+  ]
+ ],
+ "failed": [],
+ "collector_posts": [
+  [
+   1797479534.59,
+   "POST",
+   "http://localhost:8558/v1/traces",
+   200
+  ],
+  [
+   1797479540.14,
+   "POST",
+   "http://localhost:8558/v1/traces",
+   200
+  ],
+  [
+   1797479546.2,
+   "POST",
+   "http://localhost:8558/v1/traces",
+   200
+  ],
+  [
+   1797479553.77,
+   "POST",
+   "http://localhost:8558/v1/traces",
+   200
+  ]
+ ],
+ "last": {
+  "ping": "",
+  "warn": "",
+  "boom": "",
+  "start_job": "started job1-23576-1797479536: True",
+  "deliver": "delivered to 3",
+  "split": "split split2-23576-1797479542",
+  "doomed": "doomed doomed3-23576-1797479543",
+  "small": "small 1000",
+  "big": "small 1000"
+ },
+ "toasts": {
+  "boom": [
+   "An error occurred.\nContact the website administrator."
+  ],
+  "big": [
+   "The data is too large to send.\nSend less data at once, or contact the website administrator."
+  ]
+ },
+ "has_otel_hook": "object"
+}

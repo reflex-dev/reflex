@@ -1,0 +1,109 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.13.0, pytest-9.2.0, pluggy-1.7.0
+rootdir: /private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/db-harness-breaking/harness_suite
+plugins: platformdirs-4.15.1, anyio-4.16.0
+collected 7 items / 6 deselected / 1 selected
+
+test_harness.py ─────────────────────────── Initializing counterapp ────────────────────────────
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 18/18 0:00:00
+INFO:     Started server process [31961]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:56215 (Press CTRL+C to quit)
+Creating backend in a new thread...
+Backend started.
+Polling for servers...
+Building frontend...
+────────────── Compiling production app and preparing for export. ──────────────
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 18/18 0:00:00
+Creating Production Build:  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 4/4 0:00:02
+Frontend starting...
+INFO:     Started server process [31961]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:56233 (Press CTRL+C to quit)
+FACT prod_url1 'http://127.0.0.1:56233/'
+FACT prod_freeze_running (0, 0, 'n/a')
+INFO:     127.0.0.1:56234 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56234 - "GET /assets/__reflex_global_styles-ELX7kgok.css HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56236 - "GET /assets/entry.client-B0iK3n9b.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56235 - "GET /assets/manifest-872bb9c3.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56238 - "GET /assets/react-dom-p3BhpdCH.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56237 - "GET /assets/components-DTH-w6ES.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56239 - "GET /assets/root-CdyoxBWm.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56234 - "GET /assets/button-BWCJdcO-.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56238 - "GET /assets/reflex-env-DFCMWgug.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56235 - "GET /assets/emotion-react.browser.esm-BsAOM0HL.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56237 - "GET /assets/_index-f7_LWxXs.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56240 - "WebSocket /_event/?EIO=4&transport=websocket" [accepted]
+INFO:     127.0.0.1:56241 - "OPTIONS /_reflex/session HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56242 - "POST /_reflex/session HTTP/1.1" 200 OK
+FACT prod_counter '2'
+FACT prod_console_errors []
+INFO:     Shutting down
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [31961]
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [31961]
+FACT prod_second_stop "RuntimeError: <Token used var=<ContextVar name='RegistrationContext' at 0x10b7b7560> at 0x10d343980> has already been used once"
+FACT prod_freeze_after_stop 0
+─────────────────────────── Initializing counterapp ────────────────────────────
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 18/18 0:00:00
+INFO:     Started server process [31961]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:56257 (Press CTRL+C to quit)
+Creating backend in a new thread...
+Backend started.
+Polling for servers...
+Building frontend...
+────────────── Compiling production app and preparing for export. ──────────────
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 18/18 0:00:00
+Creating Production Build:  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 4/4 0:00:02
+Frontend starting...
+INFO:     Started server process [31961]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:56294 (Press CTRL+C to quit)
+FACT prod_url2 'http://127.0.0.1:56294/'
+INFO:     127.0.0.1:56312 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56312 - "GET /assets/__reflex_global_styles-ELX7kgok.css HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56314 - "GET /assets/entry.client-B0iK3n9b.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56316 - "GET /assets/react-dom-p3BhpdCH.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56313 - "GET /assets/manifest-7ede377a.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56315 - "GET /assets/components-DTH-w6ES.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56317 - "GET /assets/root-cfMrudvW.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56316 - "GET /assets/reflex-env-p4Wq5gEV.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56312 - "GET /assets/button-CpjkbQCn.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56313 - "GET /assets/_index-Ciu1-cvq.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56314 - "GET /assets/emotion-react.browser.esm-BsAOM0HL.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56318 - "WebSocket /_event/?EIO=4&transport=websocket" [accepted]
+INFO:     127.0.0.1:56319 - "OPTIONS /_reflex/session HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56320 - "POST /_reflex/session HTTP/1.1" 200 OK
+FACT prod_counter_after_restart '2'
+FACT prod_console_errors_after_restart []
+INFO:     Shutting down
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [31961]
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [31961]
+.
+
+==================================== PASSES ====================================
+___________________ test_prod_harness_stop_twice_and_restart ___________________
+------------------------------ Captured log call -------------------------------
+WARNING  reflex_base.session:session.py:121 REFLEX_SECRET_KEY is not set. Reflex generated a temporary key.
+ALL BROWSER SESSIONS RESET ON EVERY RESTART, and servers that do not share this key reject each other's sessions.
+Set REFLEX_SECRET_KEY to a random value of at least 32 bytes, for example the output of: python -c "import secrets; print(secrets.token_hex(32))"
+INFO     reflex.utils.frontend_skeleton:frontend_skeleton.py:469 Initializing the web directory.
+SUCCESS  reflex.reflex:reflex.py:340 Initialized counterapp. Install dependencies from `requirements.txt` with `uv pip install -r requirements.txt` (or your preferred installer) before running `uv run reflex run`.
+=========================== short test summary info ============================
+PASSED test_harness.py::test_prod_harness_stop_twice_and_restart
+======================= 1 passed, 6 deselected in 13.73s =======================
+exit 0

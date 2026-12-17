@@ -60,3 +60,49 @@ Rerun: `cd $W; EXPECT_VENV=new $SB/envs/new/bin/python -I scripts/meta7874.py <s
 | reload where a *registered* Base was renamed (stale Base still in ModelRegistry.models) | InvalidRequestError "defined by both pkg.a.Base and pkg.a.NewBase" | OK |
 | reload of an rx.Model module | "Table 'item' is already defined" | same (pre-existing) |
 Valid shapes: no false positives. Two behavior changes vs prev, both arguably correct and clearly worded: double import via two module paths, and a stale explicitly-registered base after an in-process reload (reflex itself only reloads in-process via get_app(reload=True), which no CLI path calls in 0.12.1a1 — dev reload restarts the worker).
+
+## 5. #7874 in a real dev app with hot reload (`apps/dbdev`, `scripts/click_add.py`, `logs/dbdev_*`)
+App: rx.Model `Item` + DeclarativeBase `Thing` in `dbdev/models.py`; button inserts one row of each via `rx.session()`.
+`reflex db init && reflex db migrate`, then `srv_start.sh $SB/envs/new apps/dbdev ... -- run --frontend-port 3380 --backend-port 8380`;
+driver: `$SB/envs/driver/bin/python -I scripts/click_add.py http://localhost:3380/ out.png`.
+- Initial: Chromium counts `items=2 things=2`, no console errors / failed requests. PASS.
+- Hot-reload edit 1 (append a new SA model `Other`): backend recompiles, clicking still works, no errors. PASS.
+  (No "Detected database schema changes" warning after a hot reload: `check_schema_up_to_date` only runs in the main
+  `reflex run` process at startup — same call sites in 0.12.0, not a regression.)
+- Hot-reload edit 2 (append `DupThing(rx.Model, table=True)` with `__tablename__ = "thing"`): nothing reported on reload; app keeps working.
+- Restart with the duplicate: startup schema check logs `Alembic failed with InvalidRequestError: Table 'thing' is defined by both dbdev.models.Base and reflex.model.Model.`
+  followed by a ~35-line traceback (`logs/dbdev_new_restart.log`); app still serves. `reflex db makemigrations` → exit 1, same message + 33-line traceback (`logs/dup_makemigrations_new.log`).
+  The "clear error" is clear, but is printed as an unexpected crash with a traceback (report_failure only trims tracebacks for custom env.py). ANOMALY (low).
+- prev on the same app (`dbdev_prev`): makemigrations silently picks one `thing` definition and writes a revision for `other` only — new behavior is the intended improvement.
+
+## 6. #7780 / #8292 AppHarness (`harness_suite/test_harness.py`, `scripts/run_harness.sh`, `logs/harness_*.log`)
+Own venvs: `$SB/envs/db-harness-breaking-{new,prev}{3.12,3.13}` = `reflex[db,testing]` + pytest + playwright 1.66 + psutil;
+prev pinned to 0.12.0-era siblings with `-c prev_constraints.txt` (freeze of `$SB/envs/prev`).
+Rerun: `scripts/run_harness.sh new3.13` (etc.; extra args go to pytest). AppHarness binds OS-assigned ephemeral ports
+(port=0, frontend PORT=0) by design — no fixed port in any range.
+Failing start = frontend can't come up: `NODE_OPTIONS=--require /nonexistent/qa-preload.js` (node exits; backend already started).
+
+| check | new 3.12 | new 3.13 | prev 3.12 / 3.13 |
+|---|---|---|---|
+| start, Chromium click (counter 2), stop | pass | pass | pass |
+| second `stop()` | ok | ok | `RuntimeError: <Token ...RegistrationContext> has already been used once` |
+| restart: new URL, served at once, Chromium click | url2≠url1, 200, counter 2 | same | url2 == url1 (stale), connection refused, page.goto fails |
+| failed `start()` | RuntimeError "Frontend did not start"; backend thread stopped, no leaked threads/children; later `stop()` ok | same | backend thread + `reflex-event-loop-monitor` thread leak, port stays open, a child pid leaks; `stop()` → `ProcessLookupError` |
+| `with AppHarness.create(...)` failing enter | backend stopped | same | backend thread alive |
+| interpreter freeze count at startup | 375 | 0 | 375 / 0 |
+| harness freezes heap while running | no (`_froze_heap` False, count 375 throughout) | yes (~136k frozen, back to 0 after stop) | never |
+| suite froze objects itself before start | harness doesn't freeze, stop doesn't unfreeze | same (count unchanged ±3 refcount frees) | n/a |
+| freeze made by the test while running | n/a (skipped) | thawed by stop() (documented) | n/a |
+| AppHarnessProd stop twice + restart (3.13) | — | pass (froze, unfroze; restart URL new; counter 2) | second stop RuntimeError; restart works |
+Note: one assertion in my first draft (`after >= user_count`) failed on new3.13 by 3 objects — frozen objects freed by refcounting; test bug, fixed to a 1% tolerance.
+No processes left behind (`ps | grep harness_tmp` empty after every run, including prev leaks).
+
+## 7. Re-verify PKG-09 / PKG-08 (`scripts/pkg_dt_probe.py`)
+Fresh venvs `$SB/envs/db-harness-breaking-pkg-{uv3.11,uv3.14,pip3.13}` (`uv pip install --prerelease=allow 'reflex[db]==0.12.1a1'`; stock `pip install --pre` on 3.13):
+all resolve sqlalchemy 2.1.10, sqlmodel 0.0.51, **greenlet 3.5.6**, alembic 1.20.1. App with `Post(title, created_at: datetime)`:
+`reflex db init` writes `sqlmodel.sql.sqltypes.UTCDateTime()`, migrate OK, aware datetime round-trips (tzinfo UTC),
+`rm reflex.db && reflex db migrate` OK on all three. PKG-09 fixed, PKG-08 fixed (unchanged).
+
+## Cleanup
+All servers stopped (srv_stop.sh on PGIDs 22197, 23496); ports 3380/8380 closed; no harness/node processes left;
+`.web`, `node_modules`, harness temp roots deleted. Venvs `$SB/envs/db-harness-breaking-*` kept (reusable). Downloads in `$SB/downloads/dhb/`.

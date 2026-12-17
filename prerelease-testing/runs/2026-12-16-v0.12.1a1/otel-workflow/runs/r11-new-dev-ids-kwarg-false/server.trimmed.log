@@ -1,0 +1,20 @@
+───────────────────────────── Starting Reflex App ──────────────────────────────
+Warning: Database is not initialized, run reflex db init first.
+DeprecationWarning: Implicit Radix Themes enablement has been deprecated in 
+version 0.9.0. a Radix Themes component was detected, which enables the full 
+Radix CSS bundle. Configure `rx.plugins.RadixThemesPlugin()` in `rxconfig.py` to
+make this explicit, or remove Radix components to avoid loading the stylesheet. 
+It will be completely removed in 1.0.
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 15/15 0:00:00
+Warning: atexit-after-instrument pid=40198
+Warning: atexit-before-instrument pid=40198
+───────────────────────────────── App Running ──────────────────────────────────
+Warning: Database is not initialized, run reflex db init first.
+App running at: http://localhost:3540/
+Backend running at: http://0.0.0.0:8540
+Warning: lifespan startup pid=40206
+Info: job job1-40206-1797480152 begin
+Warning: lifespan teardown pid=40206
+Warning: atexit-after-instrument pid=40206
+Warning: atexit-before-instrument pid=40206
+Info: Reflex app stopped.

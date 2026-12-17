@@ -1,0 +1,60 @@
+== TRACES ==
+1 ('otelwf-backend', 'opentelemetry.instrumentation.asgi', 'HTTP /_event/', 'SPAN_KIND_SERVER', 'UNSET')
+1 ('otelwf-backend', 'opentelemetry.instrumentation.asgi', 'OPTIONS /_reflex/session', 'SPAN_KIND_SERVER', 'UNSET')
+1 ('otelwf-backend', 'opentelemetry.instrumentation.asgi', 'POST /_reflex/session', 'SPAN_KIND_SERVER', 'UNSET')
+2 ('otelwf-backend', 'reflex', 'reflex.compile', 'SPAN_KIND_INTERNAL', 'UNSET')
+1 ('otelwf-backend', 'reflex', 'reflex.compile.copy_assets', 'SPAN_KIND_INTERNAL', 'UNSET')
+1 ('otelwf-backend', 'reflex', 'reflex.compile.install_frontend_packages', 'SPAN_KIND_INTERNAL', 'UNSET')
+1 ('otelwf-backend', 'reflex', 'reflex.compile.pages', 'SPAN_KIND_INTERNAL', 'UNSET')
+1 ('otelwf-backend', 'reflex', 'reflex.compile.write', 'SPAN_KIND_INTERNAL', 'UNSET')
+1 ('otelwf-backend', 'reflex', 'reflex___state____state.hydrate_and_load', 'SPAN_KIND_CONSUMER', 'UNSET')
+1 ('otelwf-backend', 'reflex', 'reflex___state____state.otelwf___otelwf____state.ping', 'SPAN_KIND_CONSUMER', 'UNSET')
+1 ('otelwf-backend', 'reflex', 'reflex___state____state.otelwf___otelwf____state.start_job', 'SPAN_KIND_CONSUMER', 'UNSET')
+1 ('otelwf-backend', 'reflex', 'reflex___state____state.otelwf___otelwf____state.warn_twice', 'SPAN_KIND_CONSUMER', 'UNSET')
+1 ('otelwf-backend', 'reflex_workflow', 'qa_job.begin', 'SPAN_KIND_CONSUMER', 'UNSET')
+1 ('otelwf-backend', 'reflex_workflow', 'qa_job.work', 'SPAN_KIND_CONSUMER', 'STATUS_CODE_ERROR')
+1 ('otelwf-backend', 'reflex_workflow', 'qa_job.work', 'SPAN_KIND_CONSUMER', 'UNSET')
+1 ('otelwf-backend', 'reflex_workflow', 'start qa_job', 'SPAN_KIND_PRODUCER', 'UNSET')
+1 ('otelwf-frontend', 'reflex', 'reflex___state____state.hydrate_and_load', 'SPAN_KIND_PRODUCER', 'UNSET')
+1 ('otelwf-frontend', 'reflex', 'reflex___state____state.otelwf___otelwf____state.ping', 'SPAN_KIND_PRODUCER', 'UNSET')
+1 ('otelwf-frontend', 'reflex', 'reflex___state____state.otelwf___otelwf____state.start_job', 'SPAN_KIND_PRODUCER', 'UNSET')
+1 ('otelwf-frontend', 'reflex', 'reflex___state____state.otelwf___otelwf____state.warn_twice', 'SPAN_KIND_PRODUCER', 'UNSET')
+1 ('otelwf-frontend', 'reflex', 'socket.connect', 'SPAN_KIND_INTERNAL', 'UNSET')
+1 ('otelwf-frontend', 'reflex', 'web_vital.FCP', 'SPAN_KIND_INTERNAL', 'UNSET')
+1 ('otelwf-frontend', 'reflex', 'web_vital.LCP', 'SPAN_KIND_INTERNAL', 'UNSET')
+1 ('otelwf-frontend', 'reflex', 'web_vital.TTFB', 'SPAN_KIND_INTERNAL', 'UNSET')
+== METRICS ==
+10 ('otelwf-backend', 'opentelemetry.instrumentation.asgi', 'http.server.active_requests')
+10 ('otelwf-backend', 'opentelemetry.instrumentation.asgi', 'http.server.request.body.size')
+10 ('otelwf-backend', 'opentelemetry.instrumentation.asgi', 'http.server.request.duration')
+10 ('otelwf-backend', 'opentelemetry.instrumentation.asgi', 'http.server.response.body.size')
+10 ('otelwf-backend', 'reflex', 'reflex.event.duration')
+10 ('otelwf-backend', 'reflex', 'reflex.state.acquire.duration')
+10 ('otelwf-backend', 'reflex', 'reflex.websocket.connections')
+10 ('otelwf-backend', 'reflex', 'reflex.websocket.message.size')
+7 ('otelwf-backend', 'reflex_workflow', 'reflex.workflow.claim.delay')
+7 ('otelwf-backend', 'reflex_workflow', 'reflex.workflow.claims')
+9 ('otelwf-backend', 'reflex_workflow', 'reflex.workflow.next_due')
+7 ('otelwf-backend', 'reflex_workflow', 'reflex.workflow.operations')
+9 ('otelwf-backend', 'reflex_workflow', 'reflex.workflow.run.count')
+7 ('otelwf-backend', 'reflex_workflow', 'reflex.workflow.step.active')
+7 ('otelwf-backend', 'reflex_workflow', 'reflex.workflow.step.duration')
+== LOGS ==
+1797480237.35 otelwf-backend reflex_base.session WARN None - "REFLEX_SECRET_KEY is not set, so Reflex generated a temporary key: browser sessions reset when the backend restarts, and backend processes that do not share th 
+1797480238.57 otelwf-backend reflex.model WARN None - 'Database is not initialized, run reflex db init first.' 
+1797480239.26 otelwf-backend reflex.deprecation WARN None trace 'Implicit Radix Themes enablement has been deprecated in version 0.9.0. a Radix Themes component was detected, which enables the full Radix CSS bundle. Configur 
+1797480239.26 otelwf-backend reflex.qa WARN None - 'atexit-after-instrument pid=42909' 
+1797480239.26 otelwf-backend reflex.qa WARN None - 'atexit-before-instrument pid=42909' 
+1797480240.10 otelwf-backend reflex.model WARN None - 'Database is not initialized, run reflex db init first.' 
+1797480240.60 otelwf-backend reflex.qa WARN None - 'lifespan startup pid=42933' 
+1797480245.14 otelwf-backend reflex.qa INFO None trace 'ping 1' 
+1797480246.65 otelwf-backend reflex.qa WARN None trace 'deduped warning' 
+1797480246.65 otelwf-backend reflex.qa WARN qa.custom_event trace 'plain warning' 
+1797480248.16 otelwf-backend reflex.qa INFO None trace 'job job1-42933-1797480248 begin' 
+1797480248.16 otelwf-backend reflex_workflow.attempts INFO reflex.workflow.attempt trace 'qa_job.begin attempt 1: ok' 
+1797480248.16 otelwf-backend reflex_workflow.attempts INFO reflex.workflow.attempt trace 'qa_job.work attempt 1: retry' 
+1797480249.17 otelwf-backend reflex_workflow.attempts INFO reflex.workflow.attempt trace 'qa_job.work attempt 2: ok' 
+1797480257.82 otelwf-backend reflex.qa WARN None - 'lifespan teardown pid=42933' 
+1797480257.82 otelwf-backend reflex.qa WARN None - 'atexit-after-instrument pid=42933' 
+1797480257.82 otelwf-backend reflex.qa WARN None - 'atexit-before-instrument pid=42933' 
+1797480257.88 otelwf-backend reflex.utils.processes INFO None - 'Reflex app stopped.' 

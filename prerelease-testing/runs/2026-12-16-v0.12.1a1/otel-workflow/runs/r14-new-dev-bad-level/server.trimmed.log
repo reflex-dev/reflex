@@ -1,0 +1,23 @@
+───────────────────────────── Starting Reflex App ──────────────────────────────
+Warning: Unknown log level 'LOUD' for the Reflex log bridge; it exports INFO.
+Warning: Database is not initialized, run reflex db init first.
+DeprecationWarning: Implicit Radix Themes enablement has been deprecated in 
+version 0.9.0. a Radix Themes component was detected, which enables the full 
+Radix CSS bundle. Configure `rx.plugins.RadixThemesPlugin()` in `rxconfig.py` to
+make this explicit, or remove Radix components to avoid loading the stylesheet. 
+It will be completely removed in 1.0.
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 15/15 0:00:00
+Warning: atexit-after-instrument pid=43729
+Warning: atexit-before-instrument pid=43729
+───────────────────────────────── App Running ──────────────────────────────────
+Warning: Unknown log level 'LOUD' for the Reflex log bridge; it exports INFO.
+Warning: Database is not initialized, run reflex db init first.
+Warning: lifespan startup pid=43735
+App running at: http://localhost:3540/
+Backend running at: http://0.0.0.0:8540
+Info: ping 1
+app logger warning 1
+Warning: lifespan teardown pid=43735
+Warning: atexit-after-instrument pid=43735
+Warning: atexit-before-instrument pid=43735
+Info: Reflex app stopped.

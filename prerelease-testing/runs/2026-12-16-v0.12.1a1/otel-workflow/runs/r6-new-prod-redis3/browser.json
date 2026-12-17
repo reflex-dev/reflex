@@ -1,0 +1,32 @@
+{
+ "console": [],
+ "failed": [],
+ "collector_posts": [
+  [
+   1797479587.82,
+   "POST",
+   "http://localhost:8558/v1/traces",
+   200
+  ],
+  [
+   1797479594.89,
+   "POST",
+   "http://localhost:8558/v1/traces",
+   200
+  ],
+  [
+   1797479602.43,
+   "POST",
+   "http://localhost:8558/v1/traces",
+   200
+  ]
+ ],
+ "last": {
+  "ping": "",
+  "warn": "",
+  "start_job": "started job1-24269-1797479591: True",
+  "split": "split split2-24269-1797479595"
+ },
+ "toasts": {},
+ "has_otel_hook": "object"
+}

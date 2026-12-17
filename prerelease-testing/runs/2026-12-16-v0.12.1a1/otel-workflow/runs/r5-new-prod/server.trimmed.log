@@ -1,0 +1,96 @@
+───────────────────────────── Starting Reflex App ──────────────────────────────
+Warning: Database is not initialized, run reflex db init first.
+DeprecationWarning: Implicit Radix Themes enablement has been deprecated in 
+version 0.9.0. a Radix Themes component was detected, which enables the full 
+Radix CSS bundle. Configure `rx.plugins.RadixThemesPlugin()` in `rxconfig.py` to
+make this explicit, or remove Radix components to avoid loading the stylesheet. 
+It will be completely removed in 1.0. 
+(/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/otel-new/bin/re
+flex:12)
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 15/15 0:00:00
+Creating Production Build:  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 4/4 0:00:01
+───────────────────────────────── App Running ──────────────────────────────────
+App running at: http://0.0.0.0:3541/
+Warning: Database is not initialized, run reflex db init first.
+Warning: lifespan startup pid=23576
+Info: ping 1
+app logger warning 1
+Warning: deduped warning
+Warning: plain warning
+[Reflex Backend Exception]
+ Traceback (most recent call last):
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/otel-new/lib/py
+thon3.12/site-packages/reflex_base/event/processor/event_processor.py", line 
+1343, in _resolve_future
+    result = task.result()
+             ^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/otel-new/lib/py
+thon3.12/site-packages/reflex_base/event/processor/event_processor.py", line 
+1013, in _process_event_queue_entry
+    return await run(entry=entry, registered_handler=registered_handler)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/otel-new/lib/py
+thon3.12/site-packages/reflex_base/event/processor/event_processor.py", line 
+1037, in _execute_reporting_result
+    result = await self._execute_event(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/otel-new/lib/py
+thon3.12/site-packages/reflex_base/event/processor/base_state_processor.py", 
+line 1243, in _execute_event
+    return await process_event(
+           ^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/otel-new/lib/py
+thon3.12/site-packages/reflex_base/event/processor/base_state_processor.py", 
+line 966, in process_event
+    events = fn(state, **payload)
+             ^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/otel-workflow/a
+pp/otelwf/otelwf.py", line 122, in boom
+    raise ValueError("handler boom")
+ValueError: handler boom
+
+
+Info: job job1-23576-1797479536 begin
+Warning: Job.by(...) looks up runs by status, which no index on qa_job leads 
+with, so every call reads the whole table. Give status index=True (or 
+unique=True) and migrate.
+[Reflex Frontend Exception]
+ RangeError: The event reflex___state____state.otelwf___otelwf____state.big is 
+too large to send (1100239 of the 1000000 bytes the backend accepts in one 
+message). Send less data, upload files with rx.upload, or raise 
+REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE on the backend.
+RangeError: The event reflex___state____state.otelwf___otelwf____state.big is 
+too large to send (1100239 of the 1000000 bytes the backend accepts in one 
+message). Send less data, upload files with rx.upload, or raise 
+REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE on the backend.
+    at ea (http://localhost:3541/assets/button-DWs_KDya.js:3:2505)
+    at aa (http://localhost:3541/assets/button-DWs_KDya.js:3:6558)
+    at http://localhost:3541/assets/button-DWs_KDya.js:3:7833
+    at ua (http://localhost:3541/assets/button-DWs_KDya.js:3:7450)
+    at fa (http://localhost:3541/assets/button-DWs_KDya.js:3:7802)
+    at da (http://localhost:3541/assets/button-DWs_KDya.js:3:7670)
+    at http://localhost:3541/assets/button-DWs_KDya.js:3:18195
+    at o (http://localhost:3541/assets/button-DWs_KDya.js:3:15829)
+    at _a (http://localhost:3541/assets/button-DWs_KDya.js:3:15998)
+    at Object.addEvents 
+(http://localhost:3541/assets/button-DWs_KDya.js:3:18171)
+
+Warning: lifespan teardown pid=23576
+Warning: atexit-after-instrument pid=23576
+Warning: atexit-before-instrument pid=23576
+Info: Reflex app stopped.
+Warning: atexit-after-instrument pid=23548
+Warning: atexit-before-instrument pid=23548

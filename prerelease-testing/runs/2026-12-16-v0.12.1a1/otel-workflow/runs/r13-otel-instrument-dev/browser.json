@@ -1,0 +1,46 @@
+{
+ "console": [
+  [
+   1797480242.4,
+   "log",
+   "\ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information."
+  ],
+  [
+   1797480242.47,
+   "debug",
+   "[vite] connecting..."
+  ],
+  [
+   1797480242.49,
+   "debug",
+   "[vite] connected."
+  ],
+  [
+   1797480242.54,
+   "info",
+   "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ]
+ ],
+ "failed": [],
+ "collector_posts": [
+  [
+   1797480247.71,
+   "POST",
+   "http://localhost:8558/v1/traces",
+   200
+  ],
+  [
+   1797480257.75,
+   "POST",
+   "http://localhost:8558/v1/traces",
+   200
+  ]
+ ],
+ "last": {
+  "ping": "",
+  "warn": "",
+  "start_job": "started job1-42933-1797480248: True"
+ },
+ "toasts": {},
+ "has_otel_hook": "object"
+}
