@@ -1,0 +1,1 @@
+`FeedbackPlugin` now imports its feedback handler when the app compiles, not only when the backend starts. A deployed app with the plugin no longer shows "A new version of this app is available" on its first load, or reports its handler's state as unknown. That includes an app on Reflex Build that names no handler.

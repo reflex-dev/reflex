@@ -47,7 +47,11 @@ from .ui import feedback_ui
 
 if TYPE_CHECKING:
     from reflex_base.components.component import Component
-    from reflex_base.plugins.base import CommonContext, PostCompileContext
+    from reflex_base.plugins.base import (
+        CommonContext,
+        PostCompileContext,
+        PreCompileContext,
+    )
     from reflex_base.plugins.compiler import PageContext
     from starlette.datastructures import FormData
     from starlette.requests import Request
@@ -270,18 +274,26 @@ class FeedbackPlugin(Plugin):
             }
         }
 
+    def _named_handler(self) -> EventHandler | EventCallback | str | None:
+        """Get the handler the app names, or its import path.
+
+        Returns:
+            ``on_feedback_received``, else the one ``REFLEX_FEEDBACK_HANDLER``
+            names, else None.
+        """
+        return self.on_feedback_received or os.environ.get(HANDLER_ENV_VAR)
+
     def _handler(self) -> EventHandler | EventCallback | str:
         """Get the handler to dispatch submissions to, or its import path.
 
         Returns:
-            ``on_feedback_received``, else the one ``REFLEX_FEEDBACK_HANDLER``
-            names, else Reflex Build's in an app Reflex Build runs.
+            The handler the app names, else Reflex Build's in an app Reflex
+            Build runs.
 
         Raises:
             ConfigError: When there is none.
         """
-        handler = self.on_feedback_received or os.environ.get(HANDLER_ENV_VAR)
-        if handler:
+        if handler := self._named_handler():
             return handler
         if _in_reflex_build():
             return REFLEX_BUILD_HANDLER
@@ -290,6 +302,20 @@ class FeedbackPlugin(Plugin):
             f"on_feedback_received or set {HANDLER_ENV_VAR}."
         )
         raise ConfigError(msg)
+
+    def pre_compile(self, **context: Unpack[PreCompileContext]) -> None:
+        """Import the feedback handler, so the frontend is compiled for its state.
+
+        The compiler writes a hash of the state tree into the frontend after
+        this hook, and the backend tells a tab compiled for another tree to
+        reload. The backend imports the handler when it starts, so the compile
+        imports it first. With no handler named, that is Reflex Build's: a
+        build may run without the variables only its backend needs.
+
+        Args:
+            context: The context for the plugin.
+        """
+        _resolve_handler(self._named_handler() or REFLEX_BUILD_HANDLER)
 
     def post_compile(self, **context: Unpack[PostCompileContext]) -> None:
         """Add the feedback endpoint to the backend.
