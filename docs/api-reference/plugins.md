@@ -276,13 +276,15 @@ Only the backend's endpoint calls the feedback handler. A tab could otherwise se
 
 | Option | Default | |
 | --- | --- | --- |
-| `on_feedback_received` | `REFLEX_FEEDBACK_HANDLER` | The background event handler that receives each submission, or its import path. |
+| `on_feedback_received` | `REFLEX_FEEDBACK_HANDLER`, then Reflex Build's | The background event handler that receives each submission, or its import path. |
 | `max_duration` | `600` | Seconds of video after which the recording stops and is sent. The toolbar counts down. |
 | `microphone` | `True` | Whether to ask for the microphone. |
 | `max_upload_size` | 512 MiB | The largest submission the backend accepts. |
 | `ui` | `ui.feedback_ui` | A function that returns the UI, or its import path. See [Customizing the UI](#customizing-the-feedback-ui). |
 
 To turn the plugin on for a deployment without editing `rxconfig.py`, set `REFLEX_EXTRA_PLUGINS=reflex_feedback.FeedbackPlugin` and `REFLEX_FEEDBACK_HANDLER` to the handler's import path.
+
+In an app Reflex Build deploys or previews, which runs with `REFLEX_APP_ID` and the app's own `REFLEX_ACCESS_TOKEN`, a plugin given no handler sends each submission to the app's owner on Reflex Build, where it appears in the app's Feedback tab. A submission names the user who sent it when the app signs users in with `rxe.AuthPlugin`. Reflex Build refuses submissions until the owner turns feedback on, and refuses submissions from users who are not signed in when the app takes feedback from signed-in users only. So an app on Reflex Build only needs the plugin enabled, in `rxconfig.py` or with `REFLEX_EXTRA_PLUGINS=reflex_feedback.FeedbackPlugin`.
 
 Recording uses `getDisplayMedia` and `MediaRecorder`. In browsers without these APIs, the default button explains that tab sharing requires a supported desktop browser. Chromium browsers offer the current tab first. Firefox and Safari ask the user to pick a window or screen.
 
