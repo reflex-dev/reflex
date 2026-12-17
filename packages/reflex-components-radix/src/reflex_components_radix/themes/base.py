@@ -7,6 +7,7 @@ from typing import Any, ClassVar, Literal
 
 from reflex_base.components.component import Component, field
 from reflex_base.components.tags import CommonTag
+from reflex_base.constants import Dirs
 from reflex_base.utils.imports import ImportDict, ImportVar
 from reflex_base.vars.base import Var
 from reflex_base.vars.function import FunctionStringVar
@@ -166,16 +167,16 @@ class RadixThemesTriggerComponent(RadixThemesComponent):
 
 
 SUBMIT_BEFORE_CLOSE_JS = """
+let warnedUntypedSubmit = false;
 const submitFormBeforeClose = (onClick) => (event) => {
     onClick?.(event);
     const submitter = event.target.closest("button, input");
     if (event.nativeEvent.defaultPrevented || submitter?.type !== "submit" || !submitter.form) {
         return;
     }
-    if (submitter.getAttribute("type")?.toLowerCase() !== "submit") {
-        // An untyped button defaults to submit while the exit animation runs.
-        event.nativeEvent.preventDefault();
-        return;
+    if (isDevMode && !warnedUntypedSubmit && submitter.getAttribute("type")?.toLowerCase() !== "submit") {
+        warnedUntypedSubmit = true;
+        console.warn('DeprecationWarning: A button without a type inside rx.dialog.close or rx.alert_dialog.action submitted its form. This has been deprecated in version 0.12.1: in 0.13.0 the button must have type="submit" to submit its form. Set type="button" on a button that should only close the dialog.');
     }
     let submitted = false;
     const onSubmit = () => {
@@ -209,10 +210,21 @@ class RadixThemesCloseComponent(RadixThemesTriggerComponent):
 
     The control closes its overlay from its click handler, which unmounts the
     overlay content before the browser submits a form in it, unless an exit
-    animation delays the unmount. An explicit submit button inside the control therefore
+    animation delays the unmount. A submit button inside the control therefore
     submits its form from the click handler, before the close, and the overlay
     closes only when the form was submitted.
+
+    A button with no type attribute is a submit button too. Submitting from one
+    is deprecated: in development mode the handler warns about it once.
     """
+
+    def add_imports(self) -> ImportDict:
+        """Import the flag that limits the deprecation warning to development mode.
+
+        Returns:
+            The import dict.
+        """
+        return {f"$/{Dirs.CONTEXTS_PATH}": ImportVar(tag="isDevMode")}
 
     def add_custom_code(self) -> list[str]:
         """Define the click handler that submits the form before closing.
