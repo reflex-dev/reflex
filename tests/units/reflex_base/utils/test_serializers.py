@@ -1150,3 +1150,18 @@ def test_set_serialization_order():
         == '[["a", "d"], ["b", "c"]]'
     )
     assert json_dumps(["z", "a", "z"]) == '["z", "a", "z"]'
+
+
+def test_nested_frozensets_are_serialized_once():
+    """Sorting a parent must not make the encoder serialize its children again."""
+    value: frozenset = frozenset({0})
+    expected = "[0]"
+    for number in range(1, 13):
+        value = frozenset({number, value})
+        expected = f"[{number}, {expected}]"
+
+    with mock.patch.object(
+        serializers, "serialize", wraps=serializers.serialize
+    ) as serialize:
+        assert json.dumps(value, default=serialize) == expected
+        assert serialize.call_count == 13

@@ -413,12 +413,16 @@ def _ordered_set(value: set | frozenset) -> list:
     Returns:
         Elements in a stable order, including mixed and nested sets.
     """
+    if len(value) < 2:
+        return list(value)
     if all(isinstance(item, str) for item in value) or all(
         isinstance(item, int) for item in value
     ):
         return sorted(value)
-    # Mixed types need not compare, and frozensets only define a partial order.
-    return sorted(value, key=lambda item: json.dumps(item, default=serialize))
+    # Mixed types and nested frozensets have no total order. Reuse the JSON
+    # values we sort by so the outer encoder doesn't serialize each subtree again.
+    encoded = sorted(json.dumps(item, default=serialize) for item in value)
+    return [json.loads(item) for item in encoded]
 
 
 @serializer
