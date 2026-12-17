@@ -406,6 +406,15 @@ def strip_doc_tests(source: str) -> str:
     """
 
     def replace(match: re.Match[str]) -> str:
+        """Strip test blocks while preserving surrounding Markdown fences.
+
+        Args:
+            match: A fenced block matched by ``_FENCED_BLOCK_RE``.
+
+        Returns:
+            An empty string for a Python test block, a Markdown directive
+            with nested tests removed, or the original block otherwise.
+        """
         language, *flags = match["info"].split() or [""]
         if language == "python" and TEST_FLAG in flags:
             return ""
