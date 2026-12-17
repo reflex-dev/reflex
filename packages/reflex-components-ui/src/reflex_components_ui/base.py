@@ -205,6 +205,18 @@ def _chain_handlers(first: Any, second: Any) -> Var:
     )
 
 
+def _renders_ref(component: Component) -> bool:
+    """Whether a component renders a ref, given as a prop or made for its id.
+
+    Args:
+        component: The component.
+
+    Returns:
+        Whether its tag has a ref.
+    """
+    return component.ref is not None or component.get_ref() is not None
+
+
 def _responsive(style: breakpoints.Breakpoints) -> dict[str, Any]:
     """Read a whole style given per breakpoint as blocks under media queries.
 
@@ -921,12 +933,14 @@ class UIComponent(Component):
         """Import StyleX, which the build compiles away, the CSS of tokens, the scope the element reads, and what joins refs.
 
         Returns:
-            The imports, or only the one that joins the refs of an element with
-            the id of a child, for code that never reaches the build.
+            The imports, or only the one that joins the refs of an element
+            both it and its child give a ref, for code that never reaches the
+            build.
         """
         imports: ImportDict = {}
-        if self._slot is not None and self.get_ref() is not None:
-            # For a child with an id of its own: see _render_styled.
+        slot = self._slot
+        if slot is not None and _renders_ref(self) and _renders_ref(slot):
+            # For the element both give a ref: see _render_styled.
             imports[f"$/{Dirs.REFS_PATH}"] = ImportVar(tag="joinRefs")
         if is_rendering_dynamic_component():
             return imports

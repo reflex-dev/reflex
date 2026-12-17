@@ -77,12 +77,19 @@ const joinedRefs = new WeakMap();
  * Attach a node to two refs, as an element two components render as one is.
  *
  * The callback ref stays the same for as long as the refs do, so a render
- * neither detaches the node nor sets a ref to null for a moment.
- * @param {object | Function} first The first ref to attach the node to.
- * @param {object | Function} second The second ref.
- * @returns {(node: any) => () => void} The callback ref.
+ * neither detaches the node nor sets a ref to null for a moment. A ref that is
+ * absent, as React allows, leaves the other one as it is.
+ * @param {object | Function | null | undefined} first The first ref to attach the node to.
+ * @param {object | Function | null | undefined} second The second ref.
+ * @returns {any} The callback ref, or the one ref when the other is absent.
  */
 export const joinRefs = (first, second) => {
+  if (first == null) {
+    return second;
+  }
+  if (second == null) {
+    return first;
+  }
   let bySecond = joinedRefs.get(first);
   if (bySecond === undefined) {
     bySecond = new WeakMap();

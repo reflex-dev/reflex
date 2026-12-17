@@ -1200,6 +1200,52 @@ def test_as_child_attaches_the_element_to_the_refs_of_both(ui_plugin: UIPlugin):
     ]
 
 
+@pytest.mark.parametrize(
+    ("own", "child", "ref", "imports"),
+    [
+        (
+            {"ref": Var(_js_expr="ownRef")},
+            {"id": "inner"},
+            "ref:joinRefs(ref_inner, ownRef)",
+            [ImportVar(tag="joinRefs"), ImportVar(tag="useRegisteredRef")],
+        ),
+        (
+            {"id": "target"},
+            {"ref": Var(_js_expr="childRef")},
+            "ref:joinRefs(childRef, ref_target)",
+            [ImportVar(tag="useRegisteredRef"), ImportVar(tag="joinRefs")],
+        ),
+        (
+            {"id": "target"},
+            {},
+            "ref:ref_target",
+            [ImportVar(tag="useRegisteredRef")],
+        ),
+    ],
+)
+def test_as_child_imports_what_joins_refs_only_when_both_give_one(
+    ui_plugin: UIPlugin,
+    own: dict[str, Any],
+    child: dict[str, Any],
+    ref: str,
+    imports: list[ImportVar],
+):
+    """A ref given as a prop is joined like one an id makes, and only a joined one imports joinRefs.
+
+    Args:
+        ui_plugin: The plugin that compiles the styles.
+        own: The ref or id of the component.
+        child: The ref or id of its child.
+        ref: The ref the element renders.
+        imports: What the page imports from the module of refs.
+    """
+    component = Tag.create(rx.el.input(**child), as_child=True, size="1", **own)
+    assert [
+        prop for prop in component.render()["props"] if prop.startswith("ref:")
+    ] == [ref]
+    assert component._get_all_imports()["$/utils/refs"] == imports
+
+
 def test_as_child_runs_the_handlers_of_both_the_child_first(ui_plugin: UIPlugin):
     """A handler both give runs the child's, then the element's, as Radix's Slot does."""
     state = AsChildState.get_full_name()

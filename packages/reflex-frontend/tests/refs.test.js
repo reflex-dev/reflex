@@ -28,6 +28,16 @@ describe("joinRefs", () => {
       joinRefs(first, { current: null }),
     );
   });
+
+  test.each([
+    null,
+    undefined,
+  ])("is the one ref there is when the other is %s", (absent) => {
+    const ref = { current: null };
+    expect(joinRefs(ref, absent)).toBe(ref);
+    expect(joinRefs(absent, ref)).toBe(ref);
+    expect(joinRefs(absent, absent)).toBe(absent);
+  });
 });
 
 test("utils/state.js re-exports the mergeRefs of utils/refs.js", () => {
