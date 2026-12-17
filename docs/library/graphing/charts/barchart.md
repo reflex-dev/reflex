@@ -475,15 +475,22 @@ def test_bars_have_rounded_tops(demo):
     shapes = bars.evaluate_all("""bars => bars.map(bar =>
         ['x', 'y', 'width', 'height', 'd'].map(key => bar.getAttribute(key))
     )""")
+    number = re.compile(r"-?\d+(?:\.\d+)?(?:e-?\d+)?")
     for x, y, width, height, path in shapes:
         left, top = float(x), float(y)
         right, bottom = left + float(width), top + float(height)
-        expected = (
-            f"M{x},{top + 8:.10g}A8,8,0,0,1,{left + 8:.10g},{y}"
-            f"L{right - 8:.10g},{y}A8,8,0,0,1,{right:.10g},{top + 8:.10g}"
-            f"L{right:.10g},{bottom:.10g}L{x},{bottom:.10g}Z"
-        )
-        assert "".join(path.split()) == expected
+        path = "".join(path.split())
+        # The commands must match exactly; the coordinates Recharts derives
+        # from the same sums may differ from these in the last float digit.
+        assert number.sub("#", path) == "M#,#A#,#,#,#,#,#,#L#,#A#,#,#,#,#,#,#L#,#L#,#Z"
+        assert [float(value) for value in number.findall(path)] == pytest.approx([
+            *(left, top + 8),
+            *(8, 8, 0, 0, 1, left + 8, top),
+            *(right - 8, top),
+            *(8, 8, 0, 0, 1, right, top + 8),
+            *(right, bottom),
+            *(left, bottom),
+        ])
 ```
 
 ## Gradient Fill
