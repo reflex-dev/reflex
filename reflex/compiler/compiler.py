@@ -1390,8 +1390,8 @@ def _check_no_state_reads(
             var.tag == "useStateContext" for var in imports.get(_CONTEXT_REGISTRY, ())
         ):
             msg = (
-                "To access rx.State in frontend components, at least one "
-                "subclass of rx.State must be defined in the app."
+                "To access rx.State in frontend components, the app must "
+                "enable state: remove enable_state=False from rx.App()."
             )
             raise ReflexRuntimeError(msg)
         for library, fields in imports.items():
