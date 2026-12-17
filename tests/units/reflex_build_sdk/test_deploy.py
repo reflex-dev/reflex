@@ -257,7 +257,7 @@ async def test_cancelled_archive_upload_closes_off_the_event_loop(
     path.open.return_value = archive
     chunks = AsyncArchiveUploader._chunks(path, _Progress(7, None))
     read = asyncio.ensure_future(anext(chunks))
-    await asyncio.to_thread(archive.reading.wait, 5)
+    assert await asyncio.to_thread(archive.reading.wait, 5)
     read.cancel()
     with pytest.raises(asyncio.CancelledError):
         await read
