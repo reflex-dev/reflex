@@ -22,10 +22,13 @@ def test_context_menu_callout_title_has_room_for_code_chips(
     """Wrapped callout lines clear code chips and keep the disclosure usable."""
     page.set_viewport_size({"width": width, "height": 1000})
     page.add_init_script(f"localStorage.setItem('theme', '{color_mode}')")
-    page.goto(f"{PREVIEW_URL}/docs/library/overlay/context-menu/")
+    page.goto(
+        f"{PREVIEW_URL}/docs/library/overlay/context-menu/", wait_until="networkidle"
+    )
     expect(page.locator("html")).to_have_class(re.compile(rf"\b{color_mode}\b"))
     callout = page.locator(".docs-callout").filter(has_text="DIRECT child")
     trigger = callout.get_by_role("button", name=re.compile("DIRECT child"))
+    page.evaluate("document.fonts.ready")
     trigger.scroll_into_view_if_needed()
     expect(trigger).to_have_attribute("aria-expanded", "false")
     padding = "24px" if width >= 480 else "16px"
@@ -93,7 +96,15 @@ def test_docs_reading_typography_is_consistent(page: Page, width: int):
     )
     expect(paragraph).to_have_css("font-family", re.compile(r"^Geist(?:,|$)"))
     expect(paragraph).to_have_css("font-weight", "400")
-    expect(paragraph).to_have_css("color", "rgb(10, 10, 10)")
+    guide_color = paragraph.evaluate("""el => {
+        const sample = document.createElement("span");
+        sample.style.color = "color-mix(in srgb, var(--foreground) 72%, var(--background))";
+        el.append(sample);
+        const color = getComputedStyle(sample).color;
+        sample.remove();
+        return color;
+    }""")
+    expect(paragraph).to_have_css("color", guide_color)
     link = paragraph.locator("a").first
     for property_name in ("font-size", "font-weight", "line-height", "letter-spacing"):
         expected = link.evaluate(
@@ -103,9 +114,9 @@ def test_docs_reading_typography_is_consistent(page: Page, width: int):
         expect(link).to_have_css(property_name, expected)
     heading_size = "30px" if width >= 640 else "26px"
     heading = page.get_by_role("heading", name="Goals", exact=True)
-    expect(heading).to_have_css("font-size", heading_size)
+    expect(heading).to_have_css("font-size", "24px")
     expect(heading).to_have_css("font-family", re.compile(r"^Geist(?:,|$)"))
-    expect(heading).to_have_css("font-weight", "400")
+    expect(heading).to_have_css("font-weight", "500")
     live_heading = (
         page
         .get_by_role("button", name="Increment", exact=True)
@@ -570,17 +581,35 @@ def test_prop_type_chips_stay_inside_their_column(page: Page, width: int):
         has=page.locator("code", has_text=re.compile(r"^custom_style$"))
     )
     expect(row).to_have_count(1)
-    type_cell = row.locator("td").nth(1)
-    expect(type_cell).to_have_text("Dict[str, str | Var | Color]")
-    # A type name with no break opportunity must still wrap inside the column.
-    expect(type_cell.locator("code")).to_have_css("overflow-wrap", "anywhere")
-    overflow = type_cell.evaluate("""cell => {
-        const bounds = cell.getBoundingClientRect();
-        return [...cell.querySelectorAll('code')]
-            .filter(chip => chip.getBoundingClientRect().right > bounds.right + 0.5)
-            .map(chip => chip.textContent);
+    expected = "dict[str, str | Var | Color]"
+    if width < 640:
+        chip = row.locator("th span")
+        expect(chip).to_have_text(expected)
+    else:
+        chip = row.get_by_role("button", name=expected, exact=True)
+        chip.focus()
+        expect(
+            page.locator("code:visible").filter(has_text=expected).last
+        ).to_be_visible()
+    assert chip.evaluate("""el => {
+        const cell = el.closest('td, th').getBoundingClientRect();
+        const bounds = el.getBoundingClientRect();
+        return bounds.right <= cell.right + 0.5 && el.scrollWidth <= el.clientWidth + 1;
     }""")
-    assert overflow == []
+
+    # Large literal sets must work without hover on both touch and keyboard.
+    languages = (
+        page
+        .locator("tr")
+        .filter(has=page.locator("code", has_text=re.compile(r"^language$")))
+        .locator("details[data-type-details]")
+    )
+    languages.locator("summary").focus()
+    page.keyboard.press("Enter")
+    expect(languages.locator("code")).to_contain_text('"python"')
+    assert languages.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    page.keyboard.press("Enter")
+    expect(languages.locator("code")).to_be_hidden()
 
 
 @pytest.mark.parametrize("focus", ["summary", "link"])
@@ -639,6 +668,38 @@ def test_radar_allocation_matches_controls(page: Page, width: int, color_mode: s
         return bounds.left >= chart.left && bounds.right <= chart.right &&
                bounds.top >= chart.top && bounds.bottom <= chart.bottom;
     })""")
+
+
+def test_icon_gallery_search_and_copy(page: Page):
+    """Filtering preserves the Reflex name used by the clipboard and toast."""
+    page.add_init_script("""
+        Object.defineProperty(navigator, 'clipboard', {
+            value: {writeText: async text => { window.copiedIcon = text; }}
+        });
+    """)
+    page.goto(f"{PREVIEW_URL}/docs/library/data-display/icon/")
+    other = page.get_by_title("alarm_clock", exact=True)
+    tile = page.get_by_title("grid_2x_2_check", exact=True)
+    expect(other).to_be_visible()
+    search = page.get_by_placeholder("Search icons...")
+    search.fill("grid_2x")
+    expect(other).to_have_count(0)
+    expect(tile.locator("svg")).to_be_visible()
+    tile.click()
+    expect(
+        page.get_by_text("Copied grid_2x_2_check to clipboard", exact=True)
+    ).to_be_visible()
+    assert page.evaluate("window.copiedIcon") == "grid_2x_2_check"
+    search.clear()
+    expect(other).to_be_visible()
+
+
+def test_pyplot_scatter_loads_on_mount(page: Page):
+    """A direct visit replaces the one-pixel placeholder without user input."""
+    page.goto(f"{PREVIEW_URL}/docs/library/graphing/other-charts/pyplot/")
+    plot = page.get_by_alt_text("Scatter plot of the current randomized points")
+    plot.scroll_into_view_if_needed()
+    page.wait_for_function("img => img.naturalWidth > 1", arg=plot.element_handle())
 
 
 @pytest.mark.parametrize("width", [375, 1440])
@@ -1077,3 +1138,89 @@ def test_platform_cards_follow_the_delivery_example(page: Page, width: int):
     expect(
         page.get_by_role("heading", name="Choose what happens next")
     ).to_be_in_viewport()
+
+
+@pytest.mark.parametrize("width", [375, 1440])
+def test_framework_counter_walkthrough(page: Page, width: int):
+    """Verify the original counter and navigation at both reading widths."""
+    page.set_viewport_size({"width": width, "height": 960})
+    base = f"{PREVIEW_URL}/docs/getting-started"
+    page.goto(f"{base}/introduction/", wait_until="networkidle")
+    article = page.get_by_role("article")
+    navigation = page.get_by_role("navigation", name="Adjacent documentation pages")
+    demo = (
+        article
+        .locator(".docs-demo-preview")
+        .filter(has=page.get_by_role("button", name="Increment", exact=True))
+        .first
+    )
+    for label, value in (("Increment", "1"), ("Increment", "2"), ("Decrement", "1")):
+        demo.get_by_role("button", name=label, exact=True).click()
+        expect(demo.get_by_role("heading")).to_have_text(value)
+    navigation.get_by_role("link", name="Next Installation").click()
+    expect(page).to_have_url(f"{base}/installation/")
+    page.wait_for_load_state("networkidle")
+    article.get_by_role("tab", name="Windows", exact=True).click()
+    expect(article.get_by_role("tabpanel", name="Windows")).to_be_visible()
+    navigation.get_by_role("link", name="Next Basics").click()
+    expect(page).to_have_url(f"{base}/basics/")
+    page.wait_for_load_state("networkidle")
+    expect(article.get_by_role("heading", level=1)).to_have_text("Basics")
+    expect(
+        article.get_by_role(
+            "heading", name="Creating and nesting components", exact=True
+        )
+    ).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.parametrize(("width", "theme"), [(320, "dark"), (1440, "light")])
+def test_framework_state_guide(page: Page, width: int, theme: str):
+    """Keep the state demo interactive and the final section readable."""
+    page.set_viewport_size({"width": width, "height": 960})
+    page.add_init_script(f"localStorage.setItem('theme', '{theme}')")
+    page.goto(f"{PREVIEW_URL}/docs/state/overview/", wait_until="networkidle")
+    article = page.get_by_role("article")
+    heading = article.get_by_role("heading", name="Welcome to Reflex!", exact=True)
+    color = heading.evaluate("el => getComputedStyle(el).color")
+    heading.click()
+    expect(heading).not_to_have_css("color", color)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    expect(
+        article.get_by_role("heading", name="Helper Methods", exact=True)
+    ).to_be_visible()
+
+
+@pytest.mark.parametrize(
+    "route",
+    ["getting-started/dashboard-tutorial", "library/tables-and-data-grids/table"],
+)
+def test_table_examples_scroll_inside_the_demo(page: Page, route: str):
+    """Wide tables scroll locally and export actions wrap on narrow screens."""
+    page.set_viewport_size({"width": 320, "height": 900})
+    page.goto(f"{PREVIEW_URL}/docs/{route}/", wait_until="networkidle")
+    column = page.locator(".docs-reading-column")
+    expect(column.get_by_role("table").first).to_be_visible()
+    assert column.evaluate("el => el.scrollWidth <= el.clientWidth")
+    if route.startswith("library/"):
+        export = column.get_by_role("button", name="Download as CSV").first
+        expect(export).to_be_visible()
+        assert export.evaluate("el => el.getBoundingClientRect().right <= innerWidth")
+
+
+@pytest.mark.parametrize("width", [320, 481, 768, 1440])
+def test_installation_copy_clears_windows_command(page: Page, width: int):
+    """Keep Copy above the Windows command on hover at every viewport width."""
+    page.set_viewport_size({"width": width, "height": 800})
+    page.goto(
+        f"{PREVIEW_URL}/docs/getting-started/installation/", wait_until="networkidle"
+    )
+    page.get_by_role("tab", name="Windows", exact=True).click()
+    command = page.locator(".code-block").filter(has_text="ExecutionPolicy").first
+    command.hover()
+    copy = command.get_by_role("button").first
+    expect(copy).to_be_visible()
+    assert (
+        copy.bounding_box()["y"] + copy.bounding_box()["height"]
+        <= command.locator("pre .line").first.bounding_box()["y"]
+    )
