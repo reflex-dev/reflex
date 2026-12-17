@@ -59,6 +59,7 @@ def var_operations_example():
 
 ```python test
 def test_var_concatenation_follows_select(demo, page):
+    """Check that both messages follow the selected cryptocurrency."""
     expect(demo.get_by_role("heading")).to_have_text("I just bought a bunch of DOGE")
     expect(demo.get_by_text("is going to the moon!")).to_have_text(
         "DOGE is going to the moon!"
@@ -113,13 +114,18 @@ def var_equals_example():
 
 ```python test
 def test_var_equals(demo, page):
+    """Switch from a different fruit to the favorite and verify equality."""
     expect(
-        demo.get_by_text("The selected fruit is not equal to the favorite fruit.")
+        demo.get_by_text(
+            "The selected fruit is not equal to the favorite fruit.", exact=True
+        )
     ).to_be_visible()
     demo.get_by_role("combobox").click()
     page.get_by_role("option", name="Banana").click()
     expect(
-        demo.get_by_text("The selected fruit is equal to the favorite fruit!")
+        demo.get_by_text(
+            "The selected fruit is equal to the favorite fruit!", exact=True
+        )
     ).to_be_visible()
 
 
@@ -130,6 +136,7 @@ def test_var_equals(demo, page):
     " '\"Banana\" is my favorite fruit!' with quotes",
 )
 def test_var_to_string(demo):
+    """Check that converting a string var to text preserves the unquoted value."""
     fruit = demo.get_by_text("is my favorite fruit!")
     if fruit.inner_text() == '"Banana" is my favorite fruit!':
         raise KnownDemoError("String includes JSON quotes")
@@ -179,6 +186,7 @@ def var_operation_example():
 
 ```python test
 def test_negate_absolute_length(demo):
+    """Compare negation and absolute value with each draw and count the draws."""
     heading = demo.get_by_role("heading")
     expect(heading).to_have_text("The number: 0")
     expect(demo.get_by_text("Numbers seen:")).to_have_text("Numbers seen:0")
@@ -306,6 +314,7 @@ def var_comparison_example():
 
 ```python test
 def test_comparison_and_math_operators(demo):
+    """Check comparison and arithmetic results against the displayed operands."""
     expect(demo.get_by_role("row")).to_have_text([
         "Integer 1Integer 2OperationOutcome",
         "00Int 1 == Int 2true",
@@ -324,11 +333,11 @@ def test_comparison_and_math_operators(demo):
     for _ in range(10):
         demo.get_by_role("button", name="Update").click()
         try:
-            expect(first_row).not_to_have_text(re.compile(r"^00"), timeout=2000)
+            expect(first_row).not_to_have_text("00Int 1 == Int 2true", timeout=2000)
             break
         except AssertionError:
             continue
-    expect(first_row).not_to_have_text(re.compile(r"^00"))
+    expect(first_row).not_to_have_text("00Int 1 == Int 2true")
     # Read the whole table at once, so the cells come from one render.
     table = demo.get_by_role("table").evaluate(
         "t => [...t.tBodies[0].rows].map(r => [...r.cells].map(c => c.innerText))"
@@ -406,6 +415,7 @@ def var_div_example():
 
 ```python test
 def test_division_operators(demo):
+    """Verify true division, floor division and remainder after an update."""
     expect(demo.get_by_role("row")).to_have_text([
         "Integer 1Integer 2OperationOutcome",
         "3.51.4Int 1 / Int 22.5",
@@ -483,6 +493,7 @@ def var_logical_example():
 
 ```python test
 def test_logical_operators(demo):
+    """Check conjunction, disjunction and inversion against the current inputs."""
     expect(demo.get_by_role("row")).to_have_text([
         "Var 1Var 2OperationOutcome",
         "truetrueLogical AND (&)true",
@@ -540,6 +551,7 @@ def var_list_example():
 
 ```python test
 def test_contains_reverse_join(demo):
+    """Verify membership, reversal and joining for the three source lists."""
     expect(demo.get_by_role("heading")).to_have_text([
         "List 1: 1,2,3,4,6",
         "List 2: 7,8,9,10",
@@ -583,6 +595,7 @@ def var_map_filter_reduce_example():
 
 ```python test
 def test_map_filter_reduce_flat_map(demo):
+    """Check each list transformation against the full expected sequence."""
     expect(
         demo.get_by_text(
             re.compile(r"^(Doubled|Evens|Non-empty words|Total|Flattened):")
@@ -633,7 +646,17 @@ def var_set_example():
 
 ```python test
 def test_set_operations(demo):
+    """Verify membership, union and intersection before and after adding React."""
+
     def members(label):
+        """Read a set without depending on its display order.
+
+        Args:
+            label: The row label before the colon.
+
+        Returns:
+            The distinct values displayed in the row.
+        """
         text = demo.get_by_text(f"{label}:").inner_text().removeprefix(f"{label}: ")
         return set(text.split(", "))
 
@@ -679,6 +702,7 @@ def var_string_example():
 
 ```python test
 def test_lower_upper_split(demo):
+    """Check case conversion without changing the source strings."""
     expect(demo.get_by_role("heading")).to_have_text([
         "List 1: PYTHON is FUN",
         "List 2: react is hard",
@@ -692,6 +716,7 @@ def test_lower_upper_split(demo):
 
 
 def test_split(demo):
+    """Verify that splitting on spaces produces three words."""
     expect(demo.get_by_text("Split String 2:")).to_have_text(
         "Split String 2: react,is,hard"
     )
@@ -725,6 +750,7 @@ def get_item_error_1():
 
 ```python test
 def test_typed_list_indexing(demo):
+    """Check that the indexed value sets the progress indicator to 50."""
     expect(demo.get_by_role("progressbar")).to_have_attribute("aria-valuenow", "50")
 ```
 
@@ -799,6 +825,7 @@ def projects_example() -> rx.Component:
 
 ```python test
 def test_foreach_over_typed_dicts(demo):
+    """Verify that nested iteration preserves the order of technology badges."""
     expect(demo.locator(".rt-Badge")).to_have_text([
         "Next.js",
         "Prisma",
@@ -869,6 +896,7 @@ def actresses_example() -> rx.Component:
 
 ```python test
 def test_foreach_over_dataclasses(demo):
+    """Check the rendered fields and links for both dataclass instances."""
     expect(demo.locator("p")).to_have_text([
         "Ariana Grande",
         "30",
@@ -914,6 +942,7 @@ def var_number_example():
 
 ```python test
 def test_combined_var_operations(demo):
+    """Verify that the parity label follows each new number."""
     heading = demo.get_by_role("heading")
     expect(heading).to_have_text("The number is 0")
     expect(demo.get_by_text("Even", exact=True)).to_be_visible()

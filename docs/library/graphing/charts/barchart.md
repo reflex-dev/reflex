@@ -50,6 +50,7 @@ def bar_simple():
 
 ```python test
 def test_bar_chart_draws_a_bar_per_page(demo):
+    """Compare bar heights with the page values and verify both axes."""
     bars = demo.locator(".recharts-bar-rectangle path")
     expect(bars).to_have_count(7)
     # Read the target height because the animated path starts at zero.
@@ -122,6 +123,7 @@ def bar_double():
 
 ```python test
 def test_grouped_bars_draw_two_series(demo):
+    """Verify the two series share one scale and each draws seven bars."""
     expect(demo.locator(".recharts-bar")).to_have_count(2)
     expect(demo.locator(".recharts-bar-rectangle")).to_have_count(14)
     expect(demo.locator(".recharts-yAxis-tick-labels text")).to_have_text([
@@ -172,6 +174,7 @@ def bar_stacked():
 
 ```python test
 def test_stacked_bars_sum_both_series(demo):
+    """Check the legend and combined scale of the stacked series."""
     expect(demo.locator(".recharts-bar-rectangle")).to_have_count(14)
     expect(demo.locator(".recharts-legend-item-text")).to_have_text(["pv", "uv"])
     expect(demo.locator(".recharts-yAxis-tick-labels text")).to_have_text([
@@ -218,6 +221,7 @@ def bar_range():
 
 ```python test
 def test_ranged_bars_span_negative_temperatures(demo):
+    """Verify the dates and temperature scale of the nine ranges."""
     expect(demo.locator(".recharts-bar-rectangle")).to_have_count(9)
     expect(demo.locator(".recharts-xAxis-tick-labels text")).to_have_text([
         "05-01",
@@ -282,6 +286,7 @@ def bar_with_state():
 
 ```python test
 def test_clicking_chart_randomizes_bars(demo):
+    """Check that clicking the chart updates the rendered data."""
     expect(demo.locator(".recharts-legend-item-text")).to_have_text(["pv", "uv"])
     bar = demo.locator(".recharts-bar-rectangle path").first
     expect(bar).to_have_attribute("d", re.compile(r"\S"))
@@ -358,6 +363,7 @@ def bar_drilldown():
 
 ```python test
 def test_clicking_a_bar_drills_down_and_back(demo):
+    """Drill into Science and return to the full genre list."""
     bars = demo.locator(".recharts-bar-rectangle")
     ticks = demo.locator(".recharts-xAxis-tick-labels text")
     genres = ["Fiction", "History", "Science", "Biography", "Fantasy"]
@@ -419,6 +425,7 @@ def bar_features():
     reason="bar_size and max_bar_size on bar_chart are ignored: bars fill the band",
 )
 def test_bar_props_limit_bar_width(demo):
+    """Check that the maximum bar width overrides the larger requested size."""
     bars = demo.locator(".recharts-bar-rectangle path")
     expect(bars).to_have_count(6)
     if float(bars.first.get_attribute("width")) > 40:
@@ -460,10 +467,23 @@ def bar_rounded():
 
 ```python test
 def test_bars_have_rounded_tops(demo):
-    expect(demo.locator(".recharts-bar-rectangle")).to_have_count(7)
-    expect(demo.locator(".recharts-bar-rectangle path").first).to_have_attribute(
-        "d", re.compile(r"A ?8,8")
-    )
+    """Check both rounded top corners and both square bottom corners on every bar."""
+    bars = demo.locator(".recharts-bar-rectangle path")
+    expect(bars).to_have_count(7)
+    # Wait for the animated bars to stabilize before sampling their geometry.
+    bars.first.hover(trial=True)
+    shapes = bars.evaluate_all("""bars => bars.map(bar =>
+        ['x', 'y', 'width', 'height', 'd'].map(key => bar.getAttribute(key))
+    )""")
+    for x, y, width, height, path in shapes:
+        left, top = float(x), float(y)
+        right, bottom = left + float(width), top + float(height)
+        expected = (
+            f"M{x},{top + 8:.10g}A8,8,0,0,1,{left + 8:.10g},{y}"
+            f"L{right - 8:.10g},{y}A8,8,0,0,1,{right:.10g},{top + 8:.10g}"
+            f"L{right:.10g},{bottom:.10g}L{x},{bottom:.10g}Z"
+        )
+        assert "".join(path.split()) == expected
 ```
 
 ## Gradient Fill
@@ -522,6 +542,7 @@ def bar_gradient():
 
 ```python test
 def test_bars_use_gradient_fills(demo):
+    """Verify the gradient definitions and each series' fill reference."""
     expect(demo.locator("linearGradient#bar_gradient_uv stop")).to_have_count(2)
     expect(demo.locator("linearGradient#bar_gradient_pv stop")).to_have_count(2)
     bars = demo.locator(".recharts-bar")
@@ -573,6 +594,7 @@ def bar_vertical():
 
 ```python test
 def test_vertical_bars_list_pages_on_y_axis(demo):
+    """Check that all seven categories appear on the vertical axis."""
     expect(demo.locator(".recharts-bar-rectangle")).to_have_count(7)
     expect(demo.locator(".recharts-yAxis-tick-labels text")).to_have_text([
         "Page A",
