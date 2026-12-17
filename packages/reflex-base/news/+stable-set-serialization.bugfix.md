@@ -1,0 +1,1 @@
+Set- and frozenset-valued state vars now serialize in a stable sorted order, so compiling the same app in different processes writes the same initial state and initial-state hashes instead of hash-dependent ones.

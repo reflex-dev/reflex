@@ -1138,3 +1138,60 @@ def test_serializer_caches_release_classes_past_their_size():
     finally:
         for fn in cached_fns:
             fn.cache_clear()
+
+
+def test_serialize_set_orders_elements_stably():
+    """A set serializes in sorted order, not hash order."""
+    assert serializers.serialize_set({
+        "banana",
+        "apple",
+        "cherry",
+        "date",
+        "elderberry",
+        "fig",
+        "grape",
+        "honeydew",
+    }) == [
+        "apple",
+        "banana",
+        "cherry",
+        "date",
+        "elderberry",
+        "fig",
+        "grape",
+        "honeydew",
+    ]
+    assert serializers.serialize_frozenset(frozenset({10, 2, 1, 20, 3})) == [
+        1,
+        2,
+        3,
+        10,
+        20,
+    ]
+
+
+def test_serialize_set_with_incomparable_elements_is_deterministic():
+    """Elements that do not compare fall back to a type-and-value order."""
+    assert serializers.serialize_set({1, "a", None, 2.5, (3, 1)}) == [
+        None,
+        2.5,
+        1,
+        "a",
+        (3, 1),
+    ]
+    assert serializers.serialize_set({
+        frozenset({3, 1}),
+        frozenset({2}),
+        frozenset({1, 2}),
+    }) == [frozenset({1, 2}), frozenset({1, 3}), frozenset({2})]
+
+
+def test_json_dumps_orders_nested_sets_stably():
+    """Sets nested in a state snapshot dump in sorted order."""
+    assert (
+        json_dumps({
+            "tags": {"banana", "apple", "cherry", "date"},
+            "ids": frozenset({10, 2, 1}),
+        })
+        == '{"tags": ["apple", "banana", "cherry", "date"], "ids": [1, 2, 10]}'
+    )

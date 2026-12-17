@@ -8,6 +8,7 @@ import decimal
 import functools
 import inspect
 import io
+import itertools
 import json
 import logging
 import sys
@@ -404,6 +405,49 @@ if find_spec("pydantic"):
         return model.model_dump()
 
 
+def _set_element_sort_key(value: Any) -> tuple[str, str, str]:
+    """Build a process-independent sort key for a set element.
+
+    Args:
+        value: The element to key.
+
+    Returns:
+        The element's type and serialized form, as a comparable tuple.
+    """
+    try:
+        serialized = json.dumps(
+            value, default=serialize, ensure_ascii=False, sort_keys=True
+        )
+    except (TypeError, ValueError):
+        serialized = repr(value)
+    return (type(value).__module__, type(value).__qualname__, serialized)
+
+
+def _ordered_set_elements(value: set | frozenset) -> list:
+    """Order set elements the same way in every process.
+
+    Hash iteration order varies between processes, so a set-valued state
+    default would compile to a different array (and initial-state hash) on
+    each run. Elements that compare use their natural order; elements that
+    do not, or that only partially order (frozensets compare by subset, NaN
+    compares false against everything), fall back to type and serialized
+    form.
+
+    Args:
+        value: The set to order.
+
+    Returns:
+        The elements in a stable order.
+    """
+    try:
+        ordered = sorted(value)
+        if all(a <= b for a, b in itertools.pairwise(ordered)):
+            return ordered
+    except (TypeError, ValueError):
+        pass
+    return sorted(value, key=_set_element_sort_key)
+
+
 @serializer
 def serialize_set(value: set) -> list:
     """Serialize a set to a JSON serializable list.
@@ -412,9 +456,9 @@ def serialize_set(value: set) -> list:
         value: The set to serialize.
 
     Returns:
-        The serialized list.
+        The serialized list, in a stable order.
     """
-    return list(value)
+    return _ordered_set_elements(value)
 
 
 @serializer
@@ -425,9 +469,9 @@ def serialize_frozenset(value: frozenset) -> list:
         value: The frozenset to serialize.
 
     Returns:
-        The serialized list.
+        The serialized list, in a stable order.
     """
-    return list(value)
+    return _ordered_set_elements(value)
 
 
 @serializer
