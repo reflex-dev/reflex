@@ -6256,7 +6256,9 @@ async def test_waiting_between_blocks_of_a_task_lets_its_event_end(
                     await asyncio.sleep(0.001)
                     self.n += 1
                 blocks_done.append(self.n)
-                await asyncio.sleep(0.01)
+                # Long enough, even with Windows' coarse timers, for the event
+                # to end before the next block starts.
+                await asyncio.sleep(0.05)
 
         @event
         async def run(self):
