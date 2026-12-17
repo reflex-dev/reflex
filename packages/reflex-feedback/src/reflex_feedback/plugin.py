@@ -42,7 +42,7 @@ from .metadata import (
     FeedbackMetadata,
     FeedbackRecording,
 )
-from .recorder import _FeedbackRoot
+from .recorder import Refusal, _FeedbackRoot
 from .ui import feedback_ui
 
 if TYPE_CHECKING:
@@ -85,6 +85,25 @@ _MAX_FILES = 1000
 _WRAP_KEY = (0, "FeedbackUI")
 # The browser module, written into each app's .web directory.
 _BROWSER_ASSETS = ("feedback.js", "feedback_controls.js", "feedback.css")
+# How the endpoint answers each refusal a handler returns: its status and detail.
+_REFUSALS: dict[Refusal, tuple[int, str]] = {
+    "not_accepting": (409, "The app is not accepting feedback now."),
+    "sign_in_required": (403, "Sending feedback requires signing in."),
+    "too_large": (413, "The feedback is too large."),
+    "refused": (422, "The feedback was refused."),
+}
+
+
+@dataclasses.dataclass(frozen=True)
+class _Refused:
+    """What a handler returns for a submission it refuses on purpose.
+
+    Raising would report an expected outcome to the app's exception handler.
+    The endpoint answers it with a status the browser does not retry.
+    """
+
+    # Why, which tells the browser what to show: a key of ``_REFUSALS``.
+    refusal: Refusal
 
 
 def _import_path(path: str) -> Any:
@@ -422,9 +441,26 @@ def _parse_metadata(
         return None
 
 
+def _refuse(status: int, detail: str, refusal: Refusal = "refused") -> Response:
+    """Answer a submission the app refuses, which the browser keeps rather than retries.
+
+    Args:
+        status: The status code, a 4xx.
+        detail: What went wrong, for the app's developers.
+        refusal: What the browser tells the user.
+
+    Returns:
+        The response.
+    """
+    # Starlette comes with reflex, which runs the backend.
+    from starlette.responses import JSONResponse
+
+    return JSONResponse({"detail": detail, "refusal": refusal}, status_code=status)
+
+
 def _match_artifacts(
     form: FormData, metadata: FeedbackMetadata
-) -> list[FeedbackArtifact] | tuple[int, str]:
+) -> list[FeedbackArtifact] | Response:
     """Pair each file of the form with its record in the metadata.
 
     Args:
@@ -432,7 +468,7 @@ def _match_artifacts(
         metadata: The submission's metadata, naming the files it has.
 
     Returns:
-        The artifacts, or the status and reason to refuse the submission with.
+        The artifacts, or the response refusing the submission.
     """
     # Starlette comes with reflex, which runs the backend.
     from starlette.datastructures import UploadFile
@@ -447,7 +483,7 @@ def _match_artifacts(
             expected[f"{FRAME_FIELD_PREFIX}{comment.id}"] = (FRAME_TYPES, comment.frame)
     files = [item for item in form.multi_items() if item[0] != METADATA_FIELD]
     if sorted(name for name, _ in files) != sorted(expected):
-        return 400, f"Expected the files {sorted(expected)}."
+        return _refuse(400, f"Expected the files {sorted(expected)}.")
     artifacts = []
     for name, file in files:
         types, record = expected[name]
@@ -456,10 +492,10 @@ def _match_artifacts(
             or (content_type := (file.content_type or "").partition(";")[0])
             not in types
         ):
-            return 415, f"{name} must be one of {sorted(types)}."
+            return _refuse(415, f"{name} must be one of {sorted(types)}.")
         # The metadata checked the name, so only its extension can differ.
         if record.filename.partition(".")[2] != types[content_type]:
-            return 415, f"{name} must have the type of {record.filename}."
+            return _refuse(415, f"{name} must have the type of {record.filename}.")
         artifacts.append(FeedbackArtifact(record.filename, file.file, content_type))
     return artifacts
 
@@ -485,18 +521,6 @@ def _endpoint(
     # Starlette comes with reflex, which runs the backend.
     from starlette.responses import JSONResponse
 
-    def error(status: int, detail: str) -> JSONResponse:
-        """An error response.
-
-        Args:
-            status: The status code.
-            detail: What went wrong.
-
-        Returns:
-            The response.
-        """
-        return JSONResponse({"detail": detail}, status_code=status)
-
     async def receive_feedback(request: Request) -> Response:
         """Receive a submission and dispatch it to the feedback event handler.
 
@@ -510,22 +534,22 @@ def _endpoint(
         session = request.scope.get("reflex.session")
         token = request.headers.get("reflex-client-token", "")
         if session is None or not session.authorizes(token):
-            return error(403, "Sending feedback requires a session of this app.")
+            return _refuse(403, "Sending feedback requires a session of this app.")
         length = request.headers.get("content-length", "")
         if not length.isdigit():
-            return error(411, "The feedback needs a Content-Length.")
+            return _refuse(411, "The feedback needs a Content-Length.")
         if int(length) > max_upload_size:
-            return error(413, "The feedback is too large.")
+            return _refuse(*_REFUSALS["too_large"], "too_large")
         # Closing the form closes its files, which deletes them.
         async with request.form(
             max_files=_MAX_FILES, max_fields=1, max_part_size=MAX_METADATA_SIZE
         ) as form:
             metadata = _parse_metadata(form.get(METADATA_FIELD), metadata_type)
             if metadata is None:
-                return error(400, "The feedback metadata is malformed.")
+                return _refuse(400, "The feedback metadata is malformed.")
             artifacts = _match_artifacts(form, metadata)
-            if isinstance(artifacts, tuple):
-                return error(*artifacts)
+            if not isinstance(artifacts, list):
+                return artifacts
             event = Event(
                 name=event_name,
                 payload={"metadata": metadata, "artifacts": artifacts},
@@ -536,9 +560,13 @@ def _endpoint(
             # Within the form, so the files outlive the handler. The event
             # processor reports a failure to the app's exception handler.
             try:
-                await future
+                result = await future
             except Exception:
-                return error(500, "The feedback could not be stored.")
+                return JSONResponse(
+                    {"detail": "The feedback could not be stored."}, status_code=500
+                )
+        if isinstance(result, _Refused):
+            return _refuse(*_REFUSALS[result.refusal], result.refusal)
         return JSONResponse({"id": metadata.id})
 
     return receive_feedback

@@ -1023,12 +1023,12 @@
   outline-offset: 2px;
 }
 .rxfb-controls .rxfb-review .rxfb-toolbar button:first-child:not(:only-child),
-.rxfb-controls .rxfb-review .rxfb-recovery button:last-child {
+.rxfb-controls .rxfb-review .rxfb-recovery .rxfb-send {
   background: #006bd6;
   color: white;
 }
 .rxfb-controls .rxfb-review .rxfb-toolbar button:last-child:not(:only-child),
-.rxfb-controls .rxfb-review .rxfb-recovery button:nth-last-child(2) {
+.rxfb-controls .rxfb-review .rxfb-recovery .rxfb-discard {
   background: transparent;
   color: #ffaaa9;
 }
@@ -1037,11 +1037,11 @@
     background: #49494f;
   }
   .rxfb-controls .rxfb-review .rxfb-toolbar button:first-child:not(:only-child):hover,
-  .rxfb-controls .rxfb-review .rxfb-recovery button:last-child:hover {
+  .rxfb-controls .rxfb-review .rxfb-recovery .rxfb-send:hover {
     background: #005fc2;
   }
   .rxfb-controls .rxfb-review .rxfb-toolbar button:last-child:not(:only-child):hover,
-  .rxfb-controls .rxfb-review .rxfb-recovery button:nth-last-child(2):hover {
+  .rxfb-controls .rxfb-review .rxfb-recovery .rxfb-discard:hover {
     background: #54272d;
   }
 }
