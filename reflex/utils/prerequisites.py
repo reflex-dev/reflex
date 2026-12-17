@@ -43,11 +43,10 @@ WEB_TEMPLATE_HASH_KEY = "web_template_hash"
 if typing.TYPE_CHECKING:
     from redis import Redis as RedisSync
     from redis.asyncio import Redis
-    from redis.asyncio.retry import Retry
-    from redis.retry import Retry as RetrySync
     from reflex_base.telemetry_context import CompileTrigger
 
     from reflex.app import App
+    from reflex.utils.redis_retry import FailFastRetry, FailFastRetrySync
 
 
 class AppInfo(NamedTuple):
@@ -483,11 +482,13 @@ def _redis_pool_limits() -> tuple[int, float]:
     return max_connections, timeout
 
 
-def _redis_client_kwargs(retry_class: type[Retry | RetrySync]) -> dict[str, Any]:
+def _redis_client_kwargs(
+    retry_class: type[FailFastRetry | FailFastRetrySync],
+) -> dict[str, Any]:
     """Keyword arguments every redis client Reflex builds is created with.
 
     Args:
-        retry_class: The client's Retry class, redis.asyncio.retry.Retry or redis.retry.Retry.
+        retry_class: The client's Retry class, FailFastRetry or FailFastRetrySync.
 
     Returns:
         The retry policy and no socket timeout.
@@ -498,7 +499,8 @@ def _redis_client_kwargs(retry_class: type[Retry | RetrySync]) -> dict[str, Any]
     # A Sentinel failover or a restarting server refuses connections, answers
     # LOADING (a ConnectionError) or READONLY for a few seconds. Retrying for
     # 3-6 seconds rides that out while staying below the default lock
-    # expiration; any other error is deterministic and raised at once.
+    # expiration; any other error, authentication errors included, is
+    # deterministic and raised at once.
     retry = retry_class(
         EqualJitterBackoff(cap=1.0, base=0.1),
         retries=8,
@@ -522,13 +524,14 @@ def get_redis() -> Redis | None:
     """
     try:
         from redis.asyncio import BlockingConnectionPool, Redis
-        from redis.asyncio.retry import Retry
+
+        from reflex.utils.redis_retry import FailFastRetry
     except ImportError:
         logger.debug("Redis package not installed.")
         return None
     if (redis_url := parse_redis_url()) is None:
         return None
-    kwargs = _redis_client_kwargs(Retry)
+    kwargs = _redis_client_kwargs(FailFastRetry)
     max_connections, timeout = _redis_pool_limits()
     pool = BlockingConnectionPool.from_url(
         redis_url, max_connections=max_connections, timeout=timeout, **kwargs
@@ -544,12 +547,13 @@ def get_redis_sync() -> RedisSync | None:
     """
     try:
         from redis import Redis as RedisSync
-        from redis.retry import Retry as RetrySync
+
+        from reflex.utils.redis_retry import FailFastRetrySync
     except ImportError:
         logger.debug("Redis package not installed.")
         return None
     if (redis_url := parse_redis_url()) is not None:
-        return RedisSync.from_url(redis_url, **_redis_client_kwargs(RetrySync))
+        return RedisSync.from_url(redis_url, **_redis_client_kwargs(FailFastRetrySync))
     return None
 
 
