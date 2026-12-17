@@ -1,0 +1,44 @@
+memory a_await_task                 TIMEOUT(8.0s)  stored(n,x,log)=(0, 0, []) client={'log': [], 'n': 0, 'x': 0} deltas=2 t=8.00
+memory b_no_await                   ok             stored(n,x,log)=(1, 0, ['returned']) client={'log': ['returned'], 'n': 1, 'x': 0} deltas=4 t=0.00
+memory d_late_entry                 ok             stored(n,x,log)=(1, 0, ['late']) client={'log': ['late'], 'n': 1, 'x': 0} deltas=3 t=0.00
+memory e_yield_between              TIMEOUT(8.0s)  stored(n,x,log)=(0, 0, ['y1']) client={'log': ['y1'], 'n': 0, 'x': 0} deltas=3 t=8.00
+memory f_other_state                TIMEOUT(8.0s)  stored(n,x,log)=(0, 0, []) client={'log': [], 'n': 0, 'x': 0} deltas=2 t=8.00
+memory g_gather_rmw                 TIMEOUT(8.0s)  stored(n,x,log)=(0, 0, []) client={'log': [], 'n': 0, 'x': 0} deltas=2 t=8.00
+memory i_task_raises                TIMEOUT(8.0s)  stored(n,x,log)=(0, 0, []) client={'log': [], 'n': 0, 'x': 0} deltas=2 t=8.00
+memory j_task_raises_unawaited      ok             stored(n,x,log)=(1, 0, []) client={'log': [], 'n': 1, 'x': 0} deltas=3 t=0.00
+[Reflex Backend Exception]
+ Traceback (most recent call last):
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1343, in _resolve_future
+    result = task.result()
+             ^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1011, in _process_event_queue_entry
+    return await run(entry=entry, registered_handler=registered_handler)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 1136, in _execute_event
+    return await process_event(
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 859, in process_event
+    events = await fn(state, **payload)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/events-locking/probes/p8252_lock.py", line 127, in k_handler_raises
+    raise RuntimeError("handler boom")
+RuntimeError: handler boom
+
+
+memory k_handler_raises             RAISED RuntimeError: handler boom stored(n,x,log)=(1, 0, []) client={'log': [], 'n': 1, 'x': 0} deltas=4 t=0.05
+memory l_wait_for_timeout           ok             stored(n,x,log)=(0, 0, ['timeout']) client={'log': ['timeout'], 'n': 0, 'x': 0} deltas=3 t=0.20
+memory m_nested_tasks               TIMEOUT(8.0s)  stored(n,x,log)=(0, 0, []) client={'log': [], 'n': 0, 'x': 0} deltas=2 t=8.00
+memory n_handler_nests              ok             stored(n,x,log)=(2, 0, []) client={'log': [], 'n': 2, 'x': 0} deltas=3 t=0.00
+memory o_thread_in_task             TIMEOUT(8.0s)  stored(n,x,log)=(0, 0, []) client={'log': [], 'n': 0, 'x': 0} deltas=2 t=8.00
+memory p_write_no_block             ok             stored(n,x,log)=(1, 0, []) client={'log': [], 'n': 1, 'x': 0} deltas=3 t=0.05
+memory s_get_state_in_task_no_block ok             stored(n,x,log)=(0, 5, []) client={'log': [], 'n': 0, 'x': 5} deltas=3 t=0.00
+memory t_chain                      TIMEOUT(8.0s)  stored(n,x,log)=(0, 0, []) client={'log': [], 'n': 0, 'x': 0} deltas=2 t=8.00
+memory u_cancel_task                TIMEOUT(8.0s)  stored(n,x,log)=(0, 0, ['cancelled']) client={'log': ['cancelled'], 'n': 0, 'x': 0} deltas=3 t=8.00
+memory bg_gather                    ok             stored(n,x,log)=(30, 0, []) client={'log': [], 'n': 30, 'x': 0} deltas=32 t=0.04
+memory bg_block_awaits_task         TIMEOUT(8.0s)  stored(n,x,log)=(1, 0, []) client={'log': [], 'n': 1, 'x': 0} deltas=3 t=8.00
+       next event completed after 0.95s
+memory next_event_after_unawaited   ok             stored(n,x,log)=(2, 0, ['returned']) client={'log': ['returned'], 'n': 2, 'x': 0} deltas=5 t=1.01
+memory race_bg                      TIMEOUT(8.0s)  stored(n,x,log)=(0, 0, []) client={'log': [], 'n': 0, 'x': 0} deltas=2 t=8.00
+memory two_regular                  ok             stored(n,x,log)=(11, 0, ['q-start', 'q-end', 'late']) client={'log': ['q-start', 'q-end', 'late'], 'n': 11, 'x': 0} deltas=4 t=1.30
+       next event after never-exiting sharer: STALLED > 7.0s
+memory never_exits                  ok             stored(n,x,log)=(100, 0, []) client={'log': [], 'n': 0, 'x': 0} deltas=2 t=7.20

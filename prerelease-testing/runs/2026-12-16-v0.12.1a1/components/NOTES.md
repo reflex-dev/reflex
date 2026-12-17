@@ -133,3 +133,78 @@ Rerun: `TOAST_INLINE=1 TOAST_RADIX=1 $SB/bin/srv_start.sh $SB/envs/components-ne
   Screenshots `shots/{prev,new}-radix-{light,dark}-mode.png`. The changelog only mentions "CSS variables defined only on a
   parent container"; it does not say that the theme's own accent/gray tokens are lost. A custom var on a parent
   container is lost as announced (`--brand-bg`: 0.12.0 `rgb(255, 200, 0)`, 0.12.1a1 falls back).
+
+## 4. dataeditor — #8040 (per-column vertical borders) and #8059 (dropdown 0/false); edit round trip
+
+App: `apps/gridapp/` (`VB=1` adds six 4-column editors with `theme={"border_color": "#ff0000", "horizontal_border_color": "#ffffff"}`;
+`VB=0` for 0.12.0, whose `vertical_border` is `Var[bool]`). Driver `drivers/drive_grid.py <base> <label> <out.json> <shotdir> [novb]`
+samples the canvas at the first body row, ±2 px around x = 0/100/200/300/400 (column boundaries), for red pixels.
+Rerun: `VB=1 $SB/bin/srv_start.sh $SB/envs/components-new <copy> log http://localhost:3305/ -- run --frontend-port 3305 --backend-port 8305`.
+
+- Vertical borders (dev and prod, 0.12.1a1), `[x=100, 200, 300]` = left border of columns 1..3:
+  `True` → T,T,T; `False` → F,F,F; `{1: False, 3: False}` → F,T,F; `S.borders={0: True, 1: False}` → F,T,T and after the
+  state flips to `{1: True, 2: False}` → T,F,T; `rx.Var(_js_expr="Boolean")` → T,T,T (col 0 hidden, not drawable);
+  `{2: S.flag}` → T,F,T and → T,T,T after `flag=True`. All as documented, reactive, no console errors.
+  (prod also shows a red pixel at x=400, the trailing edge, whenever any border is on; dev does not — layout detail.)
+- #8059 fixed: copying dropdown cells (`execCommand('copy')` → clipboard) for values `0, False, None, "a", 1, True`:
+  0.12.0 `"", "", "", "a", "1", "true"`; 0.12.1a1 `"0", "false", "", "a", "1", "true"` (dev and prod).
+  Screenshots `shots/{prev,new}-dev-dd.png`.
+- Edit round trip: double-click/type/Enter on int and str cells fires `on_cell_edited` and updates state on both versions
+  (`drivers/probe_edit4.py`: `1,0=42:int`, `2,1='TXT':str`). The sequence click → Enter → Cmd+A → type → Enter on the
+  number cell first (`drivers/probe_edit.py`) leaves the next edits uncommitted on BOTH versions (0.12.0 2/3 runs,
+  0.12.1a1 5/5) — a probe/Glide quirk, not a regression. Editing a dropdown cell by typing + Enter in the overlay did not
+  commit on either version (not pursued).
+
+## 5. plotly — #8253
+
+`/plotly` in gridapp: `S.fig: go.Figure | None = None`, `rx.plotly(data=S.fig)` and `rx.cond(S.fig, rx.plotly(data=S.fig), ...)`.
+- 0.12.0 logs `Warning: Passing None to a Var that is not explicitly marked as Optional (| None) is deprecated. Passed ...fig_rx_state_ of type plotly.graph_objs._figure.Figure | None ...`
+  twice per compile (`out/plotly-prev-warning.txt`); 0.12.1a1 dev and prod: 0. Fixed.
+- None → figure → updated figure → None → figure renders identically on both (`[plots, cond-plots, nofig, bars]`:
+  `[1,0,T,0] → [1,1,F,2] → [1,1,F,2] → [1,0,T,0] → [1,1,F,2]`); no console errors.
+
+## 6. Re-verification
+
+- **CMP-31** (prod badge swallowing `#portal`): still fixed. 0.12.1a1 prod (`--env prod`, single port 3306), default badge
+  in the DOM ("Built with Reflex" ×2 in SSR HTML), `#portal` present, the sonner `section[aria-label="Notifications alt+T"]`
+  present under `<body>`, one radix root; clicking the two-image cell opens Glide's overlay with `1 of 2` and 4 `<img>`
+  (`shots/new-prod-img-overlay.png`). No positive-control venv (0.9.12a1) was built for this pass.
+- **CMP-11** (moment locale leak): still fixed. `/moment` dev and prod 0.12.1a1 (and dev 0.12.0): `#plain`, `#plain2`,
+  `#english` = `Thursday 14 March 2024`, `#french` = `jeudi 14 mars 2024`, `from_now` English; explicit `locale="en"`
+  builds in prod. No positive-control venv.
+
+## Cleanup
+All servers stopped (`srv_stop.sh`); `.web/` and `node_modules/` of dlg-*, cm-*, toast-*, grid-* deleted after the run.
+
+## Issues (minimal repros)
+
+### C-1 `rx.dialog.close(rx.button("Save", on_click=...))` inside a form no longer submits (#8233) — regression
+```python
+class S(rx.State):
+    log: list[str] = []
+    @rx.event
+    def record(self, form_data: dict): self.log.append(str(form_data))
+    @rx.event
+    def note(self): self.log.append("clicked")
+
+rx.dialog.root(rx.dialog.trigger(rx.button("open")), rx.dialog.content(rx.dialog.title("Edit"),
+    rx.form(rx.input(name="name"),
+            rx.dialog.close(rx.button("Save", on_click=S.note)),   # no type=
+            on_submit=S.record, reset_on_submit=False)))
+```
+Type a name, click Save (or press Enter in the input). 0.12.0 (default motion): `clicked` + `{'name': ...}`, dialog closes.
+0.12.1a1 (dev and prod, any motion): only `clicked`, dialog closes, the input is discarded, nothing in console or server log.
+Mechanism: `RadixThemesTriggerComponent.create` wraps a child with `on_click` in `rx.flex`, so the Radix `Close asChild`
+`type="button"` lands on the flex and the button keeps its default `type=submit`; the new `submitFormBeforeClose`
+then `preventDefault()`s the native submission of an untyped submitter. Same for an untyped button nested in a layout
+inside the close (`rx.dialog.close(rx.hstack(rx.button("Save")))`) and for `rx.alert_dialog.action`.
+Driver: `drive_dlg.py http://localhost:3300/ new no-preference out.json Q2-untyped-save-with-onclick,Q2-enter,Q-untyped-nested-in-hstack,I2-onclick+untyped`.
+The changelog's description ("Buttons inside rx.dialog.close ... now require type=submit") is inaccurate in the other
+direction: a direct-child untyped button never submitted on 0.12.0 either.
+
+### C-2 Inline `rx.toast.provider` loses Radix theme tokens after #8279 — regression
+`App(toaster=None)` + a page containing `rx.toast.provider(toast_options=rx.toast.options(style={"background": rx.color("accent", 3), "color": rx.color("accent", 11)}))`;
+fire `rx.toast("plain message")`. 0.12.0: toast bg `rgb(230, 244, 254)`, text `rgb(13, 116, 206)`; 0.12.1a1: bg transparent
+`rgba(0, 0, 0, 0)`, text inherited (black / white in dark). `apps/toastapp` with `TOAST_INLINE=1 TOAST_RADIX=1`,
+`drive_toast.py`, `shots/{prev,new}-radix-{light,dark}-mode.png`. The portal target is `<body>`, outside the
+`.radix-themes` root that defines `--accent-*`/`--gray-*` (and `--default-font-family`, radius tokens).

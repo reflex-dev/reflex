@@ -1,0 +1,14 @@
+await_task => [[0.02, ["0", "0", ""]]]
+no_await => [[0.02, ["0", "0", ""]]]
+no_await + inc at 0.3s (next event waits?) => [[0.01, ["0", "0", ""]]]
+progressive => [[0.02, ["0", "0", ""]]]
+gather_other => [[0.02, ["0", "0", ""]]]
+yield_between => [[0.03, ["0", "0", ""]]]
+task_raises => [[0.03, ["0", "0", ""]]]
+bg_gather => [[0.03, ["0", "0", ""]]]
+share_long + bg_slow at 0.1s => [[0.03, ["0", "0", ""]]]
+bg_slow + share_long at 0.1s => [[0.02, ["0", "0", ""]]]
+never_exits then inc => {"n": "0", "seconds": null, "log": ""}
+never_exits then reload then inc => {"n": "0", "seconds": null, "log": ""}
+other tab after never_exits => {"n": "1", "seconds": 0.05}
+_capture => {"console_err_warn": [], "pageerrors": [], "bad_requests": []}

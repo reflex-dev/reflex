@@ -1,0 +1,6 @@
+no token:
+  open: 0{"sid":"Ac7A-MsZCQqCp4oHAADC","upgrades":[],"pingTimeout":1
+  recv: ['42/_event,["new_token","86fade2cb3581a6e4439fcddd461d0af.099fe97579b1ef5b129af3d3e0d6d142"', '42/_event,["session_token","eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImUxYzlkMzQ4MTc3Zj', '40/_event,{"sid":"DKpVDJmW6HESp6w_AADD"}', '<TimeoutError>']
+linked token:
+  open: 0{"sid":"aFhw4HNIdhzY8LDkAADE","upgrades":[],"pingTimeout":1
+  recv: ['42/_event,["new_token","e6dc15f130b105446dc66771048467a4.d4171cc57e9c4bb8fcb7f3c4681166a8"', '42/_event,["session_token","eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImUxYzlkMzQ4MTc3Zj', '40/_event,{"sid":"aVb8pyxx-r_TCt5zAADF"}', '<TimeoutError>']

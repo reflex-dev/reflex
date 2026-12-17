@@ -1,0 +1,213 @@
+{
+ "stats0": {
+  "tm": "LocalTokenManager",
+  "tok_events": 0,
+  "sid_events": 0,
+  "token_to_socket": 1,
+  "sid_to_token": 1,
+  "tasks": 12,
+  "pid": 49616
+ },
+ "A armed": 2,
+ "A before close": [
+  [
+   "token-armed",
+   "DvAAAL",
+   false
+  ],
+  [
+   "sid-armed",
+   "DvAAAL",
+   false
+  ],
+  [
+   "loop-armed",
+   "",
+   false
+  ]
+ ],
+ "A after tab close": [
+  [
+   "token-fired",
+   "DvAAAL",
+   ""
+  ],
+  [
+   "loop-ended",
+   "",
+   7
+  ],
+  [
+   "sid-fired",
+   "DvAAAL",
+   ""
+  ]
+ ],
+ "A ticks seen": "6",
+ "B after reload": [
+  [
+   "token-fired",
+   "DUAAAN",
+   ""
+  ],
+  [
+   "loop-ended",
+   "",
+   3
+  ],
+  [
+   "sid-fired",
+   "DUAAAN",
+   ""
+  ]
+ ],
+ "B same token after reload": true,
+ "B new sid": true,
+ "B re-armed after reload": [
+  [
+   "token-armed",
+   "tlAAAP",
+   false
+  ]
+ ],
+ "C after client-side nav (expect nothing)": [],
+ "C after full navigation": [
+  [
+   "token-fired",
+   "2eAAAR",
+   ""
+  ],
+  [
+   "loop-ended",
+   "",
+   12
+  ],
+  [
+   "sid-fired",
+   "2eAAAR",
+   ""
+  ]
+ ],
+ "D sockets closed": 2,
+ "D after socket drop": [
+  [
+   "token-fired",
+   "MGAAAV",
+   ""
+  ],
+  [
+   "loop-ended",
+   "",
+   3
+  ],
+  [
+   "sid-fired",
+   "MGAAAV",
+   ""
+  ]
+ ],
+ "D reconnected same token": true,
+ "D re-arm count": 2,
+ "D re-armed": [
+  [
+   "token-armed",
+   "KOAAAZ",
+   false
+  ],
+  [
+   "sid-armed",
+   "KOAAAZ",
+   false
+  ]
+ ],
+ "D sid changed in page": true,
+ "D close after re-arm": [
+  [
+   "token-fired",
+   "KOAAAZ",
+   ""
+  ],
+  [
+   "sid-fired",
+   "KOAAAZ",
+   ""
+  ]
+ ],
+ "E tab2 token == tab1 token": false,
+ "E after duplicate tab opens": [],
+ "E tab2 armed": [
+  [
+   "token-armed",
+   "A7AAAd",
+   false
+  ],
+  [
+   "sid-armed",
+   "A7AAAd",
+   false
+  ]
+ ],
+ "E tab1 still answers": true,
+ "E after tab2 closes (tab1 open)": [
+  [
+   "token-fired",
+   "A7AAAd",
+   ""
+  ],
+  [
+   "sid-fired",
+   "A7AAAd",
+   ""
+  ]
+ ],
+ "E after tab1 closes": [
+  [
+   "token-fired",
+   "syAAAb",
+   ""
+  ],
+  [
+   "sid-fired",
+   "syAAAb",
+   ""
+  ]
+ ],
+ "stats before cycles": {
+  "tm": "LocalTokenManager",
+  "tok_events": 0,
+  "sid_events": 0,
+  "token_to_socket": 1,
+  "sid_to_token": 1,
+  "tasks": 17,
+  "pid": 49616
+ },
+ "F cycles": {
+  "loop-armed": 25,
+  "loop-ended": 25,
+  "sid-armed": 25,
+  "sid-fired": 25,
+  "token-armed": 25,
+  "token-fired": 25
+ },
+ "stats after cycles": {
+  "tm": "LocalTokenManager",
+  "tok_events": 0,
+  "sid_events": 0,
+  "token_to_socket": 1,
+  "sid_to_token": 1,
+  "tasks": 23,
+  "pid": 49616
+ },
+ "_capture": {
+  "console_err_warn": [],
+  "pageerrors": [],
+  "bad_requests": [
+   [
+    "D",
+    "FAILED",
+    "blob:http://localhost:3140/936a808e-63d0-4a16-807a-f7d7e02644e2",
+    "net::ERR_ABORTED"
+   ]
+  ]
+ }
+}

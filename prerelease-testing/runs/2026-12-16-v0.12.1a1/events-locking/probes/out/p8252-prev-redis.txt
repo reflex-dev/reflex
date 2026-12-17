@@ -1,0 +1,57 @@
+Lock for token tok-a_await_task_reflex___state____state.__main_____s was held too long time_taken=8.002s, use `@rx.event(background=True)` decorator for long-running tasks. Happened in event: reflex___state____state.__main_____s.a_await_task
+redis  a_await_task                 TIMEOUT(8.0s)  stored(n,x,log)=(0, 0, []) client={'log': [], 'n': 0} deltas=2 t=8.00
+Lock for token tok-b_no_await_reflex___state____state.__main_____s was held too long time_taken=1.001s, use `@rx.event(background=True)` decorator for long-running tasks.
+redis  b_no_await                   ok             stored(n,x,log)=(1, 0, ['returned']) client={'log': ['returned'], 'n': 1} deltas=4 t=0.00
+redis  d_late_entry                 ok             stored(n,x,log)=(1, 0, ['late']) client={'log': ['late'], 'n': 1} deltas=3 t=0.00
+Lock for token tok-e_yield_between_reflex___state____state.__main_____s was held too long time_taken=8.002s, use `@rx.event(background=True)` decorator for long-running tasks. Happened in event: reflex___state____state.__main_____s.e_yield_between
+redis  e_yield_between              TIMEOUT(8.0s)  stored(n,x,log)=(0, 0, ['y1']) client={'log': ['y1'], 'n': 0} deltas=3 t=8.00
+Lock for token tok-f_other_state_reflex___state____state.__main_____s was held too long time_taken=8.001s, use `@rx.event(background=True)` decorator for long-running tasks. Happened in event: reflex___state____state.__main_____s.f_other_state
+redis  f_other_state                TIMEOUT(8.0s)  stored(n,x,log)=(0, 0, []) client={'log': [], 'n': 0} deltas=2 t=8.00
+Lock for token tok-g_gather_rmw_reflex___state____state.__main_____s was held too long time_taken=8.002s, use `@rx.event(background=True)` decorator for long-running tasks. Happened in event: reflex___state____state.__main_____s.g_gather_rmw
+redis  g_gather_rmw                 TIMEOUT(8.0s)  stored(n,x,log)=(0, 0, []) client={'log': [], 'n': 0} deltas=2 t=8.00
+Lock for token tok-i_task_raises_reflex___state____state.__main_____s was held too long time_taken=8.002s, use `@rx.event(background=True)` decorator for long-running tasks. Happened in event: reflex___state____state.__main_____s.i_task_raises
+redis  i_task_raises                TIMEOUT(8.0s)  stored(n,x,log)=(0, 0, []) client={'log': [], 'n': 0} deltas=2 t=8.00
+redis  j_task_raises_unawaited      ok             stored(n,x,log)=(1, 0, []) client={'log': [], 'n': 1} deltas=3 t=0.00
+[Reflex Backend Exception]
+ Traceback (most recent call last):
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1343, in _resolve_future
+    result = task.result()
+             ^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1011, in _process_event_queue_entry
+    return await run(entry=entry, registered_handler=registered_handler)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 1136, in _execute_event
+    return await process_event(
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 859, in process_event
+    events = await fn(state, **payload)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/events-locking/probes/p8252_lock.py", line 127, in k_handler_raises
+    raise RuntimeError("handler boom")
+RuntimeError: handler boom
+
+
+redis  k_handler_raises             RAISED RuntimeError: handler boom stored(n,x,log)=(1, 0, []) client={'log': [], 'n': 1} deltas=4 t=0.05
+redis  l_wait_for_timeout           ok             stored(n,x,log)=(0, 0, ['timeout']) client={'log': ['timeout'], 'n': 0} deltas=3 t=0.21
+Lock for token tok-m_nested_tasks_reflex___state____state.__main_____s was held too long time_taken=8.0s, use `@rx.event(background=True)` decorator for long-running tasks. Happened in event: reflex___state____state.__main_____s.m_nested_tasks
+redis  m_nested_tasks               TIMEOUT(8.0s)  stored(n,x,log)=(0, 0, []) client={'log': [], 'n': 0} deltas=2 t=8.00
+redis  n_handler_nests              ok             stored(n,x,log)=(2, 0, []) client={'log': [], 'n': 2} deltas=3 t=0.00
+Lock for token tok-o_thread_in_task_reflex___state____state.__main_____s was held too long time_taken=8.0s, use `@rx.event(background=True)` decorator for long-running tasks. Happened in event: reflex___state____state.__main_____s.o_thread_in_task
+redis  o_thread_in_task             TIMEOUT(8.0s)  stored(n,x,log)=(0, 0, []) client={'log': [], 'n': 0} deltas=2 t=8.00
+redis  p_write_no_block             ok             stored(n,x,log)=(1, 0, []) client={'log': [], 'n': 1} deltas=3 t=0.05
+redis  s_get_state_in_task_no_block ok             stored(n,x,log)=(0, 5, []) client={'log': [], 'n': 0, 'x': 5} deltas=3 t=0.00
+Lock for token tok-t_chain_reflex___state____state.__main_____s was held too long time_taken=8.001s, use `@rx.event(background=True)` decorator for long-running tasks. Happened in event: reflex___state____state.__main_____s.t_chain
+redis  t_chain                      TIMEOUT(8.0s)  stored(n,x,log)=(0, 0, []) client={'log': [], 'n': 0} deltas=2 t=8.00
+Lock for token tok-u_cancel_task_reflex___state____state.__main_____s was held too long time_taken=8.001s, use `@rx.event(background=True)` decorator for long-running tasks. Happened in event: reflex___state____state.__main_____s.u_cancel_task
+redis  u_cancel_task                TIMEOUT(8.0s)  stored(n,x,log)=(0, 0, ['cancelled']) client={'log': ['cancelled'], 'n': 0} deltas=3 t=8.00
+redis  bg_gather                    ok             stored(n,x,log)=(30, 0, []) client={'log': [], 'n': 30} deltas=32 t=0.06
+Lock for token tok-bg_block_awaits_task_reflex___state____state.__main_____s was held too long time_taken=8.011s, use `@rx.event(background=True)` decorator for long-running tasks.
+redis  bg_block_awaits_task         TIMEOUT(8.0s)  stored(n,x,log)=(1, 0, []) client={'log': [], 'n': 1} deltas=3 t=8.00
+Lock for token tok-next_event_after_unawaited_reflex___state____state.__main_____s was held too long time_taken=1.004s, use `@rx.event(background=True)` decorator for long-running tasks.
+       next event completed after 0.97s
+redis  next_event_after_unawaited   ok             stored(n,x,log)=(2, 0, ['returned']) client={'log': ['returned'], 'n': 2} deltas=5 t=1.02
+Lock for token tok-race_bg_reflex___state____state.__main_____s was held too long time_taken=8.003s, use `@rx.event(background=True)` decorator for long-running tasks. Happened in event: reflex___state____state.__main_____s.r_share_long
+redis  race_bg                      TIMEOUT(8.0s)  stored(n,x,log)=(0, 0, []) client={'log': [], 'n': 0} deltas=2 t=8.00
+redis  two_regular                  ok             stored(n,x,log)=(11, 0, ['q-start', 'q-end', 'late']) client={'log': ['q-start', 'q-end', 'late'], 'n': 11} deltas=4 t=1.33
+       next event after never-exiting sharer: STALLED > 7.0s
+redis  never_exits                  ok             stored(n,x,log)=(0, 0, []) client={'log': [], 'n': 0} deltas=2 t=7.20

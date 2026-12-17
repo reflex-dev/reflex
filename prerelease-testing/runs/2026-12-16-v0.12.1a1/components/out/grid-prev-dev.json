@@ -1,0 +1,75 @@
+{
+ "label": "prev-dev",
+ "portal_present": true,
+ "badge": false,
+ "dd_copy": [
+  "",
+  "",
+  "",
+  "a",
+  "1",
+  "true"
+ ],
+ "dd_overlay_text": "",
+ "dd_data_after": "[[0,0,\"x\"],[false,1,\"y\"],[null,2,\"z\"],[\"a\",3,\"w\"],[1,4,\"\"],[true,5,\"t\"]]",
+ "dd_edits": "",
+ "img_overlay": {
+  "imgs": 4,
+  "text": "1 of 2"
+ },
+ "plotly": {
+  "initial": [
+   1,
+   0,
+   true,
+   0
+  ],
+  "set1": [
+   1,
+   1,
+   false,
+   2
+  ],
+  "set2": [
+   1,
+   1,
+   false,
+   2
+  ],
+  "cleared": [
+   1,
+   0,
+   true,
+   0
+  ],
+  "set3": [
+   1,
+   1,
+   false,
+   2
+  ]
+ },
+ "moment": {
+  "plain": "Thursday 14 March 2024",
+  "french": "jeudi 14 mars 2024",
+  "plain2": "Thursday 14 March 2024",
+  "english": "Thursday 14 March 2024",
+  "fromnow": "3 years ago"
+ },
+ "console": [
+  "log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "debug: [vite] connecting...",
+  "debug: [vite] connected.",
+  "info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "log: Disconnect websocket on page navigation",
+  "log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "debug: [vite] connecting...",
+  "debug: [vite] connected.",
+  "info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "log: Disconnect websocket on page navigation",
+  "log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "debug: [vite] connecting...",
+  "debug: [vite] connected.",
+  "info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+ ]
+}
