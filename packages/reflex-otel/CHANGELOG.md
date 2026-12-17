@@ -2,21 +2,7 @@
 
 <!-- towncrier release notes start -->
 
-## v0.2.2a2 (2026-12-17)
-
-### Bug Fixes
-
-- When `opentelemetry-sdk` is installed but fails to load, for example because it is older than `opentelemetry-api`, `instrument()` now logs the import error and both versions instead of reporting the SDK as not installed. ([#8330](https://github.com/reflex-dev/reflex/issues/8330))
-
-### Documentation
-
-
-### Miscellaneous
-
-- The `opentelemetry-instrumentation` and `opentelemetry-instrumentation-asgi` minimums are now 0.58b0, the oldest release that installs alongside `opentelemetry-api` 1.37. ([#8330](https://github.com/reflex-dev/reflex/issues/8330))
-
-
-## v0.2.2a1 (2026-12-16)
+## v0.2.2 (2026-12-17)
 
 ### Breaking Changes
 
@@ -32,6 +18,11 @@
 ### Bug Fixes
 
 - An event the browser refuses to send because it is larger than `REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE` is now traced as an error span, not as a successful send. ([#8234](https://github.com/reflex-dev/reflex/issues/8234))
+- When `opentelemetry-sdk` is installed but fails to load, for example because it is older than `opentelemetry-api`, `instrument()` now logs the import error and both versions instead of reporting the SDK as not installed. ([#8330](https://github.com/reflex-dev/reflex/issues/8330))
+
+### Miscellaneous
+
+- The `opentelemetry-instrumentation` and `opentelemetry-instrumentation-asgi` minimums are now 0.58b0, the oldest release that installs alongside `opentelemetry-api` 1.37. ([#8330](https://github.com/reflex-dev/reflex/issues/8330))
 
 
 ## v0.2.1 (2026-11-11)

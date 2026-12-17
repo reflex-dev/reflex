@@ -1,4 +1,4 @@
-## v0.12.1a2 (2026-12-17)
+## v0.12.1 (2026-12-17)
 
 ### Deprecations
 
@@ -14,9 +14,6 @@
   ```
 
   An untyped button that is the direct child of the close control and has no `on_click` only closes the dialog, as before. When the form fails validation, an untyped button closes the dialog without submitting, as in 0.12.0. ([#8328](https://github.com/reflex-dev/reflex/issues/8328))
-
-
-## v0.12.1a1 (2026-12-16)
 
 ### Bug Fixes
 

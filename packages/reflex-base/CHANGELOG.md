@@ -1,18 +1,4 @@
-## v0.12.1a2 (2026-12-17)
-
-### Bug Fixes
-
-
-### Performance
-
-- Generated apps now use React Router 8.5.5, which no longer watches the build output or generates route types while prerendering, so large apps build faster. ([#8314](https://github.com/reflex-dev/reflex/issues/8314))
-
-### Miscellaneous
-
-- Reflex logs a warning when a task started by an event handler enters `async with self` again right after leaving it. That pattern keeps the event open, so the client's next event waits. Put a real wait between the blocks, such as `await asyncio.sleep(0.01)` (`await asyncio.sleep(0)` is not enough), or move long-running work to a background event. ([#8339](https://github.com/reflex-dev/reflex/issues/8339))
-
-
-## v0.12.1a1 (2026-12-16)
+## v0.12.1 (2026-12-17)
 
 ### Breaking Changes
 
@@ -46,6 +32,7 @@
 ### Performance
 
 - A component that only sets a client state var, such as `on_click=cs.set(1)`, no longer subscribes to its value, so it does not re-render when the var changes. ([#8029](https://github.com/reflex-dev/reflex/issues/8029))
+- Generated apps now use React Router 8.5.5, which no longer watches the build output or generates route types while prerendering, so large apps build faster. ([#8314](https://github.com/reflex-dev/reflex/issues/8314))
 
 ### Documentation
 
@@ -55,6 +42,7 @@
 ### Miscellaneous
 
 - `EventChain.invocation` is now annotated as `FunctionVar | None` instead of `Var | None`, matching the `FunctionVar` that serialization already required at runtime. Type checkers now accept `.call(...)` on it and flag a non-function `Var` passed as `invocation`. ([#6722](https://github.com/reflex-dev/reflex/issues/6722))
+- Reflex logs a warning when a task started by an event handler enters `async with self` again right after leaving it. That pattern keeps the event open, so the client's next event waits. Put a real wait between the blocks, such as `await asyncio.sleep(0.01)` (`await asyncio.sleep(0)` is not enough), or move long-running work to a background event. ([#8339](https://github.com/reflex-dev/reflex/issues/8339))
 
 
 ## v0.12.0 (2026-12-09)
