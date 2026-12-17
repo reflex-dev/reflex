@@ -117,8 +117,10 @@ async def test_send(client: AsyncReflexBuild, mock_api: MockAPI):
         ("POST", f"https://build.reflex.dev{COMPLETE_PATH}"),
     ]
     assert json_body(reserve) == SUBMISSION
-    assert reserve.headers["X-API-TOKEN"] == "test-token"
-    assert complete.headers["X-API-TOKEN"] == "test-token"
+    # Reflex Build's firewall refuses requests without a client's own User-Agent.
+    for request in (reserve, complete):
+        assert request.headers["X-API-TOKEN"] == "test-token"
+        assert request.headers["User-Agent"] == user_agent()
     # The signature is the uploads' credential: they carry no token.
     assert dict(video.headers) == {
         "Content-Type": "video/webm",
