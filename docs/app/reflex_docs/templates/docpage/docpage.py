@@ -510,6 +510,17 @@ def docpage(
                 docs_navbar(active_tab=navbar_tab(path)),
                 rx.el.main(
                     docs_left_sidebar(sidebar),
+                    # Precedes the reading column in the DOM (docs-theme.css restores the
+                    # visual order) so a page painted mid-parse already reserves its width.
+                    docs_right_sidebar(
+                        toc,
+                        path=path,
+                        feedback=feedback_button_toc(),
+                    )
+                    if show_right_sidebar and not pseudo_right_bar
+                    else rx.box(
+                        class_name="w-[180px] h-screen sticky top-0 shrink-0 hidden xl:block"
+                    ),
                     rx.box(
                         rx.box(
                             breadcrumb(
@@ -578,15 +589,6 @@ def docpage(
                             }
                             else "",
                         ),
-                    ),
-                    docs_right_sidebar(
-                        toc,
-                        path=path,
-                        feedback=feedback_button_toc(),
-                    )
-                    if show_right_sidebar and not pseudo_right_bar
-                    else rx.box(
-                        class_name="w-[180px] h-screen sticky top-0 shrink-0 hidden xl:block"
                     ),
                     class_name="docs-reading-layout flex justify-center mx-auto mt-0 max-w-[108rem] h-full min-h-screen w-full",
                     custom_attrs={

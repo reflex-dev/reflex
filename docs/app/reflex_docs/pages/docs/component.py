@@ -1,10 +1,11 @@
 """Utility functions for the component docs page."""
 
 import hashlib
-import os
+import importlib
 import re
 import textwrap
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from types import UnionType
 from typing import Literal, Union, _GenericAlias, get_args, get_origin
@@ -15,6 +16,7 @@ from reflex.components.base.fragment import Fragment
 from reflex.components.component import Component
 from reflex.components.radix.primitives.base import RadixPrimitiveComponent
 from reflex.components.radix.themes.base import RadixThemesComponent
+from reflex_components_core.el.elements.base import BaseHTML
 from reflex_docgen import PropDocumentation
 from reflex_site_shared.components.docs_api import docs_api_cell, docs_api_table
 
@@ -42,21 +44,36 @@ from reflex_docs.pages.docs.metadata import (
     truncate_meta_description,
 )
 from reflex_docs.templates.docpage import docpage, h2_comp, h3_comp
+from reflex_docs.utils.library import prop_value_type
 
-count = 0
 
+def get_id(identity: str) -> str:
+    """Derive a stable state variable name from a property-control identity.
 
-def get_id(s):
-    global count
-    count += 1
-    s = str(count)
-    hash_object = hashlib.sha256(s.encode())
-    hex_dig = hash_object.hexdigest()
-    return "a_" + hex_dig[:8]
+    Args:
+        identity: Qualified component, property and control kind.
+
+    Returns:
+        A valid state variable name independent of page evaluation order.
+    """
+    return "a_" + hashlib.sha256(identity.encode()).hexdigest()
 
 
 class PropDocsState(rx.State):
     """Container for dynamic vars used by the prop docs."""
+
+
+def _ensure_prop_var(name: str, type_: type, default: object) -> None:
+    """Register a property-control variable once, including its setter.
+
+    Args:
+        name: Stable state variable name.
+        type_: Control value type.
+        default: Initial control value.
+    """
+    if name not in PropDocsState.__fields__:
+        PropDocsState.add_var(name, type_, default)
+        PropDocsState._create_setter(name, getattr(PropDocsState, name))
 
 
 EXCLUDED_COMPONENTS = [
@@ -132,10 +149,9 @@ def render_select(prop: PropDocumentation, component: type[Component], prop_dict
         or component.__name__ in EXCLUDED_COMPONENTS
     ):
         return rx.fragment()
-    try:
-        type_ = get_args(prop.type)[0]
-    except Exception:
+    if not safe_issubclass(get_origin(prop.type), rx.Var):
         return rx.fragment()
+    type_ = prop_value_type(component, prop)
 
     try:
         if issubclass(type_, bool) and prop.name not in [
@@ -145,11 +161,12 @@ def render_select(prop: PropDocumentation, component: type[Component], prop_dict
             "default_open",
             "default_checked",
         ]:
-            name = get_id(f"{component.__qualname__}_{prop.name}")
+            name = get_id(
+                f"{component.__module__}.{component.__qualname__}.{prop.name}"
+            )
             default = prop.name == "loading" and component.__name__ == "Spinner"
-            PropDocsState.add_var(name, bool, default)
+            _ensure_prop_var(name, bool, default)
             var = getattr(PropDocsState, name)
-            PropDocsState._create_setter(name, var)
             setter = getattr(PropDocsState, f"set_{name}")
             prop_dict[prop.name] = var
             return _bool_pills(var, setter)
@@ -178,20 +195,20 @@ def render_select(prop: PropDocumentation, component: type[Component], prop_dict
                 if str(lit_arg) != ""
             ]
             option = literal_values[0]
-            name = get_id(f"{component.__qualname__}_{prop.name}")
-            PropDocsState.add_var(name, str, option)
+            name = get_id(
+                f"{component.__module__}.{component.__qualname__}.{prop.name}"
+            )
+            _ensure_prop_var(name, str, option)
             var = getattr(PropDocsState, name)
-            PropDocsState._create_setter(name, var)
             setter = getattr(PropDocsState, f"set_{name}")
             prop_dict[prop.name] = var
             return _pill_row(literal_values, var, setter)
     # Get the first non-empty option.
     non_empty_args = [a for a in type_.__args__ if str(a) != ""]
     option = non_empty_args[0] if non_empty_args else type_.__args__[0]
-    name = get_id(f"{component.__qualname__}_{prop.name}")
-    PropDocsState.add_var(name, str, option)
+    name = get_id(f"{component.__module__}.{component.__qualname__}.{prop.name}")
+    _ensure_prop_var(name, str, option)
     var = getattr(PropDocsState, name)
-    PropDocsState._create_setter(name, var)
     setter = getattr(PropDocsState, f"set_{name}")
     prop_dict[prop.name] = var
 
@@ -761,7 +778,7 @@ def shared_reference(props: tuple[PropDocumentation, ...]) -> rx.Component:
             class_name="mb-2 text-sm leading-6 text-muted-foreground",
         ),
         html_attributes_disclosure(
-            "Shared HTML attributes", tuple(prop_entry(p) for p in props)
+            "Shared HTML attributes", tuple(prop_entry(p, BaseHTML) for p in props)
         ),
     )
 
@@ -804,23 +821,43 @@ def api_reference(
     ]
 
 
+@dataclass(frozen=True)
+class LibraryComponents:
+    """Keep documented classes out of registration and resolve them per page."""
+
+    path: str
+    names: tuple[str, ...]
+    resolve: Callable[[str], list]
+
+    def load(self) -> list:
+        """Resolve and track the documented components during page evaluation.
+
+        Returns:
+            The component and name pairs documented by this page.
+        """
+        items = self.resolve(self.path)
+        # A previous page may already have populated a lazy rx attribute.
+        # Importing the defining module records it even on a warm lookup.
+        for component, _ in items:
+            importlib.import_module(component.__module__)
+        return items
+
+
 def multi_docs(
     path: str,
     virtual_path: str,
-    actual_path: str,
+    components: LibraryComponents,
     previews: dict[str, str],
-    component_list: list,
     title: str,
     description: str | None = None,
     image: str | None = None,
-    ll_component_list: list | None = None,
+    ll_components: LibraryComponents | None = None,
     source: str | None = None,
 ):
-    api_toc, api_ref_section = api_reference(component_list[1:], previews)
+    actual_path = components.path
     ll_actual_path = actual_path.replace(".md", "-ll.md")
-    ll_doc_exists = os.path.exists(ll_actual_path)
-    ll_list = ll_component_list if ll_component_list is not None else component_list
-    ll_api_toc, ll_api_ref_section = api_reference(ll_list[1:], previews)
+    ll_doc_exists = ll_components is not None
+    ll_list = ll_components if ll_components is not None else components
 
     active_class_name = "flex min-h-10 w-28 items-center justify-center rounded-full bg-primary px-4 py-2 text-center text-sm font-normal text-primary-foreground"
 
@@ -883,9 +920,11 @@ def multi_docs(
         description=description,
         image=image,
         source_path=actual_path,
-        component_name=component_title_name([c[1] for c in component_list[1:]]),
+        component_name=component_title_name(components.names),
     )
     def out():
+        # Build prop docs during page eval so imports stay cheap.
+        api_toc, api_ref_section = api_reference(components.load(), previews)
         toc = get_docgen_toc(actual_path)
         # Reuse the source already read by the caller to avoid a second read.
         doc_content = (
@@ -921,9 +960,10 @@ def multi_docs(
         description=ll_description,
         image=image,
         source_path=ll_actual_path,
-        component_name=component_title_name([c[1] for c in ll_list[1:]]),
+        component_name=component_title_name(ll_list.names),
     )
     def ll():
+        ll_api_toc, ll_api_ref_section = api_reference(ll_list.load(), previews)
         ll_virtual = virtual_path.replace(".md", "-ll.md")
         toc = get_docgen_toc(ll_actual_path)
         doc_content = Path(ll_actual_path).read_text(encoding="utf-8")

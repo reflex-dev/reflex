@@ -1,1 +1,0 @@
-Adding pages with dynamic route args, or adding vars to a state at runtime, no longer re-analyzes every computed var of the app each time, which cut seconds from the startup of apps with many states and routes.
