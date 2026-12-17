@@ -48,6 +48,7 @@ from reflex_base.registry import RegistrationContext
 from reflex_base.state.delta import (
     _DROP_FROM_DELTA,
     DeltaMapping,
+    _close_coroutines,
     _computed_value,
     _replay_client_storage,
     _resolve_delta,
@@ -607,7 +608,12 @@ class BaseState(StateNode, state_root=True):
         Returns:
             The string representation of the state.
         """
-        return f"{type(self).__name__}({self.dict()})"
+        snapshot = self.dict()
+        try:
+            return f"{type(self).__name__}({snapshot})"
+        finally:
+            # It shows the coroutines of async computed vars, which nothing awaits.
+            _close_coroutines(*snapshot.values())
 
     @classmethod
     def _validate_module_name(cls) -> None:
@@ -1013,7 +1019,7 @@ class BaseState(StateNode, state_root=True):
         return get_type_hints(cls, localns=localns)
 
     @classmethod
-    def _init_var_dependency_dicts(cls, added_vars: frozenset[str] | None = None):
+    def _init_var_dependency_dicts(cls):
         """Initialize the var dependency tracking dicts.
 
         Allows the state to know which vars each ComputedVar depends on and
@@ -1021,6 +1027,16 @@ class BaseState(StateNode, state_root=True):
 
         Additional updates tracking dicts for vars and substates that always
         need to be recomputed.
+
+        Downstream packages replace this hook to adjust the tracking, so it
+        takes no arguments, and a replacement is called in its place whenever
+        vars are added to the state tree.
+        """
+        cls._analyze_var_dependencies()
+
+    @classmethod
+    def _analyze_var_dependencies(cls, added_vars: frozenset[str] | None = None):
+        """Fill the var dependency tracking dicts.
 
         Args:
             added_vars: Names of vars just added to the state tree. When given,
@@ -1331,7 +1347,11 @@ class BaseState(StateNode, state_root=True):
         pending = [cls.get_root_state()]
         while pending:
             state = pending.pop()
-            state._init_var_dependency_dicts(added_vars)
+            if state._init_var_dependency_dicts.__func__ is _DEFAULT_DEPENDENCY_HOOK:
+                state._analyze_var_dependencies(added_vars)
+            else:
+                # A replaced hook only knows how to analyze the whole state.
+                state._init_var_dependency_dicts()
             pending.extend(state.get_substates())
 
     @classmethod
@@ -1490,6 +1510,7 @@ class BaseState(StateNode, state_root=True):
                     constants.RouteVar.CLIENT_TOKEN,
                     constants.RouteVar.SESSION_ID,
                     constants.RouteVar.CLIENT_IP,
+                    constants.RouteVar.BACKEND_URL,
                 )
             )
             and (session := SessionData.from_router_data(merged))
@@ -1802,42 +1823,37 @@ class BaseState(StateNode, state_root=True):
             else self.get_value(prop_name)
             for prop_name in self.base_vars
         }
-        if initial and include_computed:
-            # Include initial computed vars; hydration leaves out those that raise.
-            computed_vars = {
-                prop_name: value
-                for prop_name, cv in self.computed_vars.items()
-                if not cv._backend
-                and (
-                    value := cv._initial_value
-                    if is_computed_var(cv)
-                    and not isinstance(cv._initial_value, types.Unset)
-                    else _computed_value(self, prop_name)
-                )
-                is not _DROP_FROM_DELTA
-            }
-        elif include_computed:
-            # A hydration snapshot leaves out computed vars that raise.
-            computed_vars = {
-                prop_name: value
-                for prop_name, cv in self.computed_vars.items()
-                if not cv._backend
-                and (value := _computed_value(self, prop_name)) is not _DROP_FROM_DELTA
-            }
-        else:
-            computed_vars = {}
-        variables = {**base_vars, **computed_vars}
-        d = {
-            self.get_full_name(): {
+        computed_vars: builtins.dict[str, Any] = {}
+        d: builtins.dict[str, Any] = {}
+        try:
+            if include_computed:
+                for prop_name, cv in self.computed_vars.items():
+                    if cv._backend:
+                        continue
+                    # An initial dict takes the initial value a computed var
+                    # declares; a hydration snapshot leaves out those that raise.
+                    value = (
+                        cv._initial_value
+                        if initial
+                        and is_computed_var(cv)
+                        and not isinstance(cv._initial_value, types.Unset)
+                        else _computed_value(self, prop_name)
+                    )
+                    if value is not _DROP_FROM_DELTA:
+                        computed_vars[prop_name] = value
+            variables = {**base_vars, **computed_vars}
+            d[self.get_full_name()] = {
                 k + FIELD_MARKER: variables[k] for k in sorted(variables)
-            },
-        }
-        for substate_d in [
-            v.dict(include_computed=include_computed, initial=initial, **kwargs)
-            for v in self.substates.values()
-        ]:
-            d.update(substate_d)
-
+            }
+            for v in self.substates.values():
+                d.update(
+                    v.dict(include_computed=include_computed, initial=initial, **kwargs)
+                )
+        except BaseException:
+            # Nothing resolves a dict that failed to build: close the coroutines
+            # made for it so far, or each warns that it was never awaited.
+            _close_coroutines(computed_vars, *d.values())
+            raise
         return d
 
     @classmethod
@@ -1986,6 +2002,10 @@ def _frontend_schema(root: type[BaseState], context: RegistrationContext) -> str
     entries.sort(key=operator.itemgetter(0))
     return md5(json.dumps(entries, separators=(",", ":")).encode("utf-8")).hexdigest()
 
+
+# The hook as BaseState defines it, captured before anything can replace it,
+# BaseState's own attribute included.
+_DEFAULT_DEPENDENCY_HOOK = BaseState.__dict__["_init_var_dependency_dicts"].__func__
 
 T_STATE = TypeVar("T_STATE", bound=BaseState)
 

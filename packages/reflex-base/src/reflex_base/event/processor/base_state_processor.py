@@ -9,7 +9,6 @@ import inspect
 import json
 import logging
 import sys
-import warnings
 from collections.abc import Mapping, Sequence
 from enum import Enum
 from importlib.util import find_spec
@@ -20,7 +19,7 @@ from typing import TYPE_CHECKING, Any, get_args, get_origin
 from reflex.utils import types
 from reflex_base import otel
 from reflex_base.config import get_config
-from reflex_base.constants import CompileVars
+from reflex_base.constants import CompileVars, RouteVar
 from reflex_base.event import (
     _UNDECORATED_STATE_METHOD_HINT,
     _UNDECORATED_STATE_METHOD_MARKER,
@@ -269,13 +268,11 @@ def _check_valid_yield(events: Any, handler_name: str = "unknown") -> Any:
     if not is_non_string_sequence(events):
         events = [events]
 
-    coroutines = [e for e in events if inspect.iscoroutine(e)]
-
-    for coroutine in coroutines:
-        coroutine_name = coroutine.__qualname__
-        warnings.filterwarnings(
-            "ignore", message=f"coroutine '{coroutine_name}' was never awaited"
-        )
+    for e in events:
+        if inspect.iscoroutine(e):
+            # Nothing awaits it after the TypeError below, which already names
+            # the mistake: closed, it does not also warn that it was never awaited.
+            e.close()
 
     msg = (
         f"Your handler {handler_name} must only return/yield: None, Events or other EventHandlers referenced by their class (i.e. using `type(self)` or other class references),"
@@ -1048,7 +1045,7 @@ class BaseStateEventProcessor(EventProcessor):
         """
         from reflex.state import State
 
-        routeless = not root_state.router_data
+        routeless = RouteVar.PATH not in root_state.router_data
         if routeless and root_state.is_hydrated:
             return
         await process_event(
@@ -1086,9 +1083,10 @@ class BaseStateEventProcessor(EventProcessor):
         if type(root_state) is not State:
             return
 
-        # A backend-initiated event carries no route, so nothing sets
-        # router_data and every one of them would rehydrate again.
-        if not root_state.router_data:
+        # A backend-initiated event carries no route, nor does an upload's,
+        # which only reports the backend url: without a page to load, every
+        # one of them would rehydrate again.
+        if RouteVar.PATH not in root_state.router_data:
             await self._rehydrate_snapshot(root_state)
             return
 
@@ -1211,8 +1209,9 @@ class BaseStateEventProcessor(EventProcessor):
                 otel.record_state_acquired(acquire_start, event)
             previous_router_data = state.router_data
             # Compatibility hack rehydrate the state before processing this event.
-            needs_to_rehydrate = bool(
-                not previous_router_data and event.name not in _hydrate_event_names()
+            needs_to_rehydrate = (
+                RouteVar.PATH not in previous_router_data
+                and event.name not in _hydrate_event_names()
             )
 
             # re-assign only when the value is set and different

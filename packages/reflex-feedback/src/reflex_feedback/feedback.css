@@ -1,0 +1,1172 @@
+.rxfb-controls {
+  --note-color: #0088ff;
+  --note-ink: white;
+  --panel: #1c1c1e;
+  --elevation: 0 0 0 1px #ffffff18 inset, 0 3px 8px #0002, 0 9px 24px #0003;
+  --ease-pin: cubic-bezier(0.22, 1, 0.36, 1);
+  font: 500 13px/1.4 system-ui, sans-serif;
+  color: #fff;
+  -webkit-font-smoothing: antialiased;
+  color-scheme: dark;
+}
+.rxfb-controls *,
+.rxfb-controls *::before,
+.rxfb-controls *::after {
+  box-sizing: border-box;
+}
+.rxfb-controls .rxfb-comment button,
+.rxfb-controls .rxfb-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.rxfb-controls .rxfb-comment button {
+  position: relative;
+  padding: 0 10px;
+  height: 32px;
+  border: none;
+  border-radius: 6px;
+  font: inherit;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+.rxfb-controls .rxfb-comment button svg {
+  flex: none;
+  pointer-events: none;
+}
+.rxfb-controls .rxfb-comment button path {
+  stroke-width: 2;
+}
+.rxfb-controls .rxfb-comment button:focus-visible {
+  outline: 2px solid var(--note-color);
+  outline-offset: 2px;
+}
+.rxfb-controls .rxfb-draw {
+  cursor: crosshair;
+  user-select: none;
+  touch-action: none;
+}
+.rxfb-controls .rxfb-review .rxfb-outline {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  stroke: var(--note-color);
+  fill: color-mix(in srgb, var(--note-color) 5%, transparent);
+}
+.rxfb-controls .rxfb-comment > .rxfb-outline {
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+.rxfb-controls .rxfb-comment:is([data-open], [data-settling], :has(.rxfb-pin:is(:hover, :focus-visible)))
+  > .rxfb-outline {
+  opacity: 1;
+  transition: none;
+}
+.rxfb-controls .rxfb-review .rxfb-pin {
+  position: absolute;
+  left: var(--pin-x, 100%);
+  top: var(--pin-y, 100%);
+  translate: -50% -50%;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  font: 600 11px/1 system-ui, sans-serif;
+  border-radius: 50%;
+  background: var(--note-color);
+  color: var(--note-ink);
+  box-shadow:
+    0 2px 6px #0003,
+    inset 0 0 0 1px #0000000a;
+  transition:
+    scale 200ms ease-out,
+    background-color 150ms;
+}
+.rxfb-controls .rxfb-pin > * {
+  position: absolute;
+  transition:
+    opacity 180ms var(--ease-pin),
+    scale 180ms var(--ease-pin);
+}
+.rxfb-controls .rxfb-pin :is(.rxfb-plus, .rxfb-pencil), .rxfb-controls .rxfb-comment[data-open] .rxfb-number {
+  opacity: 0;
+  scale: 0.35;
+}
+.rxfb-controls .rxfb-comment[data-open] .rxfb-plus {
+  opacity: 1;
+  scale: 1;
+}
+.rxfb-controls .rxfb-comment:not([data-open]) .rxfb-number {
+  transition-delay: 150ms;
+}
+.rxfb-controls .rxfb-comment:is([data-open], :has(.rxfb-pin:hover)) {
+  z-index: 1;
+}
+.rxfb-controls .rxfb-comment .rxfb-editor,
+.rxfb-controls .rxfb-comment .rxfb-preview {
+  position: absolute;
+  top: calc(var(--pin-y, 100%) + 27px);
+  left: var(--editor-x, 0px);
+  width: min(264px, 100vw - 24px);
+  padding: 10px;
+  background: var(--panel);
+  border: 1px solid #00000026;
+  border-radius: 16px;
+  box-shadow: var(--elevation);
+  color: #fff;
+  opacity: 0;
+  pointer-events: none;
+  transform-origin: var(--origin) top;
+  transform: scale(0.98);
+  transition:
+    transform 120ms ease-out,
+    opacity 120ms ease-out;
+}
+.rxfb-controls .rxfb-comment[data-side="above"] :is(.rxfb-editor, .rxfb-preview) {
+  top: auto;
+  bottom: calc(100% - var(--pin-y) + 27px);
+  transform-origin: var(--origin) bottom;
+}
+.rxfb-controls .rxfb-comment[data-open] .rxfb-editor,
+.rxfb-controls .rxfb-comment[data-settling] .rxfb-editor {
+  opacity: 1;
+  transform: none;
+  transition: transform 160ms var(--ease-pin);
+}
+.rxfb-controls .rxfb-comment[data-open] .rxfb-editor {
+  pointer-events: auto;
+}
+.rxfb-controls .rxfb-editor textarea {
+  display: block;
+  width: 100%;
+  height: 64px;
+  padding: 8px;
+  resize: none;
+  background: #29292c;
+  border: 1px solid #ffffff14;
+  border-radius: 10px;
+  color: #fff;
+  font: 400 16px/1.35 system-ui, sans-serif;
+  scrollbar-width: thin;
+}
+.rxfb-controls .rxfb-editor textarea:focus {
+  outline: 0;
+}
+.rxfb-controls .rxfb-actions {
+  margin-top: 8px;
+  width: 100%;
+  justify-content: flex-end;
+}
+.rxfb-controls .rxfb-comment:not([data-open], [data-settling]) .rxfb-actions {
+  visibility: hidden;
+}
+.rxfb-controls .rxfb-actions button {
+  height: 28px;
+  font-size: 12px;
+  padding: 0 12px;
+}
+.rxfb-controls .rxfb-actions .rxfb-remove {
+  margin-right: auto;
+  width: 32px;
+  padding: 0;
+}
+.rxfb-controls .rxfb-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.rxfb-controls .rxfb-comment .rxfb-preview {
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+@media (hover: hover) and (pointer: fine) {
+  .rxfb-controls .rxfb-comment:not([data-open], [data-settling]) .rxfb-pin:hover {
+    scale: 1.1;
+  }
+  .rxfb-controls .rxfb-comment:not([data-open], [data-settling]) .rxfb-pin:hover .rxfb-number {
+    opacity: 0;
+    transition-delay: 0ms;
+  }
+  .rxfb-controls .rxfb-comment:not([data-open], [data-settling]) .rxfb-pin:hover .rxfb-pencil {
+    opacity: 1;
+    scale: 1;
+  }
+  .rxfb-controls .rxfb-comment:not([data-open], [data-settling]) .rxfb-pin:hover + .rxfb-preview:not(:empty) {
+    opacity: 1;
+    transform: none;
+    transition-delay: 200ms;
+  }
+}
+@keyframes rxfb-pin-in {
+  from {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rxfb-controls .rxfb-actions button {
+    transition:
+      background-color 120ms ease-out,
+      transform 100ms ease-out;
+  }
+  .rxfb-controls .rxfb-actions button:enabled:active {
+    transform: scale(0.97);
+  }
+  .rxfb-controls .rxfb-review .rxfb-pin {
+    animation: rxfb-pin-in 180ms var(--ease-pin);
+  }
+  .rxfb-controls .rxfb-comment button:active {
+    scale: 0.97;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rxfb-controls .rxfb-review .rxfb-pin:hover {
+    scale: 1 !important;
+  }
+}
+@media (pointer: coarse) {
+  .rxfb-controls .rxfb-comment button:not(.rxfb-pin) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .rxfb-controls .rxfb-pin::after {
+    content: "";
+    position: absolute;
+    inset: -9px;
+  }
+}
+@media (pointer: fine) {
+  .rxfb-controls .rxfb-review .rxfb-comment .rxfb-editor textarea {
+    font-size: 14px;
+  }
+}
+.rxfb-controls .rxfb-review textarea::placeholder {
+  color: #b7b7bf;
+}
+.rxfb-controls .rxfb-review .rxfb-editor textarea:focus {
+  border-color: var(--note-color);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--note-color) 25%, transparent);
+}
+.rxfb-controls .rxfb-review .rxfb-actions button {
+  background: #353538;
+  color: #eee;
+  border-radius: 20px;
+}
+.rxfb-controls .rxfb-review .rxfb-actions .rxfb-save {
+  background: var(--note-color);
+  color: var(--note-ink);
+}
+.rxfb-controls .rxfb-review .rxfb-actions .rxfb-remove {
+  background: transparent;
+  color: #c3c3ca;
+}
+@media (hover: hover) and (pointer: fine) {
+  .rxfb-controls .rxfb-review .rxfb-actions button:not(:disabled):hover {
+    background: #424247;
+  }
+  .rxfb-controls .rxfb-review .rxfb-pin:not(:disabled):hover,
+  .rxfb-controls .rxfb-review .rxfb-actions .rxfb-save:not(:disabled):hover {
+    background: var(--note-color);
+    filter: brightness(1.08);
+  }
+}
+
+.rxfb-controls :is(.rxfb-review .rxfb-toolbar, .rxfb-tools) {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+.rxfb-controls [data-dragging],
+.rxfb-controls [data-dragging] * {
+  cursor: grabbing !important;
+  transition: none !important;
+}
+.rxfb-controls .rxfb-tools {
+  --bg: #1b1b1c;
+  --fg: #f8f8fa;
+  --hover: #ffffff1a;
+  --glide: cubic-bezier(0.19, 1, 0.22, 1);
+  --unfold: cubic-bezier(0.22, 1, 0.36, 1);
+  --shadow: 0 2px 6px #0000001f, 0 6px 20px #00000020, inset 0 0 0 1px #ffffff12;
+  position: fixed;
+  z-index: 3;
+  right: 20px;
+  bottom: 20px;
+  width: 116px;
+  height: 44px;
+  border-radius: 22px;
+  color: var(--fg);
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  font:
+    500 13px/18px
+    system-ui,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  display: flex;
+  align-items: center;
+  transition:
+    width 280ms var(--unfold),
+    right 260ms var(--glide),
+    top 220ms var(--unfold),
+    background-color 140ms ease;
+}
+[data-feedback-capture][data-restoring] .rxfb-controls .rxfb-tools,
+.rxfb-controls .rxfb-tools:not([data-bound]) {
+  visibility: hidden;
+  transition: none;
+}
+.rxfb-controls .rxfb-tools:not(
+  [data-status="idle"],
+  [data-status="unavailable"],
+  [data-status="starting"],
+  [data-status="recording"],
+  [data-progress="true"]
+),
+.rxfb-controls .rxfb-tools:not([data-problem=""]) {
+  display: none;
+}
+.rxfb-controls .rxfb-tools[data-progress="true"] :is(.tool-row, .tool-toggle) {
+  display: none;
+}
+.rxfb-controls .rxfb-tools[data-progress="true"] {
+  overflow: hidden;
+}
+.rxfb-controls .tool-progress {
+  position: absolute;
+  right: 0;
+  width: max-content;
+  min-width: 116px;
+}
+.rxfb-controls .tool-progress,
+.rxfb-controls .tool-confirmation {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.rxfb-controls .tool-confirmation {
+  padding-inline: 16px;
+}
+.rxfb-controls .tool-confirmation svg {
+  color: #63dea1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rxfb-controls .rxfb-tools[data-progress="true"] .tool-progress {
+    animation: rxfb-arrive 155ms ease-out;
+  }
+  .rxfb-controls .tool-confirmation {
+    animation: rxfb-arrive 155ms 85ms ease-out backwards;
+  }
+}
+.rxfb-controls .rxfb-tools [hidden] {
+  display: none !important;
+}
+.rxfb-controls .rxfb-tools button {
+  display: inline-flex;
+  position: relative;
+  cursor: pointer;
+  justify-content: center;
+  align-items: center;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    transform 100ms ease-out;
+}
+.rxfb-controls .rxfb-tools button:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+.rxfb-controls .rxfb-tools button:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 0;
+}
+.rxfb-controls .rxfb-tools .tool-toggle:focus-visible {
+  outline-offset: -4px;
+}
+.rxfb-controls .rxfb-tools button svg {
+  flex: none;
+  pointer-events: none;
+}
+.rxfb-controls .rxfb-tools .tool-toggle {
+  position: absolute;
+  right: 0;
+  width: 100%;
+  height: 44px;
+  gap: 7px;
+  border-radius: inherit;
+}
+.rxfb-controls .rxfb-tools[data-open] .tool-toggle {
+  width: 44px;
+}
+.rxfb-controls .tool-toggle::before {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border-radius: inherit;
+  transition: background-color 140ms ease;
+}
+.rxfb-controls .toggle-glyph {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  display: block;
+  transition: transform 100ms ease-out;
+}
+.rxfb-controls .toggle-glyph svg {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  transform-origin: center;
+  transition:
+    transform 180ms var(--unfold),
+    opacity 120ms ease-out;
+}
+.rxfb-controls .rxfb-tools:not([data-open]) .toggle-glyph .close-icon,
+.rxfb-controls .rxfb-tools[data-open] .toggle-glyph .launch-icon {
+  opacity: 0;
+  transform: rotate(-15deg) scale(0.92);
+}
+.rxfb-controls .rxfb-tools[data-open] .toggle-glyph .launch-icon {
+  transform: rotate(15deg) scale(0.92);
+}
+.rxfb-controls .toggle-count {
+  min-width: 19px;
+  height: 19px;
+  padding: 0 4px;
+  position: absolute;
+  right: -4px;
+  top: -5px;
+  border-radius: 20px;
+  background: var(--note-color);
+  color: var(--note-ink);
+  font: 600 11px/19px system-ui;
+  transition:
+    opacity 0.15s,
+    transform 0.28s var(--unfold);
+}
+.rxfb-controls [data-open] .toggle-count {
+  opacity: 0;
+  transform: scale(0.3);
+}
+.rxfb-controls .rxfb-tools:not([data-open])[data-status="recording"] .toggle-glyph::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  position: absolute;
+  top: -8px;
+  left: -9px;
+  background: #ff434d;
+  border-radius: 50%;
+}
+.rxfb-controls .tool-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  width: max-content;
+  position: absolute;
+  right: 44px;
+  transform-origin: right center;
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.96);
+  transition:
+    transform 120ms ease-out,
+    opacity 100ms ease-out;
+}
+.rxfb-controls .rxfb-tools[data-open] .tool-row {
+  pointer-events: auto;
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 160ms ease-out,
+    transform 280ms var(--unfold);
+}
+.rxfb-controls .tool-grip {
+  display: grid;
+  place-items: center;
+  opacity: 0.6;
+  height: 42px;
+  width: 21px;
+  cursor: grab;
+}
+.rxfb-controls .tool-separator {
+  height: 15px;
+  width: 1px;
+  background: currentColor;
+  opacity: 0.18;
+  margin: 0 1px 0 4px;
+}
+.rxfb-controls .rxfb-tools .tool-submit,
+.rxfb-controls .rxfb-tools .tool-annotate[aria-pressed="true"] {
+  background: var(--note-color);
+  color: var(--note-ink);
+}
+.rxfb-controls .rxfb-tools .tool-palette[aria-expanded="true"] {
+  background: var(--hover);
+}
+.rxfb-controls .rxfb-tools .tool-palette span {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--note-color);
+  box-shadow:
+    0 0 0 2px var(--bg),
+    0 0 0 3px var(--note-color);
+}
+.rxfb-controls .rxfb-tools .rxfb-mic span {
+  display: none;
+}
+.rxfb-controls .rxfb-tools .tool-clock {
+  min-width: calc(4.6ch + 16px);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.rxfb-controls .rxfb-tools .tool-clock::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: #ff535a;
+}
+.rxfb-controls .rxfb-palette,
+.rxfb-controls .tool-notice {
+  position: absolute;
+  z-index: 5;
+  right: var(--inset, 0px);
+  bottom: calc(100% + 10px);
+  width: max-content;
+  max-width: min(280px, 100vw - 24px);
+  box-sizing: border-box;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  border-radius: 15px;
+  padding: 12px;
+  transform-origin: 75% bottom;
+  animation: rxfb-pop 160ms var(--unfold);
+}
+.rxfb-controls .rxfb-palette {
+  animation: none;
+  transition:
+    opacity 160ms ease-out,
+    transform 160ms var(--unfold),
+    display 160ms allow-discrete;
+}
+.rxfb-controls .rxfb-palette[hidden] {
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.97);
+  transition-duration: 120ms;
+}
+@starting-style {
+  .rxfb-controls .rxfb-palette:not([hidden]) {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+.rxfb-controls .rxfb-tools[data-below] :is(.rxfb-palette, .tool-notice) {
+  bottom: auto;
+  top: calc(100% + 10px);
+  transform-origin: 75% top;
+}
+.rxfb-controls .rxfb-palette strong {
+  font-size: 12px;
+  font-weight: 550;
+  margin-left: 5px;
+}
+.rxfb-controls .rxfb-palette .swatches {
+  display: flex;
+  margin-top: 6px;
+}
+.rxfb-controls .swatches span {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  transition:
+    box-shadow 200ms ease,
+    transform 200ms ease;
+}
+.rxfb-controls .swatches svg {
+  opacity: 0;
+  color: white;
+  stroke-width: 3;
+  filter: drop-shadow(0 1px 1px #0003);
+}
+.rxfb-controls .swatches [aria-pressed="true"] svg {
+  opacity: 1;
+  color: var(--note-ink);
+}
+.rxfb-controls .tool-notice {
+  padding: 10px 14px;
+  font-size: 12px;
+}
+@keyframes rxfb-pop {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rxfb-controls .rxfb-tools:not([data-dragging]) .tool-row button:enabled:active,
+  .rxfb-controls .rxfb-tools:not([data-dragging]) .tool-toggle:active .toggle-glyph {
+    transform: scale(0.97);
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .rxfb-controls .rxfb-tools .tool-row button:enabled:hover,
+  .rxfb-controls .rxfb-tools .tool-toggle:hover::before {
+    background-color: var(--hover);
+  }
+  .rxfb-controls .rxfb-tools .tool-row .tool-annotate[aria-pressed="true"]:hover,
+  .rxfb-controls .rxfb-tools .tool-row .tool-submit:enabled:hover {
+    background-color: var(--note-color);
+    filter: brightness(1.08);
+  }
+  .rxfb-controls .rxfb-tools .discard-confirm:hover {
+    background: #ff535a24;
+  }
+  .rxfb-controls .rxfb-tools .discard-keep:hover {
+    background: #ffffff2e;
+  }
+  .rxfb-controls .swatches button:hover span {
+    transform: scale(1.1);
+  }
+}
+.rxfb-controls .tool-draw-hint {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: max-content;
+  padding: 7px 11px;
+  border-radius: 11px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  color: var(--fg);
+  font-size: 12px;
+  pointer-events: none;
+  user-select: none;
+}
+.rxfb-controls .tool-draw-hint kbd {
+  padding: 0 4px;
+  border: 1px solid #ffffff36;
+  border-radius: 4px;
+  color: #dfdfe5;
+  font: 500 11px/16px system-ui;
+}
+.rxfb-controls .rxfb-tools[data-below] .tool-draw-hint {
+  bottom: auto;
+  top: calc(100% + 10px);
+}
+.rxfb-controls .rxfb-tools:is(:not([data-open]), [data-dragging]) .tool-draw-hint,
+.rxfb-controls .rxfb-tools:has(:is(.tool-tip, .rxfb-palette, .tool-notice):not([hidden])) .tool-draw-hint,
+.rxfb-controls:has(.rxfb-draw > div, .rxfb-comment:is([data-open], [data-moving], [data-settling])) .tool-draw-hint {
+  display: none;
+}
+@media (pointer: coarse) {
+  .rxfb-controls .tool-draw-hint kbd {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rxfb-controls .tool-draw-hint {
+    animation: rxfb-pop 140ms var(--unfold);
+  }
+}
+.rxfb-controls .rxfb-tools .tool-tip {
+  z-index: 6;
+  position: absolute;
+  bottom: calc(100% + 9px);
+  pointer-events: none;
+  width: max-content;
+  overflow-wrap: anywhere;
+  max-width: min(222px, 100vw - 24px);
+  white-space: pre-line;
+  text-align: center;
+  background: #1b1b1c;
+  color: #fafafa;
+  font: 500 12px/16px system-ui;
+  border-radius: 8px;
+  padding: 6px 10px;
+  box-shadow: 0 2px 8px #0003;
+  transform-origin: var(--arrow) bottom;
+  animation: rxfb-tip-in 120ms ease-out;
+}
+.rxfb-controls .rxfb-tools .tool-tip[data-instant] {
+  animation: none;
+}
+.rxfb-controls .tool-tip::after {
+  content: "";
+  position: absolute;
+  bottom: -3px;
+  left: var(--arrow);
+  width: 7px;
+  height: 7px;
+  background: inherit;
+  transform: translateX(-50%) rotate(45deg);
+  border-radius: 1px;
+}
+.rxfb-controls .rxfb-tools[data-below] .tool-tip {
+  bottom: auto;
+  top: calc(100% + 9px);
+  transform-origin: var(--arrow) top;
+}
+.rxfb-controls .rxfb-tools[data-below] .tool-tip::after {
+  bottom: auto;
+  top: -3px;
+}
+@keyframes rxfb-tip-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.rxfb-controls .rxfb-tools .swatches [aria-pressed="true"] span {
+  transform: scale(0.88);
+  box-shadow:
+    0 0 0 3px var(--bg),
+    0 0 0 5px var(--note-color);
+}
+.rxfb-controls .rxfb-tools .swatches svg {
+  transition: opacity 160ms ease;
+}
+.rxfb-controls .rxfb-review .rxfb-pin .rxfb-number {
+  transition:
+    opacity 140ms ease-out,
+    transform 160ms var(--ease-pin);
+}
+.rxfb-controls .rxfb-review .rxfb-pin .rxfb-pencil {
+  transform: translateY(2px) rotate(-12deg);
+  transition:
+    opacity 120ms ease-out,
+    transform 160ms var(--ease-pin);
+}
+@media (hover: hover) and (pointer: fine) {
+  .rxfb-controls .rxfb-review .rxfb-comment:not([data-open], [data-settling]) .rxfb-pin:hover .rxfb-pencil {
+    transform: none;
+  }
+  .rxfb-controls .rxfb-review .rxfb-comment:not([data-open], [data-settling]) .rxfb-pin:hover .rxfb-number {
+    transform: translateY(-2px) scale(0.8);
+  }
+}
+@keyframes rxfb-pin-saved {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(0.95);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rxfb-controls .rxfb-review .rxfb-comment[data-settling] .rxfb-pin {
+    animation: rxfb-pin-saved 180ms ease-out;
+  }
+}
+.rxfb-controls .rxfb-transport {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+}
+.rxfb-controls .rxfb-tools:has(.tool-discard:not([hidden])) > :is(.tool-row, .tool-toggle) {
+  visibility: hidden;
+  pointer-events: none;
+}
+.rxfb-controls .tool-discard {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px 5px 16px;
+  font-size: 13px;
+  animation: rxfb-arrive 150ms ease-out;
+}
+.rxfb-controls .tool-discard strong {
+  margin-right: auto;
+  font-weight: 500;
+}
+.rxfb-controls .tool-discard button {
+  width: auto;
+  padding-inline: 12px;
+  font-weight: 550;
+}
+.rxfb-controls .tool-discard .discard-confirm {
+  color: #ff9999;
+}
+.rxfb-controls .tool-discard .discard-keep {
+  background: #ffffff1f;
+}
+@media (max-width: 355px) {
+  .rxfb-controls .tool-discard {
+    font-size: 12px;
+    padding-left: 12px;
+  }
+  .rxfb-controls .tool-discard button {
+    padding-inline: 9px;
+  }
+}
+.rxfb-controls .rxfb-tools .swatches button {
+  border-radius: 50%;
+}
+.rxfb-controls .rxfb-tools .tool-row .rxfb-mic {
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+.rxfb-controls .rxfb-tools .tool-row .rxfb-mic[aria-pressed="true"] {
+  color: #ed555d;
+}
+
+.rxfb-controls .rxfb-tools .tool-notice {
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+@media (max-width: 510px) {
+  .rxfb-controls .rxfb-tools .tool-grip,
+  .rxfb-controls .rxfb-tools .tool-separator {
+    display: none;
+  }
+  .rxfb-controls .rxfb-tools .tool-row {
+    gap: 2px;
+  }
+  .rxfb-controls .rxfb-tools .tool-row button {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+  }
+  .rxfb-controls .rxfb-tools .tool-clock {
+    font-size: 11px;
+  }
+}
+@media (max-width: 355px) {
+  .rxfb-controls .rxfb-tools[data-status="recording"] .tool-clock::before {
+    display: none;
+  }
+}
+.rxfb-controls .rxfb-review .rxfb-comment {
+  z-index: 1;
+}
+.rxfb-controls .rxfb-review .rxfb-comment[data-open] {
+  z-index: 2;
+}
+.rxfb-controls .rxfb-review .rxfb-comment .rxfb-pin {
+  cursor: grab;
+  touch-action: none;
+}
+.rxfb-controls .rxfb-comment[data-moving] .rxfb-pin {
+  cursor: grabbing;
+}
+.rxfb-controls .rxfb-review .rxfb-comment[data-moving] .rxfb-preview {
+  visibility: hidden;
+}
+.rxfb-controls .rxfb-review .rxfb-comment[data-moving] .rxfb-outline {
+  opacity: 1;
+}
+.rxfb-controls .rxfb-review .rxfb-check {
+  opacity: 0;
+  scale: 0.7;
+}
+.rxfb-controls .rxfb-review .rxfb-comment[data-saved-now] .rxfb-pin .rxfb-check {
+  opacity: 1;
+  scale: 1;
+}
+.rxfb-controls .rxfb-review .rxfb-comment[data-saved-now] .rxfb-pin :is(.rxfb-plus, .rxfb-number, .rxfb-pencil) {
+  opacity: 0;
+  scale: 0.6;
+  transition-delay: 0ms;
+}
+.rxfb-controls .rxfb-review .rxfb-pin .rxfb-number {
+  font-variant-numeric: tabular-nums;
+}
+.rxfb-controls .rxfb-review .rxfb-pin {
+  min-width: 22px;
+}
+.rxfb-controls .rxfb-review .rxfb-preview {
+  max-height: 76px;
+}
+.rxfb-controls .rxfb-review .rxfb-editor textarea {
+  overflow-wrap: anywhere;
+}
+.rxfb-controls .rxfb-review .rxfb-comment[data-settling] .rxfb-editor {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rxfb-controls .rxfb-review .rxfb-comment[data-saved-now] .rxfb-pin {
+    animation: rxfb-pin-saved 180ms ease-out;
+  }
+  .rxfb-controls .rxfb-tools .tool-clock,
+  .rxfb-controls .rxfb-tools .tool-submit {
+    animation: rxfb-arrive 155ms ease-out;
+  }
+}
+@keyframes rxfb-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rxfb-controls *,
+  .rxfb-controls *::before,
+  .rxfb-controls *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .rxfb-controls .rxfb-tools .tool-row button:active,
+  .rxfb-controls .rxfb-tools .tool-toggle:active .toggle-glyph {
+    transform: none !important;
+  }
+}
+
+.rxfb-controls .rxfb-review :is(.rxfb-toolbar, .rxfb-recovery) {
+  position: fixed;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: none;
+  translate: -50% 0;
+  z-index: 5;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  padding: 6px;
+  max-width: calc(100vw - 24px);
+  width: max-content;
+  font:
+    500 13px/18px
+    system-ui,
+    sans-serif;
+  border-radius: 22px;
+  box-shadow: var(--elevation);
+  background: var(--panel);
+  color: #f8f8fa;
+  color-scheme: dark;
+}
+.rxfb-controls .rxfb-review .rxfb-toolbar .rxfb-status {
+  padding: 5px 10px;
+  overflow-wrap: anywhere;
+}
+.rxfb-controls .rxfb-review .rxfb-toolbar > div:last-child {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.rxfb-controls .rxfb-review .rxfb-recovery svg {
+  color: #ff9097;
+  margin-left: 8px;
+}
+.rxfb-controls .rxfb-review :is(.rxfb-toolbar, .rxfb-recovery) button {
+  background: #37373b;
+  color: #f8f8fa;
+  font: inherit;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  padding: 7px 12px;
+  min-height: 32px;
+  white-space: nowrap;
+  transition: background-color 120ms ease-out;
+}
+.rxfb-controls .rxfb-review :is(.rxfb-toolbar, .rxfb-recovery) button:focus-visible {
+  outline: 2px solid #85c5ff;
+  outline-offset: 2px;
+}
+.rxfb-controls .rxfb-review .rxfb-toolbar button:first-child:not(:only-child),
+.rxfb-controls .rxfb-review .rxfb-recovery button:last-child {
+  background: #006bd6;
+  color: white;
+}
+.rxfb-controls .rxfb-review .rxfb-toolbar button:last-child:not(:only-child),
+.rxfb-controls .rxfb-review .rxfb-recovery button:nth-last-child(2) {
+  background: transparent;
+  color: #ffaaa9;
+}
+@media (hover: hover) and (pointer: fine) {
+  .rxfb-controls .rxfb-review :is(.rxfb-toolbar, .rxfb-recovery) button:hover {
+    background: #49494f;
+  }
+  .rxfb-controls .rxfb-review .rxfb-toolbar button:first-child:not(:only-child):hover,
+  .rxfb-controls .rxfb-review .rxfb-recovery button:last-child:hover {
+    background: #005fc2;
+  }
+  .rxfb-controls .rxfb-review .rxfb-toolbar button:last-child:not(:only-child):hover,
+  .rxfb-controls .rxfb-review .rxfb-recovery button:nth-last-child(2):hover {
+    background: #54272d;
+  }
+}
+@media (pointer: coarse) {
+  .rxfb-controls .rxfb-review :is(.rxfb-toolbar, .rxfb-recovery) button {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rxfb-controls .rxfb-recovery {
+    animation: rxfb-arrive 170ms ease-out;
+  }
+  .rxfb-controls .rxfb-loading {
+    animation: rxfb-spin 900ms linear infinite;
+  }
+}
+@keyframes rxfb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 510px) {
+  .rxfb-controls .rxfb-review :is(.rxfb-toolbar, .rxfb-recovery) {
+    padding: 10px;
+    text-align: center;
+    border-radius: 18px;
+  }
+  .rxfb-controls .rxfb-review .rxfb-toolbar button:first-child:not(:only-child) {
+    flex-basis: 100%;
+  }
+}
+.rxfb-controls .tool-starting,
+.rxfb-controls .tool-unavailable {
+  padding-inline: 10px;
+}
+.rxfb-controls .tool-unavailable {
+  max-width: min(216px, 100vw - 96px);
+  font-size: 12px;
+  line-height: 15px;
+}
+.rxfb-controls .rxfb-transport {
+  gap: 4px;
+}
+.rxfb-controls .rxfb-meter {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 20px;
+  opacity: 0.5;
+  color: currentColor;
+}
+.rxfb-controls .rxfb-meter i {
+  width: 2px;
+  height: 3px;
+  border-radius: 4px;
+  background: currentColor;
+  transition: transform 85ms linear;
+  transform: scaleY(calc(1 + var(--volume, 0) * var(--amp, 2)));
+}
+.rxfb-controls .rxfb-meter i:nth-child(even) {
+  --amp: 3;
+}
+.rxfb-controls .rxfb-meter i:nth-child(3) {
+  --amp: 4;
+}
+.rxfb-controls:has(.rxfb-mic[aria-pressed="false"]) .rxfb-meter {
+  color: currentColor;
+  opacity: 0.85;
+}
+.rxfb-controls .rxfb-transport .tool-pause {
+  width: 30px;
+  height: 32px;
+  min-height: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.rxfb-controls .tool-pause svg:last-child,
+.rxfb-controls [data-paused="true"] .tool-pause svg:first-child {
+  display: none;
+}
+.rxfb-controls [data-paused="true"] .tool-pause svg:last-child {
+  display: block;
+}
+
+.rxfb-controls [data-paused="true"] .tool-clock::before {
+  background: #efa615;
+}
+.rxfb-controls [data-paused="true"] .rxfb-meter {
+  opacity: 0.3;
+}
+.rxfb-controls [data-paused="true"] .tool-clock {
+  color: #ffc269;
+}
+.rxfb-controls .rxfb-tools[data-paused="true"]:not([data-open]) .toggle-glyph::after {
+  background: #efa615;
+}
+.rxfb-controls .rxfb-transport .tool-pause {
+  border: none;
+  border-radius: 9px;
+}
+.rxfb-controls .rxfb-tools[data-paused="true"] .rxfb-transport .tool-pause {
+  background: #ffad2926;
+  color: #ffc269;
+}
+@media (max-width: 510px) {
+  .rxfb-controls .rxfb-tools .rxfb-meter {
+    gap: 1px;
+  }
+  .rxfb-controls .rxfb-tools .rxfb-transport {
+    gap: 0;
+  }
+}
+
+.rxfb-controls .rxfb-tools:not([data-open]) .tool-toggle {
+  padding-inline: 12px;
+}
+.rxfb-controls .toggle-label {
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+}
+.rxfb-controls .rxfb-tools[data-open] .toggle-label {
+  display: none;
+}

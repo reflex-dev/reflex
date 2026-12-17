@@ -1,5 +1,6 @@
 import env from "$/env.json";
 import { parseJson } from "$/utils/helpers/json";
+import showError from "$/utils/helpers/show_error";
 
 /**
  * Upload files to the server.
@@ -204,6 +205,8 @@ export const uploadFiles = async (
     xhr.withCredentials = true;
     xhr.setRequestHeader("Reflex-Client-Token", getToken());
     xhr.setRequestHeader("Reflex-Event-Handler", handler);
+    // The root of the backend the upload reaches, as the socket reports it.
+    xhr.setRequestHeader("Reflex-Backend-Url", new URL(".", url).href);
     // Instrumentation hook (installed by reflex-otel): may add trace headers.
     /** @type {Record<string, string>} */
     const trace_headers = {};
@@ -224,17 +227,13 @@ export const uploadFiles = async (
     .catch((error) => {
       console.log("Upload error:", error.message);
       if (error.rejection) {
-        // Show it as a failed event handler is shown: a toast, or an alert
-        // when the app has no toast provider.
-        if (refs.__toast) {
-          refs.__toast.error("Upload failed.", {
-            description: error.rejection,
-            position: "top-center",
-            id: "upload_error",
-          });
-        } else {
-          window.alert(`Upload failed. ${error.rejection}`);
-        }
+        // Show it as a failed event handler is shown.
+        showError(
+          refs.__toast,
+          "Upload failed.",
+          error.rejection,
+          "upload_error",
+        );
       }
       return false;
     })
