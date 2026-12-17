@@ -1,0 +1,1 @@
+Reflex now logs a warning when a task started by an event handler keeps the event open by entering `async with self` again right after leaving it, which makes the client's next event wait. Wait between the blocks, for example with `await asyncio.sleep(0.01)` (a single `await asyncio.sleep(0)` is not enough), or move long-running work to a background event.
