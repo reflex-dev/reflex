@@ -279,7 +279,7 @@ The `.pyi` audit is 22/22. Leaf sdist rebuilds match. Mixed sibling graphs run. 
 
 ## Re-verification on 0.12.1a2 (2026-12-17)
 
-Packages: reflex and reflex-base 0.12.1a2, reflex-components-radix 0.12.1a2, reflex-otel 0.2.2a2 (train branch @ `5edb16ac4`, all of main merged in), with reflex-components-core 0.12.1a1, sonner 0.10.2a1, dataeditor 0.10.3a1, plotly 0.11.1a1, reflex-hosting-cli 0.2.10, reflex-enterprise 0.10.0. Every original failing repro was re-run first on 0.12.1a1 as the positive control, then on a2, from PyPI-installed venvs only. Details, commands and evidence: `reverify-a2/<group>/RESULTS.md` and `NOTES.md`.
+Packages: reflex and reflex-base 0.12.1a2, reflex-components-radix 0.12.1a2, reflex-otel 0.2.2a2, later reflex-components-sonner 0.10.2a2 (train branch @ `5edb16ac4`, all of main merged in), with reflex-components-core 0.12.1a1, sonner 0.10.2a1, dataeditor 0.10.3a1, plotly 0.11.1a1, reflex-hosting-cli 0.2.10, reflex-enterprise 0.10.0. Every original failing repro was re-run first on 0.12.1a1 as the positive control, then on a2, from PyPI-installed venvs only. Details, commands and evidence: `reverify-a2/<group>/RESULTS.md` and `NOTES.md`.
 
 | finding | fix | a2 result | verdict | group |
 |---|---|---|---|---|
@@ -288,7 +288,7 @@ Packages: reflex and reflex-base 0.12.1a2, reflex-components-radix 0.12.1a2, ref
 | FINDING-003 prod group signal exit | #8334 | group INT/TERM exit 0 with 1 and 2 workers; forced exit still 130/143 with nothing left | FIXED | runtime |
 | FINDING-004 dialog untyped submit | #8328 | 13 a1-broken cases submit again (click and Enter, dev and prod, both motion settings); dev warning once per page, none in prod; untyped Cancel on an invalid form closes without submitting | FIXED | components |
 | FINDING-005 otel older SDK | #8330 | diagnosis names both versions and the import error with correct advice; export works after following it, also with reflex-workflow 0.2.1 | FIXED | packaging-otel-ent |
-| FINDING-006 inline toast theme tokens | #8326 | **not published**: sonner was not re-released in a2 (its only change edited an a1-consumed fragment). Fragment re-added on the train (`90af260b8`), sonner 0.10.2a2 cut (`d341f58dd`); re-verify pending | PENDING | components |
+| FINDING-006 inline toast theme tokens | #8326 (sonner 0.10.2a2) | not in the first a2 wave (its only change edited an a1-consumed fragment); fragment re-added on the train (`90af260b8`), sonner 0.10.2a2 published. On a2 + sonner a2: toast bg equals `rx.color("accent",3)` in light and dark, indigo and grass; `reflex-toast-portal` mirrors the nearest theme; reporter app matches 0.12.0 colors, same-id 25 steps unchanged, no errors | FIXED | components (orchestrator rerun, `out/toast-a2s-*`) |
 | FINDING-007 Redis auth retried | #8327 | wrong password / NOAUTH / ACL user fail in 0.00 s, sync and async; refused connection still retried | FIXED | runtime |
 | FINDING-008 PostCSS pin | #8331 | one postcss 8.5.35, no nested copy under vite | FIXED | packaging-otel-ent, smoke-upgrade |
 | FINDING-009 `enable_state=False` message | #8332 | "To access rx.State in frontend components, the app must enable state: remove enable_state=False from rx.App()." | FIXED | runtime |
@@ -302,7 +302,7 @@ Packages: reflex and reflex-base 0.12.1a2, reflex-components-radix 0.12.1a2, ref
 
 Informational, not blocking:
 - reflex 0.12.1a2 floors the leaves at their a1 versions (`radix>=0.12.1a1`), so pip keeps radix a1 in an environment that already has it; uv and fresh installs take a2. Final materialization lifts prerelease floors to finals.
-- reflex still allows `reflex-hosting-cli>=0.2.3`, so upgrading reflex alone does not bring in the 0.2.10 scan fix.
+- reflex allowed `reflex-hosting-cli>=0.2.3`, so upgrading reflex alone did not bring in the 0.2.10 scan fix. Floor raised to 0.2.10 on the train (`5fd567ec6`), shipping with the final.
 - The scan's `.db` rule is a suffix match shared with `reflex deploy`: `-wal`, `-journal` and `.sqlite` files are still included by both.
 - An `AuthorizationError` injected into redis-py's async connect is still retried, because redis-py re-wraps it; no real server path raises it on the async client.
 

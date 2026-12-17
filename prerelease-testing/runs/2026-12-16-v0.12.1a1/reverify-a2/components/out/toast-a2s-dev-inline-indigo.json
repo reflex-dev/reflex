@@ -1,0 +1,98 @@
+[
+ {
+  "label": "a2s-dev-inline-indigo",
+  "scheme": "light",
+  "probe_accent3": "rgb(230, 244, 254)",
+  "t-plain": {
+   "bg": "rgb(230, 244, 254)",
+   "color": "rgb(13, 116, 206)",
+   "in_radix_root": true,
+   "section_parent": "REFLEX-TOAST-PORTAL.radix-themes light",
+   "accent3_var_here": "#e6f4fe"
+  },
+  "t-percall": {
+   "bg": "rgb(230, 244, 254)",
+   "color": "rgb(13, 116, 206)",
+   "in_radix_root": true,
+   "section_parent": "REFLEX-TOAST-PORTAL.radix-themes light",
+   "accent3_var_here": "#e6f4fe"
+  },
+  "portal": {
+   "portal_el": {
+    "data-accent-color": "blue",
+    "data-gray-color": "slate",
+    "data-panel-background": "translucent",
+    "data-radius": "medium",
+    "data-scaling": "100%",
+    "data-is-root-theme": "false",
+    "class": "radix-themes light",
+    "style": "display: contents;"
+   },
+   "section_chain": [
+    "SECTION",
+    "REFLEX-TOAST-PORTAL.radix-themes.light",
+    "BODY"
+   ],
+   "nearest_theme": {
+    "data-is-root-theme": "true",
+    "data-accent-color": "blue",
+    "data-gray-color": "slate",
+    "data-has-background": "true",
+    "data-panel-background": "translucent",
+    "data-radius": "medium",
+    "data-scaling": "100%",
+    "class": "radix-themes css-0 light"
+   },
+   "template_anchors": 1
+  },
+  "console": []
+ },
+ {
+  "label": "a2s-dev-inline-indigo",
+  "scheme": "dark",
+  "probe_accent3": "rgb(13, 40, 71)",
+  "t-plain": {
+   "bg": "rgb(13, 40, 71)",
+   "color": "rgb(112, 184, 255)",
+   "in_radix_root": true,
+   "section_parent": "REFLEX-TOAST-PORTAL.radix-themes dark",
+   "accent3_var_here": "#0d2847"
+  },
+  "t-percall": {
+   "bg": "rgb(13, 40, 71)",
+   "color": "rgb(112, 184, 255)",
+   "in_radix_root": true,
+   "section_parent": "REFLEX-TOAST-PORTAL.radix-themes dark",
+   "accent3_var_here": "#0d2847"
+  },
+  "portal": {
+   "portal_el": {
+    "data-accent-color": "blue",
+    "data-gray-color": "slate",
+    "data-panel-background": "translucent",
+    "data-radius": "medium",
+    "data-scaling": "100%",
+    "data-is-root-theme": "false",
+    "class": "radix-themes dark",
+    "style": "display: contents;"
+   },
+   "section_chain": [
+    "SECTION",
+    "REFLEX-TOAST-PORTAL.radix-themes.dark",
+    "BODY"
+   ],
+   "nearest_theme": {
+    "data-is-root-theme": "true",
+    "data-accent-color": "blue",
+    "data-gray-color": "slate",
+    "data-has-background": "true",
+    "data-panel-background": "translucent",
+    "data-radius": "medium",
+    "data-scaling": "100%",
+    "class": "radix-themes css-0 dark"
+   },
+   "template_anchors": 1
+  },
+  "console": []
+ }
+]
