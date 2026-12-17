@@ -1,7 +1,7 @@
 # Guide components
 
 Start with [First Thread](../../../../../platform/first_thread.md) for a complete example.
-Write headings, numbered steps, links and tables in ordinary Markdown. Platform guides style numbered steps automatically. In onboarding guides, start each step with a bold title.
+Write headings, numbered steps, links and tables in ordinary Markdown. Platform and Framework guides style numbered steps automatically. In the onboarding guides marked with `.docs-onboarding`, start each step with a bold title.
 
 ## Markdown blocks
 

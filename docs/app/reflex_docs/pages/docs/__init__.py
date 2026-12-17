@@ -385,7 +385,7 @@ def extract_doc_description(
         para = " ".join(para_lines)
         para = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", para)  # images
         para = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", para)  # links -> text
-        para = re.sub(r"[*_`]+", "", para)  # emphasis / inline code
+        para = re.sub(r"[*`]+|(?<!\w)_+|_+(?!\w)", "", para)  # emphasis / inline code
         # Leading reading-time marker ("3 min read", "~3 min ·"). Require a
         # "read" keyword or a "·" separator so real prose that merely opens with
         # "<n> minutes …" isn't mistaken for a badge and stripped of its subject.
