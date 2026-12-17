@@ -1,3 +1,10 @@
+## v0.10.2a2 (2026-12-17)
+
+### Bug Fixes
+
+- An inline toast provider placed inside an `rx.theme` keeps the accent and gray colors, radius, scaling and light or dark appearance of the nearest enclosing theme, so toast styles such as `rx.color("accent", 3)` resolve again. Other CSS variables and styles set on a parent container, including custom styles on the `rx.theme` itself, still do not reach the toasts. ([#8326](https://github.com/reflex-dev/reflex/issues/8326))
+
+
 ## v0.10.2a1 (2026-12-16)
 
 ### Bug Fixes
