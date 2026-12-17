@@ -45,7 +45,7 @@ dependencies = [
   "reflex-components-react-player >= 0.10.1",
   "reflex-components-recharts >= 0.10.1",
   "reflex-components-sonner >= 0.10.2a1",
-  "reflex-hosting-cli >= 0.2.3",
+  "reflex-hosting-cli >= 0.2.10",
 ]
 
 classifiers = [
