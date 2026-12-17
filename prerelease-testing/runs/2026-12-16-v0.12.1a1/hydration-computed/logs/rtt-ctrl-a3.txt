@@ -1,0 +1,7 @@
+lproxy 8231->8230 50ms pid=82644
+S: {"observe_windows_5s": [], "finals": {"t0": "s0", "t1": "s2", "t2": "s2", "t3": "s0", "t4": "s1", "t5": "s1", "t6": "s1"}, "ls_final": "s2", "storage_events_per_tab": {"t0": 6592, "t1": 6627, "t2":
+storm_hydration-computed-ctrl-a3_rtt_S_6_*: storms 1/1 (files 1)
+   storm_hydration-computed-ctrl-a3_rtt_S_6_1.json: storm=True frames_total=58390 quiet2s=17356 tab_finals=['s0', 's1', 's2'] ls=s2 storage_ev_t1=6627
+hydration-computed-ctrl-a3 rtt100 /stamp n=6 run 1: {"path": "/stamp", "n": 6, "converged": false, "storm": true, "windows_5s": [69266, 67277], "frames_total": 181738, "finals": ["c318ac-1", "c318ac-1", "c318ac-1", "0ccb91-1", "c318ac-1", "0ccb91-1"], "storage_events": [23666, 23739, 23661, 23798, 23722, 23773]}
+hydration-computed-ctrl-a3 rtt100 /same n=6 run 1: {"path": "/same", "n": 6, "converged": true, "storm": false, "windows_5s": [0, 0], "frames_total": 52, "finals": ["same", "same", "same", "same", "same", "same"], "storage_events": [0, 1, 1, 1, 1, 1]}
+lproxy 8231 stopped

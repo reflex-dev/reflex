@@ -100,3 +100,63 @@ commits in which its nearest function component re-rendered; `drv/dcs.py <base> 
 | displayed values after every action, dev and prod | identical to 0.12.0 (20/20 dev, 23/23 prod) | — |
 | setter before any reader mounted (late `rx.cond` reader), memo-owned local setter, state-derived defaults (`seed0!`/`seed0?` then `x`/`m`/`y`), push/retrieve, cross-page global | correct, no console errors | same |
 | same name, different defaults (setter vs reader / setter vs setter / reader vs reader) — `apps/csdup` with `DUP_MODE` | `ClientStateConflictError` all 3 | same |
+
+## 4. Re-verification HYD-01/02, HYD-08/09 (fixtures `fixtures/hydration`, patched copy)
+
+The fixture tree was copied to `$W/fx` and patched for this macOS host (patch file `fx_macos.patch` here): Playwright's
+bundled Chromium instead of `/opt/pw-browsers/chromium` (`executable_path=None`), `setsid` replaced by a python
+`os.setsid()` exec, `ps -g` group checks replaced by `kill -0 -- -PGID`, node 22 on PATH in `env.sh`. Env for every
+runner: `SB=$SB WORK=$W/fxwork PORT_RANGES="3220-3239 8220-8239" REDIS_PORT=8238`.
+Positive-control venvs built from PyPI: `$SB/envs/hydration-computed-ctrl-a1` (reflex/reflex-base 0.10.0a1) and
+`-ctrl-a3` (0.10.0a3), `uv --no-config pip install --prerelease=allow 'reflex[db]==0.10.0aN' 'pydantic<2.13'`.
+100 ms RTT runners written for this pass: `bin/fx_rtt.sh <venv> <runs>` (dev, app 3230/8230, latency proxy 8231->8230,
+`REFLEX_API_URL` = proxy; verified in `.web/env.json`) and `bin/fx_rtt_prodredis.sh <venv> <runs>` (prod + Redis 8239,
+app 3232, proxy 3233->3232).
+
+| ID | control | 0.12.1a1 | verdict |
+|---|---|---|---|
+| HYD-01 (F-002) `run_f002.sh <v> prod <label> 3220 3220` | 0.10.0a1: fresh load writes LS `cu_ls, wu_ls, wu_sync, wt_ls` (reproduces) | fresh x2 and returning: LS only `theme` + `reflex:ws://…/_event:expires_at`, SS token, session cookies (framework keys, **identical on 0.12.0**); v2 returning/fresh `*-dark-v2`, `wu-sync-v2`; sync tabs `sync-from-tabA` x3 | still fixed |
+| HYD-02 (F-003) `run_cv.sh` | 0.10.0a1 a/b/g: `CVSTORE MATCHES cvstore_ctrl_a1_dev_abg` (`reload [l='bad']`) | dev seed 4: `CVSTORE MATCHES cvstore_dev.summary.txt`; prod seed 0: differs by one line only — the expected favicon-404 console error no longer appears | still fixed |
+| HYD-08 (A3-11) `run_storm.sh <v> dev 3 3222 8222 S 6` + `summ_s.py` | 0.10.0a3: storms 3/3 localhost (20k-55k frames), 1/1 at 100 ms RTT | localhost 0/3, 100 ms RTT dev 0/3; all 7 tabs + LS `s5`, 117-121 frames, 0 in the quiet window | still fixed |
+| HYD-09 (A3-12) `run_stamp2.sh <v> dev 3222 8222 3 1 6` | 0.10.0a3: /stamp storm 2/2 localhost (100k-200k frames), 1/1 at RTT | /stamp 0/3 localhost, 0/3 RTT dev, 0/3 RTT prod+Redis; one value in all 6 tabs; /same quiet; Playwright restore 7 + click (prod+Redis RTT) 3/3 converged `red`, docs6 2/2 one slug | still fixed |
+
+Not run: the raw-CDP headful background-tab scenarios (`vraw.sh`, need xvfb / would open visible windows on the
+shared desktop); the restore/docs scenarios ran headless through `vh_tabs.py` instead.
+
+## 5. Adjacent: exception handler that redirects (`HC_REDIRECT=1`, `drv/d8011r.py <base> <log>`)
+
+Handler returns `rx.redirect("/b")`; fresh context loads `/` with `profile` raising.
+0.12.1a1: 1 handler call, trace `on_load_a#1 | on_load_b#1 | on_load_b2#1` (the original page's on_load runs, then the
+target's). 0.12.0: trace `on_load_b#1 | on_load_b2#1` (hydration failed, `/`'s on_load never ran). Intended per the
+changelog ("still runs the page's on_load handlers"), but worth knowing for apps whose handler sends users to a login
+page: the protected page's on_load now runs first. Not reported as an issue.
+
+## Issues
+
+### I-1 (LOW, new behavior of #8011, not a regression): only the first raising computed var is ever reported
+Repro: `apps/hc`, `bin/start.sh new $W/apps/hc x dev 3220 8220`, `drv/d8011b.py http://localhost:3220 logs/x.log out.json`
+(scenario E: `async`, `sync`, `other` all raising). Every full load calls the handler once with `KeyError: 'sync-broken'`;
+`async-broken` and `other-broken` never appear in the server log (`grep -c` in that run = only the B-scenario lines),
+also with the stock handler (one `[Reflex Backend Exception]` per load). By design per the PR ("one error is
+reported"), but for independent vars on different states this hides real failures until the first is fixed; nothing
+is even logged at debug level. In 0.12.0 the page load failed outright, so not a regression.
+
+### I-2 (LOW, pre-existing, identical on 0.12.0): client-side navigation to a route whose computed var raises
+Repro: `apps/hc`, full load `/item/1`, click the `/item/bad` link (`Item.item_name` raises for `iid == "bad"`).
+Result on both versions: `is_hydrated` stays **false** (anything gated on it stays in its loading state), the page at
+URL `/item/bad` keeps showing `item:1`, handler called once, `on_load_item` for `bad` does not run; browser back to
+`/item/1` recovers. #8011 fixed the full-load path (`/item/bad` loaded directly hydrates, shows the compiled default
+`item:` and runs on_load) but the navigation path — the event that changes the router recomputes the var — still fails
+the whole event. Same root cause as the PR's documented limits (`hyd`, `unc`: event deltas cannot tolerate a raising
+var), and as an on_load that changes a dependency of a raising var: its entire delta is dropped (`/b` with `other`
+broken shows `loads_b` one behind, 2 handler calls per load). Evidence: `results/hc-new-dev.json` steps s19-s22,
+`results/hc-prev-dev.json` same steps.
+
+## Summary
+* #8011: works as described for cached sync/async/dependent and route-arg vars, dev + prod + Redis (8 workers), exactly
+  one handler call per hydration, on_load runs, recovers after the var stops raising; documented limits reproduce as
+  documented (and identically on 0.12.0). Also fixes the `coroutine ... was never awaited` warning of 0.12.0.
+* #8269: fix confirmed against a reproducing 0.12.0 control (offline 14/20, browser 6/6); no missed update across 16
+  indirect dependency shapes; startup claim confirmed (50x add_page 1.65 s -> 0.055 s).
+* #8029: setter-only components stop re-rendering (80 -> 0), readers unaffected, values identical, prod OK.
+* HYD-01, HYD-02, HYD-08, HYD-09: still fixed, each with a reproducing positive control.

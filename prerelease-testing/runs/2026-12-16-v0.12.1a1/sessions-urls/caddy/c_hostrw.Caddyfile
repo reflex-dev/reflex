@@ -1,0 +1,27 @@
+{
+	admin off
+	skip_install_trust
+	auto_https disable_redirects
+	local_certs
+}
+# Host-rewriting proxy: the app sees Host = upstream; Caddy adds X-Forwarded-Host/-Proto/-For itself
+https://app.qa.test:3110, https://localhost:3110, https://127.0.0.1:3110 {
+	tls internal
+	reverse_proxy 127.0.0.1:3101 {
+		header_up Host {upstream_hostport}
+	}
+}
+# another site (attacker page) for the fixation attempt
+https://evil.qa-other.test:3113 {
+	tls internal
+	root * $W/evil
+	file_server
+}
+# pass-through proxy: keeps Host, forwards the client's X-Forwarded-* (trusted_proxies so Caddy does not strip them)
+https://pass.qa.test:3114 {
+	tls internal
+	reverse_proxy 127.0.0.1:3101 {
+		header_up Host {host}:3114
+		trusted_proxies 0.0.0.0/0
+	}
+}

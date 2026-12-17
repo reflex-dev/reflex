@@ -1,0 +1,13 @@
+count: 3
+set-cookie: [["__Host-reflex_session_c9b75490c568", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=None", "Secure", "Partitioned"]], ["reflex_session_c9b75490c568", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=Lax"]]]
+blocked: [(['InvalidPrefix'], '__Host-reflex_session_c9b75490c568')]
+jar: [('reflex_session_c9b75490c568', '192.168.0.105', False, 'Lax', None)]
+ctxinfo from page: {'GET': '200 {"session":null}', 'POST': '200 {"session":"816f4827ee7282f8d96bd39f2f771e05bf599567a986a8646d0d53b8b02af4be"}'}
+upload: 'hello.txt:6'
+after reload: 3
+after nav /other: 3
+after back: 3
+new tab count (fresh tab state expected 0): 0
+new tab after inc: 1
+bad responses: []
+console: ['[log] Disconnect websocket on page navigation']

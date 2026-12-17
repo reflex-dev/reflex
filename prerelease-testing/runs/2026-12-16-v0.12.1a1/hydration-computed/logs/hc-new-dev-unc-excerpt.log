@@ -1,0 +1,76 @@
+ted/hc/hc']
+[INFO] Starting granian (main PID: 15887)
+[INFO] Listening at: http://0.0.0.0:8220
+[INFO] Spawning worker-1 with PID: 15934
+Debug: Overriding config value loglevel with env var LOGLEVEL=debug
+Debug: Overriding config value frontend_port with env var FRONTEND_PORT=3220
+Debug: Overriding config value backend_port with env var BACKEND_PORT=8220
+Warning: `reflex_base.plugins.sitemap.SitemapPlugin` plugin is enabled by 
+default, but not explicitly added to the config. If you want to use it, please 
+add it to the `plugins` list in your config inside of `rxconfig.py`. To disable 
+this plugin, add `SitemapPlugin` to the `disable_plugins` list.
+Debug: Registered lifespan task: _setup_event_processor
+Debug: Started lifespan task: _setup_event_processor as asynccontextmanager
+[INFO] Started worker-1
+Debug:   ➜  Local:   http://localhost:3220/
+App running at: http://localhost:3220/
+Backend running at: http://0.0.0.0:8220
+Debug:   ➜  Network: http://192.168.0.105:3220/  en1
+Debug:   ➜  Network: http://100.80.29.50:3220/   utun8
+Debug: 5:39:28 PM [vite] (ssr) connected.
+HCHANDLER #1 KeyError: 'sync-broken'
+HCHANDLER #2 KeyError: 'other-broken'
+HCHANDLER #3 KeyError: 'user'
+HCHANDLER #4 KeyError: 'user'
+HCHANDLER #5 KeyError: 'user'
+HCHANDLER #6 ValueError: bad item id
+HCHANDLER #7 ValueError: bad item id
+HCHANDLER #8 KeyError: 'hyd-broken'
+HCHANDLER #9 KeyError: 'hyd-broken'
+HCHANDLER #10 KeyError: 'unc-broken'
+HCHANDLER #11 KeyError: 'unc-broken'
+Error flushing delta after handler State.hydrate_and_load failed:
+Traceback (most recent call last):
+  File "<site>/reflex_base/event/processor/base_state_processor.py", line 1243, in _execute_event
+    return await process_event(
+           ^^^^^^^^^^^^^^^^^^^^
+  File "<site>/reflex_base/event/processor/base_state_processor.py", line 962, in process_event
+    events = await fn(state, **payload)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site>/reflex/state.py", line 2130, in hydrate_and_load
+    for state_name, changes in (await self._get_resolved_delta()).items():
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site>/reflex/state.py", line 1723, in _get_resolved_delta
+    return await super()._get_resolved_delta()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site>/reflex_base/state/node.py", line 760, in _get_resolved_delta
+    return await resolve_delta(self)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site>/reflex_base/state/delta.py", line 457, in resolve_delta
+    delta = await _resolve_delta(state.get_delta())
+                                 ^^^^^^^^^^^^^^^^^
+  File "<site>/reflex_base/state/node.py", line 752, in get_delta
+    return build_delta(self)
+           ^^^^^^^^^^^^^^^^^
+  File "<site>/reflex_base/state/delta.py", line 430, in build_delta
+    delta.update(substates[substate].get_delta())
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site>/reflex_base/state/node.py", line 752, in get_delta
+    return build_delta(self)
+           ^^^^^^^^^^^^^^^^^
+  File "<site>/reflex_base/state/delta.py", line 409, in build_delta
+    state.get_value(prop),
+    ^^^^^^^^^^^^^^^^^^^^^
+  File "<site>/reflex_base/state/node.py", line 638, in get_value
+    if isinstance(val := getattr(self, key), MutableProxy):
+                         ^^^^^^^^^^^^^^^^^^
+  File "<site>/reflex_base/vars/base.py", line 3120, in __get__
+    value = self.fget(instance)
+            ^^^^^^^^^^^^^^^^^^^
+  File "<W>/hc/hc/hc.py", line 67, in unc
+    _check("unc")
+  File "<W>/hc/hc/hc.py", line 28, in _check
+    raise KeyError(f"{name}-broken")
+KeyError: 'unc-broken'
+
+During handling of the above exception, another exception occurred:

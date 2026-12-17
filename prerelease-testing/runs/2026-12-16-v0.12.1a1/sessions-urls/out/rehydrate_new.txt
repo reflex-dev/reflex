@@ -1,0 +1,15 @@
+== first event after expiry: upload
+  before: count=1 loads(index,other)=(0,1) bu='http://127.0.0.1:3101/' uploaded='' log=['on_load_other path=/other/']
+  redis keys for this token: ['<tok>_reflex___state____state', '<tok>_reflex___state____state.suapp___suapp___s', 'token_manager_socket_record_<tok>'] -> deleting 2
+  after upload: count=0 loads(index,other)=(0,0) bu='http://127.0.0.1:3101/' uploaded='hello.txt:6' log=['upload|bu=http://127.0.0.1:3101/|path=|tok=n|sid=n|host=|origin=']
+    upload response: ['200 {"delta": {"reflex___state____state": {"is_hydrated_rx_state_": false, "rx_router_headers_rx_state_": {"host": "", "origin": "", "upgrade": "", "connection": "", "pragma": "", "cache_control": "", "user_agent": "", "sec_websocket_version": "", "sec_websocket_key": "", "sec_websocket_extensions": "", "accept_encoding": "", "accept_language": "", "raw_headers": {}}, "rx_router_page_rx_state_": {"host": "", "path": "", "raw_path": "", "full_path": "", "full_raw_path": "", "params": {}}, "rx_router_route_id_rx_state_": "", "rx_router_session_rx_state_": {"client_token": "", "client_ip": "", "session_id": "", "backend_url": "http://127.0.0.1:3101/"}, "rx_router_url_rx_state_": {"scheme": "", "net']
+  after next click: count=1 loads(index,other)=(0,1) bu='http://127.0.0.1:3101/' uploaded='hello.txt:6' log=['upload|bu=http://127.0.0.1:3101/|path=|tok=n|sid=n|host=|origin=', 'on_load_other path=/other/']
+  after one more click: count=2 loads(index,other)=(0,1) bu='http://127.0.0.1:3101/' uploaded='hello.txt:6' log=['upload|bu=http://127.0.0.1:3101/|path=|tok=n|sid=n|host=|origin=', 'on_load_other path=/other/']
+  console: []
+== first event after expiry: click
+  before: count=1 loads(index,other)=(0,1) bu='http://127.0.0.1:3101/' uploaded='' log=['on_load_other path=/other/']
+  redis keys for this token: ['<tok>_reflex___state____state.suapp___suapp___s', '<tok>_reflex___state____state', 'token_manager_socket_record_<tok>'] -> deleting 2
+  after click: count=1 loads(index,other)=(0,1) bu='http://127.0.0.1:3101/' uploaded='' log=['on_load_other path=/other/']
+  after upload: count=1 loads(index,other)=(0,1) bu='http://127.0.0.1:3101/' uploaded='hello.txt:6' log=['on_load_other path=/other/', 'upload|bu=http://127.0.0.1:3101/|path=/other/|tok=y|sid=y|host=127.0.0.1:3101|origin=http://127.0.0.1:3101']
+  after one more click: count=2 loads(index,other)=(0,1) bu='http://127.0.0.1:3101/' uploaded='hello.txt:6' log=['on_load_other path=/other/', 'upload|bu=http://127.0.0.1:3101/|path=/other/|tok=y|sid=y|host=127.0.0.1:3101|origin=http://127.0.0.1:3101']
+  console: []

@@ -236,6 +236,14 @@ if os.environ.get("HC_DEFAULT_HANDLER"):
         return _orig(exception)
 
 
+if os.environ.get("HC_REDIRECT"):
+
+    def handler(exception: Exception) -> rx.event.EventSpec:  # noqa: F811
+        HANDLER_CALLS.append(repr(exception))
+        print(f"HCHANDLER #{len(HANDLER_CALLS)} {type(exception).__name__}: {exception}", flush=True)
+        return rx.redirect("/b")
+
+
 app = rx.App(backend_exception_handler=handler)
 app.add_page(index, route="/", on_load=Auth.on_load_a)
 app.add_page(page_b, route="/b", on_load=[Other.on_load_b, Other.on_load_b2])

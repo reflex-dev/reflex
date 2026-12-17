@@ -1,0 +1,21 @@
+hydrated: 1 | final url: https://app.qa.test/
+count: 3
+session exchange: ['POST 200']
+jar: [('__Host-reflex_session_', 'app.qa.test', True, 'None', 'https://qa.test')]
+bu rendered: https://app.qa.test/
+handler: see|bu=https://app.qa.test/|path=/|tok=y|sid=y|host=127.0.0.1:3101|origin=https://app.qa.test
+upload: 'hello.txt:6' ['200 https://app.qa.test/_upload hdr=https://app.qa.test/'] | handler: upload|bu=https://app.qa.test/|path=/|tok=y|sid=y|host=127.0.0.1:3101|origin=https://app.qa.test
+dl_upload: event=['_download {"url":"https://app.qa.test/_upload/hello.txt","filename":""}'] download=[('https://app.qa.test/_upload/hello.txt', 'hello\n')]
+dl_bg: event=['_download {"url":"https://app.qa.test/_upload/hello.txt","filename":""}'] download=[('https://app.qa.test/_upload/hello.txt', 'hello\n')]
+send_dl: event=['_download {"url":"https://app.qa.test/_upload/hello.txt","filename":""}'] download=[('https://app.qa.test/_upload/hello.txt', 'hello\n')]
+send_stream: event=['_download {"url":"https://app.qa.test/_upload/hello.txt","filename":""}'] download=[('https://app.qa.test/_upload/hello.txt', 'hello\n')]
+dl_plain: event=['_download {"url":"/_upload/hello.txt","filename":"hello.txt"}'] download=[('https://app.qa.test/_upload/hello.txt', 'hello\n')]
+fe_dl_upload: event=[] download=[('https://app.qa.test/_upload/hello.txt', 'hello\n')]
+after reload: 3 sockets: ['WS wss://app.qa.test/_event/']
+after nav /other: 3 https://app.qa.test/other
+after back: 3
+goto /other (no slash): final https://app.qa.test/other/ status 200 chain ['https://app.qa.test/other', 'https://app.qa.test/other/'] count: 3
+rd_upload_ext: event=['_redirect {"path":"https://app.qa.test/_upload/hello.txt","external":true,"popup":false,"replace":false}'] download=[('https://app.qa.test/_upload/hello.txt', 'hello\n')] url=https://app.qa.test/
+second context count: 0 bu: 
+bad responses: []
+console: ['[log] Disconnect websocket on page navigation', '[log] Disconnect websocket on page navigation', '[log] Disconnect websocket on page navigation']

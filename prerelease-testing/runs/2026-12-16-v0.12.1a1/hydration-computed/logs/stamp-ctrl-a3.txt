@@ -1,0 +1,4 @@
+state.js md5: caea5520
+hydration-computed-ctrl-a3 dev /stamp n=6 run 1: {"path": "/stamp", "n": 6, "converged": false, "storm": true, "windows_5s": [76520, 74099], "frames_total": 202950, "finals": ["20a441-1", "81841c-1", "44fe32-1", "fb82de-1", "81841c-1", "1dc69d-1"], "storage_events": [26345, 26452, 26460, 26491, 26478, 26471]}
+hydration-computed-ctrl-a3 dev /stamp n=6 run 2: {"path": "/stamp", "n": 6, "converged": false, "storm": true, "windows_5s": [37643, 33286], "frames_total": 102619, "finals": ["effd90-1", "711ce5-1", "427e20-1", "1ccf08-1", "effd90-1", "427e20-1"], "storage_events": [13399, 13359, 13405, 13345, 13362, 13403]}
+hydration-computed-ctrl-a3 dev /same n=6 run 1: {"path": "/same", "n": 6, "converged": true, "storm": false, "windows_5s": [0, 0], "frames_total": 49, "finals": ["same", "same", "same", "same", "same", "same"], "storage_events": [0, 1, 1, 1, 1, 1]}

@@ -1,0 +1,21 @@
+[cm_dev_new localhost] count: 3|upload: 'hello.txt:6'|after reload: 3|after nav /other: 3|after back: 3|tab2: 0|new tab after inc: 1|
+    set-cookie: [["__Host-reflex_session_c9b75490c568", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=None", "Secure", "Partitioned"]], ["reflex_session_c9b75490c568", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=Lax"]]]
+    blocked: []
+    jar: [('__Host-reflex_session_c9b75490c568', 'localhost', True, 'None', 'http://localhost'), ('reflex_session_c9b75490c568', 'localhost', False, 'Lax', None)]
+    bad responses: []
+    console: ['[log] Disconnect websocket on page navigation']
+[cm_dev_new 127.0.0.1] count: 3|upload: 'hello.txt:6'|after reload: 3|after nav /other: 3|after back: 3|tab2: 0|new tab after inc: 1|
+    set-cookie: [["__Host-reflex_session_c9b75490c568", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=None", "Secure", "Partitioned"]], ["reflex_session_c9b75490c568", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=Lax"]]]
+    blocked: []
+    jar: [('__Host-reflex_session_c9b75490c568', '127.0.0.1', True, 'None', 'http://127.0.0.1'), ('reflex_session_c9b75490c568', '127.0.0.1', False, 'Lax', None)]
+    bad responses: []
+    console: ['[log] Disconnect websocket on page navigation']
+[cm_dev_new 192.168.0.105] count: 3|upload: 'hello.txt:6'|after reload: 3|after nav /other: 3|after back: 3|tab2: 0|new tab after inc: 1|
+    set-cookie: [["__Host-reflex_session_c9b75490c568", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=None", "Secure", "Partitioned"]], ["reflex_session_c9b75490c568", ["Path=/", "Max-Age=604800", "HttpOnly", "SameSite=Lax"]]]
+    blocked: [(['InvalidPrefix'], '__Host-reflex_session_c9b75490c568')]
+    jar: [('reflex_session_c9b75490c568', '192.168.0.105', False, 'Lax', None)]
+    bad responses: []
+    console: ['[log] Disconnect websocket on page navigation']
+    log: Warning: Session cookies for the page at 'http://192.168.0.105:3100' are not 
+    log: Secure, because the page is served over plain HTTP, where browsers drop Secure 
+    log: cookies. Serve the app over HTTPS. This warning is logged once per worker.

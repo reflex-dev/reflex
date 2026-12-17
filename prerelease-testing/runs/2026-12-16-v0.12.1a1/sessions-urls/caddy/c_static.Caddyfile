@@ -1,0 +1,29 @@
+{
+	admin off
+	skip_install_trust
+	auto_https disable_redirects
+	local_certs
+}
+# exported frontend (api_url http://localhost:8103 baked in), plain HTTP, backend-only server on :8103
+http://:3112 {
+	root * $W/static/split_new
+	try_files {path} {path}/ /404.html
+	file_server
+}
+http://:3115 {
+	root * $W/static/split_prev
+	try_files {path} {path}/ /404.html
+	file_server
+}
+# backend_path=/api: static frontend and the backend under /api on one https origin
+https://app.qa.test:3111 {
+	tls internal
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8102
+	}
+	handle {
+		root * $W/static/bp_new
+		try_files {path} {path}/ /404.html
+		file_server
+	}
+}
