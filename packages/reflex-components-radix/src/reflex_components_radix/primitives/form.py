@@ -23,7 +23,7 @@ _FORM_CONTROL_CHILD_TYPES = (BaseInput, Select, Textarea, DebounceInput)
 class FormComponent(RadixPrimitiveComponentWithClassName):
     """Base class for all @radix-ui/react-form components."""
 
-    library = "@radix-ui/react-form@0.3.0"
+    library = "@radix-ui/react-form@0.3.4"
 
 
 class FormRoot(FormComponent, HTMLForm):
