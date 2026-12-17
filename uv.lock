@@ -4549,12 +4549,14 @@ source = { editable = "packages/reflex-feedback" }
 dependencies = [
     { name = "reflex" },
     { name = "reflex-base" },
+    { name = "reflex-build-sdk", extra = ["httpx2"] },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "reflex", editable = "." },
     { name = "reflex-base", editable = "packages/reflex-base" },
+    { name = "reflex-build-sdk", extras = ["httpx2"], editable = "packages/reflex-build-sdk" },
 ]
 
 [[package]]

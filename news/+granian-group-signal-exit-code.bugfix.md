@@ -1,0 +1,1 @@
+`reflex run --env prod` exits with code 0 again, without logging `Unexpected exit from worker-1`, when it is stopped by a signal sent to its whole process group, such as a terminal Ctrl-C or systemd's `KillMode=control-group`.
