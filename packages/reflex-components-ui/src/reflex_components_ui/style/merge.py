@@ -27,6 +27,7 @@ from reflex_components_ui.style.lower import (
     apply_layer,
     finish,
     freeze,
+    layer_of,
     lower_layer,
     prop_breakpoint,
 )
@@ -860,7 +861,7 @@ def over(under: Merged, top: Merged) -> Merged:
     Returns:
         The styles of the one element.
     """
-    layer = (top.style.style, ())
+    layer = layer_of(top.style.style)
     props = dict(under.style.style)
     apply_layer(props, layer)
     # A whole style bound to state is a Var, which has no truth value.

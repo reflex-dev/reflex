@@ -1590,6 +1590,29 @@ def _overlay(old: Any, new: dict[str, Any]) -> dict[str, Any]:
     return merged
 
 
+def layer_of(style: dict[str, LoweredValue]) -> Layer:
+    """Read a merged style as a layer to lay over another element's style.
+
+    A shorthand the style keeps whole, as it does one bound to state, replaces
+    the longhands of the styles under it wherever it applies without a
+    condition: StyleX would let them win. Longhands the style sets itself are
+    laid again after.
+
+    Args:
+        style: The merged style.
+
+    Returns:
+        The style, with the longhands its shorthands replace.
+    """
+    return style, tuple([
+        longhand
+        for prop, value in style.items()
+        if (value.__class__ is not dict or "default" in value)
+        and (longhands := _REPLACES.get(prop)) is not None
+        for longhand in longhands
+    ])
+
+
 def apply_layer(target: dict[str, LoweredValue], layer: Layer) -> None:
     """Merge a later style over the properties merged so far, in place.
 

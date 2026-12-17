@@ -828,6 +828,43 @@ def test_over_lays_the_styles_of_a_child_on_those_of_its_parent():
     assert merged.parts == {"icon": Merged(Lowered({"width": "1em"}))}
 
 
+def test_over_drops_the_longhands_of_the_parent_a_whole_shorthand_of_the_child_replaces():
+    """StyleX lets a longhand win over a shorthand, so the parent's longhands go."""
+    spacing = Var(_js_expr="spacing", _var_type=str)
+    parent = merge(
+        "rx.ui.flex",
+        {"base": {"margin_top": "20px", "padding_left": "1px", "color": "red"}},
+    )
+    child = merge("rx.ui.box", {}, {}, {"margin": spacing})
+    assert over(parent, child) == Merged(
+        Lowered({
+            "paddingLeft": "1px",
+            "color": "red",
+            "margin": spacing,
+        })
+    )
+    # A longhand the child sets after its shorthand stays: it wins in the child too.
+    child = merge("rx.ui.box", {}, {}, [{"margin": spacing}, {"margin_top": "2px"}])
+    assert over(parent, child) == Merged(
+        Lowered({
+            "paddingLeft": "1px",
+            "color": "red",
+            "margin": spacing,
+            "marginTop": "2px",
+        })
+    )
+    # A shorthand the child sets only under a condition replaces nothing else.
+    child = merge("rx.ui.box", {}, {}, {"_hover": {"margin": spacing}})
+    assert over(parent, child) == Merged(
+        Lowered({
+            "marginTop": "20px",
+            "paddingLeft": "1px",
+            "color": "red",
+            "margin": {":hover": spacing},
+        })
+    )
+
+
 def test_over_keeps_the_whole_style_of_the_child_over_that_of_its_parent():
     """A whole style bound to state is a Var: it is chosen without its truth."""
     parent = merge("rx.ui.flex", {"base": {"color": "red"}}, {}, SIZE)
