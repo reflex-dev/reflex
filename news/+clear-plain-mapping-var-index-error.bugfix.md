@@ -1,1 +1,0 @@
-Indexing a plain Python mapping with a Var now raises a clearer error that explains the data must be attached to a State, wrapped with `rx.Var.create()`, or passed as an `rx.Var[...]` argument to an `@rx.memo` function.

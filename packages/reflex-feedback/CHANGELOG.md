@@ -1,3 +1,21 @@
+## v0.1.2 (2026-12-17)
+
+### Bug Fixes
+
+- `FeedbackPlugin` now imports its feedback handler when the app compiles, not only when the backend starts. A deployed app with the plugin no longer shows "A new version of this app is available" on its first load, or reports its handler's state as unknown. That includes an app on Reflex Build that names no handler. ([#8346](https://github.com/reflex-dev/reflex/issues/8346))
+
+
+## v0.1.1 (2026-12-16)
+
+### Features
+
+- In an app Reflex Build deploys or previews (`REFLEX_APP_ID` and `REFLEX_ACCESS_TOKEN` are set), `FeedbackPlugin` with no `on_feedback_received` or `REFLEX_FEEDBACK_HANDLER` now sends feedback to the app's owner on Reflex Build, so enabling the plugin is all such an app needs: ([#8324](https://github.com/reflex-dev/reflex/issues/8324))
+
+  ```bash
+  REFLEX_EXTRA_PLUGINS=reflex_feedback.FeedbackPlugin
+  ```
+
+
 ## v0.1.0 (2026-12-16)
 
 ### Features
