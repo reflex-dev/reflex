@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# How many times in a row the release may find blocks sharing the lock before
+# How many rounds in a row the release may find blocks sharing the lock before
 # it warns that a task keeps the event open.
 SHARER_ROUNDS_WARNING = 10
 
@@ -546,9 +546,13 @@ class EventContext(BaseContext):
                         f"`async with self` blocks of task(s) {names}, and the "
                         "client's next event waits for it. A task that enters "
                         "the state again right after leaving it keeps the event "
-                        "open: await something between the blocks, or run "
+                        "open: wait between the blocks, for example with "
+                        "`await asyncio.sleep(0.01)` (a single "
+                        "`await asyncio.sleep(0)` is not enough), or run "
                         "long-running work in a background event."
                     )
+            else:
+                sharer_rounds = 0
             if cancelling or cancelled:
                 for task in {*pending.values()} - notified:
                     notified.add(task)

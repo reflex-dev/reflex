@@ -6211,13 +6211,75 @@ async def test_back_to_back_blocks_of_a_task_warn_that_the_event_stays_open(
                 f"An event is still waiting after {SHARER_ROUNDS_WARNING} "
                 "`async with self` blocks of task(s) ticker, and the client's next "
                 "event waits for it. A task that enters the state again right after "
-                "leaving it keeps the event open: await something between the "
-                "blocks, or run long-running work in a background event."
+                "leaving it keeps the event open: wait between the blocks, for "
+                "example with `await asyncio.sleep(0.01)` (a single "
+                "`await asyncio.sleep(0)` is not enough), or run long-running "
+                "work in a background event."
             )
         ]
         if warned
         else []
     )
+
+
+async def test_waiting_between_blocks_of_a_task_lets_its_event_end(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+    caplog: pytest.LogCaptureFixture,
+):
+    """A task that waits between its blocks lets its event end after the first one.
+
+    The event waits only for the block in progress when the handler returns.
+    Once the task waits between blocks, the release finds none sharing the
+    lock and ends the event, and later blocks take the lock on their own, so
+    nothing is reported.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        token: The client token.
+        caplog: Fixture capturing log records.
+    """
+    entered = asyncio.Event()
+    detached: list[asyncio.Task] = []
+    blocks_done: list[int] = []
+
+    class WaitingTickerState(State):
+        n: int = 0
+
+        async def _tick(self):
+            """Enter the state repeatedly, waiting between the blocks."""
+            for _ in range(SHARER_ROUNDS_WARNING + 5):
+                async with self:
+                    entered.set()
+                    await asyncio.sleep(0.001)
+                    self.n += 1
+                blocks_done.append(self.n)
+                await asyncio.sleep(0.01)
+
+        @event
+        async def run(self):
+            """Start the ticker and return once it shares the lock."""
+            detached.append(asyncio.create_task(self._tick(), name="ticker"))
+            await entered.wait()
+
+    with caplog.at_level(logging.WARNING, logger="reflex_base.event.context"):
+        async with real_base_state_processor as processor:
+            future = await processor.enqueue(
+                token, Event.from_event_type(WaitingTickerState.run())[0]
+            )
+            await asyncio.wait_for(future.wait_all(), timeout=5)
+            ended_after = len(blocks_done)
+            await asyncio.wait_for(asyncio.gather(*detached), timeout=5)
+
+    assert ended_after == 1
+    assert blocks_done == list(range(1, SHARER_ROUNDS_WARNING + 6))
+    assert [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "reflex_base.event.context"
+    ] == []
 
 
 async def test_task_of_a_background_handler_waits_for_its_final_flush(
