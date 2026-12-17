@@ -881,6 +881,11 @@ async def execute_event_inline(spec: EventSpec) -> Any:
         )
         raise EventHandlerTypeError(msg)
     handler = registered.handler
+    locks = ctx.state_locks
+    # A lock being taken again for the event's tasks is one this run would
+    # have found held, had it not been released for others meanwhile.
+    while locks.continuing is not None:
+        await locks.wait_to_share()
     root_state = ctx.locked_root
     if root_state is None:
         (future,) = await ctx.enqueue(event)
@@ -904,7 +909,10 @@ async def execute_event_inline(spec: EventSpec) -> Any:
         # Nothing to register here, and nothing to unregister after.
         task = None
     else:
-        ctx.inline_tasks.add(task)
+        ctx.inline_tasks[task] = None
+        # The tree is in use again: a block held back until the lock is
+        # released shares it instead, as this run may wait for its task.
+        locks.wake()
     try:
         # Inside the registered run, so the lock stays held while a
         # middleware awaits.
@@ -918,8 +926,9 @@ async def execute_event_inline(spec: EventSpec) -> Any:
             root_state=root_state,
         )
     finally:
-        if task is not None:
-            ctx.inline_tasks.discard(task)
+        # The release waits for the run, not for whatever its task does next.
+        if task is not None and (ended := ctx.inline_tasks.pop(task)) is not None:
+            ended.set_result(None)
 
 
 async def process_event(
