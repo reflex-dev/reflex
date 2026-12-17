@@ -385,6 +385,67 @@ test("a redirect to another site releases the session lock of the connection it 
   }
 });
 
+test("a lock request queued before a redirect to another site does not keep the lock once connected", async () => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  localStorage.clear();
+  const location = Object.getOwnPropertyDescriptor(window, "location");
+  Object.defineProperty(window, "location", {
+    configurable: true,
+    value: Object.assign(new URL(window.location.href), { assign: vi.fn() }),
+  });
+  // Another tab holds the exclusive lock until it is released.
+  let releaseOtherTab;
+  let held = new Promise((resolve) => {
+    releaseOtherTab = resolve;
+  });
+  const request = vi.fn((_name, callback) => {
+    const run = held.then(() => callback());
+    held = run.catch(() => {});
+    return run;
+  });
+  Object.defineProperty(navigator, "locks", {
+    configurable: true,
+    value: { request },
+  });
+  let loop;
+  try {
+    loop = await mountEventLoop();
+    const { socket } = loop;
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(socket.connect).not.toHaveBeenCalled();
+
+    await state.applyEvent(
+      {
+        name: "_redirect",
+        payload: { path: "https://idp.example.com/logout" },
+      },
+      socket,
+      navigate,
+      params,
+    );
+    // The navigation did not leave the page, which queues a second request.
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(request).toHaveBeenCalledTimes(2);
+
+    // The first request connects, then the second one is granted.
+    await act(async () => releaseOtherTab());
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+    socket.connected = true;
+    await act(async () => socket.trigger("connect"));
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+
+    // The second request released the lock, so another tab gets it.
+    const otherTab = vi.fn();
+    request("other-tab", otherTab);
+    await act(async () => {});
+    expect(otherTab).toHaveBeenCalledTimes(1);
+  } finally {
+    await loop?.unmount();
+    delete navigator.locks;
+    Object.defineProperty(window, "location", location);
+  }
+});
+
 test("a connection that cannot be attempted is a connection error, not a rejection", async () => {
   // What a browser does when the site may not store data.
   const denied = new DOMException(

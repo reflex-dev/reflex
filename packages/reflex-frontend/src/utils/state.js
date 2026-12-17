@@ -1888,7 +1888,13 @@ export const connect = async (
       socket.current.wait_connect = true;
       const current = socket.current;
       const start = () => {
-        if (socket.current !== current || current.leavingPage) {
+        // A request queued before leavePage can be granted after an attempt
+        // made once the page was visible again has already connected.
+        if (
+          socket.current !== current ||
+          current.leavingPage ||
+          current.connected
+        ) {
           releaseBootstrap();
           return;
         }
