@@ -475,6 +475,8 @@ def mark_volatile() -> None:
     """
     if (target := _active_reads.get()) is not None:
         target.add(VOLATILE_DEP)
+        if (module_file := _reading_module_file()) is not None:
+            _module_reads.setdefault(module_file, set()).add(VOLATILE_DEP)
 
 
 def _is_python_install_file(path: Path) -> bool:

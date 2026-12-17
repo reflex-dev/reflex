@@ -871,7 +871,8 @@ def test_import_time_reads_are_recorded_for_every_importer(
     data.write_text('{"title": "v1"}')
     helper = _prepare_runtime_module(tmp_path, monkeypatch, "review_shared_helper")
     helper.write_text(
-        f"from pathlib import Path\nTITLE = Path({str(data)!r}).read_text()\n"
+        "import reflex as rx\nfrom pathlib import Path\n"
+        f"TITLE = Path({str(data)!r}).read_text()\nrx._x.mark_volatile()\n"
     )
     page_cache.enable_read_tracking(tmp_path)
     page_reads = []
@@ -888,7 +889,7 @@ def test_import_time_reads_are_recorded_for_every_importer(
     helper_file = str(helper.resolve())
     assert [str(data) in reads for reads in page_reads] == [True, False]
     assert [helper_file in reads for reads in page_reads] == [True, True]
-    assert page_cache._module_reads[helper_file] == {str(data)}
+    assert page_cache._module_reads[helper_file] == {str(data), page_cache.VOLATILE_DEP}
 
 
 def test_reads_behind_a_shared_cache_reach_every_dependent_page(tmp_path, monkeypatch):
