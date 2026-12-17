@@ -208,3 +208,103 @@ fire `rx.toast("plain message")`. 0.12.0: toast bg `rgb(230, 244, 254)`, text `r
 `rgba(0, 0, 0, 0)`, text inherited (black / white in dark). `apps/toastapp` with `TOAST_INLINE=1 TOAST_RADIX=1`,
 `drive_toast.py`, `shots/{prev,new}-radix-{light,dark}-mode.png`. The portal target is `<body>`, outside the
 `.radix-themes` root that defines `--accent-*`/`--gray-*` (and `--default-font-family`, radius tokens).
+
+## VERIFICATION (independent adversarial re-run of C-1 and C-2)
+
+I wrote my own app from the claim text before reading the reporter's app. Files: `verify/app/` (`vc/vc.py` + `rxconfig.py`),
+`verify/drivers/drive_dialog.py` and `verify/drivers/drive_toast.py`, raw results in `verify/out/*.json`. Venvs:
+`$SB/envs/new` (reflex 0.12.1a1, radix 0.12.1a1, sonner 0.10.2a1) and `$SB/envs/prev` (0.12.0, radix 0.12.0,
+sonner 0.10.1). Playwright bundled Chromium. Ports 3800/8800 (dev), 3801 (prod).
+
+Rerun (each version gets its own copy of `verify/app`; `EXPECT_VENV` guards the venv in `vc.py`):
+```
+export PATH=$HOME/.reflex/.nvm/versions/node/v22.22.3/bin:$PATH EXPECT_VENV=new   # or prev
+$SB/bin/srv_start.sh $SB/envs/new <copy> log http://localhost:3800/ -- run --frontend-port 3800 --backend-port 8800
+$SB/envs/driver/bin/python verify/drivers/drive_dialog.py http://localhost:3800/ new-dev            # all cases, both motions
+$SB/envs/driver/bin/python verify/drivers/drive_dialog.py http://localhost:3801/ new-prod ABEGCDI no-preference
+# prod: REFLEX_API_URL=http://localhost:3801 ... run --env prod --frontend-port 3801 --backend-port 3801
+# toast: QA_TOASTER=inline|app|default QA_ACCENT=|grass, then drive_toast.py http://localhost:3800 <label>
+```
+
+### C-1 (#8233): results
+Each case is a dialog with `rx.form(hidden case, rx.input(name="name"), <close>, on_submit=S.record)`. "note" = the
+button's on_click ran, "record" = on_submit ran. After the action every dialog was closed unless the table says "open".
+`type` is the Save button's DOM `type` attribute and the element that received Radix's `type="button"`.
+
+| case | markup inside the form | Save DOM | prev dev anim | new dev anim | prev prod anim | new prod anim | prev reduce | new reduce |
+|---|---|---|---|---|---|---|---|---|
+| A | `dialog.close(rx.button("Save", on_click=note))` | no attr, wrapper `DIV.rt-Flex[type=button]` | note+record | **note only** | note+record | **note only** | note | note |
+| A↵ | same, Enter in input | | note+record | **note only** | note+record | **note only** | note | note |
+| B | `dialog.close(rx.hstack(rx.button("Save")))` | no attr, `DIV.rx-Stack[type=button]` | record | **nothing** | record | **nothing** | nothing | nothing |
+| C | `dialog.close(rx.button("Save"))` | `type=button` (from Radix Slot) | nothing | nothing | nothing | nothing | nothing | nothing |
+| C↵ | same, Enter in input | | record, dialog open | same | same | same | same | same |
+| D | `dialog.close(rx.button("Save", type="submit", on_click=note))` | `type=submit` | note+record | note+record | note+record | note+record | note | **note+record** |
+| E | `alert_dialog.action(rx.button("Save", on_click=note))` | wrapper Flex | note+record | **note only** | note+record | **note only** | note | note |
+| F | `alert_dialog.action(rx.button("Save"))` | `type=button` | nothing | nothing | – | – | nothing | nothing |
+| G | `dialog.close(rx.el.button("Save", on_click=note))` | wrapper Flex | note+record | **note only** | note+record | **note only** | note | note |
+| H | `dialog.close(rx.el.button("Save"))` | `type=button` | nothing | nothing | – | – | nothing | nothing |
+| I | `dialog.close(rx.button("Save", type="submit"))` | `type=submit` | record | record | record | record | nothing | **record** |
+| J | `alert_dialog.action(rx.button("Save", type="submit", on_click=note))` | `type=submit` | note+record | note+record | – | – | note | **note+record** |
+| K | `dialog.close(rx.button(S.label))` (memoized, state text) | `type=button` | nothing | – | – | – | – | – |
+| L | `dialog.close(rx.button("Save", disabled=S.busy))` (memoized) | `type=button` | nothing | – | – | – | – | – |
+
+The Enter rows (↵) match the click rows for every case except C, F and H. In those cases the form has a single text
+field and no submit button, so implicit submission submits without a click. On both versions the form submits and the
+dialog stays open. New-version console: empty. Prev console: `Form submission canceled because the form is not connected` (reduce).
+
+Findings:
+- **Confirmed:** with the default motion setting, any **untyped** button that is not the direct Slot child of the close
+  control submitted on 0.12.0 and silently does not on 0.12.1a1. This holds in dev and prod, for click and Enter, for
+  `rx.dialog.close`, `rx.alert_dialog.action`, `rx.button` and `rx.el.button`. It covers both a child that has
+  `on_click` (auto-wrapped in Flex) and one the user nests in a layout. The dialog closes, the input is lost, and
+  nothing is logged in the console or on the server.
+- **Confirmed:** a direct untyped child with no `on_click` (C, F, H), including memoized buttons (K, L), never
+  submitted on 0.12.0. Radix `Close asChild` merges `type="button"` onto it. So the changelog line "Buttons inside … now
+  require `type="submit"`" describes the wrong population: the buttons that change are exactly the
+  wrapped or `on_click` ones.
+- **Reclassification:** this is not an accidental regression. The code does it on purpose
+  (`reflex_components_radix/themes/base.py:175-178` in the 0.12.1a1 wheel; `.web/app/routes/<page>.jsx` lines 16-19 of the
+  compiled `submitFormBeforeClose`: `if (submitter.getAttribute("type")?.toLowerCase() !== "submit") { event.nativeEvent.preventDefault(); return; }`).
+  The PR body says so ("Buttons without an explicit `type` inside these two wrappers now close the dialog without
+  submitting the form"). The PR's own test fixture relies on it (`getattr(namespace, close_component)(rx.box(rx.button("Cancel")))`
+  with the comment "A wrapper keeps Radix from adding type="button" to Cancel"). The reporter has the cause right:
+  `base.py:161-164` (`RadixThemesTriggerComponent.create` wraps an `on_click` child in `Flex`) explains why the button
+  stays an implicit submitter, and the intentional branch then cancels it. What is wrong is the release communication,
+  not the code path: a documented breaking change in a patch train, whose changelog misdescribes who is affected, and
+  which fails silently with data loss.
+- **Narrowing:** on 0.12.0 with `prefers-reduced-motion: reduce`, cases A, B, E and G (and even typed D, I, J) already lost
+  the submission (#4221), so the behavior change only reaches users with animations enabled, which is the default. The
+  docs' form-in-dialog example has used `type="submit"` since 0.12.0, so users who copied the docs are unaffected. In
+  reflex-examples, `data_visualisation` puts `dialog.close(rx.button(..., on_click=...))` outside the form, so the
+  change does not apply. `form-designer` uses a direct untyped `dialog.close(rx.button("Done"))`, which is unaffected.
+
+### C-2 (#8279): results
+`/toast` page with `rx.toast("plain message")` and a per-call `rx.toast("percall message", style=STYLE)`, where
+`STYLE = {"background": rx.color("accent", 3), "color": rx.color("accent", 11)}`. A `#probe` box has background
+`rx.color("accent", 3)`. Each cell is the toast's computed background, followed by whether it sits inside `.radix-themes`.
+
+| toaster config | version | light plain | dark plain | per-call style | probe (expected) |
+|---|---|---|---|---|---|
+| `App(toaster=None)` + inline `rx.toast.provider(toast_options=options(style=STYLE))` | prev | rgb(230,244,254), in root | rgb(13,40,71), in root | same as plain | 230,244,254 / 13,40,71 |
+| same | **new** | **rgba(0,0,0,0)**, under BODY | **rgba(0,0,0,0)** | **transparent** | same |
+| same + `theme=rx.theme(accent_color="grass")` | prev | rgb(233,246,233) (grass), in root | rgb(27,42,30) | grass | grass |
+| same | **new** | **transparent** | **transparent** | **transparent** | grass |
+| `App(toaster=rx.toast.provider(toast_options=options(style=STYLE)))` (app-level, styled) | prev | **transparent**, under BODY | transparent | transparent | – |
+| same | new | transparent | transparent | transparent | – |
+| default `App()` toaster, per-call `style=STYLE` | prev | plain: sonner white/black; per-call **transparent** | | | – |
+| same | new | identical to prev | | | – |
+
+- **Confirmed** for inline providers, in light and dark mode, with the default and a custom `accent_color`. The
+  `rx.theme` accent tokens are lost as well (grass → transparent).
+- **Not a regression for the app-level toaster:** the default app toaster, and a styled provider passed as
+  `App(toaster=...)`, already rendered as a direct child of `<body>`, outside `.radix-themes`, on 0.12.0. `rx.color`
+  styling there was already transparent on both versions (pre-existing). So the regression only reaches apps that set
+  `toaster=None` and put a provider inside the page, and then style toasts with Radix tokens.
+- Root cause: `reflex_components_sonner/toast.py:179-185` (`ReflexBodyPortal` → `createPortal(..., document.body)`)
+  together with `Toaster._render` at `toast.py:239-250`. Radix Themes defines `--accent-*`, `--gray-*`, radius and font
+  tokens on the `.radix-themes` element, not on `:root`, so a portal to `<body>` drops them.
+- How common: the toast docs style examples use literal colors (`"green"`, `"white"`). No `rx.toast.provider` appears in
+  reflex-examples. Inline providers are a minority setup (the docs say to place the provider at the root), and a user
+  who styled the default app toaster with `rx.color` already had the bug. The changelog announces the general effect
+  ("CSS variables defined only on a parent container no longer reach the toasts") but does not name the theme tokens.
+  → **low**.

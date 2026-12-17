@@ -1,0 +1,57 @@
+sample.py:20: error: TypedDict "PointerEventInfo" has no key "detail"  [typeddict-item]
+sample.py:32: error: No overload variant of "cond" matches argument types "bool", "str", "str"  [call-overload]
+sample.py:32: note: Possible overload variants:
+sample.py:32: note:     def cond(Any, Component, Any, /) -> Component
+sample.py:32: note:     def cond(Any, Component, /) -> Component
+sample.py:32: note:     def cond(Any, Any, Component, /) -> Component
+sample.py:33: note: Revealed type is "Any"
+sample.py:35: note: Revealed type is "reflex_base.components.component.Component"
+sample.py:37: note: Revealed type is "reflex_base.components.component.Component"
+sample.py:38: error: No overload variant of "cond" matches argument types "bool", "str", "str"  [call-overload]
+sample.py:38: note: Possible overload variants:
+sample.py:38: note:     def cond(Any, Component, Any, /) -> Component
+sample.py:38: note:     def cond(Any, Component, /) -> Component
+sample.py:38: note:     def cond(Any, Any, Component, /) -> Component
+sample.py:39: note: Revealed type is "Any"
+sample.py:40: error: No overload variant of "cond" matches argument types "bool", "int", "int"  [call-overload]
+sample.py:40: note: Possible overload variants:
+sample.py:40: note:     def cond(Any, Component, Any, /) -> Component
+sample.py:40: note:     def cond(Any, Component, /) -> Component
+sample.py:40: note:     def cond(Any, Any, Component, /) -> Component
+sample.py:41: note: Revealed type is "Any"
+sample.py:42: error: No overload variant of "cond" matches argument types "bool", "int", "float"  [call-overload]
+sample.py:42: note: Possible overload variants:
+sample.py:42: note:     def cond(Any, Component, Any, /) -> Component
+sample.py:42: note:     def cond(Any, Component, /) -> Component
+sample.py:42: note:     def cond(Any, Any, Component, /) -> Component
+sample.py:43: note: Revealed type is "Any"
+sample.py:44: error: No overload variant of "cond" matches argument types "bool", "str", "str"  [call-overload]
+sample.py:44: note: Possible overload variants:
+sample.py:44: note:     def cond(Any, Component, Any, /) -> Component
+sample.py:44: note:     def cond(Any, Component, /) -> Component
+sample.py:44: note:     def cond(Any, Any, Component, /) -> Component
+sample.py:45: note: Revealed type is "Any"
+sample.py:46: error: No overload variant of "cond" matches argument types "str | None", "str | None", "str"  [call-overload]
+sample.py:46: note: Possible overload variants:
+sample.py:46: note:     def cond(Any, Component, Any, /) -> Component
+sample.py:46: note:     def cond(Any, Component, /) -> Component
+sample.py:46: note:     def cond(Any, Any, Component, /) -> Component
+sample.py:47: note: Revealed type is "Any"
+sample.py:51: note: Revealed type is "reflex_base.environment.EnvVar[Overload(def (object: object =) -> str, def (object: _collections_abc.Buffer, encoding: str =, errors: str =) -> str)]"
+sample.py:52: error: Argument "type_" to "EnvVar" has incompatible type "type[str]"; expected "str"  [arg-type]
+sample.py:53: note: Revealed type is "reflex_base.environment.EnvVar[str]"
+sample.py:54: error: Argument 3 to "EnvVar" has incompatible type "type[int]"; expected "int"  [arg-type]
+sample.py:55: error: Incompatible types in assignment (expression has type "type[str]", variable has type "str")  [assignment]
+sample.py:57: note: Revealed type is "Overload(def (object: object =) -> str, def (object: _collections_abc.Buffer, encoding: str =, errors: str =) -> str)"
+sample.py:61: error: Incompatible types in assignment (expression has type "env_var", variable has type "EnvVar[bool]")  [assignment]
+sample.py:62: error: Incompatible types in assignment (expression has type "env_var", variable has type "EnvVar[int | None]")  [assignment]
+sample.py:68: note: Revealed type is "reflex_base.vars.base.Var[Any] | None"
+sample.py:70: error: "Var[Any]" has no attribute "call"  [attr-defined]
+sample.py:84: note: Revealed type is "str"
+sample.py:85: note: Revealed type is "str"
+sample.py:86: note: Revealed type is "str"
+sample.py:87: note: Revealed type is "str"
+sample.py:88: note: Revealed type is "str | None"
+sample.py:91: error: Module has no attribute "ref"  [attr-defined]
+sample.py:92: note: Revealed type is "Any"
+Found 14 errors in 1 file (checked 1 source file)

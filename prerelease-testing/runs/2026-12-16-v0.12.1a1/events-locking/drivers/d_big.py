@@ -53,6 +53,8 @@ with sync_playwright() as p:
         c0, f0, w0 = len(rec.console), len(felines()), len(rec.ws)
         b0 = len(biglines())
         page.click("#script")
+        page.wait_for_timeout(700)
+        early_toast = toast()
         v, t = arrived_since(b0, "take", settle)
         prev = "server never ran the handler"
         page.wait_for_timeout(400)
@@ -62,7 +64,7 @@ with sync_playwright() as p:
             "arrived": t is not None, "got": v if t is not None else f"(unchanged: {prev[:40]})", "secs": t,
             "ws_frames_sent>1k": sent, "ws_open_close": closes,
             "console": [c[2][:260] for c in rec.console[c0:] if c[1] in ("error", "warning")],
-            "toast": toast(), "fe_exc": [json.loads(l)["msg"][:200] for l in felines()[f0:]],
+            "toast": early_toast, "fe_exc": [json.loads(l)["msg"][:200] for l in felines()[f0:]],
         }
         r["alive_after"] = alive()
         return r
@@ -97,9 +99,10 @@ with sync_playwright() as p:
         page.evaluate("n => { document.getElementById('blob').value = 'y'.repeat(n); }", n)
         c0, f0, b0 = len(rec.console), len(felines()), len(biglines())
         page.click("#send")
+        page.wait_for_timeout(700)
+        early_toast = toast()
         v, t = arrived_since(b0, "submit", 6)
-        page.wait_for_timeout(400)
-        return {"arrived": t is not None, "got": v, "console": [c[2][:260] for c in rec.console[c0:] if c[1] in ("error", "warning")], "toast": toast(), "fe_exc": [json.loads(l)["msg"][:160] for l in felines()[f0:]], "alive_after": alive(), "textarea_kept_len": page.evaluate("() => document.getElementById('blob').value.length")}
+        return {"arrived": t is not None, "got": v, "toast_at_700ms": early_toast, "console": [c[2][:260] for c in rec.console[c0:] if c[1] in ("error", "warning")], "toast": toast(), "fe_exc": [json.loads(l)["msg"][:160] for l in felines()[f0:]], "alive_after": alive(), "textarea_kept_len": page.evaluate("() => document.getElementById('blob').value.length")}
 
     res["form 900k"] = form(900_000)
     res["form 1.1M"] = form(1_100_000)

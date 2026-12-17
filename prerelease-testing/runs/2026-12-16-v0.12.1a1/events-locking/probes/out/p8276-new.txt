@@ -1,0 +1,11 @@
+bump (async vars resolve)          ok                                                           never-awaited=[] filters+0
+do_repr                            ok                                                           never-awaited=[] filters+0
+arm (computed var raises)          RAISED RuntimeError: computed boom                           never-awaited=[] filters+0
+bump while armed                   RAISED RuntimeError: computed boom                           never-awaited=[] filters+0
+disarm                             ok                                                           never-awaited=[] filters+0
+forgot_return                      RAISED TypeError: Your handler C.forgot_return must only return/yield: None, Events or o never-awaited=[] filters+0
+forgot_yield                       RAISED TypeError: Your handler C.forgot_yield must only return/yield: None, Events or ot never-awaited=[] filters+0
+unrelated forgotten asyncio.sleep                                                               never-awaited=["coroutine 'sleep' was never awaited"]  <- must warn; hidden if a filter was installed
+repr() of a fresh state                                                                         never-awaited=[]
+dict() of a raising state          RAISED RuntimeError                                          never-awaited=[]
+filters in the 'ignore ... never awaited' form now installed process-wide: []

@@ -1,0 +1,46 @@
+{
+ "label": "prev-dev-KL",
+ "results": [
+  {
+   "motion": "no-preference",
+   "case": "K",
+   "mode": "click",
+   "log": "[]",
+   "dialog_open_after": false,
+   "btnType": "button",
+   "effType": "button",
+   "parent": "FORM.Root css-8atqhb"
+  },
+  {
+   "motion": "no-preference",
+   "case": "K",
+   "mode": "enter",
+   "log": "[\"K:record:vK\"]",
+   "dialog_open_after": true,
+   "btnType": "button",
+   "effType": "button",
+   "parent": "FORM.Root css-8atqhb"
+  },
+  {
+   "motion": "no-preference",
+   "case": "L",
+   "mode": "click",
+   "log": "[]",
+   "dialog_open_after": false,
+   "btnType": "button",
+   "effType": "button",
+   "parent": "FORM.Root css-8atqhb"
+  },
+  {
+   "motion": "no-preference",
+   "case": "L",
+   "mode": "enter",
+   "log": "[\"L:record:vL\"]",
+   "dialog_open_after": true,
+   "btnType": "button",
+   "effType": "button",
+   "parent": "FORM.Root css-8atqhb"
+  }
+ ],
+ "console": []
+}

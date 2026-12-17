@@ -1,0 +1,29 @@
+reflex 0.12.0 | reflex-base 0.12.0 | redis-py 8.2.1
+== t15_executor.py: H15: regular (non-background) handler that offloads a blocking method writing state vars to a thread.
+  [memory rc=0] memory via_to_thread          ok
+  [memory rc=0] memory via_run_in_executor    RAISED ImmutableStateError: S is read-only outside the event that holds its lock. If this runs in a worker thread, start it with `rx.run_in_thread` or `asynci
+  [memory rc=0] memory via_pool               RAISED ImmutableStateError: S is read-only outside the event that holds its lock. If this runs in a worker thread, start it with `rx.run_in_thread` or `asynci
+  [memory rc=0] memory via_rx_run_in_thread   ok
+  [memory rc=0] memory bg_write_in_thread     ok
+  [memory rc=0] memory bg_read_in_thread      ok
+  [disk rc=0] disk   via_to_thread          ok
+  [disk rc=0] disk   via_run_in_executor    RAISED ImmutableStateError: S is read-only outside the event that holds its lock. If this runs in a worker thread, start it with `rx.run_in_thread` or `asynci
+  [disk rc=0] disk   via_pool               RAISED ImmutableStateError: S is read-only outside the event that holds its lock. If this runs in a worker thread, start it with `rx.run_in_thread` or `asynci
+  [disk rc=0] disk   via_rx_run_in_thread   ok
+  [disk rc=0] disk   bg_write_in_thread     ok
+  [disk rc=0] disk   bg_read_in_thread      ok
+  [redis rc=0] redis  via_to_thread          ok
+  [redis rc=0] redis  via_run_in_executor    RAISED ImmutableStateError: S is read-only outside the event that holds its lock. If this runs in a worker thread, start it with `rx.run_in_thread` or `asynci
+  [redis rc=0] redis  via_pool               RAISED ImmutableStateError: S is read-only outside the event that holds its lock. If this runs in a worker thread, start it with `rx.run_in_thread` or `asynci
+  [redis rc=0] redis  via_rx_run_in_thread   ok
+  [redis rc=0] redis  bg_write_in_thread     ok
+  [redis rc=0] redis  bg_read_in_thread      ok
+== t14_redis_pool.py: H14: redis-py >= 8.0 caps the default async pool at 100 connections (was 2**31). Reflex's default
+  [redis rc=0] redis-py 8.2.1 manager StateManagerRedis pool BlockingConnectionPool max_connections 50
+  [redis rc=0] 400 clients, one event each, concurrently: {'ok': 400}
+== t14b_redis_pool_paced.py: H14b: same as t14 but paced arrivals, and a shared-state room with >100 members.
+  [redis rc=0] redis-py 8.2.1: 1000 first events from 1000 clients arriving at 500/s: {'ok': 1000}
+  [redis rc=0] redis-py 8.2.1: 1000 first events from 1000 clients arriving at 2000/s: {'ok': 1000}
+  [redis rc=0] redis-py 8.2.1: 1000 first events from 1000 clients arriving at 5000/s: {'ok': 1000}
+  [redis rc=0] room with 90 members (+earlier ones), one message: clients that received the update=90, fan-out failures=0 []
+  [redis rc=0] room with 150 members (+earlier ones), one message: clients that received the update=240, fan-out failures=0 []

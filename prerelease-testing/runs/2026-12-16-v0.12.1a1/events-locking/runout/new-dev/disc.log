@@ -1,0 +1,188 @@
+{"t": 1797472643.185, "pid": 49616, "what": "token-armed", "tok": "2b3a1982e0aabb68b2c68dd9e3a5fd7b.60e08caf86c1419863afd2524c0a497a", "sid": "fE3gXMb6b1gdjVDvAAAL", "already": false}
+{"t": 1797472643.233, "pid": 49616, "what": "sid-armed", "tok": "2b3a1982e0aabb68b2c68dd9e3a5fd7b.60e08caf86c1419863afd2524c0a497a", "sid": "fE3gXMb6b1gdjVDvAAAL", "already": false}
+{"t": 1797472643.261, "pid": 49616, "what": "loop-armed", "tok": "2b3a1982e0aabb68b2c68dd9e3a5fd7b.60e08caf86c1419863afd2524c0a497a", "already": false}
+{"t": 1797472645.281, "pid": 49616, "what": "token-fired", "tok": "2b3a1982e0aabb68b2c68dd9e3a5fd7b.60e08caf86c1419863afd2524c0a497a", "sid": "fE3gXMb6b1gdjVDvAAAL"}
+{"t": 1797472645.283, "pid": 49616, "what": "loop-ended", "tok": "2b3a1982e0aabb68b2c68dd9e3a5fd7b.60e08caf86c1419863afd2524c0a497a", "passes": 7}
+{"t": 1797472645.284, "pid": 49616, "what": "sid-fired", "tok": "2b3a1982e0aabb68b2c68dd9e3a5fd7b.60e08caf86c1419863afd2524c0a497a", "sid": "fE3gXMb6b1gdjVDvAAAL"}
+{"t": 1797472648.717, "pid": 49616, "what": "token-armed", "tok": "885ee54b94899219da9df4b26c1170f2.b06a0b7794da542f9cf8bc3a7e66f6c1", "sid": "aLn8Dvlmwl3f17DUAAAN", "already": false}
+{"t": 1797472648.765, "pid": 49616, "what": "sid-armed", "tok": "885ee54b94899219da9df4b26c1170f2.b06a0b7794da542f9cf8bc3a7e66f6c1", "sid": "aLn8Dvlmwl3f17DUAAAN", "already": false}
+{"t": 1797472648.794, "pid": 49616, "what": "loop-armed", "tok": "885ee54b94899219da9df4b26c1170f2.b06a0b7794da542f9cf8bc3a7e66f6c1", "already": false}
+{"t": 1797472649.616, "pid": 49616, "what": "token-fired", "tok": "885ee54b94899219da9df4b26c1170f2.b06a0b7794da542f9cf8bc3a7e66f6c1", "sid": "aLn8Dvlmwl3f17DUAAAN"}
+{"t": 1797472649.617, "pid": 49616, "what": "loop-ended", "tok": "885ee54b94899219da9df4b26c1170f2.b06a0b7794da542f9cf8bc3a7e66f6c1", "passes": 3}
+{"t": 1797472649.617, "pid": 49616, "what": "sid-fired", "tok": "885ee54b94899219da9df4b26c1170f2.b06a0b7794da542f9cf8bc3a7e66f6c1", "sid": "aLn8Dvlmwl3f17DUAAAN"}
+{"t": 1797472652.965, "pid": 49616, "what": "token-armed", "tok": "885ee54b94899219da9df4b26c1170f2.b06a0b7794da542f9cf8bc3a7e66f6c1", "sid": "cZWWeKqeNmjduWtlAAAP", "already": false}
+{"t": 1797472654.28, "pid": 49616, "what": "token-fired", "tok": "885ee54b94899219da9df4b26c1170f2.b06a0b7794da542f9cf8bc3a7e66f6c1", "sid": "cZWWeKqeNmjduWtlAAAP"}
+{"t": 1797472656.715, "pid": 49616, "what": "token-armed", "tok": "3d4b479c9883a1060aa6a4c07515c699.226f8a9c912015abbdaa5da3abcf1171", "sid": "QeYOSJAA9cmhIp2eAAAR", "already": false}
+{"t": 1797472656.759, "pid": 49616, "what": "sid-armed", "tok": "3d4b479c9883a1060aa6a4c07515c699.226f8a9c912015abbdaa5da3abcf1171", "sid": "QeYOSJAA9cmhIp2eAAAR", "already": false}
+{"t": 1797472656.795, "pid": 49616, "what": "loop-armed", "tok": "3d4b479c9883a1060aa6a4c07515c699.226f8a9c912015abbdaa5da3abcf1171", "already": false}
+{"t": 1797472660.141, "pid": 49616, "what": "token-fired", "tok": "3d4b479c9883a1060aa6a4c07515c699.226f8a9c912015abbdaa5da3abcf1171", "sid": "QeYOSJAA9cmhIp2eAAAR"}
+{"t": 1797472660.143, "pid": 49616, "what": "loop-ended", "tok": "3d4b479c9883a1060aa6a4c07515c699.226f8a9c912015abbdaa5da3abcf1171", "passes": 12}
+{"t": 1797472660.145, "pid": 49616, "what": "sid-fired", "tok": "3d4b479c9883a1060aa6a4c07515c699.226f8a9c912015abbdaa5da3abcf1171", "sid": "QeYOSJAA9cmhIp2eAAAR"}
+{"t": 1797472665.948, "pid": 49616, "what": "token-armed", "tok": "73fab1a7c9099f8f07e9ef350e09d383.713c611266d3081954e972a5e841c192", "sid": "Cp9Uq2AuMadqSsMGAAAV", "already": false}
+{"t": 1797472665.993, "pid": 49616, "what": "sid-armed", "tok": "73fab1a7c9099f8f07e9ef350e09d383.713c611266d3081954e972a5e841c192", "sid": "Cp9Uq2AuMadqSsMGAAAV", "already": false}
+{"t": 1797472666.028, "pid": 49616, "what": "loop-armed", "tok": "73fab1a7c9099f8f07e9ef350e09d383.713c611266d3081954e972a5e841c192", "already": false}
+{"t": 1797472666.835, "pid": 49616, "what": "token-fired", "tok": "73fab1a7c9099f8f07e9ef350e09d383.713c611266d3081954e972a5e841c192", "sid": "Cp9Uq2AuMadqSsMGAAAV"}
+{"t": 1797472666.836, "pid": 49616, "what": "loop-ended", "tok": "73fab1a7c9099f8f07e9ef350e09d383.713c611266d3081954e972a5e841c192", "passes": 3}
+{"t": 1797472666.837, "pid": 49616, "what": "sid-fired", "tok": "73fab1a7c9099f8f07e9ef350e09d383.713c611266d3081954e972a5e841c192", "sid": "Cp9Uq2AuMadqSsMGAAAV"}
+{"t": 1797472671.397, "pid": 49616, "what": "token-armed", "tok": "73fab1a7c9099f8f07e9ef350e09d383.713c611266d3081954e972a5e841c192", "sid": "oTWIv4cNA-7nURKOAAAZ", "already": false}
+{"t": 1797472671.427, "pid": 49616, "what": "sid-armed", "tok": "73fab1a7c9099f8f07e9ef350e09d383.713c611266d3081954e972a5e841c192", "sid": "oTWIv4cNA-7nURKOAAAZ", "already": false}
+{"t": 1797472672.749, "pid": 49616, "what": "token-fired", "tok": "73fab1a7c9099f8f07e9ef350e09d383.713c611266d3081954e972a5e841c192", "sid": "oTWIv4cNA-7nURKOAAAZ"}
+{"t": 1797472672.751, "pid": 49616, "what": "sid-fired", "tok": "73fab1a7c9099f8f07e9ef350e09d383.713c611266d3081954e972a5e841c192", "sid": "oTWIv4cNA-7nURKOAAAZ"}
+{"t": 1797472676.197, "pid": 49616, "what": "token-armed", "tok": "d0d3d1d883fc1130c863f825a61c4791.ac51c55e70e18d7e961033decfa1c733", "sid": "FD2IbuPS2HH_WIsyAAAb", "already": false}
+{"t": 1797472676.244, "pid": 49616, "what": "sid-armed", "tok": "d0d3d1d883fc1130c863f825a61c4791.ac51c55e70e18d7e961033decfa1c733", "sid": "FD2IbuPS2HH_WIsyAAAb", "already": false}
+{"t": 1797472680.48, "pid": 49616, "what": "token-armed", "tok": "9251425716cf88030dfefd6d4074f00f.96bff765ab6988dad91d640565c34182", "sid": "7Mj2-CmPuw2DnnA7AAAd", "already": false}
+{"t": 1797472680.527, "pid": 49616, "what": "sid-armed", "tok": "9251425716cf88030dfefd6d4074f00f.96bff765ab6988dad91d640565c34182", "sid": "7Mj2-CmPuw2DnnA7AAAd", "already": false}
+{"t": 1797472682.272, "pid": 49616, "what": "token-fired", "tok": "9251425716cf88030dfefd6d4074f00f.96bff765ab6988dad91d640565c34182", "sid": "7Mj2-CmPuw2DnnA7AAAd"}
+{"t": 1797472682.274, "pid": 49616, "what": "sid-fired", "tok": "9251425716cf88030dfefd6d4074f00f.96bff765ab6988dad91d640565c34182", "sid": "7Mj2-CmPuw2DnnA7AAAd"}
+{"t": 1797472684.288, "pid": 49616, "what": "token-fired", "tok": "d0d3d1d883fc1130c863f825a61c4791.ac51c55e70e18d7e961033decfa1c733", "sid": "FD2IbuPS2HH_WIsyAAAb"}
+{"t": 1797472684.29, "pid": 49616, "what": "sid-fired", "tok": "d0d3d1d883fc1130c863f825a61c4791.ac51c55e70e18d7e961033decfa1c733", "sid": "FD2IbuPS2HH_WIsyAAAb"}
+{"t": 1797472688.264, "pid": 49616, "what": "token-armed", "tok": "31a4ce89511eed0055abdc5738fd9837.cbed6e81af299c4402e1821165775975", "sid": "vEfcX7FmxCpai6CZAAAf", "already": false}
+{"t": 1797472688.312, "pid": 49616, "what": "sid-armed", "tok": "31a4ce89511eed0055abdc5738fd9837.cbed6e81af299c4402e1821165775975", "sid": "vEfcX7FmxCpai6CZAAAf", "already": false}
+{"t": 1797472688.343, "pid": 49616, "what": "loop-armed", "tok": "31a4ce89511eed0055abdc5738fd9837.cbed6e81af299c4402e1821165775975", "already": false}
+{"t": 1797472689.157, "pid": 49616, "what": "token-fired", "tok": "31a4ce89511eed0055abdc5738fd9837.cbed6e81af299c4402e1821165775975", "sid": "vEfcX7FmxCpai6CZAAAf"}
+{"t": 1797472689.159, "pid": 49616, "what": "loop-ended", "tok": "31a4ce89511eed0055abdc5738fd9837.cbed6e81af299c4402e1821165775975", "passes": 3}
+{"t": 1797472689.16, "pid": 49616, "what": "sid-fired", "tok": "31a4ce89511eed0055abdc5738fd9837.cbed6e81af299c4402e1821165775975", "sid": "vEfcX7FmxCpai6CZAAAf"}
+{"t": 1797472690.596, "pid": 49616, "what": "token-armed", "tok": "4370620d0221a4590504409e1b66bd0c.3c0da97ee142db1c66517cdb6efd7519", "sid": "1U3-aOsWno4Etx20AAAh", "already": false}
+{"t": 1797472690.642, "pid": 49616, "what": "sid-armed", "tok": "4370620d0221a4590504409e1b66bd0c.3c0da97ee142db1c66517cdb6efd7519", "sid": "1U3-aOsWno4Etx20AAAh", "already": false}
+{"t": 1797472690.676, "pid": 49616, "what": "loop-armed", "tok": "4370620d0221a4590504409e1b66bd0c.3c0da97ee142db1c66517cdb6efd7519", "already": false}
+{"t": 1797472691.482, "pid": 49616, "what": "token-fired", "tok": "4370620d0221a4590504409e1b66bd0c.3c0da97ee142db1c66517cdb6efd7519", "sid": "1U3-aOsWno4Etx20AAAh"}
+{"t": 1797472691.483, "pid": 49616, "what": "loop-ended", "tok": "4370620d0221a4590504409e1b66bd0c.3c0da97ee142db1c66517cdb6efd7519", "passes": 3}
+{"t": 1797472691.483, "pid": 49616, "what": "sid-fired", "tok": "4370620d0221a4590504409e1b66bd0c.3c0da97ee142db1c66517cdb6efd7519", "sid": "1U3-aOsWno4Etx20AAAh"}
+{"t": 1797472694.178, "pid": 49616, "what": "token-armed", "tok": "b18160a81f806bc49d63bbbadb239a83.0c1145efbf4110c97fb59803a1b6d1ba", "sid": "gDhpz1XyxoVu25BQAAAl", "already": false}
+{"t": 1797472694.22, "pid": 49616, "what": "sid-armed", "tok": "b18160a81f806bc49d63bbbadb239a83.0c1145efbf4110c97fb59803a1b6d1ba", "sid": "gDhpz1XyxoVu25BQAAAl", "already": false}
+{"t": 1797472694.242, "pid": 49616, "what": "loop-armed", "tok": "b18160a81f806bc49d63bbbadb239a83.0c1145efbf4110c97fb59803a1b6d1ba", "already": false}
+{"t": 1797472695.047, "pid": 49616, "what": "token-fired", "tok": "b18160a81f806bc49d63bbbadb239a83.0c1145efbf4110c97fb59803a1b6d1ba", "sid": "gDhpz1XyxoVu25BQAAAl"}
+{"t": 1797472695.048, "pid": 49616, "what": "loop-ended", "tok": "b18160a81f806bc49d63bbbadb239a83.0c1145efbf4110c97fb59803a1b6d1ba", "passes": 3}
+{"t": 1797472695.048, "pid": 49616, "what": "sid-fired", "tok": "b18160a81f806bc49d63bbbadb239a83.0c1145efbf4110c97fb59803a1b6d1ba", "sid": "gDhpz1XyxoVu25BQAAAl"}
+{"t": 1797472696.462, "pid": 49616, "what": "token-armed", "tok": "7e2b6ed35e7b616b89ff53fd65497124.296e3ef629e2eee8cf9afbef7d57c08e", "sid": "M_tiWEUEPf1_EsdQAAAn", "already": false}
+{"t": 1797472696.509, "pid": 49616, "what": "sid-armed", "tok": "7e2b6ed35e7b616b89ff53fd65497124.296e3ef629e2eee8cf9afbef7d57c08e", "sid": "M_tiWEUEPf1_EsdQAAAn", "already": false}
+{"t": 1797472696.542, "pid": 49616, "what": "loop-armed", "tok": "7e2b6ed35e7b616b89ff53fd65497124.296e3ef629e2eee8cf9afbef7d57c08e", "already": false}
+{"t": 1797472697.356, "pid": 49616, "what": "token-fired", "tok": "7e2b6ed35e7b616b89ff53fd65497124.296e3ef629e2eee8cf9afbef7d57c08e", "sid": "M_tiWEUEPf1_EsdQAAAn"}
+{"t": 1797472697.358, "pid": 49616, "what": "loop-ended", "tok": "7e2b6ed35e7b616b89ff53fd65497124.296e3ef629e2eee8cf9afbef7d57c08e", "passes": 3}
+{"t": 1797472697.358, "pid": 49616, "what": "sid-fired", "tok": "7e2b6ed35e7b616b89ff53fd65497124.296e3ef629e2eee8cf9afbef7d57c08e", "sid": "M_tiWEUEPf1_EsdQAAAn"}
+{"t": 1797472700.098, "pid": 49616, "what": "token-armed", "tok": "6d643f41c4b185ed703f13084f4e956f.45795ae1abfc67ce66c8ed76edcde815", "sid": "lZmKglA6tTAmIHGTAAAr", "already": false}
+{"t": 1797472700.145, "pid": 49616, "what": "sid-armed", "tok": "6d643f41c4b185ed703f13084f4e956f.45795ae1abfc67ce66c8ed76edcde815", "sid": "lZmKglA6tTAmIHGTAAAr", "already": false}
+{"t": 1797472700.176, "pid": 49616, "what": "loop-armed", "tok": "6d643f41c4b185ed703f13084f4e956f.45795ae1abfc67ce66c8ed76edcde815", "already": false}
+{"t": 1797472700.988, "pid": 49616, "what": "token-fired", "tok": "6d643f41c4b185ed703f13084f4e956f.45795ae1abfc67ce66c8ed76edcde815", "sid": "lZmKglA6tTAmIHGTAAAr"}
+{"t": 1797472700.989, "pid": 49616, "what": "loop-ended", "tok": "6d643f41c4b185ed703f13084f4e956f.45795ae1abfc67ce66c8ed76edcde815", "passes": 3}
+{"t": 1797472700.99, "pid": 49616, "what": "sid-fired", "tok": "6d643f41c4b185ed703f13084f4e956f.45795ae1abfc67ce66c8ed76edcde815", "sid": "lZmKglA6tTAmIHGTAAAr"}
+{"t": 1797472702.413, "pid": 49616, "what": "token-armed", "tok": "b80135003d78908678a854374ff9aa3f.4d255a49070b7979d56a738354d2d4a3", "sid": "Qt-I56pbA-InqS2UAAAt", "already": false}
+{"t": 1797472702.454, "pid": 49616, "what": "sid-armed", "tok": "b80135003d78908678a854374ff9aa3f.4d255a49070b7979d56a738354d2d4a3", "sid": "Qt-I56pbA-InqS2UAAAt", "already": false}
+{"t": 1797472702.493, "pid": 49616, "what": "loop-armed", "tok": "b80135003d78908678a854374ff9aa3f.4d255a49070b7979d56a738354d2d4a3", "already": false}
+{"t": 1797472703.311, "pid": 49616, "what": "token-fired", "tok": "b80135003d78908678a854374ff9aa3f.4d255a49070b7979d56a738354d2d4a3", "sid": "Qt-I56pbA-InqS2UAAAt"}
+{"t": 1797472703.312, "pid": 49616, "what": "loop-ended", "tok": "b80135003d78908678a854374ff9aa3f.4d255a49070b7979d56a738354d2d4a3", "passes": 3}
+{"t": 1797472703.312, "pid": 49616, "what": "sid-fired", "tok": "b80135003d78908678a854374ff9aa3f.4d255a49070b7979d56a738354d2d4a3", "sid": "Qt-I56pbA-InqS2UAAAt"}
+{"t": 1797472706.047, "pid": 49616, "what": "token-armed", "tok": "c6f84b3d51498a24e62be91a8448de32.bc0805b273ed95b750a9c452650d15c8", "sid": "ZigAwEonUFXnARfHAAAx", "already": false}
+{"t": 1797472706.091, "pid": 49616, "what": "sid-armed", "tok": "c6f84b3d51498a24e62be91a8448de32.bc0805b273ed95b750a9c452650d15c8", "sid": "ZigAwEonUFXnARfHAAAx", "already": false}
+{"t": 1797472706.126, "pid": 49616, "what": "loop-armed", "tok": "c6f84b3d51498a24e62be91a8448de32.bc0805b273ed95b750a9c452650d15c8", "already": false}
+{"t": 1797472706.936, "pid": 49616, "what": "token-fired", "tok": "c6f84b3d51498a24e62be91a8448de32.bc0805b273ed95b750a9c452650d15c8", "sid": "ZigAwEonUFXnARfHAAAx"}
+{"t": 1797472706.938, "pid": 49616, "what": "loop-ended", "tok": "c6f84b3d51498a24e62be91a8448de32.bc0805b273ed95b750a9c452650d15c8", "passes": 3}
+{"t": 1797472706.939, "pid": 49616, "what": "sid-fired", "tok": "c6f84b3d51498a24e62be91a8448de32.bc0805b273ed95b750a9c452650d15c8", "sid": "ZigAwEonUFXnARfHAAAx"}
+{"t": 1797472708.361, "pid": 49616, "what": "token-armed", "tok": "c8c7f4c5bc480949a1c17cdab4b77539.1d079d6fc4d28152aed9e23cf3fcb4d7", "sid": "Ap5v5IBcvJiaT44NAAAz", "already": false}
+{"t": 1797472708.411, "pid": 49616, "what": "sid-armed", "tok": "c8c7f4c5bc480949a1c17cdab4b77539.1d079d6fc4d28152aed9e23cf3fcb4d7", "sid": "Ap5v5IBcvJiaT44NAAAz", "already": false}
+{"t": 1797472708.442, "pid": 49616, "what": "loop-armed", "tok": "c8c7f4c5bc480949a1c17cdab4b77539.1d079d6fc4d28152aed9e23cf3fcb4d7", "already": false}
+{"t": 1797472709.246, "pid": 49616, "what": "token-fired", "tok": "c8c7f4c5bc480949a1c17cdab4b77539.1d079d6fc4d28152aed9e23cf3fcb4d7", "sid": "Ap5v5IBcvJiaT44NAAAz"}
+{"t": 1797472709.247, "pid": 49616, "what": "loop-ended", "tok": "c8c7f4c5bc480949a1c17cdab4b77539.1d079d6fc4d28152aed9e23cf3fcb4d7", "passes": 3}
+{"t": 1797472709.247, "pid": 49616, "what": "sid-fired", "tok": "c8c7f4c5bc480949a1c17cdab4b77539.1d079d6fc4d28152aed9e23cf3fcb4d7", "sid": "Ap5v5IBcvJiaT44NAAAz"}
+{"t": 1797472711.93, "pid": 49616, "what": "token-armed", "tok": "53a024b883469ecb07fe3b6876e81d08.e42fd485ff974f101fde870f077d7427", "sid": "UqI1UPcEiuJL-HwgAAA3", "already": false}
+{"t": 1797472711.974, "pid": 49616, "what": "sid-armed", "tok": "53a024b883469ecb07fe3b6876e81d08.e42fd485ff974f101fde870f077d7427", "sid": "UqI1UPcEiuJL-HwgAAA3", "already": false}
+{"t": 1797472712.01, "pid": 49616, "what": "loop-armed", "tok": "53a024b883469ecb07fe3b6876e81d08.e42fd485ff974f101fde870f077d7427", "already": false}
+{"t": 1797472712.816, "pid": 49616, "what": "token-fired", "tok": "53a024b883469ecb07fe3b6876e81d08.e42fd485ff974f101fde870f077d7427", "sid": "UqI1UPcEiuJL-HwgAAA3"}
+{"t": 1797472712.818, "pid": 49616, "what": "loop-ended", "tok": "53a024b883469ecb07fe3b6876e81d08.e42fd485ff974f101fde870f077d7427", "passes": 3}
+{"t": 1797472712.818, "pid": 49616, "what": "sid-fired", "tok": "53a024b883469ecb07fe3b6876e81d08.e42fd485ff974f101fde870f077d7427", "sid": "UqI1UPcEiuJL-HwgAAA3"}
+{"t": 1797472714.249, "pid": 49616, "what": "token-armed", "tok": "3f033b8bb9d86a8db081ee240dfdf4a5.ad393d30a13737e9a867e9b3dd9a5715", "sid": "6JHFS5iloicwUqwsAAA5", "already": false}
+{"t": 1797472714.294, "pid": 49616, "what": "sid-armed", "tok": "3f033b8bb9d86a8db081ee240dfdf4a5.ad393d30a13737e9a867e9b3dd9a5715", "sid": "6JHFS5iloicwUqwsAAA5", "already": false}
+{"t": 1797472714.326, "pid": 49616, "what": "loop-armed", "tok": "3f033b8bb9d86a8db081ee240dfdf4a5.ad393d30a13737e9a867e9b3dd9a5715", "already": false}
+{"t": 1797472715.14, "pid": 49616, "what": "token-fired", "tok": "3f033b8bb9d86a8db081ee240dfdf4a5.ad393d30a13737e9a867e9b3dd9a5715", "sid": "6JHFS5iloicwUqwsAAA5"}
+{"t": 1797472715.142, "pid": 49616, "what": "loop-ended", "tok": "3f033b8bb9d86a8db081ee240dfdf4a5.ad393d30a13737e9a867e9b3dd9a5715", "passes": 3}
+{"t": 1797472715.142, "pid": 49616, "what": "sid-fired", "tok": "3f033b8bb9d86a8db081ee240dfdf4a5.ad393d30a13737e9a867e9b3dd9a5715", "sid": "6JHFS5iloicwUqwsAAA5"}
+{"t": 1797472717.86, "pid": 49616, "what": "token-armed", "tok": "09c3b9409314d6665a343b4e2529c50c.a66962e08579e23842692a52a9f79638", "sid": "3H_N_E9hvuuCHQ9VAAA9", "already": false}
+{"t": 1797472717.903, "pid": 49616, "what": "sid-armed", "tok": "09c3b9409314d6665a343b4e2529c50c.a66962e08579e23842692a52a9f79638", "sid": "3H_N_E9hvuuCHQ9VAAA9", "already": false}
+{"t": 1797472717.925, "pid": 49616, "what": "loop-armed", "tok": "09c3b9409314d6665a343b4e2529c50c.a66962e08579e23842692a52a9f79638", "already": false}
+{"t": 1797472718.73, "pid": 49616, "what": "token-fired", "tok": "09c3b9409314d6665a343b4e2529c50c.a66962e08579e23842692a52a9f79638", "sid": "3H_N_E9hvuuCHQ9VAAA9"}
+{"t": 1797472718.732, "pid": 49616, "what": "loop-ended", "tok": "09c3b9409314d6665a343b4e2529c50c.a66962e08579e23842692a52a9f79638", "passes": 3}
+{"t": 1797472718.732, "pid": 49616, "what": "sid-fired", "tok": "09c3b9409314d6665a343b4e2529c50c.a66962e08579e23842692a52a9f79638", "sid": "3H_N_E9hvuuCHQ9VAAA9"}
+{"t": 1797472720.145, "pid": 49616, "what": "token-armed", "tok": "567748b7c4737ceda0b1d95984e8de06.0e5c737af834042c6ec795e692765d9a", "sid": "VnTccuf5u00nG0vvAAA_", "already": false}
+{"t": 1797472720.192, "pid": 49616, "what": "sid-armed", "tok": "567748b7c4737ceda0b1d95984e8de06.0e5c737af834042c6ec795e692765d9a", "sid": "VnTccuf5u00nG0vvAAA_", "already": false}
+{"t": 1797472720.225, "pid": 49616, "what": "loop-armed", "tok": "567748b7c4737ceda0b1d95984e8de06.0e5c737af834042c6ec795e692765d9a", "already": false}
+{"t": 1797472721.035, "pid": 49616, "what": "token-fired", "tok": "567748b7c4737ceda0b1d95984e8de06.0e5c737af834042c6ec795e692765d9a", "sid": "VnTccuf5u00nG0vvAAA_"}
+{"t": 1797472721.036, "pid": 49616, "what": "loop-ended", "tok": "567748b7c4737ceda0b1d95984e8de06.0e5c737af834042c6ec795e692765d9a", "passes": 3}
+{"t": 1797472721.037, "pid": 49616, "what": "sid-fired", "tok": "567748b7c4737ceda0b1d95984e8de06.0e5c737af834042c6ec795e692765d9a", "sid": "VnTccuf5u00nG0vvAAA_"}
+{"t": 1797472723.763, "pid": 49616, "what": "token-armed", "tok": "24cc09b5621b10cdb22bb66b06ed7cbe.fae77f7505778c10c6dc653999209492", "sid": "2HQYbB-61H4oS4yCAABD", "already": false}
+{"t": 1797472723.811, "pid": 49616, "what": "sid-armed", "tok": "24cc09b5621b10cdb22bb66b06ed7cbe.fae77f7505778c10c6dc653999209492", "sid": "2HQYbB-61H4oS4yCAABD", "already": false}
+{"t": 1797472723.843, "pid": 49616, "what": "loop-armed", "tok": "24cc09b5621b10cdb22bb66b06ed7cbe.fae77f7505778c10c6dc653999209492", "already": false}
+{"t": 1797472724.651, "pid": 49616, "what": "token-fired", "tok": "24cc09b5621b10cdb22bb66b06ed7cbe.fae77f7505778c10c6dc653999209492", "sid": "2HQYbB-61H4oS4yCAABD"}
+{"t": 1797472724.653, "pid": 49616, "what": "loop-ended", "tok": "24cc09b5621b10cdb22bb66b06ed7cbe.fae77f7505778c10c6dc653999209492", "passes": 3}
+{"t": 1797472724.654, "pid": 49616, "what": "sid-fired", "tok": "24cc09b5621b10cdb22bb66b06ed7cbe.fae77f7505778c10c6dc653999209492", "sid": "2HQYbB-61H4oS4yCAABD"}
+{"t": 1797472726.095, "pid": 49616, "what": "token-armed", "tok": "07a2f8195fb1360206d309285e521c39.7649020e1816e9798ab29491e5911cc5", "sid": "xb5qKLzuYSOuEFfrAABF", "already": false}
+{"t": 1797472726.139, "pid": 49616, "what": "sid-armed", "tok": "07a2f8195fb1360206d309285e521c39.7649020e1816e9798ab29491e5911cc5", "sid": "xb5qKLzuYSOuEFfrAABF", "already": false}
+{"t": 1797472726.176, "pid": 49616, "what": "loop-armed", "tok": "07a2f8195fb1360206d309285e521c39.7649020e1816e9798ab29491e5911cc5", "already": false}
+{"t": 1797472726.983, "pid": 49616, "what": "token-fired", "tok": "07a2f8195fb1360206d309285e521c39.7649020e1816e9798ab29491e5911cc5", "sid": "xb5qKLzuYSOuEFfrAABF"}
+{"t": 1797472726.984, "pid": 49616, "what": "loop-ended", "tok": "07a2f8195fb1360206d309285e521c39.7649020e1816e9798ab29491e5911cc5", "passes": 3}
+{"t": 1797472726.984, "pid": 49616, "what": "sid-fired", "tok": "07a2f8195fb1360206d309285e521c39.7649020e1816e9798ab29491e5911cc5", "sid": "xb5qKLzuYSOuEFfrAABF"}
+{"t": 1797472729.679, "pid": 49616, "what": "token-armed", "tok": "e819182705958451e647a519152a4d24.6256556f248ff91fe246295027240556", "sid": "YSo0_FBUBnc7W1sdAABJ", "already": false}
+{"t": 1797472729.725, "pid": 49616, "what": "sid-armed", "tok": "e819182705958451e647a519152a4d24.6256556f248ff91fe246295027240556", "sid": "YSo0_FBUBnc7W1sdAABJ", "already": false}
+{"t": 1797472729.758, "pid": 49616, "what": "loop-armed", "tok": "e819182705958451e647a519152a4d24.6256556f248ff91fe246295027240556", "already": false}
+{"t": 1797472730.567, "pid": 49616, "what": "token-fired", "tok": "e819182705958451e647a519152a4d24.6256556f248ff91fe246295027240556", "sid": "YSo0_FBUBnc7W1sdAABJ"}
+{"t": 1797472730.569, "pid": 49616, "what": "loop-ended", "tok": "e819182705958451e647a519152a4d24.6256556f248ff91fe246295027240556", "passes": 3}
+{"t": 1797472730.57, "pid": 49616, "what": "sid-fired", "tok": "e819182705958451e647a519152a4d24.6256556f248ff91fe246295027240556", "sid": "YSo0_FBUBnc7W1sdAABJ"}
+{"t": 1797472731.996, "pid": 49616, "what": "token-armed", "tok": "9c76d0519a7d35b919f93cac62e892e0.679a8938baea740a949613dc36709672", "sid": "PbhCN9al72AIlE6nAABL", "already": false}
+{"t": 1797472732.04, "pid": 49616, "what": "sid-armed", "tok": "9c76d0519a7d35b919f93cac62e892e0.679a8938baea740a949613dc36709672", "sid": "PbhCN9al72AIlE6nAABL", "already": false}
+{"t": 1797472732.074, "pid": 49616, "what": "loop-armed", "tok": "9c76d0519a7d35b919f93cac62e892e0.679a8938baea740a949613dc36709672", "already": false}
+{"t": 1797472732.88, "pid": 49616, "what": "token-fired", "tok": "9c76d0519a7d35b919f93cac62e892e0.679a8938baea740a949613dc36709672", "sid": "PbhCN9al72AIlE6nAABL"}
+{"t": 1797472732.881, "pid": 49616, "what": "loop-ended", "tok": "9c76d0519a7d35b919f93cac62e892e0.679a8938baea740a949613dc36709672", "passes": 3}
+{"t": 1797472732.881, "pid": 49616, "what": "sid-fired", "tok": "9c76d0519a7d35b919f93cac62e892e0.679a8938baea740a949613dc36709672", "sid": "PbhCN9al72AIlE6nAABL"}
+{"t": 1797472735.579, "pid": 49616, "what": "token-armed", "tok": "5a2005ba23c0befe72c727e9aa2269e7.909ee971d56b532a2ce384fee31080d9", "sid": "H6nOCOs5-nwwd2fAAABP", "already": false}
+{"t": 1797472735.618, "pid": 49616, "what": "sid-armed", "tok": "5a2005ba23c0befe72c727e9aa2269e7.909ee971d56b532a2ce384fee31080d9", "sid": "H6nOCOs5-nwwd2fAAABP", "already": false}
+{"t": 1797472735.642, "pid": 49616, "what": "loop-armed", "tok": "5a2005ba23c0befe72c727e9aa2269e7.909ee971d56b532a2ce384fee31080d9", "already": false}
+{"t": 1797472736.449, "pid": 49616, "what": "token-fired", "tok": "5a2005ba23c0befe72c727e9aa2269e7.909ee971d56b532a2ce384fee31080d9", "sid": "H6nOCOs5-nwwd2fAAABP"}
+{"t": 1797472736.45, "pid": 49616, "what": "loop-ended", "tok": "5a2005ba23c0befe72c727e9aa2269e7.909ee971d56b532a2ce384fee31080d9", "passes": 3}
+{"t": 1797472736.45, "pid": 49616, "what": "sid-fired", "tok": "5a2005ba23c0befe72c727e9aa2269e7.909ee971d56b532a2ce384fee31080d9", "sid": "H6nOCOs5-nwwd2fAAABP"}
+{"t": 1797472737.862, "pid": 49616, "what": "token-armed", "tok": "f655e36cb05b64567a4b27f7ffccb651.d11b9e81d89a7130ead53859435a736e", "sid": "w1CbxjW3SdPPE6ABAABR", "already": false}
+{"t": 1797472737.909, "pid": 49616, "what": "sid-armed", "tok": "f655e36cb05b64567a4b27f7ffccb651.d11b9e81d89a7130ead53859435a736e", "sid": "w1CbxjW3SdPPE6ABAABR", "already": false}
+{"t": 1797472737.94, "pid": 49616, "what": "loop-armed", "tok": "f655e36cb05b64567a4b27f7ffccb651.d11b9e81d89a7130ead53859435a736e", "already": false}
+{"t": 1797472738.748, "pid": 49616, "what": "token-fired", "tok": "f655e36cb05b64567a4b27f7ffccb651.d11b9e81d89a7130ead53859435a736e", "sid": "w1CbxjW3SdPPE6ABAABR"}
+{"t": 1797472738.749, "pid": 49616, "what": "loop-ended", "tok": "f655e36cb05b64567a4b27f7ffccb651.d11b9e81d89a7130ead53859435a736e", "passes": 3}
+{"t": 1797472738.75, "pid": 49616, "what": "sid-fired", "tok": "f655e36cb05b64567a4b27f7ffccb651.d11b9e81d89a7130ead53859435a736e", "sid": "w1CbxjW3SdPPE6ABAABR"}
+{"t": 1797472741.425, "pid": 49616, "what": "token-armed", "tok": "98cfdfc767e7c14e63b2d3db290d3efe.316094e7cc02b55b7611075d0a9a6d3a", "sid": "0BhMYf-tdNyup6xHAABV", "already": false}
+{"t": 1797472741.466, "pid": 49616, "what": "sid-armed", "tok": "98cfdfc767e7c14e63b2d3db290d3efe.316094e7cc02b55b7611075d0a9a6d3a", "sid": "0BhMYf-tdNyup6xHAABV", "already": false}
+{"t": 1797472741.49, "pid": 49616, "what": "loop-armed", "tok": "98cfdfc767e7c14e63b2d3db290d3efe.316094e7cc02b55b7611075d0a9a6d3a", "already": false}
+{"t": 1797472742.293, "pid": 49616, "what": "token-fired", "tok": "98cfdfc767e7c14e63b2d3db290d3efe.316094e7cc02b55b7611075d0a9a6d3a", "sid": "0BhMYf-tdNyup6xHAABV"}
+{"t": 1797472742.294, "pid": 49616, "what": "loop-ended", "tok": "98cfdfc767e7c14e63b2d3db290d3efe.316094e7cc02b55b7611075d0a9a6d3a", "passes": 3}
+{"t": 1797472742.294, "pid": 49616, "what": "sid-fired", "tok": "98cfdfc767e7c14e63b2d3db290d3efe.316094e7cc02b55b7611075d0a9a6d3a", "sid": "0BhMYf-tdNyup6xHAABV"}
+{"t": 1797472743.675, "pid": 49616, "what": "token-armed", "tok": "02af73a9af8d433b1026956e613d1434.b18bb1261d9d549af395047258c7620e", "sid": "ZKw2UsFS_ITenyB5AABX", "already": false}
+{"t": 1797472743.715, "pid": 49616, "what": "sid-armed", "tok": "02af73a9af8d433b1026956e613d1434.b18bb1261d9d549af395047258c7620e", "sid": "ZKw2UsFS_ITenyB5AABX", "already": false}
+{"t": 1797472743.741, "pid": 49616, "what": "loop-armed", "tok": "02af73a9af8d433b1026956e613d1434.b18bb1261d9d549af395047258c7620e", "already": false}
+{"t": 1797472744.547, "pid": 49616, "what": "token-fired", "tok": "02af73a9af8d433b1026956e613d1434.b18bb1261d9d549af395047258c7620e", "sid": "ZKw2UsFS_ITenyB5AABX"}
+{"t": 1797472744.548, "pid": 49616, "what": "loop-ended", "tok": "02af73a9af8d433b1026956e613d1434.b18bb1261d9d549af395047258c7620e", "passes": 3}
+{"t": 1797472744.548, "pid": 49616, "what": "sid-fired", "tok": "02af73a9af8d433b1026956e613d1434.b18bb1261d9d549af395047258c7620e", "sid": "ZKw2UsFS_ITenyB5AABX"}
+{"t": 1797472747.227, "pid": 49616, "what": "token-armed", "tok": "7644309857c22ba7ea81411175d28726.e813a1d5756b32a7808483b8ebdfc072", "sid": "3AkuHbnauuL6d26gAABb", "already": false}
+{"t": 1797472747.268, "pid": 49616, "what": "sid-armed", "tok": "7644309857c22ba7ea81411175d28726.e813a1d5756b32a7808483b8ebdfc072", "sid": "3AkuHbnauuL6d26gAABb", "already": false}
+{"t": 1797472747.29, "pid": 49616, "what": "loop-armed", "tok": "7644309857c22ba7ea81411175d28726.e813a1d5756b32a7808483b8ebdfc072", "already": false}
+{"t": 1797472748.093, "pid": 49616, "what": "token-fired", "tok": "7644309857c22ba7ea81411175d28726.e813a1d5756b32a7808483b8ebdfc072", "sid": "3AkuHbnauuL6d26gAABb"}
+{"t": 1797472748.094, "pid": 49616, "what": "loop-ended", "tok": "7644309857c22ba7ea81411175d28726.e813a1d5756b32a7808483b8ebdfc072", "passes": 3}
+{"t": 1797472748.094, "pid": 49616, "what": "sid-fired", "tok": "7644309857c22ba7ea81411175d28726.e813a1d5756b32a7808483b8ebdfc072", "sid": "3AkuHbnauuL6d26gAABb"}
+{"t": 1797472749.492, "pid": 49616, "what": "token-armed", "tok": "8e2c8e6db117b148d958a5fc0af07bd1.95bc16fe4817233ff640ef7ff70e5969", "sid": "5LXcEpIiNhDuVasSAABd", "already": false}
+{"t": 1797472749.574, "pid": 49616, "what": "sid-armed", "tok": "8e2c8e6db117b148d958a5fc0af07bd1.95bc16fe4817233ff640ef7ff70e5969", "sid": "5LXcEpIiNhDuVasSAABd", "already": false}
+{"t": 1797472749.608, "pid": 49616, "what": "loop-armed", "tok": "8e2c8e6db117b148d958a5fc0af07bd1.95bc16fe4817233ff640ef7ff70e5969", "already": false}
+{"t": 1797472750.414, "pid": 49616, "what": "token-fired", "tok": "8e2c8e6db117b148d958a5fc0af07bd1.95bc16fe4817233ff640ef7ff70e5969", "sid": "5LXcEpIiNhDuVasSAABd"}
+{"t": 1797472750.415, "pid": 49616, "what": "loop-ended", "tok": "8e2c8e6db117b148d958a5fc0af07bd1.95bc16fe4817233ff640ef7ff70e5969", "passes": 3}
+{"t": 1797472750.415, "pid": 49616, "what": "sid-fired", "tok": "8e2c8e6db117b148d958a5fc0af07bd1.95bc16fe4817233ff640ef7ff70e5969", "sid": "5LXcEpIiNhDuVasSAABd"}
+{"t": 1797472753.094, "pid": 49616, "what": "token-armed", "tok": "31fd33091349a21dedee60f8b0f9d644.4a3817d45745a20c90f9315539583fcb", "sid": "OzFxg5xrpDZ_eeh3AABh", "already": false}
+{"t": 1797472753.144, "pid": 49616, "what": "sid-armed", "tok": "31fd33091349a21dedee60f8b0f9d644.4a3817d45745a20c90f9315539583fcb", "sid": "OzFxg5xrpDZ_eeh3AABh", "already": false}
+{"t": 1797472753.173, "pid": 49616, "what": "loop-armed", "tok": "31fd33091349a21dedee60f8b0f9d644.4a3817d45745a20c90f9315539583fcb", "already": false}
+{"t": 1797472753.978, "pid": 49616, "what": "token-fired", "tok": "31fd33091349a21dedee60f8b0f9d644.4a3817d45745a20c90f9315539583fcb", "sid": "OzFxg5xrpDZ_eeh3AABh"}
+{"t": 1797472753.979, "pid": 49616, "what": "loop-ended", "tok": "31fd33091349a21dedee60f8b0f9d644.4a3817d45745a20c90f9315539583fcb", "passes": 3}
+{"t": 1797472753.979, "pid": 49616, "what": "sid-fired", "tok": "31fd33091349a21dedee60f8b0f9d644.4a3817d45745a20c90f9315539583fcb", "sid": "OzFxg5xrpDZ_eeh3AABh"}
+{"t": 1797472755.393, "pid": 49616, "what": "token-armed", "tok": "afe2d88d982029691be05c33ff2b89d1.d11f77689fe197e0a896bc06a81e3ed3", "sid": "4IfImyv8EKe6y0coAABj", "already": false}
+{"t": 1797472755.432, "pid": 49616, "what": "sid-armed", "tok": "afe2d88d982029691be05c33ff2b89d1.d11f77689fe197e0a896bc06a81e3ed3", "sid": "4IfImyv8EKe6y0coAABj", "already": false}
+{"t": 1797472755.458, "pid": 49616, "what": "loop-armed", "tok": "afe2d88d982029691be05c33ff2b89d1.d11f77689fe197e0a896bc06a81e3ed3", "already": false}
+{"t": 1797472756.264, "pid": 49616, "what": "token-fired", "tok": "afe2d88d982029691be05c33ff2b89d1.d11f77689fe197e0a896bc06a81e3ed3", "sid": "4IfImyv8EKe6y0coAABj"}
+{"t": 1797472756.264, "pid": 49616, "what": "loop-ended", "tok": "afe2d88d982029691be05c33ff2b89d1.d11f77689fe197e0a896bc06a81e3ed3", "passes": 3}
+{"t": 1797472756.265, "pid": 49616, "what": "sid-fired", "tok": "afe2d88d982029691be05c33ff2b89d1.d11f77689fe197e0a896bc06a81e3ed3", "sid": "4IfImyv8EKe6y0coAABj"}
+{"t": 1797472758.924, "pid": 49616, "what": "token-armed", "tok": "475f195155c89b417352872bf38482cb.63dfb92a11bec495c8bffe17815e360e", "sid": "sVIlc6aOUhWPMfsIAABn", "already": false}
+{"t": 1797472758.967, "pid": 49616, "what": "sid-armed", "tok": "475f195155c89b417352872bf38482cb.63dfb92a11bec495c8bffe17815e360e", "sid": "sVIlc6aOUhWPMfsIAABn", "already": false}
+{"t": 1797472758.989, "pid": 49616, "what": "loop-armed", "tok": "475f195155c89b417352872bf38482cb.63dfb92a11bec495c8bffe17815e360e", "already": false}
+{"t": 1797472759.792, "pid": 49616, "what": "token-fired", "tok": "475f195155c89b417352872bf38482cb.63dfb92a11bec495c8bffe17815e360e", "sid": "sVIlc6aOUhWPMfsIAABn"}
+{"t": 1797472759.793, "pid": 49616, "what": "loop-ended", "tok": "475f195155c89b417352872bf38482cb.63dfb92a11bec495c8bffe17815e360e", "passes": 3}
+{"t": 1797472759.793, "pid": 49616, "what": "sid-fired", "tok": "475f195155c89b417352872bf38482cb.63dfb92a11bec495c8bffe17815e360e", "sid": "sVIlc6aOUhWPMfsIAABn"}

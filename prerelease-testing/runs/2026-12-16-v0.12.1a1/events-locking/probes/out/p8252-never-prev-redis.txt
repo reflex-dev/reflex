@@ -1,0 +1,2 @@
+       next event after never-exiting sharer: completed
+redis  never_exits                  ok             stored(n,x,log)=(2, 0, []) client={'n': 2} deltas=1 t=10.16

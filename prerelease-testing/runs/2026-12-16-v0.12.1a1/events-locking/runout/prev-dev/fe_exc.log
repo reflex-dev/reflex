@@ -1,0 +1,5 @@
+{"t": 1797473515.369, "pid": 59617, "msg": "Error: Disconnected from the backend (transport close) before the event finished.\nError: Disconnected from the backend (transport close) before the event finished.\n    at Socket.<anonymous> (http://localhost:3140/utils/state.js:1968:7)\n    at Emitter.emit (http://localhost:3140/node_modules/.vite/deps/socket__io-client.js?v=dafaa73c:320:70)\n    at Socket.onclose (http://localhost:3140/node_modules/.vite/deps/socket__io-client.js?v=dafaa73c:2976:8)\n    at Emitter.emit (http://localhost:3140/node_modules/.vite/deps/socket__io-client.js?v=dafaa73c:320:70)\n    at Manager.onclose (http://localhost:"}
+{"t": 1797473623.534, "pid": 59617, "msg": "[SID: DKpVDJmW6HESp6w_AADD] unknown: No error message provided"}
+{"t": 1797473623.534, "pid": 59617, "msg": "[SID: DKpVDJmW6HESp6w_AADD] unknown: qa-evt02 marker"}
+{"t": 1797473625.041, "pid": 59617, "msg": "[SID: aVb8pyxx-r_TCt5zAADF] unknown: No error message provided"}
+{"t": 1797473625.041, "pid": 59617, "msg": "[SID: aVb8pyxx-r_TCt5zAADF] unknown: qa-evt02 marker"}

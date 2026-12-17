@@ -19,8 +19,8 @@ class Rec:
 
         def on_ws(ws):
             self.ws.append((tag, "open", ws.url[:120]))
-            ws.on("framesent", lambda p: self.ws.append((tag, "sent", len(p) if isinstance(p, (str, bytes)) else -1, (p[:160] if isinstance(p, str) else "<bin>"))))
-            ws.on("framereceived", lambda p: self.ws.append((tag, "recv", len(p) if isinstance(p, (str, bytes)) else -1, (p[:160] if isinstance(p, str) else "<bin>"))))
+            ws.on("framesent", lambda p: self.ws.append((tag, "sent", len(p) if isinstance(p, (str, bytes)) else -1, (p[:1600] if isinstance(p, str) else "<bin>"))))
+            ws.on("framereceived", lambda p: self.ws.append((tag, "recv", len(p) if isinstance(p, (str, bytes)) else -1, (p[:1600] if isinstance(p, str) else "<bin>"))))
             ws.on("close", lambda *_: self.ws.append((tag, "close", ws.url[:120])))
 
         page.on("websocket", on_ws)

@@ -1,0 +1,13 @@
+{
+ "inc after never_exits": {
+  "n": "1",
+  "seconds_until_applied": 9.59,
+  "log": ""
+ },
+ "was the inc event sent on the socket": true,
+ "_capture": {
+  "console_err_warn": [],
+  "pageerrors": [],
+  "bad_requests": []
+ }
+}

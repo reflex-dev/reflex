@@ -1,0 +1,3 @@
+memory stream                 next event done after 0.00s          stored=(100, [0, 1, 2, 3, 4, 5, 6, 7]) client_last={'chunks': [0, 1, 2, 3, 4, 5, 6, 7], 'n': 100}
+memory stream_one_block       next event done after 1.31s          stored=(100, [0, 1, 2, 3, 4, 5, 6, 7]) client_last={'chunks': [0, 1, 2, 3, 4, 5, 6, 7], 'n': 100}
+memory stream_yielding_block  next event done after 11.72s         stored=(100, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) client_last={'chunks': [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 'n': 100}

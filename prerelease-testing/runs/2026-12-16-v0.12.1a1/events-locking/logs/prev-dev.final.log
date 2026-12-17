@@ -1,0 +1,897 @@
+Debug: Overriding config value loglevel with env var LOGLEVEL=debug
+Debug: Overriding config value telemetry_enabled with env var 
+TELEMETRY_ENABLED=false
+Warning: `reflex_base.plugins.sitemap.SitemapPlugin` plugin is enabled by 
+default, but not explicitly added to the config. If you want to use it, please 
+add it to the `plugins` list in your config inside of `rxconfig.py`. To disable 
+this plugin, add `SitemapPlugin` to the `disable_plugins` list.
+Warning: REFLEX_SECRET_KEY is not set; browser sessions reset when `reflex run` 
+restarts.
+───────────────────────────────── System Info ──────────────────────────────────
+Debug: Config file: 
+'/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/config.py'
+Debug: Config: Config(app_name='evlock', app_module_import=None, 
+loglevel=<LogLevel.DEBUG: 'debug'>, frontend_port=None, frontend_path='', 
+backend_port=None, backend_path='', api_url='http://localhost:8000', 
+deploy_url=None, backend_host='0.0.0.0', trusted_proxy_hops=0, db_url=None, 
+async_db_url=None, redis_url=None, telemetry_enabled=False, 
+bun_path=PosixPath('/Users/masenf/Library/Application 
+Support/reflex/bun/bin/bun'), frozen_lockfile=True, 
+static_page_generation_timeout=60, cors_allowed_origins=('*',), 
+vite_allowed_hosts=False, react_strict_mode=True, react_compiler=False, 
+auto_memoize=True, frontend_compression_formats=['gzip'], frontend_packages=[], 
+frontend_lazy_bundled_libraries=False, 
+state_manager_mode=<StateManagerMode.DISK: 'disk'>, redis_lock_expiration=10000,
+redis_lock_warning_threshold=1000, redis_token_expiration=3600, 
+session_token_ttl=604800, session_token_refresh_interval=None, 
+session_token_max_age=604800, _non_default_attributes={'show_built_with_reflex',
+'telemetry_enabled', 'loglevel', 'app_name'}, env_file=None, 
+state_auto_setters=False, state_explicit_event_handlers=False, 
+default_color_mode='system', show_built_with_reflex=False, 
+is_reflex_cloud=False, extra_overlay_function=None, hydrate_fallback=None, 
+plugins=[SitemapPlugin(trailing_slash='preserve')], disable_plugins=[], 
+transport='websocket', event_loop_blocking_threshold=0.2, 
+browser_call_timeout=30.0, browser_call_grace_period=5.0)
+Debug: Running command: 
+[PosixPath('/Users/masenf/.reflex/.nvm/versions/node/v22.22.3/bin/node'), 
+'--version']
+Debug: Running command: [PosixPath('/Users/masenf/Library/Application 
+Support/reflex/bun/bin/bun'), '--version']
+Debug: [Reflex 0.12.0 with Python 3.12.1 (PATH: 
+/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063
+179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/bin/python)
+]
+Debug: [Node 22.22.3 (Minimum: 22.22.0) 
+(PATH:/Users/masenf/.reflex/.nvm/versions/node/v22.22.3/bin/node)]
+Debug: [Bun 1.4.4 (Minimum: 1.4.4) (PATH: /Users/masenf/Library/Application 
+Support/reflex/bun/bin/bun)]
+Debug: [OS Darwin Darwin Kernel Version 27.2.0: Thu Oct 15 00:00:57 PDT 2026; 
+root:xnu-13432.41.4~25/RELEASE_ARM64_T6020]
+Debug: Using package installer at: ['/Users/masenf/Library/Application 
+Support/reflex/bun/bin/bun', 
+'/Users/masenf/.reflex/.nvm/versions/node/v22.22.3/bin/npm']
+Debug: Using package executer at: [['/Users/masenf/Library/Application 
+Support/reflex/bun/bin/bun'], 
+['/Users/masenf/.reflex/.nvm/versions/node/v22.22.3/bin/npm']]
+Debug: Unzip path: /usr/bin/unzip
+───────────────────────────────── System Info ──────────────────────────────────
+Debug: Config file: 
+'/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/config.py'
+Debug: Config: Config(app_name='evlock', app_module_import=None, 
+loglevel=<LogLevel.DEBUG: 'debug'>, frontend_port=None, frontend_path='', 
+backend_port=None, backend_path='', api_url='http://localhost:8000', 
+deploy_url=None, backend_host='0.0.0.0', trusted_proxy_hops=0, db_url=None, 
+async_db_url=None, redis_url=None, telemetry_enabled=False, 
+bun_path=PosixPath('/Users/masenf/Library/Application 
+Support/reflex/bun/bin/bun'), frozen_lockfile=True, 
+static_page_generation_timeout=60, cors_allowed_origins=('*',), 
+vite_allowed_hosts=False, react_strict_mode=True, react_compiler=False, 
+auto_memoize=True, frontend_compression_formats=['gzip'], frontend_packages=[], 
+frontend_lazy_bundled_libraries=False, 
+state_manager_mode=<StateManagerMode.DISK: 'disk'>, redis_lock_expiration=10000,
+redis_lock_warning_threshold=1000, redis_token_expiration=3600, 
+session_token_ttl=604800, session_token_refresh_interval=None, 
+session_token_max_age=604800, _non_default_attributes={'show_built_with_reflex',
+'telemetry_enabled', 'loglevel', 'app_name'}, env_file=None, 
+state_auto_setters=False, state_explicit_event_handlers=False, 
+default_color_mode='system', show_built_with_reflex=False, 
+is_reflex_cloud=False, extra_overlay_function=None, hydrate_fallback=None, 
+plugins=[SitemapPlugin(trailing_slash='preserve')], disable_plugins=[], 
+transport='websocket', event_loop_blocking_threshold=0.2, 
+browser_call_timeout=30.0, browser_call_grace_period=5.0)
+Debug: Running command: [PosixPath('/Users/masenf/Library/Application 
+Support/reflex/bun/bin/bun'), '--version']
+Debug: [Reflex 0.12.0 with Python 3.12.1 (PATH: 
+/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063
+179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/bin/python)
+]
+Debug: [Node 22.22.3 (Minimum: 22.22.0) 
+(PATH:/Users/masenf/.reflex/.nvm/versions/node/v22.22.3/bin/node)]
+Debug: [Bun 1.4.4 (Minimum: 1.4.4) (PATH: /Users/masenf/Library/Application 
+Support/reflex/bun/bin/bun)]
+Debug: [OS Darwin Darwin Kernel Version 27.2.0: Thu Oct 15 00:00:57 PDT 2026; 
+root:xnu-13432.41.4~25/RELEASE_ARM64_T6020]
+Debug: Using package installer at: ['/Users/masenf/Library/Application 
+Support/reflex/bun/bin/bun', 
+'/Users/masenf/.reflex/.nvm/versions/node/v22.22.3/bin/npm']
+Debug: Using package executer at: [['/Users/masenf/Library/Application 
+Support/reflex/bun/bin/bun'], 
+['/Users/masenf/.reflex/.nvm/versions/node/v22.22.3/bin/npm']]
+Debug: Unzip path: /usr/bin/unzip
+───────────────────────────── Initializing evlock ──────────────────────────────
+Debug: Creating /Users/masenf/Library/Application Support/reflex
+Debug: Ensuring reflex installation id.
+Debug: Creating /Users/masenf/Library/Application Support/reflex
+Debug: Validating frontend dependencies.
+Debug: Installing or validating bun.
+Debug: Running command: [PosixPath('/Users/masenf/Library/Application 
+Support/reflex/bun/bin/bun'), '--version']
+Debug: Skipping bun installation as it is already installed.
+Info: Initializing the web directory.
+Debug: Copying 
+/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063
+179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3
+.12/site-packages/reflex_base/.templates/web to .web
+Debug: Restoring lockfiles.
+Debug: Initializing the web directory.
+Debug: Copying .web/package.json to 
+/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063
+179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/events-locking/a
+pp_prev/reflex.lock/package.json
+Debug: Initializing the bun config file.
+Debug: Using cached value for _get_best_registry with payload: constant
+Debug: Initializing the .npmrc file.
+Debug: Initializing the public directory.
+Debug: Initializing the react-router.config.js file.
+Debug: Initializing the vite.config.js file.
+Debug: Initializing the reflex.json file.
+Debug: Setting project hash to 15708065635456759992378922179182403583.
+Debug: Checking for the latest version of reflex...
+Debug: Sending HTTPS request to https://pypi.org/pypi/reflex/json
+Debug: Received response from https://pypi.org/pypi/reflex/json in 0.086 seconds
+Debug: Latest version of reflex: 0.12.0
+Debug: .gitignore already up to date.
+Debug: requirements.txt already has reflex as dependency.
+Success: Initialized evlock. Install dependencies from `requirements.txt` with 
+`uv pip install -r requirements.txt` (or your preferred installer) before 
+running `uv run reflex run`.
+Debug: Resetting disk state manager.
+───────────────────────────── Starting Reflex App ──────────────────────────────
+Debug: Checking if Frontend port: 3140 is in use.
+Debug: Checking if Frontend port: 3140 is in use for families: 
+[<AddressFamily.AF_INET: 2>, <AddressFamily.AF_INET6: 30>].
+Debug: Frontend port: 3140 is not in use.
+Debug: Checking if Backend port: 8140 is in use.
+Debug: Checking if Backend port: 8140 is in use for families: 
+[<AddressFamily.AF_INET: 2>, <AddressFamily.AF_INET6: 30>].
+Debug: Backend port: 8140 is not in use.
+Debug: Overriding config value loglevel with env var LOGLEVEL=debug
+Debug: Overriding config value frontend_port with env var FRONTEND_PORT=3140
+Debug: Overriding config value backend_port with env var BACKEND_PORT=8140
+Debug: Overriding config value telemetry_enabled with env var 
+TELEMETRY_ENABLED=false
+Warning: `reflex_base.plugins.sitemap.SitemapPlugin` plugin is enabled by 
+default, but not explicitly added to the config. If you want to use it, please 
+add it to the `plugins` list in your config inside of `rxconfig.py`. To disable 
+this plugin, add `SitemapPlugin` to the `disable_plugins` list.
+Debug: Registered lifespan task: _setup_event_processor
+DeprecationWarning: Implicit Radix Themes enablement has been deprecated in 
+version 0.9.0. a Radix Themes component was detected, which enables the full 
+Radix CSS bundle. Configure `rx.plugins.RadixThemesPlugin()` in `rxconfig.py` to
+make this explicit, or remove Radix components to avoid loading the stylesheet. 
+It will be completely removed in 1.0.
+Debug: [timing] Compile pages: 0.12s
+Debug: [timing] Copy assets: 0.00s
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 26/26 0:00:00
+Debug: Applying framework overrides to .web/package.json
+Debug: Running command: ['/Users/masenf/Library/Application 
+Support/reflex/bun/bin/bun', 'add', '--legacy-peer-deps', '-D', 
+'autoprefixer@10.6.1', 'postcss-import@17.0.1', '@emotion/react@11.14.0', 
+'vite@8.3.4', '@react-router/dev@8.5.3', '@react-router/fs-routes@8.5.3', 
+'postcss@8.5.30']
+Debug: Installing frontend development dependencies
+Debug: bun add v1.4.4 (38afee6c8)
+Debug: Saved lockfile
+Debug: 
+Debug: installed autoprefixer@10.6.1 with binaries:
+Debug:  - autoprefixer
+Debug: installed postcss-import@17.0.1
+Debug: installed @emotion/react@11.14.0
+Debug: installed vite@8.3.4 with binaries:
+Debug:  - vite
+Debug: installed @react-router/dev@8.5.3 with binaries:
+Debug:  - react-router
+Debug: installed @react-router/fs-routes@8.5.3
+Debug: installed postcss@8.5.30
+Debug: 
+Debug: 128 packages installed [120.00ms]
+Debug: Running command: ['/Users/masenf/Library/Application 
+Support/reflex/bun/bin/bun', 'add', '--legacy-peer-deps', 
+'react-dropzone@17.0.0', '@radix-ui/themes@3.3.0', 'react-dom@19.3.1', 
+'react-helmet@6.1.0', 'react-router@8.5.3', 'react-error-boundary@6.1.6', 
+'socket.io-client@4.8.4', 'sonner@2.0.8', 'react@19.3.1', 'mergician@v2.0.2', 
+'isbot@5.2.2', 'lucide-react@1.26.0', 'universal-cookie@8.1.2', 
+'@react-router/node@8.5.3']
+Debug: Installing frontend packages
+Debug: bun add v1.4.4 (38afee6c8)
+Debug: Resolving dependencies
+Debug: Resolved, downloaded and extracted [2]
+Debug: Saved lockfile
+Debug: 
+Debug: installed react-dropzone@17.0.0
+Debug: installed @radix-ui/themes@3.3.0
+Debug: installed react-dom@19.3.1
+Debug: installed react-helmet@6.1.0
+Debug: installed react-router@8.5.3
+Debug: installed react-error-boundary@6.1.6
+Debug: installed socket.io-client@4.8.4
+Debug: installed sonner@2.0.8
+Debug: installed react@19.3.1
+Debug: installed mergician@2.0.2
+Debug: installed isbot@5.2.2
+Debug: installed lucide-react@1.26.0
+Debug: installed universal-cookie@8.1.2
+Debug: installed @react-router/node@8.5.3
+Debug: 
+Debug: 99 packages installed [229.00ms]
+Debug: Copying .web/bun.lock to 
+/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063
+179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/events-locking/a
+pp_prev/reflex.lock/bun.lock
+Debug: Copying .web/package.json to 
+/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063
+179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/events-locking/a
+pp_prev/reflex.lock/package.json
+Debug: [timing] Install Frontend Packages: 0.37s
+Debug: [timing] Write to Disk: 0.00s
+Debug: Using Granian for backend
+Debug: Overriding config value frontend_port with env var FRONTEND_PORT=3140
+Debug: Overriding config value backend_port with env var BACKEND_PORT=8140
+Warning: `reflex_base.plugins.sitemap.SitemapPlugin` plugin is enabled by 
+default, but not explicitly added to the config. If you want to use it, please 
+add it to the `plugins` list in your config inside of `rxconfig.py`. To disable 
+this plugin, add `SitemapPlugin` to the `disable_plugins` list.
+───────────────────────────────── App Running ──────────────────────────────────
+Debug: Running command: ['/Users/masenf/Library/Application 
+Support/reflex/bun/bin/bun', 'run', 'dev']
+Debug: Starting frontend
+Debug: $ react-router dev --host
+Debug: Reload paths: 
+['/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a50
+63179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/events-locking
+/app_prev/rxconfig.py', 
+'/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/events-locking/
+app_prev/requirements.txt', 
+'/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/events-locking/
+app_prev/evlock']
+[INFO] Starting granian (main PID: 59566)
+[INFO] Listening at: http://0.0.0.0:8140
+[INFO] Spawning worker-1 with PID: 59617
+Debug: Overriding config value loglevel with env var LOGLEVEL=debug
+Debug: Overriding config value frontend_port with env var FRONTEND_PORT=3140
+Debug: Overriding config value backend_port with env var BACKEND_PORT=8140
+Debug: Overriding config value telemetry_enabled with env var 
+TELEMETRY_ENABLED=false
+Warning: `reflex_base.plugins.sitemap.SitemapPlugin` plugin is enabled by 
+default, but not explicitly added to the config. If you want to use it, please 
+add it to the `plugins` list in your config inside of `rxconfig.py`. To disable 
+this plugin, add `SitemapPlugin` to the `disable_plugins` list.
+Debug: Registered lifespan task: _setup_event_processor
+Debug: Started lifespan task: _setup_event_processor as asynccontextmanager
+[INFO] Started worker-1
+Debug:   ➜  Local:   http://localhost:3140/
+App running at: http://localhost:3140/
+Backend running at: http://0.0.0.0:8140
+Debug:   ➜  Network: http://192.168.0.105:3140/  en1
+Debug:   ➜  Network: http://100.80.29.50:3140/   utun8
+Debug: 6:08:02 PM [vite] (ssr) connected.
+[Reflex Backend Exception]
+ Traceback (most recent call last):
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1343, 
+in _resolve_future
+    result = task.result()
+             ^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1011, 
+in _process_event_queue_entry
+    return await run(entry=entry, registered_handler=registered_handler)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1037, 
+in _execute_reporting_result
+    result = await self._execute_event(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 
+1136, in _execute_event
+    return await process_event(
+           ^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 
+863, in process_event
+    events = fn(state, **payload)
+             ^^^^^^^^^^^^^^^^^^^^
+TypeError: ClickState.labelled() missing 1 required positional argument: 'label'
+
+
+Warning: Attempting to send delta to disconnected client 
+'4b4a08815f27b3a74f771e5bc540c817.159d7aafacf4ade3c3004003825d403c'
+Warning: Attempting to send delta to disconnected client 
+'4b4a08815f27b3a74f771e5bc540c817.159d7aafacf4ade3c3004003825d403c'
+Warning: Attempting to send delta to disconnected client 
+'4b4a08815f27b3a74f771e5bc540c817.159d7aafacf4ade3c3004003825d403c'
+Warning: Attempting to send delta to disconnected client 
+'d69170939a54752bcd92e3ee75cc24f2.fc5cb0f7fcaae3cd6a89efa33ec7468b'
+Warning: Attempting to send delta to disconnected client 
+'d69170939a54752bcd92e3ee75cc24f2.fc5cb0f7fcaae3cd6a89efa33ec7468b'
+Warning: Attempting to send delta to disconnected client 
+'d69170939a54752bcd92e3ee75cc24f2.fc5cb0f7fcaae3cd6a89efa33ec7468b'
+Warning: Attempting to send delta to disconnected client 
+'f0fac63e427738f48bfc44e566d22c16.6d60c3ea7d41d266182774d75687abad'
+Warning: Attempting to send delta to disconnected client 
+'f0fac63e427738f48bfc44e566d22c16.6d60c3ea7d41d266182774d75687abad'
+Warning: Attempting to send delta to disconnected client 
+'f0fac63e427738f48bfc44e566d22c16.6d60c3ea7d41d266182774d75687abad'
+Warning: Attempting to send delta to disconnected client 
+'cdebd7553e1646c0cf0783cc1c8fec60.7412a4530349bdf00000760e0cccf558'
+Warning: Attempting to send delta to disconnected client 
+'cdebd7553e1646c0cf0783cc1c8fec60.7412a4530349bdf00000760e0cccf558'
+Warning: Attempting to send delta to disconnected client 
+'cdebd7553e1646c0cf0783cc1c8fec60.7412a4530349bdf00000760e0cccf558'
+Warning: Attempting to send delta to disconnected client 
+'87e5ba8582a4b0d3366017be64798b37.16abf022702c2270ac1283e990e15997'
+Warning: Attempting to send delta to disconnected client 
+'87e5ba8582a4b0d3366017be64798b37.16abf022702c2270ac1283e990e15997'
+Warning: Attempting to send delta to disconnected client 
+'87e5ba8582a4b0d3366017be64798b37.16abf022702c2270ac1283e990e15997'
+Warning: Attempting to send delta to disconnected client 
+'d5de7f9e262d7eaac527a6fa2eab3156.080cf3f5b2a6e9974cfbb3f1f09613e6'
+Warning: Attempting to send delta to disconnected client 
+'d5de7f9e262d7eaac527a6fa2eab3156.080cf3f5b2a6e9974cfbb3f1f09613e6'
+Warning: Attempting to send delta to disconnected client 
+'d5de7f9e262d7eaac527a6fa2eab3156.080cf3f5b2a6e9974cfbb3f1f09613e6'
+Warning: Attempting to send delta to disconnected client 
+'3869e29fe139a9f91c3847613a2406b0.a3a31d810ce79161ba12431d62c83684'
+Warning: Attempting to send delta to disconnected client 
+'3869e29fe139a9f91c3847613a2406b0.a3a31d810ce79161ba12431d62c83684'
+Warning: Attempting to send delta to disconnected client 
+'3869e29fe139a9f91c3847613a2406b0.a3a31d810ce79161ba12431d62c83684'
+Warning: Attempting to send delta to disconnected client 
+'8979ca8720e2ce1cb9b15d1d246f703b.bcd5b0e57b76692ccc8ce8a969cccfce'
+Warning: Attempting to send delta to disconnected client 
+'8979ca8720e2ce1cb9b15d1d246f703b.bcd5b0e57b76692ccc8ce8a969cccfce'
+Warning: Attempting to send delta to disconnected client 
+'8979ca8720e2ce1cb9b15d1d246f703b.bcd5b0e57b76692ccc8ce8a969cccfce'
+[Reflex Backend Exception]
+ Traceback (most recent call last):
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1343, 
+in _resolve_future
+    result = task.result()
+             ^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1011, 
+in _process_event_queue_entry
+    return await run(entry=entry, registered_handler=registered_handler)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1037, 
+in _execute_reporting_result
+    result = await self._execute_event(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 
+1136, in _execute_event
+    return await process_event(
+           ^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 
+906, in process_event
+    else Event.from_event_type(_check_valid_yield(events, handler_name))
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 
+297, in _check_valid_yield
+    raise TypeError(msg)
+TypeError: Your handler CoState.forgot_return must only return/yield: None, 
+Events or other EventHandlers referenced by their class (i.e. using `type(self)`
+or other class references), or a result value; not events mixed with other 
+values, nor coroutines it did not await. Returned events of types <class 
+'coroutine'>.
+
+
+[Reflex Backend Exception]
+ Traceback (most recent call last):
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1343, 
+in _resolve_future
+    result = task.result()
+             ^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1011, 
+in _process_event_queue_entry
+    return await run(entry=entry, registered_handler=registered_handler)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1037, 
+in _execute_reporting_result
+    result = await self._execute_event(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 
+1136, in _execute_event
+    return await process_event(
+           ^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 
+867, in process_event
+    await chain_updates(
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 
+612, in chain_updates
+    _check_valid_yield(events, handler_name=handler_name),
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 
+297, in _check_valid_yield
+    raise TypeError(msg)
+TypeError: Your handler CoState.forgot_yield must only return/yield: None, 
+Events or other EventHandlers referenced by their class (i.e. using `type(self)`
+or other class references), or a result value; not events mixed with other 
+values, nor coroutines it did not await. Returned events of types <class 
+'coroutine'>.
+
+
+[Reflex Backend Exception]
+ Traceback (most recent call last):
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1343, 
+in _resolve_future
+    result = task.result()
+             ^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1011, 
+in _process_event_queue_entry
+    return await run(entry=entry, registered_handler=registered_handler)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1037, 
+in _execute_reporting_result
+    result = await self._execute_event(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 
+1136, in _execute_event
+    return await process_event(
+           ^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 
+920, in process_event
+    delta=await _resolve_delta(ctx, flush_root),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 
+534, in _resolve_delta
+    delta = await root_state._get_resolved_delta()
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex/state.py", line 1679, in _get_resolved_delta
+    return await super()._get_resolved_delta()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/state/node.py", line 760, in _get_resolved_delta
+    return await resolve_delta(self)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/state/delta.py", line 322, in resolve_delta
+    delta = await _resolve_delta(state.get_delta())
+                                 ^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/state/node.py", line 752, in get_delta
+    return build_delta(self)
+           ^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/state/delta.py", line 300, in build_delta
+    delta.update(substates[substate].get_delta())
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/state/node.py", line 752, in get_delta
+    return build_delta(self)
+           ^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/state/delta.py", line 292, in build_delta
+    value = values[prop] if prop in values else state.get_value(prop)
+                                                ^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/state/node.py", line 638, in get_value
+    if isinstance(val := getattr(self, key), MutableProxy):
+                         ^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/vars/base.py", line 3135, in __get__
+    value = cache[cache_attr] = self.fget(instance)
+                                ^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/events-locking/
+app_prev/evlock/evlock.py", line 590, in b_raises
+    raise RuntimeError("computed boom")
+RuntimeError: computed boom
+
+
+[Reflex Backend Exception]
+ Traceback (most recent call last):
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1343, 
+in _resolve_future
+    result = task.result()
+             ^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1011, 
+in _process_event_queue_entry
+    return await run(entry=entry, registered_handler=registered_handler)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1037, 
+in _execute_reporting_result
+    result = await self._execute_event(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 
+1136, in _execute_event
+    return await process_event(
+           ^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 
+920, in process_event
+    delta=await _resolve_delta(ctx, flush_root),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 
+534, in _resolve_delta
+    delta = await root_state._get_resolved_delta()
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex/state.py", line 1679, in _get_resolved_delta
+    return await super()._get_resolved_delta()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/state/node.py", line 760, in _get_resolved_delta
+    return await resolve_delta(self)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/state/delta.py", line 322, in resolve_delta
+    delta = await _resolve_delta(state.get_delta())
+                                 ^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/state/node.py", line 752, in get_delta
+    return build_delta(self)
+           ^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/state/delta.py", line 300, in build_delta
+    delta.update(substates[substate].get_delta())
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/state/node.py", line 752, in get_delta
+    return build_delta(self)
+           ^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/state/delta.py", line 292, in build_delta
+    value = values[prop] if prop in values else state.get_value(prop)
+                                                ^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/state/node.py", line 638, in get_value
+    if isinstance(val := getattr(self, key), MutableProxy):
+                         ^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/vars/base.py", line 3135, in __get__
+    value = cache[cache_attr] = self.fget(instance)
+                                ^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/events-locking/
+app_prev/evlock/evlock.py", line 590, in b_raises
+    raise RuntimeError("computed boom")
+RuntimeError: computed boom
+
+
+/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex/state.py:600: RuntimeWarning: coroutine 'AsyncComputedVar.__get__.<locals>._awaitable_result' was never awaited
+  return f"{type(self).__name__}({self.dict()})"
+RuntimeWarning: Enable tracemalloc to get the object allocation traceback
+[Reflex Backend Exception]
+ Traceback (most recent call last):
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1343, 
+in _resolve_future
+    result = task.result()
+             ^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1011, 
+in _process_event_queue_entry
+    return await run(entry=entry, registered_handler=registered_handler)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1037, 
+in _execute_reporting_result
+    result = await self._execute_event(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 
+1136, in _execute_event
+    return await process_event(
+           ^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 
+920, in process_event
+    delta=await _resolve_delta(ctx, flush_root),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 
+534, in _resolve_delta
+    delta = await root_state._get_resolved_delta()
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex/state.py", line 1679, in _get_resolved_delta
+    return await super()._get_resolved_delta()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/state/node.py", line 760, in _get_resolved_delta
+    return await resolve_delta(self)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/state/delta.py", line 322, in resolve_delta
+    delta = await _resolve_delta(state.get_delta())
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/state/delta.py", line 148, in _resolve_delta
+    resolved = await task
+               ^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/vars/base.py", line 3491, in _awaitable_result
+    value = cache[cache_attr] = await self.fget(instance)
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/events-locking/
+app_prev/evlock/evlock.py", line 597, in c_async_raises
+    raise RuntimeError("async computed boom")
+RuntimeError: async computed boom
+
+
+[Reflex Backend Exception]
+ Traceback (most recent call last):
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1343, 
+in _resolve_future
+    result = task.result()
+             ^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1011, 
+in _process_event_queue_entry
+    return await run(entry=entry, registered_handler=registered_handler)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1037, 
+in _execute_reporting_result
+    result = await self._execute_event(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 
+1136, in _execute_event
+    return await process_event(
+           ^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 
+906, in process_event
+    else Event.from_event_type(_check_valid_yield(events, handler_name))
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File 
+"/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python
+3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 
+297, in _check_valid_yield
+    raise TypeError(msg)
+TypeError: Your handler CoState.forgot_return must only return/yield: None, 
+Events or other EventHandlers referenced by their class (i.e. using `type(self)`
+or other class references), or a result value; not events mixed with other 
+values, nor coroutines it did not await. Returned events of types <class 
+'coroutine'>.
+
+
+[fe_handler] Error: Disconnected from the backend (transport close) before the event finished.
+Error: Disconnected from the backend (transport close) before the event finished.
+    at Socket.<anonymous> (http://localhost:3140/utils/state.js:1968:7)
+    at Emitter.emit (http://localhost:3140/node_modules/.vite/de
+Debug: 6:11:55 PM [vite] (client) [Unhandled rejection] Error: Disconnected from
+the backend (transport close) before the event finished.
+Debug:  > Socket.<anonymous> utils/state.js:1968:7
+Debug:     1966 |      // Results emitted while disconnected are never 
+delivered.
+Debug:     1967 |      failPendingRequests(
+Debug:     1968 |        new Error(
+Debug:          |         ^
+Debug:     1969 |          `Disconnected from the backend (${reason}) before the
+event finished.`,
+Debug:     1970 |        ),
+Debug:  > Emitter.emit 
+node_modules/@socket.io/component-emitter/lib/esm/index.js:136:19
+Debug:  > Socket.onclose 
+node_modules/socket.io-client/build/esm/socket.js:450:13
+Debug:  > Emitter.emit 
+node_modules/@socket.io/component-emitter/lib/esm/index.js:136:19
+Debug:  > Manager.onclose 
+node_modules/socket.io-client/build/esm/manager.js:308:13
+Debug:  > Emitter.emit 
+node_modules/@socket.io/component-emitter/lib/esm/index.js:136:19
+Debug:  > Socket$1._onClose 
+node_modules/engine.io-client/build/esm/socket.js:640:17
+Debug:  > WS.<anonymous> 
+node_modules/engine.io-client/build/esm/socket.js:221:42
+Debug:  > Emitter.emit 
+node_modules/@socket.io/component-emitter/lib/esm/index.js:136:19
+Debug:  > WS.onClose node_modules/engine.io-client/build/esm/transport.js:108:14
+Debug: 
+Debug: Ignoring malformed client_error payload from SID DKpVDJmW6HESp6w_AADD.
+Debug: Ignoring malformed client_error payload from SID DKpVDJmW6HESp6w_AADD.
+Debug: Ignoring malformed client_error payload from SID DKpVDJmW6HESp6w_AADD.
+Debug: Ignoring malformed client_error payload from SID DKpVDJmW6HESp6w_AADD.
+[fe_handler] [SID: DKpVDJmW6HESp6w_AADD] unknown: No error message provided
+[fe_handler] [SID: DKpVDJmW6HESp6w_AADD] unknown: qa-evt02 marker
+message async handler error
+Traceback (most recent call last):
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/engineio/async_server.py", line 542, in run_async_handler
+    return await self.handlers[event](*args)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/socketio/async_server.py", line 738, in _handle_eio_message
+    await self._handle_event(eio_sid, pkt.namespace, pkt.id,
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/socketio/async_server.py", line 652, in _handle_event
+    await self._handle_event_internal(self, sid, eio_sid, data,
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/socketio/async_server.py", line 657, in _handle_event_internal
+    r = await server._trigger_event(data[0], namespace, sid, *data[1:])
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/socketio/async_server.py", line 707, in _trigger_event
+    return await handler.trigger_event(event, *args)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/socketio/async_namespace.py", line 39, in trigger_event
+    ret = await handler(*args)
+                ^^^^^^^^^^^^^^
+TypeError: EventNamespace.on_client_error() takes from 2 to 3 positional arguments but 5 were given
+Debug: Ignoring malformed client_error payload from SID aVb8pyxx-r_TCt5zAADF.
+Debug: Ignoring malformed client_error payload from SID aVb8pyxx-r_TCt5zAADF.
+Debug: Ignoring malformed client_error payload from SID aVb8pyxx-r_TCt5zAADF.
+Debug: Ignoring malformed client_error payload from SID aVb8pyxx-r_TCt5zAADF.
+[fe_handler] [SID: aVb8pyxx-r_TCt5zAADF] unknown: No error message provided
+[fe_handler] [SID: aVb8pyxx-r_TCt5zAADF] unknown: qa-evt02 marker
+message async handler error
+Traceback (most recent call last):
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/engineio/async_server.py", line 542, in run_async_handler
+    return await self.handlers[event](*args)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/socketio/async_server.py", line 738, in _handle_eio_message
+    await self._handle_event(eio_sid, pkt.namespace, pkt.id,
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/socketio/async_server.py", line 652, in _handle_event
+    await self._handle_event_internal(self, sid, eio_sid, data,
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/socketio/async_server.py", line 657, in _handle_event_internal
+    r = await server._trigger_event(data[0], namespace, sid, *data[1:])
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/socketio/async_server.py", line 707, in _trigger_event
+    return await handler.trigger_event(event, *args)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/socketio/async_namespace.py", line 39, in trigger_event
+    ret = await handler(*args)
+                ^^^^^^^^^^^^^^
+TypeError: EventNamespace.on_client_error() takes from 2 to 3 positional arguments but 5 were given

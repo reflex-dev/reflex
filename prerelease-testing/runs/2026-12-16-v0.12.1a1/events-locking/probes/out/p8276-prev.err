@@ -1,0 +1,144 @@
+[Reflex Backend Exception]
+ Traceback (most recent call last):
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1343, in _resolve_future
+    result = task.result()
+             ^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1011, in _process_event_queue_entry
+    return await run(entry=entry, registered_handler=registered_handler)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 1136, in _execute_event
+    return await process_event(
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 895, in process_event
+    await chain_updates(
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 599, in chain_updates
+    delta = await _resolve_delta(ctx, root_state) if root_state is not None else None
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 534, in _resolve_delta
+    delta = await root_state._get_resolved_delta()
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex/state.py", line 1679, in _get_resolved_delta
+    return await super()._get_resolved_delta()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/state/node.py", line 760, in _get_resolved_delta
+    return await resolve_delta(self)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/state/delta.py", line 322, in resolve_delta
+    delta = await _resolve_delta(state.get_delta())
+                                 ^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/state/node.py", line 752, in get_delta
+    return build_delta(self)
+           ^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/state/delta.py", line 300, in build_delta
+    delta.update(substates[substate].get_delta())
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/state/node.py", line 752, in get_delta
+    return build_delta(self)
+           ^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/state/delta.py", line 292, in build_delta
+    value = values[prop] if prop in values else state.get_value(prop)
+                                                ^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/state/node.py", line 638, in get_value
+    if isinstance(val := getattr(self, key), MutableProxy):
+                         ^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/vars/base.py", line 3135, in __get__
+    value = cache[cache_attr] = self.fget(instance)
+                                ^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/events-locking/probes/p8276_coro.py", line 23, in b_raises
+    raise RuntimeError("computed boom")
+RuntimeError: computed boom
+
+
+[Reflex Backend Exception]
+ Traceback (most recent call last):
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1343, in _resolve_future
+    result = task.result()
+             ^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1011, in _process_event_queue_entry
+    return await run(entry=entry, registered_handler=registered_handler)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 1136, in _execute_event
+    return await process_event(
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 895, in process_event
+    await chain_updates(
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 599, in chain_updates
+    delta = await _resolve_delta(ctx, root_state) if root_state is not None else None
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 534, in _resolve_delta
+    delta = await root_state._get_resolved_delta()
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex/state.py", line 1679, in _get_resolved_delta
+    return await super()._get_resolved_delta()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/state/node.py", line 760, in _get_resolved_delta
+    return await resolve_delta(self)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/state/delta.py", line 322, in resolve_delta
+    delta = await _resolve_delta(state.get_delta())
+                                 ^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/state/node.py", line 752, in get_delta
+    return build_delta(self)
+           ^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/state/delta.py", line 300, in build_delta
+    delta.update(substates[substate].get_delta())
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/state/node.py", line 752, in get_delta
+    return build_delta(self)
+           ^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/state/delta.py", line 292, in build_delta
+    value = values[prop] if prop in values else state.get_value(prop)
+                                                ^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/state/node.py", line 638, in get_value
+    if isinstance(val := getattr(self, key), MutableProxy):
+                         ^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/vars/base.py", line 3135, in __get__
+    value = cache[cache_attr] = self.fget(instance)
+                                ^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/events-locking/probes/p8276_coro.py", line 23, in b_raises
+    raise RuntimeError("computed boom")
+RuntimeError: computed boom
+
+
+[Reflex Backend Exception]
+ Traceback (most recent call last):
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1343, in _resolve_future
+    result = task.result()
+             ^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1011, in _process_event_queue_entry
+    return await run(entry=entry, registered_handler=registered_handler)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 1136, in _execute_event
+    return await process_event(
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 895, in process_event
+    await chain_updates(
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 612, in chain_updates
+    _check_valid_yield(events, handler_name=handler_name),
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 297, in _check_valid_yield
+    raise TypeError(msg)
+TypeError: Your handler C.forgot_return must only return/yield: None, Events or other EventHandlers referenced by their class (i.e. using `type(self)` or other class references), or a result value; not events mixed with other values, nor coroutines it did not await. Returned events of types <class 'coroutine'>.
+
+
+[Reflex Backend Exception]
+ Traceback (most recent call last):
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1343, in _resolve_future
+    result = task.result()
+             ^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/event_processor.py", line 1011, in _process_event_queue_entry
+    return await run(entry=entry, registered_handler=registered_handler)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 1136, in _execute_event
+    return await process_event(
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 867, in process_event
+    await chain_updates(
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 612, in chain_updates
+    _check_valid_yield(events, handler_name=handler_name),
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex_base/event/processor/base_state_processor.py", line 297, in _check_valid_yield
+    raise TypeError(msg)
+TypeError: Your handler C.forgot_yield must only return/yield: None, Events or other EventHandlers referenced by their class (i.e. using `type(self)` or other class references), or a result value; not events mixed with other values, nor coroutines it did not await. Returned events of types <class 'coroutine'>.
+
+

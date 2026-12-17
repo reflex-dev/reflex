@@ -1,0 +1,12 @@
+h(flag=True)  [idx:int, value:str, flag]   ERR EventHandlerArgTypeMismatchError: Event handler on_change expects <class 'str'> for argument idx but got <class 'int'> as annotated in K.h instead.
+h(idx=3)                                   OK  payload=({ ["idx"] : 3, ["value"] : _e?.["target"]?.["value"] })
+h(value='v')                               ERR EventHandlerArgTypeMismatchError: Event handler on_change expects <class 'str'> for argument idx but got <class 'int'> as annotated in K.h instead.
+h2(flag=True)                              OK  payload=({ ["flag"] : _e?.["target"]?.["value"] })
+h3(suffix='!') [prefix, value, suffix]     OK  payload=({ ["suffix"] : "!", ["value"] : _e?.["target"]?.["value"] })
+h3(prefix='>')                             OK  payload=({ ["prefix"] : ">", ["value"] : _e?.["target"]?.["value"] })
+h3(prefix='>', suffix='!')                 OK  payload=({ ["prefix"] : ">", ["suffix"] : _e?.["target"]?.["value"] })
+set_field(name='email')                    OK  payload=({ ["name"] : "email", ["value"] : _e?.["target"]?.["value"] })
+set_field('email')                         OK  payload=({ ["name"] : "email", ["value"] : _e?.["target"]?.["value"] })
+row(extra='x')                             ERR EventHandlerArgTypeMismatchError: Event handler on_change expects <class 'str'> for argument row_id but got <class 'int'> as annotated in K.row instead.
+row(1, extra='x')                          OK  payload=({ ["row_id"] : 1, ["extra"] : _e?.["target"]?.["value"] })
+row(row_id=1, extra='x')                   OK  payload=({ ["row_id"] : 1, ["extra"] : _e?.["target"]?.["value"] })
