@@ -713,6 +713,92 @@ def test_handler_module_missing_a_dependency(
     )
 
 
+def _pre_compile(plugin: Plugin) -> None:
+    """Run a plugin's pre-compile hook, as the compiler does before the contexts.
+
+    Args:
+        plugin: The plugin.
+    """
+
+    def add_save_task(task: Any, /, *args: Any, **kwargs: Any) -> None:
+        pass
+
+    plugin.pre_compile(
+        add_save_task=add_save_task,
+        add_modify_task=lambda *_args: None,
+        radix_themes_plugin=None,
+        unevaluated_pages=[],
+    )
+
+
+@pytest.mark.parametrize("source", ["plugin", "environment"])
+def test_handler_state_in_compiled_state_schema(
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    source: str,
+):
+    """The frontend is compiled for the state of a handler named by import path.
+
+    The compiler writes the state schema after the pre-compile hooks, and the
+    backend compares it with its own after the post-compile hooks: a state the
+    backend only imports on start would tell every tab to reload.
+    """
+    _configure(mocker)
+    package = tmp_path / f"feedback_{source}_app"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    (package / "handlers.py").write_text(
+        "from collections.abc import Sequence\n"
+        "import reflex as rx\n"
+        "from reflex_feedback import FeedbackArtifact, FeedbackMetadata\n"
+        "class HandlerState(rx.State):\n"
+        "    @rx.event(background=True)\n"
+        "    async def receive(\n"
+        "        self, metadata: FeedbackMetadata, artifacts: Sequence[FeedbackArtifact]\n"
+        "    ):\n"
+        "        pass\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    path = f"{package.name}.handlers.HandlerState.receive"
+    plugin = FeedbackPlugin(on_feedback_received=path if source == "plugin" else None)
+    if source == "environment":
+        monkeypatch.setenv("REFLEX_FEEDBACK_HANDLER", path)
+    _pre_compile(plugin)
+    compiled = rx.State._to_frontend_schema()
+    plugin.post_compile(app=_app(Starlette()))
+    assert rx.State._to_frontend_schema() == compiled
+
+
+@pytest.mark.parametrize(
+    "environment",
+    [
+        {},
+        {
+            "REFLEX_APP_ID": "5f0c5e0e-8f6a-4d57-9a55-3c1c1d7b6a01",
+            "REFLEX_ACCESS_TOKEN": "app-token",
+        },
+    ],
+    ids=["outside-reflex-build", "in-reflex-build"],
+)
+def test_reflex_build_handler_imported_before_compile(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, environment: dict
+):
+    """With no handler named, the frontend is compiled for Reflex Build's state.
+
+    The build may run without Reflex Build's variables, which only the deployed
+    backend needs.
+    """
+    resolve = mocker.spy(feedback, "_resolve_handler")
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+    _pre_compile(FeedbackPlugin())
+    assert [call.args for call in resolve.call_args_list] == [
+        ("reflex_feedback.reflex_build.ReflexBuildFeedback.receive",)
+    ]
+    assert resolve.spy_return == (ReflexBuildFeedback.receive, FeedbackMetadata)
+
+
 def test_frontend_hooks(mocker: MockerFixture):
     """The plugin writes its module and configures it."""
     _configure(mocker, backend_path="/api")

@@ -262,7 +262,7 @@ config = rx.Config(
 )
 ```
 
-`on_feedback_received` takes the event handler itself or its import path. Use an import path when the state lives in a module that `rxconfig.py` cannot import, such as the app's own module. The backend imports it when it starts, and fails to start if it cannot, or if the handler is not a background event handler taking `metadata` annotated with `FeedbackMetadata` (or a subclass of it, which the backend then builds) and `artifacts`.
+`on_feedback_received` takes the event handler itself or its import path. Use an import path when the state lives in a module that `rxconfig.py` cannot import, such as the app's own module. The app's compile imports it, so the frontend is built for the handler's state, and so does the backend when it starts. Both fail if they cannot, or if the handler is not a background event handler taking `metadata` annotated with `FeedbackMetadata` (or a subclass of it, which the backend then builds) and `artifacts`.
 
 As in any background event handler, the state is read-only until the handler enters it with `async with self:`, and the changes reach the tab when the block ends.
 
@@ -282,7 +282,7 @@ Only the backend's endpoint calls the feedback handler. A tab could otherwise se
 | `max_upload_size` | 512 MiB | The largest submission the backend accepts. |
 | `ui` | `ui.feedback_ui` | A function that returns the UI, or its import path. See [Customizing the UI](#customizing-the-feedback-ui). |
 
-To turn the plugin on for a deployment without editing `rxconfig.py`, set `REFLEX_EXTRA_PLUGINS=reflex_feedback.FeedbackPlugin` and `REFLEX_FEEDBACK_HANDLER` to the handler's import path.
+To turn the plugin on for a deployment without editing `rxconfig.py`, set `REFLEX_EXTRA_PLUGINS=reflex_feedback.FeedbackPlugin` and `REFLEX_FEEDBACK_HANDLER` to the handler's import path, for the frontend build as well as the backend.
 
 In an app Reflex Build deploys or previews, which runs with `REFLEX_APP_ID` and the app's own `REFLEX_ACCESS_TOKEN`, a plugin given no handler sends each submission to the app's owner on Reflex Build, where it appears in the app's Feedback tab. A submission names the user who sent it when the app signs users in with `rxe.AuthPlugin`. Reflex Build refuses submissions until the owner turns feedback on, and refuses submissions from users who are not signed in when the app takes feedback from signed-in users only. So an app on Reflex Build only needs the plugin enabled, in `rxconfig.py` or with `REFLEX_EXTRA_PLUGINS=reflex_feedback.FeedbackPlugin`.
 
