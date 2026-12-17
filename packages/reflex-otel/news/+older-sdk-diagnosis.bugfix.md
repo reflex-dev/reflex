@@ -1,0 +1,1 @@
+`instrument()` now says when `opentelemetry-sdk` is installed but does not load with the installed `opentelemetry-api`, naming both versions, instead of reporting the SDK as not installed. Its warning that `OTEL_LOGS_EXPORTER` alone sets up no logs now gives the right reason when the app set a tracer provider itself.

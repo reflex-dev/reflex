@@ -9,6 +9,7 @@ import logging
 import os
 import re
 from collections.abc import Callable, Collection
+from importlib import metadata
 from typing import TYPE_CHECKING, Any, Literal
 
 from opentelemetry import trace
@@ -102,6 +103,10 @@ def _configure_sdk_from_environment() -> None:
     ``opentelemetry-instrument`` set the SDK up. It is what lets an app module
     enable telemetry with a single, repeatable ``instrument()`` call instead of
     building providers itself.
+
+    An SDK that is installed but fails to import is reported with its version
+    and the API's: the SDK pins the API exactly, so upgrading this package
+    alone can leave an SDK older than the API it now runs against.
     """
     if not any(_exporter_requested(name) for name in _EXPORTER_ENV_VARS):
         return
@@ -110,10 +115,25 @@ def _configure_sdk_from_environment() -> None:
     try:
         # The configurator behind opentelemetry-instrument and the distro package.
         from opentelemetry.sdk._configuration import _OTelSDKConfigurator
-    except ImportError:
+    except ImportError as err:
+        try:
+            sdk_version = metadata.version("opentelemetry-sdk")
+        except metadata.PackageNotFoundError:
+            logger.warning(
+                "OTEL_TRACES_EXPORTER / OTEL_METRICS_EXPORTER / OTEL_LOGS_EXPORTER "
+                "are set but opentelemetry-sdk is not installed; nothing is exported."
+            )
+            return
         logger.warning(
             "OTEL_TRACES_EXPORTER / OTEL_METRICS_EXPORTER / OTEL_LOGS_EXPORTER "
-            "are set but opentelemetry-sdk is not installed; nothing is exported."
+            "are set but opentelemetry-sdk %s does not load with "
+            "opentelemetry-api %s (%s); nothing is exported. Install the "
+            "opentelemetry-sdk release matching the API (1.37 or later) together "
+            "with its exporters, e.g. pip install -U opentelemetry-sdk "
+            "opentelemetry-exporter-otlp.",
+            sdk_version,
+            metadata.version("opentelemetry-api"),
+            err,
         )
         return
     try:
@@ -244,6 +264,7 @@ def _logger_provider_unset() -> bool:
 def _attach_log_bridge(
     logger_provider: LoggerProvider | None,
     level: int | str | None = None,
+    other_provider_given: bool = False,
 ) -> ReflexLogHandler | None:
     """Send the ``reflex`` logger's records to the logs pipeline, when there is one.
 
@@ -256,12 +277,16 @@ def _attach_log_bridge(
 
     Without a ``logger_provider`` the handler emits through the global one,
     which forwards to a provider set later. One still unset at this point gets
-    a warning: ``instrument()`` given another provider skips configuring the
-    SDK from ``OTEL_*``, so ``OTEL_LOGS_EXPORTER`` alone sets nothing up.
+    a warning when ``OTEL_LOGS_EXPORTER`` alone was relied on to set it up:
+    ``instrument()`` skips configuring the SDK from ``OTEL_*`` when given
+    another provider, or when a tracer provider is already set. When it did
+    try and failed, it has already said why.
 
     Args:
         logger_provider: The provider passed to ``instrument()``, if any.
         level: The ``log_level`` passed to ``instrument()``, if any.
+        other_provider_given: Whether ``instrument()`` was given a tracer or
+            meter provider.
 
     Returns:
         The attached handler, or None when no logs pipeline is configured,
@@ -274,12 +299,27 @@ def _attach_log_bridge(
     ):
         return None
     if logger_provider is None and _logger_provider_unset():
-        logger.warning(
-            "OTEL_LOGS_EXPORTER is set but no OpenTelemetry logger provider is; "
-            "Reflex log records are not exported until one is. instrument() "
-            "configures the SDK from OTEL_* only when given no provider: pass "
-            "logger_provider= as well, or set the global logger provider."
-        )
+        if other_provider_given:
+            reason = (
+                "only when given no provider: pass logger_provider= as well, "
+                "or set the global logger provider."
+            )
+        elif isinstance(trace.get_tracer_provider(), trace.ProxyTracerProvider):
+            # Configuring the SDK was tried and failed, which was reported.
+            reason = None
+        else:
+            reason = (
+                "only while no tracer provider is set, and one already is: set "
+                "the global logger provider where the tracer provider is set "
+                "up, or pass logger_provider=."
+            )
+        if reason is not None:
+            logger.warning(
+                "OTEL_LOGS_EXPORTER is set but no OpenTelemetry logger provider "
+                "is; Reflex log records are not exported until one is. "
+                "instrument() configures the SDK from OTEL_* %s",
+                reason,
+            )
     handler = ReflexLogHandler(
         _REFLEX_LOGGER, logger_provider, _bridge_log_level(level)
     )
@@ -410,16 +450,12 @@ class ReflexInstrumentor(BaseInstrumentor):
         # Imported here so `from reflex_otel import OtelPlugin` in rxconfig.py
         # stays cheap for CLI processes that never instrument.
         from opentelemetry.instrumentation.asgi import OpenTelemetryMiddleware
-        from opentelemetry.util.http import parse_excluded_urls
 
         tracer_provider = kwargs.get("tracer_provider")
         meter_provider = kwargs.get("meter_provider")
         logger_provider = kwargs.get("logger_provider")
-        if (
-            tracer_provider is None
-            and meter_provider is None
-            and logger_provider is None
-        ):
+        other_provider_given = tracer_provider is not None or meter_provider is not None
+        if not other_provider_given and logger_provider is None:
             _configure_sdk_from_environment()
         excluded_urls = kwargs.get("excluded_urls")
         if excluded_urls is None:
@@ -433,10 +469,6 @@ class ReflexInstrumentor(BaseInstrumentor):
             # Defaults resolve when the app builds its ASGI callable: only then
             # is it known whether the compiled frontend is mounted into it.
             urls = _default_excluded_urls() if excluded_urls is None else excluded_urls
-            # opentelemetry-instrumentation-asgi < 0.56b0 stores a str verbatim
-            # and then calls .url_disabled() on it, failing every request.
-            if isinstance(urls, str):
-                urls = parse_excluded_urls(urls)
             return OpenTelemetryMiddleware(
                 app,
                 excluded_urls=urls,
@@ -458,7 +490,9 @@ class ReflexInstrumentor(BaseInstrumentor):
         _set_workflow_tracing(
             True, tracer_provider, meter_provider, _workflow_identifiers(kwargs)
         )
-        self._log_handler = _attach_log_bridge(logger_provider, kwargs.get("log_level"))
+        self._log_handler = _attach_log_bridge(
+            logger_provider, kwargs.get("log_level"), other_provider_given
+        )
         if self._log_handler is not None:
             # Registered after the SDK's providers, so it runs before their
             # shutdown: atexit runs last-registered first.

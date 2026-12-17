@@ -2,15 +2,19 @@
 
 import ast
 import json
+import logging
 import os
 import subprocess
 import sys
 from collections.abc import Generator
+from importlib import metadata
 from importlib.metadata import entry_points
 from pathlib import Path
 
 import pytest
 import reflex_otel
+from opentelemetry import trace
+from opentelemetry._logs import NoOpLoggerProvider
 from opentelemetry.instrumentation.asgi import OpenTelemetryMiddleware
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
@@ -21,6 +25,7 @@ from opentelemetry.util.http import ExcludeList
 from reflex_base import otel
 from reflex_base.environment import environment
 from reflex_otel import ReflexInstrumentor
+from reflex_otel import instrumentor as instrumentor_module
 
 from tests.units.conftest import metric_points
 
@@ -171,6 +176,65 @@ def test_instrument_configures_sdk_from_environment():
         env=env,
     )
     assert out.stdout.split() == ["ProxyTracerProvider", "True"]
+
+
+@pytest.mark.parametrize(
+    ("sdk_version", "expected"),
+    [
+        (
+            None,
+            (
+                "OTEL_TRACES_EXPORTER / OTEL_METRICS_EXPORTER / OTEL_LOGS_EXPORTER "
+                "are set but opentelemetry-sdk is not installed; nothing is exported."
+            ),
+        ),
+        (
+            "1.36.0",
+            (
+                "OTEL_TRACES_EXPORTER / OTEL_METRICS_EXPORTER / OTEL_LOGS_EXPORTER "
+                "are set but opentelemetry-sdk 1.36.0 does not load with "
+                "opentelemetry-api 1.46.1 (import of "
+                "opentelemetry.sdk._configuration halted; None in sys.modules); "
+                "nothing is exported. Install the opentelemetry-sdk release "
+                "matching the API (1.37 or later) together with its exporters, "
+                "e.g. pip install -U opentelemetry-sdk opentelemetry-exporter-otlp."
+            ),
+        ),
+    ],
+)
+def test_an_sdk_that_does_not_load_is_not_reported_missing(
+    instrumentor: ReflexInstrumentor,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    sdk_version: str | None,
+    expected: str,
+):
+    """An installed SDK that fails to import is named, not called missing.
+
+    Upgrading reflex-otel alone upgrades the API past an SDK pinned to an older
+    one, whose configurator then fails to import; an SDK with no distribution
+    is still reported missing. Either way the logs bridge adds no warning of
+    its own: the reason nothing is exported was already given.
+    """
+    monkeypatch.setenv("OTEL_TRACES_EXPORTER", "otlp")
+    monkeypatch.setenv("OTEL_LOGS_EXPORTER", "otlp")
+    monkeypatch.setattr(trace, "get_tracer_provider", trace.ProxyTracerProvider)
+    monkeypatch.setattr(instrumentor_module, "get_logger_provider", NoOpLoggerProvider)
+    monkeypatch.setitem(sys.modules, "opentelemetry.sdk._configuration", None)
+    versions = {"opentelemetry-api": "1.46.1", "opentelemetry-sdk": sdk_version}
+    installed_version = metadata.version
+
+    def version(name: str) -> str:
+        if name not in versions:
+            return installed_version(name)
+        if (found := versions[name]) is None:
+            raise metadata.PackageNotFoundError(name)
+        return found
+
+    monkeypatch.setattr(metadata, "version", version)
+    with caplog.at_level(logging.WARNING, logger="reflex_otel.instrumentor"):
+        instrumentor.instrument()
+    assert [r.getMessage() for r in caplog.records] == [expected]
 
 
 _LOGS_EXPORTER_PROBE = """

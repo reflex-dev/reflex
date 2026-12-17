@@ -1,1 +1,1 @@
-`opentelemetry-api` 1.37 is now the minimum, which also requires `opentelemetry-sdk` 1.37 (September 2025): earlier SDKs fail to export the records the `reflex` logger bridge emits.
+`opentelemetry-api` 1.37 is now the minimum. `opentelemetry-sdk` is not a dependency, and each SDK release requires the API release of its own version, so upgrading reflex-otel alone can leave an older SDK that no longer works with the API: upgrade the SDK and its exporters with it, to 1.37 or later (`pip install -U reflex-otel opentelemetry-sdk opentelemetry-exporter-otlp`).

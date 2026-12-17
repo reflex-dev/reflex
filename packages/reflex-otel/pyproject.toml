@@ -20,8 +20,8 @@ dependencies = [
   # before 1.37 exports the API LogRecord the log bridge emits unconverted and
   # fails the whole batch.
   "opentelemetry-api >=1.37.0,<2.0",
-  "opentelemetry-instrumentation >=0.49b0,<1.0",
-  "opentelemetry-instrumentation-asgi >=0.49b0,<1.0",
+  "opentelemetry-instrumentation >=0.58b0,<1.0",
+  "opentelemetry-instrumentation-asgi >=0.58b0,<1.0",
   "reflex-base >= 0.11.1.dev0, != 0.12.0a1",
 ]
 
