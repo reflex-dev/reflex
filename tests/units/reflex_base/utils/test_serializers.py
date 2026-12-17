@@ -7,6 +7,7 @@ import json
 import subprocess
 import sys
 import weakref
+from enum import IntEnum
 from unittest import mock
 
 import pytest
@@ -1150,6 +1151,17 @@ def test_set_serialization_order():
         == '[["a", "d"], ["b", "c"]]'
     )
     assert json_dumps(["z", "a", "z"]) == '["z", "a", "z"]'
+
+
+def test_set_serialization_orders_int_enums_numerically():
+    """Integer enums and ordinary integers should share the same ordering."""
+
+    class Number(IntEnum):
+        TWO = 2
+        TEN = 10
+
+    assert json_dumps({Number.TEN, Number.TWO}) == "[2, 10]"
+    assert json_dumps(frozenset({Number.TWO, 10})) == "[2, 10]"
 
 
 def test_nested_frozensets_are_serialized_once():
