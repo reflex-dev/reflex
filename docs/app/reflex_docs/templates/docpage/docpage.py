@@ -25,7 +25,7 @@ from reflex_site_shared.templates.docs import docs_layout_shell
 from reflex_site_shared.utils.docpage import right_sidebar_item_highlight
 
 from reflex_docs.components.docpage.footer import docs_page_footer
-from reflex_docs.sections import PLATFORM, navbar_tab
+from reflex_docs.sections import FRAMEWORK, PLATFORM, docs_section, navbar_tab
 from reflex_docs.utils.acronyms import uppercase_acronyms
 
 _REGISTERED_DOC_ROUTES: set[str] = set()
@@ -430,6 +430,11 @@ def docpage(
         """
         path = get_path(contents, "reflex-docs/pages") if set_path is None else set_path
         _register_doc_route(path)
+        framework_onboarding = path in {
+            "/getting-started/introduction/",
+            "/getting-started/installation/",
+            "/getting-started/basics/",
+        }
         # Pages built in Python are edited in the module that defines them.
         edit_href = github_edit_url(
             source_path
@@ -504,6 +509,17 @@ def docpage(
                     # The desktop sidebar itself is the persistent app wrap
                     # from ``persistent_sidebar``; this only reserves its column.
                     rx.el.div(class_name="docs-sidebar-slot hidden shrink-0 lg:block"),
+                    # Precedes the reading column in the DOM (docs-theme.css restores the
+                    # visual order) so a page painted mid-parse already reserves its width.
+                    docs_right_sidebar(
+                        toc,
+                        path=path,
+                        feedback=feedback_button_toc(),
+                    )
+                    if show_right_sidebar and not pseudo_right_bar
+                    else rx.box(
+                        class_name="w-[180px] h-screen sticky top-0 shrink-0 hidden xl:block"
+                    ),
                     rx.box(
                         rx.box(
                             breadcrumb(
@@ -550,13 +566,17 @@ def docpage(
                         class_name=ui.cn(
                             "docs-reading-column flex-1 min-w-0 h-auto mx-auto lg:max-w-[56rem] px-4 lg:px-8 xl:px-12 overflow-y-auto",
                             "lg:max-w-[68rem]" if not show_right_sidebar else "",
-                            "docs-platform-guide"
-                            if path.startswith(("/platform/", "/ai/", "/hosting/"))
-                            and not path.startswith("/hosting/cli/")
-                            and path != "/ai/integrations/overview/"
+                            "docs-guide"
+                            if docs_section(path) == FRAMEWORK
+                            or (
+                                path.startswith(("/platform/", "/ai/", "/hosting/"))
+                                and not path.startswith("/hosting/cli/")
+                                and path != "/ai/integrations/overview/"
+                            )
                             else "",
                             "docs-onboarding"
-                            if path
+                            if framework_onboarding
+                            or path
                             in {
                                 "/platform/",
                                 "/platform/connect-data/",
@@ -565,15 +585,6 @@ def docpage(
                             }
                             else "",
                         ),
-                    ),
-                    docs_right_sidebar(
-                        toc,
-                        path=path,
-                        feedback=feedback_button_toc(),
-                    )
-                    if show_right_sidebar and not pseudo_right_bar
-                    else rx.box(
-                        class_name="w-[180px] h-screen sticky top-0 shrink-0 hidden xl:block"
                     ),
                     class_name="docs-reading-layout flex justify-center mx-auto mt-0 max-w-[108rem] h-full min-h-screen w-full",
                     custom_attrs={

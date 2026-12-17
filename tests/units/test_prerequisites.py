@@ -10,6 +10,7 @@ from collections.abc import AsyncGenerator, Callable, Generator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Protocol
 from unittest import mock
 
@@ -20,11 +21,13 @@ from reflex_base import constants
 from reflex_base.compiler.templates import vite_config_template
 from reflex_base.config import Config
 from reflex_base.environment import environment
+from reflex_base.plugins.sitemap import SitemapPlugin
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils import log
 from reflex_base.utils.decorator import cached_procedure
 from reflex_base.utils.exceptions import EnvironmentVarValueError
 
+import reflex as rx
 from reflex.app import App
 from reflex.compiler import compiler
 from reflex.reflex import cli
@@ -346,18 +349,12 @@ def test_get_compiled_app_ignores_stale_nocompile_marker(
     and `reflex run`, `reflex export` and `reflex compile` all compile through
     `get_compiled_app`.
     """
-    app_name = "stale_marker_app"
-    (tmp_working_dir / "rxconfig.py").write_text(
-        "import reflex as rx\n\nconfig = rx.Config(\n"
-        f'    app_name="{app_name}", plugins=[rx.plugins.SitemapPlugin()]\n)\n'
+    clean_registration_context._set_config(
+        Config(app_name="stale_marker_app", plugins=[SitemapPlugin()])
     )
-    (tmp_working_dir / app_name).mkdir()
-    (tmp_working_dir / app_name / "__init__.py").touch()
-    (tmp_working_dir / app_name / f"{app_name}.py").write_text(
-        "import reflex as rx\n\n\n"
-        'def index():\n    return rx.text("index")\n\n\n'
-        "app = rx.App(theme=None)\napp.add_page(index)\n"
-    )
+    app = App(theme=None)
+    app.add_page(lambda: rx.text("index"), route="/")
+    mocker.patch.object(prerequisites, "get_app", return_value=SimpleNamespace(app=app))
     web_dir = tmp_working_dir / constants.Dirs.WEB
     web_dir.mkdir()
     (web_dir / constants.PackageJson.PATH).touch()
@@ -365,20 +362,9 @@ def test_get_compiled_app_ignores_stale_nocompile_marker(
     marker.touch()
     monkeypatch.delenv(environment.REFLEX_SKIP_COMPILE.name, raising=False)
     monkeypatch.setattr(App, "_get_frontend_packages", lambda self, imports: None)
-    # Importing the app puts the working directory on sys.path; restore it after.
-    monkeypatch.syspath_prepend(tmp_working_dir)
     compile_app = mocker.spy(compiler, "compile_app")
 
-    def forget_app_modules() -> None:
-        """Clear the temporary config and app modules from the import cache."""
-        for name in ("rxconfig", app_name, f"{app_name}.{app_name}"):
-            sys.modules.pop(name, None)
-
-    forget_app_modules()
-    try:
-        prerequisites.get_compiled_app(dry_run=dry_run)
-    finally:
-        forget_app_modules()
+    prerequisites.get_compiled_app(dry_run=dry_run)
 
     # True is a real compile; False is the path that only evaluates the pages.
     assert compile_app.spy_return is True
@@ -3163,9 +3149,12 @@ class _FakeRedis:
     """A redis server that answers +OK and fails SET commands with queued faults.
 
     A fault is an error reply, or None to close the connection unanswered.
+    An auth_error, if set, is the reply to every AUTH and HELLO command.
     """
 
     faults: list[bytes | None]
+    port: int = 0
+    auth_error: bytes | None = None
     connections: int = 0
     sets: int = 0
 
@@ -3186,7 +3175,9 @@ class _FakeRedis:
                     length = int((await reader.readline())[1:])
                     args.append((await reader.readexactly(length + 2))[:-2])
                 reply = b"+OK\r\n"
-                if args[0].upper() == b"HELLO":
+                if self.auth_error and args[0].upper() in (b"AUTH", b"HELLO"):
+                    reply = self.auth_error
+                elif args[0].upper() == b"HELLO":
                     # redis-py 8 opens each connection with HELLO 3.
                     reply = b"%1\r\n+proto\r\n:3\r\n"
                 elif args[0].upper() == b"SET":
@@ -3215,7 +3206,7 @@ async def fake_redis(monkeypatch: pytest.MonkeyPatch) -> AsyncGenerator[_FakeRed
     """
     fake = _FakeRedis(faults=[])
     server = await asyncio.start_server(fake.serve, "127.0.0.1", 0)
-    port = server.sockets[0].getsockname()[1]
+    fake.port = port = server.sockets[0].getsockname()[1]
     monkeypatch.setattr(
         prerequisites, "parse_redis_url", lambda: f"redis://127.0.0.1:{port}"
     )
@@ -3338,6 +3329,38 @@ async def test_redis_clients_raise_other_errors_at_once(fake_redis: _FakeRedis):
 
     assert fake_redis.sets == 2
     assert fake_redis.connections == 2
+
+
+async def test_redis_clients_raise_authentication_errors_at_once(
+    fake_redis: _FakeRedis, monkeypatch: pytest.MonkeyPatch
+):
+    """A wrong password is raised on the first connection instead of retried."""
+    from redis.exceptions import AuthenticationError
+
+    fake_redis.auth_error = b"-WRONGPASS invalid username-password pair\r\n"
+    monkeypatch.setattr(
+        prerequisites,
+        "parse_redis_url",
+        lambda: f"redis://:wrong@127.0.0.1:{fake_redis.port}",
+    )
+    client = prerequisites.get_redis()
+    sync_client = prerequisites.get_redis_sync()
+    assert client is not None
+    assert sync_client is not None
+    try:
+        with pytest.raises(AuthenticationError) as excinfo:
+            await client.set("key", "value")
+        assert str(excinfo.value) == "invalid username-password pair"
+        assert fake_redis.connections == 1
+        with pytest.raises(AuthenticationError) as excinfo:
+            await asyncio.to_thread(sync_client.set, "key", "value")
+        assert str(excinfo.value) == "invalid username-password pair"
+        assert fake_redis.connections == 2
+    finally:
+        await client.aclose()
+        sync_client.close()
+
+    assert fake_redis.sets == 0
 
 
 async def test_redis_client_cancel_mid_send_always_ends_task():
