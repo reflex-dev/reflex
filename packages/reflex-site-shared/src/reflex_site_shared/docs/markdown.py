@@ -245,6 +245,11 @@ NO_TEST_FLAG = "notest"
 # DOM attribute holding a demo's index among the demos of its document, on an
 # element wrapping the rendered component, so tests can scope a locator to it.
 DEMO_TEST_ATTR = "data-docs-demo"
+# Drops the bottom margin of a container's last block, also when that block is
+# a demo's wrapper, which takes no part in layout.
+_LAST_CHILD_FLUSH = (
+    f"[&>div>*:last-child]:mb-0 [&>div>[{DEMO_TEST_ATTR}]:last-child>*]:mb-0"
+)
 # Flags of the python code blocks that render a component a test can target.
 _DEMO_FLAGS = frozenset({"demo", "demo-only", "eval"})
 # A fenced block, also one indented, quoted (``> ``) or opening a list item.
@@ -574,7 +579,7 @@ class ReflexDocTransformer(DocumentTransformer[rx.Component]):
                         ),
                         rx.el.div(
                             self._render_children(tuple(answer)),
-                            class_name="px-5 pb-4 [&>div>*:last-child]:mb-0",
+                            class_name="px-5 pb-4 " + _LAST_CHILD_FLUSH,
                         ),
                         class_name="group my-4 rounded-xl border border-border bg-background",
                     )
@@ -968,7 +973,7 @@ class ReflexDocTransformer(DocumentTransformer[rx.Component]):
             ),
             rx.box(
                 self._render_children(children[1:]),
-                class_name="px-5 pb-4 [&>div>*:last-child]:mb-0",
+                class_name="px-5 pb-4 " + _LAST_CHILD_FLUSH,
             ),
             class_name="group my-4 rounded-xl border border-border bg-background",
         )

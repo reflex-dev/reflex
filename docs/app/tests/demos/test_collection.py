@@ -7,6 +7,19 @@ import pytest
 from .conftest import DemoModule, _locate_demos
 
 
+def test_every_demo_is_tested_or_marked_notest() -> None:
+    """A demo has `python test` blocks below it or carries the `notest` flag."""
+    from reflex_docs.pages.docs import doc_page_sources
+
+    untested = [
+        f"{demo.source_path}:{demo.line}"
+        for route, source_path in sorted(doc_page_sources.items())
+        for demo in _locate_demos(route, Path(source_path))
+        if demo.demo.untested
+    ]
+    assert untested == []
+
+
 def test_nested_demo_lines(tmp_path: Path) -> None:
     """Repeated quoted examples retain their own lines inside a directive."""
     path = tmp_path / "doc.md"

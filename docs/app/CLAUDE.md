@@ -76,6 +76,7 @@ def test_counter(demo):
 - A block that renders nothing worth testing (a screenshot, a spacer, a fixed
   reference table) is flagged `notest`, e.g. ```` ```python eval notest ````, so
   it is not listed as untested. It cannot also have test blocks.
+  A demo with neither fails `tests/demos/test_collection.py`.
 - Tracebacks point at the markdown file and line.
 
 ## Code patterns

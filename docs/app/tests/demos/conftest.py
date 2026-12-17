@@ -224,7 +224,14 @@ class DemoModule(pytest.Module):
         self.demo = demo
 
     def collect(self):
-        """Check each fence against actual pytest items before -k deselection."""
+        """Check each fence against actual pytest items before -k deselection.
+
+        Returns:
+            The demo's test items.
+
+        Raises:
+            CollectError: If a test block defines no pytest test.
+        """
         items = list(super().collect())
         lines = {
             item.location[1] + 1
@@ -377,7 +384,14 @@ def page(page: Page, reflex_app: ReflexApp, request: pytest.FixtureRequest) -> P
 
 @pytest.fixture
 def event_count(page: Page) -> Callable[[str], int]:
-    """Freeze browser timers and count events actually sent to the backend."""
+    """Freeze browser timers and count events actually sent to the backend.
+
+    Args:
+        page: The page at the demo's route.
+
+    Returns:
+        A function counting the events sent to a handler, by its name.
+    """
     now = datetime.fromtimestamp(page.evaluate("Date.now()") / 1000, timezone.utc)
     page.clock.pause_at(now + timedelta(seconds=2))
     page.evaluate("""() => {
