@@ -1,0 +1,88 @@
+{
+ "label": "prev",
+ "motion": "no-preference",
+ "results": [
+  {
+   "case": "Q-untyped-nested-in-hstack",
+   "dialog_open_after": false,
+   "log": [
+    "submit:Q:name=quinn"
+   ],
+   "validation": null,
+   "value_if_open": null
+  },
+  {
+   "case": "Q2-untyped-save-with-onclick",
+   "dialog_open_after": false,
+   "log": [
+    "click:Q2",
+    "",
+    "submit:Q2:name=quin2"
+   ],
+   "validation": null,
+   "value_if_open": null
+  },
+  {
+   "case": "Q2-enter",
+   "dialog_open_after": false,
+   "log": [
+    "click:Q2",
+    "",
+    "submit:Q2:name=quin2"
+   ],
+   "validation": null,
+   "value_if_open": null
+  },
+  {
+   "case": "S-memo-btn-untyped",
+   "dialog_open_after": true,
+   "log": [
+    "submit:S:name=sam"
+   ],
+   "validation": "",
+   "value_if_open": "sam"
+  },
+  {
+   "case": "S2-memo-btn-typed",
+   "dialog_open_after": true,
+   "log": [
+    "submit:S2:name=sam2"
+   ],
+   "validation": "",
+   "value_if_open": "sam2"
+  },
+  {
+   "case": "R1-dialog-in-memo",
+   "dialog_open_after": false,
+   "log": [
+    "submit:R1:name=rita"
+   ],
+   "validation": null,
+   "value_if_open": null
+  },
+  {
+   "case": "R2-dialog-in-foreach",
+   "dialog_open_after": false,
+   "log": [
+    "submit:R2:name=rob"
+   ],
+   "validation": null,
+   "value_if_open": null
+  },
+  {
+   "case": "R3-component-state",
+   "dialog_open_after": false,
+   "log": [
+    "submit:R3:name=ron"
+   ],
+   "validation": null,
+   "value_if_open": null
+  }
+ ],
+ "console": [
+  "log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "debug: [vite] connecting...",
+  "debug: [vite] connected.",
+  "info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+ ]
+}

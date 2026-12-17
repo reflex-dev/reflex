@@ -1,0 +1,625 @@
+{
+ "steps": [
+  {
+   "step": "s01_fresh_index",
+   "url": "http://localhost:3220/",
+   "hydrated": "true",
+   "vals": {
+    "profile": "profile:alice",
+    "greeting": "hi profile:alice",
+    "aprofile": "aprofile:alice",
+    "hyd": "hyd:True",
+    "issue_style": "alice",
+    "loads_a": "1"
+   },
+   "trace": "on_load_a#1 hydrated=False",
+   "handler_total": 0,
+   "handler_delta": 0,
+   "toasts": [],
+   "console_new": [],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s02_sync_broken_reload_index",
+   "url": "http://localhost:3220/",
+   "hydrated": "true",
+   "vals": {
+    "profile": "profile:alice",
+    "greeting": "hi profile:alice",
+    "aprofile": "aprofile:alice",
+    "hyd": "hyd:True",
+    "issue_style": "alice",
+    "loads_a": "2"
+   },
+   "trace": "on_load_a#2 hydrated=False",
+   "handler_total": 0,
+   "handler_delta": 0,
+   "toasts": [],
+   "console_new": [
+    "[p528] log: Disconnect websocket on page navigation"
+   ],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s03_sync_broken_full_b",
+   "url": "http://localhost:3220/b",
+   "hydrated": "true",
+   "vals": {
+    "loads_b": "1"
+   },
+   "trace": "on_load_a#2 hydrated=False | on_load_b#1 | on_load_b2#1",
+   "handler_total": 0,
+   "handler_delta": 0,
+   "toasts": [],
+   "console_new": [
+    "[p528] log: Disconnect websocket on page navigation"
+   ],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s04_sync_broken_reload_b_again",
+   "url": "http://localhost:3220/b",
+   "hydrated": "true",
+   "vals": {
+    "loads_b": "2"
+   },
+   "trace": "on_load_a#2 hydrated=False | on_load_b#1 | on_load_b2#1 | on_load_b#2 | on_load_b2#2",
+   "handler_total": 0,
+   "handler_delta": 0,
+   "toasts": [],
+   "console_new": [
+    "[p528] log: Disconnect websocket on page navigation"
+   ],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s05_clientnav_b_to_a",
+   "url": "http://localhost:3220/",
+   "hydrated": "true",
+   "vals": {
+    "profile": "profile:alice",
+    "greeting": "hi profile:alice",
+    "aprofile": "aprofile:alice",
+    "hyd": "hyd:True",
+    "issue_style": "alice",
+    "loads_a": "3"
+   },
+   "trace": "on_load_a#2 hydrated=False | on_load_b#1 | on_load_b2#1 | on_load_b#2 | on_load_b2#2 | on_load_a#3 hydrated=False",
+   "handler_total": 0,
+   "handler_delta": 0,
+   "toasts": [],
+   "console_new": [],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s06_event_recompute_raising",
+   "url": "http://localhost:3220/",
+   "hydrated": "true",
+   "vals": {
+    "profile": "profile:alice",
+    "greeting": "hi profile:alice",
+    "aprofile": "aprofile:alice",
+    "hyd": "hyd:True",
+    "issue_style": "alice",
+    "loads_a": "3"
+   },
+   "trace": "on_load_a#2 hydrated=False | on_load_b#1 | on_load_b2#1 | on_load_b#2 | on_load_b2#2 | on_load_a#3 hydrated=False",
+   "handler_total": 1,
+   "handler_delta": 1,
+   "toasts": [
+    "handled #1 KeyError: 'sync-broken'"
+   ],
+   "console_new": [],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s07_unbroken_clientnav_a",
+   "url": "http://localhost:3220/",
+   "hydrated": "true",
+   "vals": {
+    "profile": "profile:alice",
+    "greeting": "hi profile:alice",
+    "aprofile": "aprofile:alice",
+    "hyd": "hyd:True",
+    "issue_style": "alice",
+    "loads_a": "4"
+   },
+   "trace": "on_load_a#4 hydrated=False",
+   "handler_total": 1,
+   "handler_delta": 0,
+   "toasts": [
+    "handled #1 KeyError: 'sync-broken'"
+   ],
+   "console_new": [],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s08_unbroken_event_rename_noop",
+   "url": "http://localhost:3220/",
+   "hydrated": "true",
+   "vals": {
+    "profile": "profile:bob",
+    "greeting": "hi profile:bob",
+    "aprofile": "aprofile:bob",
+    "hyd": "hyd:True",
+    "issue_style": "alice",
+    "loads_a": "4"
+   },
+   "trace": "on_load_a#4 hydrated=False",
+   "handler_total": 1,
+   "handler_delta": 0,
+   "toasts": [],
+   "console_new": [],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s09_unbroken_reload_index",
+   "url": "http://localhost:3220/",
+   "hydrated": "true",
+   "vals": {
+    "profile": "profile:bob",
+    "greeting": "hi profile:bob",
+    "aprofile": "aprofile:bob",
+    "hyd": "hyd:True",
+    "issue_style": "alice",
+    "loads_a": "5"
+   },
+   "trace": "on_load_a#4 hydrated=False | on_load_a#5 hydrated=False",
+   "handler_total": 1,
+   "handler_delta": 0,
+   "toasts": [],
+   "console_new": [
+    "[p528] log: Disconnect websocket on page navigation"
+   ],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s10_async_broken_reload",
+   "url": "http://localhost:3220/",
+   "hydrated": "true",
+   "vals": {
+    "profile": "profile:bob",
+    "greeting": "hi profile:bob",
+    "aprofile": "aprofile:bob",
+    "hyd": "hyd:True",
+    "issue_style": "alice",
+    "loads_a": "6"
+   },
+   "trace": "on_load_a#6 hydrated=False",
+   "handler_total": 1,
+   "handler_delta": 0,
+   "toasts": [],
+   "console_new": [
+    "[p528] log: Disconnect websocket on page navigation"
+   ],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s11_sync_and_async_broken_reload",
+   "url": "http://localhost:3220/",
+   "hydrated": "true",
+   "vals": {
+    "profile": "profile:bob",
+    "greeting": "hi profile:bob",
+    "aprofile": "aprofile:bob",
+    "hyd": "hyd:True",
+    "issue_style": "alice",
+    "loads_a": "7"
+   },
+   "trace": "on_load_a#7 hydrated=False",
+   "handler_total": 1,
+   "handler_delta": 0,
+   "toasts": [],
+   "console_new": [
+    "[p528] log: Disconnect websocket on page navigation"
+   ],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s12_three_broken_reload_b",
+   "url": "http://localhost:3220/b",
+   "hydrated": "true",
+   "vals": {
+    "loads_b": "2"
+   },
+   "trace": "on_load_b#3 | on_load_b2#3",
+   "handler_total": 2,
+   "handler_delta": 1,
+   "toasts": [
+    "handled #2 KeyError: 'other-broken'"
+   ],
+   "console_new": [
+    "[p528] log: Disconnect websocket on page navigation"
+   ],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s13_all_fixed",
+   "url": "http://localhost:3220/",
+   "hydrated": "true",
+   "vals": {
+    "profile": "profile:bob",
+    "greeting": "hi profile:bob",
+    "aprofile": "aprofile:bob",
+    "hyd": "hyd:True",
+    "issue_style": "alice",
+    "loads_a": "8"
+   },
+   "trace": "on_load_a#8 hydrated=False",
+   "handler_total": 2,
+   "handler_delta": 0,
+   "toasts": [],
+   "console_new": [
+    "[p528] log: Disconnect websocket on page navigation"
+   ],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s14_logout_event",
+   "url": "http://localhost:3220/",
+   "hydrated": "true",
+   "vals": {
+    "profile": "profile:bob",
+    "greeting": "hi profile:bob",
+    "aprofile": "aprofile:bob",
+    "hyd": "hyd:True",
+    "issue_style": "alice",
+    "loads_a": "8"
+   },
+   "trace": "on_load_a#8 hydrated=False",
+   "handler_total": 3,
+   "handler_delta": 1,
+   "toasts": [
+    "handled #3 KeyError: 'user'"
+   ],
+   "console_new": [],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s15_after_logout_full_b",
+   "url": "http://localhost:3220/b",
+   "hydrated": "false",
+   "vals": {
+    "loads_b": "0"
+   },
+   "trace": "",
+   "handler_total": 4,
+   "handler_delta": 1,
+   "toasts": [],
+   "console_new": [
+    "[p528] log: Disconnect websocket on page navigation"
+   ],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s16_after_logout_full_index",
+   "url": "http://localhost:3220/",
+   "hydrated": "false",
+   "vals": {
+    "profile": "profile:alice",
+    "greeting": "hi profile:alice",
+    "aprofile": "aprofile:alice",
+    "hyd": "hyd:False",
+    "issue_style": "alice",
+    "loads_a": "0"
+   },
+   "trace": "",
+   "handler_total": 5,
+   "handler_delta": 1,
+   "toasts": [],
+   "console_new": [
+    "[p528] log: Disconnect websocket on page navigation"
+   ],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s17_login_event",
+   "url": "http://localhost:3220/",
+   "hydrated": "false",
+   "vals": {
+    "profile": "profile:alice",
+    "greeting": "hi profile:alice",
+    "aprofile": "aprofile:alice",
+    "hyd": "hyd:False",
+    "issue_style": "bob",
+    "loads_a": "0"
+   },
+   "trace": "",
+   "handler_total": 5,
+   "handler_delta": 0,
+   "toasts": [],
+   "console_new": [],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s18_after_login_reload",
+   "url": "http://localhost:3220/",
+   "hydrated": "true",
+   "vals": {
+    "profile": "profile:bob",
+    "greeting": "hi profile:bob",
+    "aprofile": "aprofile:bob",
+    "hyd": "hyd:True",
+    "issue_style": "bob",
+    "loads_a": "9"
+   },
+   "trace": "on_load_a#8 hydrated=False | on_load_a#9 hydrated=False",
+   "handler_total": 5,
+   "handler_delta": 0,
+   "toasts": [],
+   "console_new": [
+    "[p528] log: Disconnect websocket on page navigation"
+   ],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s19_full_item_bad",
+   "url": "http://localhost:3220/item/bad",
+   "hydrated": "false",
+   "vals": {
+    "item_name": "item:"
+   },
+   "trace": "",
+   "handler_total": 6,
+   "handler_delta": 1,
+   "toasts": [],
+   "console_new": [
+    "[p528] log: Disconnect websocket on page navigation"
+   ],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s20_clientnav_item1",
+   "url": "http://localhost:3220/item/1",
+   "hydrated": "true",
+   "vals": {
+    "item_name": "item:1"
+   },
+   "trace": "on_load_a#8 hydrated=False | on_load_a#9 hydrated=False | on_load_item:1",
+   "handler_total": 6,
+   "handler_delta": 0,
+   "toasts": [],
+   "console_new": [],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s21_clientnav_item_bad",
+   "url": "http://localhost:3220/item/bad",
+   "hydrated": "false",
+   "vals": {
+    "item_name": "item:1"
+   },
+   "trace": "on_load_a#8 hydrated=False | on_load_a#9 hydrated=False | on_load_item:1",
+   "handler_total": 7,
+   "handler_delta": 1,
+   "toasts": [
+    "handled #7 ValueError: bad item id"
+   ],
+   "console_new": [],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s22_back_item1",
+   "url": "http://localhost:3220/item/1",
+   "hydrated": "true",
+   "vals": {
+    "item_name": "item:1"
+   },
+   "trace": "on_load_a#8 hydrated=False | on_load_a#9 hydrated=False | on_load_item:1 | on_load_item:1",
+   "handler_total": 7,
+   "handler_delta": 0,
+   "toasts": [
+    "handled #7 ValueError: bad item id"
+   ],
+   "console_new": [],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s23_full_item1",
+   "url": "http://localhost:3220/item/1",
+   "hydrated": "true",
+   "vals": {
+    "item_name": "item:1"
+   },
+   "trace": "on_load_a#8 hydrated=False | on_load_a#9 hydrated=False | on_load_item:1 | on_load_item:1 | on_load_item:1",
+   "handler_total": 7,
+   "handler_delta": 0,
+   "toasts": [],
+   "console_new": [
+    "[p528] log: Disconnect websocket on page navigation"
+   ],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s24_hyd_broken_full_b",
+   "url": "http://localhost:3220/b",
+   "hydrated": "false",
+   "vals": {
+    "loads_b": "4"
+   },
+   "trace": "on_load_b#4 | on_load_b2#4",
+   "handler_total": 8,
+   "handler_delta": 1,
+   "toasts": [],
+   "console_new": [
+    "[p528] log: Disconnect websocket on page navigation"
+   ],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s25_hyd_fixed_full_b",
+   "url": "http://localhost:3220/b",
+   "hydrated": "true",
+   "vals": {
+    "loads_b": "5"
+   },
+   "trace": "on_load_b#5 | on_load_b2#5",
+   "handler_total": 9,
+   "handler_delta": 1,
+   "toasts": [],
+   "console_new": [
+    "[p528] log: Disconnect websocket on page navigation"
+   ],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s26_unc_broken_full_b",
+   "url": "http://localhost:3220/b",
+   "hydrated": "false",
+   "vals": {
+    "loads_b": "0"
+   },
+   "trace": "",
+   "handler_total": 12,
+   "handler_delta": 3,
+   "toasts": [],
+   "console_new": [
+    "[p528] log: Disconnect websocket on page navigation"
+   ],
+   "pageerrors_new": [],
+   "failed_new": []
+  },
+  {
+   "step": "s27_unc_fixed_full_b",
+   "url": "http://localhost:3220/b",
+   "hydrated": "true",
+   "vals": {
+    "loads_b": "6"
+   },
+   "trace": "on_load_b#6 | on_load_b2#6",
+   "handler_total": 13,
+   "handler_delta": 1,
+   "toasts": [],
+   "console_new": [
+    "[p528] log: Disconnect websocket on page navigation",
+    "[p528] log: Disconnect websocket on page navigation"
+   ],
+   "pageerrors_new": [],
+   "failed_new": []
+  }
+ ],
+ "console_all": [
+  "[p528] log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "[p528] debug: [vite] connecting...",
+  "[p528] debug: [vite] connected.",
+  "[p528] info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "[p528] log: Disconnect websocket on page navigation",
+  "[p528] log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "[p528] debug: [vite] connecting...",
+  "[p528] debug: [vite] connected.",
+  "[p528] info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "[p528] log: Disconnect websocket on page navigation",
+  "[p528] log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "[p528] debug: [vite] connecting...",
+  "[p528] debug: [vite] connected.",
+  "[p528] info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "[p528] log: Disconnect websocket on page navigation",
+  "[p528] log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "[p528] debug: [vite] connecting...",
+  "[p528] debug: [vite] connected.",
+  "[p528] info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "[p528] log: Disconnect websocket on page navigation",
+  "[p528] log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "[p528] debug: [vite] connecting...",
+  "[p528] debug: [vite] connected.",
+  "[p528] info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "[p528] log: Disconnect websocket on page navigation",
+  "[p528] log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "[p528] debug: [vite] connecting...",
+  "[p528] debug: [vite] connected.",
+  "[p528] info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "[p528] log: Disconnect websocket on page navigation",
+  "[p528] log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "[p528] debug: [vite] connecting...",
+  "[p528] debug: [vite] connected.",
+  "[p528] info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "[p528] log: Disconnect websocket on page navigation",
+  "[p528] log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "[p528] debug: [vite] connecting...",
+  "[p528] debug: [vite] connected.",
+  "[p528] info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "[p528] log: Disconnect websocket on page navigation",
+  "[p528] log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "[p528] debug: [vite] connecting...",
+  "[p528] debug: [vite] connected.",
+  "[p528] info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "[p528] log: Disconnect websocket on page navigation",
+  "[p528] log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "[p528] debug: [vite] connecting...",
+  "[p528] debug: [vite] connected.",
+  "[p528] info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "[p528] log: Disconnect websocket on page navigation",
+  "[p528] log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "[p528] debug: [vite] connecting...",
+  "[p528] debug: [vite] connected.",
+  "[p528] info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "[p528] log: Disconnect websocket on page navigation",
+  "[p528] log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "[p528] debug: [vite] connecting...",
+  "[p528] debug: [vite] connected.",
+  "[p528] info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "[p528] log: Disconnect websocket on page navigation",
+  "[p528] log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "[p528] debug: [vite] connecting...",
+  "[p528] debug: [vite] connected.",
+  "[p528] info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "[p528] log: Disconnect websocket on page navigation",
+  "[p528] log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "[p528] debug: [vite] connecting...",
+  "[p528] debug: [vite] connected.",
+  "[p528] info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "[p528] log: Disconnect websocket on page navigation",
+  "[p528] log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "[p528] debug: [vite] connecting...",
+  "[p528] debug: [vite] connected.",
+  "[p528] info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "[p528] log: Disconnect websocket on page navigation",
+  "[p528] log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "[p528] debug: [vite] connecting...",
+  "[p528] debug: [vite] connected.",
+  "[p528] info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "[p528] log: Disconnect websocket on page navigation",
+  "[p528] log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "[p528] debug: [vite] connecting...",
+  "[p528] debug: [vite] connected.",
+  "[p528] info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "[p528] log: Disconnect websocket on page navigation",
+  "[p528] log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "[p528] debug: [vite] connecting...",
+  "[p528] debug: [vite] connected.",
+  "[p528] info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "[p528] log: Disconnect websocket on page navigation",
+  "[p528] log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "[p528] debug: [vite] connecting...",
+  "[p528] debug: [vite] connected.",
+  "[p528] info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+ ],
+ "errors": [],
+ "failed": [],
+ "ws_opens": 38
+}

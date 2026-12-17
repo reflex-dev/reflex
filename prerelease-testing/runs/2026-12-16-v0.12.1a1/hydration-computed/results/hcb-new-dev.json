@@ -1,0 +1,365 @@
+[
+ {
+  "label": "A_sync_fresh_",
+  "url": "/",
+  "H": "true",
+  "vals": {
+   "profile": "profile:alice",
+   "greeting": "hi profile:alice",
+   "aprofile": "aprofile:alice",
+   "hyd": "hyd:True",
+   "issue_style": "alice",
+   "loads_a": "1"
+  },
+  "trace": "on_load_a#1 hydrated=False",
+  "dHandler": 1,
+  "toasts": [
+   "handled #1 KeyError: 'sync-broken'"
+  ],
+  "console": [],
+  "perr": []
+ },
+ {
+  "label": "A_sync_reload",
+  "url": "/",
+  "H": "true",
+  "vals": {
+   "profile": "profile:alice",
+   "greeting": "hi profile:alice",
+   "aprofile": "aprofile:alice",
+   "hyd": "hyd:True",
+   "issue_style": "alice",
+   "loads_a": "2"
+  },
+  "trace": "on_load_a#1 hydrated=False | on_load_a#2 hydrated=False",
+  "dHandler": 1,
+  "toasts": [
+   "handled #2 KeyError: 'sync-broken'"
+  ],
+  "console": [
+   "[p416] log: Disconnect websocket on page navigation"
+  ],
+  "perr": []
+ },
+ {
+  "label": "A_sync_full_b",
+  "url": "/b",
+  "H": "true",
+  "vals": {
+   "loads_b": "1"
+  },
+  "trace": "on_load_a#1 hydrated=False | on_load_a#2 hydrated=False | on_load_b#1 | on_load_b2#1",
+  "dHandler": 1,
+  "toasts": [
+   "handled #3 KeyError: 'sync-broken'"
+  ],
+  "console": [
+   "[p416] log: Disconnect websocket on page navigation"
+  ],
+  "perr": []
+ },
+ {
+  "label": "A_sync_fixed_full_",
+  "url": "/",
+  "H": "true",
+  "vals": {
+   "profile": "profile:alice",
+   "greeting": "hi profile:alice",
+   "aprofile": "aprofile:alice",
+   "hyd": "hyd:True",
+   "issue_style": "alice",
+   "loads_a": "3"
+  },
+  "trace": "on_load_a#1 hydrated=False | on_load_a#2 hydrated=False | on_load_b#1 | on_load_b2#1 | on_load_a#3 hydrated=False",
+  "dHandler": 0,
+  "toasts": [],
+  "console": [
+   "[p416] log: Disconnect websocket on page navigation"
+  ],
+  "perr": []
+ },
+ {
+  "label": "B_async_fresh_",
+  "url": "/",
+  "H": "true",
+  "vals": {
+   "profile": "profile:alice",
+   "greeting": "hi profile:alice",
+   "aprofile": "aprofile:alice",
+   "hyd": "hyd:True",
+   "issue_style": "alice",
+   "loads_a": "1"
+  },
+  "trace": "on_load_a#1 hydrated=False",
+  "dHandler": 1,
+  "toasts": [
+   "handled #4 KeyError: 'async-broken'"
+  ],
+  "console": [],
+  "perr": []
+ },
+ {
+  "label": "B_async_reload",
+  "url": "/",
+  "H": "true",
+  "vals": {
+   "profile": "profile:alice",
+   "greeting": "hi profile:alice",
+   "aprofile": "aprofile:alice",
+   "hyd": "hyd:True",
+   "issue_style": "alice",
+   "loads_a": "2"
+  },
+  "trace": "on_load_a#1 hydrated=False | on_load_a#2 hydrated=False",
+  "dHandler": 1,
+  "toasts": [
+   "handled #5 KeyError: 'async-broken'"
+  ],
+  "console": [
+   "[p232] log: Disconnect websocket on page navigation"
+  ],
+  "perr": []
+ },
+ {
+  "label": "B_async_full_b",
+  "url": "/b",
+  "H": "true",
+  "vals": {
+   "loads_b": "1"
+  },
+  "trace": "on_load_a#1 hydrated=False | on_load_a#2 hydrated=False | on_load_b#1 | on_load_b2#1",
+  "dHandler": 1,
+  "toasts": [
+   "handled #6 KeyError: 'async-broken'"
+  ],
+  "console": [
+   "[p232] log: Disconnect websocket on page navigation"
+  ],
+  "perr": []
+ },
+ {
+  "label": "B_async_fixed_full_",
+  "url": "/",
+  "H": "true",
+  "vals": {
+   "profile": "profile:alice",
+   "greeting": "hi profile:alice",
+   "aprofile": "aprofile:alice",
+   "hyd": "hyd:True",
+   "issue_style": "alice",
+   "loads_a": "3"
+  },
+  "trace": "on_load_a#1 hydrated=False | on_load_a#2 hydrated=False | on_load_b#1 | on_load_b2#1 | on_load_a#3 hydrated=False",
+  "dHandler": 0,
+  "toasts": [],
+  "console": [
+   "[p232] log: Disconnect websocket on page navigation"
+  ],
+  "perr": []
+ },
+ {
+  "label": "C_sync_other_fresh_b",
+  "url": "/b",
+  "H": "true",
+  "vals": {
+   "loads_b": "0"
+  },
+  "trace": "on_load_b#1 | on_load_b2#1",
+  "dHandler": 2,
+  "toasts": [
+   "handled #8 KeyError: 'other-broken'",
+   "handled #7 KeyError: 'sync-broken'"
+  ],
+  "console": [],
+  "perr": []
+ },
+ {
+  "label": "C_sync_other_reload",
+  "url": "/b",
+  "H": "true",
+  "vals": {
+   "loads_b": "1"
+  },
+  "trace": "on_load_b#1 | on_load_b2#1 | on_load_b#2 | on_load_b2#2",
+  "dHandler": 2,
+  "toasts": [
+   "handled #10 KeyError: 'other-broken'",
+   "handled #9 KeyError: 'sync-broken'"
+  ],
+  "console": [
+   "[p104] log: Disconnect websocket on page navigation"
+  ],
+  "perr": []
+ },
+ {
+  "label": "C_sync_other_full_",
+  "url": "/",
+  "H": "true",
+  "vals": {
+   "profile": "profile:alice",
+   "greeting": "hi profile:alice",
+   "aprofile": "aprofile:alice",
+   "hyd": "hyd:True",
+   "issue_style": "alice",
+   "loads_a": "1"
+  },
+  "trace": "on_load_b#1 | on_load_b2#1 | on_load_b#2 | on_load_b2#2 | on_load_a#1 hydrated=False",
+  "dHandler": 1,
+  "toasts": [
+   "handled #11 KeyError: 'sync-broken'"
+  ],
+  "console": [
+   "[p104] log: Disconnect websocket on page navigation"
+  ],
+  "perr": []
+ },
+ {
+  "label": "C_sync_other_fixed_full_b",
+  "url": "/b",
+  "H": "true",
+  "vals": {
+   "loads_b": "3"
+  },
+  "trace": "on_load_b#1 | on_load_b2#1 | on_load_b#2 | on_load_b2#2 | on_load_a#1 hydrated=False | on_load_b#3 | on_load_b2#3",
+  "dHandler": 0,
+  "toasts": [],
+  "console": [
+   "[p104] log: Disconnect websocket on page navigation"
+  ],
+  "perr": []
+ },
+ {
+  "label": "D_other_page_fresh_other",
+  "url": "/other",
+  "H": "true",
+  "vals": {
+   "other_cv": "other:0"
+  },
+  "trace": "",
+  "dHandler": 1,
+  "toasts": [
+   "handled #12 KeyError: 'other-broken'"
+  ],
+  "console": [],
+  "perr": []
+ },
+ {
+  "label": "D_other_page_reload",
+  "url": "/other",
+  "H": "true",
+  "vals": {
+   "other_cv": "other:0"
+  },
+  "trace": "",
+  "dHandler": 1,
+  "toasts": [
+   "handled #13 KeyError: 'other-broken'"
+  ],
+  "console": [
+   "[p584] log: Disconnect websocket on page navigation"
+  ],
+  "perr": []
+ },
+ {
+  "label": "D_other_page_full_b",
+  "url": "/b",
+  "H": "true",
+  "vals": {
+   "loads_b": "0"
+  },
+  "trace": "on_load_b#1 | on_load_b2#1",
+  "dHandler": 2,
+  "toasts": [
+   "handled #15 KeyError: 'other-broken'",
+   "handled #14 KeyError: 'other-broken'"
+  ],
+  "console": [
+   "[p584] log: Disconnect websocket on page navigation"
+  ],
+  "perr": []
+ },
+ {
+  "label": "D_other_page_fixed_full_other",
+  "url": "/other",
+  "H": "true",
+  "vals": {
+   "other_cv": "other:1"
+  },
+  "trace": "on_load_b#1 | on_load_b2#1",
+  "dHandler": 0,
+  "toasts": [],
+  "console": [
+   "[p584] log: Disconnect websocket on page navigation"
+  ],
+  "perr": []
+ },
+ {
+  "label": "E_async_sync_other_fresh_other",
+  "url": "/other",
+  "H": "true",
+  "vals": {
+   "other_cv": "other:0"
+  },
+  "trace": "",
+  "dHandler": 1,
+  "toasts": [
+   "handled #16 KeyError: 'sync-broken'"
+  ],
+  "console": [],
+  "perr": []
+ },
+ {
+  "label": "E_async_sync_other_reload",
+  "url": "/other",
+  "H": "true",
+  "vals": {
+   "other_cv": "other:0"
+  },
+  "trace": "",
+  "dHandler": 1,
+  "toasts": [
+   "handled #17 KeyError: 'sync-broken'"
+  ],
+  "console": [
+   "[p728] log: Disconnect websocket on page navigation"
+  ],
+  "perr": []
+ },
+ {
+  "label": "E_async_sync_other_full_",
+  "url": "/",
+  "H": "true",
+  "vals": {
+   "profile": "profile:alice",
+   "greeting": "hi profile:alice",
+   "aprofile": "aprofile:alice",
+   "hyd": "hyd:True",
+   "issue_style": "alice",
+   "loads_a": "1"
+  },
+  "trace": "on_load_a#1 hydrated=False",
+  "dHandler": 1,
+  "toasts": [
+   "handled #18 KeyError: 'sync-broken'"
+  ],
+  "console": [
+   "[p728] log: Disconnect websocket on page navigation"
+  ],
+  "perr": []
+ },
+ {
+  "label": "E_async_sync_other_fixed_full_other",
+  "url": "/other",
+  "H": "true",
+  "vals": {
+   "other_cv": "other:0"
+  },
+  "trace": "on_load_a#1 hydrated=False",
+  "dHandler": 0,
+  "toasts": [],
+  "console": [
+   "[p728] log: Disconnect websocket on page navigation"
+  ],
+  "perr": []
+ }
+]

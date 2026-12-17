@@ -1,0 +1,104 @@
+== reflex_hosting_cli-0.2.9
+License: Apache-2.0
+Classifier: Programming Language :: Python :: 3
+Classifier: Programming Language :: Python :: 3.11
+Classifier: Programming Language :: Python :: 3.12
+Classifier: Programming Language :: Python :: 3.13
+Classifier: Programming Language :: Python :: 3.14
+Classifier: Programming Language :: Python :: 3.15
+Requires-Python: >=3.11
+Requires-Dist: click>=8.2
+Requires-Dist: httpx2<3.0,>=2.15.1
+Requires-Dist: packaging>=24.2
+Requires-Dist: platformdirs<5.0,>=3.10.0
+Requires-Dist: reflex-build-sdk[httpx2]<0.2,>=0.1.8
+Requires-Dist: rich<16,>=13
+reflex_cli/__init__.py
+reflex_cli/cli.py
+reflex_cli/deployments.py
+reflex_cli/constants/__init__.py
+reflex_cli/constants/base.py
+reflex_cli/constants/compiler.py
+reflex_cli/constants/hosting.py
+reflex_cli/constants/log_level.py
+reflex_cli/core/__init__.py
+reflex_cli/core/config.py
+reflex_cli/utils/__init__.py
+reflex_cli/utils/cli_options.py
+reflex_cli/utils/console.py
+reflex_cli/utils/dependency.py
+reflex_cli/utils/deploy.py
+reflex_cli/utils/exceptions.py
+reflex_cli/utils/hosting.py
+reflex_cli/utils/log.py
+reflex_cli/utils/output.py
+reflex_cli/v2/__init__.py
+reflex_cli/v2/apps.py
+reflex_cli/v2/auth.py
+reflex_cli/v2/cli.py
+reflex_cli/v2/deploy.py
+reflex_cli/v2/deployments.py
+reflex_cli/v2/gcp.py
+reflex_cli/v2/project.py
+reflex_cli/v2/providers.py
+reflex_cli/v2/scan.py
+reflex_cli/v2/secrets.py
+reflex_cli/v2/utils.py
+reflex_cli/v2/vmtypes_regions.py
+reflex_hosting_cli-0.2.9.dist-info/METADATA
+reflex_hosting_cli-0.2.9.dist-info/WHEEL
+reflex_hosting_cli-0.2.9.dist-info/RECORD
+== reflex_workflow-0.2.1
+License: Apache-2.0
+Classifier: Programming Language :: Python :: 3
+Classifier: Programming Language :: Python :: 3.11
+Classifier: Programming Language :: Python :: 3.12
+Classifier: Programming Language :: Python :: 3.13
+Classifier: Programming Language :: Python :: 3.14
+Classifier: Programming Language :: Python :: 3.15
+Requires-Python: >=3.11
+Requires-Dist: sqlalchemy[asyncio]<3.0,>=2.0.20
+Requires-Dist: tzdata>=2024.1; sys_platform == 'win32'
+reflex_workflow/__init__.py
+reflex_workflow/cron.py
+reflex_workflow/dataclass.py
+reflex_workflow/model.py
+reflex_workflow/otel.py
+reflex_workflow/py.typed
+reflex_workflow/engine/__init__.py
+reflex_workflow/engine/backlog.py
+reflex_workflow/engine/claim.py
+reflex_workflow/engine/database.py
+reflex_workflow/engine/execute.py
+reflex_workflow/engine/handles.py
+reflex_workflow/engine/notify.py
+reflex_workflow/engine/rows.py
+reflex_workflow/engine/runner.py
+reflex_workflow/engine/runtime.py
+reflex_workflow-0.2.1.dist-info/METADATA
+reflex_workflow-0.2.1.dist-info/WHEEL
+reflex_workflow-0.2.1.dist-info/RECORD
+== reflex_feedback-0.1.0
+License: Apache-2.0
+Classifier: Programming Language :: Python :: 3
+Classifier: Programming Language :: Python :: 3.11
+Classifier: Programming Language :: Python :: 3.12
+Classifier: Programming Language :: Python :: 3.13
+Classifier: Programming Language :: Python :: 3.14
+Classifier: Programming Language :: Python :: 3.15
+Requires-Python: >=3.11
+Requires-Dist: reflex-base>=0.12.0
+Requires-Dist: reflex>=0.12.0
+reflex_feedback/__init__.py
+reflex_feedback/_controls.py
+reflex_feedback/feedback.css
+reflex_feedback/feedback.js
+reflex_feedback/feedback_controls.js
+reflex_feedback/metadata.py
+reflex_feedback/plugin.py
+reflex_feedback/py.typed
+reflex_feedback/recorder.py
+reflex_feedback/ui.py
+reflex_feedback-0.1.0.dist-info/METADATA
+reflex_feedback-0.1.0.dist-info/WHEEL
+reflex_feedback-0.1.0.dist-info/RECORD

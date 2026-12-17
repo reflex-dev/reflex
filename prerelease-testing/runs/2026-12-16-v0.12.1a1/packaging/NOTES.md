@@ -108,3 +108,51 @@ classifiers 3.11-3.15; License Apache-2.0. Log: `logs/otel_install.txt`.
   (breaking entry), so context only.
 - An in-process log-bridge probe (`scripts/otel_smoke.py`) exports 0 records outside the reflex CLI, by design (the
   handler's `emitting` is `not propagate and is_managed_mode()`); runtime behaviour is item 11's scope.
+
+### 3b. Bonus graph: pinned `reflex==0.11.0` + the new leaves (what a pinned 0.11 app gets after the final, PKG-17)
+venv `packaging-mix011`: reflex/base/core 0.11.0 + radix 0.12.1a1, sonner 0.10.2a1, dataeditor 0.10.3a1, plotly 0.11.1a1.
+`pip check` clean; mixapp dev **12/12**, no console errors / 4xx / tracebacks. Leaf floors (`reflex-base>=0.10.x`)
+are safe as far back as 0.11.0; reflex 0.10.1 and 0.11.0 `_app_root` deep-copy app wraps too (source check), so the
+cached color-mode provider is safe there. Core 0.12.1a1 floors `reflex-base>=0.12.1a1`, which is correct since it
+imports `BackendEndpointVar` / `reported_backend_url`.
+
+## 6. hosting-cli 0.2.9, workflow 0.2.1, feedback 0.1.0 on reflex 0.12.1a1
+
+venv `packaging-side` (uv): reflex 0.12.1a1 + reflex-hosting-cli 0.2.9 + reflex-workflow 0.2.1 + reflex-feedback 0.1.0
+(radix 0.12.0 etc. again). `uv pip check` clean; all four import.
+- `reflex deploy --help`, `reflex login --help`, `reflex cloud --help`: rc=0 (`logs/hosting_help.txt`).
+- reflex-feedback: blank `reflex init` app (`run/fbapp`, rxconfig in `apps/fbapp_rxconfig.py`) with
+  `FeedbackPlugin(on_feedback_received=...)` → dev on 3502/8502 compiles; Chromium page load clean (`drive_app.py`:
+  RESULT clean), Feedback button rendered (`shots/fbapp-dev-loaded.png`). Clicking Feedback opens Chromium's "Choose
+  this tab to share" picker, which headless Playwright cannot accept even with `--auto-accept-this-tab-capture`, so the
+  recording → upload → `receive` path is NOT covered. (The "Implicit Radix Themes enablement" deprecation in that
+  log comes from my rxconfig, which replaced the template's plugin list; the stock blank template logs none, new or prev.)
+- `reflex cloud scan` dotfiles (#8229): `scripts/scan_zip_probe.py` calls `reflex_cli.v2.scan._zip_app_source` on a
+  sample tree offline (no network). `.env`, `.env.local`, `app/.env`, `.secrets/`, `.git/`, `.web/`, `node_modules/`,
+  `venv/` and files >1 MB are all skipped → **#8229 verified**. NOTE: #8229 shipped in **0.2.8** (2026-12-15), not 0.2.9;
+  the only code change in 0.2.9 is the `--watch` grace period (#7778), verified by diffing the 0.2.8 and 0.2.9 wheels.
+  Gaps vs `reflex deploy`'s `reflex.utils.build._zip` (which drops `*.db` unless `include_db_file` and detects venvs
+  by content): scan **still uploads `reflex.db`** (the default SQLite file, i.e. app data, when < 1 MB), a virtualenv
+  named anything but `venv` (e.g. `env/`), `*.pem` / `secrets.json`, and the **target of a symlink** pointing outside
+  the app (`link_to_outside.txt` → content `OUTSIDE-SECRET`). Its 0.2.8 changelog says the scan archive now matches
+  export/deploy; it does not for `.db`. Present since 0.2.8 (not a train regression). `logs/scan_zip_probe.txt`.
+
+## 7. Artifact metadata / contents / sizes — sane
+
+`scripts/artifact_audit.py` over every changed train artifact (`logs/artifact_audit_new.txt`) and the 0.12.0-era
+counterparts (`logs/artifact_audit_prev.txt`):
+- Metadata-Version 2.5; Requires-Python `>=3.11` (reflex: `<4.0,>=3.11`); classifiers 3.11-3.15; License: Apache-2.0
+  (legacy `License` field, no `License-Expression`) everywhere — unchanged from 0.12.0.
+- **No stray files** (tests, .web, node_modules, caches, .pyc, .env, .db, logs) in any wheel or sdist.
+- Only `reflex` ships a LICENSE file; every sub-package (base, components, otel, hosting-cli, workflow, feedback)
+  ships none in wheel or sdist — same on 0.12.0 (pre-existing, context).
+- reflex-base wheel adds exactly `.templates/web/utils/helpers/message_size.js` and `show_error.js` (#8234/#8011);
+  reflex and core wheel file lists unchanged.
+- Sizes (wheel, 0.12.0 → 0.12.1a1): reflex 341,304 → 349,827 (+2.5%); reflex-base 550,674 → 560,740 (+1.8%); core
+  186,843 → 186,802; radix 275,560 → 277,574; sonner 7,861 → 8,655; dataeditor 12,990 → 13,464; plotly 11,218 → 11,239;
+  otel 0.2.1 14,762 → 0.2.2a1 23,794 (two new modules `_logs_api.py`, `logs.py`); hosting-cli 0.2.8 93,966 → 0.2.9 94,549.
+  sdists likewise (reflex 298,447 → 306,858; base 522,585 → 534,792).
+
+## Venvs left in $SB/envs (for reruns)
+packaging-mixA, -mixB, -allnew, -allprev, -mix011, -side, -pip3.11/3.12/3.14, -uv3.11/3.12/3.14, -pipplain, -pipupg,
+-otel-0.12.1a1, -otel-0.12.0, -otel-sdk136, -otel-lowest.

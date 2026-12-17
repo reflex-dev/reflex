@@ -1,0 +1,20 @@
+{
+  "url": "http://localhost:3502/",
+  "title": "Fbapp | Index",
+  "clean": true,
+  "load_error": null,
+  "actions_performed": [
+    "expect_text: 'Welcome to Reflex'",
+    "wait: 1500",
+    "screenshot: '/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/packaging/shots/fbapp-dev-loaded.png'"
+  ],
+  "action_error": null,
+  "screenshot_error": null,
+  "read_error": null,
+  "empty_page": false,
+  "console": [],
+  "page_errors": [],
+  "failed_requests": [],
+  "http_4xx_5xx": [],
+  "body_text": "Welcome to Reflex!\n\nGet started by editing fbapp/fbapp.py\n\nCheck out our docs!\nFeedback"
+}
