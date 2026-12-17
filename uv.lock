@@ -4574,8 +4574,8 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "opentelemetry-api", specifier = ">=1.37.0,<2.0" },
-    { name = "opentelemetry-instrumentation", specifier = ">=0.49b0,<1.0" },
-    { name = "opentelemetry-instrumentation-asgi", specifier = ">=0.49b0,<1.0" },
+    { name = "opentelemetry-instrumentation", specifier = ">=0.58b0,<1.0" },
+    { name = "opentelemetry-instrumentation-asgi", specifier = ">=0.58b0,<1.0" },
     { name = "reflex-base", editable = "packages/reflex-base" },
 ]
 
