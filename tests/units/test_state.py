@@ -77,7 +77,7 @@ from reflex.istate.data import (
 from reflex.istate.manager import StateManager
 from reflex.istate.manager.disk import StateManagerDisk
 from reflex.istate.manager.memory import StateManagerMemory
-from reflex.istate.manager.redis import StateManagerRedis
+from reflex.istate.manager.redis import LEASE_CHANGES_LOST_MESSAGE, StateManagerRedis
 from reflex.state import (
     BaseState,
     ImmutableStateError,
@@ -3016,18 +3016,38 @@ def substate_token_redis(state_manager_redis, token):
     return BaseStateToken(ident=token, cls=TestState)
 
 
+def _lost_lease_causes(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """Get the causes of the lease changes that were logged as lost.
+
+    Args:
+        caplog: The pytest log capture fixture.
+
+    Returns:
+        The type name of each cause.
+    """
+    return [
+        vars(record)["cause"].partition(":")[0]
+        for record in caplog.records
+        if record.getMessage() == LEASE_CHANGES_LOST_MESSAGE
+    ]
+
+
 @pytest.mark.asyncio
 async def test_state_manager_lock_expire(
     state_manager_redis: StateManagerRedis,
     token: str,
     substate_token_redis: BaseStateToken,
+    caplog: pytest.LogCaptureFixture,
 ):
     """Test that the state manager lock expires and raises exception exiting context.
+
+    A lease logs the change it could not store instead.
 
     Args:
         state_manager_redis: A state manager instance.
         token: A token.
         substate_token_redis: A token + substate name for looking up in state manager.
+        caplog: The pytest log capture fixture.
     """
     state_manager_redis.lock_expiration = LOCK_EXPIRATION
     state_manager_redis.lock_warning_threshold = LOCK_WARNING_THRESHOLD
@@ -3054,14 +3074,12 @@ async def test_state_manager_lock_expire(
         async with state_manager_redis.modify_state(substate_token_redis):
             await asyncio.sleep(LOCK_EXPIRE_SLEEP)
         await asyncio.sleep(LOCK_EXPIRE_SLEEP)
-        assert loop_exception is not None
-        with pytest.raises(LockExpiredError):
-            raise loop_exception
+        assert _lost_lease_causes(caplog) == ["LockExpiredError"]
     else:
         with pytest.raises(LockExpiredError):
             async with state_manager_redis.modify_state(substate_token_redis):
                 await asyncio.sleep(LOCK_EXPIRE_SLEEP)
-        assert loop_exception is None
+    assert loop_exception is None
 
 
 @pytest.mark.asyncio
@@ -3069,6 +3087,7 @@ async def test_state_manager_lock_expire_contend(
     state_manager_redis: StateManagerRedis,
     token: str,
     substate_token_redis: BaseStateToken,
+    caplog: pytest.LogCaptureFixture,
 ):
     """Test that the state manager lock expires and queued waiters proceed.
 
@@ -3076,6 +3095,7 @@ async def test_state_manager_lock_expire_contend(
         state_manager_redis: A state manager instance.
         token: A token.
         substate_token_redis: A token + substate name for looking up in state manager.
+        caplog: The pytest log capture fixture.
     """
     exp_num1 = 4252
     unexp_num1 = 666
@@ -3122,9 +3142,8 @@ async def test_state_manager_lock_expire_contend(
         await tasks[0]  # Doesn't raise during `modify_state`, only on exit
         await tasks[1]
         await asyncio.sleep(LOCK_EXPIRE_SLEEP)
-        assert loop_exception is not None
-        with pytest.raises(LockExpiredError):
-            raise loop_exception
+        assert _lost_lease_causes(caplog) == ["LockExpiredError"]
+        assert loop_exception is None
         # In oplock mode, the blocker block's both updates
         test_state = await state_manager_redis.get_state(substate_token_redis)
         assert isinstance(test_state, TestState)
