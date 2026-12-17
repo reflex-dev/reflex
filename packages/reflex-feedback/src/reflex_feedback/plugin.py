@@ -67,7 +67,8 @@ APP_ID_ENV_VAR = "REFLEX_APP_ID"
 ACCESS_TOKEN_ENV_VAR = "REFLEX_ACCESS_TOKEN"
 # The handler of an app Reflex Build runs that names none, which sends the
 # feedback to the app's owner on Reflex Build.
-REFLEX_BUILD_HANDLER = "reflex_feedback.reflex_build.ReflexBuildFeedback.receive"
+_REFLEX_BUILD_MODULE = "reflex_feedback.reflex_build"
+REFLEX_BUILD_HANDLER = f"{_REFLEX_BUILD_MODULE}.ReflexBuildFeedback.receive"
 MAX_METADATA_SIZE = 1 << 20
 # The form fields: the metadata, each video, and each comment's frame.
 METADATA_FIELD = "metadata"
@@ -111,6 +112,15 @@ def _import_path(path: str) -> Any:
         return resolved
     msg = f"No module named {parts[0]!r}"
     raise ImportError(msg)
+
+
+def _in_reflex_build() -> bool:
+    """Check whether Reflex Build deploys or previews this app.
+
+    Returns:
+        Whether the app's id and its own access token are set.
+    """
+    return bool(os.environ.get(APP_ID_ENV_VAR) and os.environ.get(ACCESS_TOKEN_ENV_VAR))
 
 
 def _resolve_handler(
@@ -273,7 +283,7 @@ class FeedbackPlugin(Plugin):
         handler = self.on_feedback_received or os.environ.get(HANDLER_ENV_VAR)
         if handler:
             return handler
-        if os.environ.get(APP_ID_ENV_VAR) and os.environ.get(ACCESS_TOKEN_ENV_VAR):
+        if _in_reflex_build():
             return REFLEX_BUILD_HANDLER
         msg = (
             "FeedbackPlugin needs an event handler to send feedback to: pass "
@@ -298,6 +308,13 @@ class FeedbackPlugin(Plugin):
             return
         _ = self._root
         resolved, metadata_type = _resolve_handler(self._handler())
+        if resolved.fn.__module__ == _REFLEX_BUILD_MODULE and not _in_reflex_build():
+            msg = (
+                f"The feedback handler {format_event_handler(resolved)} sends "
+                f"feedback to Reflex Build, which needs {APP_ID_ENV_VAR} and "
+                f"{ACCESS_TOKEN_ENV_VAR} set."
+            )
+            raise ConfigError(msg)
         event_name = format_event_handler(resolved)
         app._api.add_route(
             get_config().prepend_backend_path(FEEDBACK_ENDPOINT),

@@ -583,6 +583,24 @@ def test_reflex_build_handler_needs_app_and_token(
     )
 
 
+@pytest.mark.parametrize("variable", ["REFLEX_APP_ID", "REFLEX_ACCESS_TOKEN"])
+def test_named_reflex_build_handler_needs_app_and_token(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, variable: str
+):
+    """Naming Reflex Build's handler outside an app it runs fails at startup."""
+    _configure(mocker)
+    monkeypatch.setenv(variable, "set")
+    with pytest.raises(ConfigError) as error:
+        FeedbackPlugin(on_feedback_received=ReflexBuildFeedback.receive).post_compile(
+            app=_app(Starlette())
+        )
+    assert str(error.value) == (
+        f"The feedback handler {ReflexBuildFeedback.get_full_name()}.receive sends "
+        "feedback to Reflex Build, which needs REFLEX_APP_ID and "
+        "REFLEX_ACCESS_TOKEN set."
+    )
+
+
 def test_submission_built_as_handlers_metadata_class(mocker: MockerFixture):
     """A handler annotated with a FeedbackMetadata subclass gets an instance of it."""
     _configure(mocker)

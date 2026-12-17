@@ -287,10 +287,14 @@ class AsyncArchiveUploader:
 
     @staticmethod
     async def _chunks(path: Path, progress: _Progress) -> AsyncIterator[bytes]:
-        with await asyncio.to_thread(path.open, "rb") as archive:
+        archive = await asyncio.to_thread(path.open, "rb")
+        try:
             while chunk := await async_read_chunk(archive):
                 yield chunk
                 progress.advance(len(chunk))
+        finally:
+            # Closing waits for a read a cancelled upload left running.
+            await asyncio.to_thread(archive.close)
 
 
 class ArchiveUploader:

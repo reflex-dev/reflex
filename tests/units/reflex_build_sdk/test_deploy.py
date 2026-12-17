@@ -6,6 +6,7 @@ import threading
 from pathlib import Path
 
 import pytest
+from pytest_mock import MockerFixture
 from reflex_build_sdk import InternalServerError, PermissionDeniedError
 from reflex_build_sdk._deploy import (
     UPLOAD_CHUNK_SIZE,
@@ -223,3 +224,43 @@ async def test_async_file_io_runs_off_the_event_loop():
     ] == [content[:UPLOAD_CHUNK_SIZE], content[UPLOAD_CHUNK_SIZE:], b""]
     assert file.threads
     assert threading.current_thread() not in file.threads
+
+
+class _BlockingArchive(io.BytesIO):
+    """An archive whose reads block until released, recording the closing thread."""
+
+    def __init__(self) -> None:
+        super().__init__(b"archive")
+        self.reading = threading.Event()
+        self.release = threading.Event()
+        self.closed_in: threading.Thread | None = None
+
+    def read(self, size: int | None = -1) -> bytes:
+        self.reading.set()
+        self.release.wait(5)
+        return super().read(size)
+
+    def close(self) -> None:
+        self.closed_in = threading.current_thread()
+        super().close()
+
+
+async def test_cancelled_archive_upload_closes_off_the_event_loop(
+    mocker: MockerFixture,
+):
+    """Cancelling an upload mid-read closes its archive without blocking the loop.
+
+    Closing a buffered file waits for a read still running in a worker thread.
+    """
+    archive = _BlockingArchive()
+    path = mocker.Mock(spec=Path)
+    path.open.return_value = archive
+    chunks = AsyncArchiveUploader._chunks(path, _Progress(7, None))
+    read = asyncio.ensure_future(anext(chunks))
+    await asyncio.to_thread(archive.reading.wait, 5)
+    read.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await read
+    archive.release.set()
+    assert archive.closed
+    assert archive.closed_in not in (None, threading.current_thread())
