@@ -46,7 +46,7 @@ if typing.TYPE_CHECKING:
     from reflex_base.telemetry_context import CompileTrigger
 
     from reflex.app import App
-    from reflex.utils.redis_retry import FailFastRetry, FailFastRetrySync
+    from reflex.utils._redis_retry import FailFastRetry, FailFastRetrySync
 
 
 class AppInfo(NamedTuple):
@@ -525,7 +525,7 @@ def get_redis() -> Redis | None:
     try:
         from redis.asyncio import BlockingConnectionPool, Redis
 
-        from reflex.utils.redis_retry import FailFastRetry
+        from reflex.utils._redis_retry import FailFastRetry
     except ImportError:
         logger.debug("Redis package not installed.")
         return None
@@ -548,7 +548,7 @@ def get_redis_sync() -> RedisSync | None:
     try:
         from redis import Redis as RedisSync
 
-        from reflex.utils.redis_retry import FailFastRetrySync
+        from reflex.utils._redis_retry import FailFastRetrySync
     except ImportError:
         logger.debug("Redis package not installed.")
         return None
