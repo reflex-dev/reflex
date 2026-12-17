@@ -169,10 +169,11 @@ For the application's own loggers, install
 `opentelemetry-instrumentation-logging` 0.61b0 or later, which adds a handler
 to the root logger when it is instrumented: by `opentelemetry-instrument`, or
 by `LoggingInstrumentor().instrument()` after `ReflexInstrumentor().instrument()`.
-Unset `OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED`, the SDK's older
-switch for such a handler: opentelemetry-sdk 1.46 ignores it, yet while it is
-`true` the instrumentation still adds no handler, to avoid duplicating the
-SDK's, so the root logger gets none. The root logger defaults to
+Unset `OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED`, the SDK's older,
+deprecated switch for such a handler: while it is `true` the instrumentation
+skips its handler, so an SDK older than 1.46 installs its deprecated one
+instead, and 1.46, which no longer honors the variable, installs none. The
+root logger defaults to
 `WARNING`, so lower its level for `INFO` records, and once it has only an
 OpenTelemetry handler those records stop printing to the terminal; add a
 `logging.StreamHandler()` to keep both.

@@ -182,9 +182,10 @@ installs no handler by default: install
 0.61b0 or later, which adds one when it is instrumented, by
 `opentelemetry-instrument` or by `LoggingInstrumentor().instrument()` after
 `ReflexInstrumentor().instrument()`. Leave
-`OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED` unset: opentelemetry-sdk
-1.46 ignores it, and while it is `true` the instrumentation adds no handler
-either, so the root logger gets none. Two things to know once it has one:
+`OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED` unset: while it is `true`
+the instrumentation skips its handler, so an SDK older than 1.46 installs its
+deprecated one instead, and 1.46, which no longer honors the variable,
+installs none. Two things to know once the root logger has a handler:
 
 - The root logger's level defaults to `WARNING`, so `INFO` and `DEBUG`
   records of your loggers are dropped before any handler sees them. Lower it
