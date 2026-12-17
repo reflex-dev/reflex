@@ -1,0 +1,611 @@
+{
+ "log": [
+  {
+   "action": "click setter_btn",
+   "rerenders": {
+    "setter_btn": 1,
+    "inc_btn": 1,
+    "bare_btn": 1,
+    "both_btn": 1,
+    "memo_setter": 1,
+    "memo_reader": 1,
+    "memo_both": 1,
+    "fe_7": 1,
+    "fe_8": 1,
+    "feb_7": 1
+   },
+   "vals": {
+    "reader": "1",
+    "both_btn": "1",
+    "small": "small",
+    "memo_reader": "1",
+    "memo_both": "1",
+    "feb_7": "8",
+    "txt_reader": "",
+    "dup_reader": "0",
+    "local_reader": "0",
+    "leg_reader": "0",
+    "got": "",
+    "seed_reader": "seed0!",
+    "lseed_reader": "seed0?"
+   }
+  },
+  {
+   "action": "click inc_btn",
+   "rerenders": {
+    "setter_btn": 1,
+    "inc_btn": 1,
+    "bare_btn": 1,
+    "both_btn": 1,
+    "memo_setter": 1,
+    "memo_reader": 1,
+    "memo_both": 1,
+    "fe_7": 1,
+    "fe_8": 1,
+    "feb_7": 1
+   },
+   "vals": {
+    "reader": "2",
+    "both_btn": "2",
+    "small": "small",
+    "memo_reader": "2",
+    "memo_both": "2",
+    "feb_7": "9",
+    "txt_reader": "",
+    "dup_reader": "0",
+    "local_reader": "0",
+    "leg_reader": "0",
+    "got": "",
+    "seed_reader": "seed0!",
+    "lseed_reader": "seed0?"
+   }
+  },
+  {
+   "action": "click inc_btn again",
+   "rerenders": {
+    "setter_btn": 1,
+    "inc_btn": 1,
+    "bare_btn": 1,
+    "both_btn": 1,
+    "big": 1,
+    "memo_setter": 1,
+    "memo_reader": 1,
+    "memo_both": 1,
+    "fe_7": 1,
+    "fe_8": 1,
+    "feb_7": 1
+   },
+   "vals": {
+    "reader": "3",
+    "both_btn": "3",
+    "big": "big",
+    "memo_reader": "3",
+    "memo_both": "3",
+    "feb_7": "10",
+    "txt_reader": "",
+    "dup_reader": "0",
+    "local_reader": "0",
+    "leg_reader": "0",
+    "got": "",
+    "seed_reader": "seed0!",
+    "lseed_reader": "seed0?"
+   }
+  },
+  {
+   "action": "click both_btn",
+   "rerenders": {
+    "setter_btn": 1,
+    "inc_btn": 1,
+    "bare_btn": 1,
+    "both_btn": 1,
+    "memo_setter": 1,
+    "memo_reader": 1,
+    "memo_both": 1,
+    "fe_7": 1,
+    "fe_8": 1,
+    "feb_7": 1
+   },
+   "vals": {
+    "reader": "4",
+    "both_btn": "4",
+    "big": "big",
+    "memo_reader": "4",
+    "memo_both": "4",
+    "feb_7": "11",
+    "txt_reader": "",
+    "dup_reader": "0",
+    "local_reader": "0",
+    "leg_reader": "0",
+    "got": "",
+    "seed_reader": "seed0!",
+    "lseed_reader": "seed0?"
+   }
+  },
+  {
+   "action": "click memo_setter",
+   "rerenders": {
+    "setter_btn": 1,
+    "inc_btn": 1,
+    "bare_btn": 1,
+    "both_btn": 1,
+    "memo_setter": 1,
+    "memo_reader": 1,
+    "memo_both": 1,
+    "fe_7": 1,
+    "fe_8": 1,
+    "feb_7": 1
+   },
+   "vals": {
+    "reader": "10",
+    "both_btn": "10",
+    "big": "big",
+    "memo_reader": "10",
+    "memo_both": "10",
+    "feb_7": "17",
+    "txt_reader": "",
+    "dup_reader": "0",
+    "local_reader": "0",
+    "leg_reader": "0",
+    "got": "",
+    "seed_reader": "seed0!",
+    "lseed_reader": "seed0?"
+   }
+  },
+  {
+   "action": "click memo_both",
+   "rerenders": {
+    "setter_btn": 1,
+    "inc_btn": 1,
+    "bare_btn": 1,
+    "both_btn": 1,
+    "memo_setter": 1,
+    "memo_reader": 1,
+    "memo_both": 1,
+    "fe_7": 1,
+    "fe_8": 1,
+    "feb_7": 1
+   },
+   "vals": {
+    "reader": "15",
+    "both_btn": "15",
+    "big": "big",
+    "memo_reader": "15",
+    "memo_both": "15",
+    "feb_7": "22",
+    "txt_reader": "",
+    "dup_reader": "0",
+    "local_reader": "0",
+    "leg_reader": "0",
+    "got": "",
+    "seed_reader": "seed0!",
+    "lseed_reader": "seed0?"
+   }
+  },
+  {
+   "action": "click fe_8",
+   "rerenders": {
+    "setter_btn": 1,
+    "inc_btn": 1,
+    "bare_btn": 1,
+    "both_btn": 1,
+    "memo_setter": 1,
+    "memo_reader": 1,
+    "memo_both": 1,
+    "fe_7": 1,
+    "fe_8": 1,
+    "feb_7": 1
+   },
+   "vals": {
+    "reader": "8",
+    "both_btn": "8",
+    "big": "big",
+    "memo_reader": "8",
+    "memo_both": "8",
+    "feb_7": "15",
+    "txt_reader": "",
+    "dup_reader": "0",
+    "local_reader": "0",
+    "leg_reader": "0",
+    "got": "",
+    "seed_reader": "seed0!",
+    "lseed_reader": "seed0?"
+   }
+  },
+  {
+   "action": "click feb_7",
+   "rerenders": {
+    "setter_btn": 1,
+    "inc_btn": 1,
+    "bare_btn": 1,
+    "both_btn": 1,
+    "memo_setter": 1,
+    "memo_reader": 1,
+    "memo_both": 1,
+    "fe_7": 1,
+    "fe_8": 1,
+    "feb_7": 1
+   },
+   "vals": {
+    "reader": "15",
+    "both_btn": "15",
+    "big": "big",
+    "memo_reader": "15",
+    "memo_both": "15",
+    "feb_7": "22",
+    "txt_reader": "",
+    "dup_reader": "0",
+    "local_reader": "0",
+    "leg_reader": "0",
+    "got": "",
+    "seed_reader": "seed0!",
+    "lseed_reader": "seed0?"
+   }
+  },
+  {
+   "action": "type inp abc",
+   "rerenders": {
+    "inp": 1,
+    "inp_ctl": 2
+   },
+   "vals": {
+    "reader": "15",
+    "both_btn": "15",
+    "big": "big",
+    "memo_reader": "15",
+    "memo_both": "15",
+    "feb_7": "22",
+    "txt_reader": "abc",
+    "dup_reader": "0",
+    "local_reader": "0",
+    "leg_reader": "0",
+    "got": "",
+    "seed_reader": "seed0!",
+    "lseed_reader": "seed0?"
+   }
+  },
+  {
+   "action": "type inp_ctl xyz",
+   "rerenders": {
+    "inp": 1,
+    "inp_ctl": 2
+   },
+   "vals": {
+    "reader": "15",
+    "both_btn": "15",
+    "big": "big",
+    "memo_reader": "15",
+    "memo_both": "15",
+    "feb_7": "22",
+    "txt_reader": "xyz",
+    "dup_reader": "0",
+    "local_reader": "0",
+    "leg_reader": "0",
+    "got": "",
+    "seed_reader": "seed0!",
+    "lseed_reader": "seed0?"
+   }
+  },
+  {
+   "action": "click setter_btn(1)",
+   "rerenders": {
+    "setter_btn": 1,
+    "inc_btn": 1,
+    "bare_btn": 1,
+    "both_btn": 1,
+    "small": 1,
+    "memo_setter": 1,
+    "memo_reader": 1,
+    "memo_both": 1,
+    "fe_7": 1,
+    "fe_8": 1,
+    "feb_7": 1
+   },
+   "vals": {
+    "reader": "1",
+    "both_btn": "1",
+    "small": "small",
+    "memo_reader": "1",
+    "memo_both": "1",
+    "feb_7": "8",
+    "txt_reader": "xyz",
+    "dup_reader": "0",
+    "local_reader": "0",
+    "leg_reader": "0",
+    "got": "",
+    "seed_reader": "seed0!",
+    "lseed_reader": "seed0?"
+   }
+  },
+  {
+   "action": "click show_btn",
+   "rerenders": {
+    "show_btn": 1
+   },
+   "vals": {
+    "reader": "1",
+    "both_btn": "1",
+    "small": "small",
+    "memo_reader": "1",
+    "memo_both": "1",
+    "feb_7": "8",
+    "txt_reader": "xyz",
+    "late_reader": "1",
+    "dup_reader": "0",
+    "local_reader": "0",
+    "leg_reader": "0",
+    "got": "",
+    "seed_reader": "seed0!",
+    "lseed_reader": "seed0?"
+   }
+  },
+  {
+   "action": "click inc w/ late",
+   "rerenders": {
+    "setter_btn": 1,
+    "inc_btn": 1,
+    "bare_btn": 1,
+    "both_btn": 1,
+    "memo_setter": 1,
+    "memo_reader": 1,
+    "memo_both": 1,
+    "fe_7": 1,
+    "fe_8": 1,
+    "feb_7": 1
+   },
+   "vals": {
+    "reader": "2",
+    "both_btn": "2",
+    "small": "small",
+    "memo_reader": "2",
+    "memo_both": "2",
+    "feb_7": "9",
+    "txt_reader": "xyz",
+    "late_reader": "2",
+    "dup_reader": "0",
+    "local_reader": "0",
+    "leg_reader": "0",
+    "got": "",
+    "seed_reader": "seed0!",
+    "lseed_reader": "seed0?"
+   }
+  },
+  {
+   "action": "click dup_setter",
+   "rerenders": {
+    "dup_setter": 1
+   },
+   "vals": {
+    "reader": "2",
+    "both_btn": "2",
+    "small": "small",
+    "memo_reader": "2",
+    "memo_both": "2",
+    "feb_7": "9",
+    "txt_reader": "xyz",
+    "late_reader": "2",
+    "dup_reader": "3",
+    "local_reader": "0",
+    "leg_reader": "0",
+    "got": "",
+    "seed_reader": "seed0!",
+    "lseed_reader": "seed0?"
+   }
+  },
+  {
+   "action": "click local_setter",
+   "rerenders": {
+    "local_setter": 1,
+    "memo_local_setter": 1
+   },
+   "vals": {
+    "reader": "2",
+    "both_btn": "2",
+    "small": "small",
+    "memo_reader": "2",
+    "memo_both": "2",
+    "feb_7": "9",
+    "txt_reader": "xyz",
+    "late_reader": "2",
+    "dup_reader": "3",
+    "local_reader": "1",
+    "leg_reader": "0",
+    "got": "",
+    "seed_reader": "seed0!",
+    "lseed_reader": "seed0?"
+   }
+  },
+  {
+   "action": "click memo_local_setter",
+   "rerenders": {
+    "local_setter": 1,
+    "memo_local_setter": 1
+   },
+   "vals": {
+    "reader": "2",
+    "both_btn": "2",
+    "small": "small",
+    "memo_reader": "2",
+    "memo_both": "2",
+    "feb_7": "9",
+    "txt_reader": "xyz",
+    "late_reader": "2",
+    "dup_reader": "3",
+    "local_reader": "100",
+    "leg_reader": "0",
+    "got": "",
+    "seed_reader": "seed0!",
+    "lseed_reader": "seed0?"
+   }
+  },
+  {
+   "action": "click leg_setter",
+   "rerenders": {
+    "leg_setter": 1
+   },
+   "vals": {
+    "reader": "2",
+    "both_btn": "2",
+    "small": "small",
+    "memo_reader": "2",
+    "memo_both": "2",
+    "feb_7": "9",
+    "txt_reader": "xyz",
+    "late_reader": "2",
+    "dup_reader": "3",
+    "local_reader": "100",
+    "leg_reader": "5",
+    "got": "",
+    "seed_reader": "seed0!",
+    "lseed_reader": "seed0?"
+   }
+  },
+  {
+   "action": "click seed_setter",
+   "rerenders": {
+    "seed_setter": 1,
+    "memo_seed_setter": 1
+   },
+   "vals": {
+    "reader": "2",
+    "both_btn": "2",
+    "small": "small",
+    "memo_reader": "2",
+    "memo_both": "2",
+    "feb_7": "9",
+    "txt_reader": "xyz",
+    "late_reader": "2",
+    "dup_reader": "3",
+    "local_reader": "100",
+    "leg_reader": "5",
+    "got": "",
+    "seed_reader": "x",
+    "lseed_reader": "seed0?"
+   }
+  },
+  {
+   "action": "click memo_seed_setter",
+   "rerenders": {
+    "seed_setter": 1,
+    "memo_seed_setter": 1
+   },
+   "vals": {
+    "reader": "2",
+    "both_btn": "2",
+    "small": "small",
+    "memo_reader": "2",
+    "memo_both": "2",
+    "feb_7": "9",
+    "txt_reader": "xyz",
+    "late_reader": "2",
+    "dup_reader": "3",
+    "local_reader": "100",
+    "leg_reader": "5",
+    "got": "",
+    "seed_reader": "m",
+    "lseed_reader": "seed0?"
+   }
+  },
+  {
+   "action": "click lseed_setter",
+   "rerenders": {
+    "lseed_setter": 1
+   },
+   "vals": {
+    "reader": "2",
+    "both_btn": "2",
+    "small": "small",
+    "memo_reader": "2",
+    "memo_both": "2",
+    "feb_7": "9",
+    "txt_reader": "xyz",
+    "late_reader": "2",
+    "dup_reader": "3",
+    "local_reader": "100",
+    "leg_reader": "5",
+    "got": "",
+    "seed_reader": "m",
+    "lseed_reader": "y"
+   }
+  },
+  {
+   "action": "click push_btn",
+   "rerenders": {
+    "setter_btn": 1,
+    "inc_btn": 1,
+    "bare_btn": 1,
+    "both_btn": 1,
+    "big": 1,
+    "memo_setter": 1,
+    "memo_reader": 1,
+    "memo_both": 1,
+    "fe_7": 1,
+    "fe_8": 1,
+    "feb_7": 1
+   },
+   "vals": {
+    "reader": "42",
+    "both_btn": "42",
+    "big": "big",
+    "memo_reader": "42",
+    "memo_both": "42",
+    "feb_7": "49",
+    "txt_reader": "xyz",
+    "late_reader": "42",
+    "dup_reader": "3",
+    "local_reader": "100",
+    "leg_reader": "5",
+    "got": "",
+    "seed_reader": "m",
+    "lseed_reader": "y"
+   }
+  },
+  {
+   "action": "click ask_btn",
+   "rerenders": {},
+   "vals": {
+    "reader": "42",
+    "both_btn": "42",
+    "big": "big",
+    "memo_reader": "42",
+    "memo_both": "42",
+    "feb_7": "49",
+    "txt_reader": "xyz",
+    "late_reader": "42",
+    "dup_reader": "3",
+    "local_reader": "100",
+    "leg_reader": "5",
+    "got": "42",
+    "seed_reader": "m",
+    "lseed_reader": "y"
+   }
+  },
+  {
+   "action": "nav other",
+   "rerenders": {
+    "reader": 1,
+    "both_btn": 1,
+    "big": 1,
+    "txt_reader": 1,
+    "late_reader": 1,
+    "dup_reader": 1,
+    "local_reader": 1,
+    "leg_reader": 1,
+    "got": 1,
+    "seed_reader": 1,
+    "lseed_reader": 1
+   },
+   "vals": {}
+  }
+ ],
+ "other": {
+  "other_reader": "42",
+  "other_local_reader": "0"
+ },
+ "back": {
+  "reader": "77",
+  "local_reader": "0"
+ },
+ "console": [],
+ "errors": [],
+ "failed": []
+}

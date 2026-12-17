@@ -1,0 +1,16 @@
+cards=125 comps=500 prev in 0.333 seconds
+cards=125 comps=500 new in 0.333 seconds
+cards=125 comps=500 prev in 0.320 seconds
+cards=125 comps=500 new in 0.328 seconds
+cards=125 comps=500 prev in 0.325 seconds
+cards=125 comps=500 new in 0.332 seconds
+cards=125 comps=500 prev in 0.317 seconds
+cards=125 comps=500 new in 0.369 seconds
+cards=500 comps=2000 prev in 0.512 seconds
+cards=500 comps=2000 new in 0.511 seconds
+cards=500 comps=2000 prev in 0.515 seconds
+cards=500 comps=2000 new in 0.507 seconds
+cards=500 comps=2000 prev in 0.512 seconds
+cards=500 comps=2000 new in 0.505 seconds
+cards=500 comps=2000 prev in 0.512 seconds
+cards=500 comps=2000 new in 0.510 seconds

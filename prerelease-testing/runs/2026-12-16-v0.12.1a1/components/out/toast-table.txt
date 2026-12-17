@@ -1,0 +1,133 @@
+== t-plain-1
+   prev-inline0   [None] T='plain message' D=None top=True parent=BODY bg=rgb(255, 255, 255) color=rgb(23, 23, 23) theme=light
+   new-inline0    [None] T='plain message' D=None top=True parent=BODY bg=rgb(255, 255, 255) color=rgb(23, 23, 23) theme=light
+   prev-inline1   [None] T='plain message' D=None top=True parent=DIV#themed-container.rt-Box css-e4qyj3 bg=rgb(255, 200, 0) color=rgb(13, 116, 206) theme=light
+   new-inline1    [None] T='plain message' D=None top=True parent=BODY bg=rgb(1, 2, 3) color=rgb(0, 0, 0) theme=light
+== t-same-1
+   prev-inline0   [error] T='Test Title' D='Test Description'
+   new-inline0    [error] T='Test Title' D='Test Description'
+   prev-inline1   [error] T='Test Title' D='Test Description'
+   new-inline1    [error] T='Test Title' D='Test Description'
+== t-same-2
+   prev-inline0   [error] T='' D='Test Description'
+   new-inline0    [error] T='Test Title' D='Test Description'
+   prev-inline1   [error] T='' D='Test Description'
+   new-inline1    [error] T='Test Title' D='Test Description'
+== t-be-same-1
+   prev-inline0   [error] T='Backend Title' D='Backend Description'
+   new-inline0    [error] T='Backend Title' D='Backend Description'
+   prev-inline1   [error] T='Backend Title' D='Backend Description'
+   new-inline1    [error] T='Backend Title' D='Backend Description'
+== t-be-same-2
+   prev-inline0   [error] T='' D='Backend Description'
+   new-inline0    [error] T='Backend Title' D='Backend Description'
+   prev-inline1   [error] T='' D='Backend Description'
+   new-inline1    [error] T='Backend Title' D='Backend Description'
+== t-be-plain-1
+   prev-inline0   [None] T='backend plain message' D=None
+   new-inline0    [None] T='backend plain message' D=None
+   prev-inline1   [None] T='backend plain message' D=None
+   new-inline1    [None] T='backend plain message' D=None
+== t-be-plain-2
+   prev-inline0   [None] T='backend plain message' D=None
+   new-inline0    [None] T='backend plain message' D=None
+   prev-inline1   [None] T='backend plain message' D=None
+   new-inline1    [None] T='backend plain message' D=None
+== t-var-1
+   prev-inline0   [None] T='var message' D=None
+   new-inline0    [None] T='var message' D=None
+   prev-inline1   [None] T='var message' D=None
+   new-inline1    [None] T='var message' D=None
+== t-var-2
+   prev-inline0   [None] T='' D=None
+   new-inline0    [None] T='var message 1' D=None
+   prev-inline1   [None] T='' D=None
+   new-inline1    [None] T='var message 1' D=None
+== t-var-none-1
+   prev-inline0   [None] T='' D=None
+   new-inline0    [None] T='var message 2' D=None
+   prev-inline1   [None] T='' D=None
+   new-inline1    [None] T='var message 2' D=None
+== t-var-none-2
+   prev-inline0   [None] T='' D=None
+   new-inline0    [None] T='var message 2' D=None
+   prev-inline1   [None] T='' D=None
+   new-inline1    [None] T='var message 2' D=None
+== t-var-desc-1
+   prev-inline0   [None] T='var message 2' D='desc here'
+   new-inline0    [None] T='var message 2' D='desc here'
+   prev-inline1   [None] T='var message 2' D='desc here'
+   new-inline1    [None] T='var message 2' D='desc here'
+== t-var-desc-2
+   prev-inline0   [None] T='' D='desc here'
+   new-inline0    [None] T='var message 2' D='desc here'
+   prev-inline1   [None] T='' D='desc here'
+   new-inline1    [None] T='var message 2' D='desc here'
+== t-var-desc-none-1
+   prev-inline0   [None] T='' D='desc2'
+   new-inline0    [None] T='var message 2' D='desc2'
+   prev-inline1   [None] T='' D='desc2'
+   new-inline1    [None] T='var message 2' D='desc2'
+== t-var-desc-none-2
+   prev-inline0   [None] T='' D='desc2'
+   new-inline0    [None] T='var message 2' D='desc2'
+   prev-inline1   [None] T='' D='desc2'
+   new-inline1    [None] T='var message 2' D='desc2'
+== t-str-title-1
+   prev-inline0   [None] T='The Title' D=None
+   new-inline0    [None] T='The Title' D=None
+   prev-inline1   [None] T='The Title' D=None
+   new-inline1    [None] T='The Title' D=None
+== t-str-title-2
+   prev-inline0   [None] T='the message' D=None
+   new-inline0    [None] T='The Title' D=None
+   prev-inline1   [None] T='the message' D=None
+   new-inline1    [None] T='The Title' D=None
+== t-desc-only-1
+   prev-inline0   [None] T='' D='only description'
+   new-inline0    [None] T='' D='only description'
+   prev-inline1   [None] T='' D='only description'
+   new-inline1    [None] T='' D='only description'
+== t-desc-only-2
+   prev-inline0   [None] T='' D='only description'
+   new-inline0    [None] T='' D='only description'
+   prev-inline1   [None] T='' D='only description'
+   new-inline1    [None] T='' D='only description'
+== dialog
+   prev-inline0   [None] T='from dialog' D=None top=False parent=BODY bg=rgb(255, 255, 255) color=rgb(23, 23, 23) theme=light
+   new-inline0    [None] T='from dialog' D=None top=False parent=BODY bg=rgb(255, 255, 255) color=rgb(23, 23, 23) theme=light
+   prev-inline1   [None] T='from dialog' D=None top=False parent=DIV#themed-container.rt-Box css-e4qyj3 bg=rgb(255, 200, 0) color=rgb(13, 116, 206) theme=light
+   new-inline1    [None] T='from dialog' D=None top=False parent=BODY bg=rgb(1, 2, 3) color=rgb(0, 0, 0) theme=light
+== alert
+   prev-inline0   [warning] T='from alert' D=None top=False parent=BODY bg=rgb(255, 252, 240) color=rgb(220, 118, 9) theme=light
+   new-inline0    [warning] T='from alert' D=None top=False parent=BODY bg=rgb(255, 252, 240) color=rgb(220, 118, 9) theme=light
+   prev-inline1   [warning] T='from alert' D=None top=False parent=DIV#themed-container.rt-Box css-e4qyj3 bg=rgb(255, 200, 0) color=rgb(13, 116, 206) theme=light
+   new-inline1    [warning] T='from alert' D=None top=False parent=BODY bg=rgb(1, 2, 3) color=rgb(0, 0, 0) theme=light
+== alert-action
+   prev-inline0   [success] T='confirmed' D=None top=True parent=BODY bg=rgb(236, 253, 243) color=rgb(0, 138, 46) theme=light; [warning] T='from alert' D=None top=True parent=BODY bg=rgb(255, 252, 240) color=rgb(220, 118, 9) theme=light
+   new-inline0    [success] T='confirmed' D=None top=True parent=BODY bg=rgb(236, 253, 243) color=rgb(0, 138, 46) theme=light; [warning] T='from alert' D=None top=True parent=BODY bg=rgb(255, 252, 240) color=rgb(220, 118, 9) theme=light
+   prev-inline1   [success] T='confirmed' D=None top=True parent=DIV#themed-container.rt-Box css-e4qyj3 bg=rgb(255, 200, 0) color=rgb(13, 116, 206) theme=light; [warning] T='from alert' D=None top=True parent=DIV#themed-container.rt-Box css-e4qyj3 bg=rgb(255, 200, 0) color=rgb(13, 116, 206) theme=light
+   new-inline1    [success] T='confirmed' D=None top=True parent=BODY bg=rgb(1, 2, 3) color=rgb(0, 0, 0) theme=light; [warning] T='from alert' D=None top=True parent=BODY bg=rgb(1, 2, 3) color=rgb(0, 0, 0) theme=light
+== light-mode
+   prev-inline0   [None] T='plain message' D=None top=True parent=BODY bg=rgb(255, 255, 255) color=rgb(23, 23, 23) theme=light
+   new-inline0    [None] T='plain message' D=None top=True parent=BODY bg=rgb(255, 255, 255) color=rgb(23, 23, 23) theme=light
+   prev-inline1   [None] T='plain message' D=None top=True parent=DIV#themed-container.rt-Box css-e4qyj3 bg=rgb(255, 200, 0) color=rgb(13, 116, 206) theme=light
+   new-inline1    [None] T='plain message' D=None top=True parent=BODY bg=rgb(1, 2, 3) color=rgb(0, 0, 0) theme=light
+== dark-mode
+   prev-inline0   [error] T='Test Title' D='Test Description' top=True parent=BODY bg=rgb(45, 6, 7) color=rgb(255, 158, 161) theme=dark; [None] T='plain message' D=None top=True parent=BODY bg=rgb(0, 0, 0) color=rgb(252, 252, 252) theme=dark
+   new-inline0    [error] T='Test Title' D='Test Description' top=True parent=BODY bg=rgb(45, 6, 7) color=rgb(255, 158, 161) theme=dark; [None] T='plain message' D=None top=True parent=BODY bg=rgb(0, 0, 0) color=rgb(252, 252, 252) theme=dark
+   prev-inline1   [error] T='Test Title' D='Test Description' top=True parent=DIV#themed-container.rt-Box css-e4qyj3 bg=rgb(255, 200, 0) color=rgb(112, 184, 255) theme=dark; [None] T='plain message' D=None top=True parent=DIV#themed-container.rt-Box css-e4qyj3 bg=rgb(255, 200, 0) color=rgb(112, 184, 255) theme=dark
+   new-inline1    [error] T='Test Title' D='Test Description' top=True parent=BODY bg=rgb(1, 2, 3) color=rgb(255, 255, 255) theme=dark; [None] T='plain message' D=None top=True parent=BODY bg=rgb(1, 2, 3) color=rgb(255, 255, 255) theme=dark
+== noprovider
+   prev-inline0   [None] T='FT' D='FD'; [None] T='' D=None
+   new-inline0    [None] T='FT' D='FD'; [None] T='var message 2' D=None
+   prev-inline1   (none)
+   new-inline1    (none)
+prev-inline0 ALERTS []
+prev-inline0 CONSOLE ['log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation']
+new-inline0 ALERTS []
+new-inline0 CONSOLE ['log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation']
+prev-inline1 ALERTS ['FT']
+prev-inline1 CONSOLE ['log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', "log: _call_function TypeError: Cannot read properties of null (reading 'replaceAll')\n    at function (http://localhost:3304/app_components/toastapp/toastapp.jsx:308:97)\n    at runEventScript (http://localhost:3304/utils/state.js:889:10)\n    at applyEvent (http://localhost:3304/utils/state.js:1336:9)\n    at http://localhost:3304/utils/state.js:1545:11\n    at applySettlingStream (http://localhost:3304/utils/state.js:1474:11)\n    at processEvent (http://localhost:3304/utils/state.js:1542:11)\n    at queueEvents (http://localhost:3304/utils/state.js:1517:9)\n    at http://localhost:3304/utils/state.js:2545:9\n    at invokeTarget (http://localhost:3304/utils/state.js:2256:30)\n    at applyEventActions (http://localhost:3304/utils/state.js:2272:7)", 'log: Disconnect websocket on page navigation']
+new-inline1 ALERTS ['var message 2', 'FT']
+new-inline1 CONSOLE ['log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation', 'log: Disconnect websocket on page navigation']

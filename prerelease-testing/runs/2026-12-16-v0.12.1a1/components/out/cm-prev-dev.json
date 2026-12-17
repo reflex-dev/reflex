@@ -1,0 +1,214 @@
+{
+ "label": "prev-dev",
+ "steps": [
+  {
+   "path": "/",
+   "html": "light",
+   "style": "light",
+   "mode": "MODE-LIGHT",
+   "body_bg": "rgba(0, 0, 0, 0)",
+   "probe_home": [
+    "rgb(29, 33, 28)",
+    "radix-themes css-0 light"
+   ],
+   "memo": null,
+   "fe": null,
+   "forced_light": null,
+   "forced_dark": null,
+   "big": null,
+   "n_big": 0,
+   "n_root_theme": 1,
+   "step": "home-initial"
+  },
+  {
+   "path": "/",
+   "html": "dark",
+   "style": "dark",
+   "mode": "MODE-DARK",
+   "body_bg": "rgba(0, 0, 0, 0)",
+   "probe_home": [
+    "rgb(236, 238, 236)",
+    "radix-themes css-0 dark"
+   ],
+   "memo": null,
+   "fe": null,
+   "forced_light": null,
+   "forced_dark": null,
+   "big": null,
+   "n_big": 0,
+   "n_root_theme": 1,
+   "step": "home-after-toggle"
+  },
+  {
+   "path": "/memo",
+   "html": "dark",
+   "style": "dark",
+   "mode": "MODE-DARK",
+   "body_bg": "rgba(0, 0, 0, 0)",
+   "probe_home": null,
+   "memo": [
+    "rgb(236, 238, 236)",
+    "radix-themes css-0 dark"
+   ],
+   "fe": [
+    "rgb(236, 238, 236)",
+    "radix-themes css-0 dark"
+   ],
+   "forced_light": [
+    "rgb(236, 238, 236)",
+    "radix-themes css-0"
+   ],
+   "forced_dark": [
+    "rgb(236, 238, 236)",
+    "radix-themes css-0"
+   ],
+   "big": null,
+   "n_big": 0,
+   "n_root_theme": 1,
+   "step": "memo-after-nav"
+  },
+  {
+   "path": "/memo",
+   "html": "light",
+   "style": "light",
+   "mode": "MODE-LIGHT",
+   "body_bg": "rgba(0, 0, 0, 0)",
+   "probe_home": null,
+   "memo": [
+    "rgb(29, 33, 28)",
+    "radix-themes css-0 light"
+   ],
+   "fe": [
+    "rgb(29, 33, 28)",
+    "radix-themes css-0 light"
+   ],
+   "forced_light": [
+    "rgb(29, 33, 28)",
+    "radix-themes css-0"
+   ],
+   "forced_dark": [
+    "rgb(29, 33, 28)",
+    "radix-themes css-0"
+   ],
+   "big": null,
+   "n_big": 0,
+   "n_root_theme": 1,
+   "step": "memo-after-toggle2"
+  },
+  {
+   "path": "/big",
+   "html": "light",
+   "style": "light",
+   "mode": "MODE-LIGHT",
+   "body_bg": "rgba(0, 0, 0, 0)",
+   "probe_home": null,
+   "memo": null,
+   "fe": null,
+   "forced_light": null,
+   "forced_dark": null,
+   "big": [
+    "rgb(29, 33, 28)",
+    "radix-themes css-0 light"
+   ],
+   "n_big": 125,
+   "n_root_theme": 1,
+   "step": "big-after-nav"
+  },
+  {
+   "path": "/big",
+   "html": "dark",
+   "style": "dark",
+   "mode": "MODE-DARK",
+   "body_bg": "rgba(0, 0, 0, 0)",
+   "probe_home": null,
+   "memo": null,
+   "fe": null,
+   "forced_light": null,
+   "forced_dark": null,
+   "big": [
+    "rgb(236, 238, 236)",
+    "radix-themes css-0 dark"
+   ],
+   "n_big": 125,
+   "n_root_theme": 1,
+   "step": "big-after-cmbtn"
+  },
+  {
+   "path": "/big",
+   "html": "dark",
+   "style": "dark",
+   "mode": "MODE-DARK",
+   "body_bg": "rgba(0, 0, 0, 0)",
+   "probe_home": null,
+   "memo": null,
+   "fe": null,
+   "forced_light": null,
+   "forced_dark": null,
+   "big": [
+    "rgb(236, 238, 236)",
+    "radix-themes css-0 dark"
+   ],
+   "n_big": 125,
+   "n_root_theme": 1,
+   "step": "big-after-reload"
+  },
+  {
+   "path": "/memo",
+   "html": "dark",
+   "style": "dark",
+   "mode": "MODE-DARK",
+   "body_bg": "rgba(0, 0, 0, 0)",
+   "probe_home": null,
+   "memo": [
+    "rgb(236, 238, 236)",
+    "radix-themes css-0 dark"
+   ],
+   "fe": [
+    "rgb(236, 238, 236)",
+    "radix-themes css-0 dark"
+   ],
+   "forced_light": [
+    "rgb(236, 238, 236)",
+    "radix-themes css-0"
+   ],
+   "forced_dark": [
+    "rgb(236, 238, 236)",
+    "radix-themes css-0"
+   ],
+   "big": null,
+   "n_big": 0,
+   "n_root_theme": 1,
+   "step": "memo-after-back"
+  },
+  {
+   "path": "/",
+   "html": "light",
+   "style": "light",
+   "mode": "MODE-LIGHT",
+   "body_bg": "rgba(0, 0, 0, 0)",
+   "probe_home": [
+    "rgb(29, 33, 28)",
+    "radix-themes css-0 light"
+   ],
+   "memo": null,
+   "fe": null,
+   "forced_light": null,
+   "forced_dark": null,
+   "big": null,
+   "n_big": 0,
+   "n_root_theme": 1,
+   "step": "home-toggle3"
+  }
+ ],
+ "console": [
+  "log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "debug: [vite] connecting...",
+  "debug: [vite] connected.",
+  "info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "log: Disconnect websocket on page navigation",
+  "log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "debug: [vite] connecting...",
+  "debug: [vite] connected.",
+  "info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+ ]
+}
