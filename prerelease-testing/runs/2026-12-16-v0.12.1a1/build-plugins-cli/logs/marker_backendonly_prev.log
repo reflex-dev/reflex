@@ -1,0 +1,62 @@
+Warning: REFLEX_SECRET_KEY is not set. Reflex generated a temporary key.
+ALL BROWSER SESSIONS RESET ON EVERY RESTART, and servers that do not share this 
+key reject each other's sessions.
+Set REFLEX_SECRET_KEY to a random value of at least 32 bytes, for example the 
+output of: python -c "import secrets; print(secrets.token_hex(32))"
+───────────────────────────── Starting Reflex App ──────────────────────────────
+───────────────────────────────── App Running ──────────────────────────────────
+App running at: http://0.0.0.0:8344/
+Process granian-worker:
+Traceback (most recent call last):
+  File "/Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "/Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/granian/server/mp.py", line 92, in wrapped
+    callback = callback_loader()
+               ^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/granian/_internal.py", line 70, in load_target
+    rv = rv()
+         ^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex/utils/exec.py", line 543, in _backend_app
+    asgi_app = getattr(app_module, constants.CompileVars.APP)()
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex/app.py", line 1277, in __call__
+    self._compile(
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex/app.py", line 2245, in _compile
+    compiler.compile_app(
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex/compiler/compiler.py", line 1365, in compile_app
+    app._compile_page(route, save_page=False)
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex/app.py", line 1882, in _compile_page
+    self._unevaluated_pages[route],
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^
+KeyError: 'metapage'
+[ERROR] Unexpected exit from worker-1
+Process granian-worker:
+Traceback (most recent call last):
+  File "/Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "/Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/granian/server/mp.py", line 92, in wrapped
+    callback = callback_loader()
+               ^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/granian/_internal.py", line 70, in load_target
+    rv = rv()
+         ^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex/utils/exec.py", line 543, in _backend_app
+    asgi_app = getattr(app_module, constants.CompileVars.APP)()
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex/app.py", line 1277, in __call__
+    self._compile(
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex/app.py", line 2245, in _compile
+    compiler.compile_app(
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex/compiler/compiler.py", line 1365, in compile_app
+    app._compile_page(route, save_page=False)
+  File "/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/prev/lib/python3.12/site-packages/reflex/app.py", line 1882, in _compile_page
+    self._unevaluated_pages[route],
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^
+KeyError: 'metapage'
+[ERROR] Unexpected exit from worker-1
+[ERROR] Worker crash loop detected, exiting
+Info: Reflex app stopped.

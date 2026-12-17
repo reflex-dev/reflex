@@ -2,7 +2,7 @@
 
 Working dir: `$SB/apps/build-plugins-cli/` (`SB=.../scratchpad/qa`). Ports: dev 3340/8340, prod single port 3341.
 Shell env for every reflex command: `source scripts/env.sh` (node 22 first on PATH, telemetry off).
-App: `app/` (copied here from `$W/bpc`): `rxconfig.py` (plugins HeadPluginA/HeadPluginB/Sitemap; `BPC_MINIFIER`,
+App: `app/` (copied here from `$W/bpc`; the app dir name must be `bpc` when you rerun it: `cp -r app <somewhere>/bpc`): `rxconfig.py` (plugins HeadPluginA/HeadPluginB/Sitemap; `BPC_MINIFIER`,
 `BPC_STATEFUL_PLUGIN` env switches), `bpc_plugins.py`, `bpc/bpc.py` (`BPC_SCROLL=0` → scroll_restoration=False,
 `BPC_HANG=async|sync` → lifespan task with hanging cleanup, `BPC_TRANSFORMER_RAISE=1` → raising api_transformer),
 `assets/runtime-config.js` (blocking script recording execution order), `assets/grid.css` (Bootstrap-like percentages).
@@ -119,3 +119,63 @@ exits; granian logs "Unexpected exit" and later `sys.exit(1)` whenever that happ
 worker `interrupt_by_parent`. 0.12.1a1's `Granian.shutdown` override runs `on_shutdown` → `begin_cleanup()` →
 `descendant_pids(os.getpid())` (a process-tree walk) BEFORE `super().shutdown()`, widening that window so the worker
 always wins. CLI-09 (the log line, filed reflex#7266) did not show in prod on prev here; the exit code is new.
+
+## #7886 api_transformer raising before lifespan startup ack (prod, `BPC_TRANSFORMER_RAISE=1`)
+- new: `Warning: ASGI app <bpc.bpc.RaisingTransformer ...> raised during lifespan startup. Continuing without its
+  lifespan. If this is HTTP middleware, pass non-HTTP scopes through (check scope['type'] before reading
+  scope['path']).` + full traceback ending `RuntimeError: BPC transformer boom before lifespan startup ack`
+  (logs/transformer_prod_new.log). `/`, `/ping`, `/_health` 200; events work in Chromium (counter 0→2,
+  `scripts/nav_probe.py`). PASS.
+- prev: only `Info: ASGI lifespan appears unsupported by <...>: RuntimeError(...)`; serves the same.
+- (dev mode not run — see NOT_COVERED.)
+
+## #8237 stale stateful_pages.json on backend-only startup (`scripts/marker_test.sh <venv> <app> <port> <bport>`)
+metapage made stateful with an `rx.ComponentState` (evaluation creates a state class); `BPC_DROP_META=1` removes it.
+- prev (positive control): full prod run → marker `["metapage"]`; `BPC_DROP_META=1 reflex run --env prod
+  --backend-only` → `KeyError: 'metapage'`, `[ERROR] Worker crash loop detected, exiting`, never serves.
+- new: same steps → backend serves (/ping 200), marker rewritten to `[]`. FIXED.
+- Context: re-adding the page and starting backend-only again trusts the `[]` marker (no "Evaluating" lines in
+  logs/marker_readd_new.log), so the ComponentState of the re-added page is not registered until a compiling run
+  rewrites the marker. Same marker-trust design as before (a marker that MISSES a route was already trusted on prev);
+  not reported.
+
+## CLI-16 re-verify (`scripts/cli16_probe.py <venv> <app> 3345 8345 <tag>`, minimal app `cli16app/`)
+| | A: 20 Hz pings across hot reload | B: module raising, +10 s / +24 s | C: fixed | D: SIGTERM group +3/+8 s |
+|---|---|---|---|---|
+| ctrl 0.9.12a1 (venv build-plugins-cli-ctrl-0912a1, granian 2.8.3) | 213 ok / 0 refused | TIMEOUT_NO_REPLY_6s ×2 | 200 in 0.7 s | REFUSED |
+| new 0.12.1a1 | 204 ok / 0 refused (max 0.49 s) | CONNECTION_REFUSED 0.00 s ×2 | 200 in 0.8 s | REFUSED, exit 0 |
+| prev 0.12.0 | 199 ok / 0 refused | CONNECTION_REFUSED ×2 | 200 in 0.7 s | REFUSED |
+CLI-16: still fixed.
+
+## #8272 zip on sys.path + invalidate_caches (Python 3.13.0 and 3.14.11 venvs `build-plugins-cli-py31{3,4}-{new,prev}`)
+`scripts/zip_frameinfo_probe.py <tmpdir>`: zip archive on sys.path, imported from, `importlib.invalidate_caches()`,
+then `reflex_base.utils.log._exclude_paths_from_frame_info()` (what every first `console.deprecate` calls), with all
+modules the function imports pre-imported (otherwise any fresh import refills zipimport's cache by chance and the bug
+hides — `scripts/zip_deprecate_probe.py` through the public `console.deprecate` stays green on BOTH versions for that
+reason, 2 deprecations + deleted-archive variant).
+- prev 0.12.0 on 3.13.0 and 3.14.11: `RAISED KeyError '<tmp>/launcher.zip'` (positive control).
+- new on 3.13.0 and 3.14.11: `OK 332/343 roots`. FIXED.
+
+## Tailwind v4 + plugins + css minifier (prod, `BPC_TW=1 BPC_MINIFIER=esbuild`)
+- Head order with TailwindV4Plugin added: unchanged (app → plugin A → plugin B), tailwind utilities applied
+  (`bg-blue-500` → oklch, `p-4` → 16px), console clean.
+- ANOMALY (new feature limitation): with TailwindV4Plugin the esbuild minifier does NOT keep precision:
+  `.col-1{flex:none;width:8.33333%}`, `.bpc-custom{padding:.123457rem;transform:rotate(.333333turn)}`, `#c1` 99.984 px,
+  although vite.config has `cssMinify: "esbuild"` and esbuild 0.28.2 is installed. Every stylesheet goes through
+  `.web/postcss.config.js` → `@tailwindcss/postcss`, whose production optimisation runs Lightning CSS itself.
+  The `frontend_css_minifier` doc ("esbuild keeps them as written") does not hold for Tailwind v4 apps. No baseline
+  (new setting). Also seen: Tailwind generates its own `.col-1{grid-column:1}` utility next to the Bootstrap-style
+  `.col-1` (user-land class collision, not reflex).
+- Pre-existing (same as registry ENT-47 root cause): removing TailwindV4Plugin from an app whose .web was built with
+  it (`scripts/tw_toggle.sh <venv> <app>`) leaves `.web/postcss.config.js` loading `@tailwindcss/postcss` while the
+  package is uninstalled: dev `/styles/__reflex_global_styles.css` 500, browser shows the vite overlay `Failed to load
+  PostCSS config ... Cannot find module '@tailwindcss/postcss'`; `reflex export` rc=1 with the same error. Identical
+  on prev. Recovery: delete .web.
+
+## Misc context (both versions)
+- prod single-port: `/metapage` → `307 /metapage/` (prev identical).
+- `reflex init` in an existing app writes AGENTS.md (fetched from
+  `https://raw.githubusercontent.com/reflex-dev/agent-skills/aditya/agentsmd/AGENTS.md`, `CANONICAL_URL` in
+  reflex_base/constants/config.py — a personal branch of agent-skills) and CLAUDE.md; same on prev.
+- Clean prod shutdowns via `srv_stop.sh` (SIGTERM to the group) on new print `[ERROR] Unexpected exit from worker-1`
+  in every prod log here; prev logs do not (see the regression above).

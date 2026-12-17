@@ -1,0 +1,108 @@
+eprecated in 
+version 0.9.0. a Radix Themes component was detected, which enables the full 
+Radix CSS bundle. Configure `rx.plugins.RadixThemesPlugin()` in `rxconfig.py` to
+make this explicit, or remove Radix components to avoid loading the stylesheet. 
+It will be completely removed in 1.0. 
+(/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a506
+3179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/envs/new/bin/reflex:
+12)
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 24/24 0:00:00
+Creating Production Build failed with exit code 1
+$ react-router build
+Using Vite Environment API
+vite v8.3.8 building client environment for production...
+transforming...
+✓ 446 modules transformed.
+✗ Build failed in 232ms
+Build failed with 1 error:
+
+[plugin vite:css] 
+/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063
+179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/build-plugins-cl
+i/bpc/.web/styles/__reflex_global_styles.css?transform-only
+Failed to load PostCSS config: Failed to load PostCSS config (searchPath: 
+/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063
+179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/build-plugins-cl
+i/bpc/.web): [Error] Loading PostCSS Plugin failed: Cannot find module 
+'@tailwindcss/postcss'
+Require stack:
+- 
+/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063
+179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/build-plugins-cl
+i/bpc/.web/postcss.config.js
+
+(@/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a50
+63179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/build-plugins-
+cli/bpc/.web/postcss.config.js)
+Error: Loading PostCSS Plugin failed: Cannot find module '@tailwindcss/postcss'
+Require stack:
+- 
+/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a5063
+179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/build-plugins-cl
+i/bpc/.web/postcss.config.js
+
+(@/private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-ce92a50
+63179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/build-plugins-
+cli/bpc/.web/postcss.config.js)
+    at load 
+(file:///private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-c
+e92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/build-pl
+ugins-cli/bpc/.web/node_modules/vite/dist/node/chunks/node.js:7009:10)
+    at async Promise.all (index 0)
+    at async plugins 
+(file:///private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-c
+e92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/build-pl
+ugins-cli/bpc/.web/node_modules/vite/dist/node/chunks/node.js:7031:11)
+    at async processResult 
+(file:///private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-c
+e92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/build-pl
+ugins-cli/bpc/.web/node_modules/vite/dist/node/chunks/node.js:7068:13)
+    at aggregateBindingErrorsIntoJsError 
+(file:///private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-c
+e92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/build-pl
+ugins-cli/bpc/.web/node_modules/rolldown/dist/shared/error-CLo6EJKG.mjs:50:18)
+    at unwrapBindingResult 
+(file:///private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-c
+e92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/build-pl
+ugins-cli/bpc/.web/node_modules/rolldown/dist/shared/error-CLo6EJKG.mjs:20:128)
+    at #build 
+(file:///private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-c
+e92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/build-pl
+ugins-cli/bpc/.web/node_modules/rolldown/dist/shared/rolldown-AohEFLrh.mjs:146:3
+4)
+    at async buildEnvironment 
+(file:///private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-c
+e92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/build-pl
+ugins-cli/bpc/.web/node_modules/vite/dist/node/chunks/node.js:34787:66)
+    at async Object.build 
+(file:///private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-c
+e92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/build-pl
+ugins-cli/bpc/.web/node_modules/vite/dist/node/chunks/node.js:35208:19)
+    at async buildApp 
+(file:///private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-c
+e92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/build-pl
+ugins-cli/bpc/.web/node_modules/@react-router/dev/dist/vite.js:1646:8)
+    at async Object.buildApp 
+(file:///private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-c
+e92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/build-pl
+ugins-cli/bpc/.web/node_modules/@react-router/dev/dist/vite.js:2331:8)
+    at async Object.buildApp 
+(file:///private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-c
+e92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/build-pl
+ugins-cli/bpc/.web/node_modules/vite/dist/node/chunks/node.js:35200:6)
+    at async build 
+(file:///private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-c
+e92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/build-pl
+ugins-cli/bpc/.web/node_modules/@react-router/dev/dist/build-DvcnSywk.js:40:3)
+    at async build 
+(file:///private/tmp/claude-501/-Users-masenf--t3-worktrees-reflex-t3-3447aeb4-c
+e92a5063179c17e/b34f4564-5a15-4ad7-8981-50d050a976df/scratchpad/qa/apps/build-pl
+ugins-cli/bpc/.web/node_modules/@react-router/dev/dist/cli/index.js:178:3) {
+  errors: [Getter/Setter]
+}
+error: script "export" exited with code 1
+
+
+
+Run with --loglevel debug  for the full log.
+Creating Production Build:  ━━━━━━━━━━━━━━━━━╸                   50% 2/4 0:00:00
