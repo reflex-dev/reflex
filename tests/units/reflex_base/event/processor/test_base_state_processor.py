@@ -6434,6 +6434,7 @@ async def test_release_lock_waits_for_nested_and_late_inline_runs(
         caplog: The log capture fixture.
     """
     release = asyncio.Event()
+    outer_done = asyncio.Event()
 
     class NestedState(State):
         log: list[str] = []
@@ -6449,7 +6450,6 @@ async def test_release_lock_waits_for_nested_and_late_inline_runs(
 
         @event
         async def failing(self):
-            # Still running when the release drains, so it is gathered there.
             await release.wait()
             msg = "inline boom"
             raise ValueError(msg)
@@ -6467,7 +6467,8 @@ async def test_release_lock_waits_for_nested_and_late_inline_runs(
 
         @event
         async def parent(self):
-            asyncio.ensure_future(NestedState.outer())  # noqa: RUF006
+            outer = asyncio.ensure_future(NestedState.outer())
+            outer.add_done_callback(lambda _: outer_done.set())
             await asyncio.sleep(0)
             self.log = [*self.log, "parent"]
 
@@ -6483,7 +6484,9 @@ async def test_release_lock_waits_for_nested_and_late_inline_runs(
             next_future = await processor.enqueue(
                 token, Event.from_event_type(NestedState.next_event())[0]
             )
-            await asyncio.sleep(0.05)
+            # Let the first drain finish waiting for outer before its two
+            # children can complete and unregister themselves.
+            await asyncio.wait_for(outer_done.wait(), 5)
             assert not next_future.done()
             release.set()
             await asyncio.wait_for(next_future, 5)

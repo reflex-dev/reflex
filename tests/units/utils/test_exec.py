@@ -1082,6 +1082,7 @@ def test_run_granian_backend_prod_reports_shutdown_before_stopping_workers(
                 _args: The positional options, unused.
                 _kwargs: The keyword options, unused.
             """
+            self.wrks = []
 
         def serve(self):
             """Shut down right away, with a distinct exit code."""
@@ -1105,6 +1106,93 @@ def test_run_granian_backend_prod_reports_shutdown_before_stopping_workers(
     )
 
     assert calls == [("on_shutdown", 0), ("stop workers", 3)]
+
+
+def test_run_granian_backend_prod_worker_exit_during_on_shutdown_is_expected(
+    mocker: MockerFixture, caplog: pytest.LogCaptureFixture
+):
+    """A worker that stops on its own while ``on_shutdown`` runs is no crash.
+
+    A signal sent to the process group, as a terminal Ctrl-C is, reaches the
+    workers as well as the supervisor. A worker can then finish before granian
+    has marked it as stopped by its parent, which granian reports as an
+    unexpected exit and turns into exit code 1.
+    """
+    mocker.patch.object(
+        exec_utils, "get_app_instance_from_file", return_value="app:app"
+    )
+    mocker.patch.object(exec_utils, "_get_backend_workers", return_value=1)
+    mocker.patch.object(exec_utils, "_backend_start_method", return_value=None)
+    granian_server = pytest.importorskip("granian.server")
+    from granian.server.common import AbstractServer, AbstractWorker
+
+    signalled = threading.Event()
+    servers: list[Any] = []
+
+    class SignalledWorker(AbstractWorker):
+        """Worker that runs until it is signalled, under granian's own watcher."""
+
+        def _spawn(self, target: Any, args: Any):
+            """Run the worker as a thread that waits for the signal.
+
+            Args:
+                target: The worker entrypoint, unused.
+                args: The entrypoint arguments, unused.
+            """
+            self.inner = threading.Thread(target=signalled.wait)
+
+        def _id(self) -> int | None:
+            """Identify the worker.
+
+            Returns:
+                The id of the worker thread.
+            """
+            return self.inner.native_id
+
+        def _watch(self):
+            """Start granian's watcher, keeping the thread so it can be joined."""
+            self.watcher = threading.Thread(target=self._watcher)
+            self.watcher.start()
+
+        def terminate(self):
+            """Stop the worker the way granian's own workers do."""
+            self.interrupt_by_parent = True
+            signalled.set()
+
+    class OneWorkerGranian(AbstractServer):
+        """Granian's supervisor logic, shutting down as soon as its worker runs."""
+
+        def serve(self):
+            """Start one worker, then shut down as after a stop signal."""
+            servers.append(self)
+            wrk = SignalledWorker(self, 0, None, None)
+            wrk.start()
+            self.wrks.append(wrk)
+            self.shutdown()
+
+    mocker.patch.object(granian_server, "Server", OneWorkerGranian)
+
+    def worker_exits_first():
+        """Let the worker act on the group signal before granian stops it."""
+        (wrk,) = servers[0].wrks
+        signalled.set()
+        wrk.watcher.join()
+
+    with caplog.at_level(logging.INFO, logger="_granian"):
+        exec_utils.run_granian_backend_prod(
+            host="127.0.0.1",
+            port=8000,
+            loglevel=exec_utils.LogLevel.DEBUG,
+            on_shutdown=worker_exits_first,
+        )
+
+    assert signalled.is_set()
+    assert servers[0].interrupt_children == []
+    assert [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "_granian" and record.levelno >= logging.WARNING
+    ] == []
 
 
 @pytest.mark.parametrize("use_granian", [True, False])

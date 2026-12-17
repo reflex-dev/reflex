@@ -26,6 +26,7 @@ STATE = {
     "microphone": "microphone",
     "microphone_problem": "microphoneProblem",
     "drawing": "drawing",
+    "paused": "paused",
     "comments": "comments",
     "can_resume": "canResume",
     "can_send": "canSend",
@@ -39,6 +40,7 @@ ACTIONS = {
     "dismiss": "dismissFeedback",
     "toggle_microphone": "toggleFeedbackMicrophone",
     "toggle_drawing": "toggleFeedbackDrawing",
+    "toggle_pause": "toggleFeedbackPause",
 }
 
 
@@ -79,6 +81,10 @@ def test_vars_match_the_browser_module():
         *ACTIONS.values(),
         "editFeedbackComment",
         "removeFeedbackComment",
+        "moveFeedbackComment",
+        "confirmFeedbackDiscard",
+        "keepFeedbackRecording",
+        "useFeedbackMeter",
         "FeedbackRoot",
         "FeedbackCommentBox",
         "FeedbackDrawingSurface",
@@ -163,6 +169,9 @@ def test_drawing_surface():
     assert _props(recorder.drawing_surface(rx.el.div(), cursor="crosshair")) == (
         'jsx(FeedbackDrawingSurface,{css:({ ["cursor"] : "crosshair" })},'
         'jsx("div",{},))'
+    )
+    assert _props(recorder.drawing_surface(persistent=True)) == (
+        "jsx(FeedbackDrawingSurface,{persistent:true},)"
     )
 
 
