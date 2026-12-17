@@ -125,7 +125,7 @@ def tabs():
             value="tab3",
             class_name="pt-4",
         ),
-        class_name="text-foreground font-normal [&_.rt-Code]:!text-muted-foreground [&_.rt-Code]:!bg-accent [&_.rt-Code]:!shadow-none",
+        class_name="text-foreground font-normal [&_p]:my-4 [&_.rt-Code]:!text-muted-foreground [&_.rt-Code]:!bg-accent [&_.rt-Code]:!shadow-none",
         default_value="tab1",
         value=IntroTabsState.value,
         on_change=lambda x: IntroTabsState.change_value(x),
