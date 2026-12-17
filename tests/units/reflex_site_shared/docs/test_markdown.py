@@ -546,17 +546,23 @@ def test_iter_doc_demos_pairs_test_blocks_with_the_demo_above() -> None:
 
 
 @pytest.mark.parametrize(
-    "source",
+    "prefix",
     [
-        "```python test\ndef test_orphan(demo):\n    pass\n```",
-        "```python exec\nx = 1\n```\n\n```python test\ndef test_x(demo):\n    pass\n```",
-        "```python demo\nrx.text('a')\n```\n\ntext\n\n```python test\ndef test_a(demo):\n    pass\n```",
+        "",
+        "```python exec\nx = 1\n```\n\n",
+        "```python demo\nrx.text('a')\n```\n\ntext\n\n",
     ],
 )
-def test_iter_doc_demos_rejects_test_blocks_without_a_demo(source: str) -> None:
+def test_iter_doc_demos_rejects_test_blocks_without_a_demo(prefix: str) -> None:
     """A test block must directly follow a block rendering a component."""
-    with pytest.raises(ValueError, match="must directly follow"):
+    source = prefix + "```python test\ndef test_orphan(demo):\n    pass\n```"
+    with pytest.raises(ValueError) as err:
         list(iter_doc_demos(parse_document(source).blocks))
+    assert str(err.value) == (
+        "A `python test` block must directly follow a `python demo`, "
+        "`python demo-only` or `python eval` block:\n"
+        "def test_orphan(demo):\n    pass"
+    )
 
 
 def test_iter_doc_demos_rejects_test_blocks_after_a_notest_demo() -> None:

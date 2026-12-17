@@ -27,7 +27,7 @@ def tags_input_simple_page():
 
 ```python test
 def test_enter_adds_a_tag(demo):
-    box = demo.get_by_role("textbox", name="Press Enter to ad a tag")
+    box = demo.get_by_role("textbox", name="Press Enter to add a tag", exact=True)
     box.fill("alpha")
     box.press("Enter")
     box.fill("beta")

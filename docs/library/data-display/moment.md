@@ -289,7 +289,9 @@ def test_moment_locales(demo):
     )
     expect(french).to_have_text(
         re.compile(
-            r"^(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche) \d{1,2} \w+ \d{4}$"
+            r"^(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche) \d{1,2} "
+            r"(janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre) "
+            r"\d{4}$"
         )
     )
 ```

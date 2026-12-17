@@ -213,6 +213,7 @@ def test_cond_nested(demo):
             break
         except AssertionError:
             continue
+    expect(result).not_to_have_text("0 is Zero!")
     num = int(result.inner_text().split(" ")[0])
     sign = "Positive" if num > 0 else "Zero" if num == 0 else "Negative"
     expect(result).to_have_text(f"{num} is {sign}!")
