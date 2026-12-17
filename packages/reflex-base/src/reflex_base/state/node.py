@@ -807,7 +807,9 @@ class StateNode(EvenMoreBasicBaseState):
 
         Takes the lock and reloads the tree, unless this task holds it already
         or the event shares it, like a regular handler with the tasks it
-        starts, which it may be waiting for.
+        starts, which it may be waiting for. Once the handler returned and
+        nothing else uses the tree, nothing holding the lock waits for a task,
+        so the block waits for the lock rather than keep the event open.
 
         Args:
             ctx: The event context to lock the tree for.
@@ -825,11 +827,13 @@ class StateNode(EvenMoreBasicBaseState):
         from reflex.state import State
 
         async with contextlib.AsyncExitStack() as stack:
-            # Only a task of the event holding the lock shares it.
+            # Only a task of the event holding the lock shares it, and once
+            # the lock is being released only while the tree is still in use.
             if (
                 not activate
                 and held is not None
                 and (sharers := locks.sharers) is not None
+                and (not locks.releasing or sharers or ctx.inline_tasks)
             ):
                 # The lock is released only once the state is exited.
                 exited = asyncio.get_running_loop().create_future()

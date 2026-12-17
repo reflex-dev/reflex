@@ -6065,9 +6065,11 @@ async def test_lock_of_a_regular_handler_is_shared_by_its_own_tasks_only(
 
     Code outside the event entering one of its states waits for the lock. So
     does the next event, which also waits for a handler run the last task
-    sharing the lock left behind. Cancelling the event cancels both, so a task
-    that would never exit cannot hold the lock forever, and the lock is still
-    released only once they are done with the tree.
+    sharing the lock left behind, and for the block that task enters while the
+    run still uses the tree. Cancelling the event cancels the task, so one
+    that would never exit cannot hold the lock forever. The block it then
+    enters to clean up finds nothing using the tree anymore, so it waits for
+    the lock behind the code outside the event.
 
     Args:
         wired_app: The App wired to the processor's state manager.
@@ -6088,10 +6090,12 @@ async def test_lock_of_a_regular_handler_is_shared_by_its_own_tasks_only(
                 async with self:
                     entered.set()
                     await release.wait()
+                    asyncio.ensure_future(OwnTasksState.child())  # noqa: RUF006
+                    # The run starts, using the tree, before the block exits.
+                    await asyncio.sleep(0)
             finally:
                 # Entering again is part of the cleanup: it is not cancelled too.
                 async with self:
-                    asyncio.ensure_future(OwnTasksState.child())  # noqa: RUF006
                     await asyncio.sleep(0.01)
                     order.append("task")
                     self.n += 1
@@ -6141,9 +6145,78 @@ async def test_lock_of_a_regular_handler_is_shared_by_its_own_tasks_only(
         await asyncio.wait_for(
             asyncio.gather(*detached, return_exceptions=True), timeout=5
         )
-    held = ["task"] if cancel else ["task", "child"]
-    assert order[: len(held)] == held
-    assert sorted(order[len(held) :]) == ["next", "outside"]
+    if cancel:
+        assert order == ["outside", "task", "next"]
+    else:
+        assert order[:2] == ["task", "child"]
+        assert sorted(order[2:]) == ["next", "outside"]
+
+
+@pytest.mark.parametrize("request_id", [None, "r"])
+async def test_block_entered_after_the_handler_returned_does_not_keep_its_event_open(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list,
+    token: str,
+    request_id: str | None,
+):
+    """A task entering the state again right after exiting it lets the next event in.
+
+    The event waits for the block its task shared the lock for. With the
+    handler returned and nothing else using the tree, the block the task
+    enters next waits for the lock like any other event instead of sharing it
+    again, so a loop of blocks with nothing awaited in between does not keep
+    the event open: the client's next event runs between two of them.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: Deltas emitted to the frontend, in order.
+        token: The client token.
+        request_id: The frontend's id for the event starting the task, if any.
+    """
+    entered = asyncio.Event()
+    order: list[str] = []
+    detached: list[asyncio.Task] = []
+
+    class TickerState(State):
+        ticks: int = 0
+
+        async def _tick(self):
+            for tick in range(4):
+                async with self:
+                    order.append(f"block {tick}")
+                    self.ticks += 1
+                    entered.set()
+                    await asyncio.sleep(0.01)
+
+        @event
+        async def run(self):
+            detached.append(asyncio.create_task(self._tick()))
+            # The task enters the state, sharing the lock, before this returns.
+            await entered.wait()
+
+        @event
+        async def next(self):
+            order.append("next")
+
+    async with real_base_state_processor as processor:
+        future = await processor.enqueue(
+            token, Event.from_event_type(TickerState.run())[0], request_id=request_id
+        )
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        following = await processor.enqueue(
+            token, Event.from_event_type(TickerState.next())[0]
+        )
+        await asyncio.wait_for(following.wait_all(), timeout=5)
+        await asyncio.wait_for(future.wait_all(), timeout=5)
+        await asyncio.wait_for(detached[0], timeout=5)
+    # The second block was waiting for the lock before the next event started.
+    assert order == ["block 0", "block 1", "next", "block 2", "block 3"]
+    name = TickerState.get_full_name()
+    assert [delta[name] for _, delta in emitted_deltas if delta.get(name)] == [
+        {"ticks" + FIELD_MARKER: ticks} for ticks in range(5)
+    ]
 
 
 async def test_task_of_a_background_handler_waits_for_its_final_flush(

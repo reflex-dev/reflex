@@ -167,6 +167,11 @@ class StateLocks:
     # lock is released once none is left. None while it is not shared.
     sharers: dict[asyncio.Future[None], asyncio.Task | None] | None = None
 
+    # Whether the task sharing its lock is done with it and waits for the
+    # blocks and inline runs still using the tree. A block entered with none
+    # left waits for the lock instead of sharing it.
+    releasing: bool = False
+
     # The states entered in this context, by id and entering task: how many
     # times, the exit stack releasing the lock taken entering it (None if held
     # already) and each state put into the locked tree with the instance it
@@ -405,6 +410,7 @@ class EventContext(BaseContext):
                 previous = locks.hold(token.ident, root, task)
                 if shared:
                     locks.sharers = {}
+                    locks.releasing = False
                 # Only while the lock is taken and released: a task started
                 # by the body does not take part in it.
                 _locking_task.set(previous_locking_task)
@@ -507,11 +513,18 @@ class EventContext(BaseContext):
         exits. When the releasing task is being cancelled, those runs and the
         tasks of those blocks are cancelled too.
 
+        From here on a block shares the lock only while a run or another block
+        still uses the tree, as one of those may be waiting for its task. With
+        none left nothing holding the lock can be, so the block waits for the
+        lock: a task entering the state again right after exiting it would
+        otherwise keep the lock held, and its client's next event waiting.
+
         Raises:
             CancelledError: If the waiting task was cancelled meanwhile, once
                 nothing is left using the tree.
         """
         current = asyncio.current_task()
+        self.state_locks.releasing = True
         # A task already being cancelled (the cancellation arrived inside
         # the locked block) is not interrupted again while it waits, so the
         # runs it waits for are cancelled up front.
