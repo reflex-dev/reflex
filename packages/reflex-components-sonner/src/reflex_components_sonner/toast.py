@@ -178,9 +178,46 @@ class ToastProps(NoExtrasAllowedProps):
 
 _BODY_PORTAL = """
 function ReflexBodyPortal({ component, ...props }) {
+    const anchor = useRef(null);
     const [mounted, setMounted] = useState(false);
     useEffect(() => setMounted(true), []);
-    return mounted ? createPortal(createElement(component, props), document.body) : null;
+    // Radix Themes defines its tokens on its root element, not on :root, so the
+    // portal mirrors the theme the provider was placed in, or else the app's.
+    const mirrorTheme = useCallback((portal) => {
+        const themeRoot = anchor.current.closest(".radix-themes")
+            ?? document.querySelector(".radix-themes[data-is-root-theme='true']");
+        if (!themeRoot) return;
+        const sync = () => {
+            for (const name of portal.getAttributeNames()) {
+                if (name !== "style") portal.removeAttribute(name);
+            }
+            for (const { name, value } of themeRoot.attributes) {
+                if (name.startsWith("data-")) portal.setAttribute(name, value);
+            }
+            // Like a nested Radix theme, the copy never takes the root theme's page styles.
+            portal.dataset.isRootTheme = "false";
+            portal.className = [...themeRoot.classList]
+                .filter((name) => ["radix-themes", "light", "dark"].includes(name))
+                .join(" ");
+        };
+        sync();
+        const observer = new MutationObserver(sync);
+        observer.observe(themeRoot, { attributes: true });
+        return () => observer.disconnect();
+    }, []);
+    return createElement(
+        Fragment,
+        null,
+        createElement("span", { ref: anchor, hidden: true }),
+        mounted && createPortal(
+            createElement(
+                "div",
+                { ref: mirrorTheme, style: { display: "contents" } },
+                createElement(component, props),
+            ),
+            document.body,
+        ),
+    );
 }
 """
 
@@ -237,7 +274,7 @@ class Toaster(Component):
     )
 
     def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the provider outside its parent's DOM stacking context.
+        """Render the provider outside its parent's DOM stacking context, keeping its theme.
 
         Args:
             props: The properties to render, or None to use the component defaults.
@@ -257,7 +294,14 @@ class Toaster(Component):
             Imports used by the portal wrapper.
         """
         return {
-            "react": ["createElement", "useEffect", "useState"],
+            "react": [
+                "Fragment",
+                "createElement",
+                "useCallback",
+                "useEffect",
+                "useRef",
+                "useState",
+            ],
             "react-dom": [ImportVar(tag="createPortal", install=False)],
         }
 

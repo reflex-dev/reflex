@@ -6,6 +6,7 @@ import pytest
 from reflex_base.components.component import Component
 from reflex_base.event import EventSpec
 from reflex_base.style import Style
+from reflex_base.utils.imports import ImportVar
 from reflex_base.vars import VarData
 from reflex_base.vars.base import LiteralVar, Var
 from reflex_components_sonner.toast import Toaster, ToastProps, toast_ref
@@ -314,3 +315,69 @@ def test_toaster_portal_uses_imported_component(alias: str | None):
         f"jsx(ReflexBodyPortal,{{closeButton:false,component:{alias or 'Toaster'},"
         'expand:true,position:"bottom-right",richColors:true,theme:resolvedColorMode},)'
     )
+
+
+def test_toaster_portal_mirrors_theme_root():
+    """Portal the provider to the body inside a copy of its Radix Themes root.
+
+    Radix Themes defines its color, radius and font tokens on its root element,
+    so a toast style using them needs that theme around the portaled provider.
+    """
+    provider = rx.toast.provider()
+    assert provider._get_all_custom_code() == {
+        """
+function ReflexBodyPortal({ component, ...props }) {
+    const anchor = useRef(null);
+    const [mounted, setMounted] = useState(false);
+    useEffect(() => setMounted(true), []);
+    // Radix Themes defines its tokens on its root element, not on :root, so the
+    // portal mirrors the theme the provider was placed in, or else the app's.
+    const mirrorTheme = useCallback((portal) => {
+        const themeRoot = anchor.current.closest(".radix-themes")
+            ?? document.querySelector(".radix-themes[data-is-root-theme='true']");
+        if (!themeRoot) return;
+        const sync = () => {
+            for (const name of portal.getAttributeNames()) {
+                if (name !== "style") portal.removeAttribute(name);
+            }
+            for (const { name, value } of themeRoot.attributes) {
+                if (name.startsWith("data-")) portal.setAttribute(name, value);
+            }
+            // Like a nested Radix theme, the copy never takes the root theme's page styles.
+            portal.dataset.isRootTheme = "false";
+            portal.className = [...themeRoot.classList]
+                .filter((name) => ["radix-themes", "light", "dark"].includes(name))
+                .join(" ");
+        };
+        sync();
+        const observer = new MutationObserver(sync);
+        observer.observe(themeRoot, { attributes: true });
+        return () => observer.disconnect();
+    }, []);
+    return createElement(
+        Fragment,
+        null,
+        createElement("span", { ref: anchor, hidden: true }),
+        mounted && createPortal(
+            createElement(
+                "div",
+                { ref: mirrorTheme, style: { display: "contents" } },
+                createElement(component, props),
+            ),
+            document.body,
+        ),
+    );
+}
+""": None
+    }
+    assert provider.add_imports() == {
+        "react": [
+            "Fragment",
+            "createElement",
+            "useCallback",
+            "useEffect",
+            "useRef",
+            "useState",
+        ],
+        "react-dom": [ImportVar(tag="createPortal", install=False)],
+    }

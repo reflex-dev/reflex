@@ -10,7 +10,7 @@ import re
 from collections.abc import Generator
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Locator, Page, expect
 
 from reflex.testing import AppHarness
 
@@ -235,9 +235,16 @@ def ToastApp():
                 id="clear-selection",
                 on_click=rx.clear_selected_files("callback-upload"),
             ),
+            rx.box(id="accent-swatch", background=rx.color("accent", 3)),
         )
 
-    app = rx.App()  # noqa: F841
+    app = rx.App(  # noqa: F841
+        toaster=rx.toast.provider(
+            toast_options=rx.toast.options(  # pyright: ignore [reportCallIssue]
+                style={"background": rx.color("accent", 3)}
+            )
+        )
+    )
 
 
 @pytest.fixture(scope="module")
@@ -259,6 +266,36 @@ def toast_app(
     ) as harness:
         assert harness.app_instance is not None, "app is not running"
         yield harness
+
+
+def expect_accent_background(page: Page, toast: Locator):
+    """Expect a toast to resolve the accent color of the theme its provider is in.
+
+    Args:
+        page: The browser page.
+        toast: The toast, styled with the same accent color as ``#accent-swatch``.
+    """
+    accent = page.locator("#accent-swatch").evaluate(
+        "(element) => getComputedStyle(element).backgroundColor"
+    )
+    assert accent != "rgba(0, 0, 0, 0)"
+    expect(toast).to_have_css("background-color", accent)
+
+
+def test_app_toaster_uses_theme_tokens(toast_app: AppHarness, page: Page):
+    """The app-level provider resolves Radix Themes color tokens in toast styles.
+
+    Args:
+        toast_app: AppHarness running the test app.
+        page: Playwright page.
+    """
+    assert toast_app.frontend_url is not None
+    page.goto(toast_app.frontend_url)
+    expect(page.locator("#token")).not_to_have_value("")
+    page.locator("#show-toast").click()
+    expect_accent_background(
+        page, page.locator("[data-sonner-toast]").filter(has_text="Frontend toast")
+    )
 
 
 def test_toast_action_buttons_queue_events(toast_app: AppHarness, page: Page):
@@ -448,25 +485,36 @@ def test_upload_callbacks(
 
 
 def InlineToastInDialogApp():
-    """Place an explicit toast provider in the page beside an alert dialog."""
+    """Place an explicit, theme-styled toast provider in the page beside an alert dialog."""
     import reflex as rx
 
     @rx.page("/")
     def index():
-        return rx.container(
-            rx.toast.provider(alias="AppToaster"),
-            rx.alert_dialog.root(
-                rx.alert_dialog.trigger(rx.button("Open Toast Dialog")),
-                rx.alert_dialog.content(
-                    rx.alert_dialog.title("Toast Dialog"),
-                    rx.alert_dialog.description("Check the notification in a dialog."),
-                    rx.button(
-                        "Show Dialog Toast",
-                        on_click=rx.toast("Toast from a dialog", duration=30000),
+        return rx.theme(
+            rx.container(
+                rx.box(id="accent-swatch", background=rx.color("accent", 3)),
+                rx.toast.provider(
+                    alias="AppToaster",
+                    toast_options=rx.toast.options(  # pyright: ignore [reportCallIssue]
+                        style={"background": rx.color("accent", 3)}
                     ),
-                    rx.alert_dialog.cancel(rx.button("Close Toast Dialog")),
+                ),
+                rx.alert_dialog.root(
+                    rx.alert_dialog.trigger(rx.button("Open Toast Dialog")),
+                    rx.alert_dialog.content(
+                        rx.alert_dialog.title("Toast Dialog"),
+                        rx.alert_dialog.description(
+                            "Check the notification in a dialog."
+                        ),
+                        rx.button(
+                            "Show Dialog Toast",
+                            on_click=rx.toast("Toast from a dialog", duration=30000),
+                        ),
+                        rx.alert_dialog.cancel(rx.button("Close Toast Dialog")),
+                    ),
                 ),
             ),
+            accent_color="grass",
         )
 
     app = rx.App(toaster=None)  # noqa: F841
@@ -495,7 +543,7 @@ def inline_toast_app(
 def test_toast_renders_above_open_alert_dialog(
     inline_toast_app: AppHarness, page: Page
 ):
-    """An inline provider puts toast notifications above a modal backdrop.
+    """An inline provider keeps its theme and shows toasts above a modal backdrop.
 
     Args:
         inline_toast_app: The app with the inline toast provider.
@@ -510,6 +558,7 @@ def test_toast_renders_above_open_alert_dialog(
 
     toast = page.locator("[data-sonner-toast]").filter(has_text="Toast from a dialog")
     expect(toast).to_have_attribute("data-mounted", "true")
+    expect_accent_background(page, toast)
     assert toast.evaluate(
         """async (element) => {
             await Promise.all(element.getAnimations().map((animation) => animation.finished));

@@ -1,1 +1,1 @@
-Inline toast providers now mount on `<body>` so notifications appear above dialog backdrops. CSS variables defined only on a parent container no longer reach the toasts.
+Inline toast providers now mount on `<body>` so notifications appear above dialog backdrops. They keep the Radix Themes tokens of the theme they are placed in, such as `rx.color("accent", 3)`, but other CSS variables defined only on a parent container no longer reach the toasts.
