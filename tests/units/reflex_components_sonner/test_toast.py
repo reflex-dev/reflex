@@ -317,50 +317,69 @@ def test_toaster_portal_uses_imported_component(alias: str | None):
     )
 
 
-def test_toaster_portal_mirrors_theme_root():
-    """Portal the provider to the body inside a copy of its Radix Themes root.
+def test_toaster_portal_mirrors_placed_theme():
+    """Portal the provider to the body inside a copy of the Radix theme it is placed in.
 
-    Radix Themes defines its color, radius and font tokens on its root element,
+    Radix Themes defines its color, radius and font tokens on its theme element,
     so a toast style using them needs that theme around the portaled provider.
     """
     provider = rx.toast.provider()
     assert provider._get_all_custom_code() == {
         """
+const RADIX_THEME_ATTRIBUTES = [
+    "data-accent-color",
+    "data-gray-color",
+    "data-panel-background",
+    "data-radius",
+    "data-scaling",
+];
+
 function ReflexBodyPortal({ component, ...props }) {
     const anchor = useRef(null);
     const [mounted, setMounted] = useState(false);
     useEffect(() => setMounted(true), []);
-    // Radix Themes defines its tokens on its root element, not on :root, so the
-    // portal mirrors the theme the provider was placed in, or else the app's.
+    // Radix Themes defines its tokens on its theme element, not on :root, so the
+    // portal mirrors the theme the provider was placed in.
     const mirrorTheme = useCallback((portal) => {
-        const themeRoot = anchor.current.closest(".radix-themes")
-            ?? document.querySelector(".radix-themes[data-is-root-theme='true']");
-        if (!themeRoot) return;
+        const placement = anchor.current;
         const sync = () => {
-            for (const name of portal.getAttributeNames()) {
-                if (name !== "style") portal.removeAttribute(name);
+            const theme = placement.closest(".radix-themes");
+            for (const name of RADIX_THEME_ATTRIBUTES) {
+                const value = theme?.getAttribute(name);
+                if (value == null) portal.removeAttribute(name);
+                else portal.setAttribute(name, value);
             }
-            for (const { name, value } of themeRoot.attributes) {
-                if (name.startsWith("data-")) portal.setAttribute(name, value);
+            if (!theme) {
+                portal.removeAttribute("class");
+                portal.removeAttribute("data-is-root-theme");
+                return;
             }
             // Like a nested Radix theme, the copy never takes the root theme's page styles.
             portal.dataset.isRootTheme = "false";
-            portal.className = [...themeRoot.classList]
-                .filter((name) => ["radix-themes", "light", "dark"].includes(name))
-                .join(" ");
+            const scheme = theme.closest(".light, .light-theme, .dark, .dark-theme");
+            portal.className = scheme
+                ? `radix-themes ${scheme.matches(".dark, .dark-theme") ? "dark" : "light"}`
+                : "radix-themes";
         };
         sync();
+        // The theme and its appearance come from the provider's ancestors only.
         const observer = new MutationObserver(sync);
-        observer.observe(themeRoot, { attributes: true });
+        for (let node = placement.parentElement; node; node = node.parentElement) {
+            observer.observe(node, {
+                attributeFilter: ["class", ...RADIX_THEME_ATTRIBUTES],
+            });
+        }
         return () => observer.disconnect();
     }, []);
     return createElement(
         Fragment,
         null,
-        createElement("span", { ref: anchor, hidden: true }),
+        // A template is valid anywhere, even in tables, so hydration keeps it in place.
+        createElement("template", { ref: anchor }),
         mounted && createPortal(
+            // A custom element keeps the app's own body children's selectors unchanged.
             createElement(
-                "div",
+                "reflex-toast-portal",
                 { ref: mirrorTheme, style: { display: "contents" } },
                 createElement(component, props),
             ),

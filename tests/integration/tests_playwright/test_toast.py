@@ -10,7 +10,7 @@ import re
 from collections.abc import Generator
 
 import pytest
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Page, expect
 
 from reflex.testing import AppHarness
 
@@ -235,16 +235,9 @@ def ToastApp():
                 id="clear-selection",
                 on_click=rx.clear_selected_files("callback-upload"),
             ),
-            rx.box(id="accent-swatch", background=rx.color("accent", 3)),
         )
 
-    app = rx.App(  # noqa: F841
-        toaster=rx.toast.provider(
-            toast_options=rx.toast.options(  # pyright: ignore [reportCallIssue]
-                style={"background": rx.color("accent", 3)}
-            )
-        )
-    )
+    app = rx.App()  # noqa: F841
 
 
 @pytest.fixture(scope="module")
@@ -266,36 +259,6 @@ def toast_app(
     ) as harness:
         assert harness.app_instance is not None, "app is not running"
         yield harness
-
-
-def expect_accent_background(page: Page, toast: Locator):
-    """Expect a toast to resolve the accent color of the theme its provider is in.
-
-    Args:
-        page: The browser page.
-        toast: The toast, styled with the same accent color as ``#accent-swatch``.
-    """
-    accent = page.locator("#accent-swatch").evaluate(
-        "(element) => getComputedStyle(element).backgroundColor"
-    )
-    assert accent != "rgba(0, 0, 0, 0)"
-    expect(toast).to_have_css("background-color", accent)
-
-
-def test_app_toaster_uses_theme_tokens(toast_app: AppHarness, page: Page):
-    """The app-level provider resolves Radix Themes color tokens in toast styles.
-
-    Args:
-        toast_app: AppHarness running the test app.
-        page: Playwright page.
-    """
-    assert toast_app.frontend_url is not None
-    page.goto(toast_app.frontend_url)
-    expect(page.locator("#token")).not_to_have_value("")
-    page.locator("#show-toast").click()
-    expect_accent_background(
-        page, page.locator("[data-sonner-toast]").filter(has_text="Frontend toast")
-    )
 
 
 def test_toast_action_buttons_queue_events(toast_app: AppHarness, page: Page):
@@ -485,36 +448,81 @@ def test_upload_callbacks(
 
 
 def InlineToastInDialogApp():
-    """Place an explicit, theme-styled toast provider in the page beside an alert dialog."""
+    """Place explicit, theme-styled toast providers in pages, tables and dialogs."""
+    from typing import Literal
+
     import reflex as rx
+
+    class ThemeState(rx.State):
+        appearance: Literal["dark-theme", "light"] = "dark-theme"
+
+        @rx.event
+        def toggle_appearance(self):
+            """Switch the appearance around the provider's theme to light."""
+            self.appearance = "light"
+
+    def themed_provider(**props) -> rx.Component:
+        """Place a provider styled with the accent color beside a matching swatch.
+
+        Args:
+            **props: Extra props for the provider.
+
+        Returns:
+            The swatch, the provider and a button showing a toast.
+        """
+        return rx.fragment(
+            rx.box(id="accent-swatch", background=rx.color("accent", 3)),
+            rx.toast.provider(
+                toast_options=rx.toast.options(  # pyright: ignore [reportCallIssue]
+                    style={"background": rx.color("accent", 3)}
+                ),
+                **props,
+            ),
+            rx.button(
+                "Show Page Toast",
+                on_click=rx.toast("Toast from the page", duration=30000),
+            ),
+        )
 
     @rx.page("/")
     def index():
-        return rx.theme(
-            rx.container(
-                rx.box(id="accent-swatch", background=rx.color("accent", 3)),
-                rx.toast.provider(
-                    alias="AppToaster",
-                    toast_options=rx.toast.options(  # pyright: ignore [reportCallIssue]
-                        style={"background": rx.color("accent", 3)}
+        # The provider's theme inherits its appearance from the element around it.
+        return rx.el.div(
+            rx.theme(
+                rx.container(
+                    themed_provider(alias="AppToaster"),
+                    rx.button(
+                        "Toggle Appearance", on_click=ThemeState.toggle_appearance
+                    ),
+                    rx.alert_dialog.root(
+                        rx.alert_dialog.trigger(rx.button("Open Toast Dialog")),
+                        rx.alert_dialog.content(
+                            rx.alert_dialog.title("Toast Dialog"),
+                            rx.alert_dialog.description(
+                                "Check the notification in a dialog."
+                            ),
+                            rx.button(
+                                "Show Dialog Toast",
+                                on_click=rx.toast(
+                                    "Toast from a dialog", duration=30000
+                                ),
+                            ),
+                            rx.alert_dialog.cancel(rx.button("Close Toast Dialog")),
+                        ),
                     ),
                 ),
-                rx.alert_dialog.root(
-                    rx.alert_dialog.trigger(rx.button("Open Toast Dialog")),
-                    rx.alert_dialog.content(
-                        rx.alert_dialog.title("Toast Dialog"),
-                        rx.alert_dialog.description(
-                            "Check the notification in a dialog."
-                        ),
-                        rx.button(
-                            "Show Dialog Toast",
-                            on_click=rx.toast("Toast from a dialog", duration=30000),
-                        ),
-                        rx.alert_dialog.cancel(rx.button("Close Toast Dialog")),
-                    ),
-                ),
+                accent_color="grass",
+                custom_attrs={"data-testid": "provider-theme"},
             ),
-            accent_color="grass",
+            class_name=ThemeState.appearance,
+        )
+
+    @rx.page("/table")
+    def table():
+        return rx.table.root(
+            rx.table.body(
+                rx.table.row(rx.table.cell("Provider row"), rx.toast.provider())
+            )
         )
 
     app = rx.App(toaster=None)  # noqa: F841
@@ -524,7 +532,7 @@ def InlineToastInDialogApp():
 def inline_toast_app(
     app_harness_env: type[AppHarness], tmp_path_factory
 ) -> Generator[AppHarness, None, None]:
-    """Start the app with an explicitly placed toast provider.
+    """Start the app with explicitly placed toast providers.
 
     Args:
         app_harness_env: Development or production application harness.
@@ -540,6 +548,22 @@ def inline_toast_app(
         yield harness
 
 
+def accent_background(page: Page) -> str:
+    """Read the accent background of the swatch beside the provider.
+
+    Args:
+        page: The browser page.
+
+    Returns:
+        The swatch's computed background color, which is never transparent.
+    """
+    accent = page.locator("#accent-swatch").evaluate(
+        "(element) => getComputedStyle(element).backgroundColor"
+    )
+    assert accent != "rgba(0, 0, 0, 0)"
+    return accent
+
+
 def test_toast_renders_above_open_alert_dialog(
     inline_toast_app: AppHarness, page: Page
 ):
@@ -551,6 +575,7 @@ def test_toast_renders_above_open_alert_dialog(
     """
     assert inline_toast_app.frontend_url is not None
     page.goto(inline_toast_app.frontend_url)
+    accent = accent_background(page)
     page.get_by_role("button", name="Open Toast Dialog").click()
     dialog = page.get_by_role("alertdialog")
     expect(dialog).to_be_visible()
@@ -558,7 +583,7 @@ def test_toast_renders_above_open_alert_dialog(
 
     toast = page.locator("[data-sonner-toast]").filter(has_text="Toast from a dialog")
     expect(toast).to_have_attribute("data-mounted", "true")
-    expect_accent_background(page, toast)
+    expect(toast).to_have_css("background-color", accent)
     assert toast.evaluate(
         """async (element) => {
             await Promise.all(element.getAnimations().map((animation) => animation.finished));
@@ -578,3 +603,46 @@ def test_toast_renders_above_open_alert_dialog(
     expect(dialog).to_be_visible()
     dialog.get_by_role("button", name="Close Toast Dialog").click()
     expect(dialog).not_to_be_visible()
+
+
+def test_inline_toast_follows_inherited_appearance(
+    inline_toast_app: AppHarness, page: Page
+):
+    """Toasts take the ``dark-theme`` appearance their theme inherits, and follow its changes.
+
+    Args:
+        inline_toast_app: The app with the inline toast provider.
+        page: The browser page.
+    """
+    assert inline_toast_app.frontend_url is not None
+    page.goto(inline_toast_app.frontend_url)
+    # Only the theme's own element carries its attributes; the portal copies none else.
+    expect(page.get_by_test_id("provider-theme")).to_have_count(1)
+    dark = accent_background(page)
+    page.get_by_role("button", name="Show Page Toast").click()
+    toast = page.locator("[data-sonner-toast]").filter(has_text="Toast from the page")
+    expect(toast).to_have_css("background-color", dark)
+
+    page.get_by_role("button", name="Toggle Appearance").click()
+    expect(page.locator("#accent-swatch")).not_to_have_css("background-color", dark)
+    expect(toast).to_have_css("background-color", accent_background(page))
+
+
+def test_inline_toast_in_table_row_hydrates(inline_toast_app: AppHarness, page: Page):
+    """A provider placed in a table row leaves valid markup that hydrates cleanly.
+
+    Args:
+        inline_toast_app: The app with the inline toast provider.
+        page: The browser page.
+    """
+    assert inline_toast_app.frontend_url is not None
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    page.goto(f"{inline_toast_app.frontend_url.rstrip('/')}/table")
+    expect(page.get_by_role("region", name="Notifications alt+T")).to_be_attached()
+    row = page.locator("tr").evaluate(
+        "(row) => [...row.children].map((child) => child.localName)"
+    )
+    assert errors == []
+    assert row == ["td", "template"]
