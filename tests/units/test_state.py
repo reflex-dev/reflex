@@ -9192,6 +9192,7 @@ def test_dynamic_route_arg_calls_an_overridden_dependency_hook_without_arguments
     }
 
 
+@pytest.mark.usefixtures("forked_registration_context")
 def test_dynamic_route_arg_calls_a_dependency_hook_replaced_on_base_state(
     monkeypatch: pytest.MonkeyPatch,
 ):
