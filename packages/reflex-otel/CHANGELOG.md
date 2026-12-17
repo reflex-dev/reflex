@@ -2,6 +2,21 @@
 
 <!-- towncrier release notes start -->
 
+## v0.2.2a2 (2026-12-17)
+
+### Bug Fixes
+
+- `instrument()` no longer reports an `opentelemetry-sdk` that is present but does not load as not installed: it logs the import error, and names both versions when the SDK's differs from `opentelemetry-api`'s. Its warning that `OTEL_LOGS_EXPORTER` alone sets up no logs now gives the right reason when the app set a tracer provider itself, and is no longer added after configuring the SDK from `OTEL_*` failed. ([#8330](https://github.com/reflex-dev/reflex/issues/8330))
+
+### Documentation
+
+- `opentelemetry-sdk` and its exporters are not dependencies of reflex-otel, and each SDK release requires the `opentelemetry-api` release of its own version, so upgrading reflex-otel alone can leave an SDK that no longer loads. Upgrade them together, to 1.37 or later: `pip install -U reflex-otel opentelemetry-sdk opentelemetry-exporter-otlp`. ([#8330](https://github.com/reflex-dev/reflex/issues/8330))
+
+### Miscellaneous
+
+- Raise the `opentelemetry-instrumentation` and `opentelemetry-instrumentation-asgi` minimums to 0.58b0, the oldest release that installs with `opentelemetry-api` 1.37. ([#8330](https://github.com/reflex-dev/reflex/issues/8330))
+
+
 ## v0.2.2a1 (2026-12-16)
 
 ### Breaking Changes

@@ -1,3 +1,18 @@
+## v0.12.1a2 (2026-12-17)
+
+### Bug Fixes
+
+- Update generated apps to PostCSS 8.5.35, which satisfies Vite 8.3.8's `^8.5.32` requirement, so npm no longer installs a second copy of PostCSS for Vite. ([#8331](https://github.com/reflex-dev/reflex/issues/8331))
+
+### Performance
+
+- Updated React Router to 8.5.5 to avoid watching build output and generating route types while prerendering large apps. ([#8314](https://github.com/reflex-dev/reflex/issues/8314))
+
+### Miscellaneous
+
+- Reflex now logs a warning when a task started by an event handler keeps the event open by entering `async with self` again right after leaving it, which makes the client's next event wait. Wait between the blocks, for example with `await asyncio.sleep(0.01)` (a single `await asyncio.sleep(0)` is not enough), or move long-running work to a background event. ([#8339](https://github.com/reflex-dev/reflex/issues/8339))
+
+
 ## v0.12.1a1 (2026-12-16)
 
 ### Breaking Changes

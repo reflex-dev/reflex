@@ -1,1 +1,0 @@
-`opentelemetry-sdk` and its exporters are not dependencies of reflex-otel, and each SDK release requires the `opentelemetry-api` release of its own version, so upgrading reflex-otel alone can leave an SDK that no longer loads. Upgrade them together, to 1.37 or later: `pip install -U reflex-otel opentelemetry-sdk opentelemetry-exporter-otlp`.
